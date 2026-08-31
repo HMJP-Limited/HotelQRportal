@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AllergenTagSchema, DaypartSchema, DaypartWindowSchema, DietaryTagSchema } from './menu.js';
-import { LanguageTagSchema } from './qr-session.js';
+import { LanguageTagSchema } from './language.js';
 
 const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
 const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
@@ -23,16 +23,35 @@ export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 export const UpdatePropertySchema = CreatePropertySchema.partial().strict();
 export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
 
-export const CreateOutletSchema = z.object({
-  propertyId: z.string().uuid(),
-  nameI18n: I18nTextSchema,
-  type: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
-  daypartConfig: z.array(DaypartWindowSchema).default([]),
-  leadTimeMinutes: z.number().int().min(0).max(480).default(15),
-});
+export const CreateOutletSchema = z
+  .object({
+    propertyId: z.string().uuid(),
+    nameI18n: I18nTextSchema,
+    type: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
+    daypartConfig: z.array(DaypartWindowSchema).default([]),
+    leadTimeMinutes: z.number().int().min(0).max(480).default(15),
+    minOrderAmount: z.number().int().nonnegative().nullable().default(null),
+    maxOrderAmount: z.number().int().positive().nullable().default(null),
+  })
+  .refine(
+    (value) =>
+      value.minOrderAmount === null ||
+      value.maxOrderAmount === null ||
+      value.minOrderAmount <= value.maxOrderAmount,
+    { path: ['maxOrderAmount'], message: 'Maximum order must not be below minimum order' },
+  );
 export type CreateOutlet = z.infer<typeof CreateOutletSchema>;
 
-export const UpdateOutletSchema = CreateOutletSchema.omit({ propertyId: true }).partial().strict();
+export const UpdateOutletSchema = z
+  .object({
+    nameI18n: I18nTextSchema.optional(),
+    type: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']).optional(),
+    daypartConfig: z.array(DaypartWindowSchema).optional(),
+    leadTimeMinutes: z.number().int().min(0).max(480).optional(),
+    minOrderAmount: z.number().int().nonnegative().nullable().optional(),
+    maxOrderAmount: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
 export type UpdateOutlet = z.infer<typeof UpdateOutletSchema>;
 
 export const CreateRoomSchema = z.object({
@@ -187,3 +206,12 @@ export const GenerateQrBatchResponseSchema = z.object({
   pdfPath: z.string().startsWith('/api/v1/admin/qr/pdf?'),
 });
 export type GenerateQrBatchResponse = z.infer<typeof GenerateQrBatchResponseSchema>;
+
+/** Front-desk/PMS occupancy sync; the API stores only a keyed name digest. */
+export const SyncRoomStaySchema = z.object({
+  roomId: z.string().uuid(),
+  guestName: z.string().trim().min(2).max(200),
+  folioRef: z.string().trim().min(1).max(128),
+  checkedInAt: z.string().datetime().optional(),
+});
+export type SyncRoomStay = z.infer<typeof SyncRoomStaySchema>;

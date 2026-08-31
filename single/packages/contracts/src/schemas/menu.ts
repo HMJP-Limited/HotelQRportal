@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { LanguageTagSchema } from './qr-session.js';
+import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 
 export const AllergenTagSchema = z.enum([
@@ -41,6 +41,8 @@ export const DaypartWindowSchema = z.object({
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   days: z.array(z.number().int().min(0).max(6)).optional(),
+  minOrderAmount: z.number().int().nonnegative().optional(),
+  maxOrderAmount: z.number().int().positive().optional(),
 });
 export type DaypartWindow = z.infer<typeof DaypartWindowSchema>;
 

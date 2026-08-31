@@ -108,7 +108,14 @@ export class AdminOutletService {
   }
 
   async update(id: string, data: UpdateOutlet) {
-    await this.getById(id);
+    const current = await this.getById(id);
+    const min = data.minOrderAmount === undefined ? current.minOrderAmount : data.minOrderAmount;
+    const max = data.maxOrderAmount === undefined ? current.maxOrderAmount : data.maxOrderAmount;
+    if (min !== null && max !== null && min > max) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_ORDER_LIMITS', message: 'Maximum order is below minimum' },
+      });
+    }
     return this.prisma.outlet.update({ where: { id }, data: data as any });
   }
 

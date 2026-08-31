@@ -155,7 +155,7 @@ jobs:
             fi
             sleep 1
           done
-      - name: Run M-1 browser journey
+      - name: Run M-1 and M-2 browser journeys
         run: E2E_MENU_URL="$LHCI_MENU_URL" pnpm exec playwright test
       - name: Enforce mobile 4G menu budget
         run: |

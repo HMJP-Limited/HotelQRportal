@@ -1,30 +1,72 @@
-import { Controller, Post, Body, HttpCode, Headers, UseGuards } from '@nestjs/common';
-import { PaymentService } from './payment.service.js';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import {
+  CreatePaymentIntentInputSchema,
+  IdempotencyKeySchema,
+  type CreatePaymentIntentInput,
+} from '@hotelqr/contracts';
 import { Public } from '../auth/public.decorator.js';
 import { GuestSessionGuard } from '../auth/guards/guest-session.guard.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { PaymentService } from './payment.service.js';
 
 @Controller('api/v1/payments')
 @UseGuards(GuestSessionGuard)
 export class PaymentController {
   constructor(private readonly paymentService: PaymentService) {}
 
-  /** POST /api/v1/payments/intent — create PSP payment intent. */
   @Post('intent')
-  async createIntent(@GuestSession() session: GuestSessionData, @Body() body: { orderId: string }) {
-    return this.paymentService.createIntent(body.orderId, session.id);
+  createIntent(
+    @GuestSession() session: GuestSessionData,
+    @Body(new ZodValidationPipe(CreatePaymentIntentInputSchema)) body: CreatePaymentIntentInput,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.paymentService.createIntent(body, session.id, validKey(idempotencyKey));
   }
 
-  /** POST /api/v1/payments/webhook — PSP callback (FR-PA-005). */
   @Public()
   @Post('webhook')
   @HttpCode(200)
-  async handleWebhook(
-    @Body() body: any,
-    @Headers('x-paystack-signature') paystackSig?: string,
-    @Headers('verif-hash') flutterwaveSig?: string,
+  handleWebhook(
+    @Req() request: RawBodyRequest<FastifyRequest>,
+    @Body() body: unknown,
+    @Headers('x-paystack-signature') paystackSignature?: string,
+    @Headers('flutterwave-signature') flutterwaveSignature?: string,
   ) {
-    return this.paymentService.handleWebhook(body, paystackSig ?? flutterwaveSig ?? '');
+    if (!request.rawBody) {
+      throw new BadRequestException({
+        error: { code: 'RAW_BODY_REQUIRED', message: 'Raw webhook body is unavailable' },
+      });
+    }
+    return this.paymentService.handleWebhook(
+      request.rawBody,
+      body,
+      paystackSignature ?? flutterwaveSignature ?? '',
+    );
   }
+}
+
+function validKey(value?: string) {
+  const parsed = IdempotencyKeySchema.safeParse(value);
+  if (!parsed.success) {
+    throw new BadRequestException({
+      error: {
+        code: 'IDEMPOTENCY_KEY_REQUIRED',
+        message: 'A valid Idempotency-Key header is required',
+      },
+    });
+  }
+  return parsed.data;
 }

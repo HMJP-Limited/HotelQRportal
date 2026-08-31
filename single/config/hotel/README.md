@@ -6,8 +6,8 @@ Create the production environment file from the repository root:
 ./config/hotel/provision.sh
 ```
 
-The script creates `hotel.env` with generated PostgreSQL, JWT, and WAL-G client-side
-encryption secrets and refuses to overwrite an existing file. Review every `replace-me`
+The script creates `hotel.env` with generated PostgreSQL, JWT/session/QR signing, guest-PII,
+and WAL-G client-side encryption secrets and refuses to overwrite an existing file. Review every `replace-me`
 value and add provider credentials before running the local production template:
 
 ```sh
@@ -22,6 +22,12 @@ complete.
 Database migrations run as a one-shot service and must finish successfully before the API
 starts. Keep `hotel.env` readable only by the deployment user, vault its secrets, and keep
 it out of source control.
+
+For FIRS e-invoicing, `FIRS_PROVIDER=nibss_ninvoicex` requires the OAuth, business, and
+supplier fields listed in `hotel.env.sample` in both provider sandbox and live modes. Use
+the NIBSS sandbox endpoints during rehearsal, then replace both endpoints and credentials
+with the hotel's provisioned production values. The fleet preflight rejects incomplete or
+non-HTTPS provider configuration. `local_sandbox` is deliberately limited to local tests.
 
 For local development, ports default to guest `3000`, API `3001`, and staff
 `3002`. If those ports are occupied, override `HOTELQR_GUEST_PORT`,

@@ -27,7 +27,18 @@ export default () => ({
     provider: process.env.FIRS_PROVIDER ?? 'none',
     mode: process.env.FIRS_MODE ?? 'disabled',
     merchantTin: process.env.FIRS_MERCHANT_TIN ?? '',
-    providerKey: process.env.FIRS_PROVIDER_KEY ?? '',
+    baseUrl: process.env.FIRS_BASE_URL ?? '',
+    tokenUrl: process.env.FIRS_TOKEN_URL ?? '',
+    clientId: process.env.FIRS_CLIENT_ID ?? '',
+    clientSecret: process.env.FIRS_CLIENT_SECRET ?? '',
+    businessId: process.env.FIRS_BUSINESS_ID ?? '',
+    supplierEmail: process.env.FIRS_SUPPLIER_EMAIL ?? '',
+    supplierPhone: process.env.FIRS_SUPPLIER_PHONE ?? '',
+    supplierStreet: process.env.FIRS_SUPPLIER_STREET ?? '',
+    supplierCity: process.env.FIRS_SUPPLIER_CITY ?? '',
+    supplierPostalZone: process.env.FIRS_SUPPLIER_POSTAL_ZONE ?? '',
+    supplierLga: process.env.FIRS_SUPPLIER_LGA ?? '',
+    supplierState: process.env.FIRS_SUPPLIER_STATE ?? '',
     b2cReportDeadlineHours: Number(process.env.FIRS_B2C_REPORT_DEADLINE_HOURS ?? '24'),
   },
 
@@ -35,6 +46,7 @@ export default () => ({
     provider: process.env.PSP_PROVIDER ?? 'paystack',
     secretKey: process.env.PSP_SECRET_KEY ?? '',
     publicKey: process.env.PSP_PUBLIC_KEY ?? '',
+    webhookSecret: process.env.PSP_WEBHOOK_SECRET ?? '',
   },
 
   pms: {
@@ -63,4 +75,10 @@ export default () => ({
   },
 
   guestPhoneRetentionDays: Number(process.env.GUEST_PHONE_RETENTION_DAYS ?? '30'),
+  orderCancelGraceMinutes: Number(process.env.ORDER_CANCEL_GRACE_MINUTES ?? '5'),
+
+  privacy: {
+    encryptionKey: process.env.PII_ENCRYPTION_KEY,
+    encryptionKeyId: process.env.PII_ENCRYPTION_KEY_ID ?? 'hotelqr-local-v1',
+  },
 });

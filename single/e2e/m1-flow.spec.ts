@@ -1,4 +1,40 @@
 import { expect, test } from '@playwright/test';
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient({
+  datasources: {
+    db: {
+      url:
+        process.env.E2E_DATABASE_URL ??
+        process.env.DATABASE_URL ??
+        'postgresql://hotelqr:hotelqr@localhost:5432/hotelqr',
+    },
+  },
+});
+
+test.afterEach(async ({ page }) => {
+  const token = (await page.context().cookies()).find((cookie) => cookie.name === 'sid')?.value;
+  const sessionId = token?.split('.')[2];
+  if (!sessionId || !/^[0-9a-f-]{36}$/i.test(sessionId)) return;
+  const orderIds = (
+    await prisma.order.findMany({ where: { guestSessionId: sessionId }, select: { id: true } })
+  ).map((order) => order.id);
+  await prisma.idempotencyRecord.deleteMany({
+    where: { OR: [{ resourceId: { in: orderIds } }, { scope: { contains: sessionId } }] },
+  });
+  await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+  await prisma.pmsPosting.deleteMany({ where: { orderId: { in: orderIds } } });
+  await prisma.firsInvoiceRecord.deleteMany({ where: { orderId: { in: orderIds } } });
+  await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
+  await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
+  await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+  await prisma.consentRecord.deleteMany({ where: { guestSessionId: sessionId } });
+  await prisma.cartItem.deleteMany({ where: { cart: { guestSessionId: sessionId } } });
+  await prisma.cart.deleteMany({ where: { guestSessionId: sessionId } });
+  await prisma.guestSession.deleteMany({ where: { id: sessionId } });
+});
+
+test.afterAll(async () => prisma.$disconnect());
 
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
@@ -45,4 +81,37 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
   await page.getByRole('link', { name: 'Catalog & QR' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Catalog & QR' })).toBeVisible();
   await expect(page.locator('select').first()).toContainText('Performance Fixture Hotel');
+});
+
+test('M-2 guest configures a cart, checks out with cash, and opens the receipt', async ({
+  page,
+}) => {
+  const menuUrl = process.env.E2E_MENU_URL;
+  if (!menuUrl) throw new Error('E2E_MENU_URL is required');
+
+  await page.goto(menuUrl);
+  await page
+    .locator('article')
+    .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })
+    .getByRole('link', { name: /View details/i })
+    .click();
+  await page.getByLabel('Quantity').fill('2');
+  await page.getByLabel('Notes for the kitchen').fill('No garnish');
+  await page.getByRole('button', { name: /Add to cart/ }).click();
+
+  await expect(page).toHaveURL(/\/cart$/);
+  await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
+  await expect(page.getByText('No garnish')).toBeVisible();
+  await page.getByRole('link', { name: 'Continue to checkout' }).click();
+
+  await page.getByLabel('Cash on delivery').check();
+  await page.getByRole('button', { name: 'Place order' }).click();
+  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/i);
+  await expect(page.getByText('Placed', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 × Smoky jollof rice')).toBeVisible();
+
+  await page.getByRole('link', { name: 'View receipt' }).click();
+  await expect(page.getByText('Receipt', { exact: true })).toBeVisible();
+  await expect(page.getByText('Items (VAT included)')).toBeVisible();
+  await expect(page.getByText('of which VAT')).toBeVisible();
 });

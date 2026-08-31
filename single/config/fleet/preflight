@@ -34,6 +34,9 @@ require_value DATABASE_URL
 require_value JWT_SECRET
 require_value QR_SIGNING_SECRET
 require_value SESSION_SIGNING_SECRET
+require_value PII_ENCRYPTION_KEY
+require_value PII_ENCRYPTION_KEY_ID
+require_value PSP_SECRET_KEY
 require_value BOOTSTRAP_ADMIN_EMAIL
 require_value BOOTSTRAP_ADMIN_PASSWORD
 require_value GUEST_ORIGIN
@@ -55,6 +58,73 @@ esac
 
 require_https FLEET_CONTROL_WEBHOOK
 require_https GUEST_ORIGIN
+
+pii_key_bytes=$(printf '%s' "$PII_ENCRYPTION_KEY" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')
+[ "$pii_key_bytes" = '32' ] || fail 'PII_ENCRYPTION_KEY must be a base64-encoded 32-byte key'
+case "$PII_ENCRYPTION_KEY_ID" in
+  *[!A-Za-z0-9._-]*) fail 'PII_ENCRYPTION_KEY_ID contains unsupported characters' ;;
+esac
+
+case "${GUEST_PHONE_RETENTION_DAYS:-}" in
+  ''|*[!0-9]*) fail 'GUEST_PHONE_RETENTION_DAYS must be an integer between 1 and 365' ;;
+esac
+[ "$GUEST_PHONE_RETENTION_DAYS" -ge 1 ] && [ "$GUEST_PHONE_RETENTION_DAYS" -le 365 ] || \
+  fail 'GUEST_PHONE_RETENTION_DAYS must be an integer between 1 and 365'
+
+case "${ORDER_CANCEL_GRACE_MINUTES:-}" in
+  ''|*[!0-9]*) fail 'ORDER_CANCEL_GRACE_MINUTES must be an integer between 0 and 120' ;;
+esac
+[ "$ORDER_CANCEL_GRACE_MINUTES" -le 120 ] || \
+  fail 'ORDER_CANCEL_GRACE_MINUTES must be an integer between 0 and 120'
+
+case "${PSP_PROVIDER:-}" in
+  paystack) ;;
+  flutterwave) require_value PSP_WEBHOOK_SECRET ;;
+  *) fail 'PSP_PROVIDER must be paystack or flutterwave' ;;
+esac
+
+case "${PMS_ADAPTER:-}" in
+  local_ledger|none) ;;
+  *) fail 'This build supports PMS_ADAPTER=local_ledger or none' ;;
+esac
+
+case "${FIRS_MODE:-}" in
+  disabled)
+    [ "${FIRS_PROVIDER:-}" = 'none' ] || fail 'FIRS_PROVIDER must be none when FIRS_MODE=disabled'
+    ;;
+  sandbox|live)
+    [ "${FIRS_PROVIDER:-}" = 'nibss_ninvoicex' ] || \
+      fail 'Fleet sandbox/live FIRS mode requires FIRS_PROVIDER=nibss_ninvoicex'
+    require_value FIRS_MERCHANT_TIN
+    require_value FIRS_BASE_URL
+    require_value FIRS_TOKEN_URL
+    require_value FIRS_CLIENT_ID
+    require_value FIRS_CLIENT_SECRET
+    require_value FIRS_BUSINESS_ID
+    require_value FIRS_SUPPLIER_EMAIL
+    require_value FIRS_SUPPLIER_PHONE
+    require_value FIRS_SUPPLIER_STREET
+    require_value FIRS_SUPPLIER_CITY
+    require_value FIRS_SUPPLIER_POSTAL_ZONE
+    require_value FIRS_SUPPLIER_LGA
+    require_value FIRS_SUPPLIER_STATE
+    require_https FIRS_BASE_URL
+    require_https FIRS_TOKEN_URL
+    if [ "$FIRS_MODE" = 'live' ]; then
+      case "$FIRS_BASE_URL $FIRS_TOKEN_URL" in
+        *sandbox*) fail 'Live FIRS mode cannot use sandbox endpoints' ;;
+      esac
+    fi
+    ;;
+  *) fail 'FIRS_MODE must be disabled, sandbox, or live' ;;
+esac
+
+case "${FIRS_B2C_REPORT_DEADLINE_HOURS:-}" in
+  ''|*[!0-9]*) fail 'FIRS_B2C_REPORT_DEADLINE_HOURS must be an integer between 1 and 24' ;;
+esac
+[ "$FIRS_B2C_REPORT_DEADLINE_HOURS" -ge 1 ] && \
+  [ "$FIRS_B2C_REPORT_DEADLINE_HOURS" -le 24 ] || \
+  fail 'FIRS_B2C_REPORT_DEADLINE_HOURS must be an integer between 1 and 24'
 
 case "$SITE_ADDRESS" in
   *.example.com|example.com|localhost) fail 'SITE_ADDRESS must be the real hotel domain' ;;

@@ -1,0 +1,65 @@
+import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
+import { cookies } from 'next/headers';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { guestApi } from '../../lib/api';
+import { PaymentRetry } from './payment-retry';
+
+export const dynamic = 'force-dynamic';
+
+export default async function OrderPage({ params }: { params: { id: string } }) {
+  const sid = cookies().get('sid')?.value;
+  if (!sid) redirect('/');
+  const result = PlaceOrderResponseSchema.parse(
+    await guestApi(`/orders/${encodeURIComponent(params.id)}`, sid),
+  );
+  return (
+    <main className="guest-shell commerce-shell">
+      <header className="commerce-heading">
+        <span className="status-pill">{humanise(result.status)}</span>
+        <h1>Order {result.order.number}</h1>
+        <p>Revision {result.order.revision}</p>
+      </header>
+      {result.status === 'cart_pending' ? <PaymentRetry orderId={result.order.id} /> : null}
+      <section className="order-card">
+        {result.order.items.map((item) => (
+          <div className="order-line" key={item.id}>
+            <span>
+              {item.quantity} × {item.name}
+            </span>
+            <strong>{money(item.lineMinor, result.order.currency)}</strong>
+          </div>
+        ))}
+        <div className="order-line order-line--total">
+          <span>Total</span>
+          <strong>{money(result.order.totalsMinor.total, result.order.currency)}</strong>
+        </div>
+      </section>
+      {result.firs ? (
+        <section className="firs-card">
+          <span className="eyebrow eyebrow--dark">FIRS e-invoice</span>
+          <p>Status: {humanise(result.firs.status)}</p>
+          <p>Invoice: {result.firs.invoiceNumber}</p>
+          {result.firs.firsReference ? <p>Reference: {result.firs.firsReference}</p> : null}
+        </section>
+      ) : null}
+      {result.status !== 'cart_pending' ? (
+        <Link className="primary-link" href={`/orders/${result.order.id}/receipt`}>
+          View receipt
+        </Link>
+      ) : null}
+      <Link className="secondary-link" href="/menu">
+        Back to menu
+      </Link>
+    </main>
+  );
+}
+
+function humanise(value: string) {
+  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+function money(value: string, currency: string) {
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
+    Number(value) / 100,
+  );
+}

@@ -1,7 +1,24 @@
-import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma, PrismaClient } from '@prisma/client';
+import type {
+  GuestDietaryPreferences,
+  PlaceOrderInput,
+  SelectedModifier,
+} from '@hotelqr/contracts';
+import { createHash } from 'node:crypto';
+import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
-import type { Prisma } from '@prisma/client';
+import { ConsentService } from '../consent/consent.service.js';
+import { FirsService } from '../firs/firs.service.js';
+import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
+import { PmsService } from '../pms/pms.service.js';
+import { RoomChargeService } from '../pms/room-charge.service.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
 export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -25,109 +42,463 @@ export function isValidOrderTransition(from: string, to: string): boolean {
 
 @Injectable()
 export class OrderService {
-  private readonly logger = new Logger(OrderService.name);
+  private readonly cancelGraceMinutes: number;
+  private readonly firsMode: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly pricing: PricingService,
-  ) {}
-
-  /**
-   * POST /orders — Place an order from a validated cart (FR-OL-001).
-   * Snapshots menu items, computes pricing, creates order + events.
-   */
-  async placeOrder(
-    guestSessionId: string,
-    input: {
-      cartId: string;
-      paymentMethod: string;
-      scheduledFor?: string | null;
-      allergenAcknowledgements?: string[];
-      buyer?: { tin: string; name: string } | null;
-      notify?: { smsOptIn: boolean; phone?: string | null; consentVersion: string } | null;
-    },
-    idempotencyKey?: string,
+    private readonly cartService: CartService,
+    private readonly consentService: ConsentService,
+    private readonly roomCharges: RoomChargeService,
+    private readonly pmsService: PmsService,
+    private readonly firsService: FirsService,
+    config: ConfigService,
   ) {
-    // Idempotency check (FR-PA-004)
-    if (idempotencyKey) {
-      const existing = await this.prisma.order.findFirst({
-        where: { idempotencyKey, guestSessionId },
-        include: { items: true },
+    this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
+    this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
+    if (
+      !Number.isInteger(this.cancelGraceMinutes) ||
+      this.cancelGraceMinutes < 0 ||
+      this.cancelGraceMinutes > 120
+    ) {
+      throw new Error('ORDER_CANCEL_GRACE_MINUTES must be an integer between 0 and 120');
+    }
+  }
+
+  /** Place a current, fully validated cart exactly once (FR-CO-005/OL-001/003/006). */
+  async placeOrder(guestSessionId: string, input: PlaceOrderInput, idempotencyKey: string) {
+    if (input.paymentMethod === 'room_charge' && !this.pmsService.supportsRoomCharge()) {
+      throw new BadRequestException({
+        error: {
+          code: 'ROOM_CHARGE_UNAVAILABLE',
+          message: 'Room charge is not enabled for this property',
+        },
       });
-      if (existing) return this.formatOrderResponse(existing);
+    }
+    const requestHash = canonicalHash(input);
+    const existing = await this.prisma.order.findUnique({
+      where: { idempotencyKey },
+      include: { items: true },
+    });
+    if (existing) {
+      await this.assertIdempotentOrder(existing, guestSessionId, requestHash);
+      await this.completePlacementSideEffects(existing, guestSessionId, input);
+      return this.getOrder(existing.id, guestSessionId);
     }
 
-    // Load cart
-    const cart = await this.prisma.cart.findUnique({
-      where: { id: input.cartId },
-      include: {
-        items: {
-          include: {
-            // We need menu item data for snapshot
-          },
+    const verifiedStay =
+      input.paymentMethod === 'room_charge' && input.roomCharge
+        ? await this.roomCharges.verify(guestSessionId, input.roomCharge)
+        : null;
+
+    const fulfilmentAt = this.fulfilmentTime(input.scheduledFor);
+    const preflight = await this.cartService.validateCart(guestSessionId, fulfilmentAt);
+    if (!preflight.valid) {
+      throw new ConflictException({
+        error: {
+          code: 'CART_INVALID',
+          message: 'Cart must be corrected before order placement',
+          details: preflight,
         },
-        guestSession: true,
+      });
+    }
+
+    let order;
+    try {
+      order = await this.prisma.$transaction(
+        async (tx) =>
+          this.createOrder(
+            tx,
+            guestSessionId,
+            input,
+            idempotencyKey,
+            requestHash,
+            verifiedStay?.id ?? null,
+          ),
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const raced = await this.prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: { items: true },
+      });
+      if (!raced) throw error;
+      await this.assertIdempotentOrder(raced, guestSessionId, requestHash);
+      order = raced;
+    }
+
+    await this.completePlacementSideEffects(order, guestSessionId, input);
+    return this.getOrder(order.id, guestSessionId);
+  }
+
+  /** Optimistic, monotonic state transition with one append-only event (FR-OL-001..003). */
+  async transitionStatus(
+    orderId: string,
+    newStatus: string,
+    actorType: string,
+    actorId?: string,
+    note?: string,
+  ) {
+    const updated = await this.prisma.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({ where: { id: orderId } });
+        if (!order) this.orderNotFound();
+        if (!isValidOrderTransition(order.status, newStatus)) {
+          throw new BadRequestException({
+            error: {
+              code: 'INVALID_TRANSITION',
+              message: `Cannot transition from ${order.status} to ${newStatus}`,
+            },
+          });
+        }
+
+        const newRevision = order.revision + 1;
+        const timestampField = this.getTimestampField(newStatus);
+        const result = await tx.order.updateMany({
+          where: { id: orderId, status: order.status, revision: order.revision },
+          data: {
+            status: newStatus,
+            revision: newRevision,
+            ...(timestampField ? { [timestampField]: new Date() } : {}),
+            ...(newStatus === 'cancelled' ? { cancelReason: note } : {}),
+          },
+        });
+        if (result.count !== 1) {
+          throw new ConflictException({
+            error: {
+              code: 'REVISION_CONFLICT',
+              message: 'Order changed while this transition was being applied',
+            },
+          });
+        }
+        await tx.orderEvent.create({
+          data: {
+            orderId,
+            fromStatus: order.status,
+            toStatus: newStatus,
+            actorType,
+            actorId,
+            note,
+            revision: newRevision,
+          },
+        });
+        return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    if (newStatus === 'completed' && updated.guestSessionId) {
+      await this.consentService.schedulePhonePurge(updated.guestSessionId, new Date());
+      if (updated.invoiceType === 'b2c') {
+        await this.firsService.prepareOrder(updated.id);
+        await this.firsService.transmitB2C(updated.id);
+      }
+    }
+    return this.getOrder(updated.id);
+  }
+
+  async cancelByGuest(orderId: string, guestSessionId: string) {
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, guestSessionId } });
+    if (!order) this.orderNotFound();
+    const deadline = order.placedAt.getTime() + this.cancelGraceMinutes * 60_000;
+    if (order.status !== 'placed' || Date.now() > deadline) {
+      throw new ConflictException({
+        error: {
+          code: 'CANCELLATION_REQUIRES_MANAGER',
+          message: 'The guest cancellation window has closed',
+        },
+      });
+    }
+    return this.transitionStatus(orderId, 'cancelled', 'guest', guestSessionId, 'Guest cancelled');
+  }
+
+  async getOrder(orderId: string, guestSessionId?: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: true,
+        events: { orderBy: { createdAt: 'asc' } },
+        firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
+    if (!order || (guestSessionId && order.guestSessionId !== guestSessionId)) {
+      this.orderNotFound();
+    }
+    return this.formatOrderResponse(order);
+  }
 
+  /** Return receipt data only when payment and B2B/B2G clearance gates permit issuance. */
+  async getReceipt(orderId: string, guestSessionId: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        items: true,
+        firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+      },
+    });
+    if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
+    if (order.status === 'cart_pending') {
+      throw new ConflictException({
+        error: {
+          code: 'PAYMENT_PENDING',
+          message: 'Receipt cannot be issued until payment is captured',
+        },
+      });
+    }
+    const firs = order.firsRecords[0];
+    if (
+      this.firsMode !== 'disabled' &&
+      order.invoiceType !== 'b2c' &&
+      firs?.status !== 'cleared' &&
+      !firs?.clearanceOverrideAt
+    ) {
+      throw new ConflictException({
+        error: {
+          code: 'AWAITING_FIRS_CLEARANCE',
+          message: 'Receipt cannot be issued until FIRS clearance is received',
+        },
+      });
+    }
+    return this.formatOrderResponse(order);
+  }
+
+  /** Apply a post-delivery tip once under the caller's idempotency key (FR-PA-004/006). */
+  async addTip(orderId: string, tipMinor: number, guestSessionId: string, idempotencyKey: string) {
+    const scope = `order-tip:${guestSessionId}:${orderId}`;
+    const requestHash = canonicalHash({ tipMinor });
+    const prior = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key: idempotencyKey } },
+    });
+    if (prior) {
+      this.assertRequestHash(prior.requestHash, requestHash);
+      await this.settleFinancialRevision(orderId);
+      return this.getOrder(orderId, guestSessionId);
+    }
+
+    try {
+      const updated = await this.prisma.$transaction(
+        async (tx) => {
+          const order = await tx.order.findUnique({ where: { id: orderId } });
+          if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
+          if (order.status !== 'delivered' && order.status !== 'completed') {
+            throw new BadRequestException({
+              error: { code: 'NOT_DELIVERED', message: 'Tip can only be added after delivery' },
+            });
+          }
+          const newRevision = order.revision + 1;
+          const result = await tx.order.updateMany({
+            where: { id: orderId, revision: order.revision },
+            data: {
+              tipMinor,
+              totalMinor: order.totalMinor + tipMinor - (order.tipMinor ?? 0),
+              revision: newRevision,
+              financialRevision: { increment: 1 },
+            },
+          });
+          if (result.count !== 1) this.revisionConflict();
+          await tx.orderEvent.create({
+            data: {
+              orderId,
+              fromStatus: order.status,
+              toStatus: order.status,
+              actorType: 'guest',
+              actorId: guestSessionId,
+              note: `Tip updated to ${tipMinor} minor units`,
+              revision: newRevision,
+            },
+          });
+          await tx.idempotencyRecord.create({
+            data: {
+              scope,
+              key: idempotencyKey,
+              requestHash,
+              resourceType: 'order',
+              resourceId: orderId,
+              expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            },
+          });
+          return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+      await this.settleFinancialRevision(orderId);
+      return this.getOrder(updated.id, guestSessionId);
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const raced = await this.prisma.idempotencyRecord.findUnique({
+        where: { scope_key: { scope, key: idempotencyKey } },
+      });
+      if (!raced) throw error;
+      this.assertRequestHash(raced.requestHash, requestHash);
+      await this.settleFinancialRevision(orderId);
+      return this.getOrder(orderId, guestSessionId);
+    }
+  }
+
+  listBySession(guestSessionId: string) {
+    return this.prisma.order.findMany({
+      where: { guestSessionId },
+      include: { items: true },
+      orderBy: { placedAt: 'desc' },
+    });
+  }
+
+  private async createOrder(
+    tx: Prisma.TransactionClient,
+    guestSessionId: string,
+    input: PlaceOrderInput,
+    idempotencyKey: string,
+    requestHash: string,
+    verifiedStayId: string | null,
+  ) {
+    const duplicate = await tx.order.findUnique({
+      where: { idempotencyKey },
+      include: { items: true },
+    });
+    if (duplicate) {
+      await this.assertIdempotentOrder(duplicate, guestSessionId, requestHash);
+      return duplicate;
+    }
+
+    const cart = await tx.cart.findUnique({
+      where: { id: input.cartId },
+      include: {
+        items: true,
+        guestSession: true,
+        outlet: { include: { property: true } },
+      },
+    });
     if (!cart || cart.guestSessionId !== guestSessionId || cart.status !== 'open') {
       throw new BadRequestException({
         error: { code: 'INVALID_CART', message: 'Cart not found or already placed' },
       });
     }
-
     if (cart.items.length === 0) {
       throw new BadRequestException({
         error: { code: 'EMPTY_CART', message: 'Cannot place an empty order' },
       });
     }
-
-    // Load outlet to get property
-    const outlet = await this.prisma.outlet.findUnique({
-      where: { id: cart.outletId },
-    });
-    if (!outlet)
-      throw new NotFoundException({
-        error: { code: 'OUTLET_NOT_FOUND', message: 'Outlet not found' },
-      });
-    if (!outlet.isAcceptingOrders) {
+    if (!cart.outlet.isAcceptingOrders || cart.outlet.status !== 'active') {
       throw new BadRequestException({
-        error: { code: 'OUTLET_PAUSED', message: outlet.pausedReason ?? 'Ordering is paused' },
+        error: {
+          code: 'OUTLET_PAUSED',
+          message: cart.outlet.pausedReason ?? 'Ordering is paused',
+        },
       });
     }
 
-    // Build order items with snapshots
+    if (input.paymentMethod === 'room_charge') {
+      const activeStay = verifiedStayId
+        ? await tx.roomStay.findFirst({
+            where: {
+              id: verifiedStayId,
+              roomId: cart.guestSession.roomId ?? undefined,
+              checkedOutAt: null,
+            },
+          })
+        : null;
+      if (!activeStay || !cart.guestSession.roomId) {
+        this.cartConflict(
+          'ROOM_CHARGE_VERIFICATION_FAILED',
+          'The verified room stay is no longer active',
+        );
+      }
+    }
+
+    const fulfilmentAt = this.fulfilmentTime(input.scheduledFor);
+    const activeWindow = resolveActiveDaypartWindow(
+      cart.outlet.daypartConfig,
+      cart.outlet.property.timeZone,
+      fulfilmentAt,
+    );
+    const activeDaypart = activeWindow?.daypart ?? 'all_day';
+    const preferences = this.preferences(cart.guestSession.dietaryPref);
+    const checkoutAcknowledgements = new Set(input.allergenAcknowledgements);
     const orderItems: Prisma.OrderItemCreateWithoutOrderInput[] = [];
+
     for (const cartItem of cart.items) {
-      const omi = await this.prisma.outletMenuItem.findFirst({
+      const menuItem = await tx.outletMenuItem.findFirst({
         where: { id: cartItem.outletMenuItemId, outletId: cart.outletId },
         include: {
-          menuItem: { include: { translations: true } },
+          menuItem: {
+            include: {
+              translations: {
+                where: { status: 'approved' },
+                orderBy: { version: 'desc' },
+              },
+              modifierGroups: { include: { options: true } },
+            },
+          },
           availability86s: {
-            where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            where: { OR: [{ expiresAt: null }, { expiresAt: { gt: fulfilmentAt } }] },
           },
         },
       });
-
-      if (!omi || omi.availability86s.length > 0) {
-        throw new BadRequestException({
-          error: {
-            code: 'ITEM_86D',
-            message: `Item ${cartItem.outletMenuItemId} is no longer available`,
-          },
-        });
+      if (!menuItem || !menuItem.isAvailable || menuItem.availability86s.length > 0) {
+        this.cartConflict('ITEM_UNAVAILABLE', 'An item is no longer available', cartItem.id);
+      }
+      const windows = parseItemDayparts(menuItem.availabilityWindows);
+      if (!windows.includes('all_day') && !windows.includes(activeDaypart)) {
+        this.cartConflict(
+          'DAYPART_UNAVAILABLE',
+          `An item is unavailable during ${activeDaypart}`,
+          cartItem.id,
+        );
+      }
+      if (menuItem.currency !== cart.outlet.property.baseCurrency) {
+        this.cartConflict('CURRENCY_MISMATCH', 'Item currency no longer matches the property');
       }
 
-      const baseName = omi.menuItem.baseNameI18n as Record<string, string>;
-      const translation = omi.menuItem.translations[0];
+      const selected = this.resolveModifiers(
+        menuItem.menuItem.modifierGroups,
+        cartItem.selectedModifiers as SelectedModifier[],
+      );
+      const conflicts = [...new Set([...menuItem.menuItem.allergenTags, ...selected.allergens])]
+        .filter((tag) => preferences.allergenExclusions.includes(tag as never))
+        .sort();
+      const storedAcknowledgements = new Set(cartItem.allergenAcknowledgements);
+      if (
+        conflicts.some((tag) => !storedAcknowledgements.has(tag)) ||
+        (conflicts.length > 0 && !checkoutAcknowledgements.has(cartItem.id))
+      ) {
+        this.cartConflict(
+          'ALLERGEN_ACK_REQUIRED',
+          'Explicit checkout acknowledgement is required for an allergen conflict',
+          cartItem.id,
+          { conflicts },
+        );
+      }
 
+      const currentPrice = this.pricing.computeLinePrice(
+        menuItem.priceMinor,
+        cartItem.quantity,
+        selected.deltas,
+      );
+      if (
+        currentPrice.unitPriceMinor !== cartItem.unitPriceMinor ||
+        currentPrice.linePriceMinor !== cartItem.linePriceMinor
+      ) {
+        this.cartConflict('PRICE_CHANGED', 'An item or modifier price has changed', cartItem.id);
+      }
+
+      const language = cart.guestSession.deviceLanguage;
+      const translation = menuItem.menuItem.translations.find(
+        (entry) => entry.language === language || entry.language === language.split('-')[0],
+      );
+      const baseName = menuItem.menuItem.baseNameI18n as Record<string, string>;
       orderItems.push({
-        outletMenuItemId: cartItem.outletMenuItemId,
+        outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
-          name: translation?.name ?? baseName?.en ?? 'Unknown',
-          allergenTags: omi.menuItem.allergenTags,
-          dietaryTags: omi.menuItem.dietaryTags,
+          name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
+          allergenTags: menuItem.menuItem.allergenTags,
+          dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
+          allergenAcknowledgements: cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
         },
         quantity: cartItem.quantity,
@@ -137,218 +508,207 @@ export class OrderService {
       });
     }
 
-    // Compute totals
     const totals = this.pricing.computeTotals(
-      orderItems.map((i) => ({ linePriceMinor: i.linePriceMinor })),
+      orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
+      this.pricing.policyFrom(cart.outlet.property),
     );
+    const subtotal = Number(totals.itemsSubtotal);
+    const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
+    const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
+    if (minOrder !== null && minOrder !== undefined && subtotal < minOrder) {
+      this.cartConflict('MIN_ORDER', `Minimum order is ${minOrder} minor units`);
+    }
+    if (maxOrder !== null && maxOrder !== undefined && subtotal > maxOrder) {
+      this.cartConflict('MAX_ORDER', `Maximum order is ${maxOrder} minor units`);
+    }
 
-    // Generate human-readable order number (per outlet/day sequence)
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const count = await this.prisma.order.count({
-      where: {
+    const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
+    await tx.$executeRaw(Prisma.sql`
+      SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
+    `);
+    const prefix = `${cart.outletId.slice(0, 4).toUpperCase()}-${datePart.replaceAll('-', '')}-`;
+    const count = await tx.order.count({
+      where: { outletId: cart.outletId, number: { startsWith: prefix } },
+    });
+    const orderNumber = `${prefix}${String(count + 1).padStart(4, '0')}`;
+
+    const initialStatus = input.paymentMethod === 'card' ? 'cart_pending' : 'placed';
+    const order = await tx.order.create({
+      data: {
+        propertyId: cart.outlet.propertyId,
         outletId: cart.outletId,
-        placedAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
+        guestSessionId,
+        roomId: cart.guestSession.roomId,
+        roomStayId: verifiedStayId,
+        tableId: cart.guestSession.tableId,
+        number: orderNumber,
+        status: initialStatus,
+        placedAt: new Date(),
+        subtotalMinor: subtotal,
+        taxMinor: Number(totals.ofWhichVat),
+        serviceChargeMinor: Number(totals.serviceCharge),
+        totalMinor: Number(totals.total),
+        currency: cart.outlet.property.baseCurrency,
+        paymentMethod: input.paymentMethod,
+        invoiceType: input.buyer?.kind ?? 'b2c',
+        buyerTin: input.buyer?.tin,
+        buyerName: input.buyer?.name,
+        deliveryEtaSeconds: cart.outlet.leadTimeMinutes * 60,
+        idempotencyKey,
+        idempotencyRequestHash: requestHash,
+        items: { create: orderItems },
+      },
+      include: { items: true },
+    });
+    await tx.orderEvent.create({
+      data: {
+        orderId: order.id,
+        fromStatus: null,
+        toStatus: initialStatus,
+        actorType: 'guest',
+        actorId: guestSessionId,
+        revision: 1,
       },
     });
-    const orderNumber = `${today}-${String(count + 1).padStart(4, '0')}`;
-
-    // Create order in a transaction
-    const order = await this.prisma.$transaction(async (tx) => {
-      const newOrder = await tx.order.create({
-        data: {
-          propertyId: outlet.propertyId,
-          outletId: cart.outletId,
-          guestSessionId,
-          roomId: cart.guestSession.roomId,
-          tableId: cart.guestSession.tableId,
-          number: orderNumber,
-          status: 'placed',
-          placedAt: new Date(),
-          subtotalMinor: Number(totals.itemsSubtotal),
-          taxMinor: Number(totals.ofWhichVat),
-          serviceChargeMinor: Number(totals.serviceCharge),
-          totalMinor: Number(totals.total),
-          currency: 'NGN',
-          paymentMethod: input.paymentMethod,
-          deliveryEtaSeconds: outlet.leadTimeMinutes * 60,
-          idempotencyKey: idempotencyKey ?? null,
-          items: {
-            create: orderItems,
-          },
-        },
-        include: { items: true },
-      });
-
-      // Write initial OrderEvent
-      await tx.orderEvent.create({
-        data: {
-          orderId: newOrder.id,
-          fromStatus: null,
-          toStatus: 'placed',
-          actorType: 'guest',
-          actorId: guestSessionId,
-          revision: 1,
-        },
-      });
-
-      // Mark cart as placed
-      await tx.cart.update({
-        where: { id: cart.id },
-        data: { status: 'placed' },
-      });
-
-      return newOrder;
+    const cartUpdate = await tx.cart.updateMany({
+      where: { id: cart.id, status: 'open' },
+      data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
     });
-
-    // Handle SMS consent if provided (FR-GS-008)
-    if (input.notify?.smsOptIn && input.notify.phone) {
-      await this.prisma.consentRecord.create({
-        data: {
-          guestSessionId,
-          scope: 'sms',
-          granted: true,
-          version: input.notify.consentVersion,
-        },
-      });
-      // Store encrypted phone (simplified — production uses real encryption)
-      const retentionDays = 30;
-      await this.prisma.guestSession.update({
-        where: { id: guestSessionId },
-        data: {
-          notifyPhoneEnc: input.notify.phone,
-          notifyPhonePurgeAt: new Date(Date.now() + retentionDays * 86400000),
-        },
-      });
-    }
-
-    this.logger.log(`Order ${order.number} placed for outlet ${cart.outletId}`);
-
-    return this.formatOrderResponse(order);
+    if (cartUpdate.count !== 1) this.revisionConflict();
+    return order;
   }
 
-  /** Transition an order's status (FR-OL-002). */
-  async transitionStatus(
-    orderId: string,
-    newStatus: string,
-    actorType: string,
-    actorId?: string,
-    note?: string,
+  private resolveModifiers(
+    groups: Array<{
+      id: string;
+      type: string;
+      min: number;
+      max: number | null;
+      options: Array<{ id: string; priceDeltaMinor: number; allergenTags: string[] }>;
+    }>,
+    selectedModifiers: SelectedModifier[],
   ) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order)
-      throw new NotFoundException({
-        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
-      });
+    const deltas: number[] = [];
+    const allergens: string[] = [];
+    const counts = new Map<string, number>();
+    const selectedKeys = new Set<string>();
+    for (const selected of selectedModifiers) {
+      const group = groups.find((entry) => entry.id === selected.groupId);
+      const option = group?.options.find((entry) => entry.id === selected.optionId);
+      if (!group || !option) this.cartConflict('INVALID_MODIFIER', 'A modifier is invalid');
+      const key = `${selected.groupId}:${selected.optionId}`;
+      if (selectedKeys.has(key)) this.cartConflict('INVALID_MODIFIER', 'Duplicate modifier');
+      selectedKeys.add(key);
+      counts.set(group.id, (counts.get(group.id) ?? 0) + selected.qty);
+      deltas.push(option.priceDeltaMinor * selected.qty);
+      allergens.push(...option.allergenTags);
+    }
+    for (const group of groups) {
+      const count = counts.get(group.id) ?? 0;
+      const max = group.type === 'single' ? Math.min(group.max ?? 1, 1) : group.max;
+      if (count < group.min || (max !== null && max !== undefined && count > max)) {
+        this.cartConflict('INVALID_MODIFIER', 'Modifier selection limits changed');
+      }
+    }
+    return { deltas, allergens };
+  }
 
-    if (!isValidOrderTransition(order.status, newStatus)) {
+  private fulfilmentTime(value: string | null) {
+    if (!value) return new Date();
+    const scheduled = new Date(value);
+    const now = Date.now();
+    if (!Number.isFinite(scheduled.getTime()) || scheduled.getTime() < now - 60_000) {
       throw new BadRequestException({
+        error: { code: 'INVALID_SCHEDULE', message: 'Scheduled time must be in the future' },
+      });
+    }
+    if (scheduled.getTime() > now + 30 * 86_400_000) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_SCHEDULE', message: 'Scheduled time cannot exceed 30 days' },
+      });
+    }
+    return scheduled;
+  }
+
+  private async assertIdempotentOrder(
+    order: { guestSessionId: string | null; idempotencyRequestHash: string | null },
+    guestSessionId: string,
+    requestHash: string,
+  ) {
+    if (order.guestSessionId !== guestSessionId) {
+      throw new ConflictException({
+        error: { code: 'IDEMPOTENCY_KEY_REUSED', message: 'Idempotency key is already in use' },
+      });
+    }
+    this.assertRequestHash(order.idempotencyRequestHash, requestHash);
+  }
+
+  private assertRequestHash(existing: string | null, requestHash: string) {
+    if (!existing || existing !== requestHash) {
+      throw new ConflictException({
         error: {
-          code: 'INVALID_TRANSITION',
-          message: `Cannot transition from ${order.status} to ${newStatus}`,
+          code: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+          message: 'Idempotency key was reused with a different request',
         },
       });
     }
-
-    const newRevision = order.revision + 1;
-    const timestampField = this.getTimestampField(newStatus);
-
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const updatedOrder = await tx.order.update({
-        where: { id: orderId },
-        data: {
-          status: newStatus,
-          revision: newRevision,
-          ...(timestampField ? { [timestampField]: new Date() } : {}),
-          ...(newStatus === 'cancelled' ? { cancelReason: note } : {}),
-        },
-        include: { items: true },
-      });
-
-      await tx.orderEvent.create({
-        data: {
-          orderId,
-          fromStatus: order.status,
-          toStatus: newStatus,
-          actorType,
-          actorId,
-          note,
-          revision: newRevision,
-        },
-      });
-
-      return updatedOrder;
-    });
-
-    return this.formatOrderResponse(updated);
   }
 
-  async cancelByGuest(orderId: string, guestSessionId: string) {
-    const order = await this.prisma.order.findFirst({
-      where: { id: orderId, guestSessionId },
-    });
-    if (!order) {
-      throw new NotFoundException({
-        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
+  private async applyNotificationConsent(guestSessionId: string, input: PlaceOrderInput) {
+    if (!input.notify) return;
+    if (input.notify.smsOptIn && input.notify.phone) {
+      await this.consentService.grantSmsConsent(
+        guestSessionId,
+        input.notify.phone,
+        input.notify.consentVersion,
+      );
+    } else {
+      await this.consentService.updateConsent(guestSessionId, {
+        scope: 'sms',
+        granted: false,
+        version: input.notify.consentVersion,
       });
     }
-
-    return this.transitionStatus(orderId, 'cancelled', 'guest', guestSessionId, 'Guest cancelled');
   }
 
-  /** GET /orders/:id — order detail (FR-PE-001). */
-  async getOrder(orderId: string, guestSessionId?: string) {
+  private async completePlacementSideEffects(
+    order: { id: string; paymentMethod: string; invoiceType: string },
+    guestSessionId: string,
+    input: PlaceOrderInput,
+  ) {
+    await this.applyNotificationConsent(guestSessionId, input);
+    if (order.invoiceType !== 'b2c') await this.firsService.prepareOrder(order.id);
+    if (order.paymentMethod === 'room_charge') await this.pmsService.postFolio(order.id);
+  }
+
+  private async settleFinancialRevision(orderId: string) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true, events: { orderBy: { createdAt: 'asc' } } },
+      select: { paymentMethod: true, invoiceType: true, status: true },
     });
-    if (!order || (guestSessionId && order.guestSessionId !== guestSessionId)) {
-      throw new NotFoundException({
-        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
-      });
+    if (!order) this.orderNotFound();
+    if (order.invoiceType !== 'b2c') {
+      await this.firsService.prepareOrder(orderId);
+    } else if (order.status === 'completed') {
+      await this.firsService.transmitB2C(orderId);
     }
-    return this.formatOrderResponse(order);
+    if (order?.paymentMethod === 'room_charge') await this.pmsService.postFolio(orderId);
   }
 
-  /** POST /orders/:id/tip — add tip post-delivery (FR-PA-006). */
-  async addTip(orderId: string, tipMinor: number, guestSessionId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order || order.guestSessionId !== guestSessionId) {
-      throw new NotFoundException({
-        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
-      });
-    }
-
-    if (!Number.isSafeInteger(tipMinor) || tipMinor < 0) {
-      throw new BadRequestException({
-        error: { code: 'INVALID_TIP', message: 'Tip must be a non-negative integer' },
-      });
-    }
-
-    if (order.status !== 'delivered' && order.status !== 'completed') {
-      throw new BadRequestException({
-        error: { code: 'NOT_DELIVERED', message: 'Tip can only be added after delivery' },
-      });
-    }
-
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: {
-        tipMinor,
-        totalMinor: order.totalMinor + tipMinor - (order.tipMinor ?? 0),
-      },
-    });
-  }
-
-  /** List orders by session. */
-  async listBySession(guestSessionId: string) {
-    return this.prisma.order.findMany({
-      where: { guestSessionId },
-      include: { items: true },
-      orderBy: { placedAt: 'desc' },
-    });
+  private preferences(value: Prisma.JsonValue): GuestDietaryPreferences {
+    const candidate = value as Partial<GuestDietaryPreferences> | null;
+    return {
+      allergenExclusions: Array.isArray(candidate?.allergenExclusions)
+        ? candidate.allergenExclusions
+        : [],
+      dietaryRequirements: Array.isArray(candidate?.dietaryRequirements)
+        ? candidate.dietaryRequirements
+        : [],
+    };
   }
 
   private formatOrderResponse(order: any) {
+    const record = order.firsRecords?.[0] ?? null;
     return {
       order: {
         id: order.id,
@@ -367,29 +727,90 @@ export class OrderService {
           itemsSubtotal: String(order.subtotalMinor),
           ofWhichVat: String(order.taxMinor),
           serviceCharge: String(order.serviceChargeMinor),
-          gratuity: order.tipMinor ? String(order.tipMinor) : null,
+          gratuity: order.tipMinor === null ? null : String(order.tipMinor),
           total: String(order.totalMinor),
         },
       },
+      firs: record
+        ? {
+            provider: record.provider,
+            invoiceType: record.invoiceType,
+            status: record.status,
+            invoiceNumber: record.invoiceNumber,
+            merchantTin: record.merchantTin,
+            buyer:
+              record.buyerTin && record.buyerName
+                ? { tin: record.buyerTin, name: record.buyerName }
+                : null,
+            firsReference: record.firsReference,
+            firsQr: record.firsQr,
+            transmittedAt: record.transmittedAt?.toISOString() ?? null,
+            clearedAt: record.clearedAt?.toISOString() ?? null,
+            reportedAt: record.reportedAt?.toISOString() ?? null,
+          }
+        : null,
       etaSeconds: order.deliveryEtaSeconds ?? 0,
       status: order.status,
     };
   }
 
   private getTimestampField(status: string): string | null {
-    switch (status) {
-      case 'accepted':
-        return 'acceptedAt';
-      case 'ready':
-        return 'readyAt';
-      case 'out_for_delivery':
-        return 'outAt';
-      case 'delivered':
-        return 'deliveredAt';
-      case 'cancelled':
-        return 'cancelledAt';
-      default:
-        return null;
-    }
+    const fields: Record<string, string> = {
+      accepted: 'acceptedAt',
+      ready: 'readyAt',
+      out_for_delivery: 'outAt',
+      delivered: 'deliveredAt',
+      cancelled: 'cancelledAt',
+    };
+    return fields[status] ?? null;
   }
+
+  private cartConflict(
+    code: string,
+    message: string,
+    itemId?: string,
+    extra?: Record<string, unknown>,
+  ): never {
+    throw new ConflictException({
+      error: { code, message, details: { ...(itemId ? { itemId } : {}), ...extra } },
+    });
+  }
+
+  private orderNotFound(): never {
+    throw new NotFoundException({
+      error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
+    });
+  }
+
+  private revisionConflict(): never {
+    throw new ConflictException({
+      error: { code: 'REVISION_CONFLICT', message: 'The resource changed concurrently' },
+    });
+  }
+}
+
+function canonicalHash(value: unknown) {
+  return createHash('sha256').update(canonicalJson(value)).digest('hex');
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+    .join(',')}}`;
+}
+
+function localDatePart(date: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  return `${value('year')}-${value('month')}-${value('day')}`;
 }

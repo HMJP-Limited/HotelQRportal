@@ -1,0 +1,431 @@
+import { ConflictException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaClient } from '@prisma/client';
+import type { PlaceOrderInput } from '@hotelqr/contracts';
+import { createHash, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AuditService } from '../audit/audit.service.js';
+import { CartService } from '../cart/cart.service.js';
+import { PricingService } from '../cart/pricing.service.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { ConsentService } from '../consent/consent.service.js';
+import type { FirsInvoicePayload, FirsProviderAdapter } from '../firs/firs.adapters.js';
+import { FirsService } from '../firs/firs.service.js';
+import { PmsService } from '../pms/pms.service.js';
+import { RoomChargeService } from '../pms/room-charge.service.js';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { OrderService } from './order.service.js';
+
+const prisma = new PrismaClient();
+const marker = randomUUID().slice(0, 8);
+const config = new ConfigService({
+  nodeEnv: 'test',
+  hotel: {
+    brandName: 'M2 Folio Integration Hotel',
+    vatRate: 0.075,
+    serviceChargeRate: 0.1,
+    guestLanguages: ['en', 'pcm'],
+  },
+  firs: {
+    mode: 'sandbox',
+    provider: 'nibss_ninvoicex',
+    merchantTin: '12345678-0001',
+  },
+  pms: { adapter: 'local_ledger' },
+  privacy: {
+    encryptionKey: Buffer.alloc(32, 7).toString('base64'),
+    encryptionKeyId: 'room-folio-integration-v1',
+  },
+  guestPhoneRetentionDays: 30,
+  orderCancelGraceMinutes: 5,
+});
+
+let providerShouldFail = false;
+const firsAdapter: FirsProviderAdapter = {
+  async transmit(invoice: FirsInvoicePayload) {
+    if (providerShouldFail) throw new Error('simulated provider outage');
+    const suffix = createHash('sha256').update(invoice.invoiceNumber).digest('hex').slice(0, 12);
+    return {
+      firsReference: `FIRS-INT-${suffix}`,
+      firsQr: `https://verify.integration.invalid/${suffix}`,
+      providerResponse: { integration: true },
+    };
+  },
+  async checkStatus() {
+    return 'reported';
+  },
+};
+
+const pricing = new PricingService(config);
+const carts = new CartService(prisma, pricing);
+const encryption = new PhoneEncryptionService(config);
+const audit = new AuditService(prisma);
+const consent = new ConsentService(prisma, encryption, config);
+const roomCharges = new RoomChargeService(prisma, encryption, audit);
+const pms = new PmsService(prisma, config);
+const firs = new FirsService(prisma, config, audit, firsAdapter);
+const orders = new OrderService(prisma, pricing, carts, consent, roomCharges, pms, firs, config);
+
+let propertyId: string;
+let outletId: string;
+let roomId: string;
+let guestSessionId: string;
+let menuItemId: string;
+let outletMenuItemId: string;
+let stayId: string;
+let successfulOrderId: string;
+let blockedOrderId: string;
+
+const staff = (): StaffUserData => ({
+  id: `front-desk-${marker}`,
+  email: `front-desk-${marker}@integration.invalid`,
+  name: 'Integration Front Desk',
+  propertyId,
+  roles: [{ role: 'manager', propertyId }],
+});
+
+describe.sequential('M-2 verified room charge → FIRS clearance → local folio', () => {
+  beforeAll(async () => {
+    await prisma.$connect();
+    const property = await prisma.property.create({
+      data: {
+        name: `Room Folio Hotel ${marker}`,
+        baseCurrency: 'NGN',
+        timeZone: 'Africa/Lagos',
+        taxConfig: { vatRate: '0.075' },
+        serviceChargePolicy: { rate: '0.10' },
+      },
+    });
+    propertyId = property.id;
+    const outlet = await prisma.outlet.create({
+      data: {
+        propertyId,
+        nameI18n: { en: 'In-room Dining' },
+        type: 'in_room_dining',
+        daypartConfig: [{ daypart: 'all_day', start: '00:00', end: '00:00' }],
+      },
+    });
+    outletId = outlet.id;
+    const room = await prisma.room.create({
+      data: { propertyId, number: '1204', floor: '12' },
+    });
+    roomId = room.id;
+    const item = await prisma.menuItem.create({
+      data: {
+        propertyId,
+        sku: `FOLIO-DINNER-${marker}`,
+        baseNameI18n: { en: 'Folio dinner' },
+        baseDescI18n: { en: 'Room-folio integration fixture' },
+        allergenTags: [],
+        dietaryTags: [],
+      },
+    });
+    menuItemId = item.id;
+    const binding = await prisma.outletMenuItem.create({
+      data: {
+        outletId,
+        menuItemId,
+        priceMinor: 1_075_000,
+        currency: 'NGN',
+        availabilityWindows: ['all_day'],
+      },
+    });
+    outletMenuItemId = binding.id;
+    const session = await prisma.guestSession.create({
+      data: {
+        outletId,
+        roomId,
+        qrToken: `room-folio-${marker}`,
+        signedTokenHash: `room-folio-${marker}`,
+        deviceLanguage: 'en',
+      },
+    });
+    guestSessionId = session.id;
+  });
+
+  it('stores only a keyed guest-name digest and exposes a non-sensitive stay response', async () => {
+    const stay = await roomCharges.syncStay(
+      {
+        roomId,
+        guestName: 'Adaeze Okafor',
+        folioRef: `FOLIO-${marker}`,
+      },
+      staff(),
+    );
+    stayId = stay.id;
+
+    expect(stay).not.toHaveProperty('guestName');
+    expect(stay).not.toHaveProperty('guestNameDigest');
+    const stored = await prisma.roomStay.findUniqueOrThrow({ where: { id: stayId } });
+    expect(stored.guestNameDigest).toBe(
+      encryption.blindIndex('room-charge-guest-name', '  ADAEZE   OKAFOR  '),
+    );
+    expect(stored.guestNameDigest).not.toContain('adaeze');
+  });
+
+  it('uses one generic failure for either a wrong room or a wrong guest name', async () => {
+    for (const verification of [
+      { roomNumber: '1204', guestName: 'Wrong Guest' },
+      { roomNumber: '9999', guestName: 'Adaeze Okafor' },
+    ]) {
+      await expect(roomCharges.verify(guestSessionId, verification)).rejects.toMatchObject({
+        response: {
+          error: {
+            code: 'ROOM_CHARGE_VERIFICATION_FAILED',
+            message: 'Room number and guest name could not be verified',
+          },
+        },
+      });
+    }
+  });
+
+  it('pre-clears a B2B invoice, posts the exact folio total, and replays idempotently', async () => {
+    const cart = await createCartItem();
+    const input = roomOrderInput(cart.cartId, cart.itemId);
+    const idempotencyKey = `room-success-${marker}`;
+    const first = await orders.placeOrder(guestSessionId, input, idempotencyKey);
+    const replay = await orders.placeOrder(guestSessionId, input, idempotencyKey);
+    successfulOrderId = first.order.id;
+
+    expect(replay.order.id).toBe(successfulOrderId);
+    expect(first.order).toMatchObject({
+      status: 'placed',
+      totalsMinor: {
+        itemsSubtotal: '1075000',
+        ofWhichVat: '75000',
+        serviceCharge: '100000',
+        total: '1175000',
+      },
+    });
+    const [record, posting, recordCount, postingCount] = await Promise.all([
+      prisma.firsInvoiceRecord.findFirstOrThrow({ where: { orderId: successfulOrderId } }),
+      prisma.pmsPosting.findFirstOrThrow({ where: { orderId: successfulOrderId } }),
+      prisma.firsInvoiceRecord.count({ where: { orderId: successfulOrderId } }),
+      prisma.pmsPosting.count({ where: { orderId: successfulOrderId } }),
+    ]);
+    expect(record).toMatchObject({
+      invoiceType: 'b2b',
+      invoiceRevision: 1,
+      status: 'cleared',
+      merchantTin: '12345678-0001',
+      buyerTin: '99887766-0001',
+      buyerName: 'Buyer Limited',
+      sandbox: true,
+      attempts: 1,
+    });
+    expect(record.firsReference).toMatch(/^FIRS-INT-/);
+    expect(record.firsQr).toMatch(/^https:\/\/verify\.integration\.invalid\//);
+    await expect(orders.getReceipt(successfulOrderId, guestSessionId)).resolves.toMatchObject({
+      order: { id: successfulOrderId },
+      firs: {
+        invoiceType: 'b2b',
+        status: 'cleared',
+        merchantTin: '12345678-0001',
+        buyer: { tin: '99887766-0001', name: 'Buyer Limited' },
+      },
+    });
+    expect(posting).toMatchObject({
+      pmsVendor: 'local_ledger',
+      pmsFolioRef: `FOLIO-${marker}`,
+      amountMinor: 1_175_000,
+      status: 'posted',
+      attempts: 1,
+    });
+    expect(recordCount).toBe(1);
+    expect(postingCount).toBe(1);
+  });
+
+  it('creates an immutable financial revision and posts only the room-tip delta', async () => {
+    for (const status of ['accepted', 'preparing', 'ready', 'out_for_delivery', 'delivered']) {
+      await orders.transitionStatus(successfulOrderId, status, 'staff', staff().id);
+    }
+    const key = `room-tip-${marker}`;
+    const first = await orders.addTip(successfulOrderId, 20_000, guestSessionId, key);
+    const replay = await orders.addTip(successfulOrderId, 20_000, guestSessionId, key);
+    expect(replay.order.totalsMinor).toEqual(first.order.totalsMinor);
+
+    const [storedOrder, records, postings] = await Promise.all([
+      prisma.order.findUniqueOrThrow({ where: { id: successfulOrderId } }),
+      prisma.firsInvoiceRecord.findMany({
+        where: { orderId: successfulOrderId },
+        orderBy: { invoiceRevision: 'asc' },
+      }),
+      prisma.pmsPosting.findMany({
+        where: { orderId: successfulOrderId, status: 'posted' },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    expect(storedOrder).toMatchObject({
+      financialRevision: 2,
+      tipMinor: 20_000,
+      totalMinor: 1_195_000,
+    });
+    expect(records).toHaveLength(2);
+    expect(records.map((record) => record.invoiceRevision)).toEqual([1, 2]);
+    expect(records[0]!.payload).toMatchObject({ totalMinor: 1_175_000 });
+    expect(records[1]).toMatchObject({
+      invoiceNumber: expect.stringMatching(/-R2$/),
+      status: 'cleared',
+    });
+    expect(records[1]!.payload).toMatchObject({
+      totalMinor: 1_195_000,
+      lineItems: expect.arrayContaining([
+        expect.objectContaining({ description: 'Gratuity', lineTotalMinor: 20_000 }),
+      ]),
+    });
+    expect(postings.map((posting) => posting.amountMinor)).toEqual([1_175_000, 20_000]);
+  });
+
+  it('holds the folio on provider failure and releases it only after an audited override', async () => {
+    providerShouldFail = true;
+    const cart = await createCartItem();
+    const placed = await orders.placeOrder(
+      guestSessionId,
+      roomOrderInput(cart.cartId, cart.itemId),
+      `room-blocked-${marker}`,
+    );
+    blockedOrderId = placed.order.id;
+
+    const failed = await prisma.firsInvoiceRecord.findFirstOrThrow({
+      where: { orderId: blockedOrderId },
+    });
+    expect(failed).toMatchObject({
+      status: 'failed',
+      errorCode: 'PROVIDER_UNAVAILABLE',
+      attempts: 1,
+    });
+    expect(await prisma.pmsPosting.count({ where: { orderId: blockedOrderId } })).toBe(0);
+    await expect(pms.postFolio(blockedOrderId)).resolves.toEqual({
+      blocked: true,
+      reason: 'awaiting_firs_clearance',
+    });
+    await expect(orders.getReceipt(blockedOrderId, guestSessionId)).rejects.toMatchObject({
+      response: { error: { code: 'AWAITING_FIRS_CLEARANCE' } },
+    });
+
+    const reason = 'Provider outage approved by the duty manager at end of shift';
+    await firs.overrideClearance(failed.id, reason, staff());
+    await expect(pms.postFolio(blockedOrderId)).resolves.toMatchObject({ status: 'posted' });
+    await expect(orders.getReceipt(blockedOrderId, guestSessionId)).resolves.toMatchObject({
+      order: { id: blockedOrderId },
+      firs: { status: 'failed' },
+    });
+    const auditEntry = await prisma.auditLog.findFirstOrThrow({
+      where: { targetId: failed.id, action: 'firs.clearance_overridden' },
+    });
+    expect(auditEntry).toMatchObject({
+      actorId: staff().id,
+      propertyId,
+      reason,
+      targetType: 'firs_invoice_record',
+    });
+  });
+
+  it('keeps B2C ordering non-blocking and reports the invoice when service completes', async () => {
+    providerShouldFail = false;
+    const cart = await createCartItem();
+    const placed = await orders.placeOrder(
+      guestSessionId,
+      {
+        cartId: cart.cartId,
+        paymentMethod: 'cash_on_delivery',
+        scheduledFor: null,
+        allergenAcknowledgements: [],
+        buyer: null,
+        roomCharge: null,
+        notify: null,
+      },
+      `b2c-report-${marker}`,
+    );
+    expect(placed).toMatchObject({ order: { status: 'placed' }, firs: null });
+    expect(await prisma.firsInvoiceRecord.count({ where: { orderId: placed.order.id } })).toBe(0);
+
+    for (const status of [
+      'accepted',
+      'preparing',
+      'ready',
+      'out_for_delivery',
+      'delivered',
+      'completed',
+    ]) {
+      await orders.transitionStatus(placed.order.id, status, 'staff', staff().id);
+    }
+    const completed = await orders.getReceipt(placed.order.id, guestSessionId);
+    expect(completed).toMatchObject({
+      order: { status: 'completed' },
+      firs: {
+        invoiceType: 'b2c',
+        status: 'reported',
+        buyer: null,
+        merchantTin: '12345678-0001',
+      },
+    });
+    expect(await prisma.firsInvoiceRecord.count({ where: { orderId: placed.order.id } })).toBe(1);
+  });
+
+  it('invalidates room-charge verification immediately after checkout', async () => {
+    await expect(roomCharges.checkout(roomId, staff())).resolves.toEqual({ checkedOut: true });
+    const cart = await createCartItem();
+
+    await expect(
+      orders.placeOrder(
+        guestSessionId,
+        roomOrderInput(cart.cartId, cart.itemId),
+        `room-after-checkout-${marker}`,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(
+      await prisma.order.count({ where: { idempotencyKey: `room-after-checkout-${marker}` } }),
+    ).toBe(0);
+  });
+
+  afterAll(async () => {
+    if (propertyId) {
+      const orderIds = (
+        await prisma.order.findMany({ where: { propertyId }, select: { id: true } })
+      ).map((order) => order.id);
+      await prisma.idempotencyRecord.deleteMany({ where: { resourceId: { in: orderIds } } });
+      await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.pmsPosting.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.firsInvoiceRecord.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+      await prisma.cartItem.deleteMany({ where: { cart: { guestSessionId } } });
+      await prisma.cart.deleteMany({ where: { guestSessionId } });
+      await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
+      await prisma.guestSession.deleteMany({ where: { id: guestSessionId } });
+      await prisma.roomStay.deleteMany({ where: { roomId } });
+      await prisma.auditLog.deleteMany({ where: { propertyId } });
+      await prisma.outletMenuItem.deleteMany({ where: { outletId } });
+      await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.room.deleteMany({ where: { id: roomId } });
+      await prisma.outlet.deleteMany({ where: { id: outletId } });
+      await prisma.property.deleteMany({ where: { id: propertyId } });
+    }
+    await prisma.$disconnect();
+  });
+});
+
+async function createCartItem() {
+  const cart = await carts.addItem(guestSessionId, outletId, {
+    outletMenuItemId,
+    quantity: 1,
+    selectedModifiers: [],
+    notes: null,
+    allergenAcknowledgements: [],
+  });
+  return { cartId: cart.cartId, itemId: cart.items[0]!.id };
+}
+
+function roomOrderInput(cartId: string, cartItemId: string): PlaceOrderInput {
+  return {
+    cartId,
+    paymentMethod: 'room_charge',
+    scheduledFor: null,
+    allergenAcknowledgements: [cartItemId],
+    buyer: { tin: '99887766-0001', name: 'Buyer Limited', kind: 'b2b' },
+    roomCharge: { roomNumber: ' 1204 ', guestName: 'adaeze   okafor' },
+    notify: null,
+  };
+}

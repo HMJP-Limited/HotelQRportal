@@ -1,7 +1,17 @@
-import { Controller, Get, Post, Body, Param, HttpCode, Headers, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { OrderService } from './order.service.js';
-import { PlaceOrderInputSchema } from '@hotelqr/contracts';
-import type { PlaceOrderInput } from '@hotelqr/contracts';
+import { AddTipInputSchema, IdempotencyKeySchema, PlaceOrderInputSchema } from '@hotelqr/contracts';
+import type { AddTipInput, PlaceOrderInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
@@ -19,13 +29,19 @@ export class OrderController {
     @Body(new ZodValidationPipe(PlaceOrderInputSchema)) body: PlaceOrderInput,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.orderService.placeOrder(session.id, body, idempotencyKey);
+    return this.orderService.placeOrder(session.id, body, this.idempotencyKey(idempotencyKey));
   }
 
   /** GET /api/v1/orders/:id — order detail + status (FR-PE-001). */
   @Get(':id')
   async getOrder(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
     return this.orderService.getOrder(id, session.id);
+  }
+
+  /** GET /api/v1/orders/:id/receipt — enforce payment and FIRS issuance gates. */
+  @Get(':id/receipt')
+  async getReceipt(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
+    return this.orderService.getReceipt(id, session.id);
   }
 
   /** POST /api/v1/orders/:id/cancel — cancel within grace window. */
@@ -41,14 +57,33 @@ export class OrderController {
   async addTip(
     @GuestSession() session: GuestSessionData,
     @Param('id') id: string,
-    @Body() body: { amountMinor: number },
+    @Body(new ZodValidationPipe(AddTipInputSchema)) body: AddTipInput,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.orderService.addTip(id, body.amountMinor, session.id);
+    return this.orderService.addTip(
+      id,
+      body.amountMinor,
+      session.id,
+      this.idempotencyKey(idempotencyKey),
+    );
   }
 
   /** GET /api/v1/orders — list guest's orders. */
   @Get()
   async listOrders(@GuestSession() session: GuestSessionData) {
     return this.orderService.listBySession(session.id);
+  }
+
+  private idempotencyKey(value?: string) {
+    const parsed = IdempotencyKeySchema.safeParse(value);
+    if (!parsed.success) {
+      throw new BadRequestException({
+        error: {
+          code: 'IDEMPOTENCY_KEY_REQUIRED',
+          message: 'A valid Idempotency-Key header is required',
+        },
+      });
+    }
+    return parsed.data;
   }
 }

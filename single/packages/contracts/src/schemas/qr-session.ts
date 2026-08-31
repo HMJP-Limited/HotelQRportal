@@ -1,22 +1,6 @@
 import { z } from 'zod';
-
-/** Language tags we render. See `14-nigeria-market-fit.md` §4. */
-export const LanguageTagSchema = z.enum([
-  'en',
-  'en-NG',
-  'pcm',
-  'yo',
-  'ha',
-  'ig',
-  'fr',
-  'de',
-  'es',
-  'pt-BR',
-  'zh-CN',
-  'ja',
-  'ar',
-]);
-export type LanguageTag = z.infer<typeof LanguageTagSchema>;
+import { LanguageTagSchema } from './language.js';
+import { AllergenTagSchema, DietaryTagSchema } from './menu.js';
 
 /**
  * The `qrToken` body exchanged for a guest session at `POST /session`
@@ -47,12 +31,70 @@ export const UpdateSessionLanguageSchema = z.object({
 });
 export type UpdateSessionLanguage = z.infer<typeof UpdateSessionLanguageSchema>;
 
-export const NotifyConsentSchema = z.object({
-  smsOptIn: z.boolean(),
-  phone: z
-    .string()
-    .regex(/^\+\d{6,15}$/)
-    .nullable(),
-  consentVersion: z.string().min(1),
+/** Server-persisted "safe for me" preferences used by the cart safety guard. */
+export const GuestDietaryPreferencesSchema = z.object({
+  allergenExclusions: z.array(AllergenTagSchema).max(AllergenTagSchema.options.length),
+  dietaryRequirements: z.array(DietaryTagSchema).max(DietaryTagSchema.options.length),
 });
+export type GuestDietaryPreferences = z.infer<typeof GuestDietaryPreferencesSchema>;
+
+export const UpdateSessionPreferencesSchema = GuestDietaryPreferencesSchema;
+export type UpdateSessionPreferences = z.infer<typeof UpdateSessionPreferencesSchema>;
+
+export const NotifyConsentSchema = z
+  .object({
+    smsOptIn: z.boolean(),
+    phone: z
+      .string()
+      .regex(/^\+\d{6,15}$/)
+      .nullable(),
+    consentVersion: z.string().min(1),
+  })
+  .superRefine((value, context) => {
+    if (value.smsOptIn && !value.phone) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Phone is required when SMS opt-in is granted',
+      });
+    }
+    if (!value.smsOptIn && value.phone) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Phone must be omitted when SMS opt-in is not granted',
+      });
+    }
+  });
 export type NotifyConsent = z.infer<typeof NotifyConsentSchema>;
+
+export const ConsentScopeSchema = z.enum(['analytics', 'marketing', 'sms']);
+export type ConsentScope = z.infer<typeof ConsentScopeSchema>;
+
+export const UpdateConsentSchema = z
+  .object({
+    scope: ConsentScopeSchema,
+    granted: z.boolean(),
+    version: z.string().trim().min(1).max(64),
+    phone: z
+      .string()
+      .regex(/^\+\d{6,15}$/)
+      .optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.scope === 'sms' && value.granted && !value.phone) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Phone is required for SMS consent',
+      });
+    }
+    if ((value.scope !== 'sms' || !value.granted) && value.phone) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['phone'],
+        message: 'Phone is accepted only with granted SMS consent',
+      });
+    }
+  });
+export type UpdateConsent = z.infer<typeof UpdateConsentSchema>;

@@ -158,11 +158,22 @@ SMS_PROVIDER=termii
 SMS_API_KEY=...
 
 # FIRS e-invoicing adapter (Nigeria — `14` §1.1, `12` §3.2.12 Domain FE)
-FIRS_PROVIDER=<firs-licensed-provider-id>   # hotel's choice; or "none" for sub-threshold/non-Nigerian
+FIRS_PROVIDER=nibss_ninvoicex               # or "none" for sub-threshold/non-Nigerian
 FIRS_MODE=live                              # live | sandbox | disabled
 FIRS_MERCHANT_TIN=<hotel TIN>
-FIRS_PROVIDER_KEY=...                        # vaulted
 FIRS_B2C_REPORT_DEADLINE_HOURS=24
+FIRS_BASE_URL=https://api-ninvoicex.nibss-plc.com.ng/e-invoice/v1
+FIRS_TOKEN_URL=<hotel/provider-provisioned OAuth token URL>
+FIRS_CLIENT_ID=...                           # vaulted
+FIRS_CLIENT_SECRET=...                       # vaulted
+FIRS_BUSINESS_ID=...
+FIRS_SUPPLIER_EMAIL=billing@hotel.example
+FIRS_SUPPLIER_PHONE=+234...
+FIRS_SUPPLIER_STREET=...
+FIRS_SUPPLIER_CITY=Lagos
+FIRS_SUPPLIER_POSTAL_ZONE=...
+FIRS_SUPPLIER_LGA=...
+FIRS_SUPPLIER_STATE=Lagos
 
 # Branded domain
 CADDY_ACME_EAB=...

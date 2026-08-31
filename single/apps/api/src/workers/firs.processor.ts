@@ -13,6 +13,7 @@ export class FirsProcessor extends WorkerHost {
 
   async process(job: Job<any, any, string>): Promise<any> {
     this.logger.debug(`Processing FIRS job ${job.id} of type ${job.name} with data`, job.data);
+    if (job.name === 'reconcile-pending') return this.firsService.reconcilePending();
     const { orderId, type } = job.data;
 
     this.logger.log(`Transmitting order ${orderId} as ${type} to FIRS...`);

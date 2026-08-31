@@ -33,7 +33,7 @@ export class LocalLedgerAdapter implements PmsAdapter {
   async postFolio(posting: PmsPostingInput): Promise<PmsPostingResult> {
     return {
       success: true,
-      folioRef: `LL-${posting.orderId.slice(0, 8)}-${Date.now()}`,
+      folioRef: posting.folioRef ?? `LL-${posting.orderId.slice(0, 8)}`,
     };
   }
 
@@ -49,71 +49,190 @@ export class LocalLedgerAdapter implements PmsAdapter {
 export class PmsService {
   private readonly logger = new Logger(PmsService.name);
   private readonly adapter: PmsAdapter;
+  private readonly adapterName: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
   ) {
-    // In production, resolve adapter from config
+    this.adapterName = this.config.get<string>('pms.adapter') ?? 'local_ledger';
+    if (!['local_ledger', 'none'].includes(this.adapterName)) {
+      throw new Error(
+        `PMS_ADAPTER=${this.adapterName} is not available in this build; use local_ledger or none`,
+      );
+    }
     this.adapter = new LocalLedgerAdapter();
-    this.logger.log(`PMS adapter: ${this.config.get<string>('pms.adapter') ?? 'local_ledger'}`);
+    this.logger.log(`PMS adapter: ${this.adapterName}`);
+  }
+
+  supportsRoomCharge() {
+    return this.adapterName !== 'none';
   }
 
   /** Post a folio charge for a room-charge order (FR-PA-001). */
   async postFolio(orderId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (!this.supportsRoomCharge()) return { blocked: true, reason: 'pms_disabled' };
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        roomStay: { include: { room: true } },
+        firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+      },
+    });
     if (!order || order.paymentMethod !== 'room_charge') return { skipped: true };
+    if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
+    if (!order.roomStay || !order.roomId || order.roomStay.roomId !== order.roomId) {
+      return { blocked: true, reason: 'room_verification_missing' };
+    }
+    if (
+      order.invoiceType !== 'b2c' &&
+      this.config.get<string>('firs.mode') !== 'disabled' &&
+      order.firsRecords[0]?.status !== 'cleared' &&
+      !order.firsRecords[0]?.clearanceOverrideAt
+    ) {
+      return { blocked: true, reason: 'awaiting_firs_clearance' };
+    }
 
-    const room = order.roomId
-      ? await this.prisma.room.findUnique({ where: { id: order.roomId } })
-      : null;
+    const posted = await this.prisma.pmsPosting.findMany({
+      where: { orderId, status: 'posted' },
+      orderBy: { createdAt: 'asc' },
+    });
+    const postedMinor = posted.reduce((sum, entry) => sum + entry.amountMinor, 0);
+    const outstandingMinor = order.totalMinor - postedMinor;
+    if (outstandingMinor <= 0) return posted.at(-1) ?? { skipped: true, reason: 'no_balance' };
 
-    const idempotencyKey = `pms_${orderId}_post_1`;
-    const existing = await this.prisma.pmsPosting.findFirst({ where: { idempotencyKey } });
-    if (existing && existing.status === 'posted') return existing;
+    const idempotencyKey = `pms_${orderId}_post_${order.financialRevision}`;
+    const pending = await this.prisma.pmsPosting.upsert({
+      where: { idempotencyKey },
+      update: {},
+      create: {
+        orderId,
+        pmsVendor: this.adapterName,
+        pmsFolioRef: order.roomStay.folioRef,
+        amountMinor: outstandingMinor,
+        status: 'pending',
+        attempts: 0,
+        idempotencyKey,
+      },
+    });
+    if (['posted', 'reversed', 'dlq'].includes(pending.status)) return pending;
+    if (pending.nextAttemptAt && pending.nextAttemptAt > new Date()) return pending;
+    if (pending.status === 'processing' && Date.now() - pending.updatedAt.getTime() < 2 * 60_000) {
+      return pending;
+    }
+
+    const attempts = pending.attempts + 1;
+    const claimed = await this.prisma.pmsPosting.updateMany({
+      where: {
+        id: pending.id,
+        status: pending.status,
+        attempts: pending.attempts,
+        updatedAt: pending.updatedAt,
+      },
+      data: {
+        status: 'processing',
+        attempts,
+        lastError: null,
+        nextAttemptAt: null,
+        amountMinor: outstandingMinor,
+      },
+    });
+    if (claimed.count !== 1) {
+      return this.prisma.pmsPosting.findUniqueOrThrow({ where: { id: pending.id } });
+    }
 
     const result = await this.adapter.postFolio({
       orderId,
-      amountMinor: order.totalMinor,
+      folioRef: order.roomStay.folioRef,
+      amountMinor: outstandingMinor,
       currency: order.currency,
-      roomNumber: room?.number ?? 'N/A',
+      roomNumber: order.roomStay.room.number,
       description: `Room Service Order ${order.number}`,
     });
 
-    return this.prisma.pmsPosting.create({
+    const terminalFailure = !result.success && attempts >= 5;
+    return this.prisma.pmsPosting.update({
+      where: { id: pending.id },
       data: {
-        orderId,
-        pmsVendor: this.config.get<string>('pms.adapter') ?? 'local_ledger',
         pmsFolioRef: result.folioRef,
-        amountMinor: order.totalMinor,
-        status: result.success ? 'posted' : 'failed',
+        amountMinor: outstandingMinor,
+        status: result.success ? 'posted' : terminalFailure ? 'dlq' : 'failed',
         lastError: result.error,
         vendorRawResponse: result.rawResponse as any,
-        idempotencyKey,
+        nextAttemptAt:
+          result.success || terminalFailure
+            ? null
+            : new Date(Date.now() + Math.min(60, 2 ** attempts) * 60_000),
       },
     });
   }
 
+  async reconcilePending(limit = 100) {
+    const orders = await this.prisma.order.findMany({
+      where: {
+        paymentMethod: 'room_charge',
+        isSynthetic: false,
+        OR: [
+          { pmsPostings: { none: {} } },
+          {
+            pmsPostings: {
+              some: {
+                status: 'failed',
+                OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }],
+              },
+            },
+          },
+        ],
+      },
+      take: limit,
+      orderBy: { placedAt: 'asc' },
+    });
+    let posted = 0;
+    let blocked = 0;
+    for (const order of orders) {
+      const result = await this.postFolio(order.id);
+      if ('status' in result && result.status === 'posted') posted += 1;
+      if ('blocked' in result && result.blocked) blocked += 1;
+    }
+    return { checked: orders.length, posted, blocked };
+  }
+
   /** Reverse a folio charge (FR-PA-004, on refund/void). */
   async reverseFolio(orderId: string) {
-    const posting = await this.prisma.pmsPosting.findFirst({
-      where: { orderId, status: 'posted' },
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        roomStay: { include: { room: true } },
+        pmsPostings: { where: { status: 'posted' }, orderBy: { createdAt: 'asc' } },
+      },
     });
-    if (!posting) return { skipped: true, reason: 'No posted folio to reverse' };
+    if (!order?.roomStay || order.pmsPostings.length === 0) {
+      return { skipped: true, reason: 'No posted folio to reverse' };
+    }
 
-    const result = await this.adapter.reverseFolio({
-      orderId,
-      folioRef: posting.pmsFolioRef ?? undefined,
-      amountMinor: posting.amountMinor,
-      currency: 'NGN',
-      roomNumber: 'N/A',
-      description: `Reversal for Order ${orderId.slice(0, 8)}`,
-    });
-
-    return this.prisma.pmsPosting.update({
-      where: { id: posting.id },
-      data: { status: result.success ? 'reversed' : 'failed', lastError: result.error },
-    });
+    const results = [];
+    for (const posting of order.pmsPostings) {
+      const claimed = await this.prisma.pmsPosting.updateMany({
+        where: { id: posting.id, status: 'posted', updatedAt: posting.updatedAt },
+        data: { status: 'reversing', lastError: null },
+      });
+      if (claimed.count !== 1) continue;
+      const result = await this.adapter.reverseFolio({
+        orderId,
+        folioRef: posting.pmsFolioRef ?? order.roomStay.folioRef,
+        amountMinor: posting.amountMinor,
+        currency: order.currency,
+        roomNumber: order.roomStay.room.number,
+        description: `Reversal for Room Service Order ${order.number}`,
+      });
+      results.push(
+        await this.prisma.pmsPosting.update({
+          where: { id: posting.id },
+          data: { status: result.success ? 'reversed' : 'failed', lastError: result.error },
+        }),
+      );
+    }
+    return { reversed: results.filter((entry) => entry.status === 'reversed').length, results };
   }
 
   /** Query postings for reconciliation view. */

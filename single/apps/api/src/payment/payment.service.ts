@@ -1,143 +1,595 @@
-import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PaystackAdapter, FlutterwaveAdapter, type PspAdapter } from './psp.adapters.js';
+import { Prisma, PrismaClient } from '@prisma/client';
+import {
+  PaymentIntentResponseSchema,
+  type CreatePaymentIntentInput,
+  type PaymentIntentResponse,
+} from '@hotelqr/contracts';
+import { createHash } from 'node:crypto';
+import { FlutterwaveAdapter, PaystackAdapter, type PspAdapter } from './psp.adapters.js';
+
+export const PSP_ADAPTER = Symbol('PSP_ADAPTER');
+
+export function configuredPspAdapter(config: ConfigService): PspAdapter {
+  const provider = config.get<string>('psp.provider') ?? 'paystack';
+  const secretKey = config.get<string>('psp.secretKey') ?? '';
+  if (provider === 'flutterwave') {
+    return new FlutterwaveAdapter(secretKey, config.get<string>('psp.webhookSecret') ?? '');
+  }
+  return new PaystackAdapter(secretKey);
+}
 
 @Injectable()
 export class PaymentService {
   private readonly logger = new Logger(PaymentService.name);
-  private readonly pspAdapter: PspAdapter;
+  private readonly guestOrigin: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
+    @Optional() @Inject(PSP_ADAPTER) private readonly adapter = configuredPspAdapter(config),
   ) {
-    const provider = this.config.get<string>('psp.provider') ?? 'paystack';
-    const secretKey = this.config.get<string>('psp.secretKey') ?? '';
-    const publicKey = this.config.get<string>('psp.publicKey') ?? '';
-
-    this.pspAdapter =
-      provider === 'flutterwave'
-        ? new FlutterwaveAdapter(secretKey)
-        : new PaystackAdapter(secretKey, publicKey);
+    this.guestOrigin = this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
+    if (this.config.get<string>('nodeEnv') === 'production') {
+      if (!this.config.get<string>('psp.secretKey')) throw new Error('PSP_SECRET_KEY is required');
+      if (
+        this.adapter.provider === 'flutterwave' &&
+        !this.config.get<string>('psp.webhookSecret')
+      ) {
+        throw new Error('PSP_WEBHOOK_SECRET is required for Flutterwave');
+      }
+    }
   }
 
-  /** POST /payments/intent — create payment intent for PSP checkout (FR-PA-002). */
-  async createIntent(orderId: string, guestSessionId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order || order.guestSessionId !== guestSessionId) {
-      throw new NotFoundException({
-        error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
-      });
-    }
-
+  /** Create one hosted checkout per request key; guest email is relayed, never stored. */
+  async createIntent(
+    input: CreatePaymentIntentInput,
+    guestSessionId: string,
+    idempotencyKey: string,
+  ): Promise<PaymentIntentResponse> {
+    const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
+    if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
     if (order.paymentMethod !== 'card') {
       throw new BadRequestException({
-        error: { code: 'WRONG_METHOD', message: 'Payment intent only for card payments' },
+        error: { code: 'WRONG_METHOD', message: 'Hosted checkout is only for online payments' },
+      });
+    }
+    if (['cancelled', 'voided'].includes(order.status)) {
+      throw new ConflictException({
+        error: { code: 'ORDER_NOT_PAYABLE', message: 'The order can no longer be paid' },
       });
     }
 
-    const idempotencyKey = `pi_${orderId}_${Date.now()}`;
+    const scope = `payment-intent:${guestSessionId}:${order.id}`;
+    const requestHash = hashJson(input);
+    const replay = await this.replayIntent(scope, idempotencyKey, requestHash);
+    if (replay) return replay;
 
-    const result = await this.pspAdapter.createIntent({
-      orderId,
-      amountMinor: order.totalMinor,
-      currency: order.currency,
-    });
+    const ledger = await this.prisma.payment.findMany({ where: { orderId: order.id } });
+    if (ledger.some((entry) => ['initializing', 'pending'].includes(entry.status))) {
+      throw new ConflictException({
+        error: {
+          code: 'PAYMENT_ALREADY_PENDING',
+          message: 'A hosted checkout is already pending for this order',
+        },
+      });
+    }
+    const capturedMinor = ledger
+      .filter((entry) =>
+        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
+          entry.status,
+        ),
+      )
+      .reduce((sum, entry) => sum + entry.amountMinor, 0);
+    const outstandingMinor = order.totalMinor - capturedMinor;
+    if (outstandingMinor <= 0) {
+      throw new ConflictException({
+        error: { code: 'ORDER_ALREADY_PAID', message: 'The order has no outstanding balance' },
+      });
+    }
 
-    // Create Payment record
-    await this.prisma.payment.create({
-      data: {
-        orderId,
-        method: 'card',
-        provider: this.config.get<string>('psp.provider') ?? 'paystack',
-        providerRef: result.providerRef,
-        amountMinor: order.totalMinor,
+    let payment;
+    try {
+      payment = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.payment.create({
+          data: {
+            orderId: order.id,
+            method: 'card',
+            provider: this.adapter.provider,
+            amountMinor: outstandingMinor,
+            currency: order.currency,
+            status: 'initializing',
+            idempotencyKey: `intent:${guestSessionId}:${idempotencyKey}`,
+          },
+        });
+        await tx.idempotencyRecord.create({
+          data: {
+            scope,
+            key: idempotencyKey,
+            requestHash,
+            resourceType: 'payment',
+            resourceId: created.id,
+          },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const raced = await this.replayIntent(scope, idempotencyKey, requestHash);
+      if (raced) return raced;
+      throw error;
+    }
+
+    const providerRef = `hqr-${payment.id.replaceAll('-', '')}`;
+    try {
+      const intent = await this.adapter.createIntent({
+        reference: providerRef,
+        orderId: order.id,
+        amountMinor: outstandingMinor,
         currency: order.currency,
+        email: input.email,
+        callbackUrl: new URL(
+          `/payment/return?orderId=${encodeURIComponent(order.id)}`,
+          this.guestOrigin,
+        ).toString(),
+        channels: input.channels ?? ['card', 'bank', 'ussd', 'bank_transfer'],
+      });
+      if (intent.providerRef !== providerRef) {
+        throw new Error('PSP returned a different merchant reference');
+      }
+      const response = PaymentIntentResponseSchema.parse({
+        paymentId: payment.id,
+        provider: this.adapter.provider,
+        providerRef,
+        clientSecret: intent.clientSecret,
+        checkoutUrl: intent.checkoutUrl,
         status: 'pending',
-        idempotencyKey,
-      },
-    });
-
-    return {
-      clientSecret: result.clientSecret,
-      checkoutUrl: result.checkoutUrl,
-      providerRef: result.providerRef,
-    };
+        amountMinor: String(outstandingMinor),
+        currency: order.currency,
+      });
+      await this.prisma.$transaction([
+        this.prisma.payment.update({
+          where: { id: payment.id },
+          data: { providerRef, status: 'pending' },
+        }),
+        this.prisma.idempotencyRecord.update({
+          where: { scope_key: { scope, key: idempotencyKey } },
+          data: { response: response as Prisma.InputJsonValue },
+        }),
+      ]);
+      return response;
+    } catch {
+      await this.prisma.payment.updateMany({
+        where: { id: payment.id, status: 'initializing' },
+        data: { providerRef, status: 'failed' },
+      });
+      this.logger.error(`PSP initialization failed for payment ${payment.id}`);
+      throw new BadGatewayException({
+        error: { code: 'PSP_UNAVAILABLE', message: 'Hosted checkout could not be initialized' },
+      });
+    }
   }
 
-  /** POST /payments/webhook — handle PSP callback (FR-PA-005). */
-  async handleWebhook(body: any, signature: string) {
-    // Verify webhook signature
-    if (!this.pspAdapter.verifyWebhook(body, signature)) {
-      throw new BadRequestException({
-        error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature invalid' },
+  /** Verify the raw signature, then independently re-query money before ledger capture. */
+  async handleWebhook(rawBody: Buffer, body: unknown, signature: string) {
+    if (!this.adapter.verifyWebhook(rawBody, signature)) {
+      throw new UnauthorizedException({
+        error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });
     }
-
-    const providerRef = body.data?.reference ?? body.data?.id;
-    if (!providerRef) return { received: true };
-
-    const payment = await this.prisma.payment.findFirst({
-      where: { providerRef: String(providerRef) },
+    const event = this.adapter.parseWebhook(body);
+    const key = event.eventId ?? createHash('sha256').update(rawBody).digest('hex');
+    const scope = `psp-webhook:${this.adapter.provider}`;
+    const requestHash = createHash('sha256').update(rawBody).digest('hex');
+    const prior = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key } },
     });
-    if (!payment) {
-      this.logger.warn(`Webhook for unknown payment ref: ${providerRef}`);
+    if (prior) return { received: true, duplicate: true };
+
+    const payment = event.providerRef
+      ? await this.prisma.payment.findUnique({ where: { providerRef: event.providerRef } })
+      : null;
+    if (!payment || payment.provider !== this.adapter.provider || event.status === 'ignored') {
+      await this.recordWebhook(scope, key, requestHash, payment?.id, { ignored: true });
+      if (!payment && event.providerRef) this.logger.warn('Webhook for unknown payment reference');
       return { received: true };
     }
 
-    const event = body.event ?? body.status;
-
-    if (event === 'charge.success' || event === 'successful') {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: 'captured', capturedAt: new Date() },
+    if (event.status === 'captured') {
+      const verified = await this.adapter.verifyPayment(
+        event.providerRef!,
+        event.providerTransactionId,
+      );
+      if (
+        verified.status !== 'captured' ||
+        verified.providerRef !== payment.providerRef ||
+        verified.amountMinor !== payment.amountMinor ||
+        verified.currency !== payment.currency
+      ) {
+        throw new ConflictException({
+          error: {
+            code: 'PSP_RECONCILIATION_MISMATCH',
+            message: 'Verified provider data does not match the payment ledger',
+          },
+        });
+      }
+      await this.applyWebhook(scope, key, requestHash, payment.id, {
+        status: 'captured',
+        capturedAt: new Date(),
+        providerTransactionId: verified.providerTransactionId,
       });
-      this.logger.log(`Payment ${payment.id} captured via webhook`);
-    } else if (event === 'charge.failed' || event === 'failed') {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: { status: 'failed' },
-      });
+    } else {
+      await this.applyWebhook(scope, key, requestHash, payment.id, { status: 'failed' });
     }
-
     return { received: true };
   }
 
-  /** Capture a deferred payment (FR-PA-003). */
-  async capture(paymentId: string) {
-    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
-    if (!payment)
-      throw new NotFoundException({ error: { code: 'NOT_FOUND', message: 'Payment not found' } });
-
-    if (payment.providerRef) {
-      await this.pspAdapter.capture(payment.providerRef, payment.amountMinor);
+  /** Backup reconciliation for missed webhooks; safe to run repeatedly. */
+  async reconcilePending(limit = 100) {
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        provider: this.adapter.provider,
+        status: 'pending',
+        providerRef: { not: null },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    let captured = 0;
+    let failed = 0;
+    for (const payment of payments) {
+      try {
+        const verified = await this.adapter.verifyPayment(
+          payment.providerRef!,
+          payment.providerTransactionId,
+        );
+        if (
+          verified.providerRef !== payment.providerRef ||
+          verified.amountMinor !== payment.amountMinor ||
+          verified.currency !== payment.currency
+        ) {
+          this.logger.error(`PSP reconciliation mismatch for payment ${payment.id}`);
+          continue;
+        }
+        if (verified.status === 'captured') {
+          const count = await this.prisma.$transaction(async (tx) => {
+            const result = await tx.payment.updateMany({
+              where: { id: payment.id, status: 'pending' },
+              data: {
+                status: 'captured',
+                capturedAt: new Date(),
+                providerTransactionId: verified.providerTransactionId,
+              },
+            });
+            if (result.count === 1) await this.promotePaidOrder(tx, payment.id);
+            return result.count;
+          });
+          captured += count;
+        } else if (verified.status === 'failed') {
+          const result = await this.prisma.payment.updateMany({
+            where: { id: payment.id, status: 'pending' },
+            data: { status: 'failed', providerTransactionId: verified.providerTransactionId },
+          });
+          failed += result.count;
+        }
+      } catch {
+        this.logger.warn(`PSP reconciliation deferred for payment ${payment.id}`);
+      }
     }
+    return { checked: payments.length, captured, failed };
+  }
 
-    return this.prisma.payment.update({
-      where: { id: paymentId },
-      data: { status: 'captured', capturedAt: new Date() },
+  /** Provider verification used as capture for immediate-capture hosted PSPs. */
+  async capture(paymentId: string, idempotencyKey: string) {
+    const payment = await this.requirePayment(paymentId);
+    const scope = `payment-capture:${paymentId}`;
+    const hash = hashJson({ paymentId });
+    const prior = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key: idempotencyKey } },
+    });
+    if (prior) {
+      this.assertHash(prior.requestHash, hash);
+      return payment;
+    }
+    if (!payment.providerRef) this.paymentConflict('PAYMENT_NOT_INITIALIZED');
+    const verified = await this.adapter.verifyPayment(
+      payment.providerRef,
+      payment.providerTransactionId,
+    );
+    if (
+      verified.status !== 'captured' ||
+      verified.amountMinor !== payment.amountMinor ||
+      verified.currency !== payment.currency
+    ) {
+      this.paymentConflict('PAYMENT_NOT_CAPTURED');
+    }
+    await this.writeActionRecord(scope, idempotencyKey, hash, paymentId);
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          status: 'captured',
+          capturedAt: payment.capturedAt ?? new Date(),
+          providerTransactionId: verified.providerTransactionId,
+        },
+      });
+      await this.promotePaidOrder(tx, paymentId);
+      return updated;
     });
   }
 
-  /** Refund a payment (FR-PA-004). */
-  async refund(paymentId: string, amountMinor?: number) {
-    const payment = await this.prisma.payment.findUnique({ where: { id: paymentId } });
-    if (!payment)
-      throw new NotFoundException({ error: { code: 'NOT_FOUND', message: 'Payment not found' } });
-
-    const refundAmount = amountMinor ?? payment.amountMinor;
-
-    if (payment.providerRef) {
-      await this.pspAdapter.refund(payment.providerRef, refundAmount);
+  /** Initiate a full or partial provider refund once under the request key. */
+  async refund(paymentId: string, amountMinor: number | undefined, idempotencyKey: string) {
+    const payment = await this.requirePayment(paymentId);
+    const scope = `payment-refund:${paymentId}`;
+    const requestHash = hashJson({ amountMinor: amountMinor ?? null });
+    const prior = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key: idempotencyKey } },
+    });
+    if (prior) {
+      this.assertHash(prior.requestHash, requestHash);
+      return payment;
     }
+    const refundAmount = amountMinor ?? payment.amountMinor - (payment.refundedAmountMinor ?? 0);
+    if (
+      payment.status !== 'captured' ||
+      !Number.isSafeInteger(refundAmount) ||
+      refundAmount <= 0 ||
+      refundAmount > payment.amountMinor - (payment.refundedAmountMinor ?? 0)
+    ) {
+      this.paymentConflict('INVALID_REFUND');
+    }
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const reserved = await tx.payment.updateMany({
+          where: {
+            id: paymentId,
+            status: 'captured',
+            refundedAmountMinor: payment.refundedAmountMinor,
+          },
+          data: { status: 'refund_initiating' },
+        });
+        if (reserved.count !== 1) this.paymentConflict('REFUND_IN_PROGRESS');
+        await tx.idempotencyRecord.create({
+          data: {
+            scope,
+            key: idempotencyKey,
+            requestHash,
+            resourceType: 'payment',
+            resourceId: paymentId,
+          },
+        });
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const raced = await this.prisma.idempotencyRecord.findUnique({
+        where: { scope_key: { scope, key: idempotencyKey } },
+      });
+      this.assertHash(raced?.requestHash ?? null, requestHash);
+      return this.requirePayment(paymentId);
+    }
+    try {
+      const result = await this.adapter.refund(
+        payment.providerRef!,
+        payment.providerTransactionId,
+        refundAmount,
+      );
+      const updated = await this.prisma.$transaction(async (tx) => {
+        const value = await tx.payment.update({
+          where: { id: paymentId },
+          data: {
+            status: result.status === 'refunded' ? 'refunded' : 'refund_pending',
+            refundedAmountMinor: (payment.refundedAmountMinor ?? 0) + refundAmount,
+          },
+        });
+        await tx.idempotencyRecord.update({
+          where: { scope_key: { scope, key: idempotencyKey } },
+          data: { response: { status: result.status, amountMinor: refundAmount } },
+        });
+        return value;
+      });
+      return updated;
+    } catch {
+      await this.prisma.payment.updateMany({
+        where: { id: paymentId, status: 'refund_initiating' },
+        data: { status: 'refund_unknown' },
+      });
+      throw new BadGatewayException({
+        error: {
+          code: 'REFUND_STATUS_UNKNOWN',
+          message: 'Refund outcome is unknown and requires provider reconciliation',
+        },
+      });
+    }
+  }
 
-    return this.prisma.payment.update({
-      where: { id: paymentId },
-      data: {
-        status: 'refunded',
-        refundedAmountMinor: (payment.refundedAmountMinor ?? 0) + refundAmount,
+  private async replayIntent(scope: string, key: string, requestHash: string) {
+    const record = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key } },
+    });
+    if (!record) return null;
+    this.assertHash(record.requestHash, requestHash);
+    if (record.response) return PaymentIntentResponseSchema.parse(record.response);
+    const payment = record.resourceId
+      ? await this.prisma.payment.findUnique({ where: { id: record.resourceId } })
+      : null;
+    throw new ConflictException({
+      error: {
+        code: payment?.status === 'failed' ? 'PSP_INITIALIZATION_FAILED' : 'PAYMENT_INITIALIZING',
+        message:
+          payment?.status === 'failed'
+            ? 'The original checkout initialization failed; use a new request key'
+            : 'The original checkout initialization is still in progress',
       },
     });
   }
+
+  private async applyWebhook(
+    scope: string,
+    key: string,
+    requestHash: string,
+    paymentId: string,
+    data: Prisma.PaymentUpdateManyMutationInput,
+  ) {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const allowedStatuses =
+          data.status === 'captured'
+            ? ['initializing', 'pending', 'failed']
+            : ['initializing', 'pending'];
+        await tx.payment.updateMany({
+          where: { id: paymentId, status: { in: allowedStatuses } },
+          data,
+        });
+        if (data.status === 'captured') {
+          await this.promotePaidOrder(tx, paymentId);
+        }
+        await tx.idempotencyRecord.create({
+          data: {
+            scope,
+            key,
+            requestHash,
+            resourceType: 'payment',
+            resourceId: paymentId,
+            response: { received: true },
+          },
+        });
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+    }
+  }
+
+  private async promotePaidOrder(tx: Prisma.TransactionClient, paymentId: string) {
+    const payment = await tx.payment.findUnique({
+      where: { id: paymentId },
+      include: { order: true },
+    });
+    if (!payment || payment.order.status !== 'cart_pending') return;
+    const revision = payment.order.revision + 1;
+    const promoted = await tx.order.updateMany({
+      where: {
+        id: payment.orderId,
+        status: 'cart_pending',
+        revision: payment.order.revision,
+      },
+      data: { status: 'placed', revision },
+    });
+    if (promoted.count !== 1) return;
+    await tx.orderEvent.create({
+      data: {
+        orderId: payment.orderId,
+        fromStatus: 'cart_pending',
+        toStatus: 'placed',
+        actorType: 'system',
+        note: `Verified ${payment.provider} payment capture`,
+        revision,
+      },
+    });
+  }
+
+  private async recordWebhook(
+    scope: string,
+    key: string,
+    requestHash: string,
+    paymentId: string | undefined,
+    response: Prisma.InputJsonObject,
+  ) {
+    try {
+      await this.prisma.idempotencyRecord.create({
+        data: {
+          scope,
+          key,
+          requestHash,
+          resourceType: paymentId ? 'payment' : null,
+          resourceId: paymentId,
+          response,
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+    }
+  }
+
+  private async writeActionRecord(
+    scope: string,
+    key: string,
+    requestHash: string,
+    paymentId: string,
+  ) {
+    try {
+      await this.prisma.idempotencyRecord.create({
+        data: {
+          scope,
+          key,
+          requestHash,
+          resourceType: 'payment',
+          resourceId: paymentId,
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const prior = await this.prisma.idempotencyRecord.findUnique({
+        where: { scope_key: { scope, key } },
+      });
+      this.assertHash(prior?.requestHash ?? null, requestHash);
+    }
+  }
+
+  private requirePayment(paymentId: string) {
+    return this.prisma.payment.findUnique({ where: { id: paymentId } }).then((payment) => {
+      if (!payment) {
+        throw new NotFoundException({
+          error: { code: 'PAYMENT_NOT_FOUND', message: 'Payment not found' },
+        });
+      }
+      return payment;
+    });
+  }
+
+  private assertHash(existing: string | null, expected: string) {
+    if (!existing || existing !== expected) {
+      throw new ConflictException({
+        error: {
+          code: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
+          message: 'Idempotency key was reused with a different request',
+        },
+      });
+    }
+  }
+
+  private orderNotFound(): never {
+    throw new NotFoundException({
+      error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' },
+    });
+  }
+
+  private paymentConflict(code: string): never {
+    throw new ConflictException({ error: { code, message: 'Payment action is not valid' } });
+  }
+}
+
+function hashJson(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }

@@ -29,4 +29,29 @@ describe('FR-CO-003 pricing', () => {
       linePriceMinor: 6_900,
     });
   });
+
+  it('matches the documented NGN worked example with half-up integer rounding', () => {
+    expect(createPricing().computeTotals([{ linePriceMinor: 1_200_000 }])).toEqual({
+      itemsSubtotal: '1200000',
+      ofWhichVat: '83721',
+      serviceCharge: '111628',
+      gratuity: null,
+      total: '1311628',
+    });
+  });
+
+  it('accepts per-property decimal policies without binary-float accumulation', () => {
+    expect(
+      createPricing().computeTotals([{ linePriceMinor: 10_005 }], {
+        vatRate: '0.075',
+        serviceChargeRate: '0.125',
+      }),
+    ).toEqual({
+      itemsSubtotal: '10005',
+      ofWhichVat: '698',
+      serviceCharge: '1163',
+      gratuity: null,
+      total: '11168',
+    });
+  });
 });

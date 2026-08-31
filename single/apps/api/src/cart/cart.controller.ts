@@ -10,8 +10,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CartService } from './cart.service.js';
-import { CartItemInputSchema } from '@hotelqr/contracts';
-import type { CartItemInput } from '@hotelqr/contracts';
+import { CartItemInputSchema, UpdateCartItemInputSchema } from '@hotelqr/contracts';
+import type { CartItemInput, UpdateCartItemInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
@@ -42,7 +42,7 @@ export class CartController {
   async updateItem(
     @GuestSession() session: GuestSessionData,
     @Param('itemId') itemId: string,
-    @Body() body: { quantity?: number; notes?: string },
+    @Body(new ZodValidationPipe(UpdateCartItemInputSchema)) body: UpdateCartItemInput,
   ) {
     return this.cartService.updateItem(session.id, itemId, body);
   }

@@ -40,3 +40,15 @@ export type FirsBlock = z.infer<typeof FirsBlockSchema>;
 /** Per-hotel adapter configuration (admin-managed) — `FR-FE-001/010/011`. */
 export const FirsProviderModeSchema = z.enum(['live', 'sandbox', 'disabled']);
 export type FirsProviderMode = z.infer<typeof FirsProviderModeSchema>;
+
+export const FirsClearanceOverrideSchema = z.object({
+  reason: z.string().trim().min(10).max(500),
+});
+export type FirsClearanceOverride = z.infer<typeof FirsClearanceOverrideSchema>;
+
+export const FirsRecordQuerySchema = z.object({
+  propertyId: z.string().uuid(),
+  status: FirsRecordStatusSchema.optional(),
+  orderId: z.string().uuid().optional(),
+});
+export type FirsRecordQuery = z.infer<typeof FirsRecordQuerySchema>;

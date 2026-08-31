@@ -6,13 +6,22 @@ import {
 import {
   QrTokenSchema,
   SessionResponseSchema,
-  LanguageTagSchema,
   UpdateSessionLanguageSchema,
 } from './schemas/qr-session.js';
+import { LanguageTagSchema } from './schemas/language.js';
 import { GetMenuQuerySchema, MenuItemDetailSchema, MenuResponseSchema } from './schemas/menu.js';
 import { CartItemInputSchema, CartResponseSchema } from './schemas/cart.js';
-import { PlaceOrderInputSchema, PlaceOrderResponseSchema } from './schemas/order.js';
-import { FirsBlockSchema } from './schemas/firs.js';
+import {
+  IdempotencyKeySchema,
+  PlaceOrderInputSchema,
+  PlaceOrderResponseSchema,
+} from './schemas/order.js';
+import { CreatePaymentIntentInputSchema, PaymentIntentResponseSchema } from './schemas/payment.js';
+import {
+  FirsBlockSchema,
+  FirsClearanceOverrideSchema,
+  FirsRecordQuerySchema,
+} from './schemas/firs.js';
 import { z } from 'zod';
 import {
   BindOutletMenuItemSchema,
@@ -25,6 +34,7 @@ import {
   GenerateQrBatchResponseSchema,
   GenerateQrBatchSchema,
   RotateQrBatchSchema,
+  SyncRoomStaySchema,
   UpdateMenuItemSchema,
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
@@ -58,6 +68,25 @@ registry.registerPath({
     },
     400: { description: 'Invalid or revoked QR token' },
     429: { description: 'Rate-limited per QR token and per IP' },
+  },
+});
+
+/** POST /payments/intent — FR-PA-002/004. */
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/payments/intent',
+  tags: ['guest'],
+  summary: 'Create an idempotent PSP-hosted checkout for card, USSD, or pay-by-bank',
+  request: {
+    headers: z.object({ 'idempotency-key': IdempotencyKeySchema }),
+    body: { content: { 'application/json': { schema: CreatePaymentIntentInputSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Hosted checkout initialized',
+      content: { 'application/json': { schema: PaymentIntentResponseSchema } },
+    },
+    409: { description: 'Idempotency key reused with a different request' },
   },
 });
 
@@ -237,7 +266,10 @@ registry.registerPath({
   path: '/api/v1/orders',
   tags: ['guest'],
   summary: 'Place order (B2C fire-and-report; B2B/B2G pre-clearance gated)',
-  request: { body: { content: { 'application/json': { schema: PlaceOrderInputSchema } } } },
+  request: {
+    headers: z.object({ 'idempotency-key': IdempotencyKeySchema }),
+    body: { content: { 'application/json': { schema: PlaceOrderInputSchema } } },
+  },
   responses: {
     200: {
       description: 'Order placed',
@@ -259,6 +291,85 @@ registry.registerPath({
       description: 'Order',
       content: { 'application/json': { schema: PlaceOrderResponseSchema } },
     },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/orders/{id}/receipt',
+  tags: ['guest'],
+  summary: 'Receipt data with payment and B2B/B2G FIRS issuance gates enforced',
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: {
+    200: {
+      description: 'Receipt data, including the latest FIRS reference and QR when available',
+      content: { 'application/json': { schema: PlaceOrderResponseSchema } },
+    },
+    409: { description: 'Payment pending or B2B/B2G FIRS clearance pending' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/room-stays',
+  tags: ['admin', 'pms'],
+  summary: 'Replace the active room-stay verification record without storing the guest name',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: SyncRoomStaySchema } } } },
+  responses: {
+    201: { description: 'Room stay synchronized' },
+    403: { description: 'Out of role scope' },
+  },
+});
+
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/admin/room-stays/{roomId}',
+  tags: ['admin', 'pms'],
+  summary: 'Close the active room stay and invalidate new room-charge verification',
+  security: adminSecurity,
+  request: { params: z.object({ roomId: z.string().uuid() }) },
+  responses: { 200: { description: 'Stay closed' }, 403: { description: 'Out of role scope' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/firs/records',
+  tags: ['admin', 'firs'],
+  summary: 'Property-scoped FIRS reconciliation records',
+  security: adminSecurity,
+  request: {
+    query: FirsRecordQuerySchema,
+  },
+  responses: { 200: { description: 'FIRS records' }, 403: { description: 'Out of role scope' } },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/firs/records/{id}/retry',
+  tags: ['admin', 'firs'],
+  summary: 'Reset and retry a failed FIRS transmission',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    201: { description: 'Transmission retried' },
+    403: { description: 'Out of role scope' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/firs/records/{id}/clear-blocking',
+  tags: ['admin', 'firs'],
+  summary: 'Audit-log an emergency B2B/B2G clearance override',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: FirsClearanceOverrideSchema } } },
+  },
+  responses: {
+    201: { description: 'Override recorded' },
+    403: { description: 'Out of role scope' },
   },
 });
 

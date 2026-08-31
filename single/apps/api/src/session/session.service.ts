@@ -2,7 +2,12 @@ import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { LanguageTagSchema } from '@hotelqr/contracts';
-import type { LanguageTag, QrToken, SessionResponse } from '@hotelqr/contracts';
+import type {
+  GuestDietaryPreferences,
+  LanguageTag,
+  QrToken,
+  SessionResponse,
+} from '@hotelqr/contracts';
 import { verifyQrPublicRef } from './qr-token.js';
 import { QrRateLimitService } from './qr-rate-limit.service.js';
 import { signGuestSessionToken } from './session-token.js';
@@ -80,6 +85,18 @@ export class SessionService {
       data: { deviceLanguage: language, lastSeenAt: new Date() },
     });
     return { language, languages: supported };
+  }
+
+  async updatePreferences(sessionId: string, preferences: GuestDietaryPreferences) {
+    const normalised = {
+      allergenExclusions: [...new Set(preferences.allergenExclusions)].sort(),
+      dietaryRequirements: [...new Set(preferences.dietaryRequirements)].sort(),
+    };
+    await this.prisma.guestSession.update({
+      where: { id: sessionId },
+      data: { dietaryPref: normalised, lastSeenAt: new Date() },
+    });
+    return normalised;
   }
 
   private async issueSession(params: {

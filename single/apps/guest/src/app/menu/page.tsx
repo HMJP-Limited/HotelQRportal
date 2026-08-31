@@ -11,6 +11,7 @@ import type { MenuResponse } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../lib/api';
 import { guestCopy } from '../lib/guest-copy';
 import { LanguageSwitcher } from './language-switcher';
+import { PreferenceSync } from './preference-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
 
   return (
     <main className="guest-shell">
+      <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
       <header className="menu-hero">
         <div className="menu-hero__topline">
           <span className="eyebrow">{menu.outletName}</span>
@@ -58,6 +60,9 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
         </div>
         <h1>{copy.menu}</h1>
         <p className="daypart-pill">{copy[menu.daypart]}</p>
+        <Link className="hero-cart-link" href="/cart">
+          Cart
+        </Link>
       </header>
 
       {menu.paused ? (

@@ -194,28 +194,35 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
   });
 
   afterAll(async () => {
+    const outletIds = [outletA, outletB].filter((id): id is string => Boolean(id));
+    const propertyIds = [propertyA, propertyB].filter((id): id is string => Boolean(id));
+
+    if (outletIds.length === 0 || propertyIds.length === 0) {
+      await prisma.$disconnect();
+      return;
+    }
     await prisma.cartItem.deleteMany({
-      where: { cart: { guestSession: { outletId: { in: [outletA, outletB] } } } },
+      where: { cart: { guestSession: { outletId: { in: outletIds } } } },
     });
     await prisma.cart.deleteMany({
-      where: { guestSession: { outletId: { in: [outletA, outletB] } } },
+      where: { guestSession: { outletId: { in: outletIds } } },
     });
     await prisma.consentRecord.deleteMany({
-      where: { guestSession: { outletId: { in: [outletA, outletB] } } },
+      where: { guestSession: { outletId: { in: outletIds } } },
     });
-    await prisma.guestSession.deleteMany({ where: { outletId: { in: [outletA, outletB] } } });
-    await prisma.qrToken.deleteMany({ where: { outletId: { in: [outletA, outletB] } } });
-    await prisma.outletMenuItem.deleteMany({ where: { outletId: { in: [outletA, outletB] } } });
+    await prisma.guestSession.deleteMany({ where: { outletId: { in: outletIds } } });
+    await prisma.qrToken.deleteMany({ where: { outletId: { in: outletIds } } });
+    await prisma.outletMenuItem.deleteMany({ where: { outletId: { in: outletIds } } });
     const items = await prisma.menuItem.findMany({
-      where: { propertyId: { in: [propertyA, propertyB] } },
+      where: { propertyId: { in: propertyIds } },
       select: { id: true },
     });
     await prisma.menuItemTranslation.deleteMany({
       where: { menuItemId: { in: items.map((item) => item.id) } },
     });
     await prisma.menuItem.deleteMany({ where: { id: { in: items.map((item) => item.id) } } });
-    await prisma.outlet.deleteMany({ where: { id: { in: [outletA, outletB] } } });
-    await prisma.property.deleteMany({ where: { id: { in: [propertyA, propertyB] } } });
+    await prisma.outlet.deleteMany({ where: { id: { in: outletIds } } });
+    await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
     await prisma.$disconnect();
   });
 });

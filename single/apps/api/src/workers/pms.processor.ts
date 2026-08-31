@@ -13,6 +13,7 @@ export class PmsProcessor extends WorkerHost {
 
   async process(job: Job<any, any, string>): Promise<any> {
     this.logger.debug(`Processing PMS job ${job.id} of type ${job.name} with data`, job.data);
+    if (job.name === 'reconcile-pending') return this.pmsService.reconcilePending();
     const { orderId } = job.data;
 
     this.logger.log(`Posting order ${orderId} to PMS...`);

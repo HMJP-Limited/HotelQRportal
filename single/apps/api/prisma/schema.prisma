@@ -43,6 +43,7 @@ model Outlet {
   daypartConfig     Json?
   leadTimeMinutes   Int      @default(15)
   minOrderAmount    Int?
+  maxOrderAmount    Int?
   isAcceptingOrders Boolean  @default(true)
   pausedReason      String?
   status            String   @default("active")
@@ -55,6 +56,7 @@ model Outlet {
   guestSessions   GuestSession[]
   orders          Order[]
   qrTokens        QrToken[]
+  carts           Cart[]
 
   @@map("outlets")
 }
@@ -71,9 +73,28 @@ model Room {
   property      Property       @relation(fields: [propertyId], references: [id])
   guestSessions GuestSession[]
   qrTokens      QrToken[]
+  stays         RoomStay[]
 
   @@unique([propertyId, number])
   @@map("rooms")
+}
+
+model RoomStay {
+  id              String    @id @default(uuid())
+  roomId          String
+  guestNameDigest String
+  folioRef        String
+  source          String    @default("local_ledger")
+  checkedInAt     DateTime  @default(now())
+  checkedOutAt    DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  room   Room    @relation(fields: [roomId], references: [id])
+  orders Order[]
+
+  @@index([roomId, checkedOutAt])
+  @@map("room_stays")
 }
 
 model Table {
@@ -111,9 +132,9 @@ model QrToken {
   revokedAt     DateTime?
   status        String    @default("active")
 
-  outlet     Outlet   @relation(fields: [outletId], references: [id])
-  room       Room?    @relation(fields: [roomId], references: [id])
-  table      Table?   @relation(fields: [tableId], references: [id])
+  outlet      Outlet    @relation(fields: [outletId], references: [id])
+  room        Room?     @relation(fields: [roomId], references: [id])
+  table       Table?    @relation(fields: [tableId], references: [id])
   rotatedFrom QrToken?  @relation("QrTokenRotation", fields: [rotatedFromId], references: [id])
   rotations   QrToken[] @relation("QrTokenRotation")
 
@@ -237,6 +258,8 @@ model OutletMenuItem {
   outlet          Outlet           @relation(fields: [outletId], references: [id])
   menuItem        MenuItem         @relation(fields: [menuItemId], references: [id])
   availability86s Availability86[]
+  cartItems       CartItem[]
+  orderItems      OrderItem[]
 
   @@unique([outletId, menuItemId])
   @@map("outlet_menu_items")
@@ -291,6 +314,7 @@ model Cart {
   updatedAt      DateTime  @updatedAt
 
   guestSession GuestSession @relation(fields: [guestSessionId], references: [id])
+  outlet       Outlet       @relation(fields: [outletId], references: [id])
   items        CartItem[]
 
   @@index([guestSessionId, status])
@@ -298,51 +322,60 @@ model Cart {
 }
 
 model CartItem {
-  id                String  @id @default(uuid())
-  cartId            String
-  outletMenuItemId  String
-  quantity          Int
-  selectedModifiers Json
-  notes             String?
-  unitPriceMinor    Int
-  linePriceMinor    Int
+  id                       String   @id @default(uuid())
+  cartId                   String
+  outletMenuItemId         String
+  quantity                 Int
+  selectedModifiers        Json
+  notes                    String?
+  unitPriceMinor           Int
+  linePriceMinor           Int
+  allergenWarnings         String[] @default([])
+  allergenAcknowledgements String[] @default([])
 
-  cart Cart @relation(fields: [cartId], references: [id])
+  cart           Cart           @relation(fields: [cartId], references: [id])
+  outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id])
 
   @@map("cart_items")
 }
 
 model Order {
-  id                 String    @id @default(uuid())
-  propertyId         String
-  outletId           String
-  guestSessionId     String?
-  roomId             String?
-  tableId            String?
-  number             String
-  status             String    @default("placed")
-  isSynthetic        Boolean   @default(false)
-  placedAt           DateTime  @default(now())
-  acceptedAt         DateTime?
-  readyAt            DateTime?
-  outAt              DateTime?
-  deliveredAt        DateTime?
-  cancelledAt        DateTime?
-  cancelReason       String?
-  subtotalMinor      Int
-  taxMinor           Int
-  serviceChargeMinor Int
-  tipMinor           Int?
-  totalMinor         Int
-  currency           String    @default("NGN")
-  deliveryEtaSeconds Int?
-  revision           Int       @default(1)
-  paymentMethod      String
-  idempotencyKey     String?   @unique
-  claimedByStaff     String?
-  claimedAt          DateTime?
-  createdByStaff     String?
-  notes              String?
+  id                     String    @id @default(uuid())
+  propertyId             String
+  outletId               String
+  guestSessionId         String?
+  roomId                 String?
+  roomStayId             String?
+  tableId                String?
+  number                 String
+  status                 String    @default("placed")
+  isSynthetic            Boolean   @default(false)
+  placedAt               DateTime  @default(now())
+  acceptedAt             DateTime?
+  readyAt                DateTime?
+  outAt                  DateTime?
+  deliveredAt            DateTime?
+  cancelledAt            DateTime?
+  cancelReason           String?
+  subtotalMinor          Int
+  taxMinor               Int
+  serviceChargeMinor     Int
+  tipMinor               Int?
+  totalMinor             Int
+  currency               String    @default("NGN")
+  deliveryEtaSeconds     Int?
+  revision               Int       @default(1)
+  paymentMethod          String
+  invoiceType            String    @default("b2c")
+  financialRevision      Int       @default(1)
+  buyerTin               String?
+  buyerName              String?
+  idempotencyKey         String?   @unique
+  idempotencyRequestHash String?
+  claimedByStaff         String?
+  claimedAt              DateTime?
+  createdByStaff         String?
+  notes                  String?
 
   items        OrderItem[]
   events       OrderEvent[]
@@ -352,6 +385,7 @@ model Order {
   property     Property            @relation(fields: [propertyId], references: [id])
   outlet       Outlet              @relation(fields: [outletId], references: [id])
   guestSession GuestSession?       @relation(fields: [guestSessionId], references: [id])
+  roomStay     RoomStay?           @relation(fields: [roomStayId], references: [id])
 
   @@unique([outletId, number])
   @@index([propertyId, status])
@@ -370,7 +404,8 @@ model OrderItem {
   status           String  @default("pending")
   voidReason       String?
 
-  order Order @relation(fields: [orderId], references: [id])
+  order          Order          @relation(fields: [orderId], references: [id])
+  outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id])
 
   @@map("order_items")
 }
@@ -392,71 +427,100 @@ model OrderEvent {
 }
 
 model Payment {
-  id                  String    @id @default(uuid())
-  orderId             String
-  method              String
-  provider            String
-  providerRef         String?
-  amountMinor         Int
-  currency            String    @default("NGN")
-  status              String    @default("pending")
-  idempotencyKey      String    @unique
-  capturedAt          DateTime?
-  refundedAmountMinor Int?
-  createdAt           DateTime  @default(now())
+  id                    String    @id @default(uuid())
+  orderId               String
+  method                String
+  provider              String
+  providerRef           String?   @unique
+  providerTransactionId String?
+  amountMinor           Int
+  currency              String    @default("NGN")
+  status                String    @default("pending")
+  idempotencyKey        String    @unique
+  capturedAt            DateTime?
+  refundedAmountMinor   Int?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   order Order @relation(fields: [orderId], references: [id])
 
+  @@index([status, updatedAt])
   @@map("payments")
 }
 
 model PmsPosting {
-  id                String   @id @default(uuid())
+  id                String    @id @default(uuid())
   orderId           String
   pmsVendor         String
   pmsFolioRef       String?
   amountMinor       Int
-  status            String   @default("pending")
-  attempts          Int      @default(0)
+  status            String    @default("pending")
+  attempts          Int       @default(0)
+  nextAttemptAt     DateTime?
   lastError         String?
   vendorRawResponse Json?
-  idempotencyKey    String   @unique
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  idempotencyKey    String    @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   order Order @relation(fields: [orderId], references: [id])
 
   @@map("pms_postings")
 }
 
+model IdempotencyRecord {
+  id           String    @id @default(uuid())
+  scope        String
+  key          String
+  requestHash  String
+  resourceType String?
+  resourceId   String?
+  response     Json?
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime?
+
+  @@unique([scope, key])
+  @@index([expiresAt])
+  @@map("idempotency_records")
+}
+
 // ─── FIRS e-invoicing (07 §3.1 — Domain FE) ───
 
 model FirsInvoiceRecord {
-  id                  String    @id @default(uuid())
-  orderId             String
-  provider            String
-  invoiceType         String
-  merchantTin         String
-  buyerTin            String?
-  buyerName           String?
-  invoiceNumber       String
-  payloadHash         String
-  status              String    @default("pending")
-  firsReference       String?
-  firsQr              String?
-  transmittedAt       DateTime?
-  clearedAt           DateTime?
-  reportedAt          DateTime?
-  errorCode           String?
-  errorMessage        String?
-  providerRawResponse Json?
-  idempotencyKey      String    @unique
-  sandbox             Boolean   @default(false)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  id                      String    @id @default(uuid())
+  orderId                 String
+  provider                String
+  invoiceType             String
+  merchantTin             String
+  buyerTin                String?
+  buyerName               String?
+  invoiceNumber           String
+  invoiceRevision         Int       @default(1)
+  payload                 Json?
+  payloadHash             String
+  status                  String    @default("pending")
+  firsReference           String?
+  firsQr                  String?
+  transmittedAt           DateTime?
+  clearedAt               DateTime?
+  reportedAt              DateTime?
+  errorCode               String?
+  errorMessage            String?
+  providerRawResponse     Json?
+  idempotencyKey          String    @unique
+  sandbox                 Boolean   @default(false)
+  attempts                Int       @default(0)
+  lastAttemptAt           DateTime?
+  nextAttemptAt           DateTime?
+  clearanceOverrideAt     DateTime?
+  clearanceOverrideBy     String?
+  clearanceOverrideReason String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   order Order @relation(fields: [orderId], references: [id])
 
+  @@index([orderId, invoiceRevision])
   @@map("firs_invoice_records")
 }
 
@@ -507,6 +571,6 @@ model ConsentRecord {
   withdrawnAt    DateTime?
   guestSession   GuestSession? @relation(fields: [guestSessionId], references: [id])
 
-  @@unique([guestSessionId, scope])
+  @@index([guestSessionId, scope, createdAt])
   @@map("consent_records")
 }

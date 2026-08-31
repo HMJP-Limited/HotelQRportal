@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
+import { FirsBlockSchema } from './firs.js';
+
+export const IdempotencyKeySchema = z
+  .string()
+  .trim()
+  .min(8)
+  .max(128)
+  .regex(/^[A-Za-z0-9._:-]+$/);
 
 export const OrderStatusSchema = z.enum([
   'cart_pending',
@@ -24,18 +32,43 @@ export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 export const BuyerForB2BSchema = z.object({
   tin: z.string().min(1).max(20),
   name: z.string().min(1).max(200),
+  kind: z.enum(['b2b', 'b2g']).default('b2b'),
 });
 export type BuyerForB2B = z.infer<typeof BuyerForB2BSchema>;
 
-/** `POST /orders` body — FR-CO-005/PA-001/FE-002/PA-006+GS-008 */
-export const PlaceOrderInputSchema = z.object({
-  cartId: z.string().uuid(),
-  paymentMethod: PaymentMethodSchema,
-  scheduledFor: z.string().datetime().nullable(),
-  allergenAcknowledgements: z.array(z.string().uuid()).default([]),
-  buyer: BuyerForB2BSchema.nullable(),
-  notify: NotifyConsentSchema.nullable(),
+export const RoomChargeVerificationSchema = z.object({
+  roomNumber: z.string().trim().min(1).max(32),
+  guestName: z.string().trim().min(2).max(200),
 });
+export type RoomChargeVerification = z.infer<typeof RoomChargeVerificationSchema>;
+
+/** `POST /orders` body — FR-CO-005/PA-001/FE-002/PA-006+GS-008 */
+export const PlaceOrderInputSchema = z
+  .object({
+    cartId: z.string().uuid(),
+    paymentMethod: PaymentMethodSchema,
+    scheduledFor: z.string().datetime().nullable(),
+    allergenAcknowledgements: z.array(z.string().uuid()).default([]),
+    buyer: BuyerForB2BSchema.nullable(),
+    roomCharge: RoomChargeVerificationSchema.nullable(),
+    notify: NotifyConsentSchema.nullable(),
+  })
+  .superRefine((value, context) => {
+    if (value.paymentMethod === 'room_charge' && !value.roomCharge) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['roomCharge'],
+        message: 'Room and guest-name verification is required for room charge',
+      });
+    }
+    if (value.paymentMethod !== 'room_charge' && value.roomCharge) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['roomCharge'],
+        message: 'Room-charge verification is accepted only for room charge',
+      });
+    }
+  });
 export type PlaceOrderInput = z.infer<typeof PlaceOrderInputSchema>;
 
 export const OrderItemSchema = z.object({
@@ -60,7 +93,13 @@ export type Order = z.infer<typeof OrderSchema>;
 
 export const PlaceOrderResponseSchema = z.object({
   order: OrderSchema,
+  firs: FirsBlockSchema.nullable(),
   etaSeconds: z.number().int().min(0),
   status: OrderStatusSchema,
 });
 export type PlaceOrderResponse = z.infer<typeof PlaceOrderResponseSchema>;
+
+export const AddTipInputSchema = z.object({
+  amountMinor: z.number().int().nonnegative().max(100_000_000),
+});
+export type AddTipInput = z.infer<typeof AddTipInputSchema>;

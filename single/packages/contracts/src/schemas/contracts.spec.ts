@@ -15,12 +15,13 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(CartItemInputSchema.safeParse({ ...base, quantity: 1.5 }).success).toBe(false);
   });
 
-  it('requires explicit notification and buyer decisions at checkout', () => {
+  it('requires explicit notification, buyer, and room-verification decisions at checkout', () => {
     const result = PlaceOrderInputSchema.safeParse({
       cartId: 'c74a94bb-3f56-4df4-aa33-1bd17d9b6bc7',
       paymentMethod: 'room_charge',
       scheduledFor: null,
       buyer: null,
+      roomCharge: { roomNumber: '1402', guestName: 'Ada Okafor' },
       notify: null,
     });
 

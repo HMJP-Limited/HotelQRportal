@@ -1,22 +1,145 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FlutterwaveAdapter, PaystackAdapter } from './psp.adapters.js';
 
-describe('FR-PA-005 payment webhook verification', () => {
-  it('verifies Paystack HMAC signatures and rejects invalid signatures', () => {
-    const secret = 'paystack-test-secret';
-    const body = { event: 'charge.success', data: { reference: 'ref-1' } };
-    const signature = createHmac('sha512', secret).update(JSON.stringify(body)).digest('hex');
-    const adapter = new PaystackAdapter(secret, 'public');
+const input = {
+  reference: 'hqr-12345678',
+  orderId: '11111111-1111-4111-8111-111111111111',
+  amountMinor: 1_420_930,
+  currency: 'NGN',
+  email: 'guest@example.test',
+  callbackUrl: 'https://hotel.example/payment/return',
+  channels: ['card', 'ussd', 'bank_transfer'] as const,
+};
 
-    expect(adapter.verifyWebhook(body, signature)).toBe(true);
-    expect(adapter.verifyWebhook(body, 'invalid')).toBe(false);
+describe('FR-PA-002/005 provider adapters', () => {
+  it('initializes Paystack hosted checkout in subunits with a deterministic reference', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      jsonResponse({
+        status: true,
+        data: {
+          reference: input.reference,
+          access_code: 'access-code',
+          authorization_url: 'https://checkout.paystack.test/access-code',
+        },
+      }),
+    );
+    const adapter = new PaystackAdapter('paystack-test-secret', fetcher, 'https://paystack.test');
+    await expect(
+      adapter.createIntent({ ...input, channels: [...input.channels] }),
+    ).resolves.toEqual({
+      providerRef: input.reference,
+      clientSecret: 'access-code',
+      checkoutUrl: 'https://checkout.paystack.test/access-code',
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    const body = JSON.parse(String(init.body));
+    expect(url).toBe('https://paystack.test/transaction/initialize');
+    expect(body).toMatchObject({
+      reference: input.reference,
+      amount: '1420930',
+      currency: 'NGN',
+      email: 'guest@example.test',
+      channels: ['card', 'ussd', 'bank_transfer'],
+    });
+    expect(JSON.parse(body.metadata)).toEqual({ orderId: input.orderId });
   });
 
-  it('compares Flutterwave verification hashes without accepting empty values', () => {
-    const adapter = new FlutterwaveAdapter('flutterwave-test-secret');
+  it('normalizes verified Paystack money and status before ledger capture', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      jsonResponse({
+        status: true,
+        data: {
+          id: 4_099_260_516,
+          status: 'success',
+          reference: input.reference,
+          amount: 1_420_930,
+          currency: 'NGN',
+        },
+      }),
+    );
+    const adapter = new PaystackAdapter('secret', fetcher, 'https://paystack.test');
+    await expect(adapter.verifyPayment(input.reference)).resolves.toEqual({
+      providerRef: input.reference,
+      providerTransactionId: '4099260516',
+      status: 'captured',
+      amountMinor: 1_420_930,
+      currency: 'NGN',
+    });
+  });
 
-    expect(adapter.verifyWebhook({}, 'flutterwave-test-secret')).toBe(true);
-    expect(adapter.verifyWebhook({}, '')).toBe(false);
+  it('verifies Paystack against the exact raw bytes, not re-serialized JSON', () => {
+    const secret = 'paystack-test-secret';
+    const raw = Buffer.from('{"event":"charge.success", "data":{"reference":"ref-1"}}');
+    const signature = createHmac('sha512', secret).update(raw).digest('hex');
+    const adapter = new PaystackAdapter(secret);
+
+    expect(adapter.verifyWebhook(raw, signature)).toBe(true);
+    expect(
+      adapter.verifyWebhook(Buffer.from(JSON.stringify(JSON.parse(raw.toString()))), signature),
+    ).toBe(false);
+  });
+
+  it('converts internal kobo to Flutterwave major units without floating-point math', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      jsonResponse({
+        status: 'success',
+        data: { link: 'https://checkout.flutterwave.test/hosted' },
+      }),
+    );
+    const adapter = new FlutterwaveAdapter(
+      'flutterwave-secret',
+      'webhook-secret',
+      fetcher,
+      'https://flutterwave.test/v3',
+    );
+    await adapter.createIntent({ ...input, channels: [...input.channels] });
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1].body));
+    expect(body).toMatchObject({
+      tx_ref: input.reference,
+      amount: '14209.30',
+      payment_options: 'card,ussd,banktransfer',
+      customer: { email: 'guest@example.test' },
+    });
+  });
+
+  it('verifies Flutterwave HMAC-SHA256/base64 and converts verified major units to kobo', async () => {
+    const secret = 'flutterwave-webhook-secret';
+    const raw = Buffer.from('{"type":"charge.completed","id":"event-1"}');
+    const signature = createHmac('sha256', secret).update(raw).digest('base64');
+    const fetcher = vi.fn().mockResolvedValue(
+      jsonResponse({
+        status: 'success',
+        data: {
+          id: 1_163_068,
+          tx_ref: input.reference,
+          amount: 14209.3,
+          currency: 'NGN',
+          status: 'successful',
+        },
+      }),
+    );
+    const adapter = new FlutterwaveAdapter(
+      'secret',
+      secret,
+      fetcher,
+      'https://flutterwave.test/v3',
+    );
+    expect(adapter.verifyWebhook(raw, signature)).toBe(true);
+    expect(adapter.verifyWebhook(raw, 'invalid')).toBe(false);
+    await expect(adapter.verifyPayment(input.reference, '1163068')).resolves.toMatchObject({
+      providerRef: input.reference,
+      providerTransactionId: '1163068',
+      status: 'captured',
+      amountMinor: 1_420_930,
+      currency: 'NGN',
+    });
   });
 });
+
+function jsonResponse(value: unknown) {
+  return new Response(JSON.stringify(value), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+}

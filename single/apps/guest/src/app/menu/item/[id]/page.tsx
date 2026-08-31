@@ -5,6 +5,7 @@ import type { LanguageTag, MenuItemDetail } from '@hotelqr/contracts';
 import { LanguageTagSchema, MenuItemDetailSchema } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../../../lib/api';
 import { guestCopy } from '../../../lib/guest-copy';
+import { AddToCartForm } from './add-to-cart-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,22 +56,7 @@ export default async function ItemPage({
             <p>{item.allergenDisclosure}</p>
           </section>
         ) : null}
-        {item.modifierGroups.map((group) => (
-          <section className="modifier-group" key={group.id}>
-            <h2>{group.name}</h2>
-            <p>{group.min > 0 ? `Choose at least ${group.min}` : copy.options}</p>
-            <ul>
-              {group.options.map((option) => (
-                <li key={option.id}>
-                  <span>{option.name}</span>
-                  {option.priceDeltaMinor !== '0' ? (
-                    <span>+{formatMoney(option.priceDeltaMinor, item.currency, language)}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        <AddToCartForm item={item} />
       </article>
     </main>
   );

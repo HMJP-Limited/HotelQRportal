@@ -3,15 +3,25 @@ import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { FirsModule } from '../firs/firs.module.js';
 import { PmsModule } from '../pms/pms.module.js';
+import { PrivacyModule } from '../privacy/privacy.module.js';
+import { PaymentModule } from '../payment/payment.module.js';
 
 // Queue processors
 import { PmsProcessor } from './pms.processor.js';
 import { FirsProcessor } from './firs.processor.js';
+import { PrivacyProcessor } from './privacy.processor.js';
+import { PrivacyScheduler } from './privacy.scheduler.js';
+import { PaymentProcessor } from './payment.processor.js';
+import { PaymentScheduler } from './payment.scheduler.js';
+import { PmsScheduler } from './pms.scheduler.js';
+import { FirsScheduler } from './firs.scheduler.js';
 
 @Module({
   imports: [
     FirsModule,
     PmsModule,
+    PrivacyModule,
+    PaymentModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
@@ -40,8 +50,23 @@ import { FirsProcessor } from './firs.processor.js';
     BullModule.registerQueue({
       name: 'webpush',
     }),
+    BullModule.registerQueue({
+      name: 'privacy',
+    }),
+    BullModule.registerQueue({
+      name: 'payment',
+    }),
   ],
-  providers: [PmsProcessor, FirsProcessor],
+  providers: [
+    PmsProcessor,
+    FirsProcessor,
+    PrivacyProcessor,
+    PrivacyScheduler,
+    PaymentProcessor,
+    PaymentScheduler,
+    PmsScheduler,
+    FirsScheduler,
+  ],
   exports: [BullModule],
 })
 export class WorkersModule {}

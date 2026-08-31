@@ -71,6 +71,16 @@ export class RolesGuard implements CanActivate {
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) return { propertyId: String(explicitPropertyId) };
 
+    const explicitRoomId =
+      body.roomId ?? (/\/room-stays\/:roomId/.test(route) ? params.roomId : undefined);
+    if (explicitRoomId) {
+      const room = await this.prisma.room.findUnique({
+        where: { id: String(explicitRoomId) },
+        select: { propertyId: true },
+      });
+      return room;
+    }
+
     if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
       return { propertyId: String(params.id) };
     }
@@ -99,6 +109,14 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true, outletId: true },
       });
       return order ?? null;
+    }
+
+    if (/\/firs\/records\/:id/.test(route) && params.id) {
+      const record = await this.prisma.firsInvoiceRecord.findUnique({
+        where: { id: String(params.id) },
+        select: { order: { select: { propertyId: true, outletId: true } } },
+      });
+      return record?.order ?? null;
     }
 
     if (/\/menu-items\/:id/.test(route) && params.id) {

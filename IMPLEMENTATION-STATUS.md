@@ -5,16 +5,17 @@
 
 ## Current position
 
-The repository has a locally usable **Phase 1 / Sprint M-1 vertical slice** on top of the
-Phase 0 product and fleet foundations. Real central services, a remote supply-chain run,
-canary deployment, and Phase 0 exit evidence are still incomplete, so this is not yet a
-production release.
+The repository has locally usable **Phase 1 / Sprints M-1 and M-2 vertical slices** on top
+of the Phase 0 product and fleet foundations. Real provider sandboxes, central services, a
+remote supply-chain run, canary deployment, and Phase 0 exit evidence are still incomplete,
+so this is not yet a production release.
 
 ### Verified locally
 
 - pnpm/Turborepo workspace installs from the frozen lockfile and all four packages build.
-- Formatting, ESLint, TypeScript, production-license policy, 13 unit/contract tests, and
-  five PostgreSQL-backed M-1 acceptance tests pass.
+- Formatting, ESLint, TypeScript, production-license policy, 30 API/contract unit tests,
+  22 PostgreSQL-backed M-1/M-2 acceptance tests, and three mobile-Chromium browser journeys
+  pass locally.
 - The Prisma v1 schema validates and the advisory-locked one-shot migration applies to
   PostgreSQL 17 before application startup.
 - The API, guest application, and staff application start under Docker Compose. Health,
@@ -58,22 +59,47 @@ production release.
 - Playwright mobile-Chromium journeys pass for signed QR scan → menu → vegan filter →
   language switch → exact item detail and staff login → catalog workspace. The run exposed
   and closed a post-navigation hydration race in the language selector.
+- Sprint M-2 now provides the complete guest item configuration → allergen hard-stop → cart
+  → checkout → order → receipt journey. The PWA supports modifier limits, notes, quantity
+  updates, checkout-level allergen re-acknowledgement, card/USSD/bank-transfer handoff,
+  room-charge verification, cash on delivery, optional B2B/B2G buyer data, explicit SMS
+  consent, payment-return polling, payment retry, order state, and FIRS receipt fields.
+- Pricing uses integer minor units with exact half-up VAT/service-charge rules. Placement is
+  serializable and idempotent with immutable item snapshots and append-only revision events;
+  card tickets stay `cart_pending` and cannot reach KDS until a verified PSP capture promotes
+  them to `placed`. Late failure webhooks cannot downgrade a captured payment.
+- Paystack and Flutterwave hosted adapters implement provider initialization, exact amount
+  conversion, raw-body webhook authentication, server-side transaction re-verification,
+  reconciliation, and refund reservation. Contract tests exercise both providers without
+  persisting the checkout email.
+- Room charge uses an active-stay record with a keyed, non-reversible guest-name digest.
+  B2B/B2G invoices pre-clear before an idempotent local-ledger folio post; provider failure
+  holds the folio; an emergency release requires an audit-logged manager reason; checkout
+  invalidates new verification immediately. Financial revisions preserve immutable invoice
+  payloads and post only the outstanding folio delta for a later room tip.
+- FIRS now has a deterministic local adapter and a concrete NIBSS NInvoiceX OAuth/IRN/UBL
+  adapter, canonical payload hashing, exact VAT allocation, B2C completion reporting,
+  B2B/B2G pre-clearance, retry/backoff/DLQ reconciliation, receipt gating, reference/QR
+  rendering, manual retry, and audited clearance override. Provider sandbox/live modes fail
+  closed on incomplete or non-HTTPS provisioning.
+- Guest phone data is AES-256-GCM envelope-encrypted under a production-required independent
+  key, never returned, and removed immediately on consent withdrawal. Consent history is
+  append-only and the scheduled retention worker closes consent and purges expired ciphertext.
 
 ### Not complete
 
 - Git has no remote. GitHub Actions therefore have not run remotely, no GHCR image has been
   published/scanned/attested, and Renovate has not been installed on a repository.
-- The generated OpenAPI document now covers the core guest/M-1 contract paths, but still
-  does not cover the whole implemented controller surface.
-- Paystack, Flutterwave, FIRS, Web Push, and some PMS operations remain sandbox or local
-  adapters. They must not be presented as live integrations. Termii has not been exercised
-  with a real account.
-- The SMS consent path still writes the phone value directly to `notifyPhoneEnc`; envelope
-  encryption, key rotation, redacted logging, and the retention deletion worker must be
-  implemented and tested before collecting a real guest phone number.
-- PSP webhooks are not yet wired to the provider's raw request bytes, and payment actions do
-  not yet meet the complete retry/idempotency contract. Treat the current payment routes as
-  scaffolding only.
+- The generated OpenAPI document covers core guest M-1/M-2, payment, room-stay, receipt, and
+  FIRS reconciliation paths, but still does not cover the whole implemented controller surface.
+- Paystack, Flutterwave, NIBSS NInvoiceX, Web Push, Termii, and external PMS connectors have
+  not been exercised with hotel-owned sandbox/live credentials. The code paths must not be
+  presented as provider-certified or live. This build intentionally accepts only
+  `local_ledger` or `none` for PMS until an Opera/Mews connector can be verified against a
+  real hotel/vendor environment.
+- Hosted Paystack/Flutterwave public checkout is immediate-capture after server verification;
+  it does not claim a true authorization-hold/deferred-capture feature unsupported by those
+  hosted APIs. Provider-specific certification may require contract changes.
 - The test suite now has PostgreSQL tenant-boundary coverage, two Playwright M-1 browser
   journeys, and a Lighthouse accessibility/performance gate, but still has no WebSocket load
   test, DAST, or full canary order journey.
@@ -113,14 +139,14 @@ production release.
 5. **Re-run Sprint M-1 on the remote supply-chain path.** Execute the committed Playwright
    and Lighthouse jobs on GitHub-hosted runners, extend the browser journey to QR PDF
    download, and attach reports to the canary evidence.
-6. **Start Sprint M-2 locally while external onboarding proceeds.** Harden cart allergen
-   acknowledgements and pricing, complete order idempotency/revisions, encrypt consented
-   phone data, accept raw PSP webhook bytes, and replace provider scaffolds with contract
-   tests. Do not label provider paths live until sandbox credentials prove them.
+6. **Build Sprint M-3 locally while external onboarding proceeds.** Replace the existing
+   route scaffolding with a proven realtime KDS/runner/guest-tracker vertical slice, Valkey
+   fan-out and reconnect/resync, reject-with-reason, trusted synthetic suppression, 86/pause,
+   consent-gated Termii delivery, Web Push, and the ~120-socket load gate.
 7. **Continue launch-critical external work in parallel.** Select the canary hotel and licensed
    FIRS provider, begin FIRS MBS/TIN paperwork, obtain Paystack/Termii sandbox accounts, and
    confirm the hotel's PMS path. These dependencies determine the realistic M-2 date.
 
-M-1 is usable locally, but M-2/M-3 work remains pre-production until steps 1–4 have external
-evidence. Existing later-phase route scaffolding must not be represented as provider-live or
-canary-ready before those gates pass.
+M-1 and M-2 are usable locally, but all provider-facing claims remain pre-production until
+steps 1–4 have external evidence. Existing M-3/M-4 route scaffolding must not be represented
+as realtime-load-proven, provider-live, or canary-ready before those gates pass.

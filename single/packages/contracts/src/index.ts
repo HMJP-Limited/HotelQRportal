@@ -12,10 +12,12 @@
  */
 
 export * from './schemas/money.js';
+export * from './schemas/language.js';
 export * from './schemas/qr-session.js';
 export * from './schemas/menu.js';
 export * from './schemas/cart.js';
 export * from './schemas/order.js';
+export * from './schemas/payment.js';
 export * from './schemas/firs.js';
 export * from './schemas/admin.js';
 export * from './schemas/telemetry.js';

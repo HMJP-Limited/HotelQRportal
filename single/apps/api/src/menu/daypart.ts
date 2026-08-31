@@ -22,14 +22,19 @@ export function parseItemDayparts(value: unknown): Daypart[] {
 }
 
 export function resolveActiveDaypart(config: unknown, timeZone: string, now = new Date()): Daypart {
+  return resolveActiveDaypartWindow(config, timeZone, now)?.daypart ?? 'all_day';
+}
+
+export function resolveActiveDaypartWindow(
+  config: unknown,
+  timeZone: string,
+  now = new Date(),
+): DaypartWindow | null {
   const windows = parseDaypartConfig(config);
-  if (windows.length === 0) return 'all_day';
+  if (windows.length === 0) return null;
 
   const local = localClock(now, timeZone);
-  for (const window of windows) {
-    if (containsLocalTime(window, local.day, local.minutes)) return window.daypart;
-  }
-  return 'all_day';
+  return windows.find((window) => containsLocalTime(window, local.day, local.minutes)) ?? null;
 }
 
 export function availableDayparts(config: unknown): Daypart[] {

@@ -47,8 +47,9 @@ Conventions:
 ### Order & payment
 | Method | Path | Purpose |
 |--------|------|---------|
-| `POST` | `/orders` | Place order. Body `{cartId, paymentMethod, scheduledFor?, allergenAcknowledgements?, buyer?{tin, name}, notify?}` where `buyer` is captured for B2B/B2G folio routing (FIRS pre-clearance — `FR-FE-002`, `FR-FE-004`); `notify = {smsOptIn: bool, phone?: E.164, consentVersion: string}` (`FR-GS-008`). Returns `{order, eta, status}`. Idempotent. |
+| `POST` | `/orders` | Place order. Body `{cartId, paymentMethod, scheduledFor?, allergenAcknowledgements?, buyer?{tin, name, kind:b2b\|b2g}, roomCharge?{roomNumber, guestName}, notify?}`. `roomCharge` is mandatory only for `paymentMethod=room_charge`; the name is verified through a keyed digest and never stored. `buyer` triggers FIRS B2B/B2G pre-clearance (`FR-FE-002`, `FR-FE-004`); `notify = {smsOptIn: bool, phone?: E.164, consentVersion: string}` (`FR-GS-008`). Requires `Idempotency-Key`; returns `{order, firs, etaSeconds, status}`. Card orders remain `cart_pending` until server-side PSP verification promotes them to `placed`. |
 | `GET`  | `/orders/{id}` | Order status, ETA, items, totals (re-sync anchor for reconnecting WS clients). |
+| `GET`  | `/orders/{id}/receipt` | Receipt data. Returns `409 PAYMENT_PENDING` for an uncaptured card order and `409 AWAITING_FIRS_CLEARANCE` for B2B/B2G until cleared or an audited emergency override exists. |
 | `POST` | `/orders/{id}/cancel` | Cancel within grace window/if policy allows. |
 | `POST` | `/orders/{id}/tip` | Tip post-delivery. Idempotent per `{orderId, attempt}`. |
 | `POST` | `/orders/{id}/rating` | Rating + feedback. |
