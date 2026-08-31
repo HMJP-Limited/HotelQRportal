@@ -1,0 +1,81 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 192
+    spike_limit_mib: 48
+
+  resource/hotel:
+    attributes:
+      - key: hotel.id
+        value: ${env:HOTEL_ID}
+        action: upsert
+      - key: deployment.environment
+        value: ${env:DEPLOYMENT_ENVIRONMENT}
+        action: upsert
+      - key: service.version
+        value: ${env:STACK_VERSION}
+        action: upsert
+
+  transform/log_body:
+    error_mode: ignore
+    log_statements:
+      - replace_pattern(log.body, "(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[REDACTED_EMAIL]") where IsString(log.body)
+      - replace_pattern(log.body, "(?i)(?:\\+?234|0)[789][01][0-9]{8}", "[REDACTED_PHONE]") where IsString(log.body)
+      - replace_pattern(log.body, "(?i)bearer[[:space:]]+[A-Z0-9._~+/-]+=*", "Bearer [REDACTED]") where IsString(log.body)
+
+  redaction/pii:
+    allow_all_keys: true
+    redact_all_types: true
+    blocked_key_patterns:
+      - '(?i).*(email|phone|mobile|authorization|cookie|token|secret|password|api.?key).*'
+    blocked_values:
+      - '(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}'
+      - '(?i)(?:\+?234|0)[789][01][0-9]{8}'
+      - '(?i)bearer[[:space:]]+[A-Z0-9._~+/-]+=*'
+      - '\b[0-9]{13,19}\b'
+    summary: silent
+
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+
+exporters:
+  otlphttp/central:
+    endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+    headers:
+      Authorization: Bearer ${env:OTEL_EXPORTER_OTLP_TOKEN}
+    compression: gzip
+    sending_queue:
+      enabled: true
+      queue_size: 2048
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 300s
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/hotel, redaction/pii, batch]
+      exporters: [otlphttp/central]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/hotel, redaction/pii, batch]
+      exporters: [otlphttp/central]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/hotel, transform/log_body, redaction/pii, batch]
+      exporters: [otlphttp/central]

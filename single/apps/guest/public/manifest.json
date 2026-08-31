@@ -1,0 +1,9 @@
+{
+  "name": "Hotel QR Ordering",
+  "short_name": "HotelQR",
+  "description": "Scan, order, and track hotel service from your phone.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f9fafb",
+  "theme_color": "#4f46e5"
+}

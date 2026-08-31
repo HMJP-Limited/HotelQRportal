@@ -1,0 +1,45 @@
+# Dependencies and package-manager state
+**/node_modules/
+**/.pnpm-store/
+
+# Build, framework, test, and task caches
+**/dist/
+**/.dev-dist/
+**/.next/
+**/build/
+**/out/
+**/coverage/
+**/.nyc_output/
+**/.turbo/
+*.tsbuildinfo
+
+# Generated application artifacts
+single/apps/api/prisma/generated/
+single/packages/contracts/openapi.json
+
+# Local configuration and secrets
+**/.env
+**/.env.local
+**/.env.*.local
+**/hotel.env
+**/secrets/*
+!**/secrets/.gitkeep
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Logs and local tooling
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Licensed third-party source
+single/apps/staff/metronic/
+
+# Imported source archive; the expanded controlled docs are authoritative
+docs-single.zip

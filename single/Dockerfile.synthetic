@@ -1,0 +1,6 @@
+FROM node:20-alpine AS synthetic
+WORKDIR /probe
+ENV NODE_ENV=production
+COPY config/synthetic/read-only-probe.mjs /probe/read-only-probe.mjs
+USER node
+CMD ["node", "/probe/read-only-probe.mjs"]

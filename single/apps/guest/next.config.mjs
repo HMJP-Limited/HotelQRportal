@@ -1,0 +1,18 @@
+const config = {
+  reactStrictMode: true,
+  experimental: {
+    serverActions: { bodySizeLimit: '2mb' },
+  },
+  images: {
+    formats: ['image/avif', 'image/webp'],
+  },
+  async rewrites() {
+    const apiHost = process.env.API_URL ?? 'http://hotelqrportal:3001';
+    return [
+      { source: '/api/:path*', destination: `${apiHost}/v1/:path*` },
+      { source: '/realtime', destination: `${apiHost}/realtime` },
+    ];
+  },
+};
+
+export default config;

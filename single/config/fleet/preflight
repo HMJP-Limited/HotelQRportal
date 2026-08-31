@@ -1,0 +1,72 @@
+#!/bin/sh
+
+set -eu
+
+fail() {
+  printf 'Fleet configuration error: %s\n' "$1" >&2
+  exit 1
+}
+
+require_value() {
+  variable_name=$1
+  eval "variable_value=\${$variable_name:-}"
+  [ -n "$variable_value" ] || fail "$variable_name is required"
+  case "$variable_value" in
+    *replace-me*|replace-with-*)
+      fail "$variable_name still contains its sample placeholder"
+      ;;
+  esac
+}
+
+require_https() {
+  variable_name=$1
+  eval "variable_value=\${$variable_name:-}"
+  case "$variable_value" in
+    https://*) ;;
+    *) fail "$variable_name must use HTTPS" ;;
+  esac
+}
+
+require_value HOTEL_ID
+require_value SITE_ADDRESS
+require_value TZ
+require_value UPDATE_TRACK
+require_value FLEET_CONTROL_WEBHOOK
+require_value FLEET_CONTROL_WEBHOOK_TOKEN
+require_value PORTAINER_EDGE_ID
+require_value PORTAINER_EDGE_KEY
+require_value HOTELQR_API_IMAGE
+require_value HOTELQR_GUEST_IMAGE
+require_value HOTELQR_EDGE_IMAGE
+require_value HOTELQR_BACKUP_IMAGE
+require_value HOTELQR_SYNTHETIC_IMAGE
+
+case "$UPDATE_TRACK" in
+  canary|stable-1|pinned) ;;
+  *) fail 'UPDATE_TRACK must be canary, stable-1, or pinned' ;;
+esac
+
+require_https FLEET_CONTROL_WEBHOOK
+
+case "$SITE_ADDRESS" in
+  *.example.com|example.com|localhost) fail 'SITE_ADDRESS must be the real hotel domain' ;;
+esac
+
+for image_variable in \
+  HOTELQR_API_IMAGE \
+  HOTELQR_GUEST_IMAGE \
+  HOTELQR_EDGE_IMAGE \
+  HOTELQR_BACKUP_IMAGE \
+  HOTELQR_SYNTHETIC_IMAGE
+do
+  eval "image_value=\${$image_variable}"
+  case "$image_value" in
+    ghcr.io/*:canary|ghcr.io/*:stable-1|ghcr.io/*:v[0-9]*|ghcr.io/*:[0-9]*) ;;
+    *) fail "$image_variable must be a versioned GHCR image on an approved track" ;;
+  esac
+done
+
+/usr/local/bin/hotelqr-backup-preflight >/dev/null
+
+printf 'Fleet configuration is complete for hotel %s on track %s.\n' \
+  "$HOTEL_ID" "$UPDATE_TRACK"

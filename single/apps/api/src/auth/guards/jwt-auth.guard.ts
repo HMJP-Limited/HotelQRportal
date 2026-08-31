@@ -1,0 +1,161 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+  Logger,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PrismaClient } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { IS_PUBLIC_KEY } from '../public.decorator.js';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+/**
+ * Guard for staff endpoints. Verifies JWT from Authorization: Bearer header,
+ * loads user + role assignments, and attaches to request.
+ *
+ * JWT is HMAC-SHA256 signed with a server secret. In production, this would
+ * use asymmetric keys or a dedicated identity provider.
+ */
+@Injectable()
+export class JwtAuthGuard implements CanActivate {
+  private readonly logger = new Logger(JwtAuthGuard.name);
+  private readonly jwtSecret: string;
+
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly reflector: Reflector,
+    private readonly config: ConfigService,
+  ) {
+    const configuredSecret = this.config.get<string>('jwt.secret');
+    const isProduction = this.config.get<string>('nodeEnv') === 'production';
+
+    if (isProduction && !configuredSecret) {
+      throw new Error('JWT_SECRET must be configured in production');
+    }
+
+    this.jwtSecret = configuredSecret ?? 'hotelqr-development-secret-change-before-production';
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    const request = context.switchToHttp().getRequest();
+    const authHeader = request.headers['authorization'];
+
+    if (!authHeader?.startsWith('Bearer ')) {
+      throw new UnauthorizedException({
+        error: { code: 'NO_TOKEN', message: 'Bearer token required' },
+      });
+    }
+
+    const token = authHeader.slice(7);
+
+    try {
+      const payload = this.verifyJwt(token);
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        include: { roleAssignments: true },
+      });
+
+      if (!user || user.status !== 'active') {
+        throw new UnauthorizedException({
+          error: { code: 'USER_INACTIVE', message: 'User account is not active' },
+        });
+      }
+
+      request.user = {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        propertyId: user.propertyId,
+        roles: user.roleAssignments.map((ra) => ({
+          role: ra.role,
+          propertyId: ra.propertyId,
+          outletId: ra.outletId ?? undefined,
+        })),
+      };
+
+      return true;
+    } catch (err) {
+      if (err instanceof UnauthorizedException) throw err;
+      this.logger.warn('JWT verification failed', err);
+      throw new UnauthorizedException({
+        error: { code: 'INVALID_TOKEN', message: 'Token is invalid or expired' },
+      });
+    }
+  }
+
+  /** Simple HMAC-SHA256 JWT implementation (header.payload.signature). */
+  verifyJwt(token: string): {
+    sub: string;
+    exp: number;
+    iat: number;
+    type?: string;
+    email?: string;
+  } {
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error('Malformed JWT');
+
+    const [headerB64, payloadB64, signatureB64] = parts as [string, string, string];
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString()) as {
+      alg?: string;
+      typ?: string;
+    };
+    if (header.alg !== 'HS256' || header.typ !== 'JWT') {
+      throw new Error('Unsupported JWT header');
+    }
+    const expectedSig = createHmac('sha256', this.jwtSecret)
+      .update(`${headerB64}.${payloadB64}`)
+      .digest('base64url');
+
+    const sigBuffer = Buffer.from(signatureB64, 'base64url');
+    const expectedBuffer = Buffer.from(expectedSig, 'base64url');
+
+    if (sigBuffer.length !== expectedBuffer.length || !timingSafeEqual(sigBuffer, expectedBuffer)) {
+      throw new Error('Invalid signature');
+    }
+
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString()) as {
+      sub?: string;
+      exp?: number;
+      iat?: number;
+      type?: string;
+      email?: string;
+    };
+
+    if (!payload.sub || !payload.exp || !payload.iat) {
+      throw new Error('Incomplete JWT payload');
+    }
+    if (payload.exp * 1000 < Date.now()) {
+      throw new Error('Token expired');
+    }
+
+    return payload as {
+      sub: string;
+      exp: number;
+      iat: number;
+      type?: string;
+      email?: string;
+    };
+  }
+
+  /** Utility to sign a JWT — used by the auth service for login. */
+  signJwt(payload: Record<string, unknown>, expiresInSeconds = 600): string {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const body = Buffer.from(
+      JSON.stringify({ ...payload, iat: now, exp: now + expiresInSeconds }),
+    ).toString('base64url');
+    const signature = createHmac('sha256', this.jwtSecret)
+      .update(`${header}.${body}`)
+      .digest('base64url');
+    return `${header}.${body}.${signature}`;
+  }
+}

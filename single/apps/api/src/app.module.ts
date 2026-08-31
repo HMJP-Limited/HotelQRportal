@@ -1,0 +1,72 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { LoggerModule } from 'nestjs-pino';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { HealthModule } from './health/health.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { SessionModule } from './session/session.module.js';
+import { MenuModule } from './menu/menu.module.js';
+import { CartModule } from './cart/cart.module.js';
+import { AdminModule } from './admin/admin.module.js';
+import { GlobalExceptionFilter } from './common/filters/global-exception.filter.js';
+import configuration from './config/configuration.js';
+
+import { OrderModule } from './order/order.module.js';
+import { PaymentModule } from './payment/payment.module.js';
+import { FirsModule } from './firs/firs.module.js';
+import { PmsModule } from './pms/pms.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { RealtimeModule } from './realtime/realtime.module.js';
+import { StaffModule } from './staff/staff.module.js';
+
+import { ManagerModule } from './manager/manager.module.js';
+import { WorkersModule } from './workers/workers.module.js';
+import { ConsentModule } from './consent/consent.module.js';
+import { NotificationModule } from './notification/notification.module.js';
+import { ServiceModule } from './service/service.module.js';
+import { OpenApiModule } from './openapi/openapi.module.js';
+
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
+    LoggerModule.forRoot({ pinoHttp: { transport: { target: 'pino-pretty' } } }),
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60000,
+        limit: 100,
+      },
+    ]),
+    HealthModule,
+    OpenApiModule,
+    PrismaModule,
+    // Sprint M-1
+    AuthModule,
+    SessionModule,
+    MenuModule,
+    CartModule,
+    AdminModule,
+    // Sprint M-2
+    OrderModule,
+    PaymentModule,
+    FirsModule,
+    PmsModule,
+    AuditModule,
+    // Sprint M-3
+    RealtimeModule,
+    StaffModule,
+    ConsentModule,
+    NotificationModule,
+    ServiceModule,
+    // Sprint M-4
+    ManagerModule,
+    WorkersModule,
+  ],
+  providers: [
+    { provide: APP_FILTER, useClass: GlobalExceptionFilter },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class AppModule {}

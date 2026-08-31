@@ -1,0 +1,15 @@
+FROM node:20-alpine
+WORKDIR /app
+
+RUN apk add --no-cache openssl openssl-dev
+RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
+
+COPY package.json pnpm-workspace.yaml ./
+# Copying entire dir so it can cache deps properly before building, but since it's a dev container we mount it anyway
+COPY . .
+
+RUN pnpm install
+
+EXPOSE 3000 3001 3002
+
+CMD ["sh", "-c", "pnpm config set config.interactive false && pnpm install --no-frozen-lockfile && pnpm run dev"]

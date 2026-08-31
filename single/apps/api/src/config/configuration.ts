@@ -1,0 +1,53 @@
+export default () => ({
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  port: Number(process.env.PORT ?? '3001'),
+  host: process.env.HOST ?? '0.0.0.0',
+
+  database: {
+    url: process.env.DATABASE_URL ?? 'postgresql://hotelqr:hotelqr@localhost:5432/hotelqr',
+  },
+
+  valkey: {
+    url: process.env.VALKEY_URL ?? 'redis://localhost:6379',
+  },
+
+  jwt: {
+    secret: process.env.JWT_SECRET,
+  },
+
+  firs: {
+    provider: process.env.FIRS_PROVIDER ?? 'none',
+    mode: process.env.FIRS_MODE ?? 'disabled',
+    merchantTin: process.env.FIRS_MERCHANT_TIN ?? '',
+    providerKey: process.env.FIRS_PROVIDER_KEY ?? '',
+    b2cReportDeadlineHours: Number(process.env.FIRS_B2C_REPORT_DEADLINE_HOURS ?? '24'),
+  },
+
+  psp: {
+    provider: process.env.PSP_PROVIDER ?? 'paystack',
+    secretKey: process.env.PSP_SECRET_KEY ?? '',
+    publicKey: process.env.PSP_PUBLIC_KEY ?? '',
+  },
+
+  pms: {
+    adapter: process.env.PMS_ADAPTER ?? 'local_ledger',
+  },
+
+  sms: {
+    provider: process.env.SMS_PROVIDER ?? 'termii',
+    apiKey: process.env.SMS_API_KEY ?? '',
+  },
+
+  hotel: {
+    id: process.env.HOTEL_ID ?? 'dev',
+    brandName: process.env.HOTEL_BRAND_NAME ?? 'Dev Hotel',
+    brandDomain: process.env.HOTEL_BRAND_DOMAIN ?? 'localhost',
+    defaultCurrency: process.env.DEFAULT_CURRENCY ?? 'NGN',
+    vatRate: Number(process.env.VAT_RATE ?? '0.075'),
+    serviceChargeRate: Number(process.env.SERVICE_CHARGE_RATE ?? '0.10'),
+    defaultLanguage: process.env.DEFAULT_LANGUAGE ?? 'en',
+    guestLanguages: (process.env.GUEST_LANGUAGES ?? 'en,pcm').split(','),
+  },
+
+  guestPhoneRetentionDays: Number(process.env.GUEST_PHONE_RETENTION_DAYS ?? '30'),
+});

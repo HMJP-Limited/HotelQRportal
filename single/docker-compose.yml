@@ -1,0 +1,100 @@
+name: hotelqr
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - archive_command=test ! -f /var/lib/postgresql/wal-archive/%f && cp %p /var/lib/postgresql/wal-archive/%f
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_wal:/var/lib/postgresql/wal-archive
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-hotelqr}']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ['valkey-server', '--appendonly', 'yes']
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${HOTELQR_IMAGE:-hotelqr/api:local}
+    build:
+      context: .
+      target: api
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    environment:
+      PRISMA_SCHEMA_PATH: /app/apps/api/prisma/schema.prisma
+    command: ['node', 'apps/api/dist/migrate.js']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ${HOTELQR_IMAGE:-hotelqr/api:local}
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+
+  guest:
+    image: ${HOTELQR_GUEST_IMAGE:-hotelqr/guest:local}
+    build:
+      context: .
+      target: guest
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+
+  edge:
+    image: ${HOTELQR_EDGE_IMAGE:-hotelqr/edge:local}
+    build:
+      context: .
+      target: edge
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - guest
+
+volumes:
+  postgres_data:
+  postgres_wal:
+  valkey_data:
+  caddy_data:
+  caddy_config:

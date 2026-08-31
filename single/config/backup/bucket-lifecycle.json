@@ -1,0 +1,32 @@
+{
+  "Rules": [
+    {
+      "ID": "hotelqr-daily-seven-days",
+      "Status": "Enabled",
+      "Filter": { "Tag": { "Key": "retention", "Value": "daily" } },
+      "Expiration": { "Days": 7 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 }
+    },
+    {
+      "ID": "hotelqr-weekly-five-weeks",
+      "Status": "Enabled",
+      "Filter": { "Tag": { "Key": "retention", "Value": "weekly" } },
+      "Expiration": { "Days": 35 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 35 }
+    },
+    {
+      "ID": "hotelqr-monthly-twelve-months",
+      "Status": "Enabled",
+      "Filter": { "Tag": { "Key": "retention", "Value": "monthly" } },
+      "Expiration": { "Days": 370 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 370 }
+    },
+    {
+      "ID": "hotelqr-annual-six-years",
+      "Status": "Enabled",
+      "Filter": { "Tag": { "Key": "retention", "Value": "annual" } },
+      "Expiration": { "Days": 2192 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 2192 }
+    }
+  ]
+}

@@ -1,0 +1,475 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Tenancy & identity (07 §1) ───
+
+model Property {
+  id                  String   @id @default(uuid())
+  name                String
+  groupId             String?
+  baseCurrency        String   @default("NGN")
+  timeZone            String   @default("Africa/Lagos")
+  locale              String   @default("en-NG")
+  taxConfig           Json?
+  serviceChargePolicy Json?
+  gratuityPolicy      Json?
+  branding            Json?
+  status              String   @default("active")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  outlets            Outlet[]
+  rooms              Room[]
+  users              User[]
+  menuItems          MenuItem[]
+  orders             Order[]
+  firsProviderConfig FirsProviderConfig?
+
+  @@map("properties")
+}
+
+model Outlet {
+  id                String   @id @default(uuid())
+  propertyId        String
+  nameI18n          Json
+  type              String
+  qrToken           String?  @unique
+  daypartConfig     Json?
+  leadTimeMinutes   Int      @default(15)
+  minOrderAmount    Int?
+  isAcceptingOrders Boolean  @default(true)
+  pausedReason      String?
+  status            String   @default("active")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  property        Property         @relation(fields: [propertyId], references: [id])
+  tables          Table[]
+  outletMenuItems OutletMenuItem[]
+  guestSessions   GuestSession[]
+  orders          Order[]
+
+  @@map("outlets")
+}
+
+model Room {
+  id         String   @id @default(uuid())
+  propertyId String
+  number     String
+  floor      String?
+  section    String?
+  qrToken    String?  @unique
+  createdAt  DateTime @default(now())
+
+  property      Property       @relation(fields: [propertyId], references: [id])
+  guestSessions GuestSession[]
+
+  @@map("rooms")
+}
+
+model Table {
+  id        String   @id @default(uuid())
+  outletId  String
+  label     String
+  qrToken   String?  @unique
+  section   String?
+  seats     Int?
+  createdAt DateTime @default(now())
+
+  outlet        Outlet         @relation(fields: [outletId], references: [id])
+  guestSessions GuestSession[]
+
+  @@map("tables")
+}
+
+// ─── Staff ───
+
+model User {
+  id           String   @id @default(uuid())
+  propertyId   String?
+  email        String   @unique
+  name         String
+  passwordHash String?
+  ssoSubject   String?
+  status       String   @default("active")
+  mfaSecret    String?
+  createdAt    DateTime @default(now())
+
+  property        Property?        @relation(fields: [propertyId], references: [id])
+  roleAssignments RoleAssignment[]
+
+  @@map("users")
+}
+
+model RoleAssignment {
+  id         String   @id @default(uuid())
+  userId     String
+  propertyId String
+  outletId   String?
+  role       String
+  scope      String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("role_assignments")
+}
+
+// ─── Catalog (07 §2) ───
+
+model MenuItem {
+  id             String   @id @default(uuid())
+  propertyId     String
+  sku            String
+  baseNameI18n   Json
+  baseDescI18n   Json
+  allergenTags   String[]
+  dietaryTags    String[]
+  imageUrl       String?
+  costPriceMinor Int?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  property        Property              @relation(fields: [propertyId], references: [id])
+  translations    MenuItemTranslation[]
+  modifierGroups  ModifierGroup[]
+  outletMenuItems OutletMenuItem[]
+
+  @@map("menu_items")
+}
+
+model MenuItemTranslation {
+  id                 String    @id @default(uuid())
+  menuItemId         String
+  language           String
+  name               String
+  description        String?
+  allergenDisclosure String?
+  reviewedBy         String?
+  reviewedAt         DateTime?
+  version            Int       @default(1)
+  status             String    @default("pending")
+
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@map("menu_item_translations")
+}
+
+model ModifierGroup {
+  id         String @id @default(uuid())
+  menuItemId String
+  nameI18n   Json
+  type       String
+  min        Int    @default(0)
+  max        Int?
+
+  menuItem MenuItem         @relation(fields: [menuItemId], references: [id])
+  options  ModifierOption[]
+
+  @@map("modifier_groups")
+}
+
+model ModifierOption {
+  id              String   @id @default(uuid())
+  modifierGroupId String
+  nameI18n        Json
+  priceDeltaMinor Int      @default(0)
+  allergenTags    String[]
+
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id])
+
+  @@map("modifier_options")
+}
+
+model OutletMenuItem {
+  id                  String  @id @default(uuid())
+  outletId            String
+  menuItemId          String
+  priceMinor          Int
+  currency            String  @default("NGN")
+  isAvailable         Boolean @default(true)
+  availabilityWindows Json?
+  sortOrder           Int     @default(0)
+  featured            Boolean @default(false)
+
+  outlet          Outlet           @relation(fields: [outletId], references: [id])
+  menuItem        MenuItem         @relation(fields: [menuItemId], references: [id])
+  availability86s Availability86[]
+
+  @@map("outlet_menu_items")
+}
+
+model Availability86 {
+  id               String    @id @default(uuid())
+  outletMenuItemId String
+  reason           String?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+  expiresAt        DateTime?
+
+  outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id])
+
+  @@map("availability_86s")
+}
+
+// ─── Cart & order (07 §3) ───
+
+model GuestSession {
+  id                 String    @id @default(uuid())
+  outletId           String
+  roomId             String?
+  tableId            String?
+  qrToken            String
+  signedTokenHash    String
+  deviceLanguage     String    @default("en")
+  dietaryPref        Json?
+  notifyPhoneEnc     String?
+  notifyPhonePurgeAt DateTime?
+  createdAt          DateTime  @default(now())
+  lastSeenAt         DateTime  @default(now())
+
+  carts          Cart[]
+  consentRecords ConsentRecord[]
+  orders         Order[]
+  outlet         Outlet          @relation(fields: [outletId], references: [id])
+  room           Room?           @relation(fields: [roomId], references: [id])
+  table          Table?          @relation(fields: [tableId], references: [id])
+
+  @@index([outletId])
+  @@map("guest_sessions")
+}
+
+model Cart {
+  id             String    @id @default(uuid())
+  guestSessionId String
+  outletId       String
+  scheduledFor   DateTime?
+  status         String    @default("open")
+  updatedAt      DateTime  @updatedAt
+
+  guestSession GuestSession @relation(fields: [guestSessionId], references: [id])
+  items        CartItem[]
+
+  @@index([guestSessionId, status])
+  @@map("carts")
+}
+
+model CartItem {
+  id                String  @id @default(uuid())
+  cartId            String
+  outletMenuItemId  String
+  quantity          Int
+  selectedModifiers Json
+  notes             String?
+  unitPriceMinor    Int
+  linePriceMinor    Int
+
+  cart Cart @relation(fields: [cartId], references: [id])
+
+  @@map("cart_items")
+}
+
+model Order {
+  id                 String    @id @default(uuid())
+  propertyId         String
+  outletId           String
+  guestSessionId     String?
+  roomId             String?
+  tableId            String?
+  number             String
+  status             String    @default("placed")
+  isSynthetic        Boolean   @default(false)
+  placedAt           DateTime  @default(now())
+  acceptedAt         DateTime?
+  readyAt            DateTime?
+  outAt              DateTime?
+  deliveredAt        DateTime?
+  cancelledAt        DateTime?
+  cancelReason       String?
+  subtotalMinor      Int
+  taxMinor           Int
+  serviceChargeMinor Int
+  tipMinor           Int?
+  totalMinor         Int
+  currency           String    @default("NGN")
+  deliveryEtaSeconds Int?
+  revision           Int       @default(1)
+  paymentMethod      String
+  idempotencyKey     String?   @unique
+  claimedByStaff     String?
+  claimedAt          DateTime?
+  createdByStaff     String?
+  notes              String?
+
+  items        OrderItem[]
+  events       OrderEvent[]
+  payments     Payment[]
+  pmsPostings  PmsPosting[]
+  firsRecords  FirsInvoiceRecord[]
+  property     Property            @relation(fields: [propertyId], references: [id])
+  outlet       Outlet              @relation(fields: [outletId], references: [id])
+  guestSession GuestSession?       @relation(fields: [guestSessionId], references: [id])
+
+  @@unique([outletId, number])
+  @@index([propertyId, status])
+  @@index([outletId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id               String  @id @default(uuid())
+  orderId          String
+  outletMenuItemId String
+  menuItemSnapshot Json
+  quantity         Int
+  unitPriceMinor   Int
+  linePriceMinor   Int
+  status           String  @default("pending")
+  voidReason       String?
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("order_items")
+}
+
+model OrderEvent {
+  id         String   @id @default(uuid())
+  orderId    String
+  fromStatus String?
+  toStatus   String
+  actorType  String
+  actorId    String?
+  note       String?
+  revision   Int
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("order_events")
+}
+
+model Payment {
+  id                  String    @id @default(uuid())
+  orderId             String
+  method              String
+  provider            String
+  providerRef         String?
+  amountMinor         Int
+  currency            String    @default("NGN")
+  status              String    @default("pending")
+  idempotencyKey      String    @unique
+  capturedAt          DateTime?
+  refundedAmountMinor Int?
+  createdAt           DateTime  @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("payments")
+}
+
+model PmsPosting {
+  id                String   @id @default(uuid())
+  orderId           String
+  pmsVendor         String
+  pmsFolioRef       String?
+  amountMinor       Int
+  status            String   @default("pending")
+  attempts          Int      @default(0)
+  lastError         String?
+  vendorRawResponse Json?
+  idempotencyKey    String   @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("pms_postings")
+}
+
+// ─── FIRS e-invoicing (07 §3.1 — Domain FE) ───
+
+model FirsInvoiceRecord {
+  id                  String    @id @default(uuid())
+  orderId             String
+  provider            String
+  invoiceType         String
+  merchantTin         String
+  buyerTin            String?
+  buyerName           String?
+  invoiceNumber       String
+  payloadHash         String
+  status              String    @default("pending")
+  firsReference       String?
+  firsQr              String?
+  transmittedAt       DateTime?
+  clearedAt           DateTime?
+  reportedAt          DateTime?
+  errorCode           String?
+  errorMessage        String?
+  providerRawResponse Json?
+  idempotencyKey      String    @unique
+  sandbox             Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@map("firs_invoice_records")
+}
+
+model FirsProviderConfig {
+  id                   String   @id @default(uuid())
+  propertyId           String   @unique
+  provider             String
+  mode                 String   @default("disabled")
+  merchantTin          String
+  credentialsRef       String
+  transmissionSchedule String   @default("24h")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id])
+
+  @@map("firs_provider_configs")
+}
+
+// ─── Audit & compliance (07 §6) ───
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorType  String
+  propertyId String?
+  action     String
+  targetType String?
+  targetId   String?
+  before     Json?
+  after      Json?
+  reason     String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
+model ConsentRecord {
+  id             String        @id @default(uuid())
+  guestSessionId String?
+  userId         String?
+  scope          String
+  granted        Boolean
+  version        String
+  createdAt      DateTime      @default(now())
+  withdrawnAt    DateTime?
+  guestSession   GuestSession? @relation(fields: [guestSessionId], references: [id])
+
+  @@unique([guestSessionId, scope])
+  @@map("consent_records")
+}

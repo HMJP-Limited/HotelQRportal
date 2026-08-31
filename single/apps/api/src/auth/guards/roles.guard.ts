@@ -1,0 +1,114 @@
+import { CanActivate, ExecutionContext, Injectable, ForbiddenException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PrismaClient } from '@prisma/client';
+import { ROLES_KEY } from '../roles.decorator.js';
+import { IS_PUBLIC_KEY } from '../public.decorator.js';
+import type { StaffUserData } from '../../common/decorators/request.decorators.js';
+
+/**
+ * Enforces @Roles() decorator on staff endpoints.
+ * Must run AFTER JwtAuthGuard so request.user is populated.
+ */
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly prisma: PrismaClient,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) return true;
+
+    const requiredRoles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    // No @Roles() decorator → any authenticated user is allowed
+    if (!requiredRoles || requiredRoles.length === 0) return true;
+
+    const request = context.switchToHttp().getRequest();
+    const user: StaffUserData | undefined = request.user;
+
+    if (!user) {
+      throw new ForbiddenException({
+        error: { code: 'FORBIDDEN', message: 'Authentication required' },
+      });
+    }
+
+    const scope = await this.resolveScope(request);
+    const hasRole = user.roles.some((assignment) => {
+      if (!requiredRoles.includes(assignment.role)) return false;
+      if (assignment.role === 'group_admin' || !scope) return true;
+      if (assignment.propertyId !== scope.propertyId) return false;
+      return !assignment.outletId || !scope.outletId || assignment.outletId === scope.outletId;
+    });
+    if (!hasRole) {
+      throw new ForbiddenException({
+        error: {
+          code: 'INSUFFICIENT_ROLE',
+          message: `One of [${requiredRoles.join(', ')}] required`,
+        },
+      });
+    }
+
+    return true;
+  }
+
+  private async resolveScope(request: any): Promise<{
+    propertyId: string;
+    outletId?: string;
+  } | null> {
+    const route = String(request.routeOptions?.url ?? request.routerPath ?? '');
+    const params = request.params ?? {};
+    const query = request.query ?? {};
+    const body = request.body ?? {};
+
+    const explicitPropertyId = query.propertyId ?? body.propertyId;
+    if (explicitPropertyId) return { propertyId: String(explicitPropertyId) };
+
+    if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
+      return { propertyId: String(params.id) };
+    }
+
+    const explicitOutletId = query.outletId ?? body.outletId;
+    const outletId = explicitOutletId ?? (/\/outlet\/:id/.test(route) ? params.id : undefined);
+    if (outletId) {
+      const outlet = await this.prisma.outlet.findUnique({
+        where: { id: String(outletId) },
+        select: { id: true, propertyId: true },
+      });
+      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
+    }
+
+    if (/\/outlet-menu\/:id/.test(route) && params.id) {
+      const item = await this.prisma.outletMenuItem.findUnique({
+        where: { id: String(params.id) },
+        select: { outlet: { select: { id: true, propertyId: true } } },
+      });
+      return item ? { propertyId: item.outlet.propertyId, outletId: item.outlet.id } : null;
+    }
+
+    if (/\/orders\/:id/.test(route) && params.id) {
+      const order = await this.prisma.order.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, outletId: true },
+      });
+      return order ?? null;
+    }
+
+    if (/\/menu-items\/:id/.test(route) && params.id) {
+      const menuItem = await this.prisma.menuItem.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true },
+      });
+      return menuItem;
+    }
+
+    return null;
+  }
+}

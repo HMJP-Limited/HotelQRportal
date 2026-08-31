@@ -1,0 +1,106 @@
+#!/bin/sh
+
+set -eu
+
+backup_s3() {
+  if [ -n "${AWS_ENDPOINT:-}" ]; then
+    aws --endpoint-url "$AWS_ENDPOINT" "$@"
+  else
+    aws "$@"
+  fi
+}
+
+upload_dump() {
+  source_file=$1
+  object_key=$2
+  retention_class=$3
+
+  if [ "$BACKUP_S3_SSE" = 'aws:kms' ]; then
+    backup_s3 s3 cp "$source_file" "s3://${BACKUP_S3_BUCKET}/${object_key}" \
+      --only-show-errors \
+      --sse aws:kms \
+      --sse-kms-key-id "$BACKUP_S3_SSE_KMS_ID"
+  else
+    backup_s3 s3 cp "$source_file" "s3://${BACKUP_S3_BUCKET}/${object_key}" \
+      --only-show-errors \
+      --sse AES256
+  fi
+
+  backup_s3 s3api put-object-tagging \
+    --bucket "$BACKUP_S3_BUCKET" \
+    --key "$object_key" \
+    --tagging "TagSet=[{Key=retention,Value=${retention_class}}]" >/dev/null
+}
+
+run_backup() {
+  started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  date_key=$(date +%Y-%m-%d)
+  dump_file=$(mktemp "/tmp/hotelqr-${date_key}-XXXXXX.dump")
+  trap 'rm -f "$dump_file"' EXIT HUP INT TERM
+
+  printf '{"event":"backup_started","hotel_id":"%s","at":"%s"}\n' \
+    "$HOTEL_ID" "$started_at"
+
+  until pg_isready -h "${PGHOST:-postgres}" -p "${PGPORT:-5432}" -U "$POSTGRES_USER" >/dev/null 2>&1; do
+    sleep 5
+  done
+
+  /usr/local/bin/wal-g backup-push "${PGDATA:-/var/lib/postgresql/data}"
+  pg_dump \
+    --host "${PGHOST:-postgres}" \
+    --port "${PGPORT:-5432}" \
+    --username "$POSTGRES_USER" \
+    --dbname "$POSTGRES_DB" \
+    --no-owner \
+    --no-privileges \
+    --format custom \
+    --compress gzip:9 \
+    --file "$dump_file"
+
+  base_prefix=${BACKUP_S3_PREFIX%/}
+  upload_dump "$dump_file" "${base_prefix}/daily/${date_key}.dump" daily
+
+  if [ "$(date +%u)" = '7' ]; then
+    upload_dump "$dump_file" "${base_prefix}/weekly/$(date +%G-W%V).dump" weekly
+  fi
+  if [ "$(date +%d)" = '01' ]; then
+    upload_dump "$dump_file" "${base_prefix}/monthly/$(date +%Y-%m).dump" monthly
+  fi
+  if [ "$(date +%m-%d)" = '01-01' ]; then
+    upload_dump "$dump_file" "${base_prefix}/annual/$(date +%Y).dump" annual
+  fi
+
+  rm -f "$dump_file"
+  trap - EXIT HUP INT TERM
+  completed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{"event":"backup_completed","hotel_id":"%s","at":"%s"}\n' \
+    "$HOTEL_ID" "$completed_at"
+}
+
+seconds_until_run() {
+  target_time=${BACKUP_LOCAL_TIME:-02:00}
+  case "$target_time" in
+    [01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;;
+    *) printf 'BACKUP_LOCAL_TIME must use HH:MM.\n' >&2; exit 64 ;;
+  esac
+
+  now_epoch=$(date +%s)
+  target_epoch=$(date -d "today ${target_time}" +%s)
+  if [ "$target_epoch" -le "$now_epoch" ]; then
+    target_epoch=$(date -d "tomorrow ${target_time}" +%s)
+  fi
+  printf '%s\n' "$((target_epoch - now_epoch))"
+}
+
+/usr/local/bin/hotelqr-backup-preflight
+
+if [ "${BACKUP_RUN_ON_START:-false}" = 'true' ]; then
+  run_backup
+fi
+
+while :; do
+  wait_seconds=$(seconds_until_run)
+  printf 'Next HotelQR backup for %s is in %s seconds.\n' "$HOTEL_ID" "$wait_seconds"
+  sleep "$wait_seconds"
+  run_backup
+done

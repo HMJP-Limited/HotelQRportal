@@ -1,0 +1,21 @@
+/**
+ * @hotelqr/contracts — the single shared contract surface.
+ *
+ * zod schemas defined here are consumed by:
+ *   - NestJS DTO validation at the API boundary
+ *   - the guest PWA and staff SPA for typed responses
+ *   - the BullMQ worker for job payloads
+ *   - the zod-to-openapi generator for `openapi.json`
+ *
+ * Drift is impossible by construction — there is one definition site.
+ * See `06-tech-stack.md` §2 ("One contract, no drift") and `08-api-contracts.md` §8.
+ */
+
+export * from './schemas/money.js';
+export * from './schemas/qr-session.js';
+export * from './schemas/menu.js';
+export * from './schemas/cart.js';
+export * from './schemas/order.js';
+export * from './schemas/firs.js';
+
+export { registry, openApiDocument } from './openapi.js';

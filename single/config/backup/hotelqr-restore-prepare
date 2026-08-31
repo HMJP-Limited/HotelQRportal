@@ -1,0 +1,37 @@
+#!/bin/sh
+
+set -eu
+
+target_dir=${RESTORE_TARGET_DIR:-/restore/postgres}
+recovery_target=${RECOVERY_TARGET_TIME:-}
+
+case "$target_dir" in
+  /restore/*) ;;
+  *)
+    printf 'RESTORE_TARGET_DIR must be a child of /restore.\n' >&2
+    exit 64
+    ;;
+esac
+
+if [ -e "$target_dir" ] && [ "$(find "$target_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+  printf 'Restore target must not exist or must be empty: %s\n' "$target_dir" >&2
+  exit 1
+fi
+
+/usr/local/bin/hotelqr-backup-preflight >/dev/null
+mkdir -p "$target_dir"
+chmod 0700 "$target_dir"
+/usr/local/bin/wal-g backup-fetch "$target_dir" LATEST
+
+{
+  printf "restore_command = 'wal-g wal-fetch %%f %%p'\n"
+  printf "recovery_target_action = 'promote'\n"
+  if [ -n "$recovery_target" ]; then
+    escaped_target=$(printf '%s' "$recovery_target" | sed "s/'/''/g")
+    printf "recovery_target_time = '%s'\n" "$escaped_target"
+  fi
+} >> "$target_dir/postgresql.auto.conf"
+
+touch "$target_dir/recovery.signal"
+printf 'Prepared %s for WAL replay%s.\n' \
+  "$target_dir" "${recovery_target:+ to $recovery_target}"

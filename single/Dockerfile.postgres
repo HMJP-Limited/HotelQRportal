@@ -1,0 +1,36 @@
+ARG POSTGRES_VERSION=17
+FROM postgres:${POSTGRES_VERSION}-bookworm AS backup
+
+ARG TARGETARCH
+ARG WALG_VERSION=3.0.9
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends awscli ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN set -eux; \
+    target_arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$target_arch" in \
+      amd64) walg_sha256='d6795c663894d836ba20840bffe8970aed81bbe25d3151bd4951f6f9c362def9' ;; \
+      arm64) walg_sha256='072eb4a4a119f817e1fa888c64a776b01e3453b2e0d967a67d149adb18fde652' ;; \
+      *) echo "Unsupported WAL-G architecture: $target_arch" >&2; exit 1 ;; \
+    esac; \
+    curl --fail --location --retry 3 \
+      "https://github.com/wal-g/wal-g/releases/download/v${WALG_VERSION}/wal-g-pg-22.04-${target_arch}" \
+      --output /usr/local/bin/wal-g; \
+    echo "${walg_sha256}  /usr/local/bin/wal-g" | sha256sum --check --strict; \
+    chmod 0755 /usr/local/bin/wal-g; \
+    wal-g --version
+
+COPY config/backup/hotelqr-backup-preflight /usr/local/bin/hotelqr-backup-preflight
+COPY config/backup/hotelqr-backup-loop /usr/local/bin/hotelqr-backup-loop
+COPY config/backup/hotelqr-restore-prepare /usr/local/bin/hotelqr-restore-prepare
+COPY config/backup/hotelqr-wal-push /usr/local/bin/hotelqr-wal-push
+COPY config/fleet/preflight /usr/local/bin/hotelqr-fleet-preflight
+
+RUN chmod 0755 \
+      /usr/local/bin/hotelqr-backup-preflight \
+      /usr/local/bin/hotelqr-backup-loop \
+      /usr/local/bin/hotelqr-restore-prepare \
+      /usr/local/bin/hotelqr-wal-push \
+      /usr/local/bin/hotelqr-fleet-preflight

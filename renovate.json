@@ -1,0 +1,19 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "docker:pinDigests"],
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Keep release automation reviewed and grouped",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "schedule": ["before 04:00 on monday"]
+    },
+    {
+      "description": "Keep fleet container updates separate from application dependencies",
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "groupName": "fleet container images",
+      "schedule": ["before 04:00 on monday"]
+    }
+  ]
+}

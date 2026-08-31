@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.next/
+build/
+coverage/
+.turbo/
+apps/api/prisma/generated/
+apps/staff/metronic/
+pnpm-lock.yaml

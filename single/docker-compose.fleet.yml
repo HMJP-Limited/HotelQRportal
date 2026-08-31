@@ -1,0 +1,175 @@
+name: hotelqr
+
+services:
+  fleet-preflight:
+    image: ${HOTELQR_BACKUP_IMAGE:-hotelqr/backup:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+      target: backup
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    command: ['hotelqr-fleet-preflight']
+    restart: 'no'
+
+  postgres:
+    image: ${HOTELQR_BACKUP_IMAGE:-hotelqr/backup:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+      target: backup
+    pull_policy: ${HOTELQR_PULL_POLICY:-missing}
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300
+      - -c
+      - archive_command=hotelqr-wal-push %p
+    depends_on:
+      fleet-preflight:
+        condition: service_completed_successfully
+
+  backup:
+    image: ${HOTELQR_BACKUP_IMAGE:-hotelqr/backup:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
+      target: backup
+    pull_policy: ${HOTELQR_PULL_POLICY:-missing}
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ['/usr/local/bin/hotelqr-backup-loop']
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      PGHOST: postgres
+      PGPORT: 5432
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data:ro
+    depends_on:
+      fleet-preflight:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+
+  migrate:
+    image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
+    pull_policy: ${HOTELQR_PULL_POLICY:-always}
+
+  api:
+    image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
+    pull_policy: ${HOTELQR_PULL_POLICY:-always}
+    labels:
+      diun.enable: 'true'
+      diun.notify_on: update
+      diun.metadata.hotel_id: ${HOTEL_ID}
+      diun.metadata.update_track: ${UPDATE_TRACK}
+
+  guest:
+    image: ${HOTELQR_GUEST_IMAGE:-ghcr.io/replace-me/hotelqr-guest:${UPDATE_TRACK:-canary}}
+    pull_policy: ${HOTELQR_PULL_POLICY:-always}
+    labels:
+      diun.enable: 'true'
+      diun.notify_on: update
+      diun.metadata.hotel_id: ${HOTEL_ID}
+      diun.metadata.update_track: ${UPDATE_TRACK}
+
+  edge:
+    image: ${HOTELQR_EDGE_IMAGE:-ghcr.io/replace-me/hotelqr-edge:${UPDATE_TRACK:-canary}}
+    pull_policy: ${HOTELQR_PULL_POLICY:-always}
+    labels:
+      diun.enable: 'true'
+      diun.notify_on: update
+      diun.metadata.hotel_id: ${HOTEL_ID}
+      diun.metadata.update_track: ${UPDATE_TRACK}
+
+  diun:
+    image: crazymax/diun:4.33.0@sha256:e324b793eb32dfb7f74d3a39421ebf090141caaadee69b8f78da63112408ee25
+    command: serve
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+      LOG_LEVEL: info
+      LOG_JSON: 'true'
+      DIUN_WATCH_WORKERS: 10
+      DIUN_WATCH_SCHEDULE: ${DIUN_WATCH_SCHEDULE:-0 0 4 * * *}
+      DIUN_WATCH_JITTER: 30s
+      DIUN_PROVIDERS_DOCKER: 'true'
+      DIUN_PROVIDERS_DOCKER_WATCHBYDEFAULT: 'false'
+      DIUN_NOTIF_WEBHOOK_ENDPOINT: ${FLEET_CONTROL_WEBHOOK}
+      DIUN_NOTIF_WEBHOOK_METHOD: POST
+      DIUN_NOTIF_WEBHOOK_HEADERS_AUTHORIZATION: Bearer ${FLEET_CONTROL_WEBHOOK_TOKEN}
+      DIUN_NOTIF_WEBHOOK_TIMEOUT: 10s
+    volumes:
+      - diun_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ['CMD', 'diun', 'healthcheck']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      fleet-preflight:
+        condition: service_completed_successfully
+
+  portainer-edge-agent:
+    image: portainer/agent:2.39.5@sha256:43c8bc9bafde891ddd0fc3dcc61ac6e1887e7e2027baa76ce402bc014037fba6
+    restart: always
+    environment:
+      EDGE: '1'
+      EDGE_ID: ${PORTAINER_EDGE_ID}
+      EDGE_KEY: ${PORTAINER_EDGE_KEY}
+      EDGE_INSECURE_POLL: '0'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/volumes:/var/lib/docker/volumes
+      - /:/host
+      - portainer_agent_data:/data
+    depends_on:
+      fleet-preflight:
+        condition: service_completed_successfully
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.159.0@sha256:1f2c54a30e713fac6b3ae77a1ec84010c2007e29ced8ec666214fc2f6739c1cc
+    profiles: [observability]
+    restart: unless-stopped
+    command: ['--config=/etc/otelcol-contrib/config.yaml']
+    environment:
+      HOTEL_ID: ${HOTEL_ID}
+      DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-production}
+      STACK_VERSION: ${UPDATE_TRACK}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+      OTEL_EXPORTER_OTLP_TOKEN: ${OTEL_EXPORTER_OTLP_TOKEN}
+    volumes:
+      - ./config/otel/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    expose:
+      - '4317'
+      - '4318'
+      - '13133'
+
+  synthetic-read-only:
+    image: ${HOTELQR_SYNTHETIC_IMAGE:-hotelqr/synthetic:local}
+    profiles: [synthetic]
+    build:
+      context: .
+      dockerfile: Dockerfile.synthetic
+    restart: unless-stopped
+    environment:
+      HOTEL_ID: ${HOTEL_ID}
+      SYNTHETIC_BASE_URL: ${SYNTHETIC_BASE_URL}
+      SYNTHETIC_QR_TOKEN: ${SYNTHETIC_QR_TOKEN}
+      SYNTHETIC_INTERVAL_SECONDS: ${SYNTHETIC_INTERVAL_SECONDS:-300}
+      SYNTHETIC_TIMEOUT_SECONDS: ${SYNTHETIC_TIMEOUT_SECONDS:-15}
+      SYNTHETIC_RUN_ONCE: 'false'
+    depends_on:
+      edge:
+        condition: service_started
+
+volumes:
+  diun_data:
+  portainer_agent_data:
