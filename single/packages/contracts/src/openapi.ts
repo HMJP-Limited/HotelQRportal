@@ -3,12 +3,34 @@ import {
   OpenAPIRegistry,
   OpenApiGeneratorV3,
 } from '@asteasolutions/zod-to-openapi';
-import { QrTokenSchema, SessionResponseSchema, LanguageTagSchema } from './schemas/qr-session.js';
-import { GetMenuQuerySchema, MenuResponseSchema } from './schemas/menu.js';
+import {
+  QrTokenSchema,
+  SessionResponseSchema,
+  LanguageTagSchema,
+  UpdateSessionLanguageSchema,
+} from './schemas/qr-session.js';
+import { GetMenuQuerySchema, MenuItemDetailSchema, MenuResponseSchema } from './schemas/menu.js';
 import { CartItemInputSchema, CartResponseSchema } from './schemas/cart.js';
 import { PlaceOrderInputSchema, PlaceOrderResponseSchema } from './schemas/order.js';
 import { FirsBlockSchema } from './schemas/firs.js';
 import { z } from 'zod';
+import {
+  BindOutletMenuItemSchema,
+  CreateMenuItemSchema,
+  CreateMenuItemTranslationSchema,
+  CreateOutletSchema,
+  CreatePropertySchema,
+  CreateRoomSchema,
+  CreateTableSchema,
+  GenerateQrBatchResponseSchema,
+  GenerateQrBatchSchema,
+  RotateQrBatchSchema,
+  UpdateMenuItemSchema,
+  UpdateOutletMenuItemSchema,
+  UpdateOutletSchema,
+  UpdatePropertySchema,
+} from './schemas/admin.js';
+import { WebVitalSchema } from './schemas/telemetry.js';
 
 extendZodWithOpenApi(z);
 
@@ -16,6 +38,11 @@ export const registry = new OpenAPIRegistry();
 
 /** Shared components */
 registry.register('LanguageTag', LanguageTagSchema);
+registry.registerComponent('securitySchemes', 'staffBearer', {
+  type: 'http',
+  scheme: 'bearer',
+  bearerFormat: 'JWT',
+});
 
 /** POST /session — FR-GS-001 */
 registry.registerPath({
@@ -34,6 +61,24 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/telemetry/web-vitals',
+  tags: ['telemetry'],
+  summary: 'Record anonymous guest Core Web Vitals',
+  request: { body: { content: { 'application/json': { schema: WebVitalSchema } } } },
+  responses: { 202: { description: 'Metric accepted' }, 429: { description: 'Rate limited' } },
+});
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/session/language',
+  tags: ['guest'],
+  summary: 'Persist the guest session language',
+  request: { body: { content: { 'application/json': { schema: UpdateSessionLanguageSchema } } } },
+  responses: { 200: { description: 'Language updated' }, 401: { description: 'Session required' } },
+});
+
 /** GET /menu — FR-CM-001 */
 registry.registerPath({
   method: 'get',
@@ -43,6 +88,130 @@ registry.registerPath({
   request: { query: GetMenuQuerySchema },
   responses: {
     200: { description: 'Menu', content: { 'application/json': { schema: MenuResponseSchema } } },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/menu/item/{id}',
+  tags: ['guest'],
+  summary: 'Guest-bound menu item detail with modifiers and allergen disclosure',
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    query: z.object({ lang: LanguageTagSchema.optional() }),
+  },
+  responses: {
+    200: {
+      description: 'Menu item detail',
+      content: { 'application/json': { schema: MenuItemDetailSchema } },
+    },
+    404: { description: 'Item is not in the session outlet' },
+  },
+});
+
+const adminSecurity = [{ staffBearer: [] }];
+const idParams = z.object({ id: z.string().uuid() });
+
+for (const definition of [
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/properties',
+    schema: CreatePropertySchema,
+    summary: 'Create property',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}',
+    schema: UpdatePropertySchema,
+    summary: 'Update property',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/outlets',
+    schema: CreateOutletSchema,
+    summary: 'Create outlet',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/outlets/{id}',
+    schema: UpdateOutletSchema,
+    summary: 'Update outlet',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/rooms',
+    schema: CreateRoomSchema,
+    summary: 'Create room destination',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/tables',
+    schema: CreateTableSchema,
+    summary: 'Create table destination',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/menu-items',
+    schema: CreateMenuItemSchema,
+    summary: 'Create shared dish',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/menu-items/{id}',
+    schema: UpdateMenuItemSchema,
+    summary: 'Update shared dish',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/menu-items/{id}/translations',
+    schema: CreateMenuItemTranslationSchema,
+    summary: 'Create reviewed translation version',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/outlet-menu',
+    schema: BindOutletMenuItemSchema,
+    summary: 'Bind dish to outlet',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/outlet-menu/{id}',
+    schema: UpdateOutletMenuItemSchema,
+    summary: 'Update outlet price and availability',
+  },
+  {
+    method: 'post' as const,
+    path: '/api/v1/admin/qr/rotate',
+    schema: RotateQrBatchSchema,
+    summary: 'Rotate QR resolution records without changing printed URLs',
+  },
+]) {
+  registry.registerPath({
+    method: definition.method,
+    path: definition.path,
+    tags: ['admin'],
+    summary: definition.summary,
+    security: adminSecurity,
+    request: {
+      ...(definition.path.includes('{id}') ? { params: idParams } : {}),
+      body: { content: { 'application/json': { schema: definition.schema } } },
+    },
+    responses: { 200: { description: 'Success' }, 403: { description: 'Out of role scope' } },
+  });
+}
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/qr/generate',
+  tags: ['admin'],
+  summary: 'Generate stable QR cards and a print-ready PDF batch',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: GenerateQrBatchSchema } } } },
+  responses: {
+    200: {
+      description: 'QR batch generated',
+      content: { 'application/json': { schema: GenerateQrBatchResponseSchema } },
+    },
   },
 });
 

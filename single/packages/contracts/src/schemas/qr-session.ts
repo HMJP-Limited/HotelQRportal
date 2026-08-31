@@ -30,14 +30,22 @@ export type QrToken = z.infer<typeof QrTokenSchema>;
 
 export const SessionResponseSchema = z.object({
   guestSessionId: z.string().uuid(),
+  guestSessionToken: z.string().startsWith('sid.v1.'),
+  propertyId: z.string().uuid(),
   outletId: z.string().uuid(),
   roomId: z.string().uuid().nullable(),
   tableId: z.string().uuid().nullable(),
   outletName: z.string().min(1),
   outletType: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
+  language: LanguageTagSchema,
   languages: z.array(LanguageTagSchema),
 });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
+
+export const UpdateSessionLanguageSchema = z.object({
+  language: LanguageTagSchema,
+});
+export type UpdateSessionLanguage = z.infer<typeof UpdateSessionLanguageSchema>;
 
 export const NotifyConsentSchema = z.object({
   smsOptIn: z.boolean(),

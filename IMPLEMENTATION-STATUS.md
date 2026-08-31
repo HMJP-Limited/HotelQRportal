@@ -1,26 +1,25 @@
 # HotelQR implementation status
 
-**Assessed:** 2026-08-30
+**Assessed:** 2026-08-31
 **Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
 
 ## Current position
 
-The repository is in **Phase 0 — Foundations**. The local product foundation and the
-version-controlled fleet templates are now present and locally validated; real central
-services, a canary deployment, and Phase 0 exit evidence are still incomplete. Some Phase 1
-API routes are scaffolded ahead of schedule and are not evidence that the corresponding MVP
-feature is production-ready.
+The repository has a locally usable **Phase 1 / Sprint M-1 vertical slice** on top of the
+Phase 0 product and fleet foundations. Real central services, a remote supply-chain run,
+canary deployment, and Phase 0 exit evidence are still incomplete, so this is not yet a
+production release.
 
 ### Verified locally
 
 - pnpm/Turborepo workspace installs from the frozen lockfile and all four packages build.
-- Formatting, ESLint, TypeScript, production-license policy, and the current 10 unit and
-  contract tests pass.
+- Formatting, ESLint, TypeScript, production-license policy, 13 unit/contract tests, and
+  five PostgreSQL-backed M-1 acceptance tests pass.
 - The Prisma v1 schema validates and the advisory-locked one-shot migration applies to
   PostgreSQL 17 before application startup.
-- The API, guest shell, and staff shell start under Docker Compose. Health, readiness,
-  generated OpenAPI, QR-token exchange, menu lookup, and cookie-backed cart creation were
-  exercised against the live stack.
+- The API, guest application, and staff application start under Docker Compose. Health,
+  readiness, generated OpenAPI, signed QR exchange, server-rendered menu lookup, and the
+  cookie-backed cart were exercised against the live stack.
 - Unauthenticated admin and guest-cart access is rejected. Staff JWT, role/scope guards,
   guest-session ownership checks, password hashing, QR token hashing, webhook signature
   rejection, and authenticated Socket.IO room joins are implemented.
@@ -39,17 +38,33 @@ feature is production-ready.
 - Base/backup and synthetic images build locally; valid and invalid backup configurations,
   the merged Compose model, shell/JSON syntax, workflow syntax, and OTel configuration were
   exercised locally.
+- Git is initialized on `main` with a repository-wide ignore policy and a clean bootstrap
+  commit; no remote is configured yet.
+- Sprint M-1 now includes validated property/outlet/room/table/catalog contracts, versioned
+  reviewed translations, structured allergens/dietary tags, property-time-zone dayparts,
+  guest-bound menu/item reads, server-rendered EN/Pidgin guest UX, a working staff catalog
+  screen, stable HMAC QR references, server-side rotation/revocation, and print-ready PDF
+  cards for all four placement variants.
+- Guest sessions use signed bearer cookies; QR issuance is rate-limited by both public
+  reference and source IP through Valkey with a bounded process-local fallback. Database
+  acceptance tests prove cross-property item-detail isolation, filters, localization, PDF
+  output, and printed-URL survival after rotation.
+- A mobile simulated-4G Lighthouse CI gate enforces the 2.5-second interactive/LCP target,
+  the 80 KB HTML budget, accessibility, and transfer budgets. Anonymous Core Web Vitals are
+  accepted by a rate-limited PII-free endpoint. The live SSR fixture returned 23 KB of HTML
+  locally. Three production-mode Lighthouse runs scored 0.99–1.00 for performance and 1.00
+  for accessibility, with LCP at 1.61–2.08 seconds, TTI at 1.78–2.08 seconds, zero CLS, and
+  122–123 KB total transfer under the configured mobile profile.
+- Playwright mobile-Chromium journeys pass for signed QR scan → menu → vegan filter →
+  language switch → exact item detail and staff login → catalog workspace. The run exposed
+  and closed a post-navigation hydration race in the language selector.
 
 ### Not complete
 
-- There is no Git metadata in this checkout. The GitHub Actions workflows therefore have
-  not run remotely, no GHCR image has been published/scanned/attested, and Renovate has not
-  been installed on a repository.
-- The generated OpenAPI document covers only the five contract-registered paths, not the
-  whole implemented controller surface.
-- Guest and staff applications are shells. Admin catalog CRUD screens, SSR menu UX,
-  dietary/allergen filtering UI, print-ready QR PDFs, and the 2.5-second 4G budget are not
-  delivered.
+- Git has no remote. GitHub Actions therefore have not run remotely, no GHCR image has been
+  published/scanned/attested, and Renovate has not been installed on a repository.
+- The generated OpenAPI document now covers the core guest/M-1 contract paths, but still
+  does not cover the whole implemented controller surface.
 - Paystack, Flutterwave, FIRS, Web Push, and some PMS operations remain sandbox or local
   adapters. They must not be presented as live integrations. Termii has not been exercised
   with a real account.
@@ -59,8 +74,9 @@ feature is production-ready.
 - PSP webhooks are not yet wired to the provider's raw request bytes, and payment actions do
   not yet meet the complete retry/idempotency contract. Treat the current payment routes as
   scaffolding only.
-- The test suite has no browser E2E, database isolation/tenant-boundary suite, WebSocket
-  load test, accessibility audit, DAST, or full canary order journey.
+- The test suite now has PostgreSQL tenant-boundary coverage, two Playwright M-1 browser
+  journeys, and a Lighthouse accessibility/performance gate, but still has no WebSocket load
+  test, DAST, or full canary order journey.
 - The fleet configuration has not contacted a real Diun webhook, Portainer server, GHCR
   private package, KMS key, backup bucket, or telemetry sink. The logical/base backup paths
   have not uploaded to object storage and no point-in-time restore drill has been recorded.
@@ -79,10 +95,10 @@ feature is production-ready.
 
 ## Ordered next work
 
-1. **Run the supply-chain path for real.** Initialize/push the repository, protect `main`
-   and the GitHub `production` environment, run CI, publish a canary and a semver release,
-   inspect the SBOM/Trivy/attestation outputs, and issue a read-only GHCR token for the
-   canary host.
+1. **Run the supply-chain path for real.** Add/push the real Git remote, protect `main` and
+   the GitHub `production` environment, run CI (including the new M-1 integration and
+   Lighthouse gates), publish a canary and a semver release, inspect the
+   SBOM/Trivy/attestation outputs, and issue a read-only GHCR token for the canary host.
 2. **Provision the central non-production dependencies.** Create the encrypted/versioned
    backup bucket and KMS policy, Portainer 2.39 LTS control plane/Edge environment, Diun
    receiver, and OTLP sink. Provision a dedicated canary QR and replace every rejected
@@ -94,13 +110,17 @@ feature is production-ready.
 4. **Close the monitoring gap.** Initialize OTel in API/worker code, build per-hotel
    dashboards/alerts, and prove redaction at the central sink. Add the trusted hourly
    synthetic order path only with end-to-end `isSynthetic` suppression tests.
-5. **Deliver Sprint M-1 as one vertical slice.** Property/outlet/menu administration → QR
-   generation/PDF → signed guest session → localized SSR menu/item detail, with
-   tenant-boundary integration tests and a measured 4G performance budget.
-6. **Start launch-critical external work in parallel.** Select the canary hotel and licensed
+5. **Re-run Sprint M-1 on the remote supply-chain path.** Execute the committed Playwright
+   and Lighthouse jobs on GitHub-hosted runners, extend the browser journey to QR PDF
+   download, and attach reports to the canary evidence.
+6. **Start Sprint M-2 locally while external onboarding proceeds.** Harden cart allergen
+   acknowledgements and pricing, complete order idempotency/revisions, encrypt consented
+   phone data, accept raw PSP webhook bytes, and replace provider scaffolds with contract
+   tests. Do not label provider paths live until sandbox credentials prove them.
+7. **Continue launch-critical external work in parallel.** Select the canary hotel and licensed
    FIRS provider, begin FIRS MBS/TIN paperwork, obtain Paystack/Termii sandbox accounts, and
    confirm the hotel's PMS path. These dependencies determine the realistic M-2 date.
 
-Do not start broad M-2/M-3 feature work until steps 1–4 have evidence and the M-1 vertical
-slice is usable end to end. The existing later-phase route scaffolding should be hardened
-only when its roadmap sprint is active.
+M-1 is usable locally, but M-2/M-3 work remains pre-production until steps 1–4 have external
+evidence. Existing later-phase route scaffolding must not be represented as provider-live or
+canary-ready before those gates pass.

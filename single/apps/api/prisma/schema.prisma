@@ -54,6 +54,7 @@ model Outlet {
   outletMenuItems OutletMenuItem[]
   guestSessions   GuestSession[]
   orders          Order[]
+  qrTokens        QrToken[]
 
   @@map("outlets")
 }
@@ -69,7 +70,9 @@ model Room {
 
   property      Property       @relation(fields: [propertyId], references: [id])
   guestSessions GuestSession[]
+  qrTokens      QrToken[]
 
+  @@unique([propertyId, number])
   @@map("rooms")
 }
 
@@ -84,8 +87,39 @@ model Table {
 
   outlet        Outlet         @relation(fields: [outletId], references: [id])
   guestSessions GuestSession[]
+  qrTokens      QrToken[]
 
+  @@unique([outletId, label])
   @@map("tables")
+}
+
+// Stable printed references with server-side rotation/revocation (07 §4).
+// Every row is bound to an outlet; room/table are optional destination refinements.
+// A rotation creates a successor with the same publicRef and retires the old row,
+// so laminated cards never need to be reprinted.
+model QrToken {
+  id            String    @id @default(uuid())
+  outletId      String
+  roomId        String?
+  tableId       String?
+  publicRef     String
+  tokenHash     String    @unique
+  placement     String    @default("table_tent")
+  issuedAt      DateTime  @default(now())
+  rotatedFromId String?
+  rotatedAt     DateTime?
+  revokedAt     DateTime?
+  status        String    @default("active")
+
+  outlet     Outlet   @relation(fields: [outletId], references: [id])
+  room       Room?    @relation(fields: [roomId], references: [id])
+  table      Table?   @relation(fields: [tableId], references: [id])
+  rotatedFrom QrToken?  @relation("QrTokenRotation", fields: [rotatedFromId], references: [id])
+  rotations   QrToken[] @relation("QrTokenRotation")
+
+  @@index([publicRef, status])
+  @@index([outletId, status])
+  @@map("qr_tokens")
 }
 
 // ─── Staff ───
@@ -141,6 +175,7 @@ model MenuItem {
   modifierGroups  ModifierGroup[]
   outletMenuItems OutletMenuItem[]
 
+  @@unique([propertyId, sku])
   @@map("menu_items")
 }
 
@@ -158,6 +193,7 @@ model MenuItemTranslation {
 
   menuItem MenuItem @relation(fields: [menuItemId], references: [id])
 
+  @@unique([menuItemId, language, version])
   @@map("menu_item_translations")
 }
 
@@ -202,6 +238,7 @@ model OutletMenuItem {
   menuItem        MenuItem         @relation(fields: [menuItemId], references: [id])
   availability86s Availability86[]
 
+  @@unique([outletId, menuItemId])
   @@map("outlet_menu_items")
 }
 

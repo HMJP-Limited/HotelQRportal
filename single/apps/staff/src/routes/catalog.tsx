@@ -1,0 +1,587 @@
+import { createFileRoute, redirect } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { AllergenTagSchema, DietaryTagSchema } from '@hotelqr/contracts';
+import type { GenerateQrBatchResponse } from '@hotelqr/contracts';
+import { api, ApiError, download } from '../lib/api.js';
+import { isAuthenticated } from '../lib/auth.js';
+
+export const Route = createFileRoute('/catalog')({
+  beforeLoad: () => {
+    if (!isAuthenticated()) throw redirect({ to: '/login' });
+  },
+  component: CatalogPage,
+});
+
+interface Property {
+  id: string;
+  name: string;
+  baseCurrency: string;
+  timeZone: string;
+}
+interface Outlet {
+  id: string;
+  propertyId: string;
+  nameI18n: Record<string, string>;
+  type: string;
+  _count: { outletMenuItems: number; tables: number };
+}
+interface MenuItem {
+  id: string;
+  propertyId: string;
+  sku: string;
+  baseNameI18n: Record<string, string>;
+  allergenTags: string[];
+  dietaryTags: string[];
+  translations: Array<{ language: string; version: number; status: string }>;
+}
+interface OutletMenuItem {
+  id: string;
+  menuItemId: string;
+  priceMinor: number;
+  currency: string;
+  isAvailable: boolean;
+  menuItem: MenuItem;
+}
+interface Room {
+  id: string;
+  number: string;
+  floor?: string;
+}
+interface Table {
+  id: string;
+  label: string;
+  seats?: number;
+}
+
+function CatalogPage() {
+  const queryClient = useQueryClient();
+  const [propertyId, setPropertyId] = useState('');
+  const [outletId, setOutletId] = useState('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [qrBatch, setQrBatch] = useState<GenerateQrBatchResponse | null>(null);
+
+  const properties = useQuery({
+    queryKey: ['properties'],
+    queryFn: () => api<Property[]>('/api/v1/admin/properties'),
+  });
+  useEffect(() => {
+    if (!propertyId && properties.data?.[0]) setPropertyId(properties.data[0].id);
+  }, [properties.data, propertyId]);
+  const outlets = useQuery({
+    queryKey: ['outlets', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () => api<Outlet[]>(`/api/v1/admin/outlets?propertyId=${propertyId}`),
+  });
+  useEffect(() => {
+    if (!outletId || !outlets.data?.some((outlet) => outlet.id === outletId))
+      setOutletId(outlets.data?.[0]?.id ?? '');
+  }, [outlets.data, outletId]);
+  const menuItems = useQuery({
+    queryKey: ['menu-items', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () => api<MenuItem[]>(`/api/v1/admin/menu-items?propertyId=${propertyId}`),
+  });
+  const outletMenu = useQuery({
+    queryKey: ['outlet-menu', outletId],
+    enabled: Boolean(outletId),
+    queryFn: () => api<OutletMenuItem[]>(`/api/v1/admin/outlet-menu?outletId=${outletId}`),
+  });
+  const rooms = useQuery({
+    queryKey: ['rooms', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () => api<Room[]>(`/api/v1/admin/rooms?propertyId=${propertyId}`),
+  });
+  const tables = useQuery({
+    queryKey: ['tables', outletId],
+    enabled: Boolean(outletId),
+    queryFn: () => api<Table[]>(`/api/v1/admin/tables?outletId=${outletId}`),
+  });
+  const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
+  const unbound = useMemo(
+    () =>
+      (menuItems.data ?? []).filter(
+        (item) => !(outletMenu.data ?? []).some((binding) => binding.menuItemId === item.id),
+      ),
+    [menuItems.data, outletMenu.data],
+  );
+
+  const mutate = useMutation({
+    mutationFn: ({
+      path,
+      body,
+      method = 'POST',
+    }: {
+      path: string;
+      body?: unknown;
+      method?: string;
+    }) => api(path, { method, body: body ? JSON.stringify(body) : undefined }),
+    onSuccess: async (_, variables) => {
+      setError('');
+      setNotice('Saved.');
+      if (variables.path.includes('/outlets'))
+        await queryClient.invalidateQueries({ queryKey: ['outlets'] });
+      if (variables.path.includes('/menu-items'))
+        await queryClient.invalidateQueries({ queryKey: ['menu-items'] });
+      if (variables.path.includes('/outlet-menu'))
+        await queryClient.invalidateQueries({ queryKey: ['outlet-menu'] });
+      if (variables.path.includes('/rooms'))
+        await queryClient.invalidateQueries({ queryKey: ['rooms'] });
+      if (variables.path.includes('/tables'))
+        await queryClient.invalidateQueries({ queryKey: ['tables'] });
+    },
+    onError: (reason) => {
+      setNotice('');
+      setError(reason instanceof ApiError ? reason.message : 'Save failed');
+    },
+  });
+
+  const submit = (handler: (form: FormData) => void) => (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setNotice('');
+    setError('');
+    handler(new FormData(event.currentTarget));
+    event.currentTarget.reset();
+  };
+
+  return (
+    <main className="staff-page">
+      <header className="staff-page__header">
+        <div>
+          <span className="staff-eyebrow">Sprint M-1</span>
+          <h1>Catalog & QR</h1>
+          <p>Manage the full path from property to a guest-ready card.</p>
+        </div>
+      </header>
+      <div className="scope-bar">
+        <label>
+          Property
+          <select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}>
+            {(properties.data ?? []).map((property) => (
+              <option key={property.id} value={property.id}>
+                {property.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Outlet
+          <select value={outletId} onChange={(event) => setOutletId(event.target.value)}>
+            <option value="">Select outlet</option>
+            {(outlets.data ?? []).map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>
+                {outlet.nameI18n.en ?? outlet.nameI18n['en-NG']}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {notice ? (
+        <p className="form-success" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <div className="admin-grid">
+        <Panel title="1. Outlets" subtitle={`${outlets.data?.length ?? 0} configured`}>
+          <form
+            className="compact-form"
+            onSubmit={submit((form) =>
+              mutate.mutate({
+                path: '/api/v1/admin/outlets',
+                body: {
+                  propertyId,
+                  nameI18n: { en: form.get('name') },
+                  type: form.get('type'),
+                  daypartConfig: defaultDayparts,
+                  leadTimeMinutes: Number(form.get('leadTime')),
+                },
+              }),
+            )}
+          >
+            <label>
+              Name
+              <input name="name" required />
+            </label>
+            <label>
+              Type
+              <select name="type">
+                <option value="in_room_dining">In-room dining</option>
+                <option value="restaurant">Restaurant</option>
+                <option value="lobby_bar">Lobby bar</option>
+                <option value="pool_bar">Pool bar</option>
+                <option value="spa">Spa</option>
+              </select>
+            </label>
+            <label>
+              Lead time
+              <input name="leadTime" type="number" min="0" defaultValue="20" required />
+            </label>
+            <button disabled={!propertyId || mutate.isPending}>Add outlet</button>
+          </form>
+          <ul className="record-list">
+            {(outlets.data ?? []).map((outlet) => (
+              <li key={outlet.id}>
+                <button
+                  className={outlet.id === outletId ? 'record-select is-active' : 'record-select'}
+                  onClick={() => setOutletId(outlet.id)}
+                >
+                  <strong>{outlet.nameI18n.en ?? 'Outlet'}</strong>
+                  <span>
+                    {outlet.type.replaceAll('_', ' ')} · {outlet._count.outletMenuItems} dishes
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel
+          title="2. Destinations"
+          subtitle={
+            currentOutlet?.type === 'in_room_dining'
+              ? `${rooms.data?.length ?? 0} rooms`
+              : `${tables.data?.length ?? 0} tables`
+          }
+        >
+          {currentOutlet?.type === 'in_room_dining' ? (
+            <>
+              <form
+                className="inline-form"
+                onSubmit={submit((form) =>
+                  mutate.mutate({
+                    path: '/api/v1/admin/rooms',
+                    body: {
+                      propertyId,
+                      number: form.get('number'),
+                      floor: form.get('floor') || undefined,
+                    },
+                  }),
+                )}
+              >
+                <input name="number" placeholder="Room 412" aria-label="Room number" required />
+                <input name="floor" placeholder="Floor" aria-label="Floor" />
+                <button>Add</button>
+              </form>
+              <div className="token-cloud">
+                {(rooms.data ?? []).map((room) => (
+                  <span key={room.id}>{room.number}</span>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <form
+                className="inline-form"
+                onSubmit={submit((form) =>
+                  mutate.mutate({
+                    path: '/api/v1/admin/tables',
+                    body: {
+                      outletId,
+                      label: form.get('label'),
+                      seats: Number(form.get('seats')) || undefined,
+                    },
+                  }),
+                )}
+              >
+                <input name="label" placeholder="Table 8" aria-label="Table label" required />
+                <input name="seats" type="number" min="1" placeholder="Seats" aria-label="Seats" />
+                <button disabled={!outletId}>Add</button>
+              </form>
+              <div className="token-cloud">
+                {(tables.data ?? []).map((table) => (
+                  <span key={table.id}>{table.label}</span>
+                ))}
+              </div>
+            </>
+          )}
+        </Panel>
+
+        <Panel title="3. Dish library" subtitle={`${menuItems.data?.length ?? 0} dishes`} wide>
+          <form
+            className="catalog-form"
+            onSubmit={submit((form) =>
+              mutate.mutate({
+                path: '/api/v1/admin/menu-items',
+                body: {
+                  propertyId,
+                  sku: form.get('sku'),
+                  baseNameI18n: { en: form.get('name') },
+                  baseDescI18n: { en: form.get('description') || '' },
+                  allergenTags: form.getAll('allergens'),
+                  dietaryTags: form.getAll('dietary'),
+                },
+              }),
+            )}
+          >
+            <label>
+              SKU
+              <input name="sku" required />
+            </label>
+            <label>
+              Dish name
+              <input name="name" required />
+            </label>
+            <label className="span-2">
+              Description
+              <textarea name="description" rows={2} />
+            </label>
+            <fieldset className="span-2">
+              <legend>Dietary tags</legend>
+              <div className="check-row">
+                {DietaryTagSchema.options.map((tag) => (
+                  <label key={tag}>
+                    <input type="checkbox" name="dietary" value={tag} />
+                    {tag.replaceAll('_', ' ')}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="span-2">
+              <legend>Structured allergens</legend>
+              <div className="check-row">
+                {AllergenTagSchema.options.map((tag) => (
+                  <label key={tag}>
+                    <input type="checkbox" name="allergens" value={tag} />
+                    {tag.replaceAll('_', ' ')}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <button disabled={!propertyId || mutate.isPending}>Create dish</button>
+          </form>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Dish</th>
+                  <th>Tags</th>
+                  <th>Translation</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(menuItems.data ?? []).map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{item.baseNameI18n.en ?? item.sku}</strong>
+                      <span>{item.sku}</span>
+                    </td>
+                    <td>{[...item.dietaryTags, ...item.allergenTags].join(', ') || '—'}</td>
+                    <td>
+                      <TranslationForm
+                        pending={mutate.isPending}
+                        save={(body) =>
+                          mutate.mutate({
+                            path: `/api/v1/admin/menu-items/${item.id}/translations`,
+                            body,
+                          })
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title="4. Outlet menu" subtitle={`${outletMenu.data?.length ?? 0} live bindings`}>
+          <form
+            className="compact-form"
+            onSubmit={submit((form) =>
+              mutate.mutate({
+                path: '/api/v1/admin/outlet-menu',
+                body: {
+                  outletId,
+                  menuItemId: form.get('menuItemId'),
+                  priceMinor: Math.round(Number(form.get('price')) * 100),
+                  currency: 'NGN',
+                  availabilityWindows: [form.get('daypart')],
+                  sortOrder: 0,
+                  featured: form.get('featured') === 'on',
+                },
+              }),
+            )}
+          >
+            <label>
+              Dish
+              <select name="menuItemId" required>
+                {unbound.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.baseNameI18n.en}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Price (₦)
+              <input name="price" type="number" min="0" step="0.01" required />
+            </label>
+            <label>
+              Daypart
+              <select name="daypart">
+                <option value="all_day">All day</option>
+                <option value="breakfast">Breakfast</option>
+                <option value="lunch">Lunch</option>
+                <option value="dinner">Dinner</option>
+                <option value="late_night">Late night</option>
+              </select>
+            </label>
+            <label className="check-label">
+              <input type="checkbox" name="featured" /> Featured
+            </label>
+            <button disabled={!outletId || unbound.length === 0}>Add to outlet</button>
+          </form>
+          <ul className="record-list">
+            {(outletMenu.data ?? []).map((binding) => (
+              <li key={binding.id}>
+                <div className="bound-item">
+                  <div>
+                    <strong>{binding.menuItem.baseNameI18n.en}</strong>
+                    <span>{formatNaira(binding.priceMinor)}</span>
+                  </div>
+                  <button
+                    className="danger-link"
+                    onClick={() =>
+                      mutate.mutate({
+                        path: `/api/v1/admin/outlet-menu/${binding.id}`,
+                        method: 'DELETE',
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="5. Print QR cards" subtitle="Stable across rotations">
+          <form
+            className="compact-form"
+            onSubmit={submit(async (form) => {
+              try {
+                const batch = await api<GenerateQrBatchResponse>('/api/v1/admin/qr/generate', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    outletId,
+                    type: form.get('type'),
+                    placement: form.get('placement'),
+                  }),
+                });
+                setQrBatch(batch);
+                setError('');
+              } catch (reason) {
+                setError(reason instanceof Error ? reason.message : 'QR generation failed');
+              }
+            })}
+          >
+            <label>
+              Destination type
+              <select
+                name="type"
+                defaultValue={currentOutlet?.type === 'in_room_dining' ? 'room' : 'table'}
+              >
+                <option value="room">Every room</option>
+                <option value="table">Every table</option>
+                <option value="outlet">Generic outlet</option>
+              </select>
+            </label>
+            <label>
+              Print placement
+              <select name="placement">
+                <option value="nightstand">Nightstand</option>
+                <option value="desk">Desk</option>
+                <option value="bathroom">Bathroom</option>
+                <option value="table_tent">Table tent</option>
+              </select>
+            </label>
+            <button disabled={!outletId}>Generate batch</button>
+          </form>
+          {qrBatch ? (
+            <div className="qr-result">
+              <strong>{qrBatch.generated} cards ready</strong>
+              <p>Each printed URL remains valid after server-side rotation.</p>
+              <button onClick={() => download(qrBatch.pdfPath)}>Download print-ready PDF</button>
+            </div>
+          ) : (
+            <p className="panel-empty">Generate a batch after destinations are configured.</p>
+          )}
+        </Panel>
+      </div>
+    </main>
+  );
+}
+
+function Panel({
+  title,
+  subtitle,
+  wide = false,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  wide?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={wide ? 'staff-panel admin-panel span-2' : 'staff-panel admin-panel'}>
+      <div className="panel-heading">
+        <div>
+          <h2>{title}</h2>
+          <p>{subtitle}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function TranslationForm({ save, pending }: { save: (body: unknown) => void; pending: boolean }) {
+  return (
+    <form
+      className="translation-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        save({
+          language: form.get('language'),
+          name: form.get('name'),
+          description: form.get('description') || undefined,
+          allergenDisclosure: form.get('allergenDisclosure') || undefined,
+          status: 'approved',
+        });
+      }}
+    >
+      <select name="language" aria-label="Language">
+        <option value="pcm">Pidgin</option>
+        <option value="en">English revision</option>
+      </select>
+      <input name="name" placeholder="Translated name" aria-label="Translated name" required />
+      <input
+        name="allergenDisclosure"
+        placeholder="Reviewed allergen wording"
+        aria-label="Reviewed allergen disclosure"
+      />
+      <button disabled={pending}>Save</button>
+    </form>
+  );
+}
+
+const defaultDayparts = [
+  { daypart: 'breakfast', start: '06:00', end: '11:00' },
+  { daypart: 'lunch', start: '11:00', end: '15:00' },
+  { daypart: 'dinner', start: '15:00', end: '22:00' },
+  { daypart: 'late_night', start: '22:00', end: '06:00' },
+];
+
+function formatNaira(minor: number) {
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(minor / 100);
+}

@@ -17,5 +17,7 @@ export * from './schemas/menu.js';
 export * from './schemas/cart.js';
 export * from './schemas/order.js';
 export * from './schemas/firs.js';
+export * from './schemas/admin.js';
+export * from './schemas/telemetry.js';
 
 export { registry, openApiDocument } from './openapi.js';

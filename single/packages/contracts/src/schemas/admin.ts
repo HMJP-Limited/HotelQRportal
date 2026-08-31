@@ -1,0 +1,189 @@
+import { z } from 'zod';
+import { AllergenTagSchema, DaypartSchema, DaypartWindowSchema, DietaryTagSchema } from './menu.js';
+import { LanguageTagSchema } from './qr-session.js';
+
+const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
+const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
+
+export const CreatePropertySchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  baseCurrency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .default('NGN'),
+  timeZone: z.string().min(1).default('Africa/Lagos'),
+  locale: LanguageTagSchema.default('en-NG'),
+  taxConfig: z.record(z.unknown()).optional(),
+  serviceChargePolicy: z.record(z.unknown()).optional(),
+  gratuityPolicy: z.record(z.unknown()).optional(),
+  branding: z.record(z.unknown()).optional(),
+});
+export type CreateProperty = z.infer<typeof CreatePropertySchema>;
+
+export const UpdatePropertySchema = CreatePropertySchema.partial().strict();
+export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
+
+export const CreateOutletSchema = z.object({
+  propertyId: z.string().uuid(),
+  nameI18n: I18nTextSchema,
+  type: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
+  daypartConfig: z.array(DaypartWindowSchema).default([]),
+  leadTimeMinutes: z.number().int().min(0).max(480).default(15),
+});
+export type CreateOutlet = z.infer<typeof CreateOutletSchema>;
+
+export const UpdateOutletSchema = CreateOutletSchema.omit({ propertyId: true }).partial().strict();
+export type UpdateOutlet = z.infer<typeof UpdateOutletSchema>;
+
+export const CreateRoomSchema = z.object({
+  propertyId: z.string().uuid(),
+  number: z.string().trim().min(1).max(32),
+  floor: z.string().trim().max(64).optional(),
+  section: z.string().trim().max(80).optional(),
+});
+export type CreateRoom = z.infer<typeof CreateRoomSchema>;
+
+export const UpdateRoomSchema = CreateRoomSchema.omit({ propertyId: true }).partial().strict();
+export type UpdateRoom = z.infer<typeof UpdateRoomSchema>;
+
+export const CreateTableSchema = z.object({
+  outletId: z.string().uuid(),
+  label: z.string().trim().min(1).max(48),
+  section: z.string().trim().max(80).optional(),
+  seats: z.number().int().positive().max(100).optional(),
+});
+export type CreateTable = z.infer<typeof CreateTableSchema>;
+
+export const UpdateTableSchema = CreateTableSchema.omit({ outletId: true }).partial().strict();
+export type UpdateTable = z.infer<typeof UpdateTableSchema>;
+
+export const CreateMenuItemSchema = z.object({
+  propertyId: z.string().uuid(),
+  sku: z.string().trim().min(1).max(80),
+  baseNameI18n: I18nTextSchema,
+  baseDescI18n: I18nDescriptionSchema.default({}),
+  allergenTags: z.array(AllergenTagSchema).default([]),
+  dietaryTags: z.array(DietaryTagSchema).default([]),
+  imageUrl: z.string().url().optional(),
+  costPriceMinor: z.number().int().nonnegative().optional(),
+});
+export type CreateMenuItem = z.infer<typeof CreateMenuItemSchema>;
+
+export const UpdateMenuItemSchema = CreateMenuItemSchema.omit({ propertyId: true })
+  .partial()
+  .strict();
+export type UpdateMenuItem = z.infer<typeof UpdateMenuItemSchema>;
+
+export const CreateMenuItemTranslationSchema = z.object({
+  language: LanguageTagSchema,
+  name: z.string().trim().min(1),
+  description: z.string().trim().optional(),
+  allergenDisclosure: z.string().trim().optional(),
+  status: z.enum(['pending', 'approved']).default('pending'),
+});
+export type CreateMenuItemTranslation = z.infer<typeof CreateMenuItemTranslationSchema>;
+
+export const CreateModifierGroupSchema = z
+  .object({
+    nameI18n: I18nTextSchema,
+    type: z.enum(['single', 'multiple']),
+    min: z.number().int().min(0).default(0),
+    max: z.number().int().positive().optional(),
+    options: z
+      .array(
+        z.object({
+          nameI18n: I18nTextSchema,
+          priceDeltaMinor: z.number().int(),
+          allergenTags: z.array(AllergenTagSchema).default([]),
+        }),
+      )
+      .min(1),
+  })
+  .refine((value) => value.max === undefined || value.min <= value.max, {
+    message: 'min must be less than or equal to max',
+    path: ['min'],
+  });
+export type CreateModifierGroup = z.infer<typeof CreateModifierGroupSchema>;
+
+export const BindOutletMenuItemSchema = z.object({
+  outletId: z.string().uuid(),
+  menuItemId: z.string().uuid(),
+  priceMinor: z.number().int().nonnegative(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .default('NGN'),
+  availabilityWindows: z.array(DaypartSchema).default(['all_day']),
+  sortOrder: z.number().int().default(0),
+  featured: z.boolean().default(false),
+});
+export type BindOutletMenuItem = z.infer<typeof BindOutletMenuItemSchema>;
+
+export const UpdateOutletMenuItemSchema = BindOutletMenuItemSchema.omit({
+  outletId: true,
+  menuItemId: true,
+})
+  .partial()
+  .extend({ isAvailable: z.boolean().optional() })
+  .strict();
+export type UpdateOutletMenuItem = z.infer<typeof UpdateOutletMenuItemSchema>;
+
+export const QrPlacementSchema = z.enum(['nightstand', 'desk', 'bathroom', 'table_tent']);
+export type QrPlacement = z.infer<typeof QrPlacementSchema>;
+
+export const GenerateQrBatchSchema = z.object({
+  outletId: z.string().uuid(),
+  type: z.enum(['room', 'table', 'outlet']),
+  placement: QrPlacementSchema,
+  targetIds: z.array(z.string().uuid()).optional(),
+});
+export type GenerateQrBatch = z.infer<typeof GenerateQrBatchSchema>;
+
+export const RotateQrBatchSchema = z.object({ outletId: z.string().uuid() });
+export type RotateQrBatch = z.infer<typeof RotateQrBatchSchema>;
+
+export const StaffRoleSchema = z.enum([
+  'group_admin',
+  'property_admin',
+  'manager',
+  'kitchen',
+  'runner',
+  'front_desk',
+]);
+
+export const CreateAdminUserSchema = z.object({
+  email: z
+    .string()
+    .email()
+    .transform((value) => value.toLowerCase()),
+  name: z.string().trim().min(1).max(160),
+  propertyId: z.string().uuid(),
+  password: z.string().min(12).max(256),
+});
+export type CreateAdminUser = z.infer<typeof CreateAdminUserSchema>;
+
+export const AssignRoleSchema = z.object({
+  propertyId: z.string().uuid(),
+  role: StaffRoleSchema,
+  outletId: z.string().uuid().optional(),
+  scope: z.string().max(120).optional(),
+});
+export type AssignRole = z.infer<typeof AssignRoleSchema>;
+
+export const QrCardSchema = z.object({
+  id: z.string().uuid(),
+  label: z.string().min(1),
+  type: z.enum(['room', 'table', 'outlet']),
+  placement: QrPlacementSchema,
+  publicRef: z.string().min(1),
+  url: z.string().url(),
+});
+export type QrCard = z.infer<typeof QrCardSchema>;
+
+export const GenerateQrBatchResponseSchema = z.object({
+  outletId: z.string().uuid(),
+  generated: z.number().int().nonnegative(),
+  cards: z.array(QrCardSchema),
+  pdfPath: z.string().startsWith('/api/v1/admin/qr/pdf?'),
+});
+export type GenerateQrBatchResponse = z.infer<typeof GenerateQrBatchResponseSchema>;

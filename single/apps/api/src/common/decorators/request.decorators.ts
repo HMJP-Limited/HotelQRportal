@@ -20,6 +20,7 @@ export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionC
 
 export interface GuestSessionData {
   id: string;
+  propertyId: string;
   outletId: string;
   roomId: string | null;
   tableId: string | null;

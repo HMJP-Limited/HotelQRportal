@@ -9,7 +9,7 @@ const config = {
   async rewrites() {
     const apiHost = process.env.API_URL ?? 'http://hotelqrportal:3001';
     return [
-      { source: '/api/:path*', destination: `${apiHost}/v1/:path*` },
+      { source: '/api/:path*', destination: `${apiHost}/api/:path*` },
       { source: '/realtime', destination: `${apiHost}/realtime` },
     ];
   },

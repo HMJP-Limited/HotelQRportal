@@ -18,15 +18,22 @@ fi
 
 database_password=$(openssl rand -hex 24)
 jwt_secret=$(openssl rand -hex 48)
+qr_signing_secret=$(openssl rand -hex 48)
+session_signing_secret=$(openssl rand -hex 48)
+bootstrap_admin_password=$(openssl rand -hex 24)
 walg_libsodium_key=$(openssl rand -hex 32)
 
 cp "$sample_file" "$target_file"
 sed -i \
   -e "s/replace-with-a-random-database-password/$database_password/g" \
   -e "s/replace-with-at-least-32-random-characters/$jwt_secret/g" \
+  -e "s/replace-with-an-independent-32-byte-random-secret/$qr_signing_secret/g" \
+  -e "s/replace-with-an-independent-session-signing-secret/$session_signing_secret/g" \
+  -e "s/replace-with-a-random-bootstrap-password/$bootstrap_admin_password/g" \
   -e "s/replace-with-64-hex-characters/$walg_libsodium_key/g" \
   "$target_file"
 chmod 600 "$target_file"
 
-printf 'Created %s with generated database, JWT, and backup encryption secrets.\n' "$target_file"
+printf 'Created %s with generated database, JWT, QR, admin, and backup encryption secrets.\n' "$target_file"
+printf 'Change BOOTSTRAP_ADMIN_EMAIL before first startup; the generated password is stored in that file.\n'
 printf 'Set identity, GHCR, fleet, backup, telemetry, and provider values before deployment.\n'

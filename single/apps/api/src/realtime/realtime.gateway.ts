@@ -12,6 +12,8 @@ import { WsException } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { ConfigService } from '@nestjs/config';
+import { verifyGuestSessionToken } from '../session/session-token.js';
 
 /**
  * WebSocket gateway — Socket.io on /realtime (05 §3, 08 §5).
@@ -31,11 +33,17 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   server!: Server;
 
   private readonly logger = new Logger(RealtimeGateway.name);
+  private readonly sessionSigningSecret: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly jwt: JwtAuthGuard,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.sessionSigningSecret =
+      config.get<string>('session.signingSecret') ??
+      'hotelqr-development-session-secret-change-before-production';
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -70,7 +78,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         }
       } else {
         const cookieSession = this.readCookie(String(client.handshake.headers.cookie ?? ''), 'sid');
-        const sessionId = String(client.handshake.auth?.guestSessionId ?? cookieSession ?? '');
+        const sessionToken = String(
+          client.handshake.auth?.guestSessionToken ?? cookieSession ?? '',
+        );
+        const sessionId = verifyGuestSessionToken(sessionToken, this.sessionSigningSecret);
         const session = sessionId
           ? await this.prisma.guestSession.findUnique({
               where: { id: sessionId },

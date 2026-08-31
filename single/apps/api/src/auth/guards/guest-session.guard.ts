@@ -8,6 +8,8 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { IS_PUBLIC_KEY } from '../public.decorator.js';
+import { ConfigService } from '@nestjs/config';
+import { verifyGuestSessionToken } from '../../session/session-token.js';
 
 /**
  * Guard for guest-facing endpoints. Extracts the `sid` cookie (or
@@ -18,11 +20,20 @@ import { IS_PUBLIC_KEY } from '../public.decorator.js';
 @Injectable()
 export class GuestSessionGuard implements CanActivate {
   private readonly logger = new Logger(GuestSessionGuard.name);
+  private readonly signingSecret: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly reflector: Reflector,
-  ) {}
+    config: ConfigService,
+  ) {
+    const configuredSecret = config.get<string>('session.signingSecret');
+    if (config.get<string>('nodeEnv') === 'production' && !configuredSecret) {
+      throw new Error('SESSION_SIGNING_SECRET must be configured in production');
+    }
+    this.signingSecret =
+      configuredSecret ?? 'hotelqr-development-session-secret-change-before-production';
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
@@ -34,18 +45,26 @@ export class GuestSessionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
 
     // Try cookie first, then header
-    const sessionId: string | undefined =
+    const sessionToken: string | undefined =
       request.cookies?.sid ?? request.headers['x-guest-session'];
 
-    if (!sessionId) {
+    if (!sessionToken) {
       throw new UnauthorizedException({
         error: { code: 'NO_SESSION', message: 'Guest session required' },
+      });
+    }
+
+    const sessionId = verifyGuestSessionToken(sessionToken, this.signingSecret);
+    if (!sessionId) {
+      throw new UnauthorizedException({
+        error: { code: 'INVALID_SESSION', message: 'Guest session signature is invalid' },
       });
     }
 
     try {
       const session = await this.prisma.guestSession.findUnique({
         where: { id: sessionId },
+        include: { outlet: { select: { propertyId: true } } },
       });
 
       if (!session) {
@@ -69,6 +88,7 @@ export class GuestSessionGuard implements CanActivate {
 
       request.guestSession = {
         id: session.id,
+        propertyId: session.outlet.propertyId,
         outletId: session.outletId,
         roomId: session.roomId,
         tableId: session.tableId,

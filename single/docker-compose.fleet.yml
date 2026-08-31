@@ -60,6 +60,10 @@ services:
     image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
     pull_policy: ${HOTELQR_PULL_POLICY:-always}
 
+  bootstrap-admin:
+    image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
+    pull_policy: ${HOTELQR_PULL_POLICY:-always}
+
   api:
     image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
     pull_policy: ${HOTELQR_PULL_POLICY:-always}

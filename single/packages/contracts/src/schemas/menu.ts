@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { LanguageTagSchema } from './qr-session.js';
-import { MoneyMinorSchema } from './money.js';
+import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 
 export const AllergenTagSchema = z.enum([
   // EU-14 per EU Reg 1169/2011
@@ -33,30 +33,75 @@ export const DietaryTagSchema = z.enum([
 ]);
 export type DietaryTag = z.infer<typeof DietaryTagSchema>;
 
-export const OutletMenuItemSchema = z.object({
+export const DaypartSchema = z.enum(['all_day', 'breakfast', 'lunch', 'dinner', 'late_night']);
+export type Daypart = z.infer<typeof DaypartSchema>;
+
+export const DaypartWindowSchema = z.object({
+  daypart: DaypartSchema,
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  end: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  days: z.array(z.number().int().min(0).max(6)).optional(),
+});
+export type DaypartWindow = z.infer<typeof DaypartWindowSchema>;
+
+export const ModifierOptionSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
+  priceDeltaMinor: MoneyMinorSchema,
+  allergenTags: z.array(AllergenTagSchema),
+});
+
+export const ModifierGroupSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1),
+  type: z.enum(['single', 'multiple']),
+  min: z.number().int().min(0),
+  max: z.number().int().positive().nullable(),
+  options: z.array(ModifierOptionSchema),
+});
+
+export const OutletMenuItemSchema = z.object({
+  id: z.string().uuid(),
+  menuItemId: z.string().uuid(),
+  name: z.string().min(1),
   description: z.string().nullable(),
+  allergenDisclosure: z.string().nullable(),
   priceMinor: MoneyMinorSchema,
+  currency: CurrencyCodeSchema,
   imageUrl: z.string().url().nullable(),
   allergenTags: z.array(AllergenTagSchema),
   dietaryTags: z.array(DietaryTagSchema),
   available: z.boolean(),
-  daypart: z.array(z.enum(['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'])),
+  daypart: z.array(DaypartSchema),
+  featured: z.boolean(),
+  modifierGroups: z.array(ModifierGroupSchema),
 });
 export type OutletMenuItem = z.infer<typeof OutletMenuItemSchema>;
 
+export const MenuItemDetailSchema = OutletMenuItemSchema.extend({
+  is86d: z.boolean(),
+});
+export type MenuItemDetail = z.infer<typeof MenuItemDetailSchema>;
+
 export const GetMenuQuerySchema = z.object({
   lang: LanguageTagSchema.optional(),
-  filterAllergen: z.array(AllergenTagSchema).optional(),
-  dietary: z.array(DietaryTagSchema).optional(),
+  filter: z.string().optional(),
+  dietary: z.string().optional(),
 });
 export type GetMenuQuery = z.infer<typeof GetMenuQuerySchema>;
 
 export const MenuResponseSchema = z.object({
+  propertyId: z.string().uuid(),
   outletId: z.string().uuid(),
+  outletName: z.string().min(1),
+  outletType: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
   language: LanguageTagSchema,
-  daypart: z.enum(['all_day', 'breakfast', 'lunch', 'dinner', 'late_night']),
+  languages: z.array(LanguageTagSchema),
+  timeZone: z.string().min(1),
+  daypart: DaypartSchema,
+  availableDayparts: z.array(DaypartSchema),
+  paused: z.boolean(),
+  pausedReason: z.string().nullable(),
   items: z.array(OutletMenuItemSchema),
 });
 export type MenuResponse = z.infer<typeof MenuResponseSchema>;

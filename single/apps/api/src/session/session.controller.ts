@@ -1,34 +1,53 @@
-import { Controller, Post, Body, HttpCode, Req, Res } from '@nestjs/common';
+import { Body, Controller, HttpCode, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { QrTokenSchema, UpdateSessionLanguageSchema } from '@hotelqr/contracts';
+import type { QrToken, SessionResponse, UpdateSessionLanguage } from '@hotelqr/contracts';
+import type { FastifyReply } from 'fastify';
 import { SessionService } from './session.service.js';
-import { QrTokenSchema } from '@hotelqr/contracts';
-import type { QrToken, SessionResponse } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { Public } from '../auth/public.decorator.js';
-import type { FastifyReply } from 'fastify';
+import { GuestSessionGuard } from '../auth/guards/guest-session.guard.js';
+import { GuestSession } from '../common/decorators/request.decorators.js';
+import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 
 @Controller('api/v1/session')
 export class SessionController {
   constructor(private readonly sessionService: SessionService) {}
 
-  /** POST /api/v1/session — Exchange QR token for guest session (FR-GS-001). */
+  /** POST /api/v1/session — exchange a signed QR reference for a guest session. */
   @Public()
   @Post()
   @HttpCode(200)
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   async createSession(
     @Body(new ZodValidationPipe(QrTokenSchema)) body: QrToken,
     @Req() req: any,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<SessionResponse> {
     const acceptLanguage = req.headers['accept-language'];
-    const result = await this.sessionService.createSession(body, acceptLanguage);
-    reply.setCookie('sid', result.guestSessionId, {
+    const result = await this.sessionService.createSession(
+      body,
+      acceptLanguage,
+      req.ip ?? 'unknown',
+    );
+    reply.setCookie('sid', result.guestSessionToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: req.protocol === 'https',
       sameSite: 'lax',
       path: '/',
       maxAge: 24 * 60 * 60,
     });
     reply.header('Cache-Control', 'no-store');
     return result;
+  }
+
+  /** PATCH /api/v1/session/language — persist a manual choice (FR-GS-004). */
+  @Patch('language')
+  @UseGuards(GuestSessionGuard)
+  async updateLanguage(
+    @GuestSession() session: GuestSessionData,
+    @Body(new ZodValidationPipe(UpdateSessionLanguageSchema)) body: UpdateSessionLanguage,
+  ) {
+    return this.sessionService.updateLanguage(session.id, body.language);
   }
 }

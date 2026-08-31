@@ -30,6 +30,13 @@ require_https() {
 require_value HOTEL_ID
 require_value SITE_ADDRESS
 require_value TZ
+require_value DATABASE_URL
+require_value JWT_SECRET
+require_value QR_SIGNING_SECRET
+require_value SESSION_SIGNING_SECRET
+require_value BOOTSTRAP_ADMIN_EMAIL
+require_value BOOTSTRAP_ADMIN_PASSWORD
+require_value GUEST_ORIGIN
 require_value UPDATE_TRACK
 require_value FLEET_CONTROL_WEBHOOK
 require_value FLEET_CONTROL_WEBHOOK_TOKEN
@@ -47,9 +54,14 @@ case "$UPDATE_TRACK" in
 esac
 
 require_https FLEET_CONTROL_WEBHOOK
+require_https GUEST_ORIGIN
 
 case "$SITE_ADDRESS" in
   *.example.com|example.com|localhost) fail 'SITE_ADDRESS must be the real hotel domain' ;;
+esac
+
+case "$BOOTSTRAP_ADMIN_EMAIL" in
+  *@example.com) fail 'BOOTSTRAP_ADMIN_EMAIL must be the real hotel administrator address' ;;
 esac
 
 for image_variable in \

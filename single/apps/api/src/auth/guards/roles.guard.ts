@@ -76,7 +76,7 @@ export class RolesGuard implements CanActivate {
     }
 
     const explicitOutletId = query.outletId ?? body.outletId;
-    const outletId = explicitOutletId ?? (/\/outlet\/:id/.test(route) ? params.id : undefined);
+    const outletId = explicitOutletId ?? (/\/outlets?\/:id/.test(route) ? params.id : undefined);
     if (outletId) {
       const outlet = await this.prisma.outlet.findUnique({
         where: { id: String(outletId) },
@@ -107,6 +107,45 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true },
       });
       return menuItem;
+    }
+
+    if (/\/qr\/:id/.test(route) && params.id) {
+      const qrToken = await this.prisma.qrToken.findUnique({
+        where: { id: String(params.id) },
+        select: { outlet: { select: { id: true, propertyId: true } } },
+      });
+      return qrToken
+        ? { propertyId: qrToken.outlet.propertyId, outletId: qrToken.outlet.id }
+        : null;
+    }
+
+    if (/\/rooms\/:id/.test(route) && params.id) {
+      const room = await this.prisma.room.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true },
+      });
+      return room;
+    }
+
+    if (/\/tables\/:id/.test(route) && params.id) {
+      const table = await this.prisma.table.findUnique({
+        where: { id: String(params.id) },
+        select: { outlet: { select: { id: true, propertyId: true } } },
+      });
+      return table ? { propertyId: table.outlet.propertyId, outletId: table.outlet.id } : null;
+    }
+
+    if (/\/users\/:id\/roles\/:roleId/.test(route) && params.roleId) {
+      const roleAssignment = await this.prisma.roleAssignment.findUnique({
+        where: { id: String(params.roleId) },
+        select: { propertyId: true, outletId: true },
+      });
+      return roleAssignment
+        ? {
+            propertyId: roleAssignment.propertyId,
+            outletId: roleAssignment.outletId ?? undefined,
+          }
+        : null;
     }
 
     return null;

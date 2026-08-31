@@ -1,12 +1,45 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../auth/password.js';
-import { createQrToken, hashQrToken } from '../session/qr-token.js';
+import {
+  createQrPublicRef,
+  createQrToken,
+  hashQrToken,
+  signQrPublicRef,
+} from '../session/qr-token.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import type {
+  BindOutletMenuItem,
+  AssignRole,
+  CreateAdminUser,
+  CreateMenuItem,
+  CreateMenuItemTranslation,
+  CreateModifierGroup,
+  CreateOutlet,
+  CreateProperty,
+  CreateRoom,
+  CreateTable,
+  GenerateQrBatch,
+  QrCard,
+  UpdateMenuItem,
+  UpdateOutlet,
+  UpdateOutletMenuItem,
+  UpdateProperty,
+  UpdateRoom,
+  UpdateTable,
+} from '@hotelqr/contracts';
+import { buildQrPdf } from './qr-pdf.js';
+import { AuditService } from '../audit/audit.service.js';
 
 @Injectable()
 export class AdminPropertyService {
-  private readonly logger = new Logger(AdminPropertyService.name);
   constructor(private readonly prisma: PrismaClient) {}
 
   async list(user: StaffUserData) {
@@ -29,21 +62,13 @@ export class AdminPropertyService {
     return property;
   }
 
-  async create(data: {
-    name: string;
-    baseCurrency?: string;
-    timeZone?: string;
-    locale?: string;
-    taxConfig?: any;
-    serviceChargePolicy?: any;
-    gratuityPolicy?: any;
-    branding?: any;
-  }) {
-    return this.prisma.property.create({ data });
+  async create(data: CreateProperty) {
+    return this.prisma.property.create({ data: data as any });
   }
 
-  async update(id: string, data: Record<string, unknown>) {
-    return this.prisma.property.update({ where: { id }, data });
+  async update(id: string, data: UpdateProperty) {
+    await this.getById(id);
+    return this.prisma.property.update({ where: { id }, data: data as any });
   }
 }
 
@@ -59,18 +84,103 @@ export class AdminOutletService {
     });
   }
 
-  async create(data: {
-    propertyId: string;
-    nameI18n: Record<string, string>;
-    type: string;
-    daypartConfig?: any;
-    leadTimeMinutes?: number;
-  }) {
+  async getById(id: string) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id },
+      include: { property: true, tables: true },
+    });
+    if (!outlet) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Outlet not found' },
+      });
+    }
+    return outlet;
+  }
+
+  async create(data: CreateOutlet) {
+    const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
+    if (!property) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Property not found' },
+      });
+    }
     return this.prisma.outlet.create({ data: data as any });
   }
 
-  async update(id: string, data: Record<string, unknown>) {
-    return this.prisma.outlet.update({ where: { id }, data });
+  async update(id: string, data: UpdateOutlet) {
+    await this.getById(id);
+    return this.prisma.outlet.update({ where: { id }, data: data as any });
+  }
+
+  async deactivate(id: string) {
+    await this.getById(id);
+    return this.prisma.outlet.update({
+      where: { id },
+      data: { status: 'inactive', isAcceptingOrders: false },
+    });
+  }
+}
+
+@Injectable()
+export class AdminLocationService {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  listRooms(propertyId: string) {
+    return this.prisma.room.findMany({ where: { propertyId }, orderBy: { number: 'asc' } });
+  }
+
+  async createRoom(data: CreateRoom) {
+    const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
+    if (!property) throw new NotFoundException('Property not found');
+    return this.prisma.room.create({ data });
+  }
+
+  async updateRoom(id: string, data: UpdateRoom) {
+    const room = await this.prisma.room.findUnique({ where: { id } });
+    if (!room) throw new NotFoundException('Room not found');
+    return this.prisma.room.update({ where: { id }, data });
+  }
+
+  async removeRoom(id: string) {
+    const sessions = await this.prisma.guestSession.count({ where: { roomId: id } });
+    if (sessions > 0) {
+      throw new ConflictException({
+        error: {
+          code: 'ROOM_IN_USE',
+          message: 'Room has guest-session history and cannot be deleted',
+        },
+      });
+    }
+    return this.prisma.room.delete({ where: { id } });
+  }
+
+  listTables(outletId: string) {
+    return this.prisma.table.findMany({ where: { outletId }, orderBy: { label: 'asc' } });
+  }
+
+  async createTable(data: CreateTable) {
+    const outlet = await this.prisma.outlet.findUnique({ where: { id: data.outletId } });
+    if (!outlet) throw new NotFoundException('Outlet not found');
+    return this.prisma.table.create({ data });
+  }
+
+  async updateTable(id: string, data: UpdateTable) {
+    const table = await this.prisma.table.findUnique({ where: { id } });
+    if (!table) throw new NotFoundException('Table not found');
+    return this.prisma.table.update({ where: { id }, data });
+  }
+
+  async removeTable(id: string) {
+    const sessions = await this.prisma.guestSession.count({ where: { tableId: id } });
+    if (sessions > 0) {
+      throw new ConflictException({
+        error: {
+          code: 'TABLE_IN_USE',
+          message: 'Table has guest-session history and cannot be deleted',
+        },
+      });
+    }
+    return this.prisma.table.delete({ where: { id } });
   }
 }
 
@@ -86,33 +196,51 @@ export class AdminMenuItemService {
     });
   }
 
-  async create(data: {
-    propertyId: string;
-    sku: string;
-    baseNameI18n: Record<string, string>;
-    baseDescI18n: Record<string, string>;
-    allergenTags: string[];
-    dietaryTags: string[];
-    imageUrl?: string;
-    costPriceMinor?: number;
-  }) {
+  async getById(id: string) {
+    const item = await this.prisma.menuItem.findUnique({
+      where: { id },
+      include: {
+        translations: { orderBy: [{ language: 'asc' }, { version: 'desc' }] },
+        modifierGroups: { include: { options: true } },
+        outletMenuItems: true,
+      },
+    });
+    if (!item) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Menu item not found' },
+      });
+    }
+    return item;
+  }
+
+  async create(data: CreateMenuItem) {
+    const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
+    if (!property) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Property not found' },
+      });
+    }
     return this.prisma.menuItem.create({ data: data as any });
   }
 
-  async update(id: string, data: Record<string, unknown>) {
-    return this.prisma.menuItem.update({ where: { id }, data });
+  async update(id: string, data: UpdateMenuItem) {
+    await this.getById(id);
+    return this.prisma.menuItem.update({ where: { id }, data: data as any });
   }
 
-  async addTranslation(
-    menuItemId: string,
-    data: {
-      language: string;
-      name: string;
-      description?: string;
-      allergenDisclosure?: string;
-      reviewedBy?: string;
-    },
-  ) {
+  async deactivate(id: string) {
+    await this.getById(id);
+    return this.prisma.menuItem.update({ where: { id }, data: { isActive: false } });
+  }
+
+  async addTranslation(menuItemId: string, data: CreateMenuItemTranslation, actorId: string) {
+    await this.getById(menuItemId);
+    const latest = await this.prisma.menuItemTranslation.findFirst({
+      where: { menuItemId, language: data.language },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    const approved = data.status === 'approved';
     return this.prisma.menuItemTranslation.create({
       data: {
         menuItemId,
@@ -120,27 +248,16 @@ export class AdminMenuItemService {
         name: data.name,
         description: data.description,
         allergenDisclosure: data.allergenDisclosure,
-        reviewedBy: data.reviewedBy,
-        reviewedAt: data.reviewedBy ? new Date() : undefined,
-        status: data.reviewedBy ? 'approved' : 'pending',
+        reviewedBy: approved ? actorId : undefined,
+        reviewedAt: approved ? new Date() : undefined,
+        version: (latest?.version ?? 0) + 1,
+        status: data.status,
       },
     });
   }
 
-  async addModifierGroup(
-    menuItemId: string,
-    data: {
-      nameI18n: Record<string, string>;
-      type: string;
-      min?: number;
-      max?: number;
-      options: {
-        nameI18n: Record<string, string>;
-        priceDeltaMinor: number;
-        allergenTags?: string[];
-      }[];
-    },
-  ) {
+  async addModifierGroup(menuItemId: string, data: CreateModifierGroup) {
+    await this.getById(menuItemId);
     return this.prisma.modifierGroup.create({
       data: {
         menuItemId,
@@ -173,40 +290,73 @@ export class AdminOutletMenuService {
     });
   }
 
-  async bind(data: {
-    outletId: string;
-    menuItemId: string;
-    priceMinor: number;
-    currency?: string;
-    availabilityWindows?: any;
-    sortOrder?: number;
-    featured?: boolean;
-  }) {
+  async bind(data: BindOutletMenuItem) {
+    const [outlet, menuItem] = await Promise.all([
+      this.prisma.outlet.findUnique({ where: { id: data.outletId } }),
+      this.prisma.menuItem.findUnique({ where: { id: data.menuItemId } }),
+    ]);
+    if (!outlet || !menuItem) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Outlet or menu item not found' },
+      });
+    }
+    if (outlet.propertyId !== menuItem.propertyId) {
+      throw new BadRequestException({
+        error: {
+          code: 'PROPERTY_MISMATCH',
+          message: 'A dish can only be bound to an outlet in the same property',
+        },
+      });
+    }
     return this.prisma.outletMenuItem.create({
       data: {
         outletId: data.outletId,
         menuItemId: data.menuItemId,
         priceMinor: data.priceMinor,
-        currency: data.currency ?? 'NGN',
+        currency: data.currency,
         availabilityWindows: data.availabilityWindows,
-        sortOrder: data.sortOrder ?? 0,
-        featured: data.featured ?? false,
+        sortOrder: data.sortOrder,
+        featured: data.featured,
       },
     });
   }
 
-  async update(id: string, data: Record<string, unknown>) {
-    return this.prisma.outletMenuItem.update({ where: { id }, data });
+  async update(id: string, data: UpdateOutletMenuItem) {
+    const existing = await this.prisma.outletMenuItem.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Outlet menu item not found' },
+      });
+    }
+    return this.prisma.outletMenuItem.update({ where: { id }, data: data as any });
   }
 
   async remove(id: string) {
+    const existing = await this.prisma.outletMenuItem.findUnique({ where: { id } });
+    if (!existing) {
+      throw new NotFoundException({
+        error: { code: 'NOT_FOUND', message: 'Outlet menu item not found' },
+      });
+    }
+    const cartReferences = await this.prisma.cartItem.count({
+      where: { outletMenuItemId: id },
+    });
+    if (cartReferences > 0) {
+      return this.prisma.outletMenuItem.update({
+        where: { id },
+        data: { isAvailable: false },
+      });
+    }
     return this.prisma.outletMenuItem.delete({ where: { id } });
   }
 }
 
 @Injectable()
 export class AdminUserService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   async list(user: StaffUserData) {
     const isGroupAdmin = user.roles.some((assignment) => assignment.role === 'group_admin');
@@ -226,9 +376,11 @@ export class AdminUserService {
     });
   }
 
-  async create(data: { email: string; name: string; propertyId?: string; password: string }) {
+  async create(data: CreateAdminUser, actorId?: string) {
+    const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
+    if (!property) throw new NotFoundException('Property not found');
     const passwordHash = await hashPassword(data.password);
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         email: data.email,
         name: data.name,
@@ -244,24 +396,70 @@ export class AdminUserService {
         createdAt: true,
       },
     });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: data.propertyId,
+      action: 'admin.user.created',
+      targetType: 'user',
+      targetId: created.id,
+      after: { email: created.email, name: created.name, status: created.status },
+    });
+    return created;
   }
 
-  async assignRole(
-    userId: string,
-    data: {
-      propertyId: string;
-      role: string;
-      outletId?: string;
-      scope?: string;
-    },
-  ) {
-    return this.prisma.roleAssignment.create({
+  async assignRole(userId: string, data: AssignRole, actorId?: string) {
+    const [user, property, outlet] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId } }),
+      this.prisma.property.findUnique({ where: { id: data.propertyId } }),
+      data.outletId
+        ? this.prisma.outlet.findUnique({ where: { id: data.outletId } })
+        : Promise.resolve(null),
+    ]);
+    if (!user || !property) throw new NotFoundException('User or property not found');
+    if (outlet && outlet.propertyId !== data.propertyId) {
+      throw new BadRequestException('Role outlet must belong to the selected property');
+    }
+    const existing = await this.prisma.roleAssignment.findFirst({
+      where: {
+        userId,
+        propertyId: data.propertyId,
+        role: data.role,
+        outletId: data.outletId ?? null,
+      },
+    });
+    if (existing) return existing;
+    const assignment = await this.prisma.roleAssignment.create({
       data: { userId, ...data },
     });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: data.propertyId,
+      action: 'admin.role.assigned',
+      targetType: 'role_assignment',
+      targetId: assignment.id,
+      after: { userId, role: data.role, outletId: data.outletId ?? null },
+    });
+    return assignment;
   }
 
-  async removeRole(roleAssignmentId: string) {
-    return this.prisma.roleAssignment.delete({ where: { id: roleAssignmentId } });
+  async removeRole(roleAssignmentId: string, actorId?: string) {
+    const existing = await this.prisma.roleAssignment.findUnique({
+      where: { id: roleAssignmentId },
+    });
+    if (!existing) throw new NotFoundException('Role assignment not found');
+    const removed = await this.prisma.roleAssignment.delete({ where: { id: roleAssignmentId } });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: existing.propertyId,
+      action: 'admin.role.removed',
+      targetType: 'role_assignment',
+      targetId: existing.id,
+      before: { userId: existing.userId, role: existing.role, outletId: existing.outletId },
+    });
+    return removed;
   }
 
   async getRoles(userId: string) {
@@ -271,52 +469,253 @@ export class AdminUserService {
 
 @Injectable()
 export class AdminQrService {
-  constructor(private readonly prisma: PrismaClient) {}
+  private readonly signingSecret: string;
+  private readonly guestOrigin: string;
 
-  /** Generate QR tokens for rooms or tables in an outlet (FR-AC-005). */
-  async generateBatch(outletId: string, type: 'room' | 'table') {
-    if (type === 'room') {
-      const outlet = await this.prisma.outlet.findUnique({
-        where: { id: outletId },
-        include: { property: { include: { rooms: true } } },
-      });
-      if (!outlet)
-        throw new NotFoundException({ error: { code: 'NOT_FOUND', message: 'Outlet not found' } });
-
-      const results = [];
-      for (const room of outlet.property.rooms) {
-        const token = createQrToken();
-        await this.prisma.room.update({
-          where: { id: room.id },
-          data: { qrToken: hashQrToken(token) },
-        });
-        results.push({ roomId: room.id, number: room.number, qrToken: token });
-      }
-      return { type: 'room', generated: results.length, tokens: results };
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly config: ConfigService,
+    @Optional() private readonly audit?: AuditService,
+  ) {
+    const configuredSecret = this.config.get<string>('qr.signingSecret');
+    if (this.config.get<string>('nodeEnv') === 'production' && !configuredSecret) {
+      throw new Error('QR_SIGNING_SECRET must be configured in production');
     }
-
-    // Tables
-    const tables = await this.prisma.table.findMany({ where: { outletId } });
-    const results = [];
-    for (const table of tables) {
-      const token = createQrToken();
-      await this.prisma.table.update({
-        where: { id: table.id },
-        data: { qrToken: hashQrToken(token) },
-      });
-      results.push({ tableId: table.id, label: table.label, qrToken: token });
-    }
-    return { type: 'table', generated: results.length, tokens: results };
+    this.signingSecret =
+      configuredSecret ?? 'hotelqr-development-qr-secret-change-before-production';
+    this.guestOrigin = (
+      this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000'
+    ).replace(/\/$/, '');
   }
 
-  /** Rotate the outlet-level QR token (FR-AC-006). */
-  async rotateOutletToken(outletId: string) {
-    const newToken = createQrToken();
-    await this.prisma.outlet.update({
-      where: { id: outletId },
-      data: { qrToken: hashQrToken(newToken) },
+  /** Generate or reuse stable QR records for rooms, tables, or a standing outlet. */
+  async generateBatch(input: GenerateQrBatch, actorId?: string) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: input.outletId },
+      include: { property: { include: { rooms: true } }, tables: true },
     });
-    return { outletId, newToken };
+    if (!outlet) {
+      throw new NotFoundException({ error: { code: 'NOT_FOUND', message: 'Outlet not found' } });
+    }
+
+    const selected = new Set(input.targetIds ?? []);
+    let targets: Array<{ roomId: string | null; tableId: string | null; label: string }>;
+    if (input.type === 'room') {
+      targets = outlet.property.rooms
+        .filter((room) => selected.size === 0 || selected.has(room.id))
+        .map((room) => ({ roomId: room.id, tableId: null, label: `Room ${room.number}` }));
+    } else if (input.type === 'table') {
+      targets = outlet.tables
+        .filter((table) => selected.size === 0 || selected.has(table.id))
+        .map((table) => ({ roomId: null, tableId: table.id, label: `Table ${table.label}` }));
+    } else {
+      if (selected.size > 0) {
+        throw new BadRequestException({
+          error: { code: 'INVALID_TARGETS', message: 'Outlet QR codes do not accept targetIds' },
+        });
+      }
+      targets = [{ roomId: null, tableId: null, label: this.localisedName(outlet.nameI18n) }];
+    }
+
+    if (input.targetIds && targets.length !== selected.size) {
+      throw new BadRequestException({
+        error: {
+          code: 'TARGET_SCOPE_MISMATCH',
+          message: 'One or more targets do not belong to the selected outlet/property',
+        },
+      });
+    }
+
+    const cards: QrCard[] = [];
+    for (const target of targets) {
+      let token = await this.prisma.qrToken.findFirst({
+        where: {
+          outletId: outlet.id,
+          roomId: target.roomId,
+          tableId: target.tableId,
+          status: 'active',
+        },
+      });
+      if (!token) {
+        token = await this.prisma.qrToken.create({
+          data: {
+            outletId: outlet.id,
+            roomId: target.roomId,
+            tableId: target.tableId,
+            publicRef: createQrPublicRef(),
+            tokenHash: hashQrToken(createQrToken()),
+            placement: input.placement,
+          },
+        });
+      } else if (token.placement !== input.placement) {
+        token = await this.prisma.qrToken.update({
+          where: { id: token.id },
+          data: { placement: input.placement },
+        });
+      }
+
+      cards.push(this.toCard(token, target.label, input.type));
+    }
+
+    const tokenIds = cards.map((card) => card.id).join(',');
+    const response = {
+      outletId: outlet.id,
+      generated: cards.length,
+      cards,
+      pdfPath: `/api/v1/admin/qr/pdf?outletId=${encodeURIComponent(outlet.id)}&tokenIds=${encodeURIComponent(tokenIds)}`,
+    };
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: outlet.propertyId,
+      action: 'admin.qr.generated',
+      targetType: 'outlet',
+      targetId: outlet.id,
+      after: {
+        type: input.type,
+        placement: input.placement,
+        tokenIds: cards.map((card) => card.id),
+      },
+    });
+    return response;
+  }
+
+  async renderPdf(outletId: string, tokenIds: string[]) {
+    if (tokenIds.length === 0 || tokenIds.length > 500) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_BATCH', message: 'Select between 1 and 500 QR cards' },
+      });
+    }
+    const records = await this.prisma.qrToken.findMany({
+      where: { id: { in: tokenIds }, outletId, status: 'active' },
+      include: { outlet: { include: { property: true } }, room: true, table: true },
+    });
+    if (records.length !== new Set(tokenIds).size) {
+      throw new NotFoundException({
+        error: { code: 'QR_NOT_FOUND', message: 'A QR card is missing, revoked, or out of scope' },
+      });
+    }
+
+    const first = records[0];
+    if (!first) throw new ConflictException('QR batch is empty');
+    const cards = records.map((record) => ({
+      label: record.room
+        ? `Room ${record.room.number}`
+        : record.table
+          ? `Table ${record.table.label}`
+          : this.localisedName(record.outlet.nameI18n),
+      outletName: this.localisedName(record.outlet.nameI18n),
+      placement: record.placement as GenerateQrBatch['placement'],
+      url: this.signedUrl(record.publicRef),
+    }));
+    return {
+      bytes: await buildQrPdf(cards, first.outlet.property.name),
+      fileName: `hotelqr-${outletId.slice(0, 8)}-${records.length}-cards.pdf`,
+    };
+  }
+
+  /** Rotate every resolution row while keeping all printed URLs unchanged. */
+  async rotateOutletTokens(outletId: string, actorId?: string) {
+    const outlet = await this.prisma.outlet.findUnique({ where: { id: outletId } });
+    if (!outlet) throw new NotFoundException('Outlet not found');
+    const active = await this.prisma.qrToken.findMany({
+      where: { outletId, status: 'active' },
+    });
+    if (active.length === 0) {
+      throw new NotFoundException({
+        error: { code: 'QR_NOT_FOUND', message: 'No active QR cards found for outlet' },
+      });
+    }
+
+    const rotatedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      for (const current of active) {
+        await tx.qrToken.update({
+          where: { id: current.id },
+          data: { status: 'rotated', rotatedAt },
+        });
+        await tx.qrToken.create({
+          data: {
+            outletId: current.outletId,
+            roomId: current.roomId,
+            tableId: current.tableId,
+            publicRef: current.publicRef,
+            tokenHash: hashQrToken(createQrToken()),
+            placement: current.placement,
+            rotatedFromId: current.id,
+          },
+        });
+      }
+    });
+
+    const response = {
+      outletId,
+      rotated: active.length,
+      printedUrlsUnchanged: true,
+      rotatedAt: rotatedAt.toISOString(),
+    };
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: outlet.propertyId,
+      action: 'admin.qr.rotated',
+      targetType: 'outlet',
+      targetId: outletId,
+      before: { tokenIds: active.map((token) => token.id) },
+      after: { rotated: active.length, printedUrlsUnchanged: true },
+    });
+    return response;
+  }
+
+  async revoke(tokenId: string, actorId?: string) {
+    const existing = await this.prisma.qrToken.findUnique({
+      where: { id: tokenId },
+      include: { outlet: true },
+    });
+    if (!existing || existing.status !== 'active') {
+      throw new NotFoundException({
+        error: { code: 'QR_NOT_FOUND', message: 'Active QR card not found' },
+      });
+    }
+    const revoked = await this.prisma.qrToken.update({
+      where: { id: tokenId },
+      data: { status: 'revoked', revokedAt: new Date() },
+    });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: existing.outlet.propertyId,
+      action: 'admin.qr.revoked',
+      targetType: 'qr_token',
+      targetId: tokenId,
+      before: { status: 'active', outletId: existing.outletId },
+      after: { status: 'revoked' },
+    });
+    return revoked;
+  }
+
+  private toCard(
+    token: { id: string; publicRef: string; placement: string },
+    label: string,
+    type: GenerateQrBatch['type'],
+  ): QrCard {
+    return {
+      id: token.id,
+      label,
+      type,
+      placement: token.placement as GenerateQrBatch['placement'],
+      publicRef: token.publicRef,
+      url: this.signedUrl(token.publicRef),
+    };
+  }
+
+  private signedUrl(publicRef: string) {
+    return `${this.guestOrigin}/r/${signQrPublicRef(publicRef, this.signingSecret)}`;
+  }
+
+  private localisedName(value: unknown) {
+    const names = value as Record<string, string>;
+    return names.en ?? names['en-NG'] ?? Object.values(names)[0] ?? 'Hotel outlet';
   }
 }
 

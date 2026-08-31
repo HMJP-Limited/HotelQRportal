@@ -15,6 +15,14 @@ export default () => ({
     secret: process.env.JWT_SECRET,
   },
 
+  qr: {
+    signingSecret: process.env.QR_SIGNING_SECRET,
+  },
+
+  session: {
+    signingSecret: process.env.SESSION_SIGNING_SECRET,
+  },
+
   firs: {
     provider: process.env.FIRS_PROVIDER ?? 'none',
     mode: process.env.FIRS_MODE ?? 'disabled',
@@ -42,6 +50,11 @@ export default () => ({
     id: process.env.HOTEL_ID ?? 'dev',
     brandName: process.env.HOTEL_BRAND_NAME ?? 'Dev Hotel',
     brandDomain: process.env.HOTEL_BRAND_DOMAIN ?? 'localhost',
+    guestOrigin:
+      process.env.GUEST_ORIGIN ??
+      (process.env.HOTEL_BRAND_DOMAIN && process.env.HOTEL_BRAND_DOMAIN !== 'localhost'
+        ? `https://${process.env.HOTEL_BRAND_DOMAIN}`
+        : 'http://localhost:3000'),
     defaultCurrency: process.env.DEFAULT_CURRENCY ?? 'NGN',
     vatRate: Number(process.env.VAT_RATE ?? '0.075'),
     serviceChargeRate: Number(process.env.SERVICE_CHARGE_RATE ?? '0.10'),

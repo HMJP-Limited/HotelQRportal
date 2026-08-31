@@ -50,6 +50,18 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  bootstrap-admin:
+    image: ${HOTELQR_IMAGE:-hotelqr/api:local}
+    build:
+      context: .
+      target: api
+    env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    command: ['node', 'apps/api/dist/bootstrap-admin.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
   api:
     image: ${HOTELQR_IMAGE:-hotelqr/api:local}
     build:
@@ -58,7 +70,7 @@ services:
     restart: unless-stopped
     env_file: ${HOTEL_ENV_FILE:-hotel.env}
     depends_on:
-      migrate:
+      bootstrap-admin:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
@@ -69,6 +81,8 @@ services:
       context: .
       target: guest
     restart: unless-stopped
+    environment:
+      API_URL: http://api:3001
     depends_on:
       api:
         condition: service_started

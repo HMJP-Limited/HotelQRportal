@@ -14,6 +14,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:unit": "turbo run test:unit",
+    "test:integration": "pnpm --filter @hotelqr/api test:integration",
     "openapi": "pnpm --filter @hotelqr/contracts openapi",
     "license:check": "license-checker --production --excludePrivatePackages --failOn 'GPL-2.0;GPL-3.0;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later;SSPL-1.0;RSALv2;BUSL-1.1'",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
@@ -21,6 +22,8 @@
     "clean": "turbo run clean && rimraf node_modules"
   },
   "devDependencies": {
+    "@lhci/cli": "^0.15.1",
+    "@playwright/test": "1.55.1",
     "@eslint/js": "^9.0.0",
     "eslint": "^9.0.0",
     "globals": "^15.0.0",

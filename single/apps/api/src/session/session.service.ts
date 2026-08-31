@@ -1,96 +1,96 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
-import type { QrToken, SessionResponse } from '@hotelqr/contracts';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { hashQrToken } from './qr-token.js';
+import { PrismaClient } from '@prisma/client';
+import { LanguageTagSchema } from '@hotelqr/contracts';
+import type { LanguageTag, QrToken, SessionResponse } from '@hotelqr/contracts';
+import { verifyQrPublicRef } from './qr-token.js';
+import { QrRateLimitService } from './qr-rate-limit.service.js';
+import { signGuestSessionToken } from './session-token.js';
 
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
+  private readonly signingSecret: string;
+  private readonly sessionSigningSecret: string;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
-  ) {}
+    @Optional() private readonly rateLimit?: QrRateLimitService,
+  ) {
+    const configuredSecret = this.config.get<string>('qr.signingSecret');
+    if (this.config.get<string>('nodeEnv') === 'production' && !configuredSecret) {
+      throw new Error('QR_SIGNING_SECRET must be configured in production');
+    }
+    this.signingSecret =
+      configuredSecret ?? 'hotelqr-development-qr-secret-change-before-production';
+    const configuredSessionSecret = this.config.get<string>('session.signingSecret');
+    if (this.config.get<string>('nodeEnv') === 'production' && !configuredSessionSecret) {
+      throw new Error('SESSION_SIGNING_SECRET must be configured in production');
+    }
+    this.sessionSigningSecret =
+      configuredSessionSecret ?? 'hotelqr-development-session-secret-change-before-production';
+  }
 
   /**
-   * Exchange a QR token for a guest session (FR-GS-001).
-   * Resolves the token to {outletId, roomId?, tableId?} by checking
-   * Room.qrToken, Table.qrToken, then Outlet.qrToken.
+   * Exchange a signed, stable QR reference for a guest session (FR-GS-001).
+   * The printed value contains no outlet, room, table, or guest PII.
    */
-  async createSession(dto: QrToken, acceptLanguage?: string): Promise<SessionResponse> {
-    const tokenHash = hashQrToken(dto.qrToken);
-    // 1. Try Room (in-room dining)
-    const room = await this.prisma.room.findFirst({
-      where: { qrToken: tokenHash },
-      include: {
-        property: {
-          include: { outlets: { where: { type: 'in_room_dining', status: 'active' } } },
-        },
-      },
+  async createSession(
+    dto: QrToken,
+    acceptLanguage?: string,
+    sourceIp = 'unknown',
+  ): Promise<SessionResponse> {
+    const publicRef = verifyQrPublicRef(dto.qrToken, this.signingSecret);
+    if (!publicRef) return this.invalidQr();
+    await this.rateLimit?.consume(publicRef, sourceIp);
+
+    const token = await this.prisma.qrToken.findFirst({
+      where: { publicRef, status: 'active', revokedAt: null },
+      include: { outlet: { include: { property: true } }, room: true, table: true },
+      orderBy: { issuedAt: 'desc' },
     });
 
-    if (room && room.property.outlets.length > 0) {
-      const outlet = room.property.outlets[0];
-      return this.issueSession({
-        outletId: outlet.id,
-        roomId: room.id,
-        tableId: null,
-        outletName: (outlet.nameI18n as Record<string, string>)?.en ?? 'In-Room Dining',
-        outletType: outlet.type as SessionResponse['outletType'],
-        qrTokenHash: tokenHash,
-        language: this.resolveLanguage(acceptLanguage),
-      });
-    }
+    if (!token || token.outlet.status !== 'active') return this.invalidQr();
+    if (token.room && token.room.propertyId !== token.outlet.propertyId) return this.invalidQr();
+    if (token.table && token.table.outletId !== token.outletId) return this.invalidQr();
 
-    // 2. Try Table (restaurant / seated outlet)
-    const table = await this.prisma.table.findFirst({
-      where: { qrToken: tokenHash, outlet: { status: 'active' } },
-      include: { outlet: true },
-    });
-
-    if (table) {
-      return this.issueSession({
-        outletId: table.outletId,
-        roomId: null,
-        tableId: table.id,
-        outletName: (table.outlet.nameI18n as Record<string, string>)?.en ?? 'Restaurant',
-        outletType: table.outlet.type as SessionResponse['outletType'],
-        qrTokenHash: tokenHash,
-        language: this.resolveLanguage(acceptLanguage),
-      });
-    }
-
-    // 3. Try Outlet directly (standing outlet — pool bar, lobby bar)
-    const outlet = await this.prisma.outlet.findFirst({
-      where: { qrToken: tokenHash, status: 'active' },
-    });
-
-    if (outlet) {
-      return this.issueSession({
-        outletId: outlet.id,
-        roomId: null,
-        tableId: null,
-        outletName: (outlet.nameI18n as Record<string, string>)?.en ?? 'Outlet',
-        outletType: outlet.type as SessionResponse['outletType'],
-        qrTokenHash: tokenHash,
-        language: this.resolveLanguage(acceptLanguage),
-      });
-    }
-
-    throw new NotFoundException({
-      error: { code: 'INVALID_QR', message: 'QR code is invalid or has been revoked' },
+    const language = this.resolveLanguage(acceptLanguage);
+    return this.issueSession({
+      propertyId: token.outlet.propertyId,
+      outletId: token.outletId,
+      roomId: token.roomId,
+      tableId: token.tableId,
+      outletName: this.localisedName(token.outlet.nameI18n, language),
+      outletType: token.outlet.type as SessionResponse['outletType'],
+      qrTokenHash: token.tokenHash,
+      language,
     });
   }
 
+  async updateLanguage(sessionId: string, language: LanguageTag) {
+    const supported = this.supportedLanguages();
+    if (!supported.includes(language)) {
+      throw new NotFoundException({
+        error: { code: 'LANGUAGE_NOT_SUPPORTED', message: 'Language is not enabled' },
+      });
+    }
+    await this.prisma.guestSession.update({
+      where: { id: sessionId },
+      data: { deviceLanguage: language, lastSeenAt: new Date() },
+    });
+    return { language, languages: supported };
+  }
+
   private async issueSession(params: {
+    propertyId: string;
     outletId: string;
     roomId: string | null;
     tableId: string | null;
     outletName: string;
     outletType: SessionResponse['outletType'];
     qrTokenHash: string;
-    language: string;
+    language: LanguageTag;
   }): Promise<SessionResponse> {
     const session = await this.prisma.guestSession.create({
       data: {
@@ -107,22 +107,62 @@ export class SessionService {
 
     return {
       guestSessionId: session.id,
+      guestSessionToken: signGuestSessionToken(session.id, this.sessionSigningSecret),
+      propertyId: params.propertyId,
       outletId: params.outletId,
       roomId: params.roomId,
       tableId: params.tableId,
       outletName: params.outletName,
       outletType: params.outletType,
-      languages: this.config.get<SessionResponse['languages']>('hotel.guestLanguages') ?? [
-        'en',
-        'pcm',
-      ],
+      language: params.language,
+      languages: this.supportedLanguages(),
     };
   }
 
-  private resolveLanguage(acceptLanguage?: string): string {
-    if (!acceptLanguage) return 'en';
-    const supported = ['en', 'en-NG', 'pcm', 'yo', 'ha', 'ig', 'fr', 'de', 'es'];
-    const primary = acceptLanguage.split(',')[0]?.split(';')[0]?.trim();
-    return supported.includes(primary ?? '') ? primary! : 'en';
+  private invalidQr(): never {
+    throw new NotFoundException({
+      error: { code: 'INVALID_QR', message: 'QR code is invalid or has been revoked' },
+    });
+  }
+
+  private resolveLanguage(acceptLanguage?: string): LanguageTag {
+    const supported = this.supportedLanguages();
+    if (!acceptLanguage) return supported[0] ?? 'en';
+
+    const requested = acceptLanguage
+      .split(',')
+      .map((entry) => entry.split(';')[0]?.trim())
+      .filter((entry): entry is string => Boolean(entry));
+    for (const language of requested) {
+      const exact = supported.find(
+        (candidate) => candidate.toLowerCase() === language.toLowerCase(),
+      );
+      if (exact) return exact;
+      const base = language.split('-')[0];
+      const baseMatch = supported.find((candidate) => candidate.split('-')[0] === base);
+      if (baseMatch) return baseMatch;
+    }
+    return supported[0] ?? 'en';
+  }
+
+  private supportedLanguages(): LanguageTag[] {
+    const configured = this.config.get<string[]>('hotel.guestLanguages') ?? ['en', 'pcm'];
+    const valid = configured.flatMap((language) => {
+      const result = LanguageTagSchema.safeParse(language.trim());
+      return result.success ? [result.data] : [];
+    });
+    return valid.length > 0 ? [...new Set(valid)] : ['en'];
+  }
+
+  private localisedName(value: unknown, language: string) {
+    const names = value as Record<string, string>;
+    return (
+      names[language] ??
+      names[language.split('-')[0] ?? ''] ??
+      names.en ??
+      names['en-NG'] ??
+      Object.values(names)[0] ??
+      'Hotel outlet'
+    );
   }
 }

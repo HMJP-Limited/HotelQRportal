@@ -1,0 +1,209 @@
+import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import {
+  AllergenTagSchema,
+  DietaryTagSchema,
+  LanguageTagSchema,
+  MenuResponseSchema,
+} from '@hotelqr/contracts';
+import type { MenuResponse } from '@hotelqr/contracts';
+import { guestApi, GuestApiError } from '../lib/api';
+import { guestCopy } from '../lib/guest-copy';
+import { LanguageSwitcher } from './language-switcher';
+
+export const dynamic = 'force-dynamic';
+
+interface MenuPageProps {
+  searchParams: {
+    lang?: string;
+    filter?: string | string[];
+    dietary?: string | string[];
+  };
+}
+
+export default async function MenuPage({ searchParams }: MenuPageProps) {
+  const sid = cookies().get('sid')?.value;
+  if (!sid) redirect('/');
+
+  const query = new URLSearchParams();
+  if (searchParams.lang && LanguageTagSchema.safeParse(searchParams.lang).success)
+    query.set('lang', searchParams.lang);
+  const filterQuery = queryList(searchParams.filter);
+  const dietaryQuery = queryList(searchParams.dietary);
+  if (filterQuery) query.set('filter', filterQuery);
+  if (dietaryQuery) query.set('dietary', dietaryQuery);
+
+  let menu: MenuResponse;
+  try {
+    const data = await guestApi<unknown>(`/menu?${query}`, sid);
+    const parsed = MenuResponseSchema.safeParse(data);
+    if (!parsed.success) throw new Error('Menu contract mismatch');
+    menu = parsed.data;
+  } catch (error) {
+    if (error instanceof GuestApiError && error.status === 401) redirect('/');
+    throw error;
+  }
+
+  const copy = guestCopy(menu.language);
+  const selectedAllergens = validList(searchParams.filter, AllergenTagSchema);
+  const selectedDietary = validList(searchParams.dietary, DietaryTagSchema);
+
+  return (
+    <main className="guest-shell">
+      <header className="menu-hero">
+        <div className="menu-hero__topline">
+          <span className="eyebrow">{menu.outletName}</span>
+          <LanguageSwitcher language={menu.language} languages={menu.languages} />
+        </div>
+        <h1>{copy.menu}</h1>
+        <p className="daypart-pill">{copy[menu.daypart]}</p>
+      </header>
+
+      {menu.paused ? (
+        <section className="pause-notice" role="status">
+          <strong>{copy.orderPaused}</strong>
+          <span>
+            {menu.pausedReason}. {copy.menuStillAvailable}
+          </span>
+        </section>
+      ) : null}
+
+      <details
+        className="filter-panel"
+        open={selectedAllergens.length + selectedDietary.length > 0}
+      >
+        <summary>Filters</summary>
+        <form method="get" className="filter-form">
+          {searchParams.lang ? <input type="hidden" name="lang" value={searchParams.lang} /> : null}
+          <fieldset>
+            <legend>{copy.dietaryPreferences}</legend>
+            <div className="chip-grid">
+              {DietaryTagSchema.options.map((tag) => (
+                <FilterChip
+                  key={tag}
+                  name="dietary"
+                  value={tag}
+                  checked={selectedDietary.includes(tag)}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>{copy.excludeAllergens}</legend>
+            <div className="chip-grid">
+              {AllergenTagSchema.options.map((tag) => (
+                <FilterChip
+                  key={tag}
+                  name="filter"
+                  value={tag}
+                  checked={selectedAllergens.includes(tag)}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <div className="filter-actions">
+            <button type="submit" className="primary-button">
+              {copy.applyFilters}
+            </button>
+            <Link
+              href={
+                searchParams.lang ? `/menu?lang=${encodeURIComponent(searchParams.lang)}` : '/menu'
+              }
+            >
+              {copy.clear}
+            </Link>
+          </div>
+        </form>
+      </details>
+
+      <section className="menu-list" aria-live="polite">
+        {menu.items.length === 0 ? <p className="empty-state">{copy.noItems}</p> : null}
+        {menu.items.map((item, index) => (
+          <article className="menu-card" key={item.id}>
+            {item.imageUrl ? (
+              <img
+                src={item.imageUrl}
+                alt=""
+                width="320"
+                height="220"
+                loading={index < 2 ? 'eager' : 'lazy'}
+                className="menu-card__image"
+              />
+            ) : (
+              <div className="menu-card__image menu-card__image--placeholder" aria-hidden="true">
+                ✦
+              </div>
+            )}
+            <div className="menu-card__body">
+              <div className="menu-card__heading">
+                <h2>{item.name}</h2>
+                <strong>{formatMoney(item.priceMinor, item.currency, menu.language)}</strong>
+              </div>
+              {item.featured ? <span className="featured-badge">{copy.featured}</span> : null}
+              {item.description ? <p>{item.description}</p> : null}
+              <TagList label={copy.dietary} values={item.dietaryTags} tone="positive" />
+              <TagList label={copy.allergens} values={item.allergenTags} tone="warning" />
+              <Link className="detail-link" href={`/menu/item/${item.id}?lang=${menu.language}`}>
+                {copy.viewDetails} <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </article>
+        ))}
+      </section>
+    </main>
+  );
+}
+
+function FilterChip({ name, value, checked }: { name: string; value: string; checked: boolean }) {
+  return (
+    <label className="filter-chip">
+      <input type="checkbox" name={name} value={value} defaultChecked={checked} />
+      <span>{humanise(value)}</span>
+    </label>
+  );
+}
+
+function TagList({ label, values, tone }: { label: string; values: string[]; tone: string }) {
+  if (values.length === 0) return null;
+  return (
+    <div className={`tag-list tag-list--${tone}`} aria-label={label}>
+      {values.map((value) => (
+        <span key={value}>{humanise(value)}</span>
+      ))}
+    </div>
+  );
+}
+
+function validList<T extends string>(
+  value: string | string[] | undefined,
+  schema: { safeParse: (input: unknown) => { success: boolean; data?: T } },
+): T[] {
+  if (!value) return [];
+  return queryList(value)
+    .split(',')
+    .flatMap((entry) => {
+      const parsed = schema.safeParse(entry);
+      return parsed.success && parsed.data ? [parsed.data] : [];
+    });
+}
+
+function queryList(value: string | string[] | undefined) {
+  return (Array.isArray(value) ? value : [value ?? ''])
+    .flatMap((entry) => entry.split(','))
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .join(',');
+}
+
+function humanise(value: string) {
+  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatMoney(value: string, currency: string, language: string) {
+  return new Intl.NumberFormat(language === 'pcm' ? 'en-NG' : language, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 2,
+  }).format(Number(value) / 100);
+}

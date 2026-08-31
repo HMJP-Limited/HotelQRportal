@@ -1,4 +1,56 @@
-import { Controller, Get, Post, Put, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
+import {
+  BindOutletMenuItemSchema,
+  AssignRoleSchema,
+  CreateAdminUserSchema,
+  CreateMenuItemSchema,
+  CreateMenuItemTranslationSchema,
+  CreateModifierGroupSchema,
+  CreateOutletSchema,
+  CreatePropertySchema,
+  CreateRoomSchema,
+  CreateTableSchema,
+  GenerateQrBatchSchema,
+  RotateQrBatchSchema,
+  UpdateMenuItemSchema,
+  UpdateOutletMenuItemSchema,
+  UpdateOutletSchema,
+  UpdatePropertySchema,
+  UpdateRoomSchema,
+  UpdateTableSchema,
+} from '@hotelqr/contracts';
+import type {
+  BindOutletMenuItem,
+  AssignRole,
+  CreateAdminUser,
+  CreateMenuItem,
+  CreateMenuItemTranslation,
+  CreateModifierGroup,
+  CreateOutlet,
+  CreateProperty,
+  CreateRoom,
+  CreateTable,
+  GenerateQrBatch,
+  RotateQrBatch,
+  UpdateMenuItem,
+  UpdateOutlet,
+  UpdateOutletMenuItem,
+  UpdateProperty,
+  UpdateRoom,
+  UpdateTable,
+} from '@hotelqr/contracts';
 import {
   AdminPropertyService,
   AdminOutletService,
@@ -7,12 +59,14 @@ import {
   AdminUserService,
   AdminQrService,
   AdminPrivacyService,
+  AdminLocationService,
 } from './admin.services.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -25,6 +79,7 @@ export class AdminController {
     private readonly userService: AdminUserService,
     private readonly qrService: AdminQrService,
     private readonly adminPrivacyService: AdminPrivacyService,
+    private readonly locationService: AdminLocationService,
   ) {}
 
   // ─── Properties ───
@@ -36,7 +91,7 @@ export class AdminController {
 
   @Post('properties')
   @Roles('group_admin')
-  createProperty(@Body() body: any) {
+  createProperty(@Body(new ZodValidationPipe(CreatePropertySchema)) body: CreateProperty) {
     return this.propertyService.create(body);
   }
 
@@ -48,7 +103,10 @@ export class AdminController {
 
   @Put('properties/:id')
   @Roles('group_admin', 'property_admin')
-  updateProperty(@Param('id') id: string, @Body() body: any) {
+  updateProperty(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdatePropertySchema)) body: UpdateProperty,
+  ) {
     return this.propertyService.update(id, body);
   }
 
@@ -59,10 +117,86 @@ export class AdminController {
     return this.outletService.list(propertyId);
   }
 
+  @Get('outlets/:id')
+  @Roles('group_admin', 'property_admin', 'manager')
+  getOutlet(@Param('id') id: string) {
+    return this.outletService.getById(id);
+  }
+
   @Post('outlets')
   @Roles('group_admin', 'property_admin')
-  createOutlet(@Body() body: any) {
+  createOutlet(@Body(new ZodValidationPipe(CreateOutletSchema)) body: CreateOutlet) {
     return this.outletService.create(body);
+  }
+
+  @Put('outlets/:id')
+  @Roles('group_admin', 'property_admin')
+  updateOutlet(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateOutletSchema)) body: UpdateOutlet,
+  ) {
+    return this.outletService.update(id, body);
+  }
+
+  @Delete('outlets/:id')
+  @Roles('group_admin', 'property_admin')
+  deactivateOutlet(@Param('id') id: string) {
+    return this.outletService.deactivate(id);
+  }
+
+  // ─── Room/table destinations ───
+  @Get('rooms')
+  @Roles('group_admin', 'property_admin', 'manager')
+  listRooms(@Query('propertyId') propertyId: string) {
+    return this.locationService.listRooms(propertyId);
+  }
+
+  @Post('rooms')
+  @Roles('group_admin', 'property_admin')
+  createRoom(@Body(new ZodValidationPipe(CreateRoomSchema)) body: CreateRoom) {
+    return this.locationService.createRoom(body);
+  }
+
+  @Put('rooms/:id')
+  @Roles('group_admin', 'property_admin')
+  updateRoom(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateRoomSchema)) body: UpdateRoom,
+  ) {
+    return this.locationService.updateRoom(id, body);
+  }
+
+  @Delete('rooms/:id')
+  @Roles('group_admin', 'property_admin')
+  removeRoom(@Param('id') id: string) {
+    return this.locationService.removeRoom(id);
+  }
+
+  @Get('tables')
+  @Roles('group_admin', 'property_admin', 'manager')
+  listTables(@Query('outletId') outletId: string) {
+    return this.locationService.listTables(outletId);
+  }
+
+  @Post('tables')
+  @Roles('group_admin', 'property_admin')
+  createTable(@Body(new ZodValidationPipe(CreateTableSchema)) body: CreateTable) {
+    return this.locationService.createTable(body);
+  }
+
+  @Put('tables/:id')
+  @Roles('group_admin', 'property_admin')
+  updateTable(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateTableSchema)) body: UpdateTable,
+  ) {
+    return this.locationService.updateTable(id, body);
+  }
+
+  @Delete('tables/:id')
+  @Roles('group_admin', 'property_admin')
+  removeTable(@Param('id') id: string) {
+    return this.locationService.removeTable(id);
   }
 
   // ─── Menu Items (shared dish database) ───
@@ -72,27 +206,50 @@ export class AdminController {
     return this.menuItemService.list(propertyId);
   }
 
+  @Get('menu-items/:id')
+  @Roles('group_admin', 'property_admin', 'manager')
+  getMenuItem(@Param('id') id: string) {
+    return this.menuItemService.getById(id);
+  }
+
   @Post('menu-items')
   @Roles('group_admin', 'property_admin')
-  createMenuItem(@Body() body: any) {
+  createMenuItem(@Body(new ZodValidationPipe(CreateMenuItemSchema)) body: CreateMenuItem) {
     return this.menuItemService.create(body);
   }
 
   @Put('menu-items/:id')
   @Roles('group_admin', 'property_admin')
-  updateMenuItem(@Param('id') id: string, @Body() body: any) {
+  updateMenuItem(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateMenuItemSchema)) body: UpdateMenuItem,
+  ) {
     return this.menuItemService.update(id, body);
+  }
+
+  @Delete('menu-items/:id')
+  @Roles('group_admin', 'property_admin')
+  deactivateMenuItem(@Param('id') id: string) {
+    return this.menuItemService.deactivate(id);
   }
 
   @Post('menu-items/:id/translations')
   @Roles('group_admin', 'property_admin')
-  addTranslation(@Param('id') id: string, @Body() body: any) {
-    return this.menuItemService.addTranslation(id, body);
+  addTranslation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CreateMenuItemTranslationSchema))
+    body: CreateMenuItemTranslation,
+  ) {
+    return this.menuItemService.addTranslation(id, body, user.id);
   }
 
   @Post('menu-items/:id/modifiers')
   @Roles('group_admin', 'property_admin')
-  addModifierGroup(@Param('id') id: string, @Body() body: any) {
+  addModifierGroup(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CreateModifierGroupSchema)) body: CreateModifierGroup,
+  ) {
     return this.menuItemService.addModifierGroup(id, body);
   }
 
@@ -105,13 +262,16 @@ export class AdminController {
 
   @Post('outlet-menu')
   @Roles('group_admin', 'property_admin')
-  bindToOutlet(@Body() body: any) {
+  bindToOutlet(@Body(new ZodValidationPipe(BindOutletMenuItemSchema)) body: BindOutletMenuItem) {
     return this.outletMenuService.bind(body);
   }
 
   @Put('outlet-menu/:id')
   @Roles('group_admin', 'property_admin')
-  updateOutletMenu(@Param('id') id: string, @Body() body: any) {
+  updateOutletMenu(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateOutletMenuItemSchema)) body: UpdateOutletMenuItem,
+  ) {
     return this.outletMenuService.update(id, body);
   }
 
@@ -124,14 +284,42 @@ export class AdminController {
   // ─── QR Generation ───
   @Post('qr/generate')
   @Roles('group_admin', 'property_admin')
-  generateQr(@Body() body: { outletId: string; type: 'room' | 'table' }) {
-    return this.qrService.generateBatch(body.outletId, body.type);
+  generateQr(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(GenerateQrBatchSchema)) body: GenerateQrBatch,
+  ) {
+    return this.qrService.generateBatch(body, user.id);
+  }
+
+  @Get('qr/pdf')
+  @Roles('group_admin', 'property_admin')
+  async downloadQrPdf(
+    @Query('outletId') outletId: string,
+    @Query('tokenIds') tokenIds: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const ids = [...new Set((tokenIds ?? '').split(',').filter(Boolean))];
+    const pdf = await this.qrService.renderPdf(outletId, ids);
+    reply
+      .type('application/pdf')
+      .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
+      .header('Cache-Control', 'private, no-store')
+      .send(Buffer.from(pdf.bytes));
   }
 
   @Post('qr/rotate')
   @Roles('group_admin', 'property_admin')
-  rotateQr(@Body() body: { outletId: string }) {
-    return this.qrService.rotateOutletToken(body.outletId);
+  rotateQr(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(RotateQrBatchSchema)) body: RotateQrBatch,
+  ) {
+    return this.qrService.rotateOutletTokens(body.outletId, user.id);
+  }
+
+  @Delete('qr/:id')
+  @Roles('group_admin', 'property_admin')
+  revokeQr(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+    return this.qrService.revoke(id, user.id);
   }
 
   // ─── Users & Roles ───
@@ -143,8 +331,11 @@ export class AdminController {
 
   @Post('users')
   @Roles('group_admin', 'property_admin')
-  createUser(@Body() body: any) {
-    return this.userService.create(body);
+  createUser(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(CreateAdminUserSchema)) body: CreateAdminUser,
+  ) {
+    return this.userService.create(body, user.id);
   }
 
   @Get('users/:id/roles')
@@ -155,13 +346,17 @@ export class AdminController {
 
   @Post('users/:id/roles')
   @Roles('group_admin', 'property_admin')
-  assignRole(@Param('id') id: string, @Body() body: any) {
-    return this.userService.assignRole(id, body);
+  assignRole(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(AssignRoleSchema)) body: AssignRole,
+  ) {
+    return this.userService.assignRole(id, body, user.id);
   }
 
   @Delete('users/:id/roles/:roleId')
   @Roles('group_admin', 'property_admin')
-  removeRole(@Param('roleId') roleId: string) {
-    return this.userService.removeRole(roleId);
+  removeRole(@CurrentUser() user: StaffUserData, @Param('roleId') roleId: string) {
+    return this.userService.removeRole(roleId, user.id);
   }
 }

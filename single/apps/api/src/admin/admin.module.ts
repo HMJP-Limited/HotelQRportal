@@ -8,11 +8,13 @@ import {
   AdminUserService,
   AdminQrService,
   AdminPrivacyService,
+  AdminLocationService,
 } from './admin.services.js';
 import { AuthModule } from '../auth/auth.module.js';
+import { AuditModule } from '../audit/audit.module.js';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, AuditModule],
   controllers: [AdminController],
   providers: [
     AdminPropertyService,
@@ -22,6 +24,7 @@ import { AuthModule } from '../auth/auth.module.js';
     AdminUserService,
     AdminQrService,
     AdminPrivacyService,
+    AdminLocationService,
   ],
   exports: [
     AdminPropertyService,
@@ -31,6 +34,7 @@ import { AuthModule } from '../auth/auth.module.js';
     AdminUserService,
     AdminQrService,
     AdminPrivacyService,
+    AdminLocationService,
   ],
 })
 export class AdminModule {}

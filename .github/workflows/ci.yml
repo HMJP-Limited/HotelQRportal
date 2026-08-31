@@ -53,6 +53,116 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm license:check
 
+  catalog-integration:
+    name: Catalog and QR Integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hotelqr
+          POSTGRES_PASSWORD: hotelqr
+          POSTGRES_DB: hotelqr_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hotelqr -d hotelqr_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @hotelqr/contracts build
+      - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
+      - run: pnpm test:integration
+
+  guest-performance:
+    name: Guest 4G Performance Budget
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hotelqr
+          POSTGRES_PASSWORD: hotelqr
+          POSTGRES_DB: hotelqr_perf
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hotelqr -d hotelqr_perf"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+    env:
+      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_perf
+      VALKEY_URL: redis://localhost:6379
+      JWT_SECRET: ci-jwt-secret-with-at-least-thirty-two-characters
+      QR_SIGNING_SECRET: ci-qr-secret-with-at-least-thirty-two-characters
+      SESSION_SIGNING_SECRET: ci-session-secret-with-at-least-thirty-two-characters
+      BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
+      BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-with-32-characters
+      GUEST_ORIGIN: http://localhost:3000
+      API_URL: http://localhost:3001
+      HOST: 127.0.0.1
+      PORT: 3001
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
+      - run: pnpm --filter @hotelqr/api bootstrap:admin
+      - name: Create menu performance fixture
+        run: |
+          menu_url=$(pnpm --filter @hotelqr/api --silent seed:performance | tail -n 1)
+          echo "LHCI_MENU_URL=$menu_url" >> "$GITHUB_ENV"
+      - name: Start guest and API
+        run: |
+          nohup pnpm --filter @hotelqr/api start > /tmp/hotelqr-api.log 2>&1 &
+          nohup pnpm --filter @hotelqr/guest start > /tmp/hotelqr-guest.log 2>&1 &
+          nohup pnpm --filter @hotelqr/staff preview --host 127.0.0.1 > /tmp/hotelqr-staff.log 2>&1 &
+          attempts=0
+          until curl --fail --silent http://localhost:3001/health/ready >/dev/null && \
+                curl --fail --silent http://localhost:3000/ >/dev/null && \
+                curl --fail --silent http://localhost:3002/staff/ >/dev/null; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 60 ]; then
+              tail -n 100 /tmp/hotelqr-api.log /tmp/hotelqr-guest.log /tmp/hotelqr-staff.log
+              exit 1
+            fi
+            sleep 1
+          done
+      - name: Run M-1 browser journey
+        run: E2E_MENU_URL="$LHCI_MENU_URL" pnpm exec playwright test
+      - name: Enforce mobile 4G menu budget
+        run: |
+          CHROME_PATH=$(node --input-type=module -e "import { chromium } from '@playwright/test'; process.stdout.write(chromium.executablePath())")
+          export CHROME_PATH
+          pnpm exec lhci autorun --config=./lighthouserc.cjs
+
   infrastructure:
     name: Compose, Fleet Images, Telemetry Config
     runs-on: ubuntu-latest
