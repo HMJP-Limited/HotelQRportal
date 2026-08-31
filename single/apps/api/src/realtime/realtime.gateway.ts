@@ -64,18 +64,34 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           kind: 'staff',
           userId: user.id,
           roles: user.roleAssignments,
+          rooms: [] as string[],
         };
+        const authorizedRooms = new Set<string>();
         for (const assignment of user.roleAssignments) {
           if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
-            await client.join(`manager:${assignment.propertyId}`);
+            authorizedRooms.add(`manager:${assignment.propertyId}`);
           }
           if (assignment.outletId && assignment.role === 'kitchen') {
-            await client.join(`kitchen:${assignment.outletId}`);
+            authorizedRooms.add(`kitchen:${assignment.outletId}`);
           }
           if (assignment.outletId && assignment.role === 'runner') {
-            await client.join(`runner:${assignment.outletId}`);
+            authorizedRooms.add(`runner:${assignment.outletId}`);
+          }
+          if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
+            const outlets = assignment.outletId
+              ? [{ id: assignment.outletId }]
+              : await this.prisma.outlet.findMany({
+                  where: { propertyId: assignment.propertyId },
+                  select: { id: true },
+                });
+            for (const outlet of outlets) {
+              authorizedRooms.add(`kitchen:${outlet.id}`);
+              authorizedRooms.add(`runner:${outlet.id}`);
+            }
           }
         }
+        client.data.auth.rooms = [...authorizedRooms];
+        await client.join([...authorizedRooms]);
       } else {
         const cookieSession = this.readCookie(String(client.handshake.headers.cookie ?? ''), 'sid');
         const sessionToken = String(
@@ -140,9 +156,18 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { orderId: string; sinceRevision: number },
   ) {
+    const sinceRevision =
+      Number.isInteger(data.sinceRevision) && data.sinceRevision >= 0 ? data.sinceRevision : 0;
     const order = await this.prisma.order.findUnique({
       where: { id: data.orderId },
-      select: { guestSessionId: true, propertyId: true, outletId: true },
+      select: {
+        guestSessionId: true,
+        propertyId: true,
+        outletId: true,
+        status: true,
+        revision: true,
+        deliveryEtaSeconds: true,
+      },
     });
     const auth = client.data.auth;
     const allowed =
@@ -158,28 +183,34 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (!allowed) throw new WsException('Order subscription not authorized');
 
     await client.join(`order:${data.orderId}`);
-    return { event: 'order.subscribed', data: { orderId: data.orderId } };
+    const events = await this.prisma.orderEvent.findMany({
+      where: { orderId: data.orderId, revision: { gt: sinceRevision } },
+      orderBy: { revision: 'asc' },
+      select: { fromStatus: true, toStatus: true, note: true, revision: true, createdAt: true },
+    });
+    return {
+      event: 'order.subscribed',
+      data: {
+        orderId: data.orderId,
+        status: order.status,
+        revision: order.revision,
+        etaSeconds: order.deliveryEtaSeconds ?? 0,
+        events: events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
+      },
+    };
+  }
+
+  @SubscribeMessage('kds.heartbeat')
+  handleKdsHeartbeat(@ConnectedSocket() client: Socket, @MessageBody() data: unknown) {
+    if (client.data.auth?.kind !== 'staff') throw new WsException('Staff access required');
+    return { event: 'kds.heartbeat', data: { received: data, at: new Date().toISOString() } };
   }
 
   private canJoinRoom(client: Socket, room: string): boolean {
     const auth = client.data.auth;
     if (auth?.kind === 'guest') return room === `guest:${auth.sessionId}`;
     if (auth?.kind !== 'staff') return false;
-
-    return auth.roles.some(
-      (assignment: { role: string; propertyId: string; outletId: string | null }) => {
-        if (room === `manager:${assignment.propertyId}`) {
-          return ['manager', 'property_admin', 'group_admin'].includes(assignment.role);
-        }
-        if (assignment.outletId && room === `kitchen:${assignment.outletId}`) {
-          return ['kitchen', 'manager', 'property_admin'].includes(assignment.role);
-        }
-        if (assignment.outletId && room === `runner:${assignment.outletId}`) {
-          return ['runner', 'manager', 'property_admin'].includes(assignment.role);
-        }
-        return false;
-      },
-    );
+    return Array.isArray(auth.rooms) && auth.rooms.includes(room);
   }
 
   private readCookie(header: string, name: string): string | undefined {
@@ -210,12 +241,31 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   /** Emit new order to kitchen. */
-  emitNewOrderToKitchen(outletId: string, payload: any) {
+  emitNewOrderToKitchen(outletId: string, payload: unknown) {
     this.server.to(`kitchen:${outletId}`).emit('order.new', payload);
   }
 
+  /** Atomically publish a placed ticket once, including across webhook retries/instances. */
+  async publishPlacedOrder(orderId: string): Promise<boolean> {
+    const claimed = await this.prisma.order.updateMany({
+      where: { id: orderId, status: 'placed', isSynthetic: false, kdsNotifiedAt: null },
+      data: { kdsNotifiedAt: new Date() },
+    });
+    if (claimed.count !== 1) return false;
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { items: true },
+    });
+    this.emitNewOrderToKitchen(order.outletId, {
+      ...order,
+      placedAt: order.placedAt.toISOString(),
+      kdsNotifiedAt: order.kdsNotifiedAt?.toISOString() ?? null,
+    });
+    return true;
+  }
+
   /** Emit ticket ready to runners. */
-  emitTicketReady(outletId: string, payload: any) {
+  emitTicketReady(outletId: string, payload: unknown) {
     this.server.to(`runner:${outletId}`).emit('ticket.ready', payload);
   }
 
@@ -241,5 +291,18 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   /** Emit ETA update. */
   emitEtaUpdate(sessionId: string, payload: { orderId: string; etaSeconds: number }) {
     this.server.to(`guest:${sessionId}`).emit('order.eta', payload);
+  }
+
+  emitOrderUpdated(outletId: string, payload: unknown) {
+    this.server.to(`kitchen:${outletId}`).emit('order.updated', payload);
+  }
+
+  emitOrderCancelled(outletId: string, payload: unknown) {
+    this.server.to(`kitchen:${outletId}`).emit('order.cancelled', payload);
+    this.server.to(`runner:${outletId}`).emit('ticket.revoked', payload);
+  }
+
+  emitTicketClaimed(outletId: string, payload: { orderId: string; runnerId: string }) {
+    this.server.to(`runner:${outletId}`).emit('ticket.claimed', payload);
   }
 }

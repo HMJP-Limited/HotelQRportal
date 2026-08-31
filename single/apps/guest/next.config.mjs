@@ -11,6 +11,7 @@ const config = {
     return [
       { source: '/api/:path*', destination: `${apiHost}/api/:path*` },
       { source: '/realtime', destination: `${apiHost}/realtime` },
+      { source: '/socket.io/:path*', destination: `${apiHost}/socket.io/:path*` },
     ];
   },
 };

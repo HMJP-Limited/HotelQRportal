@@ -56,6 +56,15 @@ export default () => ({
   sms: {
     provider: process.env.SMS_PROVIDER ?? 'termii',
     apiKey: process.env.SMS_API_KEY ?? '',
+    baseUrl: process.env.SMS_BASE_URL ?? '',
+    senderId: process.env.SMS_SENDER_ID ?? '',
+    channel: process.env.SMS_CHANNEL ?? 'dnd',
+  },
+
+  webPush: {
+    subject: process.env.WEB_PUSH_VAPID_SUBJECT ?? '',
+    publicKey: process.env.WEB_PUSH_VAPID_PUBLIC_KEY ?? '',
+    privateKey: process.env.WEB_PUSH_VAPID_PRIVATE_KEY ?? '',
   },
 
   hotel: {

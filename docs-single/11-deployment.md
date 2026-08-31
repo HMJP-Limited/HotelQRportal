@@ -156,6 +156,14 @@ GUEST_LANGUAGES=en,yo,ha,ig,pcm   # English, Yoruba, Hausa, Igbo, Pidgin
 # SMS provider (Termii)
 SMS_PROVIDER=termii
 SMS_API_KEY=...
+SMS_BASE_URL=<account-specific HTTPS base URL from the Termii dashboard>
+SMS_SENDER_ID=<approved 3-11 character sender ID>
+SMS_CHANNEL=dnd                    # transactional order alerts
+
+# Web Push (VAPID)
+WEB_PUSH_VAPID_SUBJECT=mailto:ops@hotel.example
+WEB_PUSH_VAPID_PUBLIC_KEY=...
+WEB_PUSH_VAPID_PRIVATE_KEY=...     # vaulted
 
 # FIRS e-invoicing adapter (Nigeria — `14` §1.1, `12` §3.2.12 Domain FE)
 FIRS_PROVIDER=nibss_ninvoicex               # or "none" for sub-threshold/non-Nigerian

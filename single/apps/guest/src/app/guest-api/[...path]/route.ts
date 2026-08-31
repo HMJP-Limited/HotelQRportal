@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const allowedPath =
-  /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/preferences|consent(?:\/.*)?)$/;
+  /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/preferences|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
 
 export function GET(request: NextRequest, context: { params: { path: string[] } }) {
   return proxy(request, context.params.path);

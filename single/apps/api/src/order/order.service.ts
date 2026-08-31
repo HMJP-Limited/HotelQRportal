@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -19,6 +20,7 @@ import { FirsService } from '../firs/firs.service.js';
 import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
 export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -54,6 +56,7 @@ export class OrderService {
     private readonly pmsService: PmsService,
     private readonly firsService: FirsService,
     config: ConfigService,
+    @Optional() private readonly realtime?: RealtimeGateway,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
@@ -105,6 +108,7 @@ export class OrderService {
     }
 
     let order;
+    let createdNow = false;
     try {
       order = await this.prisma.$transaction(
         async (tx) =>
@@ -118,6 +122,7 @@ export class OrderService {
           ),
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
+      createdNow = true;
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
         throw error;
@@ -132,6 +137,9 @@ export class OrderService {
     }
 
     await this.completePlacementSideEffects(order, guestSessionId, input);
+    if (createdNow && order.status === 'placed' && !order.isSynthetic) {
+      await this.realtime?.publishPlacedOrder(order.id);
+    }
     return this.getOrder(order.id, guestSessionId);
   }
 

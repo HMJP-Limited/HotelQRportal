@@ -29,6 +29,11 @@ the NIBSS sandbox endpoints during rehearsal, then replace both endpoints and cr
 with the hotel's provisioned production values. The fleet preflight rejects incomplete or
 non-HTTPS provider configuration. `local_sandbox` is deliberately limited to local tests.
 
+Termii production delivery also requires the account-specific HTTPS base URL shown in the
+hotel dashboard, an approved sender ID, and the transactional `dnd` channel. Generate a
+dedicated VAPID key pair for Web Push, vault the private key, and expose only the public key
+to guest browsers. The fleet preflight fails closed when any of these values is missing.
+
 For local development, ports default to guest `3000`, API `3001`, and staff
 `3002`. If those ports are occupied, override `HOTELQR_GUEST_PORT`,
 `HOTELQR_API_PORT`, and `HOTELQR_STAFF_PORT` when starting Compose.

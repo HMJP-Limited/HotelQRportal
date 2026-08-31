@@ -373,6 +373,106 @@ registry.registerPath({
   },
 });
 
+const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url(),
+  expirationTime: z.number().nullable().optional(),
+  keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/notifications/push-key',
+  tags: ['guest', 'notifications'],
+  summary: 'Return the public VAPID key and Web Push availability',
+  responses: { 200: { description: 'Public push configuration' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/notifications/push-subscriptions',
+  tags: ['guest', 'notifications'],
+  summary: 'Register or rotate a browser push subscription for this guest session',
+  request: { body: { content: { 'application/json': { schema: pushSubscriptionSchema } } } },
+  responses: {
+    201: { description: 'Subscription stored' },
+    400: { description: 'Invalid subscription' },
+  },
+});
+
+const staffOrderParams = z.object({ id: z.string().uuid() });
+const staffOutletParams = z.object({ id: z.string().uuid() });
+const staffOperation = (
+  method: 'get' | 'post' | 'patch' | 'delete',
+  path: string,
+  summary: string,
+  params: z.AnyZodObject,
+  body?: z.ZodTypeAny,
+) =>
+  registry.registerPath({
+    method,
+    path,
+    tags: ['staff', 'realtime'],
+    summary,
+    security: adminSecurity,
+    request: {
+      params,
+      ...(body ? { body: { content: { 'application/json': { schema: body } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Operation completed' },
+      403: { description: 'Out of role or property/outlet scope' },
+    },
+  });
+
+staffOperation(
+  'get',
+  '/api/v1/staff/outlet/{id}/kds',
+  'Active non-synthetic KDS tickets',
+  staffOutletParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/accept',
+  'Accept a placed kitchen ticket',
+  staffOrderParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/reject',
+  'Reject and financially unwind a placed ticket',
+  staffOrderParams,
+  z.object({ reason: z.string().min(1) }),
+);
+staffOperation(
+  'patch',
+  '/api/v1/staff/orders/{id}/status',
+  'Advance a kitchen ticket to preparing or ready',
+  staffOrderParams,
+  z.object({ status: z.enum(['preparing', 'ready']) }),
+);
+staffOperation(
+  'get',
+  '/api/v1/staff/outlet/{id}/ready-queue',
+  'Ready and claimed runner tickets',
+  staffOutletParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/claim',
+  'Atomically claim a ready ticket',
+  staffOrderParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/out',
+  'Mark a claimed ticket out for delivery',
+  staffOrderParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/delivered',
+  'Mark a dispatched ticket delivered',
+  staffOrderParams,
+);
+
 /** A thin wrapper for callers: an Order response may include a `firs` block — FR-FE-006. */
 registry.register('FirsBlock', FirsBlockSchema);
 

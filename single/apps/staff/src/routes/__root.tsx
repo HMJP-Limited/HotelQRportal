@@ -25,6 +25,8 @@ function RootLayout() {
             Overview
           </Link>
           <Link to="/catalog">Catalog & QR</Link>
+          <Link to="/kds">Kitchen</Link>
+          <Link to="/runner">Runner</Link>
         </nav>
         <div className="staff-account">
           <strong>{user?.name ?? 'Staff user'}</strong>

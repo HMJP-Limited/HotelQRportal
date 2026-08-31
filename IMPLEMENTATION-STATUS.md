@@ -5,7 +5,7 @@
 
 ## Current position
 
-The repository has locally usable **Phase 1 / Sprints M-1 and M-2 vertical slices** on top
+The repository has locally usable **Phase 1 / Sprints M-1 through M-3 vertical slices** on top
 of the Phase 0 product and fleet foundations. Real provider sandboxes, central services, a
 remote supply-chain run, canary deployment, and Phase 0 exit evidence are still incomplete,
 so this is not yet a production release.
@@ -13,7 +13,7 @@ so this is not yet a production release.
 ### Verified locally
 
 - pnpm/Turborepo workspace installs from the frozen lockfile and all four packages build.
-- Formatting, ESLint, TypeScript, production-license policy, 30 API/contract unit tests,
+- Formatting, ESLint, TypeScript, production-license policy, 35 API/contract unit tests,
   22 PostgreSQL-backed M-1/M-2 acceptance tests, and three mobile-Chromium browser journeys
   pass locally.
 - The Prisma v1 schema validates and the advisory-locked one-shot migration applies to
@@ -85,6 +85,20 @@ so this is not yet a production release.
 - Guest phone data is AES-256-GCM envelope-encrypted under a production-required independent
   key, never returned, and removed immediately on consent withdrawal. Consent history is
   append-only and the scheduled retention worker closes consent and purges expired ciphertext.
+- Sprint M-3 runs Socket.IO in the Nest process with Valkey pub/sub fan-out and authenticated
+  property/outlet rooms. Reconnect subscriptions replay persisted `OrderEvent` revisions;
+  an atomic `kdsNotifiedAt` claim publishes each placed non-synthetic ticket once across cash,
+  verified-card, webhook, and reconciliation paths. A live gate connected all 120/120 target
+  guest sockets concurrently.
+- The touch-first KDS route has audible-ready realtime hooks, ticket age, allergen/special-note
+  emphasis, accept/preparing/ready controls, per-item done state, mandatory rejection reasons,
+  captured-payment refund/folio reversal, 86 toggles, and outlet pause/resume. The runner route
+  has a ready queue, atomic claim, claim-before-dispatch enforcement, on-the-way, and delivered.
+- The guest tracker shows live status/ETA with reconnect fallback, runner-at-door state, and a
+  VAPID Web Push opt-in. Termii delivery uses the current account-specific base URL and
+  transactional DND route, decrypts a phone only after the latest consent record is checked,
+  and fails closed when credentials are absent. A reusable live acceptance journey proves
+  order.new → KDS → per-item revision → runner queue/claim → guest events → delivery at revision 7.
 
 ### Not complete
 
@@ -100,9 +114,9 @@ so this is not yet a production release.
 - Hosted Paystack/Flutterwave public checkout is immediate-capture after server verification;
   it does not claim a true authorization-hold/deferred-capture feature unsupported by those
   hosted APIs. Provider-specific certification may require contract changes.
-- The test suite now has PostgreSQL tenant-boundary coverage, two Playwright M-1 browser
-  journeys, and a Lighthouse accessibility/performance gate, but still has no WebSocket load
-  test, DAST, or full canary order journey.
+- The test suite now has PostgreSQL tenant-boundary coverage, three Playwright browser journeys,
+  a 120-socket authenticated realtime load gate, an M-3 live lifecycle harness, and a Lighthouse
+  accessibility/performance gate, but still has no DAST or full deployed canary order journey.
 - The fleet configuration has not contacted a real Diun webhook, Portainer server, GHCR
   private package, KMS key, backup bucket, or telemetry sink. The logical/base backup paths
   have not uploaded to object storage and no point-in-time restore drill has been recorded.
@@ -139,14 +153,13 @@ so this is not yet a production release.
 5. **Re-run Sprint M-1 on the remote supply-chain path.** Execute the committed Playwright
    and Lighthouse jobs on GitHub-hosted runners, extend the browser journey to QR PDF
    download, and attach reports to the canary evidence.
-6. **Build Sprint M-3 locally while external onboarding proceeds.** Replace the existing
-   route scaffolding with a proven realtime KDS/runner/guest-tracker vertical slice, Valkey
-   fan-out and reconnect/resync, reject-with-reason, trusted synthetic suppression, 86/pause,
-   consent-gated Termii delivery, Web Push, and the ~120-socket load gate.
+6. **Build Sprint M-4 locally while external onboarding proceeds.** Deliver the manager live
+   board, approval-gated refund/void/comp, shift reports and analytics, OTel SDK exporters,
+   security headers/CSP, DAST, verified DSAR erasure, and a repeatable full load profile.
 7. **Continue launch-critical external work in parallel.** Select the canary hotel and licensed
    FIRS provider, begin FIRS MBS/TIN paperwork, obtain Paystack/Termii sandbox accounts, and
    confirm the hotel's PMS path. These dependencies determine the realistic M-2 date.
 
-M-1 and M-2 are usable locally, but all provider-facing claims remain pre-production until
-steps 1–4 have external evidence. Existing M-3/M-4 route scaffolding must not be represented
-as realtime-load-proven, provider-live, or canary-ready before those gates pass.
+M-1 through M-3 are usable locally, but all provider-facing claims remain pre-production until
+steps 1–4 have external evidence. Existing M-4 route scaffolding must not be represented as
+provider-live or canary-ready before those gates pass.

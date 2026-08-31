@@ -21,6 +21,11 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 export class StaffController {
   constructor(private readonly staffService: StaffService) {}
 
+  @Get('outlets')
+  getAccessibleOutlets(@CurrentUser() user: StaffUserData) {
+    return this.staffService.getAccessibleOutlets(user.id);
+  }
+
   // ─── Kitchen KDS ───
 
   @Get('outlet/:id/kds')
@@ -50,9 +55,20 @@ export class StaffController {
   advanceStatus(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
+    @Body() body: { status: string; items?: Array<{ id: string; status: string }> },
+  ) {
+    return this.staffService.advanceStatus(id, body.status, user.id, body.items);
+  }
+
+  @Patch('orders/:id/items/:itemId/status')
+  @Roles('kitchen', 'manager')
+  updateItemStatus(
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+    @CurrentUser() user: StaffUserData,
     @Body() body: { status: string },
   ) {
-    return this.staffService.advanceStatus(id, body.status, user.id);
+    return this.staffService.updateItemStatus(id, itemId, body.status, user.id);
   }
 
   @Post('outlet-menu/:id/86')
@@ -67,8 +83,8 @@ export class StaffController {
 
   @Delete('outlet-menu/:id/86')
   @Roles('kitchen', 'manager')
-  unmark86(@Param('id') id: string) {
-    return this.staffService.unmark86(id);
+  unmark86(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
+    return this.staffService.unmark86(id, user.id);
   }
 
   @Post('outlet/:id/pause')
@@ -91,8 +107,8 @@ export class StaffController {
 
   @Get('outlet/:id/ready-queue')
   @Roles('runner', 'manager')
-  getReadyQueue(@Param('id') outletId: string) {
-    return this.staffService.getReadyQueue(outletId);
+  getReadyQueue(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
+    return this.staffService.getReadyQueue(outletId, user.id);
   }
 
   @Post('orders/:id/claim')

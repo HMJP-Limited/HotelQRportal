@@ -88,6 +88,26 @@ case "${PMS_ADAPTER:-}" in
   *) fail 'This build supports PMS_ADAPTER=local_ledger or none' ;;
 esac
 
+case "${SMS_PROVIDER:-}" in
+  termii)
+    require_value SMS_API_KEY
+    require_value SMS_BASE_URL
+    require_value SMS_SENDER_ID
+    require_https SMS_BASE_URL
+    [ "${SMS_CHANNEL:-}" = 'dnd' ] || fail 'Production Termii SMS_CHANNEL must be dnd'
+    ;;
+  none) ;;
+  *) fail 'SMS_PROVIDER must be termii or none' ;;
+esac
+
+require_value WEB_PUSH_VAPID_SUBJECT
+require_value WEB_PUSH_VAPID_PUBLIC_KEY
+require_value WEB_PUSH_VAPID_PRIVATE_KEY
+case "$WEB_PUSH_VAPID_SUBJECT" in
+  mailto:*@*|https://*) ;;
+  *) fail 'WEB_PUSH_VAPID_SUBJECT must be a mailto or HTTPS contact URI' ;;
+esac
+
 case "${FIRS_MODE:-}" in
   disabled)
     [ "${FIRS_PROVIDER:-}" = 'none' ] || fail 'FIRS_PROVIDER must be none when FIRS_MODE=disabled'

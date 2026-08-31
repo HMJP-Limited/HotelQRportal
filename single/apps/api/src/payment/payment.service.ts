@@ -18,6 +18,7 @@ import {
 } from '@hotelqr/contracts';
 import { createHash } from 'node:crypto';
 import { FlutterwaveAdapter, PaystackAdapter, type PspAdapter } from './psp.adapters.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 export const PSP_ADAPTER = Symbol('PSP_ADAPTER');
 
@@ -39,6 +40,7 @@ export class PaymentService {
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
     @Optional() @Inject(PSP_ADAPTER) private readonly adapter = configuredPspAdapter(config),
+    @Optional() private readonly realtime?: RealtimeGateway,
   ) {
     this.guestOrigin = this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
     if (this.config.get<string>('nodeEnv') === 'production') {
@@ -231,6 +233,7 @@ export class PaymentService {
         capturedAt: new Date(),
         providerTransactionId: verified.providerTransactionId,
       });
+      await this.realtime?.publishPlacedOrder(payment.orderId);
     } else {
       await this.applyWebhook(scope, key, requestHash, payment.id, { status: 'failed' });
     }
@@ -278,6 +281,7 @@ export class PaymentService {
             return result.count;
           });
           captured += count;
+          if (count === 1) await this.realtime?.publishPlacedOrder(payment.orderId);
         } else if (verified.status === 'failed') {
           const result = await this.prisma.payment.updateMany({
             where: { id: payment.id, status: 'pending' },
@@ -317,7 +321,7 @@ export class PaymentService {
       this.paymentConflict('PAYMENT_NOT_CAPTURED');
     }
     await this.writeActionRecord(scope, idempotencyKey, hash, paymentId);
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.payment.update({
         where: { id: paymentId },
         data: {
@@ -329,6 +333,8 @@ export class PaymentService {
       await this.promotePaidOrder(tx, paymentId);
       return updated;
     });
+    await this.realtime?.publishPlacedOrder(payment.orderId);
+    return updated;
   }
 
   /** Initiate a full or partial provider refund once under the request key. */

@@ -17,6 +17,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: 'http://hotelqrportal:3001', changeOrigin: true },
       '/realtime': { target: 'ws://hotelqrportal:3001', ws: true },
+      '/socket.io': { target: 'ws://hotelqrportal:3001', ws: true },
     },
   },
   build: {

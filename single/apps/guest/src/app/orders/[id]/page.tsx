@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { guestApi } from '../../lib/api';
 import { PaymentRetry } from './payment-retry';
+import { LiveOrderTracker } from './live-order-tracker';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,10 +17,14 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
   return (
     <main className="guest-shell commerce-shell">
       <header className="commerce-heading">
-        <span className="status-pill">{humanise(result.status)}</span>
         <h1>Order {result.order.number}</h1>
-        <p>Revision {result.order.revision}</p>
       </header>
+      <LiveOrderTracker
+        orderId={result.order.id}
+        initialStatus={result.status}
+        initialRevision={result.order.revision}
+        etaSeconds={result.etaSeconds}
+      />
       {result.status === 'cart_pending' ? <PaymentRetry orderId={result.order.id} /> : null}
       <section className="order-card">
         {result.order.items.map((item) => (

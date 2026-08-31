@@ -294,15 +294,32 @@ model GuestSession {
   createdAt          DateTime  @default(now())
   lastSeenAt         DateTime  @default(now())
 
-  carts          Cart[]
-  consentRecords ConsentRecord[]
-  orders         Order[]
-  outlet         Outlet          @relation(fields: [outletId], references: [id])
-  room           Room?           @relation(fields: [roomId], references: [id])
-  table          Table?          @relation(fields: [tableId], references: [id])
+  carts             Cart[]
+  consentRecords    ConsentRecord[]
+  orders            Order[]
+  pushSubscriptions PushSubscription[]
+  outlet            Outlet             @relation(fields: [outletId], references: [id])
+  room              Room?              @relation(fields: [roomId], references: [id])
+  table             Table?             @relation(fields: [tableId], references: [id])
 
   @@index([outletId])
   @@map("guest_sessions")
+}
+
+model PushSubscription {
+  id             String    @id @default(uuid())
+  guestSessionId String
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  guestSession GuestSession @relation(fields: [guestSessionId], references: [id], onDelete: Cascade)
+
+  @@index([guestSessionId])
+  @@map("push_subscriptions")
 }
 
 model Cart {
@@ -376,6 +393,7 @@ model Order {
   claimedAt              DateTime?
   createdByStaff         String?
   notes                  String?
+  kdsNotifiedAt          DateTime?
 
   items        OrderItem[]
   events       OrderEvent[]

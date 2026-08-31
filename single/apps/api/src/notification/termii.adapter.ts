@@ -6,18 +6,34 @@ export class TermiiAdapter {
   private readonly logger = new Logger(TermiiAdapter.name);
   private readonly apiKey: string;
   private readonly senderId: string;
-  private readonly baseUrl = 'https://api.ng.termii.com';
+  private readonly baseUrl: string;
+  private readonly channel: string;
 
   constructor(private readonly config: ConfigService) {
-    this.apiKey = this.config.get<string>('termii.apiKey') || '';
-    this.senderId = this.config.get<string>('termii.senderId') || 'HotelQR';
+    const provider = this.config.get<string>('sms.provider') ?? 'termii';
+    if (!['termii', 'none'].includes(provider))
+      throw new Error('SMS_PROVIDER must be termii or none');
+    this.apiKey = this.config.get<string>('sms.apiKey') ?? '';
+    this.senderId = this.config.get<string>('sms.senderId') ?? '';
+    this.baseUrl = (this.config.get<string>('sms.baseUrl') ?? '').replace(/\/$/, '');
+    this.channel = this.config.get<string>('sms.channel') ?? 'dnd';
+    if (
+      provider === 'termii' &&
+      this.config.get<string>('nodeEnv') === 'production' &&
+      !this.apiKey
+    ) {
+      throw new Error('SMS_API_KEY is required for Termii in production');
+    }
+    if (this.apiKey && (!this.baseUrl.startsWith('https://') || !this.senderId)) {
+      throw new Error('SMS_BASE_URL must be HTTPS and SMS_SENDER_ID is required with SMS_API_KEY');
+    }
+    if (!['dnd', 'generic'].includes(this.channel)) {
+      throw new Error('SMS_CHANNEL must be dnd or generic');
+    }
   }
 
   async sendSms(phone: string, message: string): Promise<boolean> {
-    if (!this.apiKey) {
-      this.logger.warn(`Termii API key missing, simulating SMS to ${phone}: ${message}`);
-      return true;
-    }
+    if (!this.apiKey) return false;
 
     try {
       const response = await fetch(`${this.baseUrl}/api/sms/send`, {
@@ -28,7 +44,7 @@ export class TermiiAdapter {
           from: this.senderId,
           sms: message,
           type: 'plain',
-          channel: 'generic',
+          channel: this.channel,
           api_key: this.apiKey,
         }),
       });
@@ -37,8 +53,8 @@ export class TermiiAdapter {
         throw new Error(`Termii API error: ${response.statusText}`);
       }
       return true;
-    } catch (e) {
-      this.logger.error(`Failed to send SMS to ${phone}`, e);
+    } catch (error) {
+      this.logger.error(`Termii SMS delivery failed: ${(error as Error).message}`);
       return false;
     }
   }

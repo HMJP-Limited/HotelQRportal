@@ -15,6 +15,61 @@
   --warning: #9a3d21;
 }
 
+.live-tracker {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  padding: 1rem;
+  color: #163b2d;
+  background: #ecf5ef;
+  border: 1px solid #c8ded0;
+  border-radius: 1rem;
+}
+.live-tracker > div {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #5f766b;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+.live-tracker > strong {
+  font-family: Georgia, serif;
+  font-size: 1.45rem;
+}
+.live-tracker p,
+.live-tracker small {
+  margin: 0;
+  color: #5b7065;
+  font-size: 0.78rem;
+}
+.live-tracker button {
+  justify-self: start;
+  padding: 0.55rem 0.75rem;
+  color: #fff;
+  background: #174d39;
+  border: 0;
+  border-radius: 0.55rem;
+  font-weight: 750;
+}
+.live-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  background: #a66d25;
+  border-radius: 50%;
+}
+.live-dot.is-connected {
+  background: #2c965e;
+  box-shadow: 0 0 0 0.2rem rgba(44, 150, 94, 0.16);
+}
+.live-tracker .runner-alert {
+  padding: 0.6rem;
+  color: #75380e;
+  background: #ffedc9;
+  border-radius: 0.55rem;
+  font-weight: 800;
+}
+
 * {
   box-sizing: border-box;
 }
