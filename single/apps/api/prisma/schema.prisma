@@ -36,20 +36,22 @@ model Property {
 }
 
 model Outlet {
-  id                String   @id @default(uuid())
-  propertyId        String
-  nameI18n          Json
-  type              String
-  qrToken           String?  @unique
-  daypartConfig     Json?
-  leadTimeMinutes   Int      @default(15)
-  minOrderAmount    Int?
-  maxOrderAmount    Int?
-  isAcceptingOrders Boolean  @default(true)
-  pausedReason      String?
-  status            String   @default("active")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                   String    @id @default(uuid())
+  propertyId           String
+  nameI18n             Json
+  type                 String
+  qrToken              String?   @unique
+  daypartConfig        Json?
+  leadTimeMinutes      Int       @default(15)
+  minOrderAmount       Int?
+  maxOrderAmount       Int?
+  isAcceptingOrders    Boolean   @default(true)
+  pausedReason         String?
+  daypartOverride      String?
+  daypartOverrideUntil DateTime?
+  status               String    @default("active")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   property        Property         @relation(fields: [propertyId], references: [id])
   tables          Table[]
@@ -258,6 +260,7 @@ model OutletMenuItem {
   availabilityWindows Json?
   sortOrder           Int     @default(0)
   featured            Boolean @default(false)
+  kitchenStation      String  @default("general")
 
   outlet              Outlet               @relation(fields: [outletId], references: [id])
   menuItem            MenuItem             @relation(fields: [menuItemId], references: [id])

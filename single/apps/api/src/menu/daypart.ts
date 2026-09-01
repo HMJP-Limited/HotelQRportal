@@ -25,6 +25,37 @@ export function resolveActiveDaypart(config: unknown, timeZone: string, now = ne
   return resolveActiveDaypartWindow(config, timeZone, now)?.daypart ?? 'all_day';
 }
 
+export function resolveOutletDaypart(
+  outlet: {
+    daypartConfig: unknown;
+    daypartOverride?: string | null;
+    daypartOverrideUntil?: Date | null;
+  },
+  timeZone: string,
+  now = new Date(),
+): Daypart {
+  return resolveOutletDaypartWindow(outlet, timeZone, now)?.daypart ?? 'all_day';
+}
+
+export function resolveOutletDaypartWindow(
+  outlet: {
+    daypartConfig: unknown;
+    daypartOverride?: string | null;
+    daypartOverrideUntil?: Date | null;
+  },
+  timeZone: string,
+  now = new Date(),
+): DaypartWindow | null {
+  const override = DaypartSchema.safeParse(outlet.daypartOverride);
+  if (override.success && outlet.daypartOverrideUntil && outlet.daypartOverrideUntil > now) {
+    const configured = parseDaypartConfig(outlet.daypartConfig).find(
+      (window) => window.daypart === override.data,
+    );
+    return configured ?? { daypart: override.data, start: '00:00', end: '00:00' };
+  }
+  return resolveActiveDaypartWindow(outlet.daypartConfig, timeZone, now);
+}
+
 export function resolveActiveDaypartWindow(
   config: unknown,
   timeZone: string,

@@ -1,9 +1,15 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../lib/api.js';
+import { api, ApiError } from '../lib/api.js';
 import { currentUser, isAuthenticated } from '../lib/auth.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
+import {
+  parseOfflineQueue,
+  replayOfflineQueue,
+  serializeOfflineQueue,
+} from '../lib/offline-queue.js';
+import type { OfflineOperation } from '../lib/offline-queue.js';
 
 export const Route = createFileRoute('/kds')({
   beforeLoad: () => {
@@ -17,6 +23,8 @@ interface Outlet {
   nameI18n: Record<string, string>;
   isAcceptingOrders: boolean;
   pausedReason: string | null;
+  daypartOverride: string | null;
+  daypartOverrideUntil: string | null;
 }
 interface TicketItem {
   id: string;
@@ -29,7 +37,10 @@ interface TicketItem {
     modifiers?: Array<{ optionId: string }>;
     allergenAcknowledgements?: string[];
   };
-  outletMenuItem: { availability86s: Array<{ id: string; reason: string | null }> };
+  outletMenuItem: {
+    availability86s: Array<{ id: string; reason: string | null }>;
+    kitchenStation: KitchenStation;
+  };
 }
 interface Ticket {
   id: string;
@@ -42,10 +53,16 @@ interface Ticket {
   notes: string | null;
   items: TicketItem[];
 }
+type KitchenStation = 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
+const queueKey = 'hotelqr.kds.offline-actions.v1';
 
 function KdsPage() {
   const client = useQueryClient();
   const [outletId, setOutletId] = useState('');
+  const [station, setStation] = useState<'all' | KitchenStation>('all');
+  const [queuedCount, setQueuedCount] = useState(0);
+  const [overrideDaypart, setOverrideDaypart] = useState('dinner');
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
@@ -67,10 +84,21 @@ function KdsPage() {
     socket.on('order.new', refresh);
     socket.on('order.updated', refresh);
     socket.on('order.cancelled', refresh);
-    socket.on('connect', refresh);
+    socket.on('connect', () => {
+      setRealtimeConnected(true);
+      refresh();
+    });
+    socket.on('disconnect', () => setRealtimeConnected(false));
     return () => {
       socket.disconnect();
     };
+  }, [client, outletId]);
+  useEffect(() => {
+    setQueuedCount(readQueue().length);
+    const flush = () => void flushQueue(client, outletId, setQueuedCount);
+    window.addEventListener('online', flush);
+    if (navigator.onLine) flush();
+    return () => window.removeEventListener('online', flush);
   }, [client, outletId]);
 
   const action = useMutation({
@@ -82,7 +110,26 @@ function KdsPage() {
       path: string;
       method?: string;
       body?: unknown;
-    }) => api(path, { method, body: body ? JSON.stringify(body) : undefined }),
+    }) => {
+      const enqueue = () => {
+        const queue = readQueue();
+        queue.push({
+          id: crypto.randomUUID(),
+          path,
+          method,
+          body,
+          queuedAt: new Date().toISOString(),
+        });
+        writeQueue(queue);
+        setQueuedCount(queue.length);
+        return { queued: true };
+      };
+      if (!navigator.onLine) return Promise.resolve(enqueue());
+      return api(path, { method, body: body ? JSON.stringify(body) : undefined }).catch((error) => {
+        if (error instanceof ApiError && navigator.onLine) throw error;
+        return enqueue();
+      });
+    },
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['kds', outletId] }),
@@ -94,7 +141,19 @@ function KdsPage() {
   const canPause = currentUser()?.roles.some((role) =>
     ['manager', 'property_admin', 'group_admin'].includes(role.role),
   );
-  const sorted = useMemo(() => tickets.data ?? [], [tickets.data]);
+  const sorted = useMemo(
+    () =>
+      (tickets.data ?? [])
+        .map((ticket) => ({
+          ...ticket,
+          items:
+            station === 'all'
+              ? ticket.items
+              : ticket.items.filter((item) => item.outletMenuItem.kitchenStation === station),
+        }))
+        .filter((ticket) => ticket.items.length > 0),
+    [station, tickets.data],
+  );
 
   return (
     <main className="staff-page ops-page">
@@ -105,7 +164,13 @@ function KdsPage() {
           <p>New tickets alert here and re-sync every 15 seconds.</p>
         </div>
         <span className={`connection-chip ${tickets.isFetching ? 'is-syncing' : ''}`}>
-          {tickets.isFetching ? 'Syncing' : 'Live'}
+          {queuedCount
+            ? `${queuedCount} queued offline`
+            : !realtimeConnected
+              ? 'Reconnecting'
+              : tickets.isFetching
+                ? 'Syncing'
+                : 'Live'}
         </span>
       </header>
       <div className="scope-bar">
@@ -117,6 +182,20 @@ function KdsPage() {
                 {outlet.nameI18n.en ?? Object.values(outlet.nameI18n)[0]}
               </option>
             ))}
+          </select>
+        </label>
+        <label>
+          Station
+          <select
+            value={station}
+            onChange={(event) => setStation(event.target.value as 'all' | KitchenStation)}
+          >
+            <option value="all">All stations</option>
+            <option value="general">General</option>
+            <option value="hot">Hot kitchen</option>
+            <option value="cold">Cold kitchen</option>
+            <option value="bar">Bar</option>
+            <option value="pastry">Pastry</option>
           </select>
         </label>
         {selected ? (
@@ -146,6 +225,49 @@ function KdsPage() {
           >
             {selected.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
           </button>
+        ) : null}
+        {selected && canPause ? (
+          <div className="daypart-override-controls">
+            <select
+              aria-label="Daypart override"
+              value={overrideDaypart}
+              onChange={(event) => setOverrideDaypart(event.target.value)}
+            >
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch">Lunch</option>
+              <option value="dinner">Dinner</option>
+              <option value="late_night">Late night</option>
+              <option value="all_day">All day</option>
+            </select>
+            <button
+              disabled={action.isPending}
+              onClick={() =>
+                action.mutate({
+                  path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                  method: 'PATCH',
+                  body: {
+                    daypart: overrideDaypart,
+                    expiresAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
+                  },
+                })
+              }
+            >
+              Override 4h
+            </button>
+            {selected.daypartOverride ? (
+              <button
+                disabled={action.isPending}
+                onClick={() =>
+                  action.mutate({
+                    path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                    method: 'DELETE',
+                  })
+                }
+              >
+                Clear {selected.daypartOverride}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {action.error ? <p className="form-error">{action.error.message}</p> : null}
@@ -202,7 +324,9 @@ function TicketCard({
               <strong>
                 {item.quantity} × {item.menuItemSnapshot.name ?? 'Item'}
               </strong>
-              <span>{item.status}</span>
+              <span>
+                {item.outletMenuItem.kitchenStation} · {item.status}
+              </span>
             </div>
             {item.menuItemSnapshot.allergenTags?.length ? (
               <p className="allergen-flag">
@@ -296,4 +420,35 @@ function TicketCard({
       </footer>
     </article>
   );
+}
+
+function readQueue(): OfflineOperation[] {
+  return parseOfflineQueue(localStorage.getItem(queueKey));
+}
+
+function writeQueue(queue: OfflineOperation[]) {
+  localStorage.setItem(queueKey, serializeOfflineQueue(queue));
+}
+
+async function flushQueue(
+  client: ReturnType<typeof useQueryClient>,
+  outletId: string,
+  setQueuedCount: (count: number) => void,
+) {
+  if (!navigator.onLine) return;
+  const queue = readQueue();
+  const { remaining } = await replayOfflineQueue(queue, async (operation) => {
+    await api(operation.path, {
+      method: operation.method,
+      body: operation.body ? JSON.stringify(operation.body) : undefined,
+    });
+  });
+  writeQueue(remaining);
+  setQueuedCount(remaining.length);
+  if (outletId && remaining.length === 0) {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['kds', outletId] }),
+      client.invalidateQueries({ queryKey: ['staff-outlets'] }),
+    ]);
+  }
 }

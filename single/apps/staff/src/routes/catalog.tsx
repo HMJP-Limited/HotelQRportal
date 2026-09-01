@@ -41,6 +41,7 @@ interface OutletMenuItem {
   priceMinor: number;
   currency: string;
   isAvailable: boolean;
+  kitchenStation: 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
   menuItem: MenuItem;
   promotions: Array<{
     id: string;
@@ -425,6 +426,7 @@ function CatalogPage() {
                   availabilityWindows: [form.get('daypart')],
                   sortOrder: 0,
                   featured: form.get('featured') === 'on',
+                  kitchenStation: form.get('kitchenStation'),
                 },
               }),
             )}
@@ -456,6 +458,16 @@ function CatalogPage() {
             <label className="check-label">
               <input type="checkbox" name="featured" /> Featured
             </label>
+            <label>
+              Kitchen station
+              <select name="kitchenStation" defaultValue="general">
+                <option value="general">General</option>
+                <option value="hot">Hot kitchen</option>
+                <option value="cold">Cold kitchen</option>
+                <option value="bar">Bar</option>
+                <option value="pastry">Pastry</option>
+              </select>
+            </label>
             <button disabled={!outletId || unbound.length === 0}>Add to outlet</button>
           </form>
           <ul className="record-list">
@@ -465,6 +477,25 @@ function CatalogPage() {
                   <div>
                     <strong>{binding.menuItem.baseNameI18n.en}</strong>
                     <span>{formatNaira(binding.priceMinor)}</span>
+                    <label>
+                      Station
+                      <select
+                        value={binding.kitchenStation}
+                        onChange={(event) =>
+                          mutate.mutate({
+                            path: `/api/v1/admin/outlet-menu/${binding.id}`,
+                            method: 'PUT',
+                            body: { kitchenStation: event.target.value },
+                          })
+                        }
+                      >
+                        <option value="general">General</option>
+                        <option value="hot">Hot</option>
+                        <option value="cold">Cold</option>
+                        <option value="bar">Bar</option>
+                        <option value="pastry">Pastry</option>
+                      </select>
+                    </label>
                   </div>
                   <button
                     className="danger-link"

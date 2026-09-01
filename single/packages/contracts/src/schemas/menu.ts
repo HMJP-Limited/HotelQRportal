@@ -36,6 +36,9 @@ export type DietaryTag = z.infer<typeof DietaryTagSchema>;
 export const DaypartSchema = z.enum(['all_day', 'breakfast', 'lunch', 'dinner', 'late_night']);
 export type Daypart = z.infer<typeof DaypartSchema>;
 
+export const KitchenStationSchema = z.enum(['general', 'hot', 'cold', 'bar', 'pastry']);
+export type KitchenStation = z.infer<typeof KitchenStationSchema>;
+
 export const DaypartWindowSchema = z.object({
   daypart: DaypartSchema,
   start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -84,6 +87,7 @@ export const OutletMenuItemSchema = z.object({
   available: z.boolean(),
   daypart: z.array(DaypartSchema),
   featured: z.boolean(),
+  kitchenStation: KitchenStationSchema,
   modifierGroups: z.array(ModifierGroupSchema),
   recommendations: z.array(
     z.object({

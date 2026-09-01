@@ -33,6 +33,7 @@ import {
   CreatePromotionSchema,
   CreateRoomSchema,
   CreateTableSchema,
+  DaypartOverrideInputSchema,
   GenerateQrBatchResponseSchema,
   GenerateQrBatchSchema,
   RotateQrBatchSchema,
@@ -549,6 +550,19 @@ staffOperation(
   'get',
   '/api/v1/staff/outlet/{id}/kds',
   'Active non-synthetic KDS tickets',
+  staffOutletParams,
+);
+staffOperation(
+  'patch',
+  '/api/v1/staff/outlet/{id}/daypart-override',
+  'Temporarily override the guest menu daypart for up to seven days',
+  staffOutletParams,
+  DaypartOverrideInputSchema,
+);
+staffOperation(
+  'delete',
+  '/api/v1/staff/outlet/{id}/daypart-override',
+  'Clear an operational daypart override',
   staffOutletParams,
 );
 staffOperation(

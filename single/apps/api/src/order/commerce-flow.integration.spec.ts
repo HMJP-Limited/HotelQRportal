@@ -555,6 +555,15 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     await expect(staffService.getKdsTickets(outletId)).resolves.toContainEqual(
       expect.objectContaining({ id: placed.order.id, scheduledFor }),
     );
+    const deliveredBefore = await prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    await staffService.acceptOrder(orderId, 'replay-staff');
+    await staffService.advanceStatus(orderId, 'ready', 'replay-staff');
+    await expect(prisma.order.findUniqueOrThrow({ where: { id: orderId } })).resolves.toMatchObject(
+      {
+        status: 'delivered',
+        revision: deliveredBefore.revision,
+      },
+    );
   });
 
   it('FR-GS-009 withdrawal clears the phone immediately but keeps decision history', async () => {

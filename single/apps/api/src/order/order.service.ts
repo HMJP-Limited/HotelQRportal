@@ -18,7 +18,7 @@ import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { FirsService } from '../firs/firs.service.js';
-import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
+import { parseItemDayparts, resolveOutletDaypartWindow } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
@@ -512,8 +512,8 @@ export class OrderService {
     }
 
     const fulfilmentAt = this.fulfilmentTime(input.scheduledFor);
-    const activeWindow = resolveActiveDaypartWindow(
-      cart.outlet.daypartConfig,
+    const activeWindow = resolveOutletDaypartWindow(
+      cart.outlet,
       cart.outlet.property.timeZone,
       fulfilmentAt,
     );

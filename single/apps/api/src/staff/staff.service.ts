@@ -43,6 +43,8 @@ export class StaffService {
         nameI18n: true,
         isAcceptingOrders: true,
         pausedReason: true,
+        daypartOverride: true,
+        daypartOverrideUntil: true,
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -68,6 +70,7 @@ export class StaffService {
                   where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
                   select: { id: true, reason: true, expiresAt: true },
                 },
+                kitchenStation: true,
               },
             },
           },
@@ -78,8 +81,40 @@ export class StaffService {
     });
   }
 
+  async setDaypartOverride(outletId: string, daypart: string, expiresAtValue: string) {
+    const allowed = ['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'];
+    const expiresAt = new Date(expiresAtValue);
+    if (!allowed.includes(daypart) || !Number.isFinite(expiresAt.getTime())) {
+      throw new BadRequestException('A valid daypart and expiry are required');
+    }
+    const now = Date.now();
+    if (expiresAt.getTime() <= now || expiresAt.getTime() > now + 7 * 86_400_000) {
+      throw new BadRequestException('Daypart override expiry must be within the next 7 days');
+    }
+    return this.prisma.outlet.update({
+      where: { id: outletId },
+      data: { daypartOverride: daypart, daypartOverrideUntil: expiresAt },
+      select: { id: true, daypartOverride: true, daypartOverrideUntil: true },
+    });
+  }
+
+  clearDaypartOverride(outletId: string) {
+    return this.prisma.outlet.update({
+      where: { id: outletId },
+      data: { daypartOverride: null, daypartOverrideUntil: null },
+      select: { id: true, daypartOverride: true, daypartOverrideUntil: true },
+    });
+  }
+
   /** POST /staff/orders/:id/accept — accept ticket (FR-KT-003). */
   async acceptOrder(orderId: string, actorId: string) {
+    const current = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (
+      current &&
+      ['accepted', 'preparing', 'ready', 'out_for_delivery', 'delivered'].includes(current.status)
+    ) {
+      return this.orderService.getOrder(orderId);
+    }
     const order = await this.orderService.transitionStatus(orderId, 'accepted', 'kitchen', actorId);
 
     // Compute ETA from outlet lead time
@@ -179,6 +214,14 @@ export class StaffService {
         error: { code: 'INVALID_KDS_STATUS', message: 'Kitchen may advance to preparing or ready' },
       });
     }
+    const current = await this.prisma.order.findUnique({ where: { id: orderId } });
+    const completedStates =
+      newStatus === 'preparing'
+        ? ['preparing', 'ready', 'out_for_delivery', 'delivered']
+        : ['ready', 'out_for_delivery', 'delivered'];
+    if (current && completedStates.includes(current.status)) {
+      return this.orderService.getOrder(orderId);
+    }
     if (items.length) {
       const uniqueIds = [...new Set(items.map((item) => item.id))];
       if (
@@ -239,6 +282,16 @@ export class StaffService {
   async updateItemStatus(orderId: string, itemId: string, status: string, actorId: string) {
     if (!['pending', 'preparing', 'done'].includes(status)) {
       throw new BadRequestException('Invalid item status');
+    }
+    const existing = await this.prisma.orderItem.findFirst({
+      where: { id: itemId, orderId },
+      include: { order: true },
+    });
+    if (
+      existing?.status === status ||
+      (existing && ['ready', 'out_for_delivery', 'delivered'].includes(existing.order.status))
+    ) {
+      return this.orderService.getOrder(orderId);
     }
     const updated = await this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({ where: { id: orderId } });

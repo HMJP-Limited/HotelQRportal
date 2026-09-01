@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
-import { availableDayparts, parseItemDayparts, resolveActiveDaypart } from './daypart.js';
+import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './daypart.js';
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
 
 @Injectable()
@@ -32,7 +32,7 @@ export class MenuService {
 
     const resolvedLanguage = this.enabledLanguage(language, session.deviceLanguage);
     const languageFallbacks = this.languageFallbacks(resolvedLanguage);
-    const daypart = resolveActiveDaypart(outlet.daypartConfig, outlet.property.timeZone);
+    const daypart = resolveOutletDaypart(outlet, outlet.property.timeZone);
     const outletMenuItems = await this.prisma.outletMenuItem.findMany({
       where: {
         outletId: outlet.id,
@@ -150,7 +150,7 @@ export class MenuService {
       });
     }
 
-    const daypart = resolveActiveDaypart(item.outlet.daypartConfig, item.outlet.property.timeZone);
+    const daypart = resolveOutletDaypart(item.outlet, item.outlet.property.timeZone);
     const windows = parseItemDayparts(item.availabilityWindows);
     const recommendations = item.recommendationsFrom
       .filter((recommendation) => {
@@ -205,6 +205,7 @@ export class MenuService {
       allergenTags: item.menuItem.allergenTags,
       dietaryTags: item.menuItem.dietaryTags,
       featured: item.featured,
+      kitchenStation: item.kitchenStation,
       available: true,
       daypart: parseItemDayparts(item.availabilityWindows),
       modifierGroups: item.menuItem.modifierGroups.map((group: any) => ({

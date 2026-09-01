@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { AllergenTagSchema, DaypartSchema, DaypartWindowSchema, DietaryTagSchema } from './menu.js';
+import {
+  AllergenTagSchema,
+  DaypartSchema,
+  DaypartWindowSchema,
+  DietaryTagSchema,
+  KitchenStationSchema,
+} from './menu.js';
 import { LanguageTagSchema } from './language.js';
 
 const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
@@ -135,6 +141,7 @@ export const BindOutletMenuItemSchema = z.object({
   availabilityWindows: z.array(DaypartSchema).default(['all_day']),
   sortOrder: z.number().int().default(0),
   featured: z.boolean().default(false),
+  kitchenStation: KitchenStationSchema.default('general'),
 });
 export type BindOutletMenuItem = z.infer<typeof BindOutletMenuItemSchema>;
 
@@ -197,6 +204,12 @@ export const CreateMenuRecommendationSchema = z.object({
   sortOrder: z.number().int().default(0),
 });
 export type CreateMenuRecommendation = z.infer<typeof CreateMenuRecommendationSchema>;
+
+export const DaypartOverrideInputSchema = z.object({
+  daypart: DaypartSchema,
+  expiresAt: z.string().datetime(),
+});
+export type DaypartOverrideInput = z.infer<typeof DaypartOverrideInputSchema>;
 
 export const QrPlacementSchema = z.enum(['nightstand', 'desk', 'bathroom', 'table_tent']);
 export type QrPlacement = z.infer<typeof QrPlacementSchema>;

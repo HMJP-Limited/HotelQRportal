@@ -337,6 +337,7 @@ export class AdminOutletMenuService {
         availabilityWindows: data.availabilityWindows,
         sortOrder: data.sortOrder,
         featured: data.featured,
+        kitchenStation: data.kitchenStation,
       },
     });
   }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { availableDayparts, parseItemDayparts, resolveActiveDaypart } from './daypart.js';
+import {
+  availableDayparts,
+  parseItemDayparts,
+  resolveActiveDaypart,
+  resolveOutletDaypart,
+} from './daypart.js';
 
 const config = [
   { daypart: 'breakfast', start: '06:00', end: '11:00', days: [1, 2, 3, 4, 5] },
@@ -29,5 +34,18 @@ describe('FR-CM-007 active daypart resolution', () => {
     expect(resolveActiveDaypart({ bad: true }, 'Africa/Lagos')).toBe('all_day');
     expect(parseItemDayparts(null)).toEqual(['all_day']);
     expect(availableDayparts(null)).toEqual(['all_day']);
+  });
+
+  it('honours a bounded operational override and automatically expires it', () => {
+    const now = new Date('2026-08-31T07:30:00Z');
+    const outlet = {
+      daypartConfig: config,
+      daypartOverride: 'dinner',
+      daypartOverrideUntil: new Date('2026-08-31T10:00:00Z'),
+    };
+    expect(resolveOutletDaypart(outlet, 'Africa/Lagos', now)).toBe('dinner');
+    expect(resolveOutletDaypart(outlet, 'Africa/Lagos', new Date('2026-08-31T11:00:00Z'))).toBe(
+      'all_day',
+    );
   });
 });

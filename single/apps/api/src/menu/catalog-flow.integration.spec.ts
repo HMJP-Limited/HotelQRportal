@@ -8,6 +8,7 @@ import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { MenuService } from './menu.service.js';
 import { SessionService } from '../session/session.service.js';
+import { StaffService } from '../staff/staff.service.js';
 
 const prisma = new PrismaClient();
 const marker = randomUUID().slice(0, 8);
@@ -243,6 +244,36 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
       },
     );
     expect(cart.items[0]).toMatchObject({ unitPriceMinor: '1000000', linePriceMinor: '1000000' });
+  });
+
+  it('V1 assigns kitchen stations and applies only bounded daypart overrides', async () => {
+    const admin = new AdminOutletMenuService(prisma);
+    await admin.update(bindingA, { kitchenStation: 'hot' });
+    const staff = new StaffService(
+      prisma,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+    );
+    await staff.setDaypartOverride(
+      outletA,
+      'dinner',
+      new Date(Date.now() + 60 * 60_000).toISOString(),
+    );
+    const detail = await new MenuService(prisma, config).getMenuItemDetail(session, bindingA, 'en');
+    const menu = await new MenuService(prisma, config).getOutletMenu(session, 'en');
+    expect(detail.kitchenStation).toBe('hot');
+    expect(menu.daypart).toBe('dinner');
+    await staff.clearDaypartOverride(outletA);
+    await expect(
+      prisma.outlet.findUniqueOrThrow({ where: { id: outletA } }),
+    ).resolves.toMatchObject({
+      daypartOverride: null,
+      daypartOverrideUntil: null,
+    });
   });
 
   it('FR-AC-005 emits a real PDF and FR-AC-006 keeps the printed URL valid after rotation', async () => {

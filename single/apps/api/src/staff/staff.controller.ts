@@ -5,6 +5,9 @@ import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { DaypartOverrideInputSchema } from '@hotelqr/contracts';
+import type { DaypartOverrideInput } from '@hotelqr/contracts';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 
 @Controller('api/v1/staff')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -22,6 +25,21 @@ export class StaffController {
   @Roles('kitchen', 'manager', 'property_admin')
   getKds(@Param('id') outletId: string) {
     return this.staffService.getKdsTickets(outletId);
+  }
+
+  @Patch('outlet/:id/daypart-override')
+  @Roles('kitchen', 'manager', 'property_admin')
+  setDaypartOverride(
+    @Param('id') outletId: string,
+    @Body(new ZodValidationPipe(DaypartOverrideInputSchema)) body: DaypartOverrideInput,
+  ) {
+    return this.staffService.setDaypartOverride(outletId, body.daypart, body.expiresAt);
+  }
+
+  @Delete('outlet/:id/daypart-override')
+  @Roles('kitchen', 'manager', 'property_admin')
+  clearDaypartOverride(@Param('id') outletId: string) {
+    return this.staffService.clearDaypartOverride(outletId);
   }
 
   @Post('orders/:id/accept')

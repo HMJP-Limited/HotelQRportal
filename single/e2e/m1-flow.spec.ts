@@ -83,6 +83,48 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
   await expect(page.locator('select').first()).toContainText('Performance Fixture Hotel');
 });
 
+test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({
+  page,
+}) => {
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!email || !password) throw new Error('Bootstrap staff credentials are required');
+  let outletId = '';
+
+  try {
+    await page.goto(`${staffBase}/login`);
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('link', { name: 'Kitchen' }).click();
+    await expect(page.getByRole('heading', { name: 'Live tickets' })).toBeVisible();
+    outletId = await page.getByLabel('Outlet').inputValue();
+    await page.getByLabel('Station').selectOption('hot');
+    await expect(page.getByLabel('Station')).toHaveValue('hot');
+
+    await page.route('**/api/v1/staff/outlet/*/daypart-override', (route) =>
+      route.abort('internetdisconnected'),
+    );
+    await page.getByRole('button', { name: 'Override 4h' }).click();
+    await expect(page.getByText('1 queued offline')).toBeVisible();
+    await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(page.getByRole('button', { name: 'Clear dinner' })).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.getByRole('button', { name: 'Clear dinner' }).click();
+  } finally {
+    await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
+    if (outletId) {
+      await prisma.outlet.updateMany({
+        where: { id: outletId },
+        data: { daypartOverride: null, daypartOverrideUntil: null },
+      });
+    }
+  }
+});
+
 test('M-2 guest configures a cart, checks out with cash, and opens the receipt', async ({
   page,
 }) => {

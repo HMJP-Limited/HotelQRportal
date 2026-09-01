@@ -11,7 +11,7 @@ import type {
   SelectedModifier,
   UpdateCartItemInput,
 } from '@hotelqr/contracts';
-import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
+import { parseItemDayparts, resolveOutletDaypartWindow } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
 import { PricingService } from './pricing.service.js';
 
@@ -159,11 +159,7 @@ export class CartService {
     const errors: CartValidationError[] = [];
     const requiredAllergenAcknowledgements: { itemId: string; allergens: string[] }[] = [];
     const preferences = await this.getPreferences(guestSessionId);
-    const activeWindow = resolveActiveDaypartWindow(
-      cart.outlet.daypartConfig,
-      cart.outlet.property.timeZone,
-      at,
-    );
+    const activeWindow = resolveOutletDaypartWindow(cart.outlet, cart.outlet.property.timeZone, at);
     const activeDaypart = activeWindow?.daypart ?? 'all_day';
 
     for (const item of cart.items) {
@@ -370,8 +366,8 @@ export class CartService {
       });
     }
     const activeDaypart =
-      resolveActiveDaypartWindow(menuItem.outlet.daypartConfig, menuItem.outlet.property.timeZone)
-        ?.daypart ?? 'all_day';
+      resolveOutletDaypartWindow(menuItem.outlet, menuItem.outlet.property.timeZone)?.daypart ??
+      'all_day';
     const windows = parseItemDayparts(menuItem.availabilityWindows);
     if (!windows.includes('all_day') && !windows.includes(activeDaypart)) {
       throw new BadRequestException({
