@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
-import { AdminQrService } from '../admin/admin.services.js';
+import { AdminOutletMenuService, AdminQrService } from '../admin/admin.services.js';
+import { CartService } from '../cart/cart.service.js';
+import { PricingService } from '../cart/pricing.service.js';
 import { MenuService } from './menu.service.js';
 import { SessionService } from '../session/session.service.js';
 
@@ -168,6 +170,79 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
     await expect(
       new MenuService(prisma, config).getMenuItemDetail(session, bindingB, 'en'),
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('V1 resolves active promotional pricing and outlet-scoped cross-sells end to end', async () => {
+    const targetItem = await prisma.menuItem.create({
+      data: {
+        propertyId: propertyA,
+        sku: `DRINK-${marker}`,
+        baseNameI18n: { en: 'Chapman', pcm: 'Chapman' },
+        baseDescI18n: { en: 'Chilled fruit drink' },
+        allergenTags: [],
+        dietaryTags: ['vegan'],
+      },
+    });
+    const target = await prisma.outletMenuItem.create({
+      data: {
+        outletId: outletA,
+        menuItemId: targetItem.id,
+        priceMinor: 400_000,
+        availabilityWindows: ['all_day'],
+      },
+    });
+    const admin = new AdminOutletMenuService(prisma);
+    const promotion = await admin.createPromotion(bindingA, {
+      nameI18n: { en: 'Lunch special', pcm: 'Afternoon special' },
+      priceMinor: 1_000_000,
+      startsAt: null,
+      endsAt: null,
+      daysOfWeek: [],
+      dailyStart: null,
+      dailyEnd: null,
+      priority: 1,
+      isActive: true,
+    });
+    await admin.createRecommendation(bindingA, {
+      targetOutletMenuItemId: target.id,
+      type: 'cross_sell',
+      sortOrder: 0,
+    });
+    await expect(
+      admin.createRecommendation(bindingA, {
+        targetOutletMenuItemId: bindingB,
+        type: 'upsell',
+        sortOrder: 0,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    const service = new MenuService(prisma, config);
+    const menu = await service.getOutletMenu(session, 'en');
+    expect(menu.items.find((item) => item.id === bindingA)).toMatchObject({
+      priceMinor: '1000000',
+      regularPriceMinor: '1250000',
+      promotion: { id: promotion.id, name: 'Lunch special' },
+    });
+    const detail = await service.getMenuItemDetail(session, bindingA, 'en');
+    expect(detail.recommendations).toMatchObject([
+      {
+        type: 'cross_sell',
+        item: { id: target.id, name: 'Chapman', priceMinor: '400000' },
+      },
+    ]);
+
+    const cart = await new CartService(prisma, new PricingService(config)).addItem(
+      session.id,
+      outletA,
+      {
+        outletMenuItemId: bindingA,
+        quantity: 1,
+        selectedModifiers: [],
+        notes: null,
+        allergenAcknowledgements: [],
+      },
+    );
+    expect(cart.items[0]).toMatchObject({ unitPriceMinor: '1000000', linePriceMinor: '1000000' });
   });
 
   it('FR-AC-005 emits a real PDF and FR-AC-006 keeps the printed URL valid after rotation', async () => {

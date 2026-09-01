@@ -17,9 +17,11 @@ import {
   CreateAdminUserSchema,
   CreateMenuItemSchema,
   CreateMenuItemTranslationSchema,
+  CreateMenuRecommendationSchema,
   CreateModifierGroupSchema,
   CreateOutletSchema,
   CreatePropertySchema,
+  CreatePromotionSchema,
   CreateRoomSchema,
   CreateTableSchema,
   GenerateQrBatchSchema,
@@ -28,6 +30,7 @@ import {
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
   UpdatePropertySchema,
+  UpdatePromotionSchema,
   UpdateRoomSchema,
   UpdateTableSchema,
 } from '@hotelqr/contracts';
@@ -37,9 +40,11 @@ import type {
   CreateAdminUser,
   CreateMenuItem,
   CreateMenuItemTranslation,
+  CreateMenuRecommendation,
   CreateModifierGroup,
   CreateOutlet,
   CreateProperty,
+  CreatePromotion,
   CreateRoom,
   CreateTable,
   GenerateQrBatch,
@@ -48,6 +53,7 @@ import type {
   UpdateOutlet,
   UpdateOutletMenuItem,
   UpdateProperty,
+  UpdatePromotion,
   UpdateRoom,
   UpdateTable,
 } from '@hotelqr/contracts';
@@ -279,6 +285,45 @@ export class AdminController {
   @Roles('group_admin', 'property_admin')
   removeFromOutlet(@Param('id') id: string) {
     return this.outletMenuService.remove(id);
+  }
+
+  @Post('outlet-menu/:id/promotions')
+  @Roles('group_admin', 'property_admin', 'manager')
+  createPromotion(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CreatePromotionSchema)) body: CreatePromotion,
+  ) {
+    return this.outletMenuService.createPromotion(id, body);
+  }
+
+  @Put('promotions/:id')
+  @Roles('group_admin', 'property_admin', 'manager')
+  updatePromotion(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdatePromotionSchema)) body: UpdatePromotion,
+  ) {
+    return this.outletMenuService.updatePromotion(id, body);
+  }
+
+  @Delete('promotions/:id')
+  @Roles('group_admin', 'property_admin', 'manager')
+  deletePromotion(@Param('id') id: string) {
+    return this.outletMenuService.deletePromotion(id);
+  }
+
+  @Post('outlet-menu/:id/recommendations')
+  @Roles('group_admin', 'property_admin', 'manager')
+  createRecommendation(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CreateMenuRecommendationSchema)) body: CreateMenuRecommendation,
+  ) {
+    return this.outletMenuService.createRecommendation(id, body);
+  }
+
+  @Delete('recommendations/:id')
+  @Roles('group_admin', 'property_admin', 'manager')
+  deleteRecommendation(@Param('id') id: string) {
+    return this.outletMenuService.deleteRecommendation(id);
   }
 
   // ─── QR Generation ───

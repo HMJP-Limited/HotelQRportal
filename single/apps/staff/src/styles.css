@@ -477,6 +477,32 @@ td > span {
   gap: 0.5rem;
   padding: 0.7rem 0.25rem;
 }
+.merchandising-item {
+  margin-bottom: 0.5rem;
+}
+.merchandising-editor {
+  width: 100%;
+  padding: 0.65rem;
+  background: var(--surface-subtle, #f7f8f6);
+  border-radius: 0.65rem;
+}
+.merchandising-editor > summary {
+  cursor: pointer;
+  font-weight: 750;
+}
+.merchandising-editor form {
+  margin-top: 0.8rem;
+}
+.compact-records li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.recommendation-tokens button {
+  border: 0;
+  cursor: pointer;
+}
 .bound-item > div {
   display: grid;
   gap: 0.15rem;

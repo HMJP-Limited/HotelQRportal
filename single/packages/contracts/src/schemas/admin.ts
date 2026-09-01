@@ -147,6 +147,57 @@ export const UpdateOutletMenuItemSchema = BindOutletMenuItemSchema.omit({
   .strict();
 export type UpdateOutletMenuItem = z.infer<typeof UpdateOutletMenuItemSchema>;
 
+const ClockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+export const CreatePromotionSchema = z
+  .object({
+    nameI18n: I18nTextSchema,
+    priceMinor: z.number().int().nonnegative(),
+    startsAt: z.string().datetime().nullable().default(null),
+    endsAt: z.string().datetime().nullable().default(null),
+    daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+    dailyStart: ClockTimeSchema.nullable().default(null),
+    dailyEnd: ClockTimeSchema.nullable().default(null),
+    priority: z.number().int().min(-1000).max(1000).default(0),
+    isActive: z.boolean().default(true),
+  })
+  .superRefine((value, context) => {
+    if ((value.dailyStart === null) !== (value.dailyEnd === null)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['dailyEnd'],
+        message: 'Daily start and end must be provided together',
+      });
+    }
+    if (value.startsAt && value.endsAt && value.startsAt >= value.endsAt) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['endsAt'],
+        message: 'Promotion end must be after its start',
+      });
+    }
+  });
+export type CreatePromotion = z.infer<typeof CreatePromotionSchema>;
+
+export const UpdatePromotionSchema = z.object({
+  nameI18n: I18nTextSchema.optional(),
+  priceMinor: z.number().int().nonnegative().optional(),
+  startsAt: z.string().datetime().nullable().optional(),
+  endsAt: z.string().datetime().nullable().optional(),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  dailyStart: ClockTimeSchema.nullable().optional(),
+  dailyEnd: ClockTimeSchema.nullable().optional(),
+  priority: z.number().int().min(-1000).max(1000).optional(),
+  isActive: z.boolean().optional(),
+});
+export type UpdatePromotion = z.infer<typeof UpdatePromotionSchema>;
+
+export const CreateMenuRecommendationSchema = z.object({
+  targetOutletMenuItemId: z.string().uuid(),
+  type: z.enum(['upsell', 'cross_sell']),
+  sortOrder: z.number().int().default(0),
+});
+export type CreateMenuRecommendation = z.infer<typeof CreateMenuRecommendationSchema>;
+
 export const QrPlacementSchema = z.enum(['nightstand', 'desk', 'bathroom', 'table_tent']);
 export type QrPlacement = z.infer<typeof QrPlacementSchema>;
 

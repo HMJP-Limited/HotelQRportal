@@ -421,6 +421,7 @@ input {
   overflow: hidden;
 }
 .featured-badge,
+.promotion-badge,
 .unavailable-badge {
   display: inline-flex;
   margin-top: 0.65rem;
@@ -434,6 +435,21 @@ input {
 .featured-badge {
   color: #6f4b10;
   background: #fae8be;
+}
+.promotion-badge {
+  display: inline-flex;
+  color: #174b38;
+  background: #dff4e8;
+}
+.price-stack {
+  display: grid;
+  justify-items: end;
+  gap: 0.1rem;
+  white-space: nowrap;
+}
+.price-stack del {
+  color: var(--muted);
+  font-size: 0.72rem;
 }
 .unavailable-badge {
   color: #7e2715;
@@ -500,6 +516,36 @@ input {
   border: 1px solid var(--line);
   border-radius: 1.25rem;
   box-shadow: 0 16px 42px rgba(42, 48, 44, 0.08);
+}
+.recommendations {
+  margin-top: 1.5rem;
+  padding-top: 1.2rem;
+  border-top: 1px solid var(--line);
+}
+.recommendations h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.2rem;
+}
+.recommendation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.65rem;
+}
+.recommendation-grid a {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.8rem;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+}
+.recommendation-grid a > span {
+  color: var(--brand);
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
 }
 .item-detail .menu-card__heading h1 {
   font-size: clamp(1.8rem, 8vw, 2.7rem);

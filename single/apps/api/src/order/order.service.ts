@@ -19,6 +19,7 @@ import { PricingService } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { FirsService } from '../firs/firs.service.js';
 import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
+import { effectivePriceMinor } from '../menu/promotion.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
@@ -537,6 +538,7 @@ export class OrderService {
           availability86s: {
             where: { OR: [{ expiresAt: null }, { expiresAt: { gt: fulfilmentAt } }] },
           },
+          promotions: true,
         },
       });
       if (!menuItem || !menuItem.isAvailable || menuItem.availability86s.length > 0) {
@@ -575,7 +577,7 @@ export class OrderService {
       }
 
       const currentPrice = this.pricing.computeLinePrice(
-        menuItem.priceMinor,
+        effectivePriceMinor(menuItem, cart.outlet.property.timeZone, fulfilmentAt),
         cartItem.quantity,
         selected.deltas,
       );

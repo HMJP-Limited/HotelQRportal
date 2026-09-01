@@ -22,9 +22,11 @@ import type {
   CreateAdminUser,
   CreateMenuItem,
   CreateMenuItemTranslation,
+  CreateMenuRecommendation,
   CreateModifierGroup,
   CreateOutlet,
   CreateProperty,
+  CreatePromotion,
   CreateRoom,
   CreateTable,
   GenerateQrBatch,
@@ -33,6 +35,7 @@ import type {
   UpdateOutlet,
   UpdateOutletMenuItem,
   UpdateProperty,
+  UpdatePromotion,
   UpdateRoom,
   UpdateTable,
 } from '@hotelqr/contracts';
@@ -294,7 +297,15 @@ export class AdminOutletMenuService {
   async list(outletId: string) {
     return this.prisma.outletMenuItem.findMany({
       where: { outletId },
-      include: { menuItem: true, availability86s: true },
+      include: {
+        menuItem: true,
+        availability86s: true,
+        promotions: { orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }] },
+        recommendationsFrom: {
+          include: { target: { include: { menuItem: true } } },
+          orderBy: { sortOrder: 'asc' },
+        },
+      },
       orderBy: { sortOrder: 'asc' },
     });
   }
@@ -357,6 +368,124 @@ export class AdminOutletMenuService {
       });
     }
     return this.prisma.outletMenuItem.delete({ where: { id } });
+  }
+
+  async createPromotion(outletMenuItemId: string, data: CreatePromotion) {
+    const binding = await this.binding(outletMenuItemId);
+    this.assertPromotion(binding.priceMinor, data);
+    return this.prisma.promotion.create({
+      data: {
+        outletMenuItemId,
+        nameI18n: data.nameI18n,
+        priceMinor: data.priceMinor,
+        startsAt: data.startsAt ? new Date(data.startsAt) : null,
+        endsAt: data.endsAt ? new Date(data.endsAt) : null,
+        daysOfWeek: [...new Set(data.daysOfWeek)],
+        dailyStart: data.dailyStart,
+        dailyEnd: data.dailyEnd,
+        priority: data.priority,
+        isActive: data.isActive,
+      },
+    });
+  }
+
+  async updatePromotion(id: string, data: UpdatePromotion) {
+    const existing = await this.prisma.promotion.findUnique({
+      where: { id },
+      include: { outletMenuItem: true },
+    });
+    if (!existing) throw new NotFoundException('Promotion not found');
+    const merged = {
+      nameI18n: data.nameI18n ?? (existing.nameI18n as Record<string, string>),
+      priceMinor: data.priceMinor ?? existing.priceMinor,
+      startsAt:
+        data.startsAt === undefined
+          ? existing.startsAt
+          : data.startsAt
+            ? new Date(data.startsAt)
+            : null,
+      endsAt:
+        data.endsAt === undefined ? existing.endsAt : data.endsAt ? new Date(data.endsAt) : null,
+      daysOfWeek: data.daysOfWeek ?? existing.daysOfWeek,
+      dailyStart: data.dailyStart === undefined ? existing.dailyStart : data.dailyStart,
+      dailyEnd: data.dailyEnd === undefined ? existing.dailyEnd : data.dailyEnd,
+      priority: data.priority ?? existing.priority,
+      isActive: data.isActive ?? existing.isActive,
+    };
+    this.assertPromotion(existing.outletMenuItem.priceMinor, merged);
+    return this.prisma.promotion.update({ where: { id }, data: merged });
+  }
+
+  async deletePromotion(id: string) {
+    const result = await this.prisma.promotion.deleteMany({ where: { id } });
+    if (result.count !== 1) throw new NotFoundException('Promotion not found');
+    return { deleted: true };
+  }
+
+  async createRecommendation(sourceOutletMenuItemId: string, data: CreateMenuRecommendation) {
+    const [source, target] = await Promise.all([
+      this.binding(sourceOutletMenuItemId),
+      this.binding(data.targetOutletMenuItemId),
+    ]);
+    if (source.id === target.id || source.outletId !== target.outletId) {
+      throw new BadRequestException({
+        error: {
+          code: 'INVALID_RECOMMENDATION',
+          message: 'Recommendations must link two different items in the same outlet',
+        },
+      });
+    }
+    return this.prisma.menuRecommendation.upsert({
+      where: {
+        sourceOutletMenuItemId_targetOutletMenuItemId_type: {
+          sourceOutletMenuItemId,
+          targetOutletMenuItemId: data.targetOutletMenuItemId,
+          type: data.type,
+        },
+      },
+      create: { sourceOutletMenuItemId, ...data },
+      update: { sortOrder: data.sortOrder, isActive: true },
+    });
+  }
+
+  async deleteRecommendation(id: string) {
+    const result = await this.prisma.menuRecommendation.deleteMany({ where: { id } });
+    if (result.count !== 1) throw new NotFoundException('Recommendation not found');
+    return { deleted: true };
+  }
+
+  private async binding(id: string) {
+    const binding = await this.prisma.outletMenuItem.findUnique({ where: { id } });
+    if (!binding) throw new NotFoundException('Outlet menu item not found');
+    return binding;
+  }
+
+  private assertPromotion(
+    regularPriceMinor: number,
+    data: {
+      priceMinor: number;
+      startsAt: string | Date | null;
+      endsAt: string | Date | null;
+      dailyStart: string | null;
+      dailyEnd: string | null;
+    },
+  ) {
+    if (data.priceMinor >= regularPriceMinor) {
+      throw new BadRequestException({
+        error: {
+          code: 'INVALID_PROMO_PRICE',
+          message: 'Promotional price must be below regular price',
+        },
+      });
+    }
+    if ((data.dailyStart === null) !== (data.dailyEnd === null)) {
+      throw new BadRequestException('Daily promotion start and end must be provided together');
+    }
+    const startsAt = data.startsAt ? new Date(data.startsAt).getTime() : null;
+    const endsAt = data.endsAt ? new Date(data.endsAt).getTime() : null;
+    if (startsAt !== null && endsAt !== null && startsAt >= endsAt) {
+      throw new BadRequestException('Promotion end must be after its start');
+    }
   }
 }
 

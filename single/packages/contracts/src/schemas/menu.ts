@@ -69,6 +69,14 @@ export const OutletMenuItemSchema = z.object({
   description: z.string().nullable(),
   allergenDisclosure: z.string().nullable(),
   priceMinor: MoneyMinorSchema,
+  regularPriceMinor: MoneyMinorSchema,
+  promotion: z
+    .object({
+      id: z.string().uuid(),
+      name: z.string().min(1),
+      endsAt: z.string().datetime().nullable(),
+    })
+    .nullable(),
   currency: CurrencyCodeSchema,
   imageUrl: z.string().url().nullable(),
   allergenTags: z.array(AllergenTagSchema),
@@ -77,6 +85,19 @@ export const OutletMenuItemSchema = z.object({
   daypart: z.array(DaypartSchema),
   featured: z.boolean(),
   modifierGroups: z.array(ModifierGroupSchema),
+  recommendations: z.array(
+    z.object({
+      type: z.enum(['upsell', 'cross_sell']),
+      item: z.object({
+        id: z.string().uuid(),
+        name: z.string().min(1),
+        priceMinor: MoneyMinorSchema,
+        regularPriceMinor: MoneyMinorSchema,
+        currency: CurrencyCodeSchema,
+        imageUrl: z.string().url().nullable(),
+      }),
+    }),
+  ),
 });
 export type OutletMenuItem = z.infer<typeof OutletMenuItemSchema>;
 

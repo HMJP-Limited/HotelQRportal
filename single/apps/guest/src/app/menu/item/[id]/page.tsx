@@ -47,8 +47,18 @@ export default async function ItemPage({
       <article className="item-detail">
         <div className="menu-card__heading">
           <h1>{item.name}</h1>
-          <strong>{formatMoney(item.priceMinor, item.currency, language)}</strong>
+          <span className="price-stack">
+            <strong>{formatMoney(item.priceMinor, item.currency, language)}</strong>
+            {item.priceMinor !== item.regularPriceMinor ? (
+              <del>{formatMoney(item.regularPriceMinor, item.currency, language)}</del>
+            ) : null}
+          </span>
         </div>
+        {item.promotion ? (
+          <p className="promotion-badge">
+            {copy.promotion}: {item.promotion.name}
+          </p>
+        ) : null}
         {!item.available ? <p className="unavailable-badge">{copy.unavailable}</p> : null}
         {item.description ? <p className="item-description">{item.description}</p> : null}
         {item.allergenDisclosure ? (
@@ -58,6 +68,29 @@ export default async function ItemPage({
           </section>
         ) : null}
         <AddToCartForm item={item} />
+        {item.recommendations.length ? (
+          <section className="recommendations" aria-labelledby="recommendations-heading">
+            <h2 id="recommendations-heading">{copy.youMayAlsoLike}</h2>
+            <div className="recommendation-grid">
+              {item.recommendations.map((recommendation) => (
+                <Link
+                  key={`${recommendation.type}-${recommendation.item.id}`}
+                  href={`/menu/item/${recommendation.item.id}?lang=${language}`}
+                >
+                  <span>{copy[recommendation.type]}</span>
+                  <strong>{recommendation.item.name}</strong>
+                  <small>
+                    {formatMoney(
+                      recommendation.item.priceMinor,
+                      recommendation.item.currency,
+                      language,
+                    )}
+                  </small>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </article>
     </main>
   );

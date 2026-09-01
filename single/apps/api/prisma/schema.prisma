@@ -259,14 +259,55 @@ model OutletMenuItem {
   sortOrder           Int     @default(0)
   featured            Boolean @default(false)
 
-  outlet          Outlet           @relation(fields: [outletId], references: [id])
-  menuItem        MenuItem         @relation(fields: [menuItemId], references: [id])
-  availability86s Availability86[]
-  cartItems       CartItem[]
-  orderItems      OrderItem[]
+  outlet              Outlet               @relation(fields: [outletId], references: [id])
+  menuItem            MenuItem             @relation(fields: [menuItemId], references: [id])
+  availability86s     Availability86[]
+  cartItems           CartItem[]
+  orderItems          OrderItem[]
+  promotions          Promotion[]
+  recommendationsFrom MenuRecommendation[] @relation("recommendation_source")
+  recommendationsTo   MenuRecommendation[] @relation("recommendation_target")
 
   @@unique([outletId, menuItemId])
   @@map("outlet_menu_items")
+}
+
+model Promotion {
+  id               String    @id @default(uuid())
+  outletMenuItemId String
+  nameI18n         Json
+  priceMinor       Int
+  startsAt         DateTime?
+  endsAt           DateTime?
+  daysOfWeek       Int[]
+  dailyStart       String?
+  dailyEnd         String?
+  priority         Int       @default(0)
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id], onDelete: Cascade)
+
+  @@index([outletMenuItemId, isActive, startsAt, endsAt])
+  @@map("promotions")
+}
+
+model MenuRecommendation {
+  id                     String   @id @default(uuid())
+  sourceOutletMenuItemId String
+  targetOutletMenuItemId String
+  type                   String
+  sortOrder              Int      @default(0)
+  isActive               Boolean  @default(true)
+  createdAt              DateTime @default(now())
+
+  source OutletMenuItem @relation("recommendation_source", fields: [sourceOutletMenuItemId], references: [id], onDelete: Cascade)
+  target OutletMenuItem @relation("recommendation_target", fields: [targetOutletMenuItemId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceOutletMenuItemId, targetOutletMenuItemId, type])
+  @@index([targetOutletMenuItemId])
+  @@map("menu_recommendations")
 }
 
 model Availability86 {

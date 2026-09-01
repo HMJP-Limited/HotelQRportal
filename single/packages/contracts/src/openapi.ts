@@ -26,9 +26,11 @@ import { z } from 'zod';
 import {
   BindOutletMenuItemSchema,
   CreateMenuItemSchema,
+  CreateMenuRecommendationSchema,
   CreateMenuItemTranslationSchema,
   CreateOutletSchema,
   CreatePropertySchema,
+  CreatePromotionSchema,
   CreateRoomSchema,
   CreateTableSchema,
   GenerateQrBatchResponseSchema,
@@ -39,6 +41,7 @@ import {
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
   UpdatePropertySchema,
+  UpdatePromotionSchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
@@ -58,6 +61,8 @@ registry.registerComponent('securitySchemes', 'staffBearer', {
   scheme: 'bearer',
   bearerFormat: 'JWT',
 });
+const adminSecurity = [{ staffBearer: [] }];
+const idParams = z.object({ id: z.string().uuid() });
 
 /** POST /session — FR-GS-001 */
 registry.registerPath({
@@ -73,6 +78,54 @@ registry.registerPath({
     },
     400: { description: 'Invalid or revoked QR token' },
     429: { description: 'Rate-limited per QR token and per IP' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/outlet-menu/{id}/promotions',
+  tags: ['admin', 'manager', 'merchandising'],
+  summary: 'Create a bounded or recurring local-time promotion for an outlet item',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreatePromotionSchema } } },
+  },
+  responses: {
+    201: { description: 'Promotion created' },
+    400: { description: 'Invalid promotional price or schedule' },
+  },
+});
+
+registry.registerPath({
+  method: 'put',
+  path: '/api/v1/admin/promotions/{id}',
+  tags: ['admin', 'manager', 'merchandising'],
+  summary: 'Update or deactivate a promotion',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: UpdatePromotionSchema } } },
+  },
+  responses: {
+    200: { description: 'Promotion updated' },
+    403: { description: 'Out of outlet scope' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/outlet-menu/{id}/recommendations',
+  tags: ['admin', 'manager', 'merchandising'],
+  summary: 'Attach an outlet-scoped upsell or cross-sell recommendation',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreateMenuRecommendationSchema } } },
+  },
+  responses: {
+    201: { description: 'Recommendation saved' },
+    400: { description: 'Items are identical or belong to different outlets' },
   },
 });
 
@@ -142,9 +195,6 @@ registry.registerPath({
     404: { description: 'Item is not in the session outlet' },
   },
 });
-
-const adminSecurity = [{ staffBearer: [] }];
-const idParams = z.object({ id: z.string().uuid() });
 
 for (const definition of [
   {

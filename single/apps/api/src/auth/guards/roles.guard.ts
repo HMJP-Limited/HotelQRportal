@@ -103,6 +103,26 @@ export class RolesGuard implements CanActivate {
       return item ? { propertyId: item.outlet.propertyId, outletId: item.outlet.id } : null;
     }
 
+    if (/\/promotions\/:id/.test(route) && params.id) {
+      const promotion = await this.prisma.promotion.findUnique({
+        where: { id: String(params.id) },
+        select: {
+          outletMenuItem: { select: { outlet: { select: { id: true, propertyId: true } } } },
+        },
+      });
+      const outlet = promotion?.outletMenuItem.outlet;
+      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
+    }
+
+    if (/\/recommendations\/:id/.test(route) && params.id) {
+      const recommendation = await this.prisma.menuRecommendation.findUnique({
+        where: { id: String(params.id) },
+        select: { source: { select: { outlet: { select: { id: true, propertyId: true } } } } },
+      });
+      const outlet = recommendation?.source.outlet;
+      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
+    }
+
     if (/\/orders\/:id/.test(route) && params.id) {
       const order = await this.prisma.order.findUnique({
         where: { id: String(params.id) },

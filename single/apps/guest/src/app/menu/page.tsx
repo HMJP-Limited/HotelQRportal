@@ -144,9 +144,19 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             <div className="menu-card__body">
               <div className="menu-card__heading">
                 <h2>{item.name}</h2>
-                <strong>{formatMoney(item.priceMinor, item.currency, menu.language)}</strong>
+                <Price
+                  price={item.priceMinor}
+                  regular={item.regularPriceMinor}
+                  currency={item.currency}
+                  language={menu.language}
+                />
               </div>
               {item.featured ? <span className="featured-badge">{copy.featured}</span> : null}
+              {item.promotion ? (
+                <span className="promotion-badge">
+                  {copy.promotion}: {item.promotion.name}
+                </span>
+              ) : null}
               {item.description ? <p>{item.description}</p> : null}
               <TagList label={copy.dietary} values={item.dietaryTags} tone="positive" />
               <TagList label={copy.allergens} values={item.allergenTags} tone="warning" />
@@ -158,6 +168,25 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
         ))}
       </section>
     </main>
+  );
+}
+
+function Price({
+  price,
+  regular,
+  currency,
+  language,
+}: {
+  price: string;
+  regular: string;
+  currency: string;
+  language: string;
+}) {
+  return (
+    <span className="price-stack">
+      <strong>{formatMoney(price, currency, language)}</strong>
+      {price !== regular ? <del>{formatMoney(regular, currency, language)}</del> : null}
+    </span>
   );
 }
 

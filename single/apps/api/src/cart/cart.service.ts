@@ -12,6 +12,7 @@ import type {
   UpdateCartItemInput,
 } from '@hotelqr/contracts';
 import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.js';
+import { effectivePriceMinor } from '../menu/promotion.js';
 import { PricingService } from './pricing.service.js';
 
 type CartValidationError = { code: string; message: string; itemId?: string };
@@ -45,7 +46,7 @@ export class CartService {
     this.requireAllergenAcknowledgement(selection.missingAcknowledgements);
 
     const price = this.pricing.computeLinePrice(
-      menuItem.priceMinor,
+      effectivePriceMinor(menuItem, menuItem.outlet.property.timeZone),
       input.quantity,
       selection.modifierDeltas,
     );
@@ -96,7 +97,7 @@ export class CartService {
     );
     this.requireAllergenAcknowledgement(selection.missingAcknowledgements);
     const price = this.pricing.computeLinePrice(
-      menuItem.priceMinor,
+      effectivePriceMinor(menuItem, menuItem.outlet.property.timeZone),
       quantity,
       selection.modifierDeltas,
     );
@@ -196,7 +197,7 @@ export class CartService {
           item.allergenAcknowledgements,
         );
         const expected = this.pricing.computeLinePrice(
-          menuItem.priceMinor,
+          effectivePriceMinor(menuItem, menuItem.outlet.property.timeZone, at),
           item.quantity,
           selection.modifierDeltas,
         );
@@ -352,6 +353,7 @@ export class CartService {
         availability86s: {
           where: { OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
         },
+        promotions: true,
       },
     });
   }

@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import type { LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { availableDayparts, parseItemDayparts, resolveActiveDaypart } from './daypart.js';
+import { localisedPromotionName, resolvePromotion } from './promotion.js';
 
 @Injectable()
 export class MenuService {
@@ -51,6 +52,7 @@ export class MenuService {
         availability86s: {
           where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         },
+        promotions: true,
       },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
@@ -63,7 +65,7 @@ export class MenuService {
       })
       .filter((item) => !filterAllergens.some((tag) => item.menuItem.allergenTags.includes(tag)))
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
-      .map((item) => this.formatItem(item, resolvedLanguage));
+      .map((item) => this.formatItem(item, resolvedLanguage, outlet.property.timeZone));
 
     return {
       propertyId: outlet.propertyId,
@@ -113,6 +115,32 @@ export class MenuService {
         availability86s: {
           where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         },
+        promotions: true,
+        recommendationsFrom: {
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            target: {
+              include: {
+                menuItem: {
+                  include: {
+                    translations: {
+                      where: {
+                        language: { in: this.languageFallbacks(resolvedLanguage) },
+                        status: 'approved',
+                      },
+                      orderBy: { version: 'desc' },
+                    },
+                  },
+                },
+                promotions: true,
+                availability86s: {
+                  where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+                },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -124,8 +152,26 @@ export class MenuService {
 
     const daypart = resolveActiveDaypart(item.outlet.daypartConfig, item.outlet.property.timeZone);
     const windows = parseItemDayparts(item.availabilityWindows);
+    const recommendations = item.recommendationsFrom
+      .filter((recommendation) => {
+        const targetWindows = parseItemDayparts(recommendation.target.availabilityWindows);
+        return (
+          recommendation.target.isAvailable &&
+          recommendation.target.availability86s.length === 0 &&
+          (targetWindows.includes('all_day') || targetWindows.includes(daypart))
+        );
+      })
+      .map((recommendation) => ({
+        type: recommendation.type,
+        item: this.formatRecommendation(
+          recommendation.target,
+          resolvedLanguage,
+          item.outlet.property.timeZone,
+        ),
+      }));
     return {
-      ...this.formatItem(item, resolvedLanguage),
+      ...this.formatItem(item, resolvedLanguage, item.outlet.property.timeZone),
+      recommendations,
       available:
         item.isAvailable &&
         item.availability86s.length === 0 &&
@@ -135,8 +181,9 @@ export class MenuService {
     };
   }
 
-  private formatItem(item: any, language: LanguageTag) {
+  private formatItem(item: any, language: LanguageTag, timeZone: string) {
     const translation = this.translation(item.menuItem.translations, language);
+    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
     return {
       id: item.id,
       menuItemId: item.menuItem.id,
@@ -144,7 +191,15 @@ export class MenuService {
       description:
         translation?.description ?? this.localised(item.menuItem.baseDescI18n, language, null),
       allergenDisclosure: translation?.allergenDisclosure ?? null,
-      priceMinor: String(item.priceMinor),
+      priceMinor: String(promotion?.priceMinor ?? item.priceMinor),
+      regularPriceMinor: String(item.priceMinor),
+      promotion: promotion
+        ? {
+            id: promotion.id,
+            name: localisedPromotionName(promotion.nameI18n, language),
+            endsAt: promotion.endsAt?.toISOString() ?? null,
+          }
+        : null,
       currency: item.currency,
       imageUrl: item.menuItem.imageUrl,
       allergenTags: item.menuItem.allergenTags,
@@ -165,6 +220,20 @@ export class MenuService {
           allergenTags: option.allergenTags,
         })),
       })),
+      recommendations: [],
+    };
+  }
+
+  private formatRecommendation(item: any, language: LanguageTag, timeZone: string) {
+    const translation = this.translation(item.menuItem.translations, language);
+    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    return {
+      id: item.id,
+      name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),
+      priceMinor: String(promotion?.priceMinor ?? item.priceMinor),
+      regularPriceMinor: String(item.priceMinor),
+      currency: item.currency,
+      imageUrl: item.menuItem.imageUrl,
     };
   }
 
