@@ -6,7 +6,8 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { DaypartOverrideInputSchema } from '@hotelqr/contracts';
-import type { DaypartOverrideInput } from '@hotelqr/contracts';
+import { DeliveryExceptionInputSchema } from '@hotelqr/contracts';
+import type { DaypartOverrideInput, DeliveryExceptionInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 
 @Controller('api/v1/staff')
@@ -119,6 +120,12 @@ export class StaffController {
     return this.staffService.getReadyQueue(outletId, user.id);
   }
 
+  @Get('outlet/:id/replacement-items')
+  @Roles('runner', 'manager', 'property_admin', 'group_admin')
+  getReplacementItems(@Param('id') outletId: string) {
+    return this.staffService.getReplacementItems(outletId);
+  }
+
   @Post('orders/:id/claim')
   @Roles('runner', 'manager')
   claimOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
@@ -138,12 +145,33 @@ export class StaffController {
   }
 
   @Post('orders/:id/partial-void')
-  @Roles('runner', 'manager')
+  @Roles('runner', 'manager', 'property_admin', 'group_admin')
   partialVoid(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { itemIds: string[]; reason: string },
   ) {
-    return this.staffService.partialVoid(id, body.itemIds, body.reason, user.id);
+    return this.staffService.partialVoid(
+      id,
+      body.itemIds,
+      body.reason,
+      user.id,
+      user.roles.some((role) => ['manager', 'property_admin', 'group_admin'].includes(role.role)),
+    );
+  }
+
+  @Post('orders/:id/delivery-exception')
+  @Roles('runner', 'manager', 'property_admin', 'group_admin')
+  markDeliveryException(
+    @Param('id') id: string,
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(DeliveryExceptionInputSchema)) body: DeliveryExceptionInput,
+  ) {
+    return this.staffService.markDeliveryException(
+      id,
+      body,
+      user.id,
+      user.roles.some((role) => ['manager', 'property_admin', 'group_admin'].includes(role.role)),
+    );
   }
 }

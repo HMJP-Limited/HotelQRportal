@@ -24,11 +24,32 @@ interface RunnerTicket {
   claimedByStaff: string | null;
   roomId: string | null;
   tableId: string | null;
+  room: {
+    number: string;
+    floor: string | null;
+    wing: string | null;
+    section: string | null;
+    directions: string | null;
+    mapUrl: string | null;
+  } | null;
+  table: {
+    label: string;
+    section: string | null;
+    directions: string | null;
+    mapUrl: string | null;
+  } | null;
   items: Array<{
     id: string;
     quantity: number;
+    outletMenuItemId: string;
+    status: string;
     menuItemSnapshot: { name?: string; allergenTags?: string[] };
   }>;
+}
+interface ReplacementItem {
+  id: string;
+  name: string;
+  allergenTags: string[];
 }
 interface ServiceRequest {
   id: string;
@@ -44,6 +65,7 @@ function RunnerPage() {
   const client = useQueryClient();
   const user = currentUser();
   const [outletId, setOutletId] = useState('');
+  const [substitutes, setSubstitutes] = useState<Record<string, string>>({});
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
@@ -62,6 +84,11 @@ function RunnerPage() {
     queryFn: () => api<ServiceRequest[]>(`/api/v1/staff/service-requests?outletId=${outletId}`),
     enabled: Boolean(outletId),
     refetchInterval: 15_000,
+  });
+  const replacements = useQuery({
+    queryKey: ['replacement-items', outletId],
+    queryFn: () => api<ReplacementItem[]>(`/api/v1/staff/outlet/${outletId}/replacement-items`),
+    enabled: Boolean(outletId),
   });
   useEffect(() => {
     if (!outletId) return;
@@ -82,7 +109,11 @@ function RunnerPage() {
     };
   }, [client, outletId]);
   const action = useMutation({
-    mutationFn: (path: string) => api(path, { method: 'POST' }),
+    mutationFn: (operation: string | { path: string; body?: unknown }) => {
+      const path = typeof operation === 'string' ? operation : operation.path;
+      const body = typeof operation === 'string' ? undefined : operation.body;
+      return api(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined });
+    },
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['runner', outletId] }),
@@ -172,15 +203,122 @@ function RunnerPage() {
                   <h2>{ticket.status.replaceAll('_', ' ')}</h2>
                 </div>
                 <strong>
-                  {ticket.roomId ? 'Room order' : ticket.tableId ? 'Table order' : 'Outlet pickup'}
+                  {ticket.room
+                    ? `Room ${ticket.room.number}`
+                    : ticket.table
+                      ? `Table ${ticket.table.label}`
+                      : 'Outlet pickup'}
                 </strong>
               </header>
+              {ticket.room || ticket.table ? (
+                <section className="delivery-directions">
+                  <strong>
+                    {ticket.room
+                      ? [
+                          ticket.room.floor ? `Floor ${ticket.room.floor}` : null,
+                          ticket.room.wing,
+                          ticket.room.section,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : (ticket.table?.section ?? 'Dining room')}
+                  </strong>
+                  {(ticket.room ?? ticket.table)?.directions ? (
+                    <p>{(ticket.room ?? ticket.table)?.directions}</p>
+                  ) : null}
+                  {(ticket.room ?? ticket.table)?.mapUrl ? (
+                    <a
+                      href={(ticket.room ?? ticket.table)!.mapUrl!}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open property map
+                    </a>
+                  ) : null}
+                </section>
+              ) : null}
               <ul>
                 {ticket.items.map((item) => (
                   <li key={item.id}>
-                    {item.quantity} × {item.menuItemSnapshot.name ?? 'Item'}
+                    <span>
+                      {item.quantity} × {item.menuItemSnapshot.name ?? 'Item'} · {item.status}
+                    </span>
                     {item.menuItemSnapshot.allergenTags?.length ? (
                       <em>Allergens: {item.menuItemSnapshot.allergenTags.join(', ')}</em>
+                    ) : null}
+                    {mine && !['missing', 'substituted', 'void'].includes(item.status) ? (
+                      <div className="delivery-exception-actions">
+                        <button
+                          disabled={action.isPending}
+                          onClick={() => {
+                            const reason = window.prompt('Why is this item missing?');
+                            if (reason?.trim()) {
+                              action.mutate({
+                                path: `/api/v1/staff/orders/${ticket.id}/delivery-exception`,
+                                body: {
+                                  itemId: item.id,
+                                  type: 'missing',
+                                  reason,
+                                  substituteOutletMenuItemId: null,
+                                  allergenAcknowledgements: [],
+                                },
+                              });
+                            }
+                          }}
+                        >
+                          Mark missing
+                        </button>
+                        <select
+                          aria-label={`Replacement for ${item.menuItemSnapshot.name ?? 'item'}`}
+                          value={substitutes[item.id] ?? ''}
+                          onChange={(event) =>
+                            setSubstitutes((value) => ({ ...value, [item.id]: event.target.value }))
+                          }
+                        >
+                          <option value="">Replacement…</option>
+                          {(replacements.data ?? [])
+                            .filter((candidate) => candidate.id !== item.outletMenuItemId)
+                            .map((candidate) => (
+                              <option key={candidate.id} value={candidate.id}>
+                                {candidate.name}
+                                {candidate.allergenTags.length
+                                  ? ` (allergens: ${candidate.allergenTags.join(', ')})`
+                                  : ''}
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          disabled={action.isPending || !substitutes[item.id]}
+                          onClick={() => {
+                            const replacement = replacements.data?.find(
+                              (candidate) => candidate.id === substitutes[item.id],
+                            );
+                            if (
+                              replacement?.allergenTags.length &&
+                              !window.confirm(
+                                `Confirm the guest explicitly accepted these replacement allergens: ${replacement.allergenTags.join(', ')}`,
+                              )
+                            ) {
+                              return;
+                            }
+                            const reason = window.prompt('Record guest agreement or reason');
+                            if (reason?.trim()) {
+                              action.mutate({
+                                path: `/api/v1/staff/orders/${ticket.id}/delivery-exception`,
+                                body: {
+                                  itemId: item.id,
+                                  type: 'substituted',
+                                  reason,
+                                  substituteOutletMenuItemId: substitutes[item.id],
+                                  allergenAcknowledgements: replacement?.allergenTags ?? [],
+                                },
+                              });
+                            }
+                          }}
+                        >
+                          Mark substituted
+                        </button>
+                      </div>
                     ) : null}
                   </li>
                 ))}
@@ -206,6 +344,13 @@ function RunnerPage() {
                     onClick={() => action.mutate(`/api/v1/staff/orders/${ticket.id}/delivered`)}
                   >
                     Delivered
+                  </button>
+                ) : mine && ticket.status === 'partial_void' ? (
+                  <button
+                    disabled={action.isPending}
+                    onClick={() => action.mutate(`/api/v1/staff/orders/${ticket.id}/out`)}
+                  >
+                    Resume delivery
                   </button>
                 ) : (
                   <span>Claimed by another runner</span>

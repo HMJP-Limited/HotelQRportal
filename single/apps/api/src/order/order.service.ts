@@ -32,7 +32,7 @@ export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   accepted: ['preparing', 'cancelled'],
   preparing: ['ready', 'partial_void', 'cancelled'],
   ready: ['out_for_delivery', 'partial_void'],
-  out_for_delivery: ['delivered'],
+  out_for_delivery: ['delivered', 'partial_void'],
   delivered: ['completed', 'completed_with_comp'],
   completed: [],
   cancelled: [],

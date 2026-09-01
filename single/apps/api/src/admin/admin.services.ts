@@ -908,25 +908,36 @@ export class AdminPrivacyService {
     });
     if (!user) throw new NotFoundException('User not found');
     this.assertCanAdminister(actor, user);
-    const [auditLogs, orderEvents, operationalAssignments, consentRecords] = await Promise.all([
-      this.prisma.auditLog.findMany({
-        where: { OR: [{ actorId: userId }, { targetType: 'user', targetId: userId }] },
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.orderEvent.findMany({
-        where: { actorId: userId },
-        orderBy: { createdAt: 'asc' },
-      }),
-      this.prisma.managerActionRequest.findMany({
-        where: { OR: [{ requestedBy: userId }, { approvedBy: userId }] },
-        orderBy: { requestedAt: 'asc' },
-      }),
-      this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
-    ]);
+    const [auditLogs, orderEvents, operationalAssignments, deliveryExceptions, consentRecords] =
+      await Promise.all([
+        this.prisma.auditLog.findMany({
+          where: { OR: [{ actorId: userId }, { targetType: 'user', targetId: userId }] },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.orderEvent.findMany({
+          where: { actorId: userId },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.managerActionRequest.findMany({
+          where: { OR: [{ requestedBy: userId }, { approvedBy: userId }] },
+          orderBy: { requestedAt: 'asc' },
+        }),
+        this.prisma.deliveryException.findMany({
+          where: { createdBy: userId },
+          orderBy: { createdAt: 'asc' },
+        }),
+        this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+      ]);
     const exportBundle = {
       generatedAt: new Date().toISOString(),
       subject: user,
-      activity: { auditLogs, orderEvents, managerActions: operationalAssignments, consentRecords },
+      activity: {
+        auditLogs,
+        orderEvents,
+        managerActions: operationalAssignments,
+        deliveryExceptions,
+        consentRecords,
+      },
       exclusions: [
         'Password hashes, MFA secrets, and encryption keys are security credentials and are not exported.',
         'Payment card data is held by the configured payment service provider.',
@@ -944,6 +955,7 @@ export class AdminPrivacyService {
           auditLogs: auditLogs.length,
           orderEvents: orderEvents.length,
           managerActions: operationalAssignments.length,
+          deliveryExceptions: deliveryExceptions.length,
           consentRecords: consentRecords.length,
         },
       },
@@ -1002,6 +1014,10 @@ export class AdminPrivacyService {
         tx.managerActionRequest.updateMany({
           where: { requestedBy: userId },
           data: { requestedBy: pseudonym },
+        }),
+        tx.deliveryException.updateMany({
+          where: { createdBy: userId },
+          data: { createdBy: pseudonym },
         }),
         tx.managerActionRequest.updateMany({
           where: { approvedBy: userId },

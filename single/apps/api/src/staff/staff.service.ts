@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import type { DeliveryExceptionInput } from '@hotelqr/contracts';
 import { OrderService } from '../order/order.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -430,15 +431,46 @@ export class StaffService {
       where: {
         outletId,
         isSynthetic: false,
-        OR: [{ status: 'ready' }, { status: 'out_for_delivery', claimedByStaff: runnerId }],
+        OR: [
+          { status: 'ready' },
+          { status: { in: ['out_for_delivery', 'partial_void'] }, claimedByStaff: runnerId },
+        ],
       },
-      include: { items: true },
+      include: { items: true, room: true, table: true, deliveryExceptions: true },
       orderBy: { readyAt: 'asc' },
+    });
+  }
+
+  async getReplacementItems(outletId: string) {
+    const items = await this.prisma.outletMenuItem.findMany({
+      where: {
+        outletId,
+        isAvailable: true,
+        menuItem: { isActive: true },
+        availability86s: { none: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } },
+      },
+      include: { menuItem: true },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    });
+    return items.map((item) => {
+      const names = item.menuItem.baseNameI18n as Record<string, string>;
+      return {
+        id: item.id,
+        name: names.en ?? Object.values(names)[0] ?? 'Menu item',
+        allergenTags: item.menuItem.allergenTags,
+      };
     });
   }
 
   /** POST /staff/orders/:id/claim — runner claims ticket (FR-RN-002). */
   async claimOrder(orderId: string, runnerId: string) {
+    const current = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (
+      current?.claimedByStaff === runnerId &&
+      ['ready', 'partial_void'].includes(current.status)
+    ) {
+      return this.orderService.getOrder(orderId);
+    }
     const claimed = await this.prisma.order.updateMany({
       where: { id: orderId, status: 'ready', claimedByStaff: null },
       data: { claimedByStaff: runnerId, claimedAt: new Date() },
@@ -520,23 +552,271 @@ export class StaffService {
   }
 
   /** POST /staff/orders/:id/partial-void — void specific line items (FR-RN-005). */
-  async partialVoid(orderId: string, itemIds: string[], reason: string, actorId: string) {
+  async partialVoid(
+    orderId: string,
+    itemIds: string[],
+    reason: string,
+    actorId: string,
+    canOverrideClaim = false,
+  ) {
+    if (!itemIds.length || new Set(itemIds).size !== itemIds.length) {
+      throw new BadRequestException('At least one unique order item is required');
+    }
+    let result;
     for (const itemId of itemIds) {
-      await this.prisma.orderItem.update({
-        where: { id: itemId },
-        data: { status: 'void', voidReason: reason },
+      result = await this.markDeliveryException(
+        orderId,
+        {
+          itemId,
+          type: 'missing',
+          reason,
+          substituteOutletMenuItemId: null,
+          allergenAcknowledgements: [],
+        },
+        actorId,
+        canOverrideClaim,
+      );
+    }
+    return result ?? this.orderService.getOrder(orderId);
+  }
+
+  async markDeliveryException(
+    orderId: string,
+    input: DeliveryExceptionInput,
+    actorId: string,
+    canOverrideClaim: boolean,
+  ) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { items: true },
+    });
+    if (!order || !['ready', 'out_for_delivery', 'partial_void'].includes(order.status)) {
+      throw new BadRequestException('Delivery exceptions require an active runner ticket');
+    }
+    if (!canOverrideClaim && order.claimedByStaff !== actorId) {
+      throw new BadRequestException('Only the runner who claimed this ticket may resolve an item');
+    }
+
+    const prior = await this.prisma.deliveryException.findUnique({
+      where: { orderItemId: input.itemId },
+    });
+    if (prior) {
+      if (prior.orderId !== orderId || prior.type !== input.type) {
+        throw new BadRequestException('This item already has a different delivery resolution');
+      }
+      await this.executeDeliveryException(prior.id);
+      return this.orderService.getOrder(orderId);
+    }
+    const item = order.items.find((candidate) => candidate.id === input.itemId);
+    if (!item || ['missing', 'substituted', 'void'].includes(item.status)) {
+      throw new BadRequestException('Order item is unavailable for delivery resolution');
+    }
+
+    let substituteSnapshot: Prisma.InputJsonValue | undefined;
+    if (input.type === 'substituted') {
+      const substitute = await this.prisma.outletMenuItem.findFirst({
+        where: {
+          id: input.substituteOutletMenuItemId!,
+          outletId: order.outletId,
+          isAvailable: true,
+          menuItem: { isActive: true },
+          availability86s: {
+            none: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+          },
+        },
+        include: { menuItem: true },
+      });
+      if (!substitute || substitute.id === item.outletMenuItemId) {
+        throw new BadRequestException('Choose a different available replacement from this outlet');
+      }
+      const acknowledgements = new Set(input.allergenAcknowledgements);
+      const unacknowledged = substitute.menuItem.allergenTags.filter(
+        (allergen) => !acknowledgements.has(allergen as never),
+      );
+      if (unacknowledged.length) {
+        throw new BadRequestException({
+          error: {
+            code: 'SUBSTITUTE_ALLERGEN_ACK_REQUIRED',
+            message: 'Confirm allergen disclosure before recording this replacement',
+            details: { allergens: unacknowledged },
+          },
+        });
+      }
+      const names = substitute.menuItem.baseNameI18n as Record<string, string>;
+      substituteSnapshot = {
+        outletMenuItemId: substitute.id,
+        name: names.en ?? Object.values(names)[0] ?? 'Replacement item',
+        priceMinor: substitute.priceMinor,
+        currency: substitute.currency,
+        allergenTags: substitute.menuItem.allergenTags,
+        dietaryTags: substitute.menuItem.dietaryTags,
+        allergenAcknowledgements: input.allergenAcknowledgements,
+      };
+    }
+
+    let exception;
+    try {
+      exception = await this.prisma.$transaction(async (tx) => {
+        const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+        const adjustment = input.type === 'missing' ? this.missingAdjustment(fresh, item) : null;
+        const created = await tx.deliveryException.create({
+          data: {
+            orderId,
+            orderItemId: item.id,
+            type: input.type,
+            reason: input.reason,
+            substituteOutletMenuItemId: input.substituteOutletMenuItemId,
+            substituteSnapshot,
+            adjustmentMinor: adjustment?.adjustmentMinor ?? 0,
+            createdBy: actorId,
+          },
+        });
+        await tx.orderItem.update({
+          where: { id: item.id },
+          data: { status: input.type, voidReason: input.reason },
+        });
+        const nextStatus = input.type === 'missing' ? 'partial_void' : fresh.status;
+        const updated = await tx.order.updateMany({
+          where: { id: orderId, revision: fresh.revision },
+          data: {
+            status: nextStatus,
+            revision: { increment: 1 },
+            ...(adjustment
+              ? {
+                  subtotalMinor: adjustment.subtotalMinor,
+                  taxMinor: adjustment.taxMinor,
+                  serviceChargeMinor: adjustment.serviceChargeMinor,
+                  totalMinor: adjustment.totalMinor,
+                  financialRevision: { increment: 1 },
+                }
+              : {}),
+          },
+        });
+        if (updated.count !== 1) throw new BadRequestException('Ticket changed; refresh and retry');
+        await tx.orderEvent.create({
+          data: {
+            orderId,
+            fromStatus: fresh.status,
+            toStatus: nextStatus,
+            actorType: 'runner',
+            actorId,
+            note: `${input.type}: ${input.reason}`,
+            revision: fresh.revision + 1,
+          },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      exception = await this.prisma.deliveryException.findUniqueOrThrow({
+        where: { orderItemId: item.id },
       });
     }
 
+    await this.executeDeliveryException(exception.id);
+    const updatedOrder = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    this.realtime.emitOrderUpdated(
+      updatedOrder.outletId,
+      await this.orderService.getOrder(orderId),
+    );
+    if (updatedOrder.guestSessionId) {
+      this.realtime.emitOrderStatus(
+        updatedOrder.guestSessionId,
+        updatedOrder.propertyId,
+        updatedOrder.outletId,
+        { orderId, status: updatedOrder.status, revision: updatedOrder.revision },
+      );
+      void this.notifications.sendPushNotification(updatedOrder.guestSessionId, {
+        title: input.type === 'missing' ? 'Order adjustment' : 'Item substituted',
+        body:
+          input.type === 'missing'
+            ? 'A missing item was removed and the related charge is being refunded.'
+            : 'Your runner recorded an agreed replacement item.',
+        orderId,
+        type: `delivery.${input.type}`,
+      });
+    }
     await this.audit.log({
       actorId,
       actorType: 'runner',
-      action: 'order.partial_void',
-      targetType: 'order',
-      targetId: orderId,
-      after: { voidedItems: itemIds, reason },
+      action: `order.delivery_${input.type}`,
+      targetType: 'order_item',
+      targetId: item.id,
+      after: { orderId, exceptionId: exception.id, reason: input.reason },
     });
-
     return this.orderService.getOrder(orderId);
+  }
+
+  private missingAdjustment(
+    order: {
+      subtotalMinor: number;
+      taxMinor: number;
+      serviceChargeMinor: number;
+      tipMinor: number | null;
+      totalMinor: number;
+    },
+    item: { linePriceMinor: number },
+  ) {
+    const subtotalMinor = Math.max(0, order.subtotalMinor - item.linePriceMinor);
+    const ratio = order.subtotalMinor > 0 ? subtotalMinor / order.subtotalMinor : 0;
+    const taxMinor = Math.round(order.taxMinor * ratio);
+    const serviceChargeMinor = Math.round(order.serviceChargeMinor * ratio);
+    const totalMinor = subtotalMinor + serviceChargeMinor + (order.tipMinor ?? 0);
+    return {
+      subtotalMinor,
+      taxMinor,
+      serviceChargeMinor,
+      totalMinor,
+      adjustmentMinor: Math.max(0, order.totalMinor - totalMinor),
+    };
+  }
+
+  private async executeDeliveryException(id: string) {
+    const exception = await this.prisma.deliveryException.findUnique({
+      where: { id },
+      include: { order: { include: { payments: { orderBy: { createdAt: 'asc' } } } } },
+    });
+    if (!exception || exception.status === 'completed') return exception;
+    try {
+      if (exception.type === 'missing' && exception.adjustmentMinor > 0) {
+        if (exception.order.paymentMethod === 'card') {
+          let remaining = exception.adjustmentMinor;
+          for (const payment of exception.order.payments) {
+            const available = payment.amountMinor - (payment.refundedAmountMinor ?? 0);
+            if (
+              ['captured', 'refund_pending', 'refund_unknown', 'refunded'].includes(
+                payment.status,
+              ) &&
+              available > 0 &&
+              remaining > 0
+            ) {
+              const amount = Math.min(available, remaining);
+              await this.payments.refund(
+                payment.id,
+                amount,
+                `delivery-exception:${exception.id}:${payment.id}`,
+              );
+              remaining -= amount;
+            }
+          }
+          if (remaining > 0) throw new BadRequestException('Captured funds are insufficient');
+        } else if (exception.order.paymentMethod === 'room_charge') {
+          await this.pms.reverseFolio(exception.orderId);
+          await this.pms.postFolio(exception.orderId);
+        }
+      }
+      return await this.prisma.deliveryException.update({
+        where: { id },
+        data: { status: 'completed', executionError: null, completedAt: new Date() },
+      });
+    } catch (error) {
+      await this.prisma.deliveryException.update({
+        where: { id },
+        data: { status: 'failed', executionError: (error as Error).message.slice(0, 1000) },
+      });
+      throw error;
+    }
   }
 }

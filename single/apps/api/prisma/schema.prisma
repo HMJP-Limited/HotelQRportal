@@ -70,7 +70,10 @@ model Room {
   propertyId String
   number     String
   floor      String?
+  wing       String?
   section    String?
+  directions String?
+  mapUrl     String?
   qrToken    String?  @unique
   createdAt  DateTime @default(now())
 
@@ -79,6 +82,7 @@ model Room {
   qrTokens        QrToken[]
   stays           RoomStay[]
   serviceRequests ServiceRequest[]
+  orders          Order[]          @relation("order_room")
 
   @@unique([propertyId, number])
   @@map("rooms")
@@ -103,18 +107,21 @@ model RoomStay {
 }
 
 model Table {
-  id        String   @id @default(uuid())
-  outletId  String
-  label     String
-  qrToken   String?  @unique
-  section   String?
-  seats     Int?
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  outletId   String
+  label      String
+  qrToken    String?  @unique
+  section    String?
+  directions String?
+  mapUrl     String?
+  seats      Int?
+  createdAt  DateTime @default(now())
 
   outlet          Outlet           @relation(fields: [outletId], references: [id])
   guestSessions   GuestSession[]
   qrTokens        QrToken[]
   serviceRequests ServiceRequest[]
+  orders          Order[]          @relation("order_table")
 
   @@unique([outletId, label])
   @@map("tables")
@@ -262,14 +269,15 @@ model OutletMenuItem {
   featured            Boolean @default(false)
   kitchenStation      String  @default("general")
 
-  outlet              Outlet               @relation(fields: [outletId], references: [id])
-  menuItem            MenuItem             @relation(fields: [menuItemId], references: [id])
-  availability86s     Availability86[]
-  cartItems           CartItem[]
-  orderItems          OrderItem[]
-  promotions          Promotion[]
-  recommendationsFrom MenuRecommendation[] @relation("recommendation_source")
-  recommendationsTo   MenuRecommendation[] @relation("recommendation_target")
+  outlet                Outlet               @relation(fields: [outletId], references: [id])
+  menuItem              MenuItem             @relation(fields: [menuItemId], references: [id])
+  availability86s       Availability86[]
+  cartItems             CartItem[]
+  orderItems            OrderItem[]
+  promotions            Promotion[]
+  recommendationsFrom   MenuRecommendation[] @relation("recommendation_source")
+  recommendationsTo     MenuRecommendation[] @relation("recommendation_target")
+  deliverySubstitutions DeliveryException[]
 
   @@unique([outletId, menuItemId])
   @@map("outlet_menu_items")
@@ -447,17 +455,20 @@ model Order {
   notes                  String?
   kdsNotifiedAt          DateTime?
 
-  items          OrderItem[]
-  events         OrderEvent[]
-  payments       Payment[]
-  pmsPostings    PmsPosting[]
-  firsRecords    FirsInvoiceRecord[]
-  managerActions ManagerActionRequest[]
-  review         OrderReview?
-  property       Property               @relation(fields: [propertyId], references: [id])
-  outlet         Outlet                 @relation(fields: [outletId], references: [id])
-  guestSession   GuestSession?          @relation(fields: [guestSessionId], references: [id])
-  roomStay       RoomStay?              @relation(fields: [roomStayId], references: [id])
+  items              OrderItem[]
+  events             OrderEvent[]
+  payments           Payment[]
+  pmsPostings        PmsPosting[]
+  firsRecords        FirsInvoiceRecord[]
+  managerActions     ManagerActionRequest[]
+  deliveryExceptions DeliveryException[]
+  review             OrderReview?
+  property           Property               @relation(fields: [propertyId], references: [id])
+  outlet             Outlet                 @relation(fields: [outletId], references: [id])
+  guestSession       GuestSession?          @relation(fields: [guestSessionId], references: [id])
+  roomStay           RoomStay?              @relation(fields: [roomStayId], references: [id])
+  room               Room?                  @relation("order_room", fields: [roomId], references: [id], onDelete: SetNull)
+  table              Table?                 @relation("order_table", fields: [tableId], references: [id], onDelete: SetNull)
 
   @@unique([outletId, number])
   @@index([propertyId, status])
@@ -535,20 +546,45 @@ model ManagerActionRequest {
 }
 
 model OrderItem {
-  id               String  @id @default(uuid())
-  orderId          String
-  outletMenuItemId String
-  menuItemSnapshot Json
-  quantity         Int
-  unitPriceMinor   Int
-  linePriceMinor   Int
-  status           String  @default("pending")
-  voidReason       String?
+  id                String             @id @default(uuid())
+  orderId           String
+  outletMenuItemId  String
+  menuItemSnapshot  Json
+  quantity          Int
+  unitPriceMinor    Int
+  linePriceMinor    Int
+  status            String             @default("pending")
+  voidReason        String?
+  deliveryException DeliveryException?
 
   order          Order          @relation(fields: [orderId], references: [id])
   outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id])
 
   @@map("order_items")
+}
+
+model DeliveryException {
+  id                         String    @id @default(uuid())
+  orderId                    String
+  orderItemId                String    @unique
+  type                       String
+  reason                     String
+  substituteOutletMenuItemId String?
+  substituteSnapshot         Json?
+  adjustmentMinor            Int       @default(0)
+  status                     String    @default("pending")
+  executionError             String?
+  createdBy                  String
+  createdAt                  DateTime  @default(now())
+  completedAt                DateTime?
+  updatedAt                  DateTime  @updatedAt
+
+  order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem          OrderItem       @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  substituteMenuItem OutletMenuItem? @relation(fields: [substituteOutletMenuItemId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, status])
+  @@map("delivery_exceptions")
 }
 
 model OrderEvent {

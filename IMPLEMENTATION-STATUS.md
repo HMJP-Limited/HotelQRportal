@@ -7,9 +7,11 @@
 ## Current position
 
 Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
-implemented and proven locally. This is still a pre-production build: provider certification,
-central fleet services, a real canary property, and the release/rollback evidence that depends on
-those systems remain external launch gates. Phase 2/v1 and Phase 3/v2 are not yet implemented.
+implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
+promotion, KDS resilience, and runner-guidance slices are implemented. This is still a
+pre-production build: provider certification, central fleet services, a real canary property, and
+the release/rollback evidence that depends on those systems remain external launch gates. Phase
+3/v2 is not yet implemented.
 
 ## Verified locally
 
@@ -18,9 +20,10 @@ those systems remain external launch gates. Phase 2/v1 and Phase 3/v2 are not ye
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 33 API unit tests, 2 contract tests, and 28 PostgreSQL-backed acceptance tests pass.
-- Five mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
-  staff login/catalog, public WCAG checks, and authenticated manager/privacy WCAG checks.
+- 37 API unit tests and 37 PostgreSQL-backed acceptance tests pass.
+- Six mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
+  staff login/catalog, KDS offline replay, public WCAG checks, and authenticated WCAG checks across
+  Catalog, Kitchen, Runner, Manager, and Privacy.
 - Three production-mode Lighthouse runs pass the configured 4G performance, 2.5-second TTI/LCP,
   accessibility, image, document, script, and total-transfer budgets.
 - The complete edge image builds from a clean Docker context. Its custom Caddy binary validates
@@ -94,6 +97,23 @@ those systems remain external launch gates. Phase 2/v1 and Phase 3/v2 are not ye
   a sustained 200 orders/hour. The 200-session run completed 400 HTTP requests with zero failures
   and 1.98-second aggregate p95 in the local dev stack; an 18× order-rate smoke passed.
 
+### Phase 2/v1 — completed application slices
+
+- Scheduled orders persist release times and stay out of KDS until release. Guests can repeat an
+  immutable prior order through current catalog/allergen checks, request service or a bill with
+  section routing and atomic staff claim, receive ready push notifications, and submit a
+  post-delivery rating.
+- Property-time-zone promotions support recurring and absolute windows, including overnight
+  windows and deterministic overlap resolution. Effective pricing is shared by menu, cart, and
+  order placement; same-outlet upsell/cross-sell recommendations are managed from the catalog.
+- KDS tickets auto-route to general/hot/cold/bar/pastry stations. Bounded daypart overrides expire
+  automatically, while browser-local offline actions replay deterministically and idempotently
+  after reconnect/resync.
+- Runner tickets include room floor/wing, section, written directions, and optional map links.
+  Missing/substituted delivery resolutions are durable and replay-safe; substitutes require an
+  explicit allergen acknowledgement and immutable snapshot, while missing items revise the order
+  financials and trigger idempotent card refunds or folio reversal/reposting.
+
 ## External and remaining gates
 
 - Git has no remote, so no GitHub-hosted CI run, GHCR publication, registry attestation inspection,
@@ -111,13 +131,13 @@ those systems remain external launch gates. Phase 2/v1 and Phase 3/v2 are not ye
 - The public hourly synthetic order remains disabled until a trusted synthetic credential can mark
   the order server-side; the existing read-only probe and application suppression must not be
   weakened by accepting a client-controlled `isSynthetic` flag.
-- Phase 2/v1 and Phase 3/v2 roadmap scope remains to be built and verified.
+- The remaining Phase 2/v1 and all Phase 3/v2 roadmap scope remains to be built and verified.
 
 ## Ordered next work
 
-1. Implement Phase 2/v1 guest retention and service features, KDS/runner offline operations,
-   manager promotions/scheduling, admin analytics/theming/localisation/SSO, webhooks, PWA caching,
-   PDF receipts, and hardened multi-hotel rollout tooling.
+1. Finish Phase 2/v1 with staff scheduling, admin analytics/theming/localisation/SSO and
+   multi-currency display, public webhooks, PWA caching, PDF receipts, additional licensed FIRS
+   adapters, and hardened multi-hotel rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,

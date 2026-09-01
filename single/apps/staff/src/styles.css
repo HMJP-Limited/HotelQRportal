@@ -352,7 +352,10 @@ textarea {
   align-items: center;
 }
 .check-label input {
-  width: auto;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
 }
 .inline-form {
   display: grid;
@@ -431,7 +434,10 @@ textarea {
   text-transform: capitalize;
 }
 .check-row input {
-  width: auto;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
 }
 .table-wrap {
   overflow-x: auto;
@@ -731,6 +737,25 @@ td > span {
   border: 1px solid var(--staff-line);
   border-radius: 0.85rem;
   box-shadow: 0 8px 25px rgba(21, 44, 31, 0.06);
+}
+.delivery-directions {
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  background: var(--surface-subtle, #f7f8f6);
+  border-radius: 0.65rem;
+}
+.delivery-directions p {
+  margin: 0.35rem 0;
+}
+.delivery-directions a {
+  color: var(--accent, #145c46);
+  font-weight: 750;
+}
+.delivery-exception-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.45rem;
 }
 .runner-ticket > header > strong {
   color: var(--staff-muted);

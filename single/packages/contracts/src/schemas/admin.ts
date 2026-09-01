@@ -64,7 +64,10 @@ export const CreateRoomSchema = z.object({
   propertyId: z.string().uuid(),
   number: z.string().trim().min(1).max(32),
   floor: z.string().trim().max(64).optional(),
+  wing: z.string().trim().max(80).optional(),
   section: z.string().trim().max(80).optional(),
+  directions: z.string().trim().max(1000).optional(),
+  mapUrl: z.string().url().optional(),
 });
 export type CreateRoom = z.infer<typeof CreateRoomSchema>;
 
@@ -75,6 +78,8 @@ export const CreateTableSchema = z.object({
   outletId: z.string().uuid(),
   label: z.string().trim().min(1).max(48),
   section: z.string().trim().max(80).optional(),
+  directions: z.string().trim().max(1000).optional(),
+  mapUrl: z.string().url().optional(),
   seats: z.number().int().positive().max(100).optional(),
 });
 export type CreateTable = z.infer<typeof CreateTableSchema>;

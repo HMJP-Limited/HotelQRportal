@@ -46,6 +46,7 @@ import {
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
+  DeliveryExceptionInputSchema,
   OrderReviewInputSchema,
   OrderReviewSchema,
   ServiceRequestSchema,
@@ -640,6 +641,12 @@ staffOperation(
   staffOutletParams,
 );
 staffOperation(
+  'get',
+  '/api/v1/staff/outlet/{id}/replacement-items',
+  'Available same-outlet replacement choices with allergen tags',
+  staffOutletParams,
+);
+staffOperation(
   'post',
   '/api/v1/staff/orders/{id}/claim',
   'Atomically claim a ready ticket',
@@ -656,6 +663,13 @@ staffOperation(
   '/api/v1/staff/orders/{id}/delivered',
   'Mark a dispatched ticket delivered',
   staffOrderParams,
+);
+staffOperation(
+  'post',
+  '/api/v1/staff/orders/{id}/delivery-exception',
+  'Record a missing or guest-approved substituted item and execute its financial adjustment',
+  staffOrderParams,
+  DeliveryExceptionInputSchema,
 );
 
 /** A thin wrapper for callers: an Order response may include a `firs` block — FR-FE-006. */

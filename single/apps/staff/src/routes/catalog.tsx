@@ -64,11 +64,18 @@ interface Room {
   id: string;
   number: string;
   floor?: string;
+  wing?: string;
+  section?: string;
+  directions?: string;
+  mapUrl?: string;
 }
 interface Table {
   id: string;
   label: string;
   seats?: number;
+  section?: string;
+  directions?: string;
+  mapUrl?: string;
 }
 
 function CatalogPage() {
@@ -282,17 +289,29 @@ function CatalogPage() {
                       propertyId,
                       number: form.get('number'),
                       floor: form.get('floor') || undefined,
+                      wing: form.get('wing') || undefined,
+                      section: form.get('section') || undefined,
+                      directions: form.get('directions') || undefined,
+                      mapUrl: form.get('mapUrl') || undefined,
                     },
                   }),
                 )}
               >
                 <input name="number" placeholder="Room 412" aria-label="Room number" required />
                 <input name="floor" placeholder="Floor" aria-label="Floor" />
+                <input name="wing" placeholder="Wing" aria-label="Wing" />
+                <input name="section" placeholder="Section" aria-label="Room section" />
+                <input name="directions" placeholder="Directions" aria-label="Room directions" />
+                <input name="mapUrl" type="url" placeholder="Map URL" aria-label="Room map URL" />
                 <button>Add</button>
               </form>
               <div className="token-cloud">
                 {(rooms.data ?? []).map((room) => (
-                  <span key={room.id}>{room.number}</span>
+                  <span key={room.id} title={room.directions}>
+                    {room.number}
+                    {room.floor ? ` · floor ${room.floor}` : ''}
+                    {room.wing ? ` · ${room.wing}` : ''}
+                  </span>
                 ))}
               </div>
             </>
@@ -307,12 +326,18 @@ function CatalogPage() {
                       outletId,
                       label: form.get('label'),
                       seats: Number(form.get('seats')) || undefined,
+                      section: form.get('section') || undefined,
+                      directions: form.get('directions') || undefined,
+                      mapUrl: form.get('mapUrl') || undefined,
                     },
                   }),
                 )}
               >
                 <input name="label" placeholder="Table 8" aria-label="Table label" required />
                 <input name="seats" type="number" min="1" placeholder="Seats" aria-label="Seats" />
+                <input name="section" placeholder="Section" aria-label="Table section" />
+                <input name="directions" placeholder="Directions" aria-label="Table directions" />
+                <input name="mapUrl" type="url" placeholder="Map URL" aria-label="Table map URL" />
                 <button disabled={!outletId}>Add</button>
               </form>
               <div className="token-cloud">

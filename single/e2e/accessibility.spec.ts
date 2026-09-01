@@ -59,6 +59,9 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
 
   for (const workspace of [
+    { link: 'Catalog & QR', heading: 'Catalog & QR' },
+    { link: 'Kitchen', heading: 'Live tickets' },
+    { link: 'Runner', heading: 'Delivery queue' },
     { link: 'Manager', heading: 'Service command' },
     { link: 'Privacy', heading: 'Privacy register' },
   ]) {

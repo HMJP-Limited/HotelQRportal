@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { PlaceOrderInput } from '@hotelqr/contracts';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -102,6 +102,8 @@ let propertyId: string;
 let outletId: string;
 let menuItemId: string;
 let outletMenuItemId: string;
+let substituteMenuItemId: string;
+let substituteOutletMenuItemId: string;
 let modifierGroupId: string;
 let modifierOptionId: string;
 let guestSessionId: string;
@@ -185,6 +187,27 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       },
     });
     outletMenuItemId = binding.id;
+    const substitute = await prisma.menuItem.create({
+      data: {
+        propertyId,
+        sku: `SUBSTITUTE-${marker}`,
+        baseNameI18n: { en: 'Replacement stew' },
+        baseDescI18n: { en: 'Runner replacement fixture' },
+        allergenTags: [],
+        dietaryTags: [],
+      },
+    });
+    substituteMenuItemId = substitute.id;
+    const substituteBinding = await prisma.outletMenuItem.create({
+      data: {
+        outletId,
+        menuItemId: substitute.id,
+        priceMinor: 900_000,
+        currency: 'NGN',
+        availabilityWindows: ['all_day'],
+      },
+    });
+    substituteOutletMenuItemId = substituteBinding.id;
     const guest = await prisma.guestSession.create({
       data: {
         outletId,
@@ -566,6 +589,171 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     );
   });
 
+  it('V1 runner missing/substitution resolutions are durable, financial, and replay-safe', async () => {
+    const realtime = {
+      emitTicketClaimed: vi.fn(),
+      emitOrderUpdated: vi.fn(),
+      emitOrderStatus: vi.fn(),
+    };
+    const notifications = { sendPushNotification: vi.fn().mockResolvedValue(undefined) };
+    const runner = new StaffService(
+      prisma,
+      orderService,
+      realtime as never,
+      auditService,
+      notifications as never,
+      paymentService,
+      pmsService,
+    );
+    const session = {
+      id: guestSessionId,
+      propertyId,
+      outletId,
+      roomId: null,
+      tableId: null,
+      deviceLanguage: 'en',
+    };
+
+    await orderService.repeatOrder(orderId, session);
+    const missingOrder = await orderService.placeOrder(
+      guestSessionId,
+      {
+        ...placeInput([]),
+        cartId: (await cartService.getOrCreateCart(guestSessionId, outletId)).cartId,
+        notify: null,
+      },
+      `runner-missing-${marker}`,
+    );
+    const missingIntent = await paymentService.createIntent(
+      {
+        orderId: missingOrder.order.id,
+        email: 'runner-adjustment@integration.invalid',
+        channels: ['card'],
+      },
+      guestSessionId,
+      `runner-missing-payment-${marker}`,
+    );
+    const missingCapture = {
+      id: `runner-missing-capture-${marker}`,
+      reference: missingIntent.providerRef,
+    };
+    await paymentService.handleWebhook(
+      Buffer.from(JSON.stringify(missingCapture)),
+      missingCapture,
+      'valid-integration-signature',
+    );
+    for (const status of ['accepted', 'preparing', 'ready']) {
+      await orderService.transitionStatus(missingOrder.order.id, status, 'kitchen', 'staff-a');
+    }
+    const runnerId = randomUUID();
+    await runner.claimOrder(missingOrder.order.id, runnerId);
+    const missingItem = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: missingOrder.order.id },
+    });
+    const before = await prisma.order.findUniqueOrThrow({ where: { id: missingOrder.order.id } });
+    await runner.markDeliveryException(
+      missingOrder.order.id,
+      {
+        itemId: missingItem.id,
+        type: 'missing',
+        reason: 'Tray item was not present',
+        substituteOutletMenuItemId: null,
+        allergenAcknowledgements: [],
+      },
+      runnerId,
+      false,
+    );
+    const [adjusted, exception, adjustedPayment] = await Promise.all([
+      prisma.order.findUniqueOrThrow({ where: { id: missingOrder.order.id } }),
+      prisma.deliveryException.findUniqueOrThrow({ where: { orderItemId: missingItem.id } }),
+      prisma.payment.findUniqueOrThrow({ where: { id: missingIntent.paymentId } }),
+    ]);
+    expect(adjusted).toMatchObject({
+      status: 'partial_void',
+      subtotalMinor: 0,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+      totalMinor: 0,
+      financialRevision: before.financialRevision + 1,
+    });
+    expect(exception).toMatchObject({
+      type: 'missing',
+      status: 'completed',
+      adjustmentMinor: before.totalMinor,
+    });
+    expect(adjustedPayment).toMatchObject({
+      status: 'refund_pending',
+      refundedAmountMinor: before.totalMinor,
+    });
+    const revisionAfter = adjusted.revision;
+    await runner.markDeliveryException(
+      missingOrder.order.id,
+      {
+        itemId: missingItem.id,
+        type: 'missing',
+        reason: 'Tray item was not present',
+        substituteOutletMenuItemId: null,
+        allergenAcknowledgements: [],
+      },
+      runnerId,
+      false,
+    );
+    await expect(
+      prisma.order.findUniqueOrThrow({ where: { id: missingOrder.order.id } }),
+    ).resolves.toMatchObject({ revision: revisionAfter });
+
+    await orderService.repeatOrder(orderId, session);
+    const substitutionOrder = await orderService.placeOrder(
+      guestSessionId,
+      {
+        ...placeInput([]),
+        cartId: (await cartService.getOrCreateCart(guestSessionId, outletId)).cartId,
+        paymentMethod: 'cash_on_delivery',
+        notify: null,
+      },
+      `runner-substitution-${marker}`,
+    );
+    for (const status of ['accepted', 'preparing', 'ready']) {
+      await orderService.transitionStatus(substitutionOrder.order.id, status, 'kitchen', 'staff-a');
+    }
+    await runner.claimOrder(substitutionOrder.order.id, runnerId);
+    const substitutionItem = await prisma.orderItem.findFirstOrThrow({
+      where: { orderId: substitutionOrder.order.id },
+    });
+    const substitutionBefore = await prisma.order.findUniqueOrThrow({
+      where: { id: substitutionOrder.order.id },
+    });
+    await runner.markDeliveryException(
+      substitutionOrder.order.id,
+      {
+        itemId: substitutionItem.id,
+        type: 'substituted',
+        reason: 'Guest approved replacement by phone',
+        substituteOutletMenuItemId,
+        allergenAcknowledgements: [],
+      },
+      runnerId,
+      false,
+    );
+    const [substituted, substitution] = await Promise.all([
+      prisma.order.findUniqueOrThrow({ where: { id: substitutionOrder.order.id } }),
+      prisma.deliveryException.findUniqueOrThrow({
+        where: { orderItemId: substitutionItem.id },
+      }),
+    ]);
+    expect(substituted).toMatchObject({
+      status: 'ready',
+      totalMinor: substitutionBefore.totalMinor,
+      financialRevision: substitutionBefore.financialRevision,
+    });
+    expect(substitution).toMatchObject({
+      type: 'substituted',
+      status: 'completed',
+      substituteOutletMenuItemId,
+      substituteSnapshot: { name: 'Replacement stew', priceMinor: 900_000 },
+    });
+  });
+
   it('FR-GS-009 withdrawal clears the phone immediately but keeps decision history', async () => {
     await consentService.withdrawConsent(guestSessionId, 'sms');
     const [session, records, state] = await Promise.all([
@@ -632,7 +820,9 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       await prisma.modifierGroup.deleteMany({ where: { menuItemId } });
       await prisma.menuItemTranslation.deleteMany({ where: { menuItemId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
-      await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.menuItem.deleteMany({
+        where: { id: { in: [menuItemId, substituteMenuItemId].filter(Boolean) } },
+      });
       await prisma.outlet.deleteMany({ where: { id: outletId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }
