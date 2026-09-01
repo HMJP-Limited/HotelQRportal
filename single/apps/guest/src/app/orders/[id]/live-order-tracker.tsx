@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
 import { guestClient } from '../../lib/guest-client';
 
@@ -15,6 +16,7 @@ export function LiveOrderTracker({
   initialRevision: number;
   etaSeconds: number;
 }) {
+  const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [revision, setRevision] = useState(initialRevision);
   const [eta, setEta] = useState(etaSeconds);
@@ -22,6 +24,9 @@ export function LiveOrderTracker({
   const [atDoor, setAtDoor] = useState(false);
   const [pushAvailable, setPushAvailable] = useState(false);
   const [pushState, setPushState] = useState('');
+  const [actionState, setActionState] = useState('');
+  const [rating, setRating] = useState(5);
+  const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
     let latestRevision = initialRevision;
@@ -98,6 +103,54 @@ export function LiveOrderTracker({
     }
   }
 
+  async function cancelOrder() {
+    try {
+      setActionState('Cancelling…');
+      const result = await guestClient<{ status: string }>(`orders/${orderId}/cancel`, {
+        method: 'POST',
+      });
+      setStatus(result.status);
+      setActionState('Order cancelled');
+    } catch (error) {
+      setActionState(error instanceof Error ? error.message : 'Cancellation failed');
+    }
+  }
+
+  async function repeatOrder() {
+    try {
+      setActionState('Rebuilding your cart…');
+      await guestClient(`orders/${orderId}/repeat`, { method: 'POST' });
+      router.push('/cart');
+      router.refresh();
+    } catch (error) {
+      setActionState(error instanceof Error ? error.message : 'Order could not be repeated');
+    }
+  }
+
+  async function requestService(type: 'call' | 'bill-request') {
+    try {
+      setActionState('Sending request…');
+      await guestClient(`service/${type}`, { method: 'POST' });
+      setActionState(type === 'call' ? 'A team member has been called' : 'Your bill was requested');
+    } catch (error) {
+      setActionState(error instanceof Error ? error.message : 'Request failed');
+    }
+  }
+
+  async function submitReview(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      setActionState('Saving feedback…');
+      await guestClient(`orders/${orderId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rating, feedback: feedback.trim() || null }),
+      });
+      setActionState('Thank you for your feedback');
+    } catch (error) {
+      setActionState(error instanceof Error ? error.message : 'Feedback could not be saved');
+    }
+  }
+
   return (
     <section className="live-tracker" aria-live="polite">
       <div>
@@ -118,6 +171,46 @@ export function LiveOrderTracker({
         </button>
       ) : null}
       {pushState ? <small>{pushState}</small> : null}
+      <div className="order-experience-actions">
+        {status === 'placed' ? (
+          <button type="button" onClick={cancelOrder}>
+            Cancel order
+          </button>
+        ) : null}
+        <button type="button" onClick={repeatOrder}>
+          Order again
+        </button>
+        <button type="button" onClick={() => requestService('call')}>
+          Call waiter
+        </button>
+        <button type="button" onClick={() => requestService('bill-request')}>
+          Request bill
+        </button>
+      </div>
+      {['delivered', 'completed', 'completed_with_comp'].includes(status) ? (
+        <form className="order-review" onSubmit={submitReview}>
+          <label>
+            Rating
+            <select value={rating} onChange={(event) => setRating(Number(event.target.value))}>
+              {[5, 4, 3, 2, 1].map((value) => (
+                <option key={value} value={value}>
+                  {value} star{value === 1 ? '' : 's'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Feedback (optional)
+            <textarea
+              maxLength={2000}
+              value={feedback}
+              onChange={(event) => setFeedback(event.target.value)}
+            />
+          </label>
+          <button type="submit">Send feedback</button>
+        </form>
+      ) : null}
+      {actionState ? <small role="status">{actionState}</small> : null}
     </section>
   );
 }

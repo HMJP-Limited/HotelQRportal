@@ -37,6 +37,7 @@ interface Ticket {
   status: string;
   revision: number;
   placedAt: string;
+  scheduledFor: string | null;
   deliveryEtaSeconds: number | null;
   notes: string | null;
   items: TicketItem[];
@@ -186,6 +187,11 @@ function TicketCard({
         </div>
         <strong>{age} min</strong>
       </header>
+      {ticket.scheduledFor ? (
+        <p className="instruction-flag">
+          Scheduled for {new Date(ticket.scheduledFor).toLocaleString()}
+        </p>
+      ) : null}
       <ul>
         {ticket.items.map((item) => (
           <li

@@ -29,6 +29,7 @@ model Property {
   users              User[]
   menuItems          MenuItem[]
   orders             Order[]
+  serviceRequests    ServiceRequest[]
   firsProviderConfig FirsProviderConfig?
 
   @@map("properties")
@@ -57,6 +58,7 @@ model Outlet {
   orders          Order[]
   qrTokens        QrToken[]
   carts           Cart[]
+  serviceRequests ServiceRequest[]
 
   @@map("outlets")
 }
@@ -70,10 +72,11 @@ model Room {
   qrToken    String?  @unique
   createdAt  DateTime @default(now())
 
-  property      Property       @relation(fields: [propertyId], references: [id])
-  guestSessions GuestSession[]
-  qrTokens      QrToken[]
-  stays         RoomStay[]
+  property        Property         @relation(fields: [propertyId], references: [id])
+  guestSessions   GuestSession[]
+  qrTokens        QrToken[]
+  stays           RoomStay[]
+  serviceRequests ServiceRequest[]
 
   @@unique([propertyId, number])
   @@map("rooms")
@@ -106,9 +109,10 @@ model Table {
   seats     Int?
   createdAt DateTime @default(now())
 
-  outlet        Outlet         @relation(fields: [outletId], references: [id])
-  guestSessions GuestSession[]
-  qrTokens      QrToken[]
+  outlet          Outlet           @relation(fields: [outletId], references: [id])
+  guestSessions   GuestSession[]
+  qrTokens        QrToken[]
+  serviceRequests ServiceRequest[]
 
   @@unique([outletId, label])
   @@map("tables")
@@ -297,6 +301,8 @@ model GuestSession {
   carts             Cart[]
   consentRecords    ConsentRecord[]
   orders            Order[]
+  reviews           OrderReview[]
+  serviceRequests   ServiceRequest[]
   pushSubscriptions PushSubscription[]
   outlet            Outlet             @relation(fields: [outletId], references: [id])
   room              Room?              @relation(fields: [roomId], references: [id])
@@ -368,6 +374,8 @@ model Order {
   status                 String    @default("placed")
   isSynthetic            Boolean   @default(false)
   placedAt               DateTime  @default(now())
+  scheduledFor           DateTime?
+  releaseAt              DateTime?
   acceptedAt             DateTime?
   readyAt                DateTime?
   outAt                  DateTime?
@@ -401,6 +409,7 @@ model Order {
   pmsPostings    PmsPosting[]
   firsRecords    FirsInvoiceRecord[]
   managerActions ManagerActionRequest[]
+  review         OrderReview?
   property       Property               @relation(fields: [propertyId], references: [id])
   outlet         Outlet                 @relation(fields: [outletId], references: [id])
   guestSession   GuestSession?          @relation(fields: [guestSessionId], references: [id])
@@ -409,7 +418,52 @@ model Order {
   @@unique([outletId, number])
   @@index([propertyId, status])
   @@index([outletId, status])
+  @@index([outletId, releaseAt])
   @@map("orders")
+}
+
+model OrderReview {
+  id             String   @id @default(uuid())
+  orderId        String   @unique
+  guestSessionId String
+  rating         Int
+  feedback       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  guestSession GuestSession @relation(fields: [guestSessionId], references: [id], onDelete: Cascade)
+
+  @@index([guestSessionId])
+  @@map("order_reviews")
+}
+
+model ServiceRequest {
+  id              String    @id @default(uuid())
+  propertyId      String
+  outletId        String
+  guestSessionId  String
+  roomId          String?
+  tableId         String?
+  type            String
+  status          String    @default("open")
+  locationLabel   String
+  assignedSection String?
+  assignedStaffId String?
+  claimedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  property     Property     @relation(fields: [propertyId], references: [id])
+  outlet       Outlet       @relation(fields: [outletId], references: [id])
+  guestSession GuestSession @relation(fields: [guestSessionId], references: [id], onDelete: Cascade)
+  room         Room?        @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  table        Table?       @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@index([outletId, status, createdAt])
+  @@index([propertyId, status])
+  @@map("service_requests")
 }
 
 model ManagerActionRequest {

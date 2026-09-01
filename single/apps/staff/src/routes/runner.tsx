@@ -30,6 +30,15 @@ interface RunnerTicket {
     menuItemSnapshot: { name?: string; allergenTags?: string[] };
   }>;
 }
+interface ServiceRequest {
+  id: string;
+  type: 'waiter' | 'bill';
+  status: 'open' | 'claimed' | 'completed';
+  locationLabel: string;
+  assignedSection: string | null;
+  assignedStaffId: string | null;
+  createdAt: string;
+}
 
 function RunnerPage() {
   const client = useQueryClient();
@@ -48,14 +57,25 @@ function RunnerPage() {
     enabled: Boolean(outletId),
     refetchInterval: 15_000,
   });
+  const serviceRequests = useQuery({
+    queryKey: ['service-requests', outletId],
+    queryFn: () => api<ServiceRequest[]>(`/api/v1/staff/service-requests?outletId=${outletId}`),
+    enabled: Boolean(outletId),
+    refetchInterval: 15_000,
+  });
   useEffect(() => {
     if (!outletId) return;
     const socket = connectStaffRealtime();
     socket.emit('join', { room: `runner:${outletId}` });
     const refresh = () => void client.invalidateQueries({ queryKey: ['runner', outletId] });
+    const refreshServices = () =>
+      void client.invalidateQueries({ queryKey: ['service-requests', outletId] });
     socket.on('ticket.ready', refresh);
     socket.on('ticket.claimed', refresh);
     socket.on('ticket.revoked', refresh);
+    socket.on('service.request', refreshServices);
+    socket.on('service.claimed', refreshServices);
+    socket.on('service.completed', refreshServices);
     socket.on('connect', refresh);
     return () => {
       socket.disconnect();
@@ -63,7 +83,12 @@ function RunnerPage() {
   }, [client, outletId]);
   const action = useMutation({
     mutationFn: (path: string) => api(path, { method: 'POST' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['runner', outletId] }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['runner', outletId] }),
+        client.invalidateQueries({ queryKey: ['service-requests', outletId] }),
+      ]);
+    },
   });
   return (
     <main className="staff-page ops-page runner-page">
@@ -87,6 +112,55 @@ function RunnerPage() {
         </label>
       </div>
       {action.error ? <p className="form-error">{action.error.message}</p> : null}
+      <section className="staff-panel service-request-panel">
+        <div className="panel-heading">
+          <div>
+            <span className="staff-eyebrow">Section calls</span>
+            <h2>Guest requests</h2>
+          </div>
+          <span>{serviceRequests.data?.length ?? 0} open</span>
+        </div>
+        <div className="service-request-list">
+          {(serviceRequests.data ?? []).map((request) => {
+            const mine = request.assignedStaffId === user?.id;
+            return (
+              <article key={request.id}>
+                <div>
+                  <strong>{request.type === 'bill' ? 'Bill requested' : 'Waiter requested'}</strong>
+                  <span>
+                    {request.locationLabel}
+                    {request.assignedSection ? ` · ${request.assignedSection}` : ''}
+                  </span>
+                </div>
+                {request.status === 'open' ? (
+                  <button
+                    disabled={action.isPending}
+                    onClick={() =>
+                      action.mutate(`/api/v1/staff/service-requests/${request.id}/claim`)
+                    }
+                  >
+                    Claim
+                  </button>
+                ) : mine ? (
+                  <button
+                    disabled={action.isPending}
+                    onClick={() =>
+                      action.mutate(`/api/v1/staff/service-requests/${request.id}/complete`)
+                    }
+                  >
+                    Complete
+                  </button>
+                ) : (
+                  <span>Claimed</span>
+                )}
+              </article>
+            );
+          })}
+          {!serviceRequests.isLoading && !serviceRequests.data?.length ? (
+            <p className="panel-empty">No guest requests waiting.</p>
+          ) : null}
+        </div>
+      </section>
       <section className="runner-list">
         {(queue.data ?? []).map((ticket) => {
           const mine = ticket.claimedByStaff === user?.id;

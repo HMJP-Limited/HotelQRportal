@@ -20,6 +20,7 @@ import { SessionService } from '../session/session.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { FirsService } from '../firs/firs.service.js';
+import { StaffService } from '../staff/staff.service.js';
 import { OrderService } from './order.service.js';
 
 const prisma = new PrismaClient();
@@ -407,6 +408,11 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(order).toMatchObject({ status: 'accepted', revision: 3 });
     expect(events.map((event) => event.revision)).toEqual([1, 2, 3]);
     expect(events[2]).toMatchObject({ fromStatus: 'placed', toStatus: 'accepted' });
+    await expect(
+      exceptionBody(() =>
+        orderService.reviewOrder(orderId, guestSessionId, { rating: 5, feedback: null }),
+      ),
+    ).resolves.toMatchObject({ error: { code: 'REVIEW_NOT_READY' } });
   });
 
   it('FR-PA-006 allows an idempotent tip only after delivery', async () => {
@@ -450,6 +456,105 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(replay).toMatchObject({ status: 'refund_pending', refundedAmountMinor: 10_000 });
     const mismatch = await exceptionBody(() => paymentService.refund(paymentId, 20_000, key));
     expect(mismatch).toMatchObject({ error: { code: 'IDEMPOTENCY_PAYLOAD_MISMATCH' } });
+  });
+
+  it('V1 guest feedback is owned, delivery-gated, and safely updateable', async () => {
+    const first = await orderService.reviewOrder(orderId, guestSessionId, {
+      rating: 4,
+      feedback: 'Fast delivery',
+    });
+    const updated = await orderService.reviewOrder(orderId, guestSessionId, {
+      rating: 5,
+      feedback: 'Excellent on a second thought',
+    });
+    expect(updated).toMatchObject({
+      id: first.id,
+      orderId,
+      rating: 5,
+      feedback: 'Excellent on a second thought',
+    });
+    await expect(
+      exceptionBody(() =>
+        orderService.reviewOrder(orderId, randomUUID(), { rating: 1, feedback: null }),
+      ),
+    ).resolves.toMatchObject({ error: { code: 'ORDER_NOT_FOUND' } });
+    await expect(prisma.orderReview.count({ where: { orderId } })).resolves.toBe(1);
+  });
+
+  it('V1 repeat-order rebuilds from the immutable snapshot using current safety rules', async () => {
+    const session = {
+      id: guestSessionId,
+      propertyId,
+      outletId,
+      roomId: null,
+      tableId: null,
+      deviceLanguage: 'en',
+    };
+    await expect(
+      exceptionBody(() => orderService.repeatOrder(orderId, session)),
+    ).resolves.toMatchObject({ error: { code: 'ALLERGEN_ACK_REQUIRED' } });
+    await expect(
+      prisma.cartItem.count({ where: { cart: { guestSessionId, status: 'open' } } }),
+    ).resolves.toBe(0);
+
+    await sessionService.updatePreferences(guestSessionId, {
+      allergenExclusions: [],
+      dietaryRequirements: [],
+    });
+    const repeated = await orderService.repeatOrder(orderId, session);
+    expect(repeated.items).toMatchObject([
+      {
+        outletMenuItemId,
+        quantity: 1,
+        selectedModifiers: selectedModifiers(),
+        notes: 'No garnish',
+      },
+    ]);
+  });
+
+  it('V1 scheduled orders persist fulfilment/release times and stay off KDS until release', async () => {
+    const openCart = await cartService.getOrCreateCart(guestSessionId, outletId);
+    const scheduledFor = new Date(Date.now() + 60 * 60_000);
+    const placed = await orderService.placeOrder(
+      guestSessionId,
+      {
+        ...placeInput([]),
+        cartId: openCart.cartId,
+        paymentMethod: 'cash_on_delivery',
+        scheduledFor: scheduledFor.toISOString(),
+        notify: null,
+      },
+      `scheduled-${marker}`,
+    );
+    expect(placed.order.scheduledFor).toBe(scheduledFor.toISOString());
+    const [scheduled, outlet] = await Promise.all([
+      prisma.order.findUniqueOrThrow({ where: { id: placed.order.id } }),
+      prisma.outlet.findUniqueOrThrow({ where: { id: outletId } }),
+    ]);
+    expect(scheduled.scheduledFor?.toISOString()).toBe(scheduledFor.toISOString());
+    expect(scheduled.releaseAt?.getTime()).toBe(
+      scheduledFor.getTime() - outlet.leadTimeMinutes * 60_000,
+    );
+
+    const staffService = new StaffService(
+      prisma,
+      orderService,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+    );
+    await expect(staffService.getKdsTickets(outletId)).resolves.not.toContainEqual(
+      expect.objectContaining({ id: placed.order.id }),
+    );
+    await prisma.order.update({
+      where: { id: placed.order.id },
+      data: { releaseAt: new Date(Date.now() - 1_000) },
+    });
+    await expect(staffService.getKdsTickets(outletId)).resolves.toContainEqual(
+      expect.objectContaining({ id: placed.order.id, scheduledFor }),
+    );
   });
 
   it('FR-GS-009 withdrawal clears the phone immediately but keeps decision history', async () => {

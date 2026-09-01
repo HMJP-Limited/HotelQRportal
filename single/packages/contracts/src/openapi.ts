@@ -41,6 +41,11 @@ import {
   UpdatePropertySchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
+import {
+  OrderReviewInputSchema,
+  OrderReviewSchema,
+  ServiceRequestSchema,
+} from './schemas/experience.js';
 
 extendZodWithOpenApi(z);
 
@@ -309,6 +314,74 @@ registry.registerPath({
   },
 });
 
+for (const operation of [
+  {
+    path: '/api/v1/orders/{id}/cancel',
+    summary: 'Cancel an owned order within the configured guest grace window',
+    schema: PlaceOrderResponseSchema,
+  },
+  {
+    path: '/api/v1/orders/{id}/repeat',
+    summary:
+      'Rebuild the cart from immutable order lines using the current catalog and safety rules',
+    schema: CartResponseSchema,
+  },
+] as const) {
+  registry.registerPath({
+    method: 'post',
+    path: operation.path,
+    tags: ['guest'],
+    summary: operation.summary,
+    request: { params: idParams },
+    responses: {
+      200: {
+        description: 'Operation completed',
+        content: { 'application/json': { schema: operation.schema } },
+      },
+      409: { description: 'Operation is not allowed in the current order or safety state' },
+    },
+  });
+}
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/orders/{id}/review',
+  tags: ['guest'],
+  summary: 'Create or update an owned post-delivery rating and optional feedback',
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: OrderReviewInputSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Review saved',
+      content: { 'application/json': { schema: OrderReviewSchema } },
+    },
+    409: { description: 'Order has not been delivered' },
+  },
+});
+
+for (const operation of [
+  { path: '/api/v1/service/call', summary: 'Call a waiter for the current room or table' },
+  {
+    path: '/api/v1/service/bill-request',
+    summary: 'Request the bill for the current room or table',
+  },
+] as const) {
+  registry.registerPath({
+    method: 'post',
+    path: operation.path,
+    tags: ['guest', 'service'],
+    summary: operation.summary,
+    responses: {
+      201: {
+        description: 'Durable request created or active request returned',
+        content: { 'application/json': { schema: ServiceRequestSchema } },
+      },
+    },
+  });
+}
+
 registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/room-stays',
@@ -434,6 +507,54 @@ staffOperation(
   'Accept a placed kitchen ticket',
   staffOrderParams,
 );
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/staff/service-requests',
+  tags: ['staff', 'service', 'realtime'],
+  summary: 'List active section-routed guest service requests',
+  security: adminSecurity,
+  request: {
+    query: z.object({
+      outletId: z.string().uuid(),
+      status: z.enum(['open', 'claimed', 'completed']).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Service requests',
+      content: { 'application/json': { schema: z.array(ServiceRequestSchema) } },
+    },
+    403: { description: 'Out of role or outlet scope' },
+  },
+});
+
+for (const operation of [
+  {
+    path: '/api/v1/staff/service-requests/{id}/claim',
+    summary: 'Atomically claim a guest service request',
+  },
+  {
+    path: '/api/v1/staff/service-requests/{id}/complete',
+    summary: 'Complete a request assigned to the current staff member',
+  },
+] as const) {
+  registry.registerPath({
+    method: 'post',
+    path: operation.path,
+    tags: ['staff', 'service', 'realtime'],
+    summary: operation.summary,
+    security: adminSecurity,
+    request: { params: idParams },
+    responses: {
+      200: {
+        description: 'Service request updated',
+        content: { 'application/json': { schema: ServiceRequestSchema } },
+      },
+      409: { description: 'Request was claimed or is assigned to another staff member' },
+    },
+  });
+}
 staffOperation(
   'post',
   '/api/v1/staff/orders/{id}/reject',

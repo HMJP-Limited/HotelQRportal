@@ -21,5 +21,6 @@ export * from './schemas/payment.js';
 export * from './schemas/firs.js';
 export * from './schemas/admin.js';
 export * from './schemas/telemetry.js';
+export * from './schemas/experience.js';
 
 export { registry, openApiDocument } from './openapi.js';

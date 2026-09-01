@@ -669,6 +669,31 @@ td > span {
   display: grid;
   gap: 1rem;
 }
+.service-request-panel {
+  margin-bottom: 1rem;
+}
+.service-request-list {
+  display: grid;
+  gap: 0.65rem;
+}
+.service-request-list article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem;
+  background: #f6f8f5;
+  border: 1px solid var(--staff-line);
+  border-radius: 0.7rem;
+}
+.service-request-list article div {
+  display: grid;
+  gap: 0.2rem;
+}
+.service-request-list article span {
+  color: var(--staff-muted);
+  font-size: 0.76rem;
+}
 .runner-ticket {
   background: #fff;
   border: 1px solid var(--staff-line);

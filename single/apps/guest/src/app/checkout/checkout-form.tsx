@@ -18,6 +18,8 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
   const [smsOptIn, setSmsOptIn] = useState(false);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [schedule, setSchedule] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState('');
   const [acknowledgedItems, setAcknowledgedItems] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
           body: JSON.stringify({
             cartId: cart.cartId,
             paymentMethod: method,
-            scheduledFor: null,
+            scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
             allergenAcknowledgements: acknowledgedItems,
             buyer: business ? { tin: buyerTin, name: buyerName, kind: buyerKind } : null,
             roomCharge: method === 'room_charge' ? { roomNumber, guestName } : null,
@@ -55,6 +57,7 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
         }),
       );
       sessionStorage.setItem('hotelqr-payment-order', placed.order.id);
+      localStorage.setItem('hotelqr.lastOrder', placed.order.id);
       if (method === 'card') {
         const intent = PaymentIntentResponseSchema.parse(
           await guestClient('payments/intent', {
@@ -125,6 +128,27 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
           </label>
         ))}
       </fieldset>
+
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={schedule}
+          onChange={(event) => setSchedule(event.currentTarget.checked)}
+        />
+        Schedule delivery for later
+      </label>
+      {schedule ? (
+        <label className="field-label">
+          Delivery date and time
+          <input
+            type="datetime-local"
+            required
+            value={scheduledFor}
+            onChange={(event) => setScheduledFor(event.currentTarget.value)}
+          />
+          <small>Available up to 30 days ahead and subject to that daypart&apos;s menu.</small>
+        </label>
+      ) : null}
 
       {method === 'card' ? (
         <label className="field-label">

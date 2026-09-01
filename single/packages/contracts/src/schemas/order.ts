@@ -86,6 +86,7 @@ export const OrderSchema = z.object({
   status: OrderStatusSchema,
   revision: z.number().int().min(1),
   currency: CurrencyCodeSchema,
+  scheduledFor: z.string().datetime().nullable(),
   items: z.array(OrderItemSchema),
   totalsMinor: TotalsMinorSchema,
 });

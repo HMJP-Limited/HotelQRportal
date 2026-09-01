@@ -57,6 +57,7 @@ export class StaffService {
         outletId,
         isSynthetic: false,
         status: { in: ['placed', 'accepted', 'preparing'] },
+        OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
       },
       include: {
         items: {
@@ -217,6 +218,18 @@ export class StaffService {
         include: { items: true },
       });
       this.realtime.emitTicketReady(order.outletId, readyTicket);
+      if (order.guestSessionId) {
+        void this.notifications.sendSmsToGuest(
+          order.guestSessionId,
+          `Order ${order.number} is ready for delivery.`,
+        );
+        void this.notifications.sendPushNotification(order.guestSessionId, {
+          title: 'Your order is ready',
+          body: 'The kitchen has finished preparing your order.',
+          orderId,
+          type: 'order.ready',
+        });
+      }
     }
     if (order) this.realtime.emitOrderUpdated(order.outletId, result);
 

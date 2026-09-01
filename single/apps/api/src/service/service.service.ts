@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, PrismaClient } from '@prisma/client';
+import type { ServiceRequestType } from '@hotelqr/contracts';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 @Injectable()
@@ -9,48 +10,127 @@ export class ServiceCallService {
     private readonly gateway: RealtimeGateway,
   ) {}
 
-  async callWaiter(sessionId: string) {
+  async create(sessionId: string, type: ServiceRequestType) {
     const session = await this.prisma.guestSession.findUnique({
       where: { id: sessionId },
       include: { outlet: true, room: true, table: true },
     });
-
     if (!session) throw new NotFoundException('Session not found');
 
-    const location = session.roomId
-      ? `Room ${session.room?.number}`
-      : `Table ${session.table?.label}`;
-
-    // Broadcast to manager/runner room
-    this.gateway.server.to(`manager:${session.outlet?.propertyId}`).emit('service.call', {
-      outletId: session.outletId,
-      location,
-      type: 'waiter',
-      timestamp: new Date(),
+    const existing = await this.prisma.serviceRequest.findFirst({
+      where: { guestSessionId: sessionId, type, status: { in: ['open', 'claimed'] } },
+      orderBy: { createdAt: 'desc' },
     });
+    if (existing) return this.response(existing);
 
-    return { success: true };
+    const locationLabel = session.room
+      ? `Room ${session.room.number}`
+      : session.table
+        ? `Table ${session.table.label}`
+        : 'Outlet pickup';
+    try {
+      const request = await this.prisma.serviceRequest.create({
+        data: {
+          propertyId: session.outlet.propertyId,
+          outletId: session.outletId,
+          guestSessionId: session.id,
+          roomId: session.roomId,
+          tableId: session.tableId,
+          type,
+          locationLabel,
+          assignedSection: session.room?.section ?? session.table?.section ?? null,
+        },
+      });
+      const response = this.response(request);
+      this.emit('service.request', request, response);
+      return response;
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+        throw error;
+      }
+      const raced = await this.prisma.serviceRequest.findFirst({
+        where: { guestSessionId: sessionId, type, status: { in: ['open', 'claimed'] } },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!raced) throw error;
+      return this.response(raced);
+    }
   }
 
-  async requestBill(sessionId: string) {
-    const session = await this.prisma.guestSession.findUnique({
-      where: { id: sessionId },
-      include: { outlet: true, room: true, table: true },
+  async list(outletId: string, status?: string) {
+    const statuses = status ? [status] : ['open', 'claimed'];
+    if (statuses.some((value) => !['open', 'claimed', 'completed'].includes(value))) {
+      throw new ConflictException('Unsupported service request status');
+    }
+    const requests = await this.prisma.serviceRequest.findMany({
+      where: { outletId, status: { in: statuses } },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
     });
+    return requests.map((request) => this.response(request));
+  }
 
-    if (!session) throw new NotFoundException('Session not found');
-
-    const location = session.roomId
-      ? `Room ${session.room?.number}`
-      : `Table ${session.table?.label}`;
-
-    this.gateway.server.to(`manager:${session.outlet?.propertyId}`).emit('service.call', {
-      outletId: session.outletId,
-      location,
-      type: 'bill',
-      timestamp: new Date(),
+  async claim(id: string, staffId: string) {
+    const result = await this.prisma.serviceRequest.updateMany({
+      where: { id, status: 'open' },
+      data: { status: 'claimed', assignedStaffId: staffId, claimedAt: new Date() },
     });
+    if (result.count !== 1) {
+      const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
+      if (!request) throw new NotFoundException('Service request not found');
+      throw new ConflictException('Service request has already been claimed');
+    }
+    return this.updated(id, 'service.claimed');
+  }
 
-    return { success: true };
+  async complete(id: string, staffId: string) {
+    const result = await this.prisma.serviceRequest.updateMany({
+      where: { id, status: 'claimed', assignedStaffId: staffId },
+      data: { status: 'completed', completedAt: new Date() },
+    });
+    if (result.count !== 1) {
+      const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
+      if (!request) throw new NotFoundException('Service request not found');
+      throw new ConflictException('Only the assigned staff member can complete this request');
+    }
+    return this.updated(id, 'service.completed');
+  }
+
+  private async updated(id: string, event: string) {
+    const request = await this.prisma.serviceRequest.findUniqueOrThrow({ where: { id } });
+    const response = this.response(request);
+    this.emit(event, request, response);
+    return response;
+  }
+
+  private emit(
+    event: string,
+    request: { propertyId: string; outletId: string },
+    response: ReturnType<ServiceCallService['response']>,
+  ) {
+    this.gateway.server.to(`manager:${request.propertyId}`).emit(event, response);
+    this.gateway.server.to(`runner:${request.outletId}`).emit(event, response);
+  }
+
+  private response(request: {
+    id: string;
+    outletId: string;
+    type: string;
+    status: string;
+    locationLabel: string;
+    assignedSection: string | null;
+    assignedStaffId: string | null;
+    createdAt: Date;
+  }) {
+    return {
+      id: request.id,
+      outletId: request.outletId,
+      type: request.type,
+      status: request.status,
+      locationLabel: request.locationLabel,
+      assignedSection: request.assignedSection,
+      assignedStaffId: request.assignedStaffId,
+      createdAt: request.createdAt.toISOString(),
+    };
   }
 }

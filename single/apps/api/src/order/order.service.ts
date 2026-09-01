@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type {
   GuestDietaryPreferences,
+  OrderReviewInput,
   PlaceOrderInput,
   SelectedModifier,
 } from '@hotelqr/contracts';
@@ -21,6 +22,7 @@ import { parseItemDayparts, resolveActiveDaypartWindow } from '../menu/daypart.j
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
 export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -247,6 +249,70 @@ export class OrderService {
       });
     }
     return this.transitionStatus(orderId, 'cancelled', 'guest', guestSessionId, 'Guest cancelled');
+  }
+
+  /** Rebuild the current cart from an owned order using today's catalog and safety rules. */
+  async repeatOrder(orderId: string, session: GuestSessionData) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, guestSessionId: session.id },
+      include: { items: true },
+    });
+    if (!order) this.orderNotFound();
+    if (order.outletId !== session.outletId) {
+      throw new ConflictException({
+        error: {
+          code: 'REORDER_OUTLET_MISMATCH',
+          message: 'This order belongs to a different outlet',
+        },
+      });
+    }
+
+    await this.cartService.clearCart(session.id);
+    try {
+      let cart;
+      for (const item of order.items) {
+        const snapshot = objectRecord(item.menuItemSnapshot);
+        cart = await this.cartService.addItem(session.id, session.outletId, {
+          outletMenuItemId: item.outletMenuItemId,
+          quantity: item.quantity,
+          selectedModifiers: Array.isArray(snapshot.modifiers)
+            ? (snapshot.modifiers as SelectedModifier[])
+            : [],
+          notes: typeof snapshot.notes === 'string' ? snapshot.notes : null,
+          allergenAcknowledgements: [],
+        });
+      }
+      return cart ?? this.cartService.getOrCreateCart(session.id, session.outletId);
+    } catch (error) {
+      await this.cartService.clearCart(session.id);
+      throw error;
+    }
+  }
+
+  async reviewOrder(orderId: string, guestSessionId: string, input: OrderReviewInput) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, guestSessionId },
+      select: { id: true, status: true },
+    });
+    if (!order) this.orderNotFound();
+    if (!['delivered', 'completed', 'completed_with_comp'].includes(order.status)) {
+      throw new ConflictException({
+        error: { code: 'REVIEW_NOT_READY', message: 'Rate the order after delivery' },
+      });
+    }
+    const review = await this.prisma.orderReview.upsert({
+      where: { orderId },
+      create: { orderId, guestSessionId, rating: input.rating, feedback: input.feedback },
+      update: { rating: input.rating, feedback: input.feedback },
+    });
+    return {
+      id: review.id,
+      orderId: review.orderId,
+      rating: review.rating,
+      feedback: review.feedback,
+      createdAt: review.createdAt.toISOString(),
+      updatedAt: review.updatedAt.toISOString(),
+    };
   }
 
   async getOrder(orderId: string, guestSessionId?: string) {
@@ -534,6 +600,7 @@ export class OrderService {
           modifiers: cartItem.selectedModifiers,
           allergenAcknowledgements: cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
+          notes: cartItem.notes,
         },
         quantity: cartItem.quantity,
         unitPriceMinor: cartItem.unitPriceMinor,
@@ -578,6 +645,10 @@ export class OrderService {
         number: orderNumber,
         status: initialStatus,
         placedAt: new Date(),
+        scheduledFor: input.scheduledFor ? fulfilmentAt : null,
+        releaseAt: input.scheduledFor
+          ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)
+          : null,
         subtotalMinor: subtotal,
         taxMinor: Number(totals.ofWhichVat),
         serviceChargeMinor: Number(totals.serviceCharge),
@@ -750,6 +821,7 @@ export class OrderService {
         status: order.status,
         revision: order.revision,
         currency: order.currency,
+        scheduledFor: order.scheduledFor?.toISOString() ?? null,
         items: (order.items || []).map((item: any) => ({
           id: item.id,
           name: item.menuItemSnapshot?.name ?? 'Unknown',
@@ -825,6 +897,12 @@ export class OrderService {
 
 function canonicalHash(value: unknown) {
   return createHash('sha256').update(canonicalJson(value)).digest('hex');
+}
+
+function objectRecord(value: Prisma.JsonValue): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 function canonicalJson(value: unknown): string {

@@ -6,12 +6,18 @@ import {
   Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
 import { OrderService } from './order.service.js';
-import { AddTipInputSchema, IdempotencyKeySchema, PlaceOrderInputSchema } from '@hotelqr/contracts';
-import type { AddTipInput, PlaceOrderInput } from '@hotelqr/contracts';
+import {
+  AddTipInputSchema,
+  IdempotencyKeySchema,
+  OrderReviewInputSchema,
+  PlaceOrderInputSchema,
+} from '@hotelqr/contracts';
+import type { AddTipInput, OrderReviewInput, PlaceOrderInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
@@ -49,6 +55,22 @@ export class OrderController {
   @HttpCode(200)
   async cancelOrder(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
     return this.orderService.cancelByGuest(id, session.id);
+  }
+
+  /** POST /api/v1/orders/:id/repeat — rebuild a cart from immutable order lines. */
+  @Post(':id/repeat')
+  async repeatOrder(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
+    return this.orderService.repeatOrder(id, session);
+  }
+
+  /** PATCH /api/v1/orders/:id/review — one guest-owned post-delivery rating. */
+  @Patch(':id/review')
+  async reviewOrder(
+    @GuestSession() session: GuestSessionData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(OrderReviewInputSchema)) body: OrderReviewInput,
+  ) {
+    return this.orderService.reviewOrder(id, session.id, body);
   }
 
   /** POST /api/v1/orders/:id/tip — tip after delivery (FR-PA-006). */

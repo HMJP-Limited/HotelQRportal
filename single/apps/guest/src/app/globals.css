@@ -69,6 +69,39 @@
   border-radius: 0.55rem;
   font-weight: 800;
 }
+.live-tracker .order-experience-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.45rem;
+}
+.live-tracker .order-review {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.6rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #c8ded0;
+}
+.order-review label {
+  display: grid;
+  gap: 0.3rem;
+  color: #315246;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+.order-review select,
+.order-review textarea {
+  width: 100%;
+  padding: 0.6rem;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #aecbb9;
+  border-radius: 0.5rem;
+}
+.order-review textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
 
 * {
   box-sizing: border-box;
