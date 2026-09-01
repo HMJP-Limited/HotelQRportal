@@ -85,6 +85,11 @@ export default () => ({
 
   guestPhoneRetentionDays: Number(process.env.GUEST_PHONE_RETENTION_DAYS ?? '30'),
   orderCancelGraceMinutes: Number(process.env.ORDER_CANCEL_GRACE_MINUTES ?? '5'),
+  managerApprovalThresholdMinor: Number(process.env.MANAGER_APPROVAL_THRESHOLD_MINOR ?? '500000'),
+  qrRateLimit: {
+    perToken: Number(process.env.QR_RATE_LIMIT_PER_TOKEN ?? '300'),
+    perNetwork: Number(process.env.QR_RATE_LIMIT_PER_NETWORK ?? '300'),
+  },
 
   privacy: {
     encryptionKey: process.env.PII_ENCRYPTION_KEY,

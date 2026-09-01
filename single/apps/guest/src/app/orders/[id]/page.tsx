@@ -8,11 +8,12 @@ import { LiveOrderTracker } from './live-order-tracker';
 
 export const dynamic = 'force-dynamic';
 
-export default async function OrderPage({ params }: { params: { id: string } }) {
-  const sid = cookies().get('sid')?.value;
+export default async function OrderPage({ params }: { params: Promise<{ id: string }> }) {
+  const [{ id }, cookieStore] = await Promise.all([params, cookies()]);
+  const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
   const result = PlaceOrderResponseSchema.parse(
-    await guestApi(`/orders/${encodeURIComponent(params.id)}`, sid),
+    await guestApi(`/orders/${encodeURIComponent(id)}`, sid),
   );
   return (
     <main className="guest-shell commerce-shell">

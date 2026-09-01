@@ -27,7 +27,7 @@ export class SessionController {
   @Public()
   @Post()
   @HttpCode(200)
-  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   async createSession(
     @Body(new ZodValidationPipe(QrTokenSchema)) body: QrToken,
     @Req() req: any,

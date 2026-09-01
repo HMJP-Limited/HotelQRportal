@@ -13,17 +13,18 @@ export default async function ItemPage({
   params,
   searchParams,
 }: {
-  params: { id: string };
-  searchParams: { lang?: string };
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
-  const sid = cookies().get('sid')?.value;
+  const [{ id }, query, cookieStore] = await Promise.all([params, searchParams, cookies()]);
+  const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
-  const language = languageOrDefault(searchParams.lang);
+  const language = languageOrDefault(query.lang);
 
   let item: MenuItemDetail;
   try {
     const data = await guestApi<unknown>(
-      `/menu/item/${encodeURIComponent(params.id)}?lang=${encodeURIComponent(language)}`,
+      `/menu/item/${encodeURIComponent(id)}?lang=${encodeURIComponent(language)}`,
       sid,
     );
     const parsed = MenuItemDetailSchema.safeParse(data);

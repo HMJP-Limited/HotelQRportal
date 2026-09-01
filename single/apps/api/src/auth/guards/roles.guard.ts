@@ -111,6 +111,16 @@ export class RolesGuard implements CanActivate {
       return order ?? null;
     }
 
+    if (/\/manager-actions\/:id/.test(route) && params.id) {
+      const managerAction = await this.prisma.managerActionRequest.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, order: { select: { outletId: true } } },
+      });
+      return managerAction
+        ? { propertyId: managerAction.propertyId, outletId: managerAction.order.outletId }
+        : null;
+    }
+
     if (/\/firs\/records\/:id/.test(route) && params.id) {
       const record = await this.prisma.firsInvoiceRecord.findUnique({
         where: { id: String(params.id) },

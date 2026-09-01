@@ -1,0 +1,30 @@
+# Edge security policy
+
+The production edge image compiles Caddy with Coraza/OWASP CRS and a per-network sliding-window
+rate limiter. Both modules are pinned in `Dockerfile`; release images are scanned and receive an
+SPDX SBOM before promotion.
+
+The default policy applies OWASP CRS to every request, caps request bodies at 2 MiB, allows 1,200 API
+requests per network per minute, and applies a second 60-per-minute budget to authentication and
+payment endpoints. The guest-session exchange has a separate 300-per-minute application limit so a
+hotel network can sustain the documented 200 concurrent menu opens without bypassing abuse controls.
+IPv6 clients are grouped by `/64` to prevent address rotation from bypassing a limit. The NestJS
+per-route and per-session throttles remain a second layer.
+
+The QR exchange also enforces independent 300-per-minute counters for both the signed QR reference
+and source network. `QR_RATE_LIMIT_PER_TOKEN` and `QR_RATE_LIMIT_PER_NETWORK` may be lowered for a
+small property, but a launch configuration must pass the 200-session capacity scenario.
+
+Before adding a WAF exclusion, reproduce the false positive in the DAST suite, identify the exact CRS
+rule ID and narrow the exclusion to one route and parameter. Record the reason and expiry in this
+directory. Never disable the rule engine or exclude an entire API prefix.
+
+Validate locally with:
+
+```sh
+docker build --target edge --tag hotelqr/edge:local .
+docker run --rm hotelqr/edge:local caddy validate --config /etc/caddy/Caddyfile
+```
+
+`API_UPSTREAM` and `GUEST_UPSTREAM` can point the same immutable edge image at alternate local
+ports for DAST; production defaults remain `api:3001` and `guest:3000`.

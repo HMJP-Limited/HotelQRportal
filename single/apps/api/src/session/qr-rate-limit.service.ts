@@ -8,9 +8,13 @@ export class QrRateLimitService implements OnModuleDestroy {
   private readonly logger = new Logger(QrRateLimitService.name);
   private readonly redis: Redis;
   private readonly fallback = new Map<string, { count: number; resetAt: number }>();
+  private readonly perTokenLimit: number;
+  private readonly perNetworkLimit: number;
   private warned = false;
 
   constructor(config: ConfigService) {
+    this.perTokenLimit = config.get<number>('qrRateLimit.perToken') ?? 300;
+    this.perNetworkLimit = config.get<number>('qrRateLimit.perNetwork') ?? 300;
     this.redis = new Redis(config.get<string>('valkey.url') ?? 'redis://localhost:6379', {
       connectTimeout: 750,
       maxRetriesPerRequest: 1,
@@ -50,7 +54,7 @@ export class QrRateLimitService implements OnModuleDestroy {
       ipCount = this.incrementFallback(ipKey);
     }
 
-    if (tokenCount > 30 || ipCount > 60) {
+    if (tokenCount > this.perTokenLimit || ipCount > this.perNetworkLimit) {
       throw new HttpException(
         {
           error: {

@@ -13,6 +13,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RunnerRouteImport } from './routes/runner'
 
 const IndexRoute = IndexRouteImport.update({
@@ -35,6 +37,16 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManagerRoute = ManagerRouteImport.update({
+  id: '/manager',
+  path: '/manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RunnerRoute = RunnerRouteImport.update({
   id: '/runner',
   path: '/runner',
@@ -46,6 +58,8 @@ export interface FileRoutesByFullPath {
   '/catalog': typeof CatalogRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
 }
 export interface FileRoutesByTo {
@@ -53,6 +67,8 @@ export interface FileRoutesByTo {
   '/catalog': typeof CatalogRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
 }
 export interface FileRoutesById {
@@ -61,14 +77,25 @@ export interface FileRoutesById {
   '/catalog': typeof CatalogRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
+  '/manager': typeof ManagerRoute
+  '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/catalog' | '/kds' | '/login' | '/runner'
+  fullPaths:
+    '/' | '/catalog' | '/kds' | '/login' | '/manager' | '/privacy' | '/runner'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/catalog' | '/kds' | '/login' | '/runner'
-  id: '__root__' | '/' | '/catalog' | '/kds' | '/login' | '/runner'
+  to: '/' | '/catalog' | '/kds' | '/login' | '/manager' | '/privacy' | '/runner'
+  id:
+    | '__root__'
+    | '/'
+    | '/catalog'
+    | '/kds'
+    | '/login'
+    | '/manager'
+    | '/privacy'
+    | '/runner'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -76,6 +103,8 @@ export interface RootRouteChildren {
   CatalogRoute: typeof CatalogRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
+  ManagerRoute: typeof ManagerRoute
+  PrivacyRoute: typeof PrivacyRoute
   RunnerRoute: typeof RunnerRoute
 }
 
@@ -109,6 +138,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/manager': {
+      id: '/manager'
+      path: '/manager'
+      fullPath: '/manager'
+      preLoaderRoute: typeof ManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/runner': {
       id: '/runner'
       path: '/runner'
@@ -124,6 +167,8 @@ const rootRouteChildren: RootRouteChildren = {
   CatalogRoute: CatalogRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
+  ManagerRoute: ManagerRoute,
+  PrivacyRoute: PrivacyRoute,
   RunnerRoute: RunnerRoute,
 }
 export const routeTree = rootRouteImport

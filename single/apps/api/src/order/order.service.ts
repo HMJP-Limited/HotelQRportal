@@ -110,17 +110,12 @@ export class OrderService {
     let order;
     let createdNow = false;
     try {
-      order = await this.prisma.$transaction(
-        async (tx) =>
-          this.createOrder(
-            tx,
-            guestSessionId,
-            input,
-            idempotencyKey,
-            requestHash,
-            verifiedStay?.id ?? null,
-          ),
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      order = await this.createOrderWithRetry(
+        guestSessionId,
+        input,
+        idempotencyKey,
+        requestHash,
+        verifiedStay?.id ?? null,
       );
       createdNow = true;
     } catch (error) {
@@ -141,6 +136,37 @@ export class OrderService {
       await this.realtime?.publishPlacedOrder(order.id);
     }
     return this.getOrder(order.id, guestSessionId);
+  }
+
+  private async createOrderWithRetry(
+    guestSessionId: string,
+    input: PlaceOrderInput,
+    idempotencyKey: string,
+    requestHash: string,
+    verifiedStayId: string | null,
+  ) {
+    const maxAttempts = 5;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(
+          async (tx) =>
+            this.createOrder(
+              tx,
+              guestSessionId,
+              input,
+              idempotencyKey,
+              requestHash,
+              verifiedStayId,
+            ),
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+        );
+      } catch (error) {
+        const retryable =
+          error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
+        if (!retryable || attempt >= maxAttempts) throw error;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 10 + Math.random() * 20));
+      }
+    }
   }
 
   /** Optimistic, monotonic state transition with one append-only event (FR-OL-001..003). */

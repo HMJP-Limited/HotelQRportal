@@ -1,14 +1,4 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Delete,
-  Body,
-  Param,
-  Query,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
 import { StaffService } from './staff.service.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
@@ -137,29 +127,5 @@ export class StaffController {
     @Body() body: { itemIds: string[]; reason: string },
   ) {
     return this.staffService.partialVoid(id, body.itemIds, body.reason, user.id);
-  }
-
-  // ─── Manager ───
-
-  @Post('orders/:id/refund')
-  @Roles('manager', 'group_admin')
-  refundOrder(
-    @Param('id') id: string,
-    @CurrentUser() user: StaffUserData,
-    @Body() body: { reason: string; amountMinor?: number },
-  ) {
-    return this.staffService.refundOrder(id, body.reason, user.id, body.amountMinor);
-  }
-
-  @Get('property/:id/live')
-  @Roles('manager', 'property_admin', 'group_admin')
-  getLiveOverview(@Param('id') propertyId: string) {
-    return this.staffService.getLiveOverview(propertyId);
-  }
-
-  @Get('outlet/:id/shift-report')
-  @Roles('manager', 'property_admin')
-  getShiftReport(@Param('id') outletId: string, @Query('date') date?: string) {
-    return this.staffService.getShiftReport(outletId, date);
   }
 }

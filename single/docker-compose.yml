@@ -69,6 +69,8 @@ services:
       target: api
     restart: unless-stopped
     env_file: ${HOTEL_ENV_FILE:-hotel.env}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${API_OTEL_EXPORTER_OTLP_ENDPOINT:-}
     depends_on:
       bootstrap-admin:
         condition: service_completed_successfully

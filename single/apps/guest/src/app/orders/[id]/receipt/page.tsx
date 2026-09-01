@@ -6,13 +6,14 @@ import { GuestApiError, guestApi } from '../../../lib/api';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ReceiptPage({ params }: { params: { id: string } }) {
-  const sid = cookies().get('sid')?.value;
+export default async function ReceiptPage({ params }: { params: Promise<{ id: string }> }) {
+  const [{ id }, cookieStore] = await Promise.all([params, cookies()]);
+  const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
   let result;
   try {
     result = PlaceOrderResponseSchema.parse(
-      await guestApi(`/orders/${encodeURIComponent(params.id)}/receipt`, sid),
+      await guestApi(`/orders/${encodeURIComponent(id)}/receipt`, sid),
     );
   } catch (error) {
     if (error instanceof GuestApiError && error.status === 409) {
@@ -21,7 +22,7 @@ export default async function ReceiptPage({ params }: { params: { id: string } }
           <div className="centre-state__icon">!</div>
           <h1>Receipt pending</h1>
           <p>Payment or FIRS clearance is still pending. Your order remains visible and safe.</p>
-          <Link href={`/orders/${params.id}`}>Return to order</Link>
+          <Link href={`/orders/${id}`}>Return to order</Link>
         </main>
       );
     }

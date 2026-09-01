@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -37,6 +38,7 @@ import type {
 } from '@hotelqr/contracts';
 import { buildQrPdf } from './qr-pdf.js';
 import { AuditService } from '../audit/audit.service.js';
+import { createHash } from 'node:crypto';
 
 @Injectable()
 export class AdminPropertyService {
@@ -728,58 +730,212 @@ export class AdminQrService {
 
 @Injectable()
 export class AdminPrivacyService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly audit: AuditService,
+  ) {}
 
-  async exportDsar(userId: string) {
+  async listConsents(propertyId: string, limit = 200, cursor?: string) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+      throw new BadRequestException('Limit must be between 1 and 500');
+    }
+    return this.prisma.consentRecord.findMany({
+      where: {
+        OR: [
+          { guestSession: { outlet: { propertyId } } },
+          { userId: { in: await this.propertyUserIds(propertyId) } },
+        ],
+      },
+      select: {
+        id: true,
+        guestSessionId: true,
+        userId: true,
+        scope: true,
+        granted: true,
+        version: true,
+        createdAt: true,
+        withdrawnAt: true,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+  }
+
+  async exportDsar(userId: string, actor: StaffUserData) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        propertyId: true,
+        email: true,
+        name: true,
+        status: true,
+        ssoSubject: true,
+        createdAt: true,
+        roleAssignments: true,
+      },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    this.assertCanAdminister(actor, user);
+    const [auditLogs, orderEvents, operationalAssignments, consentRecords] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where: { OR: [{ actorId: userId }, { targetType: 'user', targetId: userId }] },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.orderEvent.findMany({
+        where: { actorId: userId },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.managerActionRequest.findMany({
+        where: { OR: [{ requestedBy: userId }, { approvedBy: userId }] },
+        orderBy: { requestedAt: 'asc' },
+      }),
+      this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+    ]);
+    const exportBundle = {
+      generatedAt: new Date().toISOString(),
+      subject: user,
+      activity: { auditLogs, orderEvents, managerActions: operationalAssignments, consentRecords },
+      exclusions: [
+        'Password hashes, MFA secrets, and encryption keys are security credentials and are not exported.',
+        'Payment card data is held by the configured payment service provider.',
+      ],
+    };
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: user.propertyId ?? user.roleAssignments[0]?.propertyId,
+      action: 'privacy.dsar.exported',
+      targetType: 'user',
+      targetId: userId,
+      after: {
+        recordCounts: {
+          auditLogs: auditLogs.length,
+          orderEvents: orderEvents.length,
+          managerActions: operationalAssignments.length,
+          consentRecords: consentRecords.length,
+        },
+      },
+    });
+    return exportBundle;
+  }
+
+  async eraseDsar(userId: string, reason: string, actor: StaffUserData) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { roleAssignments: true },
     });
-
-    if (!user) {
-      throw new NotFoundException('User not found');
+    if (!user) throw new NotFoundException('User not found');
+    this.assertCanAdminister(actor, user);
+    if (actor.id === userId) {
+      throw new BadRequestException('Administrators cannot erase their own active account');
     }
+    if (!reason?.trim()) throw new BadRequestException('An erasure decision reason is required');
+    if (user.status === 'erased') return { success: true, status: 'already_erased' };
+    const pseudonym = `erased:${createHash('sha256').update(userId).digest('hex').slice(0, 24)}`;
+    const propertyId = user.propertyId ?? user.roleAssignments[0]?.propertyId;
 
-    const auditLogs = await this.prisma.auditLog.findMany({
-      where: { actorId: userId },
+    await this.prisma.$transaction(async (tx) => {
+      await Promise.all([
+        tx.auditLog.updateMany({
+          where: { actorId: userId },
+          data: {
+            actorId: pseudonym,
+            ip: null,
+            userAgent: null,
+            before: { pseudonymised: true },
+            after: { pseudonymised: true },
+          },
+        }),
+        tx.auditLog.updateMany({
+          where: { targetType: 'user', targetId: userId },
+          data: { before: { pseudonymised: true }, after: { pseudonymised: true } },
+        }),
+        tx.orderEvent.updateMany({ where: { actorId: userId }, data: { actorId: pseudonym } }),
+        tx.availability86.updateMany({
+          where: { createdBy: userId },
+          data: { createdBy: pseudonym },
+        }),
+        tx.menuItemTranslation.updateMany({
+          where: { reviewedBy: userId },
+          data: { reviewedBy: pseudonym },
+        }),
+        tx.order.updateMany({
+          where: { claimedByStaff: userId },
+          data: { claimedByStaff: pseudonym },
+        }),
+        tx.order.updateMany({
+          where: { createdByStaff: userId },
+          data: { createdByStaff: pseudonym },
+        }),
+        tx.managerActionRequest.updateMany({
+          where: { requestedBy: userId },
+          data: { requestedBy: pseudonym },
+        }),
+        tx.managerActionRequest.updateMany({
+          where: { approvedBy: userId },
+          data: { approvedBy: pseudonym },
+        }),
+        tx.consentRecord.updateMany({ where: { userId }, data: { userId: pseudonym } }),
+      ]);
+      await tx.roleAssignment.deleteMany({ where: { userId } });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          propertyId: null,
+          name: 'Erased staff user',
+          email: `${pseudonym.replace(':', '-')}@privacy.invalid`,
+          passwordHash: null,
+          ssoSubject: null,
+          mfaSecret: null,
+          status: 'erased',
+        },
+      });
     });
-
-    return {
-      user,
-      auditLogs,
-    };
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId,
+      action: 'privacy.dsar.erased',
+      targetType: 'user',
+      targetId: pseudonym,
+      after: { pseudonym },
+      reason: reason.trim(),
+    });
+    return { success: true, status: 'erased', pseudonym };
   }
 
-  async eraseDsar(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
-
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    // Pseudonymise audit rows
-    await this.prisma.auditLog.updateMany({
-      where: { actorId: userId },
-      data: { actorId: 'REDACTED', ip: 'REDACTED', userAgent: 'REDACTED' },
-    });
-
-    // Anonymize user info
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        name: 'Redacted User',
-        email: `redacted-${userId}@hotelqr.invalid`,
-        passwordHash: null,
+  private async propertyUserIds(propertyId: string) {
+    const users = await this.prisma.user.findMany({
+      where: {
+        OR: [{ propertyId }, { roleAssignments: { some: { propertyId } } }],
       },
+      select: { id: true },
     });
+    return users.map((user) => user.id);
+  }
 
-    // Remove roles
-    await this.prisma.roleAssignment.deleteMany({
-      where: { userId },
-    });
-
-    return { success: true };
+  private assertCanAdminister(
+    actor: StaffUserData,
+    target: {
+      propertyId: string | null;
+      roleAssignments: Array<{ propertyId: string; role: string }>;
+    },
+  ) {
+    if (actor.roles.some((role) => role.role === 'group_admin')) return;
+    if (target.roleAssignments.some((role) => role.role === 'group_admin')) {
+      throw new ForbiddenException('Only a group administrator can administer this subject');
+    }
+    const actorProperties = new Set(
+      actor.roles.filter((role) => role.role === 'property_admin').map((role) => role.propertyId),
+    );
+    const targetProperties = new Set([
+      ...(target.propertyId ? [target.propertyId] : []),
+      ...target.roleAssignments.map((role) => role.propertyId),
+    ]);
+    if (!targetProperties.size || [...targetProperties].some((id) => !actorProperties.has(id))) {
+      throw new ForbiddenException('The subject is outside your property administration scope');
+    }
   }
 }

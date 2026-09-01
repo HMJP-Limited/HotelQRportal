@@ -16,6 +16,40 @@ defaults:
     working-directory: single
 
 jobs:
+  security-analysis:
+    name: SAST and Dependency Security
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+      - run: pnpm install --frozen-lockfile
+      - name: Block high and critical production dependency advisories
+        run: pnpm audit --audit-level high --prod
+      - run: pnpm build
+      - uses: github/codeql-action/analyze@v4
+      - name: Scan repository and lockfile
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: single
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
   verify:
     name: Install, Build, Lint, Typecheck, Test
     runs-on: ubuntu-latest
@@ -118,7 +152,7 @@ jobs:
       BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-with-32-characters
       GUEST_ORIGIN: http://localhost:3000
       API_URL: http://localhost:3001
-      HOST: 127.0.0.1
+      HOST: 0.0.0.0
       PORT: 3001
     steps:
       - uses: actions/checkout@v4
@@ -162,6 +196,52 @@ jobs:
           CHROME_PATH=$(node --input-type=module -e "import { chromium } from '@playwright/test'; process.stdout.write(chromium.executablePath())")
           export CHROME_PATH
           pnpm exec lhci autorun --config=./lighthouserc.cjs
+      - name: Start production edge policy for DAST
+        run: |
+          docker build --target edge-builder --tag hotelqr/edge-builder:ci .
+          docker run --detach --name hotelqr-edge-dast \
+            --add-host api:host-gateway \
+            --add-host guest:host-gateway \
+            --env SITE_ADDRESS=http://:80 \
+            --publish 3080:80 \
+            --volume "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            --volume "$PWD/apps/staff/dist:/srv/staff:ro" \
+            hotelqr/edge-builder:ci \
+            caddy run --config /etc/caddy/Caddyfile
+          attempts=0
+          until curl --fail --silent http://localhost:3080/ >/dev/null; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 30 ]; then
+              docker logs hotelqr-edge-dast
+              exit 1
+            fi
+            sleep 1
+          done
+      - name: OWASP ZAP passive baseline
+        run: |
+          zap_work=$(mktemp -d)
+          chmod 777 "$zap_work"
+          cp config/security/zap-rules.tsv "$zap_work/zap-rules.tsv"
+          docker run --rm --network host \
+            --volume "$zap_work:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py \
+            -t http://127.0.0.1:3080 \
+            -c zap-rules.tsv \
+            -I \
+            -m 1 \
+            -J zap-report.json \
+            -r zap-report.html
+          cp "$zap_work/zap-report.json" config/security/zap-report.json
+          cp "$zap_work/zap-report.html" config/security/zap-report.html
+      - name: Upload DAST report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-baseline
+          path: |
+            single/config/security/zap-report.json
+            single/config/security/zap-report.html
 
   infrastructure:
     name: Compose, Fleet Images, Telemetry Config

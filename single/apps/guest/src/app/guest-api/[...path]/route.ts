@@ -5,20 +5,22 @@ export const dynamic = 'force-dynamic';
 const allowedPath =
   /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/preferences|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
 
-export function GET(request: NextRequest, context: { params: { path: string[] } }) {
-  return proxy(request, context.params.path);
+type RouteContext = { params: Promise<{ path: string[] }> };
+
+export async function GET(request: NextRequest, context: RouteContext) {
+  return proxy(request, (await context.params).path);
 }
 
-export function POST(request: NextRequest, context: { params: { path: string[] } }) {
-  return proxy(request, context.params.path);
+export async function POST(request: NextRequest, context: RouteContext) {
+  return proxy(request, (await context.params).path);
 }
 
-export function PATCH(request: NextRequest, context: { params: { path: string[] } }) {
-  return proxy(request, context.params.path);
+export async function PATCH(request: NextRequest, context: RouteContext) {
+  return proxy(request, (await context.params).path);
 }
 
-export function DELETE(request: NextRequest, context: { params: { path: string[] } }) {
-  return proxy(request, context.params.path);
+export async function DELETE(request: NextRequest, context: RouteContext) {
+  return proxy(request, (await context.params).path);
 }
 
 async function proxy(request: NextRequest, pathParts: string[]) {

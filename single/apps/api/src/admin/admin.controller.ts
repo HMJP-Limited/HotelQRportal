@@ -359,4 +359,27 @@ export class AdminController {
   removeRole(@CurrentUser() user: StaffUserData, @Param('roleId') roleId: string) {
     return this.userService.removeRole(roleId, user.id);
   }
+
+  // ─── Privacy & data-subject requests ───
+  @Get('privacy/consents')
+  @Roles('group_admin', 'property_admin')
+  listConsents(
+    @Query('propertyId') propertyId: string,
+    @Query('limit') limit?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.adminPrivacyService.listConsents(propertyId, limit ? Number(limit) : 200, cursor);
+  }
+
+  @Post('privacy/dsar/export')
+  @Roles('group_admin', 'property_admin')
+  exportDsar(@CurrentUser() user: StaffUserData, @Body() body: { userId: string }) {
+    return this.adminPrivacyService.exportDsar(body.userId, user);
+  }
+
+  @Post('privacy/dsar/erase')
+  @Roles('group_admin', 'property_admin')
+  eraseDsar(@CurrentUser() user: StaffUserData, @Body() body: { userId: string; reason: string }) {
+    return this.adminPrivacyService.eraseDsar(body.userId, body.reason, user);
+  }
 }

@@ -27,6 +27,10 @@ function RootLayout() {
           <Link to="/catalog">Catalog & QR</Link>
           <Link to="/kds">Kitchen</Link>
           <Link to="/runner">Runner</Link>
+          <Link to="/manager">Manager</Link>
+          {user?.roles.some((role) => ['property_admin', 'group_admin'].includes(role.role)) ? (
+            <Link to="/privacy">Privacy</Link>
+          ) : null}
         </nav>
         <div className="staff-account">
           <strong>{user?.name ?? 'Staff user'}</strong>

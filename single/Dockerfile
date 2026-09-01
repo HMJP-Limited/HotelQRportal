@@ -1,3 +1,8 @@
+FROM caddy:2.11.2-builder-alpine AS edge-builder
+RUN xcaddy build \
+  --with github.com/corazawaf/coraza-caddy/v2@v2.5.0 \
+  --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db
+
 FROM node:20-alpine AS builder
 WORKDIR /app
 
@@ -26,6 +31,7 @@ USER node
 EXPOSE 3000
 CMD ["pnpm", "--filter", "@hotelqr/guest", "start"]
 
-FROM caddy:2-alpine AS edge
+FROM caddy:2.11.2-alpine AS edge
+COPY --from=edge-builder /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=builder /app/apps/staff/dist /srv/staff

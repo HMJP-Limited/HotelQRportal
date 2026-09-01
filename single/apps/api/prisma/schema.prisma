@@ -395,20 +395,45 @@ model Order {
   notes                  String?
   kdsNotifiedAt          DateTime?
 
-  items        OrderItem[]
-  events       OrderEvent[]
-  payments     Payment[]
-  pmsPostings  PmsPosting[]
-  firsRecords  FirsInvoiceRecord[]
-  property     Property            @relation(fields: [propertyId], references: [id])
-  outlet       Outlet              @relation(fields: [outletId], references: [id])
-  guestSession GuestSession?       @relation(fields: [guestSessionId], references: [id])
-  roomStay     RoomStay?           @relation(fields: [roomStayId], references: [id])
+  items          OrderItem[]
+  events         OrderEvent[]
+  payments       Payment[]
+  pmsPostings    PmsPosting[]
+  firsRecords    FirsInvoiceRecord[]
+  managerActions ManagerActionRequest[]
+  property       Property               @relation(fields: [propertyId], references: [id])
+  outlet         Outlet                 @relation(fields: [outletId], references: [id])
+  guestSession   GuestSession?          @relation(fields: [guestSessionId], references: [id])
+  roomStay       RoomStay?              @relation(fields: [roomStayId], references: [id])
 
   @@unique([outletId, number])
   @@index([propertyId, status])
   @@index([outletId, status])
   @@map("orders")
+}
+
+model ManagerActionRequest {
+  id             String    @id @default(uuid())
+  orderId        String
+  propertyId     String
+  action         String
+  amountMinor    Int
+  reason         String
+  status         String    @default("pending")
+  requestedBy    String
+  approvedBy     String?
+  approvalReason String?
+  idempotencyKey String    @unique
+  executionError String?
+  requestedAt    DateTime  @default(now())
+  decidedAt      DateTime?
+  executedAt     DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([propertyId, status, requestedAt])
+  @@map("manager_action_requests")
 }
 
 model OrderItem {

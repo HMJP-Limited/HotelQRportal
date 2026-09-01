@@ -3,7 +3,7 @@ import { SessionResponseSchema } from '@hotelqr/contracts';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest, context: { params: { ref: string } }) {
+export async function GET(request: NextRequest, context: { params: Promise<{ ref: string }> }) {
   const apiOrigin = (process.env.API_URL ?? 'http://hotelqrportal:3001').replace(/\/$/, '');
   const browserOrigin = externalOrigin(request);
   try {
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, context: { params: { ref: string
         'accept-language': request.headers.get('accept-language') ?? 'en',
         'x-forwarded-for': request.headers.get('x-forwarded-for') ?? '127.0.0.1',
       },
-      body: JSON.stringify({ qrToken: context.params.ref }),
+      body: JSON.stringify({ qrToken: (await context.params).ref }),
       cache: 'no-store',
     });
 

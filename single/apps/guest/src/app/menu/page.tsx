@@ -16,22 +16,23 @@ import { PreferenceSync } from './preference-sync';
 export const dynamic = 'force-dynamic';
 
 interface MenuPageProps {
-  searchParams: {
+  searchParams: Promise<{
     lang?: string;
     filter?: string | string[];
     dietary?: string | string[];
-  };
+  }>;
 }
 
 export default async function MenuPage({ searchParams }: MenuPageProps) {
-  const sid = cookies().get('sid')?.value;
+  const [queryParams, cookieStore] = await Promise.all([searchParams, cookies()]);
+  const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
 
   const query = new URLSearchParams();
-  if (searchParams.lang && LanguageTagSchema.safeParse(searchParams.lang).success)
-    query.set('lang', searchParams.lang);
-  const filterQuery = queryList(searchParams.filter);
-  const dietaryQuery = queryList(searchParams.dietary);
+  if (queryParams.lang && LanguageTagSchema.safeParse(queryParams.lang).success)
+    query.set('lang', queryParams.lang);
+  const filterQuery = queryList(queryParams.filter);
+  const dietaryQuery = queryList(queryParams.dietary);
   if (filterQuery) query.set('filter', filterQuery);
   if (dietaryQuery) query.set('dietary', dietaryQuery);
 
@@ -47,8 +48,8 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   }
 
   const copy = guestCopy(menu.language);
-  const selectedAllergens = validList(searchParams.filter, AllergenTagSchema);
-  const selectedDietary = validList(searchParams.dietary, DietaryTagSchema);
+  const selectedAllergens = validList(queryParams.filter, AllergenTagSchema);
+  const selectedDietary = validList(queryParams.dietary, DietaryTagSchema);
 
   return (
     <main className="guest-shell">
@@ -80,7 +81,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       >
         <summary>Filters</summary>
         <form method="get" className="filter-form">
-          {searchParams.lang ? <input type="hidden" name="lang" value={searchParams.lang} /> : null}
+          {queryParams.lang ? <input type="hidden" name="lang" value={queryParams.lang} /> : null}
           <fieldset>
             <legend>{copy.dietaryPreferences}</legend>
             <div className="chip-grid">
@@ -113,7 +114,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             </button>
             <Link
               href={
-                searchParams.lang ? `/menu?lang=${encodeURIComponent(searchParams.lang)}` : '/menu'
+                queryParams.lang ? `/menu?lang=${encodeURIComponent(queryParams.lang)}` : '/menu'
               }
             >
               {copy.clear}

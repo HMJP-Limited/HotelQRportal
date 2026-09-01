@@ -1,7 +1,11 @@
 import Link from 'next/link';
 
-export default function ScanErrorPage({ searchParams }: { searchParams: { reason?: string } }) {
-  const unavailable = searchParams.reason === 'unavailable';
+export default async function ScanErrorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reason?: string }>;
+}) {
+  const unavailable = (await searchParams).reason === 'unavailable';
   return (
     <main className="centre-state">
       <span className="centre-state__icon" aria-hidden="true">

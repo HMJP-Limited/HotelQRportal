@@ -36,7 +36,12 @@ export class ValkeyIoAdapter extends IoAdapter {
   }
 
   override async close(server: Parameters<IoAdapter['close']>[0]): Promise<void> {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await super.close(server);
+  }
+
+  override async dispose(): Promise<void> {
     await Promise.allSettled([this.publisher?.quit(), this.subscriber?.quit()]);
+    this.publisher = undefined;
+    this.subscriber = undefined;
   }
 }

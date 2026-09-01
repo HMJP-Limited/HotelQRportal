@@ -8,7 +8,7 @@ import { CartActions } from './cart-actions';
 export const dynamic = 'force-dynamic';
 
 export default async function CartPage() {
-  const sid = cookies().get('sid')?.value;
+  const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
   const cart = CartResponseSchema.parse(await guestApi('/cart', sid));
   return (
