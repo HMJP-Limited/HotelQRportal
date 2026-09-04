@@ -603,6 +603,9 @@ model ServiceRequest {
   type            String
   status          String    @default("open")
   locationLabel   String
+  details         String?
+  quantity        Int?
+  requestedFor    DateTime?
   assignedSection String?
   assignedStaffId String?
   claimedAt       DateTime?

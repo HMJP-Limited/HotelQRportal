@@ -14,6 +14,7 @@ import { LanguageSwitcher } from './language-switcher';
 import { PreferenceSync } from './preference-sync';
 import { CurrencySwitcher } from './currency-switcher';
 import { displayMoney, rateDisclosure } from '../lib/display-money';
+import { ServiceRequests } from './service-requests';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,6 +103,8 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           </span>
         </section>
       ) : null}
+
+      <ServiceRequests />
 
       <details
         className="filter-panel"

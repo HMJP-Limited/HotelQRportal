@@ -15,8 +15,47 @@ export const OrderReviewSchema = OrderReviewInputSchema.extend({
 });
 export type OrderReview = z.infer<typeof OrderReviewSchema>;
 
-export const ServiceRequestTypeSchema = z.enum(['waiter', 'bill']);
+export const ServiceRequestTypeSchema = z.enum([
+  'waiter',
+  'bill',
+  'housekeeping',
+  'towels',
+  'concierge',
+  'spa',
+]);
 export type ServiceRequestType = z.infer<typeof ServiceRequestTypeSchema>;
+
+export const CreateServiceRequestSchema = z
+  .object({
+    type: ServiceRequestTypeSchema,
+    details: z.string().trim().min(3).max(1000).nullable().default(null),
+    quantity: z.number().int().min(1).max(10).nullable().default(null),
+    requestedFor: z.string().datetime().nullable().default(null),
+  })
+  .superRefine((value, context) => {
+    if (value.type === 'towels' && value.quantity === null) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['quantity'],
+        message: 'Towel quantity is required',
+      });
+    }
+    if (value.type === 'concierge' && value.details === null) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['details'],
+        message: 'Tell the concierge what you need',
+      });
+    }
+    if (value.type === 'spa' && (value.details === null || value.requestedFor === null)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: value.details === null ? ['details'] : ['requestedFor'],
+        message: 'Spa requests require a treatment and preferred time',
+      });
+    }
+  });
+export type CreateServiceRequest = z.infer<typeof CreateServiceRequestSchema>;
 
 export const ServiceRequestSchema = z.object({
   id: z.string().uuid(),
@@ -26,6 +65,9 @@ export const ServiceRequestSchema = z.object({
   locationLabel: z.string().min(1),
   assignedSection: z.string().nullable(),
   assignedStaffId: z.string().uuid().nullable(),
+  details: z.string().nullable(),
+  quantity: z.number().int().positive().nullable(),
+  requestedFor: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
 });
 export type ServiceRequest = z.infer<typeof ServiceRequestSchema>;

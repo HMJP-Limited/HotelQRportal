@@ -113,6 +113,48 @@ describe('V1 durable, section-routed guest service requests', () => {
     await expect(service.list(outletId)).resolves.toHaveLength(2);
   });
 
+  it('reuses the durable queue for housekeeping, towels, concierge, and scheduled spa requests', async () => {
+    const requestedFor = new Date(Date.now() + 60 * 60_000).toISOString();
+    const [housekeeping, towels, concierge, spa] = await Promise.all([
+      service.create(sessionId, {
+        type: 'housekeeping',
+        details: 'Please refresh the room after lunch',
+        quantity: null,
+        requestedFor: null,
+      }),
+      service.create(sessionId, {
+        type: 'towels',
+        details: null,
+        quantity: 3,
+        requestedFor: null,
+      }),
+      service.create(sessionId, {
+        type: 'concierge',
+        details: 'Arrange an airport transfer for two guests',
+        quantity: null,
+        requestedFor: null,
+      }),
+      service.create(sessionId, {
+        type: 'spa',
+        details: 'Two deep-tissue massages',
+        quantity: null,
+        requestedFor,
+      }),
+    ]);
+    expect(housekeeping.type).toBe('housekeeping');
+    expect(towels).toMatchObject({ type: 'towels', quantity: 3 });
+    expect(concierge.details).toContain('airport transfer');
+    expect(spa).toMatchObject({ type: 'spa', requestedFor });
+    const duplicateTowels = await service.create(sessionId, {
+      type: 'towels',
+      details: 'This replay must not create another active request',
+      quantity: 5,
+      requestedFor: null,
+    });
+    expect(duplicateTowels.id).toBe(towels.id);
+    await expect(service.list(outletId)).resolves.toHaveLength(6);
+  });
+
   afterAll(async () => {
     if (sessionId) await prisma.guestSession.deleteMany({ where: { id: sessionId } });
     if (roomId) await prisma.room.deleteMany({ where: { id: roomId } });

@@ -53,13 +53,25 @@ interface ReplacementItem {
 }
 interface ServiceRequest {
   id: string;
-  type: 'waiter' | 'bill';
+  type: 'waiter' | 'bill' | 'housekeeping' | 'towels' | 'concierge' | 'spa';
   status: 'open' | 'claimed' | 'completed';
   locationLabel: string;
   assignedSection: string | null;
   assignedStaffId: string | null;
+  details: string | null;
+  quantity: number | null;
+  requestedFor: string | null;
   createdAt: string;
 }
+
+const serviceRequestLabels: Record<ServiceRequest['type'], string> = {
+  waiter: 'Team member requested',
+  bill: 'Bill requested',
+  housekeeping: 'Housekeeping requested',
+  towels: 'Fresh towels requested',
+  concierge: 'Concierge request',
+  spa: 'Spa appointment request',
+};
 
 function RunnerPage() {
   const client = useQueryClient();
@@ -157,11 +169,16 @@ function RunnerPage() {
             return (
               <article key={request.id}>
                 <div>
-                  <strong>{request.type === 'bill' ? 'Bill requested' : 'Waiter requested'}</strong>
+                  <strong>{serviceRequestLabels[request.type]}</strong>
                   <span>
                     {request.locationLabel}
                     {request.assignedSection ? ` · ${request.assignedSection}` : ''}
                   </span>
+                  {request.quantity ? <span>Quantity: {request.quantity}</span> : null}
+                  {request.details ? <span>{request.details}</span> : null}
+                  {request.requestedFor ? (
+                    <span>Preferred: {new Date(request.requestedFor).toLocaleString()}</span>
+                  ) : null}
                 </div>
                 {request.status === 'open' ? (
                   <button

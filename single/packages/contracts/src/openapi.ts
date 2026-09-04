@@ -55,6 +55,7 @@ import {
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
+  CreateServiceRequestSchema,
   DeliveryExceptionInputSchema,
   OrderReviewInputSchema,
   OrderReviewSchema,
@@ -766,6 +767,23 @@ for (const operation of [
     },
   });
 }
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/service/requests',
+  tags: ['guest', 'service'],
+  summary: 'Create a durable waiter, bill, housekeeping, towels, concierge, or spa request',
+  request: {
+    body: { content: { 'application/json': { schema: CreateServiceRequestSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Request created or matching active request returned',
+      content: { 'application/json': { schema: ServiceRequestSchema } },
+    },
+    409: { description: 'Requested appointment time is outside the supported window' },
+  },
+});
 
 registry.registerPath({
   method: 'patch',

@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
-import type { ServiceRequestType } from '@hotelqr/contracts';
+import type { CreateServiceRequest, ServiceRequestType } from '@hotelqr/contracts';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 @Injectable()
@@ -10,7 +10,26 @@ export class ServiceCallService {
     private readonly gateway: RealtimeGateway,
   ) {}
 
-  async create(sessionId: string, type: ServiceRequestType) {
+  async create(sessionId: string, input: CreateServiceRequest | ServiceRequestType) {
+    const requestInput: CreateServiceRequest =
+      typeof input === 'string'
+        ? { type: input, details: null, quantity: null, requestedFor: null }
+        : input;
+    const { type } = requestInput;
+    if (requestInput.requestedFor) {
+      const requestedFor = new Date(requestInput.requestedFor);
+      if (
+        requestedFor.getTime() < Date.now() + 15 * 60_000 ||
+        requestedFor.getTime() > Date.now() + 90 * 86_400_000
+      ) {
+        throw new ConflictException({
+          error: {
+            code: 'INVALID_SERVICE_TIME',
+            message: 'Preferred time must be 15 minutes to 90 days from now',
+          },
+        });
+      }
+    }
     const session = await this.prisma.guestSession.findUnique({
       where: { id: sessionId },
       include: { outlet: true, room: true, table: true },
@@ -38,6 +57,9 @@ export class ServiceCallService {
           tableId: session.tableId,
           type,
           locationLabel,
+          details: requestInput.details,
+          quantity: requestInput.quantity,
+          requestedFor: requestInput.requestedFor ? new Date(requestInput.requestedFor) : null,
           assignedSection: session.room?.section ?? session.table?.section ?? null,
         },
       });
@@ -120,6 +142,9 @@ export class ServiceCallService {
     locationLabel: string;
     assignedSection: string | null;
     assignedStaffId: string | null;
+    details: string | null;
+    quantity: number | null;
+    requestedFor: Date | null;
     createdAt: Date;
   }) {
     return {
@@ -130,6 +155,9 @@ export class ServiceCallService {
       locationLabel: request.locationLabel,
       assignedSection: request.assignedSection,
       assignedStaffId: request.assignedStaffId,
+      details: request.details,
+      quantity: request.quantity,
+      requestedFor: request.requestedFor?.toISOString() ?? null,
       createdAt: request.createdAt.toISOString(),
     };
   }
