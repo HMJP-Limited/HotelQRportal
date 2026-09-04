@@ -79,6 +79,7 @@ import {
   CreateWebhookSubscriptionSchema,
   UpdateWebhookSubscriptionSchema,
 } from './schemas/webhook.js';
+import { WarehouseExportQuerySchema, WarehouseExportResponseSchema } from './schemas/warehouse.js';
 import {
   AdjustLoyaltyPointsSchema,
   CreateLoyaltyAccountSchema,
@@ -179,6 +180,22 @@ registry.registerPath({
 });
 
 const webhookParams = z.object({ id: z.string().uuid(), subscriptionId: z.string().uuid() });
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/warehouse-export',
+  tags: ['admin', 'integrations', 'warehouse'],
+  summary: 'Export a privacy-minimized operational dataset with an opaque cursor',
+  security: adminSecurity,
+  request: { params: idParams, query: WarehouseExportQuerySchema },
+  responses: {
+    200: {
+      description: 'Versioned at-least-once dataset page',
+      content: { 'application/json': { schema: WarehouseExportResponseSchema } },
+    },
+    400: { description: 'Invalid or malformed cursor' },
+  },
+});
 const WebhookSubscriptionResponseSchema = z.object({
   id: z.string().uuid(),
   propertyId: z.string().uuid(),

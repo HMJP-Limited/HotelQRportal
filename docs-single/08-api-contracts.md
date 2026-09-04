@@ -310,6 +310,16 @@ accounts and reasoned, idempotent adjustments under
 `POST /api/v1/loyalty/balance`. Point value and earn rate are integer minor-unit deployment
 settings (`LOYALTY_POINT_VALUE_MINOR`, `LOYALTY_EARN_MINOR_PER_POINT`).
 
+### v2 warehouse export
+
+Property administrators can page the versioned datasets `order_events`, `payments`,
+`service_requests`, and `loyalty_entries` from
+`GET /api/v1/admin/properties/{id}/warehouse-export`. Pass the returned opaque `cursor` back as
+`cursor` on the next request and merge records by their dataset ID under at-least-once semantics.
+Payment updates may reappear later with a newer `updatedAt`. The export deliberately excludes guest
+session IDs, room/table labels, service-request free text, buyer identity, membership codes/names,
+PIN hashes, idempotency keys, staff IDs, and PSP references/raw responses. Every page is audited.
+
 **Reading the totals (`FR-CO-003`).** Amounts are in **kobo**; ₦12,000.00 = `1200000`.
 
 - `itemsSubtotal` is **tax-inclusive** — it is what the guest saw on the menu.

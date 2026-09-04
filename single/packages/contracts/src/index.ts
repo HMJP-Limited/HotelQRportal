@@ -28,5 +28,6 @@ export * from './schemas/experience.js';
 export * from './schemas/operations.js';
 export * from './schemas/webhook.js';
 export * from './schemas/loyalty.js';
+export * from './schemas/warehouse.js';
 
 export { registry, openApiDocument } from './openapi.js';
