@@ -93,6 +93,7 @@ export class GuestSessionGuard implements CanActivate {
         roomId: session.roomId,
         tableId: session.tableId,
         deviceLanguage: session.deviceLanguage,
+        displayCurrency: session.displayCurrency,
       };
 
       return true;

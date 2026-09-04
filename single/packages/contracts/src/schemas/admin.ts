@@ -7,22 +7,21 @@ import {
   KitchenStationSchema,
 } from './menu.js';
 import { LanguageTagSchema } from './language.js';
+import { CurrencyCodeSchema } from './money.js';
+import { BrandingConfigSchema } from './property.js';
 
 const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
 const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
 
 export const CreatePropertySchema = z.object({
   name: z.string().trim().min(1).max(160),
-  baseCurrency: z
-    .string()
-    .regex(/^[A-Z]{3}$/)
-    .default('NGN'),
+  baseCurrency: CurrencyCodeSchema.default('NGN'),
   timeZone: z.string().min(1).default('Africa/Lagos'),
   locale: LanguageTagSchema.default('en-NG'),
   taxConfig: z.record(z.unknown()).optional(),
   serviceChargePolicy: z.record(z.unknown()).optional(),
   gratuityPolicy: z.record(z.unknown()).optional(),
-  branding: z.record(z.unknown()).optional(),
+  branding: BrandingConfigSchema.optional(),
 });
 export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 

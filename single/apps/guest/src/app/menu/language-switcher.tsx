@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { LanguageTag } from '@hotelqr/contracts';
+import { guestClient } from '../lib/guest-client';
 
 const labels: Partial<Record<LanguageTag, string>> = {
   en: 'English',
@@ -44,17 +45,14 @@ export function LanguageSwitcher({
           const selected = event.target.value as LanguageTag;
           setBusy(true);
           try {
-            const response = await fetch('/api/v1/session/language', {
+            await guestClient('session/language', {
               method: 'PATCH',
-              headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ language: selected }),
             });
-            if (response.ok) {
-              const url = new URL(window.location.href);
-              url.searchParams.set('lang', selected);
-              router.replace(`${url.pathname}${url.search}`);
-              router.refresh();
-            }
+            const url = new URL(window.location.href);
+            url.searchParams.set('lang', selected);
+            router.replace(`${url.pathname}${url.search}`);
+            router.refresh();
           } finally {
             setBusy(false);
           }

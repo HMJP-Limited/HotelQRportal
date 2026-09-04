@@ -1,7 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { AllergenTagSchema, DietaryTagSchema } from '@hotelqr/contracts';
+import { AllergenTagSchema, DietaryTagSchema, LanguageTagSchema } from '@hotelqr/contracts';
 import type { GenerateQrBatchResponse } from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
 import { isAuthenticated } from '../lib/auth.js';
@@ -18,6 +18,19 @@ interface Property {
   name: string;
   baseCurrency: string;
   timeZone: string;
+  locale: string;
+  branding: {
+    logoUrl?: string | null;
+    heroImageUrl?: string | null;
+    primaryColor?: string;
+    primaryForegroundColor?: string;
+    accentColor?: string;
+    surfaceColor?: string;
+  } | null;
+  currencyDisplay: {
+    rates?: Record<string, string>;
+    updatedAt?: string;
+  } | null;
 }
 interface Outlet {
   id: string;
@@ -77,6 +90,7 @@ interface Table {
   directions?: string;
   mapUrl?: string;
 }
+const displayCurrencies = ['NGN', 'USD', 'EUR', 'GBP', 'GHS', 'KES', 'ZAR'] as const;
 
 function CatalogPage() {
   const queryClient = useQueryClient();
@@ -123,6 +137,7 @@ function CatalogPage() {
     queryFn: () => api<Table[]>(`/api/v1/admin/tables?outletId=${outletId}`),
   });
   const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
+  const currentProperty = properties.data?.find((property) => property.id === propertyId);
   const unbound = useMemo(
     () =>
       (menuItems.data ?? []).filter(
@@ -158,6 +173,8 @@ function CatalogPage() {
         await queryClient.invalidateQueries({ queryKey: ['rooms'] });
       if (variables.path.includes('/tables'))
         await queryClient.invalidateQueries({ queryKey: ['tables'] });
+      if (variables.path.includes('/properties'))
+        await queryClient.invalidateQueries({ queryKey: ['properties'] });
     },
     onError: (reason) => {
       setNotice('');
@@ -217,6 +234,126 @@ function CatalogPage() {
       ) : null}
 
       <div className="admin-grid">
+        <Panel title="Property experience" subtitle="Guest branding and display currencies" wide>
+          {currentProperty ? (
+            <div className="property-experience-grid">
+              <form
+                className="catalog-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}`,
+                    method: 'PUT',
+                    body: {
+                      name: form.get('name'),
+                      locale: form.get('locale'),
+                      branding: {
+                        logoUrl: form.get('logoUrl') || null,
+                        heroImageUrl: form.get('heroImageUrl') || null,
+                        primaryColor: form.get('primaryColor'),
+                        primaryForegroundColor: form.get('primaryForegroundColor'),
+                        accentColor: form.get('accentColor'),
+                        surfaceColor: form.get('surfaceColor'),
+                      },
+                    },
+                  });
+                }}
+              >
+                <label>
+                  Property name
+                  <input name="name" defaultValue={currentProperty.name} required />
+                </label>
+                <label>
+                  Guest locale
+                  <select name="locale" defaultValue={currentProperty.locale}>
+                    {LanguageTagSchema.options.map((language) => (
+                      <option key={language} value={language}>
+                        {language}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Logo URL
+                  <input
+                    name="logoUrl"
+                    type="url"
+                    defaultValue={currentProperty.branding?.logoUrl ?? ''}
+                  />
+                </label>
+                <label>
+                  Hero image URL
+                  <input
+                    name="heroImageUrl"
+                    type="url"
+                    defaultValue={currentProperty.branding?.heroImageUrl ?? ''}
+                  />
+                </label>
+                {(
+                  [
+                    ['primaryColor', 'Primary', '#155e45'],
+                    ['primaryForegroundColor', 'Primary text', '#ffffff'],
+                    ['accentColor', 'Accent', '#b8832f'],
+                    ['surfaceColor', 'Page surface', '#f3f1e9'],
+                  ] as const
+                ).map(([name, label, fallback]) => (
+                  <label key={name}>
+                    {label}
+                    <input
+                      name={name}
+                      type="color"
+                      defaultValue={currentProperty.branding?.[name] ?? fallback}
+                    />
+                  </label>
+                ))}
+                <button disabled={mutate.isPending}>Save guest branding</button>
+              </form>
+              <form
+                className="compact-form currency-rate-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = new FormData(event.currentTarget);
+                  const rates = Object.fromEntries(
+                    displayCurrencies
+                      .filter((currency) => currency !== currentProperty.baseCurrency)
+                      .map((currency) => [currency, String(form.get(currency) ?? '').trim()])
+                      .filter(([, rate]) => rate),
+                  );
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/currency-display`,
+                    method: 'PUT',
+                    body: { rates },
+                  });
+                }}
+              >
+                <p className="span-2 form-guidance">
+                  Optional display rates: 1 {currentProperty.baseCurrency} equals the entered
+                  amount. Checkout and receipts are still charged in {currentProperty.baseCurrency}.
+                </p>
+                {displayCurrencies
+                  .filter((currency) => currency !== currentProperty.baseCurrency)
+                  .map((currency) => (
+                    <label key={currency}>
+                      {currency}
+                      <input
+                        name={currency}
+                        type="number"
+                        min="0.00000001"
+                        step="0.00000001"
+                        defaultValue={currentProperty.currencyDisplay?.rates?.[currency] ?? ''}
+                        placeholder="Disabled"
+                      />
+                    </label>
+                  ))}
+                <button disabled={mutate.isPending}>Save display rates</button>
+              </form>
+            </div>
+          ) : (
+            <p className="panel-empty">Select a property to edit its guest experience.</p>
+          )}
+        </Panel>
+
         <Panel title="1. Outlets" subtitle={`${outlets.data?.length ?? 0} configured`}>
           <form
             className="compact-form"
@@ -447,7 +584,7 @@ function CatalogPage() {
                   outletId,
                   menuItemId: form.get('menuItemId'),
                   priceMinor: Math.round(Number(form.get('price')) * 100),
-                  currency: 'NGN',
+                  currency: currentProperty?.baseCurrency ?? 'NGN',
                   availabilityWindows: [form.get('daypart')],
                   sortOrder: 0,
                   featured: form.get('featured') === 'on',
@@ -467,7 +604,7 @@ function CatalogPage() {
               </select>
             </label>
             <label>
-              Price (₦)
+              Price ({currentProperty?.baseCurrency ?? 'NGN'})
               <input name="price" type="number" min="0" step="0.01" required />
             </label>
             <label>
@@ -501,7 +638,7 @@ function CatalogPage() {
                 <div className="bound-item merchandising-item">
                   <div>
                     <strong>{binding.menuItem.baseNameI18n.en}</strong>
-                    <span>{formatNaira(binding.priceMinor)}</span>
+                    <span>{formatMoney(binding.priceMinor, binding.currency)}</span>
                     <label>
                       Station
                       <select
@@ -563,7 +700,7 @@ function CatalogPage() {
                       <input name="name" placeholder="Happy hour" required />
                     </label>
                     <label>
-                      Promo price (₦)
+                      Promo price ({binding.currency})
                       <input
                         name="price"
                         type="number"
@@ -611,7 +748,7 @@ function CatalogPage() {
                         <div>
                           <strong>{promotion.nameI18n.en ?? 'Promotion'}</strong>
                           <span>
-                            {formatNaira(promotion.priceMinor)}
+                            {formatMoney(promotion.priceMinor, binding.currency)}
                             {promotion.dailyStart
                               ? ` · ${promotion.dailyStart}–${promotion.dailyEnd}`
                               : ' · all day'}
@@ -802,6 +939,6 @@ const defaultDayparts = [
   { daypart: 'late_night', start: '22:00', end: '06:00' },
 ];
 
-function formatNaira(minor: number) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(minor / 100);
+function formatMoney(minor: number, currency: string) {
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(minor / 100);
 }

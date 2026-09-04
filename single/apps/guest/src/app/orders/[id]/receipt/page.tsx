@@ -2,7 +2,8 @@ import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { GuestApiError, guestApi } from '../../../lib/api';
+import { GuestApiError, guestApi, guestPropertyContext } from '../../../lib/api';
+import { displayMoney, rateDisclosure } from '../../../lib/display-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
     }
     throw error;
   }
+  const context = await guestPropertyContext(sid);
   return (
     <main className="guest-shell receipt-shell">
       <Link className="back-link" href={`/orders/${result.order.id}`}>
@@ -41,33 +43,36 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             <span>
               {item.quantity} × {item.name}
             </span>
-            <strong>{money(item.lineMinor, result.order.currency)}</strong>
+            <strong>{displayMoney(item.lineMinor, context)}</strong>
           </div>
         ))}
         <dl className="receipt-totals">
           <div>
             <dt>Items (VAT included)</dt>
-            <dd>{money(result.order.totalsMinor.itemsSubtotal, result.order.currency)}</dd>
+            <dd>{displayMoney(result.order.totalsMinor.itemsSubtotal, context)}</dd>
           </div>
           <div>
             <dt>of which VAT</dt>
-            <dd>{money(result.order.totalsMinor.ofWhichVat, result.order.currency)}</dd>
+            <dd>{displayMoney(result.order.totalsMinor.ofWhichVat, context)}</dd>
           </div>
           <div>
             <dt>Service charge</dt>
-            <dd>{money(result.order.totalsMinor.serviceCharge, result.order.currency)}</dd>
+            <dd>{displayMoney(result.order.totalsMinor.serviceCharge, context)}</dd>
           </div>
           {result.order.totalsMinor.gratuity ? (
             <div>
               <dt>Gratuity</dt>
-              <dd>{money(result.order.totalsMinor.gratuity, result.order.currency)}</dd>
+              <dd>{displayMoney(result.order.totalsMinor.gratuity, context)}</dd>
             </div>
           ) : null}
           <div className="total-row">
             <dt>Total</dt>
-            <dd>{money(result.order.totalsMinor.total, result.order.currency)}</dd>
+            <dd>{displayMoney(result.order.totalsMinor.total, context)}</dd>
           </div>
         </dl>
+        {rateDisclosure(context) ? (
+          <p className="currency-disclosure">{rateDisclosure(context)}</p>
+        ) : null}
         {result.firs ? (
           <section className="receipt-firs">
             <h2>FIRS e-invoice</h2>
@@ -92,11 +97,5 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         ) : null}
       </article>
     </main>
-  );
-}
-
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
-    Number(value) / 100,
   );
 }

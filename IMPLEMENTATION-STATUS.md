@@ -8,7 +8,8 @@
 
 Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
-promotion, KDS resilience, and runner-guidance slices are implemented. This is still a
+promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming, and
+display-currency slices are implemented. This is still a
 pre-production build: provider certification, central fleet services, a real canary property, and
 the release/rollback evidence that depends on those systems remain external launch gates. Phase
 3/v2 is not yet implemented.
@@ -20,7 +21,7 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 39 API unit tests, 3 shared-contract tests, 2 staff unit tests, and 39 PostgreSQL-backed
+- 39 API unit tests, 4 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 40 PostgreSQL-backed
   acceptance tests pass.
 - Seven mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
   staff login/catalog, KDS offline replay, manager scheduling/analytics, public WCAG checks, and
@@ -119,6 +120,10 @@ the release/rollback evidence that depends on those systems remain external laun
   dashboard reports property/outlet revenue, AOV, item and peak-hour performance, payment mix,
   ratings, cart conversion/abandonment, and recommendation attachment while excluding synthetic
   traffic.
+- Property admins can configure accessible guest brand colours, HTTP(S) logo/hero assets, and
+  audited display rates. Guest sessions infer or persist an enabled display currency, render it
+  consistently from menu through receipt, and disclose that settlement remains in the immutable
+  base currency. Existing orders also prevent a base-currency change.
 
 ## External and remaining gates
 
@@ -141,9 +146,8 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with admin theming/localisation/SSO and multi-currency display, public
-   webhooks, PWA caching, PDF receipts, additional licensed FIRS adapters, and hardened multi-hotel
-   rollout tooling.
+1. Finish Phase 2/v1 with staff-dashboard localisation/SSO, public webhooks, PWA caching, PDF
+   receipts, additional licensed FIRS adapters, and hardened multi-hotel rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,

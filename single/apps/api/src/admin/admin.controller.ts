@@ -24,6 +24,7 @@ import {
   CreatePromotionSchema,
   CreateRoomSchema,
   CreateTableSchema,
+  CurrencyDisplayInputSchema,
   GenerateQrBatchSchema,
   RotateQrBatchSchema,
   UpdateMenuItemSchema,
@@ -47,6 +48,7 @@ import type {
   CreatePromotion,
   CreateRoom,
   CreateTable,
+  CurrencyDisplayInput,
   GenerateQrBatch,
   RotateQrBatch,
   UpdateMenuItem,
@@ -110,10 +112,21 @@ export class AdminController {
   @Put('properties/:id')
   @Roles('group_admin', 'property_admin')
   updateProperty(
+    @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
     @Body(new ZodValidationPipe(UpdatePropertySchema)) body: UpdateProperty,
   ) {
-    return this.propertyService.update(id, body);
+    return this.propertyService.update(id, body, user.id);
+  }
+
+  @Put('properties/:id/currency-display')
+  @Roles('group_admin', 'property_admin')
+  updateCurrencyDisplay(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CurrencyDisplayInputSchema)) body: CurrencyDisplayInput,
+  ) {
+    return this.propertyService.updateCurrencyDisplay(id, body, user.id);
   }
 
   // ─── Outlets ───

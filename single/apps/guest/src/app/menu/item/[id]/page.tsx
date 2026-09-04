@@ -6,6 +6,7 @@ import { LanguageTagSchema, MenuItemDetailSchema } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../../../lib/api';
 import { guestCopy } from '../../../lib/guest-copy';
 import { AddToCartForm } from './add-to-cart-form';
+import { displayMoney, rateDisclosure } from '../../../lib/display-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,9 +49,9 @@ export default async function ItemPage({
         <div className="menu-card__heading">
           <h1>{item.name}</h1>
           <span className="price-stack">
-            <strong>{formatMoney(item.priceMinor, item.currency, language)}</strong>
+            <strong>{displayMoney(item.priceMinor, item.context, language)}</strong>
             {item.priceMinor !== item.regularPriceMinor ? (
-              <del>{formatMoney(item.regularPriceMinor, item.currency, language)}</del>
+              <del>{displayMoney(item.regularPriceMinor, item.context, language)}</del>
             ) : null}
           </span>
         </div>
@@ -60,6 +61,9 @@ export default async function ItemPage({
           </p>
         ) : null}
         {!item.available ? <p className="unavailable-badge">{copy.unavailable}</p> : null}
+        {rateDisclosure(item.context) ? (
+          <p className="currency-disclosure">{rateDisclosure(item.context)}</p>
+        ) : null}
         {item.description ? <p className="item-description">{item.description}</p> : null}
         {item.allergenDisclosure ? (
           <section className="allergen-disclosure" aria-labelledby="allergen-heading">
@@ -80,11 +84,7 @@ export default async function ItemPage({
                   <span>{copy[recommendation.type]}</span>
                   <strong>{recommendation.item.name}</strong>
                   <small>
-                    {formatMoney(
-                      recommendation.item.priceMinor,
-                      recommendation.item.currency,
-                      language,
-                    )}
+                    {displayMoney(recommendation.item.priceMinor, item.context, language)}
                   </small>
                 </Link>
               ))}
@@ -99,12 +99,4 @@ export default async function ItemPage({
 function languageOrDefault(value?: string): LanguageTag {
   const parsed = LanguageTagSchema.safeParse(value ?? 'en');
   return parsed.success ? parsed.data : 'en';
-}
-
-function formatMoney(value: string, currency: string, language: string) {
-  return new Intl.NumberFormat(language === 'pcm' ? 'en-NG' : language, {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(Number(value) / 100);
 }

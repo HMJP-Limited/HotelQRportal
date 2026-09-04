@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 export const dynamic = 'force-dynamic';
 
 const allowedPath =
-  /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/preferences|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
+  /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/(?:preferences|language|currency)|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 

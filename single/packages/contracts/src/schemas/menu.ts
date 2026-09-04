@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
+import { GuestPropertyContextSchema } from './property.js';
 
 export const AllergenTagSchema = z.enum([
   // EU-14 per EU Reg 1169/2011
@@ -107,6 +108,7 @@ export type OutletMenuItem = z.infer<typeof OutletMenuItemSchema>;
 
 export const MenuItemDetailSchema = OutletMenuItemSchema.extend({
   is86d: z.boolean(),
+  context: GuestPropertyContextSchema,
 });
 export type MenuItemDetail = z.infer<typeof MenuItemDetailSchema>;
 
@@ -129,6 +131,7 @@ export const MenuResponseSchema = z.object({
   availableDayparts: z.array(DaypartSchema),
   paused: z.boolean(),
   pausedReason: z.string().nullable(),
+  context: GuestPropertyContextSchema,
   items: z.array(OutletMenuItemSchema),
 });
 export type MenuResponse = z.infer<typeof MenuResponseSchema>;

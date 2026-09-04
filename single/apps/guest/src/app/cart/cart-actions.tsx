@@ -1,12 +1,19 @@
 'use client';
 
-import type { CartResponse } from '@hotelqr/contracts';
+import type { CartResponse, GuestPropertyContext } from '@hotelqr/contracts';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { guestClient } from '../lib/guest-client';
+import { displayMoney } from '../lib/display-money';
 
-export function CartActions({ cart }: { cart: CartResponse }) {
+export function CartActions({
+  cart,
+  context,
+}: {
+  cart: CartResponse;
+  context: GuestPropertyContext;
+}) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -41,7 +48,7 @@ export function CartActions({ cart }: { cart: CartResponse }) {
                 </p>
               ) : null}
             </div>
-            <strong>{money(item.linePriceMinor, cart.currency)}</strong>
+            <strong>{displayMoney(item.linePriceMinor, context)}</strong>
             <label>
               <span className="sr-only">Quantity for {item.name}</span>
               <select
@@ -84,11 +91,5 @@ export function CartActions({ cart }: { cart: CartResponse }) {
         </Link>
       )}
     </>
-  );
-}
-
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
-    Number(value) / 100,
   );
 }

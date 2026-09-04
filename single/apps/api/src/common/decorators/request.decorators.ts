@@ -25,6 +25,7 @@ export interface GuestSessionData {
   roomId: string | null;
   tableId: string | null;
   deviceLanguage: string;
+  displayCurrency: string | null;
 }
 
 export interface StaffUserData {

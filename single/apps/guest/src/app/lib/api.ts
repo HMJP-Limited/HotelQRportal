@@ -13,3 +13,8 @@ export async function guestApi<T>(path: string, sessionId: string): Promise<T> {
   if (!response.ok) throw new GuestApiError(response.status);
   return response.json() as Promise<T>;
 }
+
+export async function guestPropertyContext(sessionId: string) {
+  const { GuestPropertyContextSchema } = await import('@hotelqr/contracts');
+  return GuestPropertyContextSchema.parse(await guestApi('/session/context', sessionId));
+}

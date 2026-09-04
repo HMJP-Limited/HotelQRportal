@@ -4,6 +4,7 @@ import type { AllergenTag, MenuItemDetail, SelectedModifier } from '@hotelqr/con
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { GuestClientError, guestClient } from '../../../lib/guest-client';
+import { displayMoney } from '../../../lib/display-money';
 
 export function AddToCartForm({ item }: { item: MenuItemDetail }) {
   const router = useRouter();
@@ -117,7 +118,7 @@ export function AddToCartForm({ item }: { item: MenuItemDetail }) {
                 />
                 <span>{option.name}</span>
                 {option.priceDeltaMinor !== '0' ? (
-                  <small>+{money(option.priceDeltaMinor, item.currency)}</small>
+                  <small>+{displayMoney(option.priceDeltaMinor, item.context)}</small>
                 ) : null}
               </label>
             );
@@ -182,15 +183,9 @@ export function AddToCartForm({ item }: { item: MenuItemDetail }) {
       >
         {busy
           ? 'Adding…'
-          : `Add to cart · ${money(String(configuredUnitMinor * quantity), item.currency)}`}
+          : `Add to cart · ${displayMoney(String(configuredUnitMinor * quantity), item.context)}`}
       </button>
     </form>
-  );
-}
-
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
-    Number(value) / 100,
   );
 }
 

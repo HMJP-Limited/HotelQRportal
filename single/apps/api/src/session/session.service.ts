@@ -1,13 +1,15 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { LanguageTagSchema } from '@hotelqr/contracts';
+import { CurrencyCodeSchema, LanguageTagSchema } from '@hotelqr/contracts';
 import type {
+  CurrencyCode,
   GuestDietaryPreferences,
   LanguageTag,
   QrToken,
   SessionResponse,
 } from '@hotelqr/contracts';
+import { resolvePropertyContext } from '../common/property-context.js';
 import { verifyQrPublicRef } from './qr-token.js';
 import { QrRateLimitService } from './qr-rate-limit.service.js';
 import { signGuestSessionToken } from './session-token.js';
@@ -61,6 +63,7 @@ export class SessionService {
     if (token.table && token.table.outletId !== token.outletId) return this.invalidQr();
 
     const language = this.resolveLanguage(acceptLanguage);
+    const context = resolvePropertyContext(token.outlet.property, null, acceptLanguage);
     return this.issueSession({
       propertyId: token.outlet.propertyId,
       outletId: token.outletId,
@@ -70,6 +73,7 @@ export class SessionService {
       outletType: token.outlet.type as SessionResponse['outletType'],
       qrTokenHash: token.tokenHash,
       language,
+      context,
     });
   }
 
@@ -85,6 +89,30 @@ export class SessionService {
       data: { deviceLanguage: language, lastSeenAt: new Date() },
     });
     return { language, languages: supported };
+  }
+
+  async getContext(sessionId: string) {
+    const session = await this.prisma.guestSession.findUnique({
+      where: { id: sessionId },
+      include: { outlet: { include: { property: true } } },
+    });
+    if (!session) throw new NotFoundException('Guest session not found');
+    return resolvePropertyContext(session.outlet.property, session.displayCurrency);
+  }
+
+  async updateCurrency(sessionId: string, currency: CurrencyCode) {
+    const context = await this.getContext(sessionId);
+    if (!context.displayCurrencies.includes(currency)) {
+      throw new NotFoundException({
+        error: { code: 'CURRENCY_NOT_SUPPORTED', message: 'Display currency is not enabled' },
+      });
+    }
+    const parsed = CurrencyCodeSchema.parse(currency);
+    await this.prisma.guestSession.update({
+      where: { id: sessionId },
+      data: { displayCurrency: parsed, lastSeenAt: new Date() },
+    });
+    return this.getContext(sessionId);
   }
 
   async updatePreferences(sessionId: string, preferences: GuestDietaryPreferences) {
@@ -108,6 +136,7 @@ export class SessionService {
     outletType: SessionResponse['outletType'];
     qrTokenHash: string;
     language: LanguageTag;
+    context: SessionResponse['context'];
   }): Promise<SessionResponse> {
     const session = await this.prisma.guestSession.create({
       data: {
@@ -117,6 +146,7 @@ export class SessionService {
         qrToken: params.qrTokenHash,
         signedTokenHash: params.qrTokenHash,
         deviceLanguage: params.language,
+        displayCurrency: params.context.displayCurrency,
       },
     });
 
@@ -133,6 +163,7 @@ export class SessionService {
       outletType: params.outletType,
       language: params.language,
       languages: this.supportedLanguages(),
+      context: params.context,
     };
   }
 

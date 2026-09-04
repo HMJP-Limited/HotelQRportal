@@ -20,6 +20,7 @@ model Property {
   serviceChargePolicy Json?
   gratuityPolicy      Json?
   branding            Json?
+  currencyDisplay     Json?
   status              String   @default("active")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
@@ -372,6 +373,7 @@ model GuestSession {
   qrToken            String
   signedTokenHash    String
   deviceLanguage     String    @default("en")
+  displayCurrency    String?
   dietaryPref        Json?
   notifyPhoneEnc     String?
   notifyPhonePurgeAt DateTime?

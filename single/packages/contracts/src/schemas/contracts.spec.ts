@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CartItemInputSchema } from './cart.js';
 import { PlaceOrderInputSchema } from './order.js';
 import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
+import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -44,5 +45,18 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(AnalyticsRangeSchema.safeParse({ from: '2026-09-05', to: '2026-09-04' }).success).toBe(
       false,
     );
+  });
+
+  it('enforces accessible brand colours and positive display rates', () => {
+    expect(BrandingConfigSchema.safeParse({}).success).toBe(true);
+    expect(
+      BrandingConfigSchema.safeParse({
+        primaryColor: '#ffffff',
+        primaryForegroundColor: '#eeeeee',
+      }).success,
+    ).toBe(false);
+    expect(BrandingConfigSchema.safeParse({ logoUrl: 'javascript:alert(1)' }).success).toBe(false);
+    expect(CurrencyDisplayInputSchema.safeParse({ rates: { USD: '0.00063' } }).success).toBe(true);
+    expect(CurrencyDisplayInputSchema.safeParse({ rates: { USD: '0' } }).success).toBe(false);
   });
 });

@@ -2,7 +2,8 @@ import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { guestApi } from '../../lib/api';
+import { guestApi, guestPropertyContext } from '../../lib/api';
+import { displayMoney, rateDisclosure } from '../../lib/display-money';
 import { PaymentRetry } from './payment-retry';
 import { LiveOrderTracker } from './live-order-tracker';
 
@@ -12,9 +13,12 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const [{ id }, cookieStore] = await Promise.all([params, cookies()]);
   const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
-  const result = PlaceOrderResponseSchema.parse(
-    await guestApi(`/orders/${encodeURIComponent(id)}`, sid),
-  );
+  const [result, context] = await Promise.all([
+    guestApi(`/orders/${encodeURIComponent(id)}`, sid).then((value) =>
+      PlaceOrderResponseSchema.parse(value),
+    ),
+    guestPropertyContext(sid),
+  ]);
   return (
     <main className="guest-shell commerce-shell">
       <header className="commerce-heading">
@@ -33,14 +37,17 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
             <span>
               {item.quantity} × {item.name}
             </span>
-            <strong>{money(item.lineMinor, result.order.currency)}</strong>
+            <strong>{displayMoney(item.lineMinor, context)}</strong>
           </div>
         ))}
         <div className="order-line order-line--total">
           <span>Total</span>
-          <strong>{money(result.order.totalsMinor.total, result.order.currency)}</strong>
+          <strong>{displayMoney(result.order.totalsMinor.total, context)}</strong>
         </div>
       </section>
+      {rateDisclosure(context) ? (
+        <p className="currency-disclosure">{rateDisclosure(context)}</p>
+      ) : null}
       {result.firs ? (
         <section className="firs-card">
           <span className="eyebrow eyebrow--dark">FIRS e-invoice</span>
@@ -63,9 +70,4 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
 
 function humanise(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
-    Number(value) / 100,
-  );
 }

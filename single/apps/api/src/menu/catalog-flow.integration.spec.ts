@@ -3,7 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
-import { AdminOutletMenuService, AdminQrService } from '../admin/admin.services.js';
+import {
+  AdminOutletMenuService,
+  AdminPropertyService,
+  AdminQrService,
+} from '../admin/admin.services.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { MenuService } from './menu.service.js';
@@ -36,7 +40,18 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
     await prisma.$connect();
     const [a, b] = await Promise.all([
       prisma.property.create({
-        data: { name: `Integration Hotel A ${marker}`, timeZone: 'Africa/Lagos' },
+        data: {
+          name: `Integration Hotel A ${marker}`,
+          timeZone: 'Africa/Lagos',
+          branding: {
+            primaryColor: '#155e45',
+            primaryForegroundColor: '#ffffff',
+            accentColor: '#b8832f',
+            surfaceColor: '#f3f1e9',
+            logoUrl: null,
+            heroImageUrl: null,
+          },
+        },
       }),
       prisma.property.create({
         data: { name: `Integration Hotel B ${marker}`, timeZone: 'Europe/London' },
@@ -137,6 +152,7 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
       roomId: created.roomId,
       tableId: created.tableId,
       deviceLanguage: created.language,
+      displayCurrency: created.context.displayCurrency,
     };
   });
 
@@ -144,6 +160,33 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
     expect(session.propertyId).toBe(propertyA);
     expect(session.outletId).toBe(outletA);
     expect(session.deviceLanguage).toBe('pcm');
+  });
+
+  it('V1 persists an enabled display currency without changing base menu amounts', async () => {
+    const admin = new AdminPropertyService(prisma);
+    await admin.update(propertyA, {
+      branding: {
+        logoUrl: 'https://assets.integration.invalid/logo.png',
+        heroImageUrl: null,
+        primaryColor: '#155e45',
+        primaryForegroundColor: '#ffffff',
+        accentColor: '#b8832f',
+        surfaceColor: '#f3f1e9',
+      },
+    });
+    await admin.updateCurrencyDisplay(propertyA, { rates: { USD: '0.00063' } }, 'integration');
+    const sessionService = new SessionService(prisma, config);
+    const context = await sessionService.updateCurrency(session.id, 'USD');
+    session.displayCurrency = context.displayCurrency;
+    expect(context).toMatchObject({
+      baseCurrency: 'NGN',
+      displayCurrency: 'USD',
+      displayRate: '0.00063',
+      branding: { logoUrl: 'https://assets.integration.invalid/logo.png' },
+    });
+    const menu = await new MenuService(prisma, config).getOutletMenu(session, 'en');
+    expect(menu.context.displayCurrency).toBe('USD');
+    expect(menu.items[0]?.regularPriceMinor).toBe('1250000');
   });
 
   it('FR-CM-001/004/006 returns only reviewed, localized data from that outlet', async () => {

@@ -1,14 +1,16 @@
-import { Body, Controller, HttpCode, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   QrTokenSchema,
   UpdateSessionLanguageSchema,
+  UpdateSessionCurrencySchema,
   UpdateSessionPreferencesSchema,
 } from '@hotelqr/contracts';
 import type {
   QrToken,
   SessionResponse,
   UpdateSessionLanguage,
+  UpdateSessionCurrency,
   UpdateSessionPreferences,
 } from '@hotelqr/contracts';
 import type { FastifyReply } from 'fastify';
@@ -58,6 +60,21 @@ export class SessionController {
     @Body(new ZodValidationPipe(UpdateSessionLanguageSchema)) body: UpdateSessionLanguage,
   ) {
     return this.sessionService.updateLanguage(session.id, body.language);
+  }
+
+  @Get('context')
+  @UseGuards(GuestSessionGuard)
+  getContext(@GuestSession() session: GuestSessionData) {
+    return this.sessionService.getContext(session.id);
+  }
+
+  @Patch('currency')
+  @UseGuards(GuestSessionGuard)
+  updateCurrency(
+    @GuestSession() session: GuestSessionData,
+    @Body(new ZodValidationPipe(UpdateSessionCurrencySchema)) body: UpdateSessionCurrency,
+  ) {
+    return this.sessionService.updateCurrency(session.id, body.currency);
   }
 
   /** PATCH /api/v1/session/preferences — persist the guest's safety filters (FR-CO-002). */

@@ -12,6 +12,8 @@ import { guestApi, GuestApiError } from '../lib/api';
 import { guestCopy } from '../lib/guest-copy';
 import { LanguageSwitcher } from './language-switcher';
 import { PreferenceSync } from './preference-sync';
+import { CurrencySwitcher } from './currency-switcher';
+import { displayMoney, rateDisclosure } from '../lib/display-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,10 +56,32 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   return (
     <main className="guest-shell">
       <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
-      <header className="menu-hero">
+      <header
+        className="menu-hero"
+        style={
+          menu.context.branding.heroImageUrl
+            ? {
+                backgroundImage: `linear-gradient(120deg, color-mix(in srgb, var(--brand) 94%, transparent), color-mix(in srgb, var(--brand-dark) 90%, transparent)), url(${JSON.stringify(menu.context.branding.heroImageUrl)})`,
+              }
+            : undefined
+        }
+      >
         <div className="menu-hero__topline">
-          <span className="eyebrow">{menu.outletName}</span>
-          <LanguageSwitcher language={menu.language} languages={menu.languages} />
+          <div className="property-mark">
+            {menu.context.branding.logoUrl ? (
+              <img src={menu.context.branding.logoUrl} alt="" width="40" height="40" />
+            ) : null}
+            <span className="eyebrow">
+              {menu.context.propertyName} · {menu.outletName}
+            </span>
+          </div>
+          <div className="menu-preferences">
+            <CurrencySwitcher
+              currency={menu.context.displayCurrency}
+              currencies={menu.context.displayCurrencies}
+            />
+            <LanguageSwitcher language={menu.language} languages={menu.languages} />
+          </div>
         </div>
         <h1>{copy.menu}</h1>
         <p className="daypart-pill">{copy[menu.daypart]}</p>
@@ -65,6 +89,10 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           Cart
         </Link>
       </header>
+
+      {rateDisclosure(menu.context) ? (
+        <p className="currency-disclosure">{rateDisclosure(menu.context)}</p>
+      ) : null}
 
       {menu.paused ? (
         <section className="pause-notice" role="status">
@@ -147,8 +175,8 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
                 <Price
                   price={item.priceMinor}
                   regular={item.regularPriceMinor}
-                  currency={item.currency}
                   language={menu.language}
+                  context={menu.context}
                 />
               </div>
               {item.featured ? <span className="featured-badge">{copy.featured}</span> : null}
@@ -174,18 +202,18 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
 function Price({
   price,
   regular,
-  currency,
   language,
+  context,
 }: {
   price: string;
   regular: string;
-  currency: string;
   language: string;
+  context: MenuResponse['context'];
 }) {
   return (
     <span className="price-stack">
-      <strong>{formatMoney(price, currency, language)}</strong>
-      {price !== regular ? <del>{formatMoney(regular, currency, language)}</del> : null}
+      <strong>{displayMoney(price, context, language)}</strong>
+      {price !== regular ? <del>{displayMoney(regular, context, language)}</del> : null}
     </span>
   );
 }
@@ -233,12 +261,4 @@ function queryList(value: string | string[] | undefined) {
 
 function humanise(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function formatMoney(value: string, currency: string, language: string) {
-  return new Intl.NumberFormat(language === 'pcm' ? 'en-NG' : language, {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(Number(value) / 100);
 }

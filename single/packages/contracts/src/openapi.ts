@@ -6,8 +6,10 @@ import {
 import {
   QrTokenSchema,
   SessionResponseSchema,
+  UpdateSessionCurrencySchema,
   UpdateSessionLanguageSchema,
 } from './schemas/qr-session.js';
+import { GuestPropertyContextSchema, CurrencyDisplayInputSchema } from './schemas/property.js';
 import { LanguageTagSchema } from './schemas/language.js';
 import { GetMenuQuerySchema, MenuItemDetailSchema, MenuResponseSchema } from './schemas/menu.js';
 import { CartItemInputSchema, CartResponseSchema } from './schemas/cart.js';
@@ -88,6 +90,35 @@ registry.registerPath({
     },
     400: { description: 'Invalid or revoked QR token' },
     429: { description: 'Rate-limited per QR token and per IP' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/session/context',
+  tags: ['guest'],
+  summary: 'Resolve property branding and safe display-currency context for this guest session',
+  responses: {
+    200: {
+      description: 'Guest property context',
+      content: { 'application/json': { schema: GuestPropertyContextSchema } },
+    },
+    401: { description: 'Session required' },
+  },
+});
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/session/currency',
+  tags: ['guest'],
+  summary: 'Persist a configured display currency without changing settlement currency',
+  request: { body: { content: { 'application/json': { schema: UpdateSessionCurrencySchema } } } },
+  responses: {
+    200: {
+      description: 'Updated display context',
+      content: { 'application/json': { schema: GuestPropertyContextSchema } },
+    },
+    404: { description: 'Display currency is not configured' },
   },
 });
 
@@ -218,6 +249,12 @@ for (const definition of [
     path: '/api/v1/admin/properties/{id}',
     schema: UpdatePropertySchema,
     summary: 'Update property',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/currency-display',
+    schema: CurrencyDisplayInputSchema,
+    summary: 'Configure audited manual guest display-currency rates',
   },
   {
     method: 'post' as const,

@@ -13,6 +13,7 @@
 
 export * from './schemas/money.js';
 export * from './schemas/language.js';
+export * from './schemas/property.js';
 export * from './schemas/qr-session.js';
 export * from './schemas/menu.js';
 export * from './schemas/cart.js';

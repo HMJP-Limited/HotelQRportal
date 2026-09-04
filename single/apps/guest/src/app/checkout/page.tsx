@@ -2,7 +2,7 @@ import { CartResponseSchema } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { guestApi } from '../lib/api';
+import { guestApi, guestPropertyContext } from '../lib/api';
 import { CheckoutForm } from './checkout-form';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,10 @@ export const dynamic = 'force-dynamic';
 export default async function CheckoutPage() {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
-  const cart = CartResponseSchema.parse(await guestApi('/cart', sid));
+  const [cart, context] = await Promise.all([
+    guestApi('/cart', sid).then((value) => CartResponseSchema.parse(value)),
+    guestPropertyContext(sid),
+  ]);
   if (cart.items.length === 0) redirect('/cart');
   return (
     <main className="guest-shell commerce-shell">
@@ -21,7 +24,7 @@ export default async function CheckoutPage() {
         <span className="eyebrow eyebrow--dark">Review & confirm</span>
         <h1>Checkout</h1>
       </header>
-      <CheckoutForm cart={cart} />
+      <CheckoutForm cart={cart} context={context} />
     </main>
   );
 }

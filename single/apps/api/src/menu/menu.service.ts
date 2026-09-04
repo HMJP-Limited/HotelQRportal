@@ -5,6 +5,7 @@ import type { LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './daypart.js';
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
+import { resolvePropertyContext } from '../common/property-context.js';
 
 @Injectable()
 export class MenuService {
@@ -81,6 +82,7 @@ export class MenuService {
       pausedReason: outlet.isAcceptingOrders
         ? null
         : (outlet.pausedReason ?? 'Ordering is temporarily paused'),
+      context: resolvePropertyContext(outlet.property, session.displayCurrency),
       items,
     };
   }
@@ -178,6 +180,7 @@ export class MenuService {
         (windows.includes('all_day') || windows.includes(daypart)),
       is86d: item.availability86s.length > 0,
       daypart: windows,
+      context: resolvePropertyContext(item.outlet.property, session.displayCurrency),
     };
   }
 

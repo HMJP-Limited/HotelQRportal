@@ -29,6 +29,7 @@ import type {
   CreatePromotion,
   CreateRoom,
   CreateTable,
+  CurrencyDisplayInput,
   GenerateQrBatch,
   QrCard,
   UpdateMenuItem,
@@ -45,7 +46,10 @@ import { createHash } from 'node:crypto';
 
 @Injectable()
 export class AdminPropertyService {
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(
+    private readonly prisma: PrismaClient,
+    @Optional() private readonly audit?: AuditService,
+  ) {}
 
   async list(user: StaffUserData) {
     const isGroupAdmin = user.roles.some((assignment) => assignment.role === 'group_admin');
@@ -71,9 +75,55 @@ export class AdminPropertyService {
     return this.prisma.property.create({ data: data as any });
   }
 
-  async update(id: string, data: UpdateProperty) {
-    await this.getById(id);
-    return this.prisma.property.update({ where: { id }, data: data as any });
+  async update(id: string, data: UpdateProperty, actorId?: string) {
+    const before = await this.getById(id);
+    if (data.baseCurrency && data.baseCurrency !== before.baseCurrency) {
+      const orderCount = await this.prisma.order.count({ where: { propertyId: id } });
+      if (orderCount > 0) {
+        throw new BadRequestException(
+          'Base currency cannot be changed after the property has accepted orders',
+        );
+      }
+    }
+    const updated = await this.prisma.property.update({ where: { id }, data: data as any });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: id,
+      action: 'admin.property.updated',
+      targetType: 'property',
+      targetId: id,
+      before: { name: before.name, locale: before.locale, branding: before.branding },
+      after: { name: updated.name, locale: updated.locale, branding: updated.branding },
+    });
+    return updated;
+  }
+
+  async updateCurrencyDisplay(id: string, input: CurrencyDisplayInput, actorId: string) {
+    const property = await this.getById(id);
+    const baseRate = input.rates[property.baseCurrency as keyof typeof input.rates];
+    if (baseRate !== undefined && Number(baseRate) !== 1) {
+      throw new BadRequestException('The base-currency display rate must equal 1');
+    }
+    const rates = Object.fromEntries(
+      Object.entries(input.rates).filter(([currency]) => currency !== property.baseCurrency),
+    );
+    const currencyDisplay = { rates, updatedAt: new Date().toISOString() };
+    const updated = await this.prisma.property.update({
+      where: { id },
+      data: { currencyDisplay },
+    });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: id,
+      action: 'admin.currency_display.updated',
+      targetType: 'property',
+      targetId: id,
+      before: { baseCurrency: property.baseCurrency, currencyDisplay: property.currencyDisplay },
+      after: { baseCurrency: property.baseCurrency, currencyDisplay },
+    });
+    return updated;
   }
 }
 

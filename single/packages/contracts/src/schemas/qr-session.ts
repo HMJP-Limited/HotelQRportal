@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { LanguageTagSchema } from './language.js';
 import { AllergenTagSchema, DietaryTagSchema } from './menu.js';
+import { CurrencyCodeSchema } from './money.js';
+import { GuestPropertyContextSchema } from './property.js';
 
 /**
  * The `qrToken` body exchanged for a guest session at `POST /session`
@@ -23,6 +25,7 @@ export const SessionResponseSchema = z.object({
   outletType: z.enum(['in_room_dining', 'restaurant', 'lobby_bar', 'pool_bar', 'spa']),
   language: LanguageTagSchema,
   languages: z.array(LanguageTagSchema),
+  context: GuestPropertyContextSchema,
 });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 
@@ -30,6 +33,11 @@ export const UpdateSessionLanguageSchema = z.object({
   language: LanguageTagSchema,
 });
 export type UpdateSessionLanguage = z.infer<typeof UpdateSessionLanguageSchema>;
+
+export const UpdateSessionCurrencySchema = z.object({
+  currency: CurrencyCodeSchema,
+});
+export type UpdateSessionCurrency = z.infer<typeof UpdateSessionCurrencySchema>;
 
 /** Server-persisted "safe for me" preferences used by the cart safety guard. */
 export const GuestDietaryPreferencesSchema = z.object({

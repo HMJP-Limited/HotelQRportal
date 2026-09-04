@@ -1,12 +1,24 @@
 'use client';
 
-import type { CartResponse, PaymentMethod, PlaceOrderResponse } from '@hotelqr/contracts';
+import type {
+  CartResponse,
+  GuestPropertyContext,
+  PaymentMethod,
+  PlaceOrderResponse,
+} from '@hotelqr/contracts';
 import { PaymentIntentResponseSchema, PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { GuestClientError, guestClient } from '../lib/guest-client';
+import { displayMoney, rateDisclosure } from '../lib/display-money';
 
-export function CheckoutForm({ cart }: { cart: CartResponse }) {
+export function CheckoutForm({
+  cart,
+  context,
+}: {
+  cart: CartResponse;
+  context: GuestPropertyContext;
+}) {
   const router = useRouter();
   const [method, setMethod] = useState<PaymentMethod>('card');
   const [roomNumber, setRoomNumber] = useState('');
@@ -244,8 +256,11 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
 
       <div className="checkout-total">
         <span>Total</span>
-        <strong>{money(cart.totals.total, cart.currency)}</strong>
+        <strong>{displayMoney(cart.totals.total, context)}</strong>
       </div>
+      {rateDisclosure(context) ? (
+        <p className="currency-disclosure">{rateDisclosure(context)}</p>
+      ) : null}
       {error ? (
         <p className="form-error" role="alert">
           {error}
@@ -259,11 +274,5 @@ export function CheckoutForm({ cart }: { cart: CartResponse }) {
         stored. SMS is opt-in and can be withdrawn.
       </p>
     </form>
-  );
-}
-
-function money(value: string, currency: string) {
-  return new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(
-    Number(value) / 100,
   );
 }
