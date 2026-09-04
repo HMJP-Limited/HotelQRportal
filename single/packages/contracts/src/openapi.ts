@@ -72,6 +72,11 @@ import {
   CreateWebhookSubscriptionSchema,
   UpdateWebhookSubscriptionSchema,
 } from './schemas/webhook.js';
+import {
+  AdjustLoyaltyPointsSchema,
+  CreateLoyaltyAccountSchema,
+  LoyaltyCredentialsSchema,
+} from './schemas/loyalty.js';
 
 extendZodWithOpenApi(z);
 
@@ -90,6 +95,81 @@ registry.registerComponent('securitySchemes', 'scimBearer', {
 });
 const adminSecurity = [{ staffBearer: [] }];
 const idParams = z.object({ id: z.string().uuid() });
+const LoyaltyAccountResponseSchema = z.object({
+  id: z.string().uuid(),
+  propertyId: z.string().uuid(),
+  memberCode: z.string(),
+  name: z.string(),
+  pointsBalance: z.number().int(),
+  status: z.string(),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/loyalty/balance',
+  tags: ['guest', 'loyalty'],
+  summary: 'Authenticate a membership and return its points balance',
+  request: {
+    body: { content: { 'application/json': { schema: LoyaltyCredentialsSchema } } },
+  },
+  responses: {
+    201: { description: 'Current balance and point valuation' },
+    401: { description: 'Membership code or PIN is invalid' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/loyalty',
+  tags: ['admin', 'loyalty'],
+  summary: 'List property loyalty accounts without PIN hashes',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Property loyalty accounts',
+      content: { 'application/json': { schema: z.array(LoyaltyAccountResponseSchema) } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/loyalty',
+  tags: ['admin', 'loyalty'],
+  summary: 'Create a property loyalty account',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreateLoyaltyAccountSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Loyalty account created',
+      content: { 'application/json': { schema: LoyaltyAccountResponseSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/admin/properties/{id}/loyalty/{accountId}/points',
+  tags: ['admin', 'loyalty'],
+  summary: 'Apply an idempotent, reasoned points adjustment',
+  security: adminSecurity,
+  request: {
+    params: z.object({ id: z.string().uuid(), accountId: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: AdjustLoyaltyPointsSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Adjusted loyalty account',
+      content: { 'application/json': { schema: LoyaltyAccountResponseSchema } },
+    },
+  },
+});
 
 const webhookParams = z.object({ id: z.string().uuid(), subscriptionId: z.string().uuid() });
 const WebhookSubscriptionResponseSchema = z.object({

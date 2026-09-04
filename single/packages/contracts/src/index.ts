@@ -27,5 +27,6 @@ export * from './schemas/telemetry.js';
 export * from './schemas/experience.js';
 export * from './schemas/operations.js';
 export * from './schemas/webhook.js';
+export * from './schemas/loyalty.js';
 
 export { registry, openApiDocument } from './openapi.js';

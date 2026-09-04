@@ -6,9 +6,10 @@ import { AuthModule } from '../auth/auth.module.js';
 import { ConsentModule } from '../consent/consent.module.js';
 import { PmsModule } from '../pms/pms.module.js';
 import { FirsModule } from '../firs/firs.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 @Module({
-  imports: [CartModule, AuthModule, ConsentModule, PmsModule, FirsModule],
+  imports: [CartModule, AuthModule, ConsentModule, PmsModule, FirsModule, LoyaltyModule],
   controllers: [OrderController],
   providers: [OrderService],
   exports: [OrderService],

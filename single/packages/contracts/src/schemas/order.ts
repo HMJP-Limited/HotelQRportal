@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
 import { FirsBlockSchema } from './firs.js';
+import { PaymentProgressSchema } from './payment.js';
+import { LoyaltyRedemptionSchema } from './loyalty.js';
 
 export const IdempotencyKeySchema = z
   .string()
@@ -52,6 +54,7 @@ export const PlaceOrderInputSchema = z
     buyer: BuyerForB2BSchema.nullable(),
     roomCharge: RoomChargeVerificationSchema.nullable(),
     notify: NotifyConsentSchema.nullable(),
+    loyalty: LoyaltyRedemptionSchema.nullable().optional(),
   })
   .superRefine((value, context) => {
     if (value.paymentMethod === 'room_charge' && !value.roomCharge) {
@@ -97,6 +100,7 @@ export const PlaceOrderResponseSchema = z.object({
   firs: FirsBlockSchema.nullable(),
   etaSeconds: z.number().int().min(0),
   status: OrderStatusSchema,
+  payment: PaymentProgressSchema.nullable().optional(),
 });
 export type PlaceOrderResponse = z.infer<typeof PlaceOrderResponseSchema>;
 

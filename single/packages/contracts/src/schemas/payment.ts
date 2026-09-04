@@ -9,6 +9,7 @@ export const CreatePaymentIntentInputSchema = z.object({
   orderId: z.string().uuid(),
   email: z.string().email().max(254),
   channels: z.array(HostedPaymentChannelSchema).min(1).max(4).optional(),
+  amountMinor: z.number().int().positive().max(100_000_000).optional(),
 });
 export type CreatePaymentIntentInput = z.infer<typeof CreatePaymentIntentInputSchema>;
 
@@ -23,6 +24,12 @@ export const PaymentIntentResponseSchema = z.object({
   currency: CurrencyCodeSchema,
 });
 export type PaymentIntentResponse = z.infer<typeof PaymentIntentResponseSchema>;
+
+export const PaymentProgressSchema = z.object({
+  capturedMinor: MoneyMinorSchema,
+  outstandingMinor: MoneyMinorSchema,
+  partCount: z.number().int().nonnegative(),
+});
 
 export const RefundPaymentInputSchema = z.object({
   amountMinor: z.number().int().positive().optional(),

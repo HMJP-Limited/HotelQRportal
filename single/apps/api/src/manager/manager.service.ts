@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -13,6 +14,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 
 type ManagerAction = 'refund' | 'void' | 'comp';
 
@@ -27,6 +29,7 @@ export class ManagerService {
     private readonly pms: PmsService,
     private readonly realtime: RealtimeGateway,
     config: ConfigService,
+    @Optional() private readonly loyalty?: LoyaltyService,
   ) {
     const configured = config.get<number>('managerApprovalThresholdMinor') ?? 500_000;
     this.approvalThresholdMinor =
@@ -764,7 +767,9 @@ export class ManagerService {
 
       if (order.paymentMethod === 'card') {
         let remaining = request.amountMinor;
-        for (const payment of order.payments) {
+        for (const payment of order.payments.filter(
+          (entry) => entry.provider !== 'internal_loyalty',
+        )) {
           const available = payment.amountMinor - (payment.refundedAmountMinor ?? 0);
           if (payment.status === 'captured' && available > 0 && remaining > 0) {
             const amount = Math.min(available, remaining);
@@ -775,6 +780,25 @@ export class ManagerService {
             );
             remaining -= amount;
           }
+        }
+        const loyaltyAvailable = order.payments
+          .filter(
+            (payment) => payment.provider === 'internal_loyalty' && payment.status === 'captured',
+          )
+          .reduce(
+            (sum, payment) => sum + payment.amountMinor - (payment.refundedAmountMinor ?? 0),
+            0,
+          );
+        if (remaining > 0 && remaining === loyaltyAvailable && this.loyalty) {
+          await this.prisma.$transaction((tx) =>
+            this.loyalty!.reverseOrderRedemption(
+              tx,
+              order.id,
+              request.reason,
+              request.approvedBy ?? request.requestedBy,
+            ),
+          );
+          remaining = 0;
         }
         if (remaining > 0) {
           throw new ConflictException({
@@ -795,6 +819,17 @@ export class ManagerService {
       }
 
       const full = request.amountMinor === order.totalMinor;
+      if (full && order.paymentMethod !== 'card' && this.loyalty) {
+        await this.prisma.$transaction((tx) =>
+          this.loyalty!.reverseOrderRedemption(
+            tx,
+            order.id,
+            request.reason,
+            request.approvedBy ?? request.requestedBy,
+          ),
+        );
+      }
+
       const postDelivery = ['delivered', 'completed', 'completed_with_comp'].includes(order.status);
       const newStatus = postDelivery ? 'completed_with_comp' : full ? 'voided' : 'partial_void';
       const completed = await this.prisma.$transaction(async (tx) => {

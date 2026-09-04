@@ -9,10 +9,11 @@
 Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
 promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
-display-currency, enterprise-identity, and public-webhook foundations are implemented. This is still a
+display-currency, enterprise-identity, and public-webhook foundations are implemented. Phase 3/v2
+has started with split payments and a first-party loyalty ledger. This is still a
 pre-production build: provider certification, central fleet services, a real canary property, and
 the release/rollback evidence that depends on those systems remain external launch gates. Phase
-3/v2 is not yet implemented.
+3/v2 remains in progress.
 
 ## Verified locally
 
@@ -21,7 +22,7 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 43 PostgreSQL-backed
+- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 44 PostgreSQL-backed
   acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -146,6 +147,17 @@ the release/rollback evidence that depends on those systems remain external laun
   APIs, and receipts are never placed in Cache Storage. Eligible receipts can be downloaded as
   self-contained PDFs through the same payment and FIRS clearance gates as the HTML receipt.
 
+### Phase 3/v2 — completed application slices
+
+- Card orders can be settled sequentially across up to ten hosted payment parts. Every part is
+  independently idempotent and provider-verified; the kitchen sees the order only after captured
+  net tender covers the total. Guests see captured and outstanding amounts and can resume the next
+  payment from the order screen.
+- Property-scoped loyalty accounts use scrypt-protected PINs, an immutable points ledger, atomic
+  balance reservation, configurable integer point valuation and earn rate, idempotent reasoned
+  admin adjustments, and one-time delivery awards. Redemption is represented as captured tender,
+  so points can fund all or part of checkout without mutating prices, tax, or receipt totals.
+
 ## External and remaining gates
 
 - Git has no remote, so no GitHub-hosted CI run, GHCR publication, registry attestation inspection,
@@ -165,14 +177,16 @@ the release/rollback evidence that depends on those systems remain external laun
 - The public hourly synthetic order remains disabled until a trusted synthetic credential can mark
   the order server-side; the existing read-only probe and application suppression must not be
   weakened by accepting a client-controlled `isSynthetic` flag.
-- The remaining Phase 2/v1 and all Phase 3/v2 roadmap scope remains to be built and verified.
+- The provider-dependent Phase 2/v1 gates and remaining Phase 3/v2 roadmap scope remain to be built
+  and verified.
 
 ## Ordered next work
 
 1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
    provider-owned current schemas and credentials.
-2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
-   delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
+2. Continue Phase 3/v2 with broader QR services, runner optimisation/proof of delivery, allergy
+   chat, BI export, mobile/loyalty surfaces, reservation handoff, and the optional SaaS deployment
+   variant. Split payments and the loyalty checkout ledger are implemented.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,
    backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
 4. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before

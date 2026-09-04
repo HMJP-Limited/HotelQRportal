@@ -76,6 +76,7 @@ export class PmsService {
       where: { id: orderId },
       include: {
         roomStay: { include: { room: true } },
+        payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
@@ -98,7 +99,14 @@ export class PmsService {
       orderBy: { createdAt: 'asc' },
     });
     const postedMinor = posted.reduce((sum, entry) => sum + entry.amountMinor, 0);
-    const outstandingMinor = order.totalMinor - postedMinor;
+    const capturedMinor = order.payments
+      .filter((entry) =>
+        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
+          entry.status,
+        ),
+      )
+      .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
+    const outstandingMinor = order.totalMinor - capturedMinor - postedMinor;
     if (outstandingMinor <= 0) return posted.at(-1) ?? { skipped: true, reason: 'no_balance' };
 
     const idempotencyKey = `pms_${orderId}_post_${order.financialRevision}`;

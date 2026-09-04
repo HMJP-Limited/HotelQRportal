@@ -327,11 +327,12 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(mismatch).toMatchObject({ error: { code: 'IDEMPOTENCY_PAYLOAD_MISMATCH' } });
   });
 
-  it('FR-PA-002/004/005 creates one hosted checkout and verifies webhook money once', async () => {
+  it('FR-PA-002/004/005/007 verifies split captures and promotes only at full payment', async () => {
     const request = {
       orderId,
       email: 'guest-payment@integration.invalid',
       channels: ['card', 'ussd', 'bank_transfer'] as const,
+      amountMinor: 600_000,
     };
     const key = `payment-${marker}`;
     const first = await paymentService.createIntent(
@@ -349,7 +350,7 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(first).toMatchObject({
       provider: 'paystack',
       status: 'pending',
-      amountMinor: '1420930',
+      amountMinor: '600000',
       currency: 'NGN',
     });
     const mismatch = await exceptionBody(() =>
@@ -372,9 +373,37 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     const payment = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
     expect(payment).toMatchObject({
       status: 'captured',
-      amountMinor: 1_420_930,
+      amountMinor: 600_000,
       providerTransactionId: `txn-${first.providerRef}`,
     });
+    await expect(prisma.order.findUniqueOrThrow({ where: { id: orderId } })).resolves.toMatchObject(
+      {
+        status: 'cart_pending',
+        revision: 1,
+      },
+    );
+    await expect(
+      exceptionBody(() =>
+        paymentService.createIntent(
+          { ...request, amountMinor: 900_000, channels: [...request.channels] },
+          guestSessionId,
+          `payment-over-${marker}`,
+        ),
+      ),
+    ).resolves.toMatchObject({ error: { code: 'PAYMENT_AMOUNT_EXCEEDS_BALANCE' } });
+
+    const finalPart = await paymentService.createIntent(
+      { ...request, amountMinor: 820_930, channels: [...request.channels] },
+      guestSessionId,
+      `payment-final-${marker}`,
+    );
+    expect(finalPart.amountMinor).toBe('820930');
+    const finalEvent = { id: `event-final-${marker}`, reference: finalPart.providerRef };
+    await paymentService.handleWebhook(
+      Buffer.from(JSON.stringify(finalEvent)),
+      finalEvent,
+      'valid-integration-signature',
+    );
     const [promotedOrder, events] = await Promise.all([
       prisma.order.findUniqueOrThrow({ where: { id: orderId } }),
       prisma.orderEvent.findMany({ where: { orderId }, orderBy: { revision: 'asc' } }),
@@ -384,6 +413,13 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       { fromStatus: null, toStatus: 'cart_pending', revision: 1 },
       { fromStatus: 'cart_pending', toStatus: 'placed', revision: 2 },
     ]);
+    const splitLedger = await prisma.payment.findMany({ where: { orderId } });
+    expect(
+      splitLedger
+        .filter(({ status }) => status === 'captured')
+        .map(({ amountMinor }) => amountMinor)
+        .sort((a, b) => a - b),
+    ).toEqual([600_000, 820_930]);
     await expect(orderService.getReceipt(orderId, guestSessionId)).resolves.toMatchObject({
       order: { id: orderId },
       firs: null,

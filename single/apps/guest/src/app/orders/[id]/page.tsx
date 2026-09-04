@@ -30,7 +30,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         initialRevision={result.order.revision}
         etaSeconds={result.etaSeconds}
       />
-      {result.status === 'cart_pending' ? <PaymentRetry orderId={result.order.id} /> : null}
+      {result.status === 'cart_pending' ? (
+        <PaymentRetry
+          orderId={result.order.id}
+          outstandingMinor={result.payment?.outstandingMinor ?? result.order.totalsMinor.total}
+          context={context}
+        />
+      ) : null}
       <section className="order-card">
         {result.order.items.map((item) => (
           <div className="order-line" key={item.id}>

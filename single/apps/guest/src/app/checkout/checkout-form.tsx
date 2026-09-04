@@ -30,6 +30,12 @@ export function CheckoutForm({
   const [smsOptIn, setSmsOptIn] = useState(false);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [splitPayment, setSplitPayment] = useState(false);
+  const [firstPaymentAmount, setFirstPaymentAmount] = useState('');
+  const [useLoyalty, setUseLoyalty] = useState(false);
+  const [memberCode, setMemberCode] = useState('');
+  const [loyaltyPin, setLoyaltyPin] = useState('');
+  const [redeemPoints, setRedeemPoints] = useState('');
   const [schedule, setSchedule] = useState(false);
   const [scheduledFor, setScheduledFor] = useState('');
   const [acknowledgedItems, setAcknowledgedItems] = useState<string[]>([]);
@@ -65,12 +71,24 @@ export function CheckoutForm({
               phone: smsOptIn ? phone : null,
               consentVersion: 'guest-checkout-v1',
             },
+            loyalty: useLoyalty
+              ? {
+                  memberCode,
+                  pin: loyaltyPin,
+                  redeemPoints: Number(redeemPoints),
+                }
+              : null,
           }),
         }),
       );
       sessionStorage.setItem('hotelqr-payment-order', placed.order.id);
       localStorage.setItem('hotelqr.lastOrder', placed.order.id);
       if (method === 'card') {
+        if (placed.payment?.outstandingMinor === '0') {
+          router.push(`/orders/${placed.order.id}`);
+          router.refresh();
+          return;
+        }
         const intent = PaymentIntentResponseSchema.parse(
           await guestClient('payments/intent', {
             method: 'POST',
@@ -78,6 +96,7 @@ export function CheckoutForm({
             body: JSON.stringify({
               orderId: placed.order.id,
               email,
+              amountMinor: splitPayment ? Math.round(Number(firstPaymentAmount) * 100) : undefined,
               channels: ['card', 'bank', 'ussd', 'bank_transfer'],
             }),
           }),
@@ -163,15 +182,43 @@ export function CheckoutForm({
       ) : null}
 
       {method === 'card' ? (
-        <label className="field-label">
-          Email for the hosted payment
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
-          />
-        </label>
+        <div className="field-grid">
+          <label className="field-label field-grid__wide">
+            Email for the hosted payment
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+            />
+          </label>
+          <label className="check-row field-grid__wide">
+            <input
+              type="checkbox"
+              checked={splitPayment}
+              onChange={(event) => setSplitPayment(event.currentTarget.checked)}
+            />
+            Split this payment across cards or bank methods
+          </label>
+          {splitPayment ? (
+            <label className="field-label field-grid__wide">
+              Amount for the first payment
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0.01"
+                max={((Number(cart.totals.total) - 1) / 100).toFixed(2)}
+                step="0.01"
+                required
+                value={firstPaymentAmount}
+                onChange={(event) => setFirstPaymentAmount(event.currentTarget.value)}
+              />
+              <small>
+                The order reaches the kitchen only after all payment parts are verified.
+              </small>
+            </label>
+          ) : null}
+        </div>
       ) : null}
       {method === 'room_charge' ? (
         <div className="field-grid">
@@ -190,6 +237,52 @@ export function CheckoutForm({
               value={guestName}
               onChange={(event) => setGuestName(event.currentTarget.value)}
             />
+          </label>
+        </div>
+      ) : null}
+
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={useLoyalty}
+          onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
+        />
+        Redeem loyalty points
+      </label>
+      {useLoyalty ? (
+        <div className="field-grid">
+          <label className="field-label">
+            Membership code
+            <input
+              required
+              autoComplete="off"
+              value={memberCode}
+              onChange={(event) => setMemberCode(event.currentTarget.value.toUpperCase())}
+            />
+          </label>
+          <label className="field-label">
+            Loyalty PIN
+            <input
+              required
+              type="password"
+              autoComplete="off"
+              minLength={6}
+              value={loyaltyPin}
+              onChange={(event) => setLoyaltyPin(event.currentTarget.value)}
+            />
+          </label>
+          <label className="field-label field-grid__wide">
+            Points to redeem
+            <input
+              required
+              type="number"
+              inputMode="numeric"
+              min="1"
+              step="1"
+              value={redeemPoints}
+              onChange={(event) => setRedeemPoints(event.currentTarget.value)}
+            />
+            <small>Points are verified and reserved only when you place the order.</small>
           </label>
         </div>
       ) : null}

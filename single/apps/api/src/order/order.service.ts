@@ -24,6 +24,7 @@ import { effectivePriceMinor } from '../menu/promotion.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
@@ -61,6 +62,7 @@ export class OrderService {
     private readonly firsService: FirsService,
     config: ConfigService,
     @Optional() private readonly realtime?: RealtimeGateway,
+    @Optional() private readonly loyalty?: LoyaltyService,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
@@ -224,6 +226,15 @@ export class OrderService {
             revision: newRevision,
           },
         });
+        if (newStatus === 'delivered') await this.loyalty?.awardOrder(tx, orderId);
+        if (newStatus === 'cancelled') {
+          await this.loyalty?.reverseOrderRedemption(
+            tx,
+            orderId,
+            note ?? 'Order cancelled',
+            actorId,
+          );
+        }
         return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -323,6 +334,7 @@ export class OrderService {
       include: {
         items: true,
         events: { orderBy: { createdAt: 'asc' } },
+        payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
@@ -338,6 +350,7 @@ export class OrderService {
       where: { id: orderId },
       include: {
         items: true,
+        payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
@@ -648,7 +661,23 @@ export class OrderService {
     });
     const orderNumber = `${prefix}${String(count + 1).padStart(4, '0')}`;
 
-    const initialStatus = input.paymentMethod === 'card' ? 'cart_pending' : 'placed';
+    if (input.loyalty && !this.loyalty) {
+      throw new BadRequestException({
+        error: { code: 'LOYALTY_UNAVAILABLE', message: 'Loyalty redemption is unavailable' },
+      });
+    }
+    const redemption = input.loyalty
+      ? await this.loyalty!.prepareRedemption(
+          tx,
+          cart.outlet.propertyId,
+          input.loyalty,
+          Number(totals.total),
+        )
+      : null;
+    const initialStatus =
+      input.paymentMethod === 'card' && (redemption?.valueMinor ?? 0) < Number(totals.total)
+        ? 'cart_pending'
+        : 'placed';
     const order = await tx.order.create({
       data: {
         propertyId: cart.outlet.propertyId,
@@ -673,6 +702,7 @@ export class OrderService {
         invoiceType: input.buyer?.kind ?? 'b2c',
         buyerTin: input.buyer?.tin,
         buyerName: input.buyer?.name,
+        loyaltyAccountId: redemption?.accountId,
         deliveryEtaSeconds: cart.outlet.leadTimeMinutes * 60,
         idempotencyKey,
         idempotencyRequestHash: requestHash,
@@ -680,6 +710,14 @@ export class OrderService {
       },
       include: { items: true },
     });
+    if (redemption) {
+      await this.loyalty!.recordRedemption(
+        tx,
+        redemption,
+        order.id,
+        cart.outlet.property.baseCurrency,
+      );
+    }
     await tx.orderEvent.create({
       data: {
         orderId: order.id,
@@ -829,6 +867,16 @@ export class OrderService {
 
   private formatOrderResponse(order: any) {
     const record = order.firsRecords?.[0] ?? null;
+    const paymentLedger = order.payments as
+      | Array<{ status: string; amountMinor: number; refundedAmountMinor: number | null }>
+      | undefined;
+    const capturedMinor = paymentLedger
+      ?.filter((entry) =>
+        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
+          entry.status,
+        ),
+      )
+      .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
     return {
       order: {
         id: order.id,
@@ -872,6 +920,14 @@ export class OrderService {
         : null,
       etaSeconds: order.deliveryEtaSeconds ?? 0,
       status: order.status,
+      payment:
+        capturedMinor === undefined
+          ? null
+          : {
+              capturedMinor: String(capturedMinor),
+              outstandingMinor: String(Math.max(0, order.totalMinor - capturedMinor)),
+              partCount: paymentLedger?.length ?? 0,
+            },
     };
   }
 

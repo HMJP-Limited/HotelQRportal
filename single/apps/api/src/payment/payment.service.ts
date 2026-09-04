@@ -93,23 +93,89 @@ export class PaymentService {
           entry.status,
         ),
       )
-      .reduce((sum, entry) => sum + entry.amountMinor, 0);
+      .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
     const outstandingMinor = order.totalMinor - capturedMinor;
     if (outstandingMinor <= 0) {
       throw new ConflictException({
         error: { code: 'ORDER_ALREADY_PAID', message: 'The order has no outstanding balance' },
       });
     }
+    if (ledger.length >= 10) {
+      throw new ConflictException({
+        error: {
+          code: 'PAYMENT_SPLIT_LIMIT',
+          message: 'An order supports at most ten payment parts',
+        },
+      });
+    }
+    const requestedMinor = input.amountMinor ?? outstandingMinor;
+    if (requestedMinor > outstandingMinor) {
+      throw new ConflictException({
+        error: {
+          code: 'PAYMENT_AMOUNT_EXCEEDS_BALANCE',
+          message: 'Payment part exceeds the outstanding order balance',
+          details: { outstandingMinor: String(outstandingMinor) },
+        },
+      });
+    }
 
     let payment;
     try {
       payment = await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw(Prisma.sql`
+          SELECT pg_advisory_xact_lock(hashtext(${order.id}))
+        `);
+        const [freshLedger, sameRequest] = await Promise.all([
+          tx.payment.findMany({ where: { orderId: order.id } }),
+          tx.idempotencyRecord.findUnique({
+            where: { scope_key: { scope, key: idempotencyKey } },
+          }),
+        ]);
+        if (
+          !sameRequest &&
+          freshLedger.some((entry) => ['initializing', 'pending'].includes(entry.status))
+        ) {
+          throw new ConflictException({
+            error: {
+              code: 'PAYMENT_ALREADY_PENDING',
+              message: 'A hosted checkout is already pending for this order',
+            },
+          });
+        }
+        if (freshLedger.length >= 10) {
+          throw new ConflictException({
+            error: {
+              code: 'PAYMENT_SPLIT_LIMIT',
+              message: 'An order supports at most ten payment parts',
+            },
+          });
+        }
+        const freshCapturedMinor = freshLedger
+          .filter((entry) =>
+            [
+              'captured',
+              'refund_initiating',
+              'refund_pending',
+              'refund_unknown',
+              'refunded',
+            ].includes(entry.status),
+          )
+          .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
+        if (requestedMinor > order.totalMinor - freshCapturedMinor) {
+          throw new ConflictException({
+            error: {
+              code: 'PAYMENT_AMOUNT_EXCEEDS_BALANCE',
+              message: 'Payment part exceeds the outstanding order balance',
+              details: { outstandingMinor: String(order.totalMinor - freshCapturedMinor) },
+            },
+          });
+        }
         const created = await tx.payment.create({
           data: {
             orderId: order.id,
             method: 'card',
             provider: this.adapter.provider,
-            amountMinor: outstandingMinor,
+            amountMinor: requestedMinor,
             currency: order.currency,
             status: 'initializing',
             idempotencyKey: `intent:${guestSessionId}:${idempotencyKey}`,
@@ -140,7 +206,7 @@ export class PaymentService {
       const intent = await this.adapter.createIntent({
         reference: providerRef,
         orderId: order.id,
-        amountMinor: outstandingMinor,
+        amountMinor: requestedMinor,
         currency: order.currency,
         email: input.email,
         callbackUrl: new URL(
@@ -159,7 +225,7 @@ export class PaymentService {
         clientSecret: intent.clientSecret,
         checkoutUrl: intent.checkoutUrl,
         status: 'pending',
-        amountMinor: String(outstandingMinor),
+        amountMinor: String(requestedMinor),
         currency: order.currency,
       });
       await this.prisma.$transaction([
@@ -228,12 +294,12 @@ export class PaymentService {
           },
         });
       }
-      await this.applyWebhook(scope, key, requestHash, payment.id, {
+      const promoted = await this.applyWebhook(scope, key, requestHash, payment.id, {
         status: 'captured',
         capturedAt: new Date(),
         providerTransactionId: verified.providerTransactionId,
       });
-      await this.realtime?.publishPlacedOrder(payment.orderId);
+      if (promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
     } else {
       await this.applyWebhook(scope, key, requestHash, payment.id, { status: 'failed' });
     }
@@ -277,11 +343,12 @@ export class PaymentService {
                 providerTransactionId: verified.providerTransactionId,
               },
             });
-            if (result.count === 1) await this.promotePaidOrder(tx, payment.id);
-            return result.count;
+            const promoted =
+              result.count === 1 ? await this.promotePaidOrder(tx, payment.id) : false;
+            return { count: result.count, promoted };
           });
-          captured += count;
-          if (count === 1) await this.realtime?.publishPlacedOrder(payment.orderId);
+          captured += count.count;
+          if (count.promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
         } else if (verified.status === 'failed') {
           const result = await this.prisma.payment.updateMany({
             where: { id: payment.id, status: 'pending' },
@@ -330,11 +397,11 @@ export class PaymentService {
           providerTransactionId: verified.providerTransactionId,
         },
       });
-      await this.promotePaidOrder(tx, paymentId);
-      return updated;
+      const promoted = await this.promotePaidOrder(tx, paymentId);
+      return { updated, promoted };
     });
-    await this.realtime?.publishPlacedOrder(payment.orderId);
-    return updated;
+    if (updated.promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
+    return updated.updated;
   }
 
   /** Initiate a full or partial provider refund once under the request key. */
@@ -453,7 +520,7 @@ export class PaymentService {
     data: Prisma.PaymentUpdateManyMutationInput,
   ) {
     try {
-      await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
         const allowedStatuses =
           data.status === 'captured'
             ? ['initializing', 'pending', 'failed']
@@ -462,9 +529,8 @@ export class PaymentService {
           where: { id: paymentId, status: { in: allowedStatuses } },
           data,
         });
-        if (data.status === 'captured') {
-          await this.promotePaidOrder(tx, paymentId);
-        }
+        const promoted =
+          data.status === 'captured' ? await this.promotePaidOrder(tx, paymentId) : false;
         await tx.idempotencyRecord.create({
           data: {
             scope,
@@ -475,11 +541,13 @@ export class PaymentService {
             response: { received: true },
           },
         });
+        return promoted;
       });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
         throw error;
       }
+      return false;
     }
   }
 
@@ -489,6 +557,15 @@ export class PaymentService {
       include: { order: true },
     });
     if (!payment || payment.order.status !== 'cart_pending') return;
+    const ledger = await tx.payment.findMany({ where: { orderId: payment.orderId } });
+    const capturedMinor = ledger
+      .filter((entry) =>
+        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
+          entry.status,
+        ),
+      )
+      .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
+    if (capturedMinor < payment.order.totalMinor) return false;
     const revision = payment.order.revision + 1;
     const promoted = await tx.order.updateMany({
       where: {
@@ -498,7 +575,7 @@ export class PaymentService {
       },
       data: { status: 'placed', revision },
     });
-    if (promoted.count !== 1) return;
+    if (promoted.count !== 1) return false;
     await tx.orderEvent.create({
       data: {
         orderId: payment.orderId,
@@ -509,6 +586,7 @@ export class PaymentService {
         revision,
       },
     });
+    return true;
   }
 
   private async recordWebhook(

@@ -25,16 +25,17 @@ model Property {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  outlets            Outlet[]
-  rooms              Room[]
-  users              User[]
-  menuItems          MenuItem[]
-  orders             Order[]
-  serviceRequests    ServiceRequest[]
-  firsProviderConfig FirsProviderConfig?
-  staffShifts        StaffShift[]
+  outlets              Outlet[]
+  rooms                Room[]
+  users                User[]
+  menuItems            MenuItem[]
+  orders               Order[]
+  serviceRequests      ServiceRequest[]
+  firsProviderConfig   FirsProviderConfig?
+  staffShifts          StaffShift[]
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
+  loyaltyAccounts      LoyaltyAccount[]
 
   @@map("properties")
 }
@@ -509,6 +510,7 @@ model Order {
   createdByStaff         String?
   notes                  String?
   kdsNotifiedAt          DateTime?
+  loyaltyAccountId       String?
 
   items              OrderItem[]
   events             OrderEvent[]
@@ -524,12 +526,55 @@ model Order {
   roomStay           RoomStay?              @relation(fields: [roomStayId], references: [id])
   room               Room?                  @relation("order_room", fields: [roomId], references: [id], onDelete: SetNull)
   table              Table?                 @relation("order_table", fields: [tableId], references: [id], onDelete: SetNull)
+  loyaltyAccount     LoyaltyAccount?        @relation(fields: [loyaltyAccountId], references: [id], onDelete: SetNull)
+  loyaltyEntries     LoyaltyEntry[]
 
   @@unique([outletId, number])
   @@index([propertyId, status])
   @@index([outletId, status])
   @@index([outletId, releaseAt])
   @@map("orders")
+}
+
+model LoyaltyAccount {
+  id            String   @id @default(uuid())
+  propertyId    String
+  memberCode    String
+  name          String
+  pinHash       String
+  pointsBalance Int      @default(0)
+  status        String   @default("active")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  property Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  orders   Order[]
+  entries  LoyaltyEntry[]
+
+  @@unique([propertyId, memberCode])
+  @@index([propertyId, status])
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyEntry {
+  id             String   @id @default(uuid())
+  accountId      String
+  orderId        String?
+  type           String
+  points         Int
+  valueMinor     Int      @default(0)
+  idempotencyKey String
+  reason         String?
+  actorId        String?
+  createdAt      DateTime @default(now())
+
+  account LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  order   Order?         @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([accountId, idempotencyKey])
+  @@index([orderId])
+  @@index([accountId, createdAt])
+  @@map("loyalty_entries")
 }
 
 model OrderReview {
@@ -703,15 +748,15 @@ model PmsPosting {
 // Durable public integration outbox. Domain mutations populate webhook_events in
 // the same database transaction; network delivery is always asynchronous.
 model WebhookSubscription {
-  id              String    @id @default(uuid())
+  id              String   @id @default(uuid())
   propertyId      String
   name            String
   url             String
   secretEncrypted String
   events          String[]
-  status          String    @default("active")
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  status          String   @default("active")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   property   Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]
@@ -721,15 +766,15 @@ model WebhookSubscription {
 }
 
 model WebhookEvent {
-  id            String    @id @default(uuid())
+  id            String   @id @default(uuid())
   propertyId    String
   type          String
   aggregateType String
   aggregateId   String
-  sourceKey     String    @unique
+  sourceKey     String   @unique
   payload       Json
   occurredAt    DateTime
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime @default(now())
 
   property   Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]

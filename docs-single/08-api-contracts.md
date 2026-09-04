@@ -281,6 +281,35 @@ Cookie: sid=...
 }
 ```
 
+### v2 split tender and loyalty
+
+For a split online payment, `POST /api/v1/payments/intent` accepts an optional positive
+`amountMinor`. The server caps each part at the order's current outstanding balance and promotes a
+card order from `cart_pending` to `placed` only after the sum of captured, net-of-refund ledger
+entries covers the immutable order total. At most ten payment rows may be attached to one order;
+only one hosted checkout may remain pending at a time.
+
+`POST /api/v1/orders` may include a loyalty redemption:
+
+```json
+{
+  "loyalty": {
+    "memberCode": "MEM-00042",
+    "pin": "guest-secret-pin",
+    "redeemPoints": 500
+  }
+}
+```
+
+The PIN is verified server-side and never returned or stored by the guest app. Points are reserved
+in the serializable order transaction and recorded as an immutable captured tender, not as a
+price discount. The order response exposes `payment.capturedMinor`, `payment.outstandingMinor`,
+and `payment.partCount`; a fully points-funded card order bypasses the PSP. Property admins manage
+accounts and reasoned, idempotent adjustments under
+`/api/v1/admin/properties/{id}/loyalty`; guests can verify a balance at
+`POST /api/v1/loyalty/balance`. Point value and earn rate are integer minor-unit deployment
+settings (`LOYALTY_POINT_VALUE_MINOR`, `LOYALTY_EARN_MINOR_PER_POINT`).
+
 **Reading the totals (`FR-CO-003`).** Amounts are in **kobo**; ₦12,000.00 = `1200000`.
 
 - `itemsSubtotal` is **tax-inclusive** — it is what the guest saw on the menu.
