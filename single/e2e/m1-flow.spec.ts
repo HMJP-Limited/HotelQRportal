@@ -54,6 +54,23 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   await expect(page.getByRole('alert')).toContainText('incomplete');
 });
 
+test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!email || !password) throw new Error('Bootstrap staff credentials are required');
+  await page.goto(`${staffBase}/login`);
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Manager' }).click();
+  const locale = page.locator('.staff-locale-select select');
+  await locale.selectOption('fr');
+  await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
+  await locale.selectOption('pcm');
+  await expect(page.getByRole('heading', { name: 'Service control' })).toBeVisible();
+});
+
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
@@ -195,6 +212,13 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('link', { name: 'Manager' }).click();
+    await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
+    const dashboardLocale = page.locator('.staff-locale-select select');
+    await dashboardLocale.selectOption('fr');
+    await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
+    await dashboardLocale.selectOption('pcm');
+    await expect(page.getByRole('heading', { name: 'Service control' })).toBeVisible();
+    await dashboardLocale.selectOption('en');
     await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Analytics dashboard' })).toBeVisible();
     await expect(page.getByText('Cart conversion')).toBeVisible();

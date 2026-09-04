@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { translateRouteText, type StaffLocale } from './route-copy.js';
 
 const en = {
   'nav.overview': 'Overview',
@@ -24,7 +25,6 @@ const en = {
 } as const;
 
 type Key = keyof typeof en;
-type StaffLocale = 'en' | 'pcm' | 'fr';
 const localeKey = 'hotelqr.staff.locale';
 const translations: Record<Exclude<StaffLocale, 'en'>, Partial<Record<Key, string>>> = {
   pcm: {
@@ -102,7 +102,75 @@ export function StaffI18nProvider({ children }: { children: React.ReactNode }) {
     }),
     [locale],
   );
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return (
+    <I18nContext.Provider value={value}>
+      {children}
+      <RouteCopyLocalizer locale={locale} />
+    </I18nContext.Provider>
+  );
+}
+
+const textState = new WeakMap<Text, { source: string; rendered: string }>();
+const attributeState = new WeakMap<Element, Map<string, { source: string; rendered: string }>>();
+
+function RouteCopyLocalizer({ locale }: { locale: StaffLocale }) {
+  useEffect(() => {
+    const localize = (root: Node) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      const nodes: Text[] = [];
+      if (root.nodeType === Node.TEXT_NODE) nodes.push(root as Text);
+      while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+      for (const node of nodes) {
+        if (node.parentElement?.closest('script, style')) continue;
+        const current = node.data;
+        const prior = textState.get(node);
+        const source = prior && current === prior.rendered ? prior.source : current;
+        const rendered = replaceCore(source, locale);
+        textState.set(node, { source, rendered });
+        if (current !== rendered) node.data = rendered;
+      }
+      const elements = root instanceof Element ? [root, ...root.querySelectorAll('*')] : [];
+      for (const element of elements) {
+        const states = attributeState.get(element) ?? new Map();
+        for (const name of ['aria-label', 'placeholder', 'title']) {
+          const current = element.getAttribute(name);
+          if (!current) continue;
+          const prior = states.get(name);
+          const source = prior && current === prior.rendered ? prior.source : current;
+          const rendered = translateRouteText(source, locale);
+          states.set(name, { source, rendered });
+          if (current !== rendered) element.setAttribute(name, rendered);
+        }
+        attributeState.set(element, states);
+      }
+    };
+    let queued = false;
+    const apply = () => {
+      queued = false;
+      localize(document.body);
+    };
+    apply();
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      queueMicrotask(apply);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['aria-label', 'placeholder', 'title'],
+    });
+    return () => observer.disconnect();
+  }, [locale]);
+  return null;
+}
+
+function replaceCore(value: string, locale: StaffLocale) {
+  const match = value.match(/^(\s*)(.*?)(\s*)$/s);
+  if (!match) return value;
+  return `${match[1]}${translateRouteText(match[2], locale)}${match[3]}`;
 }
 
 export function useStaffI18n() {

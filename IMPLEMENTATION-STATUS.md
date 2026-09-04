@@ -21,9 +21,9 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 43 PostgreSQL-backed
+- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 43 PostgreSQL-backed
   acceptance tests pass.
-- Nine mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
+- Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
   manager scheduling/analytics, public WCAG checks, and authenticated WCAG checks across Catalog,
   Kitchen, Runner, Manager, and Privacy.
@@ -129,8 +129,9 @@ the release/rollback evidence that depends on those systems remain external laun
   verified-email/domain policy, one-time HotelQR token exchange, account linking, and optional
   least-privilege JIT provisioning. Bearer-protected, property-scoped SCIM user create/list/get/
   replace/patch/deactivate operations retain IdP external IDs and audit lifecycle changes. The
-  staff shell and login now persist English, Nigerian Pidgin, or French UI preferences; translating
-  all operational route copy remains open.
+  staff shell, login, and operational route headings, controls, guidance, states, and accessibility
+  attributes now persistently switch between English, Nigerian Pidgin, and French. Typed shell keys
+  remain the pattern for new screens; the compatibility boundary covers existing dynamic routes.
 - Property admins can create, disable, rotate, inspect, replay, and delete versioned public webhook
   subscriptions without re-exposing stored secrets. Order, payment, and PMS changes enter a durable
   outbox in the same database transaction, then deliver asynchronously with HMAC-SHA256 signatures,
@@ -164,8 +165,7 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with the remaining staff-dashboard route translations, additional licensed FIRS
-   adapters, and hardened multi-hotel rollout tooling.
+1. Finish Phase 2/v1 with additional licensed FIRS adapters and hardened multi-hotel rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,
