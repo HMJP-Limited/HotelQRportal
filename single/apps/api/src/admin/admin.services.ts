@@ -908,26 +908,36 @@ export class AdminPrivacyService {
     });
     if (!user) throw new NotFoundException('User not found');
     this.assertCanAdminister(actor, user);
-    const [auditLogs, orderEvents, operationalAssignments, deliveryExceptions, consentRecords] =
-      await Promise.all([
-        this.prisma.auditLog.findMany({
-          where: { OR: [{ actorId: userId }, { targetType: 'user', targetId: userId }] },
-          orderBy: { createdAt: 'asc' },
-        }),
-        this.prisma.orderEvent.findMany({
-          where: { actorId: userId },
-          orderBy: { createdAt: 'asc' },
-        }),
-        this.prisma.managerActionRequest.findMany({
-          where: { OR: [{ requestedBy: userId }, { approvedBy: userId }] },
-          orderBy: { requestedAt: 'asc' },
-        }),
-        this.prisma.deliveryException.findMany({
-          where: { createdBy: userId },
-          orderBy: { createdAt: 'asc' },
-        }),
-        this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
-      ]);
+    const [
+      auditLogs,
+      orderEvents,
+      operationalAssignments,
+      deliveryExceptions,
+      staffShifts,
+      consentRecords,
+    ] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where: { OR: [{ actorId: userId }, { targetType: 'user', targetId: userId }] },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.orderEvent.findMany({
+        where: { actorId: userId },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.managerActionRequest.findMany({
+        where: { OR: [{ requestedBy: userId }, { approvedBy: userId }] },
+        orderBy: { requestedAt: 'asc' },
+      }),
+      this.prisma.deliveryException.findMany({
+        where: { createdBy: userId },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.staffShift.findMany({
+        where: { OR: [{ userId }, { createdBy: userId }] },
+        orderBy: { startsAt: 'asc' },
+      }),
+      this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+    ]);
     const exportBundle = {
       generatedAt: new Date().toISOString(),
       subject: user,
@@ -936,6 +946,7 @@ export class AdminPrivacyService {
         orderEvents,
         managerActions: operationalAssignments,
         deliveryExceptions,
+        staffShifts,
         consentRecords,
       },
       exclusions: [
@@ -956,6 +967,7 @@ export class AdminPrivacyService {
           orderEvents: orderEvents.length,
           managerActions: operationalAssignments.length,
           deliveryExceptions: deliveryExceptions.length,
+          staffShifts: staffShifts.length,
           consentRecords: consentRecords.length,
         },
       },
@@ -1016,6 +1028,10 @@ export class AdminPrivacyService {
           data: { requestedBy: pseudonym },
         }),
         tx.deliveryException.updateMany({
+          where: { createdBy: userId },
+          data: { createdBy: pseudonym },
+        }),
+        tx.staffShift.updateMany({
           where: { createdBy: userId },
           data: { createdBy: pseudonym },
         }),

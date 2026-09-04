@@ -782,6 +782,11 @@ td > span {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
+.manager-grid > *,
+.schedule-layout,
+.schedule-layout > * {
+  min-width: 0;
+}
 .manager-metrics .metric-card--danger {
   color: #8d2418;
   background: #fff0ed;
@@ -952,6 +957,98 @@ td > span {
 .revenue-stack {
   display: grid;
   gap: 0.5rem;
+}
+.operations-heading {
+  align-items: end;
+  gap: 1rem;
+}
+.date-range-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 0.5rem;
+}
+.date-range-controls label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--staff-muted);
+  font-size: 0.66rem;
+  font-weight: 750;
+}
+.date-range-controls input,
+.date-range-controls select {
+  min-width: 9rem;
+}
+.schedule-layout {
+  display: grid;
+  gap: 1rem;
+}
+.schedule-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 0.9rem;
+  background: #f7f8f5;
+  border: 1px solid var(--staff-line);
+  border-radius: 0.75rem;
+}
+.schedule-form label {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--staff-muted);
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+.schedule-form button {
+  align-self: end;
+}
+.analytics-dashboard {
+  display: grid;
+  gap: 1rem;
+}
+.analytics-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.analytics-trend {
+  padding: 0.9rem;
+  background: #f7f8f5;
+  border-radius: 0.7rem;
+}
+.analytics-trend h3 {
+  margin: 0 0 0.7rem;
+  font-size: 0.78rem;
+}
+.analytics-bars {
+  display: grid;
+  gap: 0.45rem;
+}
+.analytics-bar-row {
+  display: grid;
+  grid-template-columns: 6rem minmax(4rem, 1fr) 8rem;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--staff-muted);
+  font-size: 0.68rem;
+}
+.analytics-bar-row > div {
+  height: 0.7rem;
+  overflow: hidden;
+  background: #e2e9e4;
+  border-radius: 99rem;
+}
+.analytics-bar-row i {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  background: var(--staff-brand);
+  border-radius: inherit;
+}
+.analytics-bar-row strong {
+  color: var(--staff-ink);
+  text-align: right;
+}
+.analytics-columns > div:first-child {
+  grid-column: span 1;
 }
 .privacy-grid {
   display: grid;
@@ -1127,7 +1224,8 @@ td > span {
   .manager-grid,
   .privacy-grid,
   .report-columns,
-  .shift-stat-grid {
+  .shift-stat-grid,
+  .schedule-form {
     grid-template-columns: 1fr;
   }
   .span-2 {
@@ -1151,5 +1249,19 @@ td > span {
   .manager-action-form label,
   .manager-action-form button {
     grid-column: auto;
+  }
+  .operations-heading {
+    align-items: stretch;
+  }
+  .date-range-controls {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .analytics-bar-row {
+    grid-template-columns: 5.5rem minmax(3rem, 1fr);
+  }
+  .analytics-bar-row strong {
+    grid-column: 1 / -1;
+    text-align: left;
   }
 }

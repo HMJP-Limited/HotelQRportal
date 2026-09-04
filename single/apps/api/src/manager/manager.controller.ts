@@ -1,8 +1,32 @@
-import { Body, Controller, Get, Headers, Param, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  AnalyticsRangeSchema,
+  CreateStaffShiftSchema,
+  ScheduleRangeSchema,
+  UpdateStaffShiftSchema,
+} from '@hotelqr/contracts';
+import type {
+  AnalyticsRange,
+  CreateStaffShift,
+  ScheduleRange,
+  UpdateStaffShift,
+} from '@hotelqr/contracts';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { ManagerService } from './manager.service.js';
 
 @Controller('api/v1/staff')
@@ -57,5 +81,55 @@ export class ManagerController {
   @Roles('manager', 'property_admin', 'group_admin')
   getShiftReport(@Param('id') outletId: string, @Query('date') date?: string) {
     return this.managerService.getShiftReport(outletId, date);
+  }
+
+  @Get('property/:id/staff-directory')
+  @Roles('manager', 'property_admin', 'group_admin')
+  listPropertyStaff(@Param('id') propertyId: string) {
+    return this.managerService.listPropertyStaff(propertyId);
+  }
+
+  @Get('property/:id/shifts')
+  @Roles('manager', 'property_admin', 'group_admin')
+  listShifts(
+    @Param('id') propertyId: string,
+    @Query(new ZodValidationPipe(ScheduleRangeSchema)) range: ScheduleRange,
+  ) {
+    return this.managerService.listShifts(propertyId, range.from, range.to);
+  }
+
+  @Post('property/:id/shifts')
+  @Roles('manager', 'property_admin', 'group_admin')
+  createShift(
+    @Param('id') propertyId: string,
+    @Body(new ZodValidationPipe(CreateStaffShiftSchema)) body: CreateStaffShift,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.managerService.createShift(propertyId, body, user);
+  }
+
+  @Put('shifts/:id')
+  @Roles('manager', 'property_admin', 'group_admin')
+  updateShift(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateStaffShiftSchema)) body: UpdateStaffShift,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.managerService.updateShift(id, body, user);
+  }
+
+  @Delete('shifts/:id')
+  @Roles('manager', 'property_admin', 'group_admin')
+  cancelShift(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
+    return this.managerService.cancelShift(id, user);
+  }
+
+  @Get('property/:id/analytics')
+  @Roles('manager', 'property_admin', 'group_admin')
+  getAnalytics(
+    @Param('id') propertyId: string,
+    @Query(new ZodValidationPipe(AnalyticsRangeSchema)) range: AnalyticsRange,
+  ) {
+    return this.managerService.getAnalytics(propertyId, range);
   }
 }

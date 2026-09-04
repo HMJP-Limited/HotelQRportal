@@ -31,6 +31,7 @@ model Property {
   orders             Order[]
   serviceRequests    ServiceRequest[]
   firsProviderConfig FirsProviderConfig?
+  staffShifts        StaffShift[]
 
   @@map("properties")
 }
@@ -61,6 +62,7 @@ model Outlet {
   qrTokens        QrToken[]
   carts           Cart[]
   serviceRequests ServiceRequest[]
+  staffShifts     StaffShift[]
 
   @@map("outlets")
 }
@@ -171,6 +173,7 @@ model User {
 
   property        Property?        @relation(fields: [propertyId], references: [id])
   roleAssignments RoleAssignment[]
+  staffShifts     StaffShift[]
 
   @@map("users")
 }
@@ -187,6 +190,31 @@ model RoleAssignment {
   user User @relation(fields: [userId], references: [id])
 
   @@map("role_assignments")
+}
+
+model StaffShift {
+  id         String   @id @default(uuid())
+  propertyId String
+  outletId   String?
+  userId     String
+  role       String
+  section    String?
+  floor      String?
+  startsAt   DateTime
+  endsAt     DateTime
+  status     String   @default("scheduled")
+  notes      String?
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  outlet   Outlet?  @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, startsAt, endsAt])
+  @@index([userId, startsAt, endsAt])
+  @@map("staff_shifts")
 }
 
 // ─── Catalog (07 §2) ───
@@ -386,6 +414,7 @@ model Cart {
   outletId       String
   scheduledFor   DateTime?
   status         String    @default("open")
+  createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   guestSession GuestSession @relation(fields: [guestSessionId], references: [id])
@@ -393,6 +422,7 @@ model Cart {
   items        CartItem[]
 
   @@index([guestSessionId, status])
+  @@index([outletId, createdAt])
   @@map("carts")
 }
 

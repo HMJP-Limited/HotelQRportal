@@ -64,12 +64,79 @@ interface ShiftReport {
   topItems: Array<{ outletMenuItemId: string; name: string; quantity: number }>;
   peakHours: Array<{ hour: string; orderCount: number }>;
 }
+interface StaffDirectoryEntry {
+  id: string;
+  name: string;
+  email: string;
+  roleAssignments: Array<{ role: string; outletId: string | null }>;
+}
+interface StaffShift {
+  id: string;
+  userId: string;
+  outletId: string | null;
+  role: string;
+  section: string | null;
+  floor: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: string;
+  notes: string | null;
+  user: { id: string; name: string; email: string };
+  outlet: { id: string; nameI18n: Record<string, string> } | null;
+}
+interface PropertyAnalytics {
+  currency: string;
+  timeZone: string;
+  from: string;
+  to: string;
+  totalOrders: number;
+  completedOrders: number;
+  cancelledOrders: number;
+  grossRevenueMinor: number;
+  refundMinor: number;
+  netRevenueMinor: number;
+  averageOrderMinor: number;
+  cartStarts: number;
+  placedCarts: number;
+  abandonedCarts: number;
+  conversionRate: number;
+  averageRating: number | null;
+  ratingCount: number;
+  recommendationOpportunities: number;
+  recommendationAttachments: number;
+  recommendationAttachmentRate: number;
+  daily: Array<{ date: string; orders: number; revenueMinor: number }>;
+  peakHours: Array<{ hour: string; orderCount: number }>;
+  outlets: Array<{ outletId: string; name: string; orders: number; revenueMinor: number }>;
+  paymentMethods: Array<{ method: string; orderCount: number }>;
+  items: Array<{
+    outletMenuItemId: string;
+    name: string;
+    quantity: number;
+    revenueMinor: number;
+    orderCount: number;
+  }>;
+}
 
 function ManagerPage() {
   const client = useQueryClient();
   const user = currentUser();
   const [outletId, setOutletId] = useState('');
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [analyticsFrom, setAnalyticsFrom] = useState(() => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+      .toISOString()
+      .slice(0, 10);
+  });
+  const [analyticsTo, setAnalyticsTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [analyticsOutletId, setAnalyticsOutletId] = useState('');
+  const [scheduleFrom, setScheduleFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [scheduleTo, setScheduleTo] = useState(() => {
+    const value = new Date();
+    value.setUTCDate(value.getUTCDate() + 14);
+    return value.toISOString().slice(0, 10);
+  });
   const [resultMessage, setResultMessage] = useState('');
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
@@ -98,6 +165,28 @@ function ManagerPage() {
     queryFn: () => api<ShiftReport>(`/api/v1/staff/outlet/${outletId}/shift-report?date=${date}`),
     enabled: Boolean(outletId && date),
   });
+  const staffDirectory = useQuery({
+    queryKey: ['staff-directory', propertyId],
+    queryFn: () =>
+      api<StaffDirectoryEntry[]>(`/api/v1/staff/property/${propertyId}/staff-directory`),
+    enabled: Boolean(propertyId),
+  });
+  const shifts = useQuery({
+    queryKey: ['staff-shifts', propertyId, scheduleFrom, scheduleTo],
+    queryFn: () =>
+      api<{ timeZone: string; shifts: StaffShift[] }>(
+        `/api/v1/staff/property/${propertyId}/shifts?from=${scheduleFrom}&to=${scheduleTo}`,
+      ),
+    enabled: Boolean(propertyId && scheduleFrom && scheduleTo),
+  });
+  const analytics = useQuery({
+    queryKey: ['property-analytics', propertyId, analyticsFrom, analyticsTo, analyticsOutletId],
+    queryFn: () =>
+      api<PropertyAnalytics>(
+        `/api/v1/staff/property/${propertyId}/analytics?from=${analyticsFrom}&to=${analyticsTo}${analyticsOutletId ? `&outletId=${analyticsOutletId}` : ''}`,
+      ),
+    enabled: Boolean(propertyId && analyticsFrom && analyticsTo),
+  });
 
   useEffect(() => {
     if (!propertyId) return;
@@ -107,6 +196,7 @@ function ManagerPage() {
       void client.invalidateQueries({ queryKey: ['manager-live', propertyId] });
       void client.invalidateQueries({ queryKey: ['manager-actions', propertyId] });
       void client.invalidateQueries({ queryKey: ['manager-report'] });
+      void client.invalidateQueries({ queryKey: ['property-analytics'] });
     };
     socket.on('order.status', refresh);
     socket.on('connect', refresh);
@@ -120,6 +210,7 @@ function ManagerPage() {
       client.invalidateQueries({ queryKey: ['manager-live', propertyId] }),
       client.invalidateQueries({ queryKey: ['manager-actions', propertyId] }),
       client.invalidateQueries({ queryKey: ['manager-report'] }),
+      client.invalidateQueries({ queryKey: ['property-analytics'] }),
     ]);
   };
   const requestAction = useMutation({
@@ -154,6 +245,33 @@ function ManagerPage() {
         body: JSON.stringify({ reason: input.reason }),
       }),
     onSuccess: refreshAll,
+  });
+  const scheduleShift = useMutation({
+    mutationFn: (input: {
+      userId: string;
+      outletId: string | null;
+      role: string;
+      section: string | null;
+      floor: string | null;
+      startsAt: string;
+      endsAt: string;
+      notes: string | null;
+    }) =>
+      api<StaffShift>(`/api/v1/staff/property/${propertyId}/shifts`, {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: async () => {
+      setResultMessage('Shift scheduled.');
+      await client.invalidateQueries({ queryKey: ['staff-shifts', propertyId] });
+    },
+  });
+  const cancelShift = useMutation({
+    mutationFn: (id: string) => api<StaffShift>(`/api/v1/staff/shifts/${id}`, { method: 'DELETE' }),
+    onSuccess: async () => {
+      setResultMessage('Shift cancelled; its audit record is retained.');
+      await client.invalidateQueries({ queryKey: ['staff-shifts', propertyId] });
+    },
   });
   const canApprove = user?.roles.some((role) =>
     ['property_admin', 'group_admin'].includes(role.role),
@@ -207,8 +325,20 @@ function ManagerPage() {
         <Metric label="Net sales" value={money(report.data?.netRevenueMinor ?? 0, 'NGN')} />
       </div>
 
-      {(requestAction.error || decide.error) && (
-        <p className="form-error">{requestAction.error?.message ?? decide.error?.message}</p>
+      {(requestAction.error ||
+        decide.error ||
+        scheduleShift.error ||
+        cancelShift.error ||
+        shifts.error ||
+        analytics.error) && (
+        <p className="form-error">
+          {requestAction.error?.message ??
+            decide.error?.message ??
+            scheduleShift.error?.message ??
+            cancelShift.error?.message ??
+            shifts.error?.message ??
+            analytics.error?.message}
+        </p>
       )}
       {resultMessage ? <p className="form-success">{resultMessage}</p> : null}
 
@@ -347,6 +477,85 @@ function ManagerPage() {
           </div>
           {report.data ? <ShiftReportView report={report.data} /> : null}
         </div>
+
+        <div className="staff-panel span-2">
+          <div className="panel-heading operations-heading">
+            <div>
+              <h2>Staff schedule</h2>
+              <p>
+                Role- and outlet-scoped coverage · {shifts.data?.timeZone ?? 'property time zone'}
+              </p>
+            </div>
+            <div className="date-range-controls">
+              <label>
+                From
+                <input
+                  type="date"
+                  value={scheduleFrom}
+                  onChange={(event) => setScheduleFrom(event.target.value)}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  value={scheduleTo}
+                  onChange={(event) => setScheduleTo(event.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+          <ShiftScheduler
+            busy={scheduleShift.isPending || cancelShift.isPending}
+            staff={staffDirectory.data ?? []}
+            outlets={outlets.data ?? []}
+            shifts={shifts.data?.shifts ?? []}
+            submit={scheduleShift.mutate}
+            cancel={cancelShift.mutate}
+          />
+        </div>
+
+        <div className="staff-panel span-2">
+          <div className="panel-heading operations-heading">
+            <div>
+              <h2>Analytics dashboard</h2>
+              <p>Completed revenue, demand, conversion, ratings, and recommendation attachment.</p>
+            </div>
+            <div className="date-range-controls">
+              <label>
+                Scope
+                <select
+                  value={analyticsOutletId}
+                  onChange={(event) => setAnalyticsOutletId(event.target.value)}
+                >
+                  <option value="">All outlets</option>
+                  {(outlets.data ?? []).map((outlet) => (
+                    <option key={outlet.id} value={outlet.id}>
+                      {displayName(outlet.nameI18n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                From
+                <input
+                  type="date"
+                  value={analyticsFrom}
+                  onChange={(event) => setAnalyticsFrom(event.target.value)}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  value={analyticsTo}
+                  onChange={(event) => setAnalyticsTo(event.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+          {analytics.data ? <AnalyticsView analytics={analytics.data} /> : null}
+        </div>
       </section>
     </main>
   );
@@ -477,6 +686,291 @@ function ShiftReportView({ report }: { report: ShiftReport }) {
             <span>Net</span>
             <strong>{money(report.netRevenueMinor, 'NGN')}</strong>
           </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShiftScheduler({
+  busy,
+  staff,
+  outlets,
+  shifts,
+  submit,
+  cancel,
+}: {
+  busy: boolean;
+  staff: StaffDirectoryEntry[];
+  outlets: Outlet[];
+  shifts: StaffShift[];
+  submit: (input: {
+    userId: string;
+    outletId: string | null;
+    role: string;
+    section: string | null;
+    floor: string | null;
+    startsAt: string;
+    endsAt: string;
+    notes: string | null;
+  }) => void;
+  cancel: (id: string) => void;
+}) {
+  const [userId, setUserId] = useState('');
+  const [role, setRole] = useState('runner');
+  const [outletId, setOutletId] = useState('');
+  const [startsAt, setStartsAt] = useState('');
+  const [endsAt, setEndsAt] = useState('');
+  const selected = staff.find((entry) => entry.id === userId);
+  const roles = useMemo(
+    () => [...new Set(selected?.roleAssignments.map((assignment) => assignment.role) ?? [])],
+    [selected],
+  );
+  const roleAssignments = selected?.roleAssignments.filter(
+    (assignment) => assignment.role === role,
+  );
+  const propertyWideRole = roleAssignments?.some((assignment) => assignment.outletId === null);
+  const allowedOutlets = propertyWideRole
+    ? outlets
+    : outlets.filter((outlet) =>
+        roleAssignments?.some((assignment) => assignment.outletId === outlet.id),
+      );
+  useEffect(() => {
+    if (!userId && staff[0]) setUserId(staff[0].id);
+  }, [staff, userId]);
+  useEffect(() => {
+    if (roles.length && !roles.includes(role)) setRole(roles[0]);
+  }, [role, roles]);
+  useEffect(() => {
+    if (outletId && !allowedOutlets.some((outlet) => outlet.id === outletId)) {
+      setOutletId(propertyWideRole ? '' : (allowedOutlets[0]?.id ?? ''));
+    } else if (!outletId && !propertyWideRole && allowedOutlets[0]) {
+      setOutletId(allowedOutlets[0].id);
+    }
+  }, [allowedOutlets, outletId, propertyWideRole]);
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submit({
+      userId,
+      outletId: outletId || null,
+      role,
+      section: String(new FormData(event.currentTarget).get('section') || '').trim() || null,
+      floor: String(new FormData(event.currentTarget).get('floor') || '').trim() || null,
+      startsAt: new Date(startsAt).toISOString(),
+      endsAt: new Date(endsAt).toISOString(),
+      notes: String(new FormData(event.currentTarget).get('notes') || '').trim() || null,
+    });
+  };
+  return (
+    <div className="schedule-layout">
+      <form className="schedule-form" onSubmit={onSubmit}>
+        <label>
+          Staff member
+          <select required value={userId} onChange={(event) => setUserId(event.target.value)}>
+            {staff.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name} · {entry.email}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Role
+          <select required value={role} onChange={(event) => setRole(event.target.value)}>
+            {roles.map((value) => (
+              <option key={value} value={value}>
+                {value.replaceAll('_', ' ')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Outlet
+          <select value={outletId} onChange={(event) => setOutletId(event.target.value)}>
+            {propertyWideRole ? <option value="">Property-wide</option> : null}
+            {allowedOutlets.map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>
+                {displayName(outlet.nameI18n)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Section
+          <input name="section" maxLength={80} placeholder="North tower" />
+        </label>
+        <label>
+          Floor
+          <input name="floor" maxLength={80} placeholder="12" />
+        </label>
+        <label>
+          Starts
+          <input
+            required
+            type="datetime-local"
+            value={startsAt}
+            onChange={(event) => setStartsAt(event.target.value)}
+          />
+        </label>
+        <label>
+          Ends
+          <input
+            required
+            type="datetime-local"
+            value={endsAt}
+            onChange={(event) => setEndsAt(event.target.value)}
+          />
+        </label>
+        <label className="span-2">
+          Notes
+          <input name="notes" maxLength={500} placeholder="Briefing or hand-off note" />
+        </label>
+        <button disabled={busy || !staff.length || !roles.length}>Schedule shift</button>
+      </form>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Staff / role</th>
+              <th>Coverage</th>
+              <th>Time</th>
+              <th>Status</th>
+              <th>Control</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shifts.map((shift) => (
+              <tr key={shift.id}>
+                <td>
+                  <strong>{shift.user.name}</strong>
+                  <span>
+                    {shift.user.email} · {shift.role.replaceAll('_', ' ')}
+                  </span>
+                </td>
+                <td>
+                  <strong>
+                    {shift.outlet ? displayName(shift.outlet.nameI18n) : 'Property-wide'}
+                  </strong>
+                  <span>
+                    {[shift.floor && `Floor ${shift.floor}`, shift.section]
+                      .filter(Boolean)
+                      .join(' · ') || 'All areas'}
+                  </span>
+                </td>
+                <td>
+                  <strong>{new Date(shift.startsAt).toLocaleString()}</strong>
+                  <span>to {new Date(shift.endsAt).toLocaleString()}</span>
+                </td>
+                <td>
+                  <Status value={shift.status} />
+                </td>
+                <td>
+                  {shift.status === 'scheduled' ? (
+                    <button
+                      className="reject-button"
+                      disabled={busy}
+                      onClick={() => cancel(shift.id)}
+                    >
+                      Cancel
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!shifts.length ? <p className="panel-empty">No shifts overlap this date range.</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function AnalyticsView({ analytics }: { analytics: PropertyAnalytics }) {
+  const maxDailyRevenue = Math.max(1, ...analytics.daily.map((day) => day.revenueMinor));
+  return (
+    <div className="analytics-dashboard">
+      <div className="shift-stat-grid analytics-metrics">
+        <Metric label="Net revenue" value={money(analytics.netRevenueMinor, analytics.currency)} />
+        <Metric
+          label="Orders / AOV"
+          value={`${analytics.totalOrders} / ${money(analytics.averageOrderMinor, analytics.currency)}`}
+        />
+        <Metric label="Cart conversion" value={`${(analytics.conversionRate * 100).toFixed(1)}%`} />
+        <Metric
+          label="Abandoned carts"
+          value={analytics.abandonedCarts}
+          tone={analytics.abandonedCarts ? 'warn' : 'default'}
+        />
+        <Metric
+          label="Rating"
+          value={
+            analytics.averageRating === null
+              ? 'No ratings'
+              : `${analytics.averageRating.toFixed(1)} / 5 (${analytics.ratingCount})`
+          }
+        />
+        <Metric
+          label="Recommendation attach"
+          value={`${(analytics.recommendationAttachmentRate * 100).toFixed(1)}%`}
+        />
+      </div>
+      <div className="analytics-trend" aria-label="Daily revenue trend">
+        <h3>Daily revenue</h3>
+        <div className="analytics-bars">
+          {analytics.daily.map((day) => (
+            <div key={day.date} className="analytics-bar-row">
+              <span>{day.date}</span>
+              <div>
+                <i style={{ width: `${(day.revenueMinor / maxDailyRevenue) * 100}%` }} />
+              </div>
+              <strong>{money(day.revenueMinor, analytics.currency)}</strong>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="report-columns analytics-columns">
+        <div>
+          <h3>Top items by revenue</h3>
+          <ol>
+            {analytics.items.slice(0, 10).map((item) => (
+              <li key={item.outletMenuItemId}>
+                <span>
+                  {item.name} · {item.quantity} sold
+                </span>
+                <strong>{money(item.revenueMinor, analytics.currency)}</strong>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <h3>Outlet performance</h3>
+          <ol>
+            {analytics.outlets.map((outlet) => (
+              <li key={outlet.outletId}>
+                <span>
+                  {outlet.name} · {outlet.orders} orders
+                </span>
+                <strong>{money(outlet.revenueMinor, analytics.currency)}</strong>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <h3>Demand & payment mix</h3>
+          <ol>
+            {analytics.peakHours.slice(0, 5).map((hour) => (
+              <li key={hour.hour}>
+                <span>{hour.hour}</span>
+                <strong>{hour.orderCount} orders</strong>
+              </li>
+            ))}
+            {analytics.paymentMethods.map((method) => (
+              <li key={method.method}>
+                <span>{method.method.replaceAll('_', ' ')}</span>
+                <strong>{method.orderCount}</strong>
+              </li>
+            ))}
+          </ol>
         </div>
       </div>
     </div>

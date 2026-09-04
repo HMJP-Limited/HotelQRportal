@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import type { AnalyticsRange, CreateStaffShift, UpdateStaffShift } from '@hotelqr/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { PaymentService } from '../payment/payment.service.js';
@@ -256,7 +257,7 @@ export class ManagerService {
     });
     if (!outlet) throw new NotFoundException('Outlet not found');
     const date = dateString ?? this.dateInZone(new Date(), outlet.property.timeZone);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!this.isCalendarDate(date)) {
       throw new BadRequestException({ error: { code: 'INVALID_DATE', message: 'Use YYYY-MM-DD' } });
     }
     const { start, end } = this.dayRange(date, outlet.property.timeZone);
@@ -329,6 +330,422 @@ export class ManagerService {
         .map(([hour, orderCount]) => ({ hour: `${hour}:00`, orderCount }))
         .sort((a, b) => b.orderCount - a.orderCount),
     };
+  }
+
+  async listPropertyStaff(propertyId: string) {
+    return this.prisma.user.findMany({
+      where: {
+        status: 'active',
+        roleAssignments: {
+          some: {
+            propertyId,
+            role: { in: ['manager', 'kitchen', 'runner', 'front_desk'] },
+          },
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        roleAssignments: {
+          where: {
+            propertyId,
+            role: { in: ['manager', 'kitchen', 'runner', 'front_desk'] },
+          },
+          select: { role: true, outletId: true },
+        },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async listShifts(propertyId: string, from: string, to: string) {
+    const { property, start, end } = await this.propertyDateRange(propertyId, { from, to });
+    return this.prisma.staffShift
+      .findMany({
+        where: { propertyId, startsAt: { lt: end }, endsAt: { gt: start } },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          outlet: { select: { id: true, nameI18n: true } },
+        },
+        orderBy: [{ startsAt: 'asc' }, { userId: 'asc' }],
+      })
+      .then((shifts) => ({ timeZone: property.timeZone, shifts }));
+  }
+
+  async createShift(propertyId: string, input: CreateStaffShift, actor: StaffUserData) {
+    const validated = await this.validateShiftTarget(propertyId, input);
+    const created = await this.withShiftConflictRetry(async (tx) => {
+      await this.assertNoShiftOverlap(
+        tx,
+        input.userId,
+        new Date(input.startsAt),
+        new Date(input.endsAt),
+      );
+      return tx.staffShift.create({
+        data: {
+          propertyId,
+          ...input,
+          startsAt: new Date(input.startsAt),
+          endsAt: new Date(input.endsAt),
+          createdBy: actor.id,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          outlet: { select: { id: true, nameI18n: true } },
+        },
+      });
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'manager',
+      propertyId,
+      action: 'staff_shift.created',
+      targetType: 'staff_shift',
+      targetId: created.id,
+      after: { ...validated, ...input },
+    });
+    return created;
+  }
+
+  async updateShift(id: string, input: UpdateStaffShift, actor: StaffUserData) {
+    const existing = await this.prisma.staffShift.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Staff shift not found');
+    if (existing.status === 'cancelled') {
+      throw new ConflictException('Cancelled shifts cannot be edited');
+    }
+    const merged = {
+      userId: input.userId ?? existing.userId,
+      outletId: input.outletId === undefined ? existing.outletId : input.outletId,
+      role: input.role ?? existing.role,
+      section: input.section === undefined ? existing.section : input.section,
+      floor: input.floor === undefined ? existing.floor : input.floor,
+      startsAt: input.startsAt ?? existing.startsAt.toISOString(),
+      endsAt: input.endsAt ?? existing.endsAt.toISOString(),
+      notes: input.notes === undefined ? existing.notes : input.notes,
+    } as CreateStaffShift;
+    await this.validateShiftTarget(existing.propertyId, merged);
+    const updated = await this.withShiftConflictRetry(async (tx) => {
+      await this.assertNoShiftOverlap(
+        tx,
+        merged.userId,
+        new Date(merged.startsAt),
+        new Date(merged.endsAt),
+        id,
+      );
+      return tx.staffShift.update({
+        where: { id },
+        data: {
+          ...merged,
+          startsAt: new Date(merged.startsAt),
+          endsAt: new Date(merged.endsAt),
+          ...(input.status ? { status: input.status } : {}),
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          outlet: { select: { id: true, nameI18n: true } },
+        },
+      });
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'manager',
+      propertyId: existing.propertyId,
+      action: 'staff_shift.updated',
+      targetType: 'staff_shift',
+      targetId: id,
+      before: existing,
+      after: updated,
+    });
+    return updated;
+  }
+
+  async cancelShift(id: string, actor: StaffUserData) {
+    const existing = await this.prisma.staffShift.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Staff shift not found');
+    if (existing.status === 'cancelled') return existing;
+    if (existing.status !== 'scheduled') {
+      throw new ConflictException('Only scheduled shifts can be cancelled');
+    }
+    const cancelled = await this.prisma.staffShift.update({
+      where: { id },
+      data: { status: 'cancelled' },
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'manager',
+      propertyId: existing.propertyId,
+      action: 'staff_shift.cancelled',
+      targetType: 'staff_shift',
+      targetId: id,
+      before: existing,
+      after: cancelled,
+    });
+    return cancelled;
+  }
+
+  async getAnalytics(propertyId: string, range: AnalyticsRange) {
+    const { property, start, end } = await this.propertyDateRange(propertyId, range);
+    if (range.outletId) {
+      const outlet = await this.prisma.outlet.findUnique({ where: { id: range.outletId } });
+      if (!outlet || outlet.propertyId !== propertyId) {
+        throw new BadRequestException('Analytics outlet must belong to the property');
+      }
+    }
+    const outletFilter = range.outletId ? { outletId: range.outletId } : {};
+    const [orders, carts, recommendations] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          propertyId,
+          ...outletFilter,
+          isSynthetic: false,
+          placedAt: { gte: start, lt: end },
+        },
+        include: {
+          items: true,
+          payments: true,
+          review: true,
+          outlet: { select: { id: true, nameI18n: true } },
+        },
+        orderBy: { placedAt: 'asc' },
+      }),
+      this.prisma.cart.findMany({
+        where: {
+          ...outletFilter,
+          outlet: { propertyId },
+          createdAt: { gte: start, lt: end },
+          items: { some: {} },
+        },
+        select: { status: true, createdAt: true, updatedAt: true },
+      }),
+      this.prisma.menuRecommendation.findMany({
+        where: {
+          source: { outlet: { propertyId, ...(range.outletId ? { id: range.outletId } : {}) } },
+        },
+        select: {
+          sourceOutletMenuItemId: true,
+          targetOutletMenuItemId: true,
+          type: true,
+        },
+      }),
+    ]);
+
+    const completedStatuses = new Set(['delivered', 'completed', 'completed_with_comp']);
+    const completed = orders.filter((order) => completedStatuses.has(order.status));
+    const cancelled = orders.filter((order) => ['cancelled', 'voided'].includes(order.status));
+    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0);
+    const refundMinor = orders.reduce(
+      (sum, order) =>
+        sum +
+        order.payments.reduce(
+          (paymentSum, payment) => paymentSum + (payment.refundedAmountMinor ?? 0),
+          0,
+        ),
+      0,
+    );
+    const items = new Map<
+      string,
+      { name: string; quantity: number; revenueMinor: number; orders: Set<string> }
+    >();
+    const days = new Map<string, { orders: number; revenueMinor: number }>();
+    const hours = new Map<string, number>();
+    const outlets = new Map<string, { name: string; orders: number; revenueMinor: number }>();
+    const paymentMethods = new Map<string, number>();
+    let attachedRecommendations = 0;
+    let recommendationOpportunities = 0;
+    for (const order of orders) {
+      const day = this.dateInZone(order.placedAt, property.timeZone);
+      const dayValue = days.get(day) ?? { orders: 0, revenueMinor: 0 };
+      dayValue.orders += 1;
+      if (completedStatuses.has(order.status)) dayValue.revenueMinor += order.totalMinor;
+      days.set(day, dayValue);
+      const hour = new Intl.DateTimeFormat('en-GB', {
+        timeZone: property.timeZone,
+        hour: '2-digit',
+        hourCycle: 'h23',
+      }).format(order.placedAt);
+      hours.set(`${hour}:00`, (hours.get(`${hour}:00`) ?? 0) + 1);
+      const outletName = this.localisedName(order.outlet.nameI18n);
+      const outletValue = outlets.get(order.outlet.id) ?? {
+        name: outletName,
+        orders: 0,
+        revenueMinor: 0,
+      };
+      outletValue.orders += 1;
+      if (completedStatuses.has(order.status)) outletValue.revenueMinor += order.totalMinor;
+      outlets.set(order.outlet.id, outletValue);
+      paymentMethods.set(order.paymentMethod, (paymentMethods.get(order.paymentMethod) ?? 0) + 1);
+      const orderItemIds = new Set(order.items.map((item) => item.outletMenuItemId));
+      for (const recommendation of recommendations) {
+        if (orderItemIds.has(recommendation.sourceOutletMenuItemId)) {
+          recommendationOpportunities += 1;
+          if (orderItemIds.has(recommendation.targetOutletMenuItemId)) {
+            attachedRecommendations += 1;
+          }
+        }
+      }
+      if (!completedStatuses.has(order.status)) continue;
+      for (const item of order.items) {
+        const snapshot = item.menuItemSnapshot as Record<string, unknown>;
+        const value = items.get(item.outletMenuItemId) ?? {
+          name: String(snapshot.name ?? 'Menu item'),
+          quantity: 0,
+          revenueMinor: 0,
+          orders: new Set<string>(),
+        };
+        value.quantity += item.quantity;
+        value.revenueMinor += item.linePriceMinor;
+        value.orders.add(order.id);
+        items.set(item.outletMenuItemId, value);
+      }
+    }
+    const staleBefore = new Date(Date.now() - 30 * 60_000);
+    const abandonedCarts = carts.filter(
+      (cart) => cart.status === 'open' && cart.updatedAt < staleBefore,
+    ).length;
+    const placedCarts = carts.filter((cart) => cart.status === 'placed').length;
+    const ratings = orders.flatMap((order) => (order.review ? [order.review.rating] : []));
+    return {
+      propertyId,
+      currency: property.baseCurrency,
+      timeZone: property.timeZone,
+      from: range.from,
+      to: range.to,
+      totalOrders: orders.length,
+      completedOrders: completed.length,
+      cancelledOrders: cancelled.length,
+      grossRevenueMinor,
+      refundMinor,
+      netRevenueMinor: grossRevenueMinor - refundMinor,
+      averageOrderMinor: completed.length ? Math.round(grossRevenueMinor / completed.length) : 0,
+      cartStarts: carts.length,
+      placedCarts,
+      abandonedCarts,
+      conversionRate: carts.length ? placedCarts / carts.length : 0,
+      averageRating: ratings.length
+        ? ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length
+        : null,
+      ratingCount: ratings.length,
+      recommendationOpportunities,
+      recommendationAttachments: attachedRecommendations,
+      recommendationAttachmentRate: recommendationOpportunities
+        ? attachedRecommendations / recommendationOpportunities
+        : 0,
+      daily: [...days.entries()].map(([date, value]) => ({ date, ...value })),
+      peakHours: [...hours.entries()]
+        .map(([hour, orderCount]) => ({ hour, orderCount }))
+        .sort((a, b) => b.orderCount - a.orderCount),
+      outlets: [...outlets.entries()]
+        .map(([outletId, value]) => ({ outletId, ...value }))
+        .sort((a, b) => b.revenueMinor - a.revenueMinor),
+      paymentMethods: [...paymentMethods.entries()].map(([method, orderCount]) => ({
+        method,
+        orderCount,
+      })),
+      items: [...items.entries()]
+        .map(([outletMenuItemId, value]) => ({
+          outletMenuItemId,
+          name: value.name,
+          quantity: value.quantity,
+          revenueMinor: value.revenueMinor,
+          orderCount: value.orders.size,
+        }))
+        .sort((a, b) => b.revenueMinor - a.revenueMinor)
+        .slice(0, 50),
+    };
+  }
+
+  private async propertyDateRange(propertyId: string, range: { from: string; to: string }) {
+    if (!this.isCalendarDate(range.from) || !this.isCalendarDate(range.to)) {
+      throw new BadRequestException('Date range must use YYYY-MM-DD');
+    }
+    if (range.from > range.to) throw new BadRequestException('End date must follow start date');
+    const calendarDays =
+      (Date.parse(`${range.to}T00:00:00.000Z`) - Date.parse(`${range.from}T00:00:00.000Z`)) /
+        86_400_000 +
+      1;
+    if (calendarDays > 366) throw new BadRequestException('Date range cannot exceed 366 days');
+    const property = await this.prisma.property.findUnique({ where: { id: propertyId } });
+    if (!property) throw new NotFoundException('Property not found');
+    const start = this.dayRange(range.from, property.timeZone).start;
+    const end = this.dayRange(range.to, property.timeZone).end;
+    return { property, start, end };
+  }
+
+  private async validateShiftTarget(propertyId: string, input: CreateStaffShift) {
+    const startsAt = new Date(input.startsAt);
+    const endsAt = new Date(input.endsAt);
+    const duration = endsAt.getTime() - startsAt.getTime();
+    if (!Number.isFinite(duration) || duration < 15 * 60_000 || duration > 24 * 60 * 60_000) {
+      throw new BadRequestException('A shift must last between 15 minutes and 24 hours');
+    }
+    const [user, outlet] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: input.userId },
+        include: { roleAssignments: { where: { propertyId, role: input.role } } },
+      }),
+      input.outletId
+        ? this.prisma.outlet.findUnique({ where: { id: input.outletId } })
+        : Promise.resolve(null),
+    ]);
+    if (!user || user.status !== 'active') throw new BadRequestException('Select active staff');
+    if (input.outletId && (!outlet || outlet.propertyId !== propertyId)) {
+      throw new BadRequestException('Shift outlet must belong to the property');
+    }
+    const assignment = user.roleAssignments.find(
+      (role) =>
+        role.outletId === null || (input.outletId !== null && role.outletId === input.outletId),
+    );
+    if (!assignment || (!input.outletId && assignment.outletId)) {
+      throw new BadRequestException('Staff member is not assigned to this role and outlet scope');
+    }
+    return { userId: user.id, outletId: outlet?.id ?? null, role: input.role };
+  }
+
+  private async assertNoShiftOverlap(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    startsAt: Date,
+    endsAt: Date,
+    excludeId?: string,
+  ) {
+    const overlap = await tx.staffShift.findFirst({
+      where: {
+        userId,
+        status: { not: 'cancelled' },
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+      },
+      select: { id: true },
+    });
+    if (overlap) throw new ConflictException('Staff member already has an overlapping shift');
+  }
+
+  private async withShiftConflictRetry<T>(
+    operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(operation, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        });
+      } catch (error) {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2034' ||
+          attempt === 2
+        ) {
+          throw error;
+        }
+      }
+    }
+    throw new ConflictException('Shift schedule changed; refresh and retry');
+  }
+
+  private localisedName(value: unknown) {
+    const names = value as Record<string, string>;
+    return names.en ?? names['en-NG'] ?? Object.values(names)[0] ?? 'Outlet';
   }
 
   private async execute(requestId: string) {
@@ -481,6 +898,12 @@ export class ManagerService {
     }).formatToParts(date);
     const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     return `${value.year}-${value.month}-${value.day}`;
+  }
+
+  private isCalendarDate(value: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
   }
 
   private dayRange(date: string, timeZone: string) {

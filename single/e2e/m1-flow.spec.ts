@@ -125,6 +125,56 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
   }
 });
 
+test('V1 manager schedules scoped staff coverage and reads property analytics', async ({
+  page,
+}) => {
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
+  const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
+  if (!email || !password) throw new Error('Bootstrap staff credentials are required');
+
+  try {
+    await page.goto(`${staffBase}/login`);
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('link', { name: 'Manager' }).click();
+    await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Analytics dashboard' })).toBeVisible();
+    await expect(page.getByText('Cart conversion')).toBeVisible();
+
+    const staffOption = page
+      .getByLabel('Staff member')
+      .locator('option')
+      .filter({ hasText: email });
+    await page.getByLabel('Staff member').selectOption((await staffOption.getAttribute('value'))!);
+    await page.getByLabel('Role').selectOption('runner');
+    const startsAt = new Date(Date.now() + 3 * 86_400_000);
+    startsAt.setHours(8, 0, 0, 0);
+    const endsAt = new Date(startsAt.getTime() + 8 * 60 * 60_000);
+    const localInput = (value: Date) => {
+      const offset = value.getTimezoneOffset() * 60_000;
+      return new Date(value.getTime() - offset).toISOString().slice(0, 16);
+    };
+    await page.getByLabel('Starts').fill(localInput(startsAt));
+    await page.getByLabel('Ends').fill(localInput(endsAt));
+    await page.getByLabel('Notes').fill('Playwright schedule coverage');
+    await page.getByRole('button', { name: 'Schedule shift' }).click();
+    await expect(page.getByText('Shift scheduled.')).toBeVisible();
+    const row = page.locator('tr').filter({ hasText: email });
+    await expect(row).toContainText('runner');
+    await row.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Shift cancelled; its audit record is retained.')).toBeVisible();
+  } finally {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (user) {
+      await prisma.staffShift.deleteMany({
+        where: { userId: user.id, notes: 'Playwright schedule coverage' },
+      });
+    }
+  }
+});
+
 test('M-2 guest configures a cart, checks out with cash, and opens the receipt', async ({
   page,
 }) => {

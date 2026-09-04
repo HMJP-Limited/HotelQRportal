@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CartItemInputSchema } from './cart.js';
 import { PlaceOrderInputSchema } from './order.js';
+import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -26,5 +27,22 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     });
 
     expect(result.success).toBe(true);
+  });
+
+  it('rejects inverted staff shifts and analytics ranges at the shared boundary', () => {
+    const shift = {
+      userId: 'c74a94bb-3f56-4df4-aa33-1bd17d9b6bc7',
+      outletId: null,
+      role: 'runner',
+      section: null,
+      floor: null,
+      startsAt: '2026-09-04T16:00:00.000Z',
+      endsAt: '2026-09-04T08:00:00.000Z',
+      notes: null,
+    };
+    expect(CreateStaffShiftSchema.safeParse(shift).success).toBe(false);
+    expect(AnalyticsRangeSchema.safeParse({ from: '2026-09-05', to: '2026-09-04' }).success).toBe(
+      false,
+    );
   });
 });

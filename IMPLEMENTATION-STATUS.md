@@ -20,10 +20,11 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 37 API unit tests and 37 PostgreSQL-backed acceptance tests pass.
-- Six mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
-  staff login/catalog, KDS offline replay, public WCAG checks, and authenticated WCAG checks across
-  Catalog, Kitchen, Runner, Manager, and Privacy.
+- 39 API unit tests, 3 shared-contract tests, 2 staff unit tests, and 39 PostgreSQL-backed
+  acceptance tests pass.
+- Seven mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
+  staff login/catalog, KDS offline replay, manager scheduling/analytics, public WCAG checks, and
+  authenticated WCAG checks across Catalog, Kitchen, Runner, Manager, and Privacy.
 - Three production-mode Lighthouse runs pass the configured 4G performance, 2.5-second TTI/LCP,
   accessibility, image, document, script, and total-transfer budgets.
 - The complete edge image builds from a clean Docker context. Its custom Caddy binary validates
@@ -113,6 +114,11 @@ the release/rollback evidence that depends on those systems remain external laun
   Missing/substituted delivery resolutions are durable and replay-safe; substitutes require an
   explicit allergen acknowledgement and immutable snapshot, while missing items revise the order
   financials and trigger idempotent card refunds or folio reversal/reposting.
+- Staff scheduling enforces active role/outlet scope, 15-minute to 24-hour bounds, and serializable
+  non-overlap under concurrent writes. Cancellation retains audit evidence. The manager analytics
+  dashboard reports property/outlet revenue, AOV, item and peak-hour performance, payment mix,
+  ratings, cart conversion/abandonment, and recommendation attachment while excluding synthetic
+  traffic.
 
 ## External and remaining gates
 
@@ -135,9 +141,9 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with staff scheduling, admin analytics/theming/localisation/SSO and
-   multi-currency display, public webhooks, PWA caching, PDF receipts, additional licensed FIRS
-   adapters, and hardened multi-hotel rollout tooling.
+1. Finish Phase 2/v1 with admin theming/localisation/SSO and multi-currency display, public
+   webhooks, PWA caching, PDF receipts, additional licensed FIRS adapters, and hardened multi-hotel
+   rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,

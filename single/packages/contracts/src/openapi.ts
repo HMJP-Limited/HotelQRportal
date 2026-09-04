@@ -51,6 +51,14 @@ import {
   OrderReviewSchema,
   ServiceRequestSchema,
 } from './schemas/experience.js';
+import {
+  AnalyticsRangeSchema,
+  CreateStaffShiftSchema,
+  PropertyAnalyticsSchema,
+  ScheduleRangeSchema,
+  StaffShiftSchema,
+  UpdateStaffShiftSchema,
+} from './schemas/operations.js';
 
 extendZodWithOpenApi(z);
 
@@ -671,6 +679,88 @@ staffOperation(
   staffOrderParams,
   DeliveryExceptionInputSchema,
 );
+
+for (const definition of [
+  {
+    method: 'get' as const,
+    path: '/api/v1/staff/property/{id}/staff-directory',
+    summary: 'List schedulable active staff and their property/outlet roles',
+  },
+  {
+    method: 'get' as const,
+    path: '/api/v1/staff/property/{id}/shifts',
+    summary: 'List property shifts overlapping a date range',
+  },
+] as const) {
+  registry.registerPath({
+    ...definition,
+    tags: ['staff', 'operations'],
+    security: adminSecurity,
+    request: {
+      params: idParams,
+      ...(definition.path.endsWith('/shifts') ? { query: ScheduleRangeSchema } : {}),
+    },
+    responses: { 200: { description: 'Property-scoped staff operations data' } },
+  });
+}
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/staff/property/{id}/shifts',
+  tags: ['staff', 'operations'],
+  summary: 'Schedule a non-overlapping property/outlet staff shift',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreateStaffShiftSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Shift scheduled',
+      content: { 'application/json': { schema: StaffShiftSchema } },
+    },
+    409: { description: 'Staff member has an overlapping shift' },
+  },
+});
+
+registry.registerPath({
+  method: 'put',
+  path: '/api/v1/staff/shifts/{id}',
+  tags: ['staff', 'operations'],
+  summary: 'Update a scheduled shift',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: UpdateStaffShiftSchema } } },
+  },
+  responses: { 200: { description: 'Shift updated' }, 409: { description: 'Shift overlaps' } },
+});
+
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/staff/shifts/{id}',
+  tags: ['staff', 'operations'],
+  summary: 'Cancel a scheduled shift without deleting its audit evidence',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: { 200: { description: 'Shift cancelled' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/staff/property/{id}/analytics',
+  tags: ['staff', 'analytics'],
+  summary:
+    'Property analytics for orders, revenue, items, conversion, ratings, and recommendations',
+  security: adminSecurity,
+  request: { params: idParams, query: AnalyticsRangeSchema },
+  responses: {
+    200: {
+      description: 'Property analytics',
+      content: { 'application/json': { schema: PropertyAnalyticsSchema } },
+    },
+  },
+});
 
 /** A thin wrapper for callers: an Order response may include a `firs` block — FR-FE-006. */
 registry.register('FirsBlock', FirsBlockSchema);

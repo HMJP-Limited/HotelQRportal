@@ -56,6 +56,7 @@ let outletMenuItemId: string;
 let lowOrderId: string;
 let highOrderId: string;
 let activeOrderId: string;
+let staffUserId: string;
 
 const manager: StaffUserData = {
   id: `manager-${marker}`,
@@ -90,6 +91,18 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       },
     });
     outletId = outlet.id;
+    const staffUser = await prisma.user.create({
+      data: {
+        propertyId,
+        email: `runner-${marker}@integration.invalid`,
+        name: 'Scheduled runner',
+        status: 'active',
+        roleAssignments: {
+          create: { propertyId, outletId, role: 'runner' },
+        },
+      },
+    });
+    staffUserId = staffUser.id;
     const item = await prisma.menuItem.create({
       data: {
         propertyId,
@@ -199,16 +212,189 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
     expect(report.topItems[0]).toMatchObject({ name: 'Manager test meal', quantity: 3 });
   });
 
+  it('schedules only role-scoped, non-overlapping staff coverage and retains cancellations', async () => {
+    const startsAt = new Date(Date.now() + 86_400_000);
+    startsAt.setUTCHours(8, 0, 0, 0);
+    const endsAt = new Date(startsAt.getTime() + 8 * 60 * 60_000);
+    const created = await managerService.createShift(
+      propertyId,
+      {
+        userId: staffUserId,
+        outletId,
+        role: 'runner',
+        section: 'North tower',
+        floor: '12',
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        notes: 'Runner hand-off at service lift',
+      },
+      manager,
+    );
+    expect(created).toMatchObject({
+      userId: staffUserId,
+      outletId,
+      role: 'runner',
+      status: 'scheduled',
+    });
+    await expect(
+      managerService.createShift(
+        propertyId,
+        {
+          userId: staffUserId,
+          outletId,
+          role: 'runner',
+          section: null,
+          floor: null,
+          startsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+          endsAt: new Date(endsAt.getTime() + 60 * 60_000).toISOString(),
+          notes: null,
+        },
+        manager,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const date = startsAt.toISOString().slice(0, 10);
+    const schedule = await managerService.listShifts(propertyId, date, date);
+    expect(schedule.shifts).toHaveLength(1);
+    expect(schedule.shifts[0].user.name).toBe('Scheduled runner');
+    const cancelled = await managerService.cancelShift(created.id, manager);
+    expect(cancelled.status).toBe('cancelled');
+    await expect(managerService.cancelShift(created.id, manager)).resolves.toMatchObject({
+      status: 'cancelled',
+    });
+    const concurrentInput = {
+      userId: staffUserId,
+      outletId,
+      role: 'runner' as const,
+      section: 'North tower',
+      floor: '12',
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      notes: 'Concurrent scheduler test',
+    };
+    const concurrent = await Promise.allSettled([
+      managerService.createShift(propertyId, concurrentInput, manager),
+      managerService.createShift(propertyId, concurrentInput, manager),
+    ]);
+    expect(concurrent.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(concurrent.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    await expect(
+      managerService.createShift(
+        propertyId,
+        {
+          userId: staffUserId,
+          outletId,
+          role: 'kitchen',
+          section: null,
+          floor: null,
+          startsAt: startsAt.toISOString(),
+          endsAt: endsAt.toISOString(),
+          notes: null,
+        },
+        manager,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('aggregates property analytics without synthetic orders and exposes real conversion data', async () => {
+    const guestSession = await prisma.guestSession.create({
+      data: {
+        outletId,
+        qrToken: `analytics-${marker}`,
+        signedTokenHash: `analytics-hash-${marker}`,
+      },
+    });
+    await Promise.all([
+      prisma.cart.create({
+        data: {
+          guestSessionId: guestSession.id,
+          outletId,
+          status: 'placed',
+          items: {
+            create: {
+              outletMenuItemId,
+              quantity: 1,
+              selectedModifiers: [],
+              unitPriceMinor: 6_000,
+              linePriceMinor: 6_000,
+            },
+          },
+        },
+      }),
+      prisma.cart.create({
+        data: {
+          guestSessionId: guestSession.id,
+          outletId,
+          status: 'open',
+          updatedAt: new Date(Date.now() - 60 * 60_000),
+          items: {
+            create: {
+              outletMenuItemId,
+              quantity: 1,
+              selectedModifiers: [],
+              unitPriceMinor: 6_000,
+              linePriceMinor: 6_000,
+            },
+          },
+        },
+      }),
+      prisma.orderReview.create({
+        data: {
+          orderId: highOrderId,
+          guestSessionId: guestSession.id,
+          rating: 5,
+          feedback: 'Excellent recovery',
+        },
+      }),
+    ]);
+    const date = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Lagos',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const analytics = await managerService.getAnalytics(propertyId, { from: date, to: date });
+    expect(analytics).toMatchObject({
+      totalOrders: 3,
+      completedOrders: 1,
+      grossRevenueMinor: 6_000,
+      cartStarts: 2,
+      placedCarts: 1,
+      abandonedCarts: 1,
+      conversionRate: 0.5,
+      averageRating: 5,
+      ratingCount: 1,
+    });
+    expect(analytics.items[0]).toMatchObject({
+      name: 'Manager test meal',
+      quantity: 1,
+      revenueMinor: 6_000,
+    });
+    await expect(
+      managerService.getAnalytics(propertyId, { from: '2026-02-30', to: '2026-03-01' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      managerService.getAnalytics(propertyId, { from: '2025-01-01', to: '2026-01-02' }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   afterAll(async () => {
     if (propertyId) {
       await prisma.auditLog.deleteMany({ where: { propertyId } });
+      await prisma.staffShift.deleteMany({ where: { propertyId } });
       await prisma.managerActionRequest.deleteMany({ where: { propertyId } });
+      await prisma.orderReview.deleteMany({ where: { order: { propertyId } } });
+      await prisma.cartItem.deleteMany({ where: { cart: { outletId } } });
+      await prisma.cart.deleteMany({ where: { outletId } });
       await prisma.orderEvent.deleteMany({ where: { order: { propertyId } } });
       await prisma.orderItem.deleteMany({ where: { order: { propertyId } } });
       await prisma.payment.deleteMany({ where: { order: { propertyId } } });
       await prisma.order.deleteMany({ where: { propertyId } });
+      await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.roleAssignment.deleteMany({ where: { userId: staffUserId } });
+      await prisma.user.deleteMany({ where: { id: staffUserId } });
       await prisma.outlet.deleteMany({ where: { id: outletId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }

@@ -45,7 +45,8 @@ export class RolesGuard implements CanActivate {
       if (!requiredRoles.includes(assignment.role)) return false;
       if (assignment.role === 'group_admin' || !scope) return true;
       if (assignment.propertyId !== scope.propertyId) return false;
-      return !assignment.outletId || !scope.outletId || assignment.outletId === scope.outletId;
+      if (!assignment.outletId) return true;
+      return Boolean(scope.outletId && assignment.outletId === scope.outletId);
     });
     if (!hasRole) {
       throw new ForbiddenException({
@@ -147,6 +148,14 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true, outletId: true },
       });
       return serviceRequest;
+    }
+
+    if (/\/shifts\/:id/.test(route) && params.id) {
+      const shift = await this.prisma.staffShift.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, outletId: true },
+      });
+      return shift ? { propertyId: shift.propertyId, outletId: shift.outletId ?? undefined } : null;
     }
 
     if (/\/firs\/records\/:id/.test(route) && params.id) {
