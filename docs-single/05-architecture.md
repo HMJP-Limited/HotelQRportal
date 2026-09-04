@@ -3,8 +3,8 @@
 > **Doc control** — Status: Draft v1.2 · Owner: Platform lead · Last reviewed: 2026-08-10 ·
 > Variant: single-tenant per-hotel (Nigeria). Changelog in `12-srs.md` §5.
 
-> **Scope of this doc.** The *internal* architecture of **one hotel's stack** — what runs
-> inside the `docker compose` for a single customer. The *fleet* of many such stacks —
+> **Scope of this doc.** The _internal_ architecture of **one hotel's stack** — what runs
+> inside the `docker compose` for a single customer. The _fleet_ of many such stacks —
 > provisioning, central image registry, the notify-and-pull update flow, Portainer control,
 > fleet-wide observability — is [`11-deployment.md`](11-deployment.md). The general design
 > narrative (`01`–`04`) and the SRS (`12`) apply unchanged; this doc adjusts the topology
@@ -45,16 +45,20 @@ only** (`hotel.env` — `11` §3).
 ## 2. Components
 
 ### 2.1 Edge — Caddy
+
 Caddy is preferred: auto-TLS via Let's Encrypt, a trivial per-hotel `Caddyfile` for the
 branded subdomain (`order.<hotelbrand>.com`), and reverse-proxy routing to the apps. nginx
 is a fine alternative. Routes: `/` → `guest-web`, `/staff*` → `staff-web`, `/api` → `api`,
 `/realtime` → WS gateway. A failed PSP/PMS upstream returns a maintenance page per service.
 
 ### 2.2 Guest web (Next.js PWA)
-SSR/ISR of the menu keyed by `{outlet, language, daypart}`; PWA service worker for offline
-menu cache + Web Push; allergen/dietary filtering client-side on cached structured data.
 
-**On "edge-cached".** In this variant the HTML is *not* served from a global edge network —
+SSR/ISR of the menu keyed by `{outlet, language, daypart}`; PWA service worker for a network-first
+offline menu snapshot, hashed static assets, and Web Push. The worker warms the rendered menu after
+the first successful view and clears it when a different QR session starts. Its cache boundary is
+strictly read-only: cart, checkout, order, API, and receipt responses are never stored.
+
+**On "edge-cached".** In this variant the HTML is _not_ served from a global edge network —
 it is rendered by the hotel's own VPS (or its on-prem box) and fronted by **Cloudflare for
 static assets and image delivery only**. `FR-CM-001`'s "SSR/ISR-cached at the edge" means
 ISR caching at the origin plus CDN for assets; it does not mean Vercel-style edge rendering,
@@ -64,23 +68,27 @@ render. Guest latency is therefore sensitive to the hosting region choice in a w
 not be on a global edge platform — a reason `14` §6 prefers `af-south-1` or in-country.
 
 ### 2.3 Staff / KDS / Runner web
+
 Single static SPA bundle (Vite + React), role-gated routes, served by Caddy. KDS =
 full-screen tablet route; runner = mobile route; manager = desktop. No SSR is needed behind
 a login, which keeps this image small — worthwhile on an appliance.
 
 ### 2.4 API + WebSocket
+
 NestJS per `06` — **REST and the Socket.io gateway in a single process**, behind the same
 auth. Modular services: `auth`, `catalog`, `menu`, `cart`, `order`, `kitchen`, `runner`,
 `payment`, `pms`, `analytics`, `iam`, `audit`. OpenAPI is generated from the shared zod
 contracts in `packages/contracts` (`06` §1).
 
 ### 2.5 Workers
+
 Async, retried, idempotent BullMQ jobs on the shared Valkey — same image as `api`, different
 command: PMS folio posting, PSP capture/refund, kitchen printer dispatch, **Termii SMS**,
 Web Push, receipt generation, daily reports, and the `GUEST_PHONE_RETENTION_DAYS` erasure
 sweep (`FR-GS-009`). Failures DLQ + reconcile; the manager UI surfaces pending postings.
 
 ### 2.6 Datastores
+
 - **PostgreSQL 17** — source of truth (`07`). Nightly `pg_dump` **plus continuous WAL
   archiving** to the central encrypted bucket, which is what delivers the ≤15 min RPO in
   `NFR-REL-005` (`11` §4.7). A hotel may opt into managed Postgres for PITR, but the default
@@ -97,22 +105,22 @@ fan-out that matters for the SaaS variant is not needed here.
 **The socket budget, stated correctly.** Earlier drafts quoted "~5–15 concurrent sockets",
 which counted staff only and understated the real figure by roughly 5×:
 
-| Socket class | Concurrent at peak |
-|---|---|
-| Kitchen / runner / manager | ~5–15 |
-| **Guest order trackers** (`FR-PE-002` — every in-flight order holds one) | **~65–70** |
-| **Total** | **~80**, budgeted to 120 in `NFR-PERF-007` |
+| Socket class                                                             | Concurrent at peak                         |
+| ------------------------------------------------------------------------ | ------------------------------------------ |
+| Kitchen / runner / manager                                               | ~5–15                                      |
+| **Guest order trackers** (`FR-PE-002` — every in-flight order holds one) | **~65–70**                                 |
+| **Total**                                                                | **~80**, budgeted to 120 in `NFR-PERF-007` |
 
 ~80 sockets is still trivial for a single Node process on 2 vCPU, so the conclusion — one
 in-process gateway, no fan-out tier — is unchanged. But size load tests and alert thresholds
 against ~120, not ~15. Rooms per outlet:
 
-| Room | Audience | Key events |
-|------|----------|------------|
-| `guest:{sessionId}` | one guest | `order.status`, `order.eta`, `runner.at_door`, `menu.86`, `outlet.paused` |
-| `kitchen:{outletId}` | kitchen staff of the outlet | `order.new`, `order.updated`, `order.cancelled` |
-| `runner:{outletId}` | runners of the outlet | `ticket.ready`, `ticket.claimed` |
-| `manager:{propertyId}` | F&B managers | `order.new`, `sla.breach`, `void.request`, `payment.event` |
+| Room                   | Audience                    | Key events                                                                |
+| ---------------------- | --------------------------- | ------------------------------------------------------------------------- |
+| `guest:{sessionId}`    | one guest                   | `order.status`, `order.eta`, `runner.at_door`, `menu.86`, `outlet.paused` |
+| `kitchen:{outletId}`   | kitchen staff of the outlet | `order.new`, `order.updated`, `order.cancelled`                           |
+| `runner:{outletId}`    | runners of the outlet       | `ticket.ready`, `ticket.claimed`                                          |
+| `manager:{propertyId}` | F&B managers                | `order.new`, `sla.breach`, `void.request`, `payment.event`                |
 
 Postgres is the source of truth; WS is notification only; reconnecting clients re-sync via
 the API using the monotonic `revision` protocol (NFR-REL-002).
@@ -145,6 +153,7 @@ the order is created and reconciled out-of-band; the manager UI flags pending po
 (PMS, PSP, **and FIRS** in a single reconciliation view per `FR-FE-008`).
 
 ## 5. Security boundaries (summary; full in `09`)
+
 - **QR payloads**: stable opaque identifier + server-minted HMAC; validity and revocation
   resolved server-side so rotation never invalidates a printed card (`FR-AC-006`).
   Hotel-controlled branded domain; no personal data in the payload.

@@ -3,7 +3,18 @@
   "short_name": "HotelQR",
   "description": "Scan, order, and track hotel service from your phone.",
   "start_url": "/",
+  "id": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f9fafb",
-  "theme_color": "#4f46e5"
+  "theme_color": "#4f46e5",
+  "categories": ["food", "travel"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }

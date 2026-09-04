@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
+import { readFile } from 'node:fs/promises';
 
 const prisma = new PrismaClient({
   datasources: {
@@ -81,6 +82,42 @@ test('M-1 guest scans, filters, switches language, and opens item detail', async
     .click();
   await expect(page).toHaveURL(/\/menu\/item\//);
   await expect(page.getByRole('heading', { level: 1, name: 'Smoky jollof rice' })).toBeVisible();
+});
+
+test('V1 guest can reopen the last menu offline without caching private flows', async ({
+  page,
+  context,
+}) => {
+  const menuUrl = process.env.E2E_MENU_URL;
+  if (!menuUrl) throw new Error('E2E_MENU_URL is required');
+  await page.goto(menuUrl);
+  await expect(page).toHaveURL(/\/menu(?:\?|$)/);
+  await page.waitForFunction(async () => {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return false;
+    const menu = await caches.open('hotelqr-v2-menu');
+    return (await menu.keys()).length > 0;
+  });
+
+  try {
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('Offline');
+    const cachedUrls = await page.evaluate(async () => {
+      const urls: string[] = [];
+      for (const name of await caches.keys()) {
+        for (const request of await (await caches.open(name)).keys()) urls.push(request.url);
+      }
+      return urls;
+    });
+    expect(
+      cachedUrls.some((url) =>
+        /\/guest-api\/|\/cart(?:\/|$)|\/checkout(?:\/|$)|\/orders\//.test(new URL(url).pathname),
+      ),
+    ).toBe(false);
+  } finally {
+    await context.setOffline(false);
+  }
 });
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
@@ -225,4 +262,11 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
   await expect(page.getByText('Receipt', { exact: true })).toBeVisible();
   await expect(page.getByText('Items (VAT included)')).toBeVisible();
   await expect(page.getByText('of which VAT')).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download PDF receipt' }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/^receipt-.+\.pdf$/);
+  const downloadPath = await download.path();
+  expect(downloadPath).not.toBeNull();
+  expect((await readFile(downloadPath!)).subarray(0, 5).toString()).toBe('%PDF-');
 });

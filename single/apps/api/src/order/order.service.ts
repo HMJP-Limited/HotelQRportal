@@ -13,6 +13,7 @@ import type {
   PlaceOrderInput,
   SelectedModifier,
 } from '@hotelqr/contracts';
+import { buildReceiptPdf } from './receipt-pdf.js';
 import { createHash } from 'node:crypto';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -364,6 +365,18 @@ export class OrderService {
       });
     }
     return this.formatOrderResponse(order);
+  }
+
+  async getReceiptPdf(orderId: string, guestSessionId: string) {
+    const receipt = await this.getReceipt(orderId, guestSessionId);
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { property: { select: { name: true } } },
+    });
+    return {
+      bytes: await buildReceiptPdf(receipt, order.property.name),
+      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`,
+    };
   }
 
   /** Apply a post-delivery tip once under the caller's idempotency key (FR-PA-004/006). */

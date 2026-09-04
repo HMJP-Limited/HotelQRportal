@@ -983,3 +983,13 @@ input {
     animation: none !important;
   }
 }
+.offline-banner {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  background: #7c2d12;
+  color: #fff;
+  text-align: center;
+  font-weight: 700;
+}

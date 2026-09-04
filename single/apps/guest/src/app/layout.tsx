@@ -7,6 +7,7 @@ import type { GuestPropertyContext } from '@hotelqr/contracts';
 import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
 import { guestApi } from './lib/api';
+import { PwaRegistrar } from './pwa-registrar';
 
 export const metadata: Metadata = {
   title: 'Hotel QR Ordering',
@@ -46,6 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang={context?.locale ?? 'en'} style={style}>
       <body>
+        <PwaRegistrar />
         {children}
         <WebVitalsReporter />
       </body>

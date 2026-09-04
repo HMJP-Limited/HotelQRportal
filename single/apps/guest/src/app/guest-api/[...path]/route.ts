@@ -61,5 +61,7 @@ async function proxy(request: NextRequest, pathParts: string[]) {
   const headers = new Headers({ 'cache-control': 'no-store' });
   const contentType = response.headers.get('content-type');
   if (contentType) headers.set('content-type', contentType);
+  const contentDisposition = response.headers.get('content-disposition');
+  if (contentDisposition) headers.set('content-disposition', contentDisposition);
   return new Response(response.body, { status: response.status, headers });
 }

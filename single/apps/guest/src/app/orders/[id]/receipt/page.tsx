@@ -95,6 +95,13 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             ) : null}
           </section>
         ) : null}
+        <a
+          className="primary-link"
+          href={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf`}
+          download
+        >
+          Download PDF receipt
+        </a>
       </article>
     </main>
   );

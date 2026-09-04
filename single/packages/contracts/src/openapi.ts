@@ -646,6 +646,18 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/orders/{id}/receipt.pdf',
+  tags: ['guest'],
+  summary: 'Download a printable PDF receipt after the same payment and FIRS gates',
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: {
+    200: { description: 'PDF receipt', content: { 'application/pdf': { schema: z.string() } } },
+    409: { description: 'Payment pending or B2B/B2G FIRS clearance pending' },
+  },
+});
+
 for (const operation of [
   {
     path: '/api/v1/orders/{id}/cancel',

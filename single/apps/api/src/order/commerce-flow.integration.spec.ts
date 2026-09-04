@@ -389,6 +389,9 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       firs: null,
       status: 'placed',
     });
+    const receiptPdf = await orderService.getReceiptPdf(orderId, guestSessionId);
+    expect(receiptPdf.fileName).toMatch(/^receipt-.+\.pdf$/);
+    expect(Buffer.from(receiptPdf.bytes).subarray(0, 5).toString()).toBe('%PDF-');
     const staleFailure = {
       id: `late-failure-${marker}`,
       reference: first.providerRef,

@@ -94,6 +94,9 @@ Same `docker-compose.yml` deployed onto a small fanless PC in the hotel IT rack:
     Orders queue as `local_ledger` entries and reconcile when the WAN returns. **Say this
     plainly in the sales material** — "the kitchen keeps running" is true; "everything keeps
     running" is not.
+  - The browser PWA's last-viewed menu cache is a separate, read-only fallback. It helps a guest
+    reopen a menu when the origin is briefly unreachable, but it does not enable offline ordering
+    and must not be presented as a substitute for the LAN appliance path.
 - **Updates pulled over WAN** when WAN is up; updates queue and back off if link is poor.
 - **Nightly DB dumps ship to the central encrypted bucket** over WAN; verified on a
   schedule. Restore drill quarterly.

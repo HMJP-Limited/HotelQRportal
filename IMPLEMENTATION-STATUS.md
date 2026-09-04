@@ -21,9 +21,9 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 56 API unit tests, 5 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 43 PostgreSQL-backed
+- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 43 PostgreSQL-backed
   acceptance tests pass.
-- Eight mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
+- Nine mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
   manager scheduling/analytics, public WCAG checks, and authenticated WCAG checks across Catalog,
   Kitchen, Runner, Manager, and Privacy.
@@ -136,6 +136,10 @@ the release/rollback evidence that depends on those systems remain external laun
   outbox in the same database transaction, then deliver asynchronously with HMAC-SHA256 signatures,
   exponential retry, and a queryable dead-letter state. HTTPS-only targets are DNS-checked and pinned
   to the validated public address during connection to prevent private-network access and DNS rebinding.
+- The guest app installs as a PWA and warms the currently rendered menu plus hashed static assets for
+  read-only offline use. A new QR scan clears the prior menu snapshot, while carts, checkout, orders,
+  APIs, and receipts are never placed in Cache Storage. Eligible receipts can be downloaded as
+  self-contained PDFs through the same payment and FIRS clearance gates as the HTML receipt.
 
 ## External and remaining gates
 
@@ -160,8 +164,8 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with the remaining staff-dashboard route translations, PWA caching, PDF
-   receipts, additional licensed FIRS adapters, and hardened multi-hotel rollout tooling.
+1. Finish Phase 2/v1 with the remaining staff-dashboard route translations, additional licensed FIRS
+   adapters, and hardened multi-hotel rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,

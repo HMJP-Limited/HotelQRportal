@@ -337,3 +337,7 @@ guarantee in `NFR-MAINT-002` is aspirational rather than enforced.
 
 Either way, a versioned spec is published to the internal developer portal and is the
 reference for `03` §6 N-03 public webhooks.
+
+The guest receipt surface exposes both `GET /orders/{id}/receipt` (JSON/HTML rendering data) and
+`GET /orders/{id}/receipt.pdf` (`application/pdf`). Both enforce guest ownership, captured-payment,
+and B2B/B2G FIRS clearance before issuing a receipt; neither response is cacheable.

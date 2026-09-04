@@ -9,7 +9,9 @@ import {
   Patch,
   Post,
   UseGuards,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { OrderService } from './order.service.js';
 import {
   AddTipInputSchema,
@@ -48,6 +50,21 @@ export class OrderController {
   @Get(':id/receipt')
   async getReceipt(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
     return this.orderService.getReceipt(id, session.id);
+  }
+
+  /** GET /api/v1/orders/:id/receipt.pdf — printable/downloadable receipt. */
+  @Get(':id/receipt.pdf')
+  async getReceiptPdf(
+    @GuestSession() session: GuestSessionData,
+    @Param('id') id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const pdf = await this.orderService.getReceiptPdf(id, session.id);
+    reply
+      .type('application/pdf')
+      .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
+      .header('Cache-Control', 'private, no-store')
+      .send(Buffer.from(pdf.bytes));
   }
 
   /** POST /api/v1/orders/:id/cancel — cancel within grace window. */
