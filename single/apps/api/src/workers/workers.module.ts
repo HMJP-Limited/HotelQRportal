@@ -5,6 +5,7 @@ import { FirsModule } from '../firs/firs.module.js';
 import { PmsModule } from '../pms/pms.module.js';
 import { PrivacyModule } from '../privacy/privacy.module.js';
 import { PaymentModule } from '../payment/payment.module.js';
+import { WebhookModule } from '../webhook/webhook.module.js';
 
 // Queue processors
 import { PmsProcessor } from './pms.processor.js';
@@ -15,6 +16,8 @@ import { PaymentProcessor } from './payment.processor.js';
 import { PaymentScheduler } from './payment.scheduler.js';
 import { PmsScheduler } from './pms.scheduler.js';
 import { FirsScheduler } from './firs.scheduler.js';
+import { WebhookProcessor } from './webhook.processor.js';
+import { WebhookScheduler } from './webhook.scheduler.js';
 
 @Module({
   imports: [
@@ -22,6 +25,7 @@ import { FirsScheduler } from './firs.scheduler.js';
     PmsModule,
     PrivacyModule,
     PaymentModule,
+    WebhookModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
@@ -56,6 +60,7 @@ import { FirsScheduler } from './firs.scheduler.js';
     BullModule.registerQueue({
       name: 'payment',
     }),
+    BullModule.registerQueue({ name: 'webhook' }),
   ],
   providers: [
     PmsProcessor,
@@ -66,6 +71,8 @@ import { FirsScheduler } from './firs.scheduler.js';
     PaymentScheduler,
     PmsScheduler,
     FirsScheduler,
+    WebhookProcessor,
+    WebhookScheduler,
   ],
   exports: [BullModule],
 })

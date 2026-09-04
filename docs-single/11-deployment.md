@@ -482,6 +482,20 @@ identity or financial/audit history. Rotate the SCIM token through the normal pe
 rollout, and validate create, update, deactivate, and re-activate in the IdP sandbox before live
 assignment.
 
+### 6.2 Public webhook operations
+
+Create webhook subscriptions through the property administration API and transfer the one-time
+`whsec_…` value directly into the subscriber's secret store. HotelQR encrypts the stored value and
+does not expose it again; rotation returns a replacement once. Subscribers should accept both old
+and new secrets during a coordinated rotation window by creating a replacement subscription before
+retiring the old one.
+
+Alert on sustained growth in `pending` deliveries and any `dead_letter` delivery. Replays are an
+explicit audited administrator action. Do not weaken the HTTPS/public-address checks for an internal
+subscriber: expose that receiver through the approved integration gateway instead. The dispatcher
+re-resolves the hostname before every attempt and pins the TLS connection to the validated address,
+which prevents a hostname from resolving publicly during configuration and privately during send.
+
 ## 7. Stack choice
 
 The deployment machinery in this document (Docker Compose, the update agent, Portainer,

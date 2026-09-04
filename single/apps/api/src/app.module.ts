@@ -28,6 +28,7 @@ import { ServiceModule } from './service/service.module.js';
 import { OpenApiModule } from './openapi/openapi.module.js';
 import { TelemetryModule } from './telemetry/telemetry.module.js';
 import { PrivacyModule } from './privacy/privacy.module.js';
+import { WebhookModule } from './webhook/webhook.module.js';
 
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
@@ -45,6 +46,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
     OpenApiModule,
     TelemetryModule,
     PrivacyModule,
+    WebhookModule,
     PrismaModule,
     // Sprint M-1
     AuthModule,

@@ -1,6 +1,6 @@
 # HotelQR implementation status
 
-**Assessed:** 2026-09-01
+**Assessed:** 2026-09-04
 
 **Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
 
@@ -9,7 +9,7 @@
 Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
 promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
-display-currency, and enterprise-identity foundations are implemented. This is still a
+display-currency, enterprise-identity, and public-webhook foundations are implemented. This is still a
 pre-production build: provider certification, central fleet services, a real canary property, and
 the release/rollback evidence that depends on those systems remain external launch gates. Phase
 3/v2 is not yet implemented.
@@ -21,7 +21,7 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 43 API unit tests, 5 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 42 PostgreSQL-backed
+- 56 API unit tests, 5 shared-contract tests, 2 guest unit tests, 2 staff unit tests, and 43 PostgreSQL-backed
   acceptance tests pass.
 - Eight mobile-Chromium journeys pass: QR/menu/filter/language/detail, cart/cash checkout/receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -131,6 +131,11 @@ the release/rollback evidence that depends on those systems remain external laun
   replace/patch/deactivate operations retain IdP external IDs and audit lifecycle changes. The
   staff shell and login now persist English, Nigerian Pidgin, or French UI preferences; translating
   all operational route copy remains open.
+- Property admins can create, disable, rotate, inspect, replay, and delete versioned public webhook
+  subscriptions without re-exposing stored secrets. Order, payment, and PMS changes enter a durable
+  outbox in the same database transaction, then deliver asynchronously with HMAC-SHA256 signatures,
+  exponential retry, and a queryable dead-letter state. HTTPS-only targets are DNS-checked and pinned
+  to the validated public address during connection to prevent private-network access and DNS rebinding.
 
 ## External and remaining gates
 
@@ -155,7 +160,7 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with the remaining staff-dashboard route translations, public webhooks, PWA caching, PDF
+1. Finish Phase 2/v1 with the remaining staff-dashboard route translations, PWA caching, PDF
    receipts, additional licensed FIRS adapters, and hardened multi-hotel rollout tooling.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.

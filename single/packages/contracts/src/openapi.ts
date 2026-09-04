@@ -68,6 +68,10 @@ import {
   StaffShiftSchema,
   UpdateStaffShiftSchema,
 } from './schemas/operations.js';
+import {
+  CreateWebhookSubscriptionSchema,
+  UpdateWebhookSubscriptionSchema,
+} from './schemas/webhook.js';
 
 extendZodWithOpenApi(z);
 
@@ -86,6 +90,114 @@ registry.registerComponent('securitySchemes', 'scimBearer', {
 });
 const adminSecurity = [{ staffBearer: [] }];
 const idParams = z.object({ id: z.string().uuid() });
+
+const webhookParams = z.object({ id: z.string().uuid(), subscriptionId: z.string().uuid() });
+const WebhookSubscriptionResponseSchema = z.object({
+  id: z.string().uuid(),
+  propertyId: z.string().uuid(),
+  name: z.string(),
+  url: z.string().url(),
+  events: z.array(z.string()),
+  status: z.enum(['active', 'disabled']),
+  createdAt: z.coerce.date(),
+  updatedAt: z.coerce.date(),
+  secret: z.string().optional().describe('Returned only at creation or rotation'),
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/webhooks',
+  tags: ['integrations'],
+  summary: 'List public webhook subscriptions',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Subscriptions without signing secrets',
+      content: { 'application/json': { schema: z.array(WebhookSubscriptionResponseSchema) } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/webhooks',
+  tags: ['integrations'],
+  summary: 'Create a public webhook subscription',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreateWebhookSubscriptionSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Subscription and one-time signing secret',
+      content: { 'application/json': { schema: WebhookSubscriptionResponseSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/admin/properties/{id}/webhooks/{subscriptionId}',
+  tags: ['integrations'],
+  summary: 'Update or disable a public webhook subscription',
+  security: adminSecurity,
+  request: {
+    params: webhookParams,
+    body: { content: { 'application/json': { schema: UpdateWebhookSubscriptionSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'Updated subscription',
+      content: { 'application/json': { schema: WebhookSubscriptionResponseSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/admin/properties/{id}/webhooks/{subscriptionId}',
+  tags: ['integrations'],
+  summary: 'Delete a public webhook subscription',
+  security: adminSecurity,
+  request: { params: webhookParams },
+  responses: { 200: { description: 'Subscription deleted' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/webhooks/{subscriptionId}/rotate-secret',
+  tags: ['integrations'],
+  summary: 'Rotate and return a webhook signing secret once',
+  security: adminSecurity,
+  request: { params: webhookParams },
+  responses: {
+    201: {
+      description: 'Subscription and replacement one-time signing secret',
+      content: { 'application/json': { schema: WebhookSubscriptionResponseSchema } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/webhooks/{subscriptionId}/deliveries',
+  tags: ['integrations'],
+  summary: 'Inspect recent webhook deliveries and dead letters',
+  security: adminSecurity,
+  request: {
+    params: webhookParams,
+    query: z.object({
+      status: z.enum(['pending', 'delivered', 'dead_letter', 'cancelled']).optional(),
+    }),
+  },
+  responses: { 200: { description: 'Up to 100 recent deliveries' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/webhooks/deliveries/{deliveryId}/replay',
+  tags: ['integrations'],
+  summary: 'Replay a pending or dead-letter webhook delivery',
+  security: adminSecurity,
+  request: { params: z.object({ id: z.string().uuid(), deliveryId: z.string().uuid() }) },
+  responses: { 201: { description: 'Delivery reset to pending' } },
+});
 
 registry.registerPath({
   method: 'get',

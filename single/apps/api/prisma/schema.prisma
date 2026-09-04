@@ -33,6 +33,8 @@ model Property {
   serviceRequests    ServiceRequest[]
   firsProviderConfig FirsProviderConfig?
   staffShifts        StaffShift[]
+  webhookSubscriptions WebhookSubscription[]
+  webhookEvents        WebhookEvent[]
 
   @@map("properties")
 }
@@ -696,6 +698,65 @@ model PmsPosting {
   order Order @relation(fields: [orderId], references: [id])
 
   @@map("pms_postings")
+}
+
+// Durable public integration outbox. Domain mutations populate webhook_events in
+// the same database transaction; network delivery is always asynchronous.
+model WebhookSubscription {
+  id              String    @id @default(uuid())
+  propertyId      String
+  name            String
+  url             String
+  secretEncrypted String
+  events          String[]
+  status          String    @default("active")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  property   Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([propertyId, status])
+  @@map("webhook_subscriptions")
+}
+
+model WebhookEvent {
+  id            String    @id @default(uuid())
+  propertyId    String
+  type          String
+  aggregateType String
+  aggregateId   String
+  sourceKey     String    @unique
+  payload       Json
+  occurredAt    DateTime
+  createdAt     DateTime  @default(now())
+
+  property   Property          @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([propertyId, type, createdAt])
+  @@map("webhook_events")
+}
+
+model WebhookDelivery {
+  id             String    @id @default(uuid())
+  subscriptionId String
+  eventId        String
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  lastStatusCode Int?
+  lastError      String?
+  nextAttemptAt  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  event        WebhookEvent        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, eventId])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_deliveries")
 }
 
 model IdempotencyRecord {

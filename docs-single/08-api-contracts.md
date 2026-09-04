@@ -167,6 +167,17 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 | `pms.posted` / `pms.failed`                                                 | Folio events.                           |
 | Delivery with signature (HMAC) + retry + DLQ; subscribers verify signature. |
 
+The v1 envelope is `{ version, id, type, occurredAt, propertyId, data }`. Delivery includes
+`webhook-id`, `webhook-timestamp`, and `webhook-signature`; the latter is
+`v1=<base64url(HMAC-SHA256(secret, "<id>.<timestamp>.<raw-body>"))>`. Consumers must reject stale
+timestamps, compare signatures in constant time, and deduplicate on `webhook-id` before applying a
+side effect. A non-2xx response or network timeout is retried exponentially up to eight attempts;
+the final failure remains visible as `dead_letter` until an administrator replays it.
+
+Property administrators manage endpoints under `/api/v1/admin/properties/{propertyId}/webhooks`.
+The signing secret is returned only on create or explicit rotation. Targets must use HTTPS and must
+resolve exclusively to public addresses; redirects are not followed.
+
 ## 5. WebSocket events
 
 Connection: `wss://order.<hotelbrand>.com/realtime` — the **same origin as REST** — with an
