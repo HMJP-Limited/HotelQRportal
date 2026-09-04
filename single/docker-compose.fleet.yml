@@ -67,6 +67,8 @@ services:
   api:
     image: ${HOTELQR_API_IMAGE:-ghcr.io/replace-me/hotelqr-api:${UPDATE_TRACK:-canary}}
     pull_policy: ${HOTELQR_PULL_POLICY:-always}
+    environment:
+      HOTELQR_VERSION: ${HOTELQR_RELEASE_VERSION}
     labels:
       diun.enable: 'true'
       diun.notify_on: update

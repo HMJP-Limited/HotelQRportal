@@ -41,6 +41,7 @@ require_value BOOTSTRAP_ADMIN_EMAIL
 require_value BOOTSTRAP_ADMIN_PASSWORD
 require_value GUEST_ORIGIN
 require_value UPDATE_TRACK
+require_value HOTELQR_RELEASE_VERSION
 require_value FLEET_CONTROL_WEBHOOK
 require_value FLEET_CONTROL_WEBHOOK_TOKEN
 require_value PORTAINER_EDGE_ID
@@ -55,6 +56,18 @@ case "$UPDATE_TRACK" in
   canary|stable-1|pinned) ;;
   *) fail 'UPDATE_TRACK must be canary, stable-1, or pinned' ;;
 esac
+
+release_numbers=${HOTELQR_RELEASE_VERSION#v}
+old_ifs=$IFS
+IFS=.
+set -- $release_numbers
+IFS=$old_ifs
+[ "$#" -eq 3 ] || fail 'HOTELQR_RELEASE_VERSION must be an immutable vMAJOR.MINOR.PATCH tag'
+for release_number in "$@"; do
+  case "$release_number" in
+    ''|*[!0-9]*) fail 'HOTELQR_RELEASE_VERSION must be an immutable vMAJOR.MINOR.PATCH tag' ;;
+  esac
+done
 
 require_https FLEET_CONTROL_WEBHOOK
 require_https GUEST_ORIGIN

@@ -13,6 +13,10 @@ sh -n \
   "$workspace_dir/config/backup/hotelqr-wal-push" \
   "$workspace_dir/config/fleet/preflight"
 
+node --check "$workspace_dir/config/fleet/rollout.mjs"
+node --check "$workspace_dir/config/fleet/rollout-lib.mjs"
+node --test "$workspace_dir/config/fleet/rollout.test.mjs"
+
 node --check "$workspace_dir/config/synthetic/read-only-probe.mjs"
 node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" \
   "$workspace_dir/config/backup/bucket-lifecycle.json"

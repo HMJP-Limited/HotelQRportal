@@ -46,6 +46,10 @@ the release/rollback evidence that depends on those systems remain external laun
   before application modules and supports OTLP HTTP traces and metrics with hotel/service labels.
 - Provisioning validates real domains, approved immutable image tracks, independently generated
   secrets, FIRS/PSP/SMS configuration, VAPID, encrypted backups, and fleet control credentials.
+- A deterministic fleet runner plans canary, first-five, 25%, and 100% cohorts while always excluding
+  pinned hotels. Mutating rollout/rollback requires an exact typed confirmation and environment-held
+  token, checks pre-deploy health, waits for the migration-gated API to report the target immutable
+  version, stops on failure, and writes mode-0600 evidence for captain review.
 
 ### Sprint M-1 — catalog and QR menu
 
@@ -165,7 +169,8 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 with additional licensed FIRS adapters and hardened multi-hotel rollout tooling.
+1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
+   provider-owned current schemas and credentials.
 2. Implement Phase 3/v2 split payments, loyalty, broader QR services, runner optimisation/proof of
    delivery, allergy chat, BI export, mobile/loyalty surfaces, and reservation handoff.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,

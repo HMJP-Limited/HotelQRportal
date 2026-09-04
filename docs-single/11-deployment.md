@@ -370,6 +370,12 @@ api:
    previous image cannot tolerate is not rollback-safe and must be flagged as such before it
    leaves canary.
 
+The repository's `config/fleet/rollout.mjs` turns steps 6–8 into a deterministic, fail-fast captain
+workflow. `plan` is read-only; `execute` and `rollback` require an exact release/stage confirmation,
+read per-hotel bearer tokens only from named environment variables, and produce a restricted evidence
+file. A batch is successful only after `/health` reports the requested `HOTELQR_RELEASE_VERSION`; due
+to the Compose dependency gate, this also proves the one-shot migration completed before API startup.
+
 ### 4.7 Per-hotel backup and observability (centralised sink only)
 
 **Backups:**

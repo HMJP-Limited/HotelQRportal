@@ -1,0 +1,18 @@
+{
+  "hotels": [
+    {
+      "id": "lagos-canary",
+      "track": "canary",
+      "healthUrl": "https://order.canary-hotel.example/health",
+      "controlUrl": "https://fleet.example/integrations/deploy/lagos-canary",
+      "tokenEnv": "HOTELQR_FLEET_TOKEN_LAGOS_CANARY"
+    },
+    {
+      "id": "abuja-one",
+      "track": "stable-1",
+      "healthUrl": "https://order.abuja-hotel.example/health",
+      "controlUrl": "https://fleet.example/integrations/deploy/abuja-one",
+      "tokenEnv": "HOTELQR_FLEET_TOKEN_ABUJA_ONE"
+    }
+  ]
+}

@@ -61,6 +61,26 @@ tracks, malformed encryption keys, and incomplete encryption configuration.
 - Release stable hotels manually in batches of 5, then 25%, then 100% until six clean
   releases have been recorded.
 
+Plan each deterministic cohort from a private inventory (copy `inventory.example.json`; keep tokens
+in the named environment variables, never in the file):
+
+```sh
+node config/fleet/rollout.mjs plan --inventory fleet.json --stage 5 --version v1.4.3
+node config/fleet/rollout.mjs execute --inventory fleet.json --stage 5 --version v1.4.3 \
+  --confirm v1.4.3:5 --evidence-dir ./rollout-evidence
+```
+
+The mutating command checks each selected hotel's health before sending an authenticated target-
+version request to the fleet control plane, waits for the migration-gated API health endpoint to
+report that exact immutable version, stops on the first failure, and writes a mode-0600 evidence
+record. Review the evidence before advancing to `25` or `100`.
+Pinned hotels are always excluded. Rollback is equally explicit:
+
+```sh
+node config/fleet/rollout.mjs rollback --inventory fleet.json --stage 5 \
+  --previous v1.4.2 --confirm ROLLBACK:v1.4.2:5
+```
+
 Rollback by restoring the previous immutable semver in the hotel's image variables and
 redeploying the Edge Stack. Never roll back a database migration; additive-first migrations
 are what keep the prior image compatible.

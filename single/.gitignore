@@ -14,6 +14,7 @@ openapi.json
 # test & coverage
 coverage/
 .nyc_output/
+rollout-evidence/
 
 # env & secrets
 .env
