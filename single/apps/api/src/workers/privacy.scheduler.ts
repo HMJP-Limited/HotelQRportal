@@ -7,15 +7,27 @@ export class PrivacyScheduler implements OnModuleInit {
   constructor(@InjectQueue('privacy') private readonly queue: Queue) {}
 
   async onModuleInit() {
-    await this.queue.add(
-      'purge-expired-phones',
-      {},
-      {
-        jobId: 'phone-retention-sweep',
-        repeat: { every: 60 * 60 * 1_000, immediately: true },
-        removeOnComplete: 24,
-        removeOnFail: 100,
-      },
-    );
+    await Promise.all([
+      this.queue.add(
+        'purge-expired-phones',
+        {},
+        {
+          jobId: 'phone-retention-sweep',
+          repeat: { every: 60 * 60 * 1_000, immediately: true },
+          removeOnComplete: 24,
+          removeOnFail: 100,
+        },
+      ),
+      this.queue.add(
+        'purge-expired-delivery-proofs',
+        {},
+        {
+          jobId: 'delivery-proof-retention-sweep',
+          repeat: { every: 60 * 60 * 1_000, immediately: true },
+          removeOnComplete: 24,
+          removeOnFail: 100,
+        },
+      ),
+    ]);
   }
 }

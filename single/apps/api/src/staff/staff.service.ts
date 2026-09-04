@@ -427,18 +427,103 @@ export class StaffService {
 
   /** GET /staff/outlet/:id/ready-queue — tickets ready to deliver (FR-RN-001). */
   async getReadyQueue(outletId: string, runnerId: string) {
-    return this.prisma.order.findMany({
-      where: {
-        outletId,
-        isSynthetic: false,
-        OR: [
-          { status: 'ready' },
-          { status: { in: ['out_for_delivery', 'partial_void'] }, claimedByStaff: runnerId },
-        ],
-      },
-      include: { items: true, room: true, table: true, deliveryExceptions: true },
-      orderBy: { readyAt: 'asc' },
+    const now = new Date();
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { propertyId: true },
     });
+    if (!outlet) throw new BadRequestException('Outlet not found');
+    const [tickets, shifts] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          outletId,
+          isSynthetic: false,
+          OR: [
+            { status: 'ready' },
+            { status: { in: ['out_for_delivery', 'partial_void'] }, claimedByStaff: runnerId },
+          ],
+        },
+        include: {
+          items: true,
+          room: true,
+          table: true,
+          deliveryExceptions: true,
+          deliveryProof: true,
+        },
+        orderBy: { readyAt: 'asc' },
+      }),
+      this.prisma.staffShift.findMany({
+        where: {
+          propertyId: outlet.propertyId,
+          OR: [{ outletId }, { outletId: null }],
+          role: 'runner',
+          status: 'scheduled',
+          startsAt: { lte: now },
+          endsAt: { gt: now },
+          user: { status: 'active' },
+        },
+        select: { userId: true },
+        orderBy: { userId: 'asc' },
+      }),
+    ]);
+    const runnerIds = [...new Set([runnerId, ...shifts.map((shift) => shift.userId)])].sort();
+    const loads = new Map(runnerIds.map((id) => [id, 0]));
+    for (const ticket of tickets) {
+      if (ticket.claimedByStaff && loads.has(ticket.claimedByStaff)) {
+        loads.set(ticket.claimedByStaff, (loads.get(ticket.claimedByStaff) ?? 0) + 1);
+      }
+    }
+    const recommendations = new Map<string, string>();
+    const unclaimed = tickets
+      .filter((ticket) => ticket.status === 'ready' && !ticket.claimedByStaff)
+      .sort(
+        (left, right) =>
+          this.routeKey(left).localeCompare(this.routeKey(right)) ||
+          (left.readyAt?.getTime() ?? 0) - (right.readyAt?.getTime() ?? 0),
+      );
+    for (const ticket of unclaimed) {
+      const recommended = runnerIds.reduce((best, candidate) => {
+        const candidateLoad = loads.get(candidate) ?? 0;
+        const bestLoad = loads.get(best) ?? 0;
+        return candidateLoad < bestLoad ? candidate : best;
+      }, runnerIds[0]!);
+      recommendations.set(ticket.id, recommended);
+      loads.set(recommended, (loads.get(recommended) ?? 0) + 1);
+    }
+
+    return tickets
+      .map((ticket) => ({
+        ...ticket,
+        routeGroup: this.routeKey(ticket),
+        recommendedRunnerId: ticket.claimedByStaff ?? recommendations.get(ticket.id) ?? runnerId,
+        recommendedForCurrentRunner:
+          (ticket.claimedByStaff ?? recommendations.get(ticket.id) ?? runnerId) === runnerId,
+      }))
+      .sort((left, right) => {
+        const leftPriority =
+          left.claimedByStaff === runnerId ? 0 : left.recommendedForCurrentRunner ? 1 : 2;
+        const rightPriority =
+          right.claimedByStaff === runnerId ? 0 : right.recommendedForCurrentRunner ? 1 : 2;
+        return (
+          leftPriority - rightPriority ||
+          left.routeGroup.localeCompare(right.routeGroup) ||
+          (left.readyAt?.getTime() ?? 0) - (right.readyAt?.getTime() ?? 0)
+        );
+      })
+      .map((ticket, index) => ({ ...ticket, routeRank: index + 1 }));
+  }
+
+  private routeKey(ticket: {
+    room: { floor: string | null; section: string | null } | null;
+    table: { section: string | null } | null;
+  }) {
+    const floor = ticket.room?.floor?.trim() ?? '';
+    const numericFloor = Number.parseInt(floor, 10);
+    const sortableFloor = Number.isFinite(numericFloor)
+      ? String(numericFloor).padStart(5, '0')
+      : `99999-${floor}`;
+    const section = ticket.room?.section ?? ticket.table?.section ?? 'unassigned';
+    return `${sortableFloor}:${section.toLowerCase()}`;
   }
 
   async getReplacementItems(outletId: string) {

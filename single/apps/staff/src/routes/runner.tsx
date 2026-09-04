@@ -22,6 +22,10 @@ interface RunnerTicket {
   status: string;
   readyAt: string | null;
   claimedByStaff: string | null;
+  routeRank: number;
+  routeGroup: string;
+  recommendedRunnerId: string;
+  recommendedForCurrentRunner: boolean;
   roomId: string | null;
   tableId: string | null;
   room: {
@@ -45,6 +49,10 @@ interface RunnerTicket {
     status: string;
     menuItemSnapshot: { name?: string; allergenTags?: string[] };
   }>;
+  deliveryProof: {
+    id: string;
+    status: 'pending' | 'confirmed';
+  } | null;
 }
 interface ReplacementItem {
   id: string;
@@ -78,6 +86,7 @@ function RunnerPage() {
   const user = currentUser();
   const [outletId, setOutletId] = useState('');
   const [substitutes, setSubstitutes] = useState<Record<string, string>>({});
+  const [proofState, setProofState] = useState<Record<string, string>>({});
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
@@ -133,6 +142,37 @@ function RunnerPage() {
       ]);
     },
   });
+
+  async function uploadProof(ticket: RunnerTicket, file: File) {
+    setProofState((value) => ({ ...value, [ticket.id]: 'Preparing secure upload…' }));
+    try {
+      const upload = await api<{
+        proofId: string;
+        uploadUrl: string;
+        requiredHeaders: Record<string, string>;
+      }>(`/api/v1/staff/orders/${ticket.id}/delivery-proof/upload`, {
+        method: 'POST',
+        body: JSON.stringify({ contentType: file.type, sizeBytes: file.size }),
+      });
+      const response = await fetch(upload.uploadUrl, {
+        method: 'PUT',
+        headers: upload.requiredHeaders,
+        body: file,
+      });
+      if (!response.ok) throw new Error(`Photo upload failed (${response.status})`);
+      await api(`/api/v1/staff/orders/${ticket.id}/delivery-proof/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ proofId: upload.proofId }),
+      });
+      setProofState((value) => ({ ...value, [ticket.id]: 'Delivery photo confirmed' }));
+      await client.invalidateQueries({ queryKey: ['runner', outletId] });
+    } catch (error) {
+      setProofState((value) => ({
+        ...value,
+        [ticket.id]: error instanceof Error ? error.message : 'Photo upload failed',
+      }));
+    }
+  }
   return (
     <main className="staff-page ops-page runner-page">
       <header className="staff-page__header">
@@ -227,6 +267,12 @@ function RunnerPage() {
                       : 'Outlet pickup'}
                 </strong>
               </header>
+              <p className="route-recommendation">
+                Route stop {ticket.routeRank}
+                {ticket.recommendedForCurrentRunner
+                  ? ' · recommended for you'
+                  : ' · balanced to another runner'}
+              </p>
               {ticket.room || ticket.table ? (
                 <section className="delivery-directions">
                   <strong>
@@ -340,13 +386,35 @@ function RunnerPage() {
                   </li>
                 ))}
               </ul>
+              {mine && ['ready', 'partial_void', 'out_for_delivery'].includes(ticket.status) ? (
+                <div className="delivery-proof-control">
+                  <label>
+                    {ticket.deliveryProof?.status === 'confirmed'
+                      ? 'Delivery photo confirmed'
+                      : 'Optional delivery photo'}
+                    {ticket.deliveryProof?.status !== 'confirmed' ? (
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          if (file) void uploadProof(ticket, file);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                    ) : null}
+                  </label>
+                  {proofState[ticket.id] ? <small>{proofState[ticket.id]}</small> : null}
+                </div>
+              ) : null}
               <footer>
                 {!ticket.claimedByStaff ? (
                   <button
                     disabled={action.isPending}
                     onClick={() => action.mutate(`/api/v1/staff/orders/${ticket.id}/claim`)}
                   >
-                    Claim
+                    {ticket.recommendedForCurrentRunner ? 'Claim next stop' : 'Claim'}
                   </button>
                 ) : mine && ticket.status === 'ready' ? (
                   <button

@@ -811,6 +811,27 @@ td > span {
   color: var(--staff-muted);
   font-size: 0.76rem;
 }
+.route-recommendation {
+  margin: 0.65rem 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.delivery-proof-control {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+  padding: 0.7rem;
+  background: #f4f7f4;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+}
+.delivery-proof-control label {
+  display: grid;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 750;
+}
 
 .manager-grid {
   display: grid;

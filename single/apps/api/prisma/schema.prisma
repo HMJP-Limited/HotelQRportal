@@ -528,6 +528,7 @@ model Order {
   table              Table?                 @relation("order_table", fields: [tableId], references: [id], onDelete: SetNull)
   loyaltyAccount     LoyaltyAccount?        @relation(fields: [loyaltyAccountId], references: [id], onDelete: SetNull)
   loyaltyEntries     LoyaltyEntry[]
+  deliveryProof      DeliveryProof?
 
   @@unique([outletId, number])
   @@index([propertyId, status])
@@ -622,6 +623,25 @@ model ServiceRequest {
   @@index([outletId, status, createdAt])
   @@index([propertyId, status])
   @@map("service_requests")
+}
+
+model DeliveryProof {
+  id          String    @id @default(uuid())
+  orderId     String    @unique
+  objectKey   String    @unique
+  contentType String
+  sizeBytes   Int
+  status      String    @default("pending")
+  createdBy   String
+  confirmedAt DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status, expiresAt])
+  @@map("delivery_proofs")
 }
 
 model ManagerActionRequest {

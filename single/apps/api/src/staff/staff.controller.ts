@@ -7,13 +7,23 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { DaypartOverrideInputSchema } from '@hotelqr/contracts';
 import { DeliveryExceptionInputSchema } from '@hotelqr/contracts';
-import type { DaypartOverrideInput, DeliveryExceptionInput } from '@hotelqr/contracts';
+import { ConfirmDeliveryProofSchema, CreateDeliveryProofUploadSchema } from '@hotelqr/contracts';
+import type {
+  ConfirmDeliveryProof,
+  CreateDeliveryProofUpload,
+  DaypartOverrideInput,
+  DeliveryExceptionInput,
+} from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { DeliveryProofService } from './delivery-proof.service.js';
 
 @Controller('api/v1/staff')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class StaffController {
-  constructor(private readonly staffService: StaffService) {}
+  constructor(
+    private readonly staffService: StaffService,
+    private readonly deliveryProof: DeliveryProofService,
+  ) {}
 
   @Get('outlets')
   getAccessibleOutlets(@CurrentUser() user: StaffUserData) {
@@ -144,6 +154,26 @@ export class StaffController {
     return this.staffService.markDelivered(id, user.id);
   }
 
+  @Post('orders/:id/delivery-proof/upload')
+  @Roles('runner', 'manager', 'property_admin', 'group_admin')
+  createDeliveryProofUpload(
+    @Param('id') id: string,
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(CreateDeliveryProofUploadSchema)) body: CreateDeliveryProofUpload,
+  ) {
+    return this.deliveryProof.createUpload(id, body, user.id, this.canOverrideClaim(user));
+  }
+
+  @Post('orders/:id/delivery-proof/confirm')
+  @Roles('runner', 'manager', 'property_admin', 'group_admin')
+  confirmDeliveryProof(
+    @Param('id') id: string,
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(ConfirmDeliveryProofSchema)) body: ConfirmDeliveryProof,
+  ) {
+    return this.deliveryProof.confirm(id, body.proofId, user.id, this.canOverrideClaim(user));
+  }
+
   @Post('orders/:id/partial-void')
   @Roles('runner', 'manager', 'property_admin', 'group_admin')
   partialVoid(
@@ -172,6 +202,12 @@ export class StaffController {
       body,
       user.id,
       user.roles.some((role) => ['manager', 'property_admin', 'group_admin'].includes(role.role)),
+    );
+  }
+
+  private canOverrideClaim(user: StaffUserData) {
+    return user.roles.some((role) =>
+      ['manager', 'property_admin', 'group_admin'].includes(role.role),
     );
   }
 }

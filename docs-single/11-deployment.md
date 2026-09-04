@@ -193,6 +193,12 @@ TLS_EMAIL=...
 # SMS opt-in retention (FR-GS-009)
 GUEST_PHONE_RETENTION_DAYS=30
 
+# Optional proof-of-delivery media (separate from backup storage)
+DELIVERY_PROOF_S3_BUCKET=hotelqr-hil-001
+DELIVERY_PROOF_S3_PREFIX=delivery-proofs
+DELIVERY_PROOF_S3_SSE=AES256
+DELIVERY_PROOF_RETENTION_DAYS=30
+
 # Update policy (see §4)
 UPDATE_TRACK=stable-1                # canary | stable-1 | pinned
 UPDATE_WINDOW_LOCAL=04:00            # guest-quiet hour, hotel-local
@@ -202,6 +208,15 @@ DIUN_WATCH_SCHEDULE=0 0 4 * * *      # 6-field cron (leading field = seconds)
 
 `TZ` is not cosmetic. Without it every container runs UTC and the "04:00 hotel-local"
 update window silently becomes 05:00 WAT.
+
+The proof-media bucket must allow browser `PUT` requests from the exact branded guest/staff
+origin with `Content-Type` and `x-amz-server-side-encryption` request headers. Do not make the
+bucket public: runners receive ten-minute SigV4 upload URLs, and the API confirms an upload only
+after a server-side `HEAD` verifies its exact authorized size and MIME type. Apply an object-store
+lifecycle at the same or shorter age as `DELIVERY_PROOF_RETENTION_DAYS`; the hourly application
+worker also deletes the object before removing its database pointer. Local MinIO without KMS must
+leave `DELIVERY_PROOF_S3_SSE` blank; production S3-compatible storage uses `AES256` (or must be
+extended and certified for the provider's KMS mode).
 
 Per-hotel config lifecycle:
 

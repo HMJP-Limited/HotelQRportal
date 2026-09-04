@@ -56,6 +56,10 @@ import {
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
   CreateServiceRequestSchema,
+  ConfirmDeliveryProofSchema,
+  CreateDeliveryProofUploadSchema,
+  DeliveryProofSchema,
+  DeliveryProofUploadResponseSchema,
   DeliveryExceptionInputSchema,
   OrderReviewInputSchema,
   OrderReviewSchema,
@@ -943,6 +947,44 @@ staffOperation(
   'Active non-synthetic KDS tickets',
   staffOutletParams,
 );
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/staff/orders/{id}/delivery-proof/upload',
+  tags: ['staff', 'runner', 'delivery-proof'],
+  summary: 'Authorize an encrypted, size-bound direct photo upload',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: CreateDeliveryProofUploadSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Short-lived object-store upload URL and required signed headers',
+      content: { 'application/json': { schema: DeliveryProofUploadResponseSchema } },
+    },
+    409: { description: 'Storage unavailable or proof already confirmed' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/staff/orders/{id}/delivery-proof/confirm',
+  tags: ['staff', 'runner', 'delivery-proof'],
+  summary: 'Confirm proof only after server-side object metadata verification',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: ConfirmDeliveryProofSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'Confirmed proof metadata',
+      content: { 'application/json': { schema: DeliveryProofSchema } },
+    },
+    409: { description: 'Upload missing or metadata mismatch' },
+  },
+});
 staffOperation(
   'patch',
   '/api/v1/staff/outlet/{id}/daypart-override',

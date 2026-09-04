@@ -6,6 +6,7 @@ import { PmsModule } from '../pms/pms.module.js';
 import { PrivacyModule } from '../privacy/privacy.module.js';
 import { PaymentModule } from '../payment/payment.module.js';
 import { WebhookModule } from '../webhook/webhook.module.js';
+import { StaffModule } from '../staff/staff.module.js';
 
 // Queue processors
 import { PmsProcessor } from './pms.processor.js';
@@ -26,6 +27,7 @@ import { WebhookScheduler } from './webhook.scheduler.js';
     PrivacyModule,
     PaymentModule,
     WebhookModule,
+    StaffModule,
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {

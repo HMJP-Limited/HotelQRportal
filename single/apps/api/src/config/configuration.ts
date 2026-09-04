@@ -105,6 +105,18 @@ export default () => ({
     pointValueMinor: Number(process.env.LOYALTY_POINT_VALUE_MINOR ?? '100'),
     earnMinorPerPoint: Number(process.env.LOYALTY_EARN_MINOR_PER_POINT ?? '10000'),
   },
+  deliveryProof: {
+    endpoint: process.env.S3_ENDPOINT ?? process.env.AWS_ENDPOINT ?? '',
+    region: process.env.S3_REGION ?? process.env.AWS_REGION ?? 'us-east-1',
+    accessKeyId: process.env.S3_ACCESS_KEY ?? process.env.AWS_ACCESS_KEY_ID ?? '',
+    secretAccessKey: process.env.S3_SECRET_KEY ?? process.env.AWS_SECRET_ACCESS_KEY ?? '',
+    bucket: process.env.DELIVERY_PROOF_S3_BUCKET ?? process.env.S3_BUCKET ?? '',
+    prefix: process.env.DELIVERY_PROOF_S3_PREFIX ?? 'delivery-proofs',
+    forcePathStyle:
+      (process.env.S3_FORCE_PATH_STYLE ?? process.env.AWS_S3_FORCE_PATH_STYLE) === 'true',
+    serverSideEncryption: process.env.DELIVERY_PROOF_S3_SSE ?? '',
+    retentionDays: Number(process.env.DELIVERY_PROOF_RETENTION_DAYS ?? '30'),
+  },
   qrRateLimit: {
     perToken: Number(process.env.QR_RATE_LIMIT_PER_TOKEN ?? '300'),
     perNetwork: Number(process.env.QR_RATE_LIMIT_PER_NETWORK ?? '300'),

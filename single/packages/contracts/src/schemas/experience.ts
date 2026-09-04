@@ -72,6 +72,38 @@ export const ServiceRequestSchema = z.object({
 });
 export type ServiceRequest = z.infer<typeof ServiceRequestSchema>;
 
+export const DeliveryProofContentTypeSchema = z.enum(['image/jpeg', 'image/png', 'image/webp']);
+export const CreateDeliveryProofUploadSchema = z.object({
+  contentType: DeliveryProofContentTypeSchema,
+  sizeBytes: z
+    .number()
+    .int()
+    .min(1)
+    .max(5 * 1024 * 1024),
+});
+export type CreateDeliveryProofUpload = z.infer<typeof CreateDeliveryProofUploadSchema>;
+
+export const DeliveryProofUploadResponseSchema = z.object({
+  proofId: z.string().uuid(),
+  uploadUrl: z.string().url(),
+  expiresAt: z.string().datetime(),
+  requiredHeaders: z.record(z.string()),
+});
+export type DeliveryProofUploadResponse = z.infer<typeof DeliveryProofUploadResponseSchema>;
+
+export const ConfirmDeliveryProofSchema = z.object({ proofId: z.string().uuid() });
+export type ConfirmDeliveryProof = z.infer<typeof ConfirmDeliveryProofSchema>;
+
+export const DeliveryProofSchema = z.object({
+  id: z.string().uuid(),
+  orderId: z.string().uuid(),
+  contentType: DeliveryProofContentTypeSchema,
+  sizeBytes: z.number().int().positive(),
+  status: z.enum(['pending', 'confirmed']),
+  confirmedAt: z.string().datetime().nullable(),
+  expiresAt: z.string().datetime(),
+});
+
 export const DeliveryExceptionInputSchema = z
   .object({
     itemId: z.string().uuid(),

@@ -22,7 +22,7 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 45 PostgreSQL-backed
+- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 48 PostgreSQL-backed
   acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -161,6 +161,11 @@ the release/rollback evidence that depends on those systems remain external laun
   requests from the same QR session. Structured quantity, details, and preferred spa time flow
   through the existing section-routed, atomically claimed realtime queue and remain visible to
   assigned staff through completion.
+- Runner queues now calculate a deterministic floor/section route and balance unclaimed stops
+  across the runners whose shifts are active, while keeping claimed work first. Optional proof
+  photos upload directly to per-hotel S3-compatible storage through ten-minute signed URLs, are
+  confirmed only after server-side content type and exact-size verification, and are deleted by a
+  retryable retention worker without storing photo bytes in PostgreSQL.
 
 ## External and remaining gates
 
@@ -188,9 +193,9 @@ the release/rollback evidence that depends on those systems remain external laun
 
 1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
    provider-owned current schemas and credentials.
-2. Continue Phase 3/v2 with runner optimisation/proof of delivery, allergy chat, BI export,
-   mobile/loyalty surfaces, reservation handoff, and the optional SaaS deployment variant. Split
-   payments, loyalty checkout, and broader QR services are implemented.
+2. Continue Phase 3/v2 with allergy chat, BI export, mobile/loyalty surfaces, reservation handoff,
+   and the optional SaaS deployment variant. Split payments, loyalty checkout, broader QR services,
+   runner route balancing, and proof of delivery are implemented.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,
    backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
 4. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before

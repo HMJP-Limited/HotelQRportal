@@ -6,11 +6,25 @@ import { AuthModule } from '../auth/auth.module.js';
 import { NotificationModule } from '../notification/notification.module.js';
 import { PaymentModule } from '../payment/payment.module.js';
 import { PmsModule } from '../pms/pms.module.js';
+import {
+  DELIVERY_PROOF_STORE,
+  DeliveryProofService,
+  S3ProofObjectStore,
+} from './delivery-proof.service.js';
+import { ConfigService } from '@nestjs/config';
 
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [StaffController],
-  providers: [StaffService],
-  exports: [StaffService],
+  providers: [
+    StaffService,
+    DeliveryProofService,
+    {
+      provide: DELIVERY_PROOF_STORE,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => new S3ProofObjectStore(config),
+    },
+  ],
+  exports: [StaffService, DeliveryProofService],
 })
 export class StaffModule {}
