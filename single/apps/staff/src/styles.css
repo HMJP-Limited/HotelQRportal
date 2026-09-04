@@ -832,6 +832,38 @@ td > span {
   font-size: 0.8rem;
   font-weight: 750;
 }
+.kitchen-allergy-chat {
+  margin: 0.8rem 0;
+  padding: 0.7rem;
+  background: #fff8e8;
+  border: 1px solid #e6c979;
+  border-radius: 0.65rem;
+}
+.kitchen-allergy-chat summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+.kitchen-allergy-chat__messages,
+.kitchen-allergy-chat form,
+.kitchen-allergy-chat label {
+  display: grid;
+  gap: 0.45rem;
+}
+.kitchen-allergy-chat__messages {
+  margin: 0.65rem 0;
+}
+.kitchen-allergy-chat__messages p {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.5rem;
+  background: #fff;
+  border-radius: 0.5rem;
+}
+.kitchen-allergy-chat textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
 
 .manager-grid {
   display: grid;

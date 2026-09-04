@@ -53,6 +53,14 @@ interface Ticket {
   notes: string | null;
   items: TicketItem[];
 }
+interface AllergyMessage {
+  id: string;
+  orderId: string;
+  senderType: 'guest' | 'kitchen';
+  senderName: string;
+  body: string;
+  createdAt: string;
+}
 type KitchenStation = 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
 const queueKey = 'hotelqr.kds.offline-actions.v1';
 
@@ -84,6 +92,9 @@ function KdsPage() {
     socket.on('order.new', refresh);
     socket.on('order.updated', refresh);
     socket.on('order.cancelled', refresh);
+    socket.on('allergy.message', (message: AllergyMessage) => {
+      void client.invalidateQueries({ queryKey: ['allergy-chat', message.orderId] });
+    });
     socket.on('connect', () => {
       setRealtimeConnected(true);
       refresh();
@@ -389,6 +400,7 @@ function TicketCard({
       {ticket.notes ? (
         <p className="instruction-flag">Special instruction: {ticket.notes}</p>
       ) : null}
+      <KitchenAllergyChat orderId={ticket.id} />
       <footer>
         {advance === 'accept' ? (
           <button disabled={busy} onClick={() => run(`/api/v1/staff/orders/${ticket.id}/accept`)}>
@@ -419,6 +431,69 @@ function TicketCard({
         ) : null}
       </footer>
     </article>
+  );
+}
+
+function KitchenAllergyChat({ orderId }: { orderId: string }) {
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [body, setBody] = useState('');
+  const messages = useQuery({
+    queryKey: ['allergy-chat', orderId],
+    queryFn: () => api<AllergyMessage[]>(`/api/v1/staff/orders/${orderId}/allergy-chat`),
+    enabled: open,
+  });
+  const send = useMutation({
+    mutationFn: () =>
+      api<AllergyMessage>(`/api/v1/staff/orders/${orderId}/allergy-chat`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      }),
+    onSuccess: async () => {
+      setBody('');
+      await client.invalidateQueries({ queryKey: ['allergy-chat', orderId] });
+    },
+  });
+  return (
+    <details
+      className="kitchen-allergy-chat"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        Allergy clarification
+        {messages.data?.length ? ` (${messages.data.length})` : ''}
+      </summary>
+      <div className="kitchen-allergy-chat__messages">
+        {(messages.data ?? []).map((message) => (
+          <p key={message.id}>
+            <strong>{message.senderName}</strong>
+            <span>{message.body}</span>
+          </p>
+        ))}
+        {!messages.isLoading && !messages.data?.length ? <small>No messages yet.</small> : null}
+      </div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (body.trim()) send.mutate();
+        }}
+      >
+        <label>
+          Reply to guest
+          <textarea
+            required
+            maxLength={1000}
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+          />
+        </label>
+        <button disabled={send.isPending} type="submit">
+          {send.isPending ? 'Sending…' : 'Send reply'}
+        </button>
+        {send.error ? <small className="form-error">{send.error.message}</small> : null}
+      </form>
+    </details>
   );
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
 import { guestClient } from '../../lib/guest-client';
+import type { AllergyMessage } from '@hotelqr/contracts';
 
 export function LiveOrderTracker({
   orderId,
@@ -27,6 +28,15 @@ export function LiveOrderTracker({
   const [actionState, setActionState] = useState('');
   const [rating, setRating] = useState(5);
   const [feedback, setFeedback] = useState('');
+  const [messages, setMessages] = useState<AllergyMessage[]>([]);
+  const [chatBody, setChatBody] = useState('');
+  const [chatState, setChatState] = useState('');
+
+  useEffect(() => {
+    void guestClient<AllergyMessage[]>(`orders/${orderId}/allergy-chat`)
+      .then(setMessages)
+      .catch(() => undefined);
+  }, [orderId]);
 
   useEffect(() => {
     let latestRevision = initialRevision;
@@ -66,6 +76,12 @@ export function LiveOrderTracker({
     });
     socket.on('runner.at_door', (event: { orderId: string }) => {
       if (event.orderId === orderId) setAtDoor(true);
+    });
+    socket.on('allergy.message', (message: AllergyMessage) => {
+      if (message.orderId !== orderId) return;
+      setMessages((current) =>
+        current.some((entry) => entry.id === message.id) ? current : [...current, message],
+      );
     });
     return () => {
       socket.disconnect();
@@ -151,6 +167,25 @@ export function LiveOrderTracker({
     }
   }
 
+  async function sendAllergyMessage(event: React.FormEvent) {
+    event.preventDefault();
+    if (!chatBody.trim()) return;
+    setChatState('Sending…');
+    try {
+      const message = await guestClient<AllergyMessage>(`orders/${orderId}/allergy-chat`, {
+        method: 'POST',
+        body: JSON.stringify({ body: chatBody }),
+      });
+      setMessages((current) =>
+        current.some((entry) => entry.id === message.id) ? current : [...current, message],
+      );
+      setChatBody('');
+      setChatState('Sent');
+    } catch (error) {
+      setChatState(error instanceof Error ? error.message : 'Message could not be sent');
+    }
+  }
+
   return (
     <section className="live-tracker" aria-live="polite">
       <div>
@@ -187,6 +222,37 @@ export function LiveOrderTracker({
           Request bill
         </button>
       </div>
+      {['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length ? (
+        <details className="allergy-chat">
+          <summary>Allergy clarification {messages.length ? `(${messages.length})` : ''}</summary>
+          <div className="allergy-chat__messages" aria-live="polite">
+            {messages.map((message) => (
+              <p key={message.id} data-sender={message.senderType}>
+                <strong>{message.senderName}</strong>
+                <span>{message.body}</span>
+              </p>
+            ))}
+            {!messages.length ? (
+              <small>Ask the kitchen a short question about an allergy on this order.</small>
+            ) : null}
+          </div>
+          {['placed', 'accepted', 'preparing', 'ready'].includes(status) ? (
+            <form onSubmit={sendAllergyMessage}>
+              <label>
+                Message to kitchen
+                <textarea
+                  required
+                  maxLength={1000}
+                  value={chatBody}
+                  onChange={(event) => setChatBody(event.target.value)}
+                />
+              </label>
+              <button type="submit">Send message</button>
+              {chatState ? <small role="status">{chatState}</small> : null}
+            </form>
+          ) : null}
+        </details>
+      ) : null}
       {['delivered', 'completed', 'completed_with_comp'].includes(status) ? (
         <form className="order-review" onSubmit={submitReview}>
           <label>

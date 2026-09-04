@@ -529,6 +529,7 @@ model Order {
   loyaltyAccount     LoyaltyAccount?        @relation(fields: [loyaltyAccountId], references: [id], onDelete: SetNull)
   loyaltyEntries     LoyaltyEntry[]
   deliveryProof      DeliveryProof?
+  allergyMessages    AllergyMessage[]
 
   @@unique([outletId, number])
   @@index([propertyId, status])
@@ -642,6 +643,21 @@ model DeliveryProof {
 
   @@index([status, expiresAt])
   @@map("delivery_proofs")
+}
+
+model AllergyMessage {
+  id         String   @id @default(uuid())
+  orderId    String
+  senderType String
+  senderId   String
+  senderName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@map("allergy_messages")
 }
 
 model ManagerActionRequest {

@@ -55,6 +55,8 @@ import {
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
+  AllergyMessageInputSchema,
+  AllergyMessageSchema,
   CreateServiceRequestSchema,
   ConfirmDeliveryProofSchema,
   CreateDeliveryProofUploadSchema,
@@ -806,6 +808,42 @@ registry.registerPath({
     409: { description: 'Order has not been delivered' },
   },
 });
+
+for (const prefix of ['/api/v1/orders', '/api/v1/staff/orders'] as const) {
+  registry.registerPath({
+    method: 'get',
+    path: `${prefix}/{id}/allergy-chat`,
+    tags: [prefix.includes('/staff/') ? 'staff' : 'guest', 'allergy-chat', 'realtime'],
+    summary: 'List the immutable allergy-clarification history for an order',
+    ...(prefix.includes('/staff/') ? { security: adminSecurity } : {}),
+    request: { params: idParams },
+    responses: {
+      200: {
+        description: 'Chronological allergy messages',
+        content: { 'application/json': { schema: z.array(AllergyMessageSchema) } },
+      },
+      404: { description: 'Order is missing or not owned by this guest' },
+    },
+  });
+  registry.registerPath({
+    method: 'post',
+    path: `${prefix}/{id}/allergy-chat`,
+    tags: [prefix.includes('/staff/') ? 'staff' : 'guest', 'allergy-chat', 'realtime'],
+    summary: 'Send an order-scoped allergy clarification',
+    ...(prefix.includes('/staff/') ? { security: adminSecurity } : {}),
+    request: {
+      params: idParams,
+      body: { content: { 'application/json': { schema: AllergyMessageInputSchema } } },
+    },
+    responses: {
+      201: {
+        description: 'Message persisted and realtime notification emitted',
+        content: { 'application/json': { schema: AllergyMessageSchema } },
+      },
+      409: { description: 'The order is outside the active kitchen clarification states' },
+    },
+  });
+}
 
 for (const operation of [
   { path: '/api/v1/service/call', summary: 'Call a waiter for the current room or table' },

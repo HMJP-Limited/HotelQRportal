@@ -104,6 +104,21 @@ export const DeliveryProofSchema = z.object({
   expiresAt: z.string().datetime(),
 });
 
+export const AllergyMessageInputSchema = z.object({
+  body: z.string().trim().min(1).max(1000),
+});
+export type AllergyMessageInput = z.infer<typeof AllergyMessageInputSchema>;
+
+export const AllergyMessageSchema = z.object({
+  id: z.string().uuid(),
+  orderId: z.string().uuid(),
+  senderType: z.enum(['guest', 'kitchen']),
+  senderName: z.string().min(1).max(160),
+  body: z.string().min(1).max(1000),
+  createdAt: z.string().datetime(),
+});
+export type AllergyMessage = z.infer<typeof AllergyMessageSchema>;
+
 export const DeliveryExceptionInputSchema = z
   .object({
     itemId: z.string().uuid(),

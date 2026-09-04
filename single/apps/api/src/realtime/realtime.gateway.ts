@@ -305,4 +305,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   emitTicketClaimed(outletId: string, payload: { orderId: string; runnerId: string }) {
     this.server.to(`runner:${outletId}`).emit('ticket.claimed', payload);
   }
+
+  emitAllergyMessage(outletId: string, guestSessionId: string | null, payload: unknown) {
+    this.server.to(`kitchen:${outletId}`).emit('allergy.message', payload);
+    if (guestSessionId) this.server.to(`guest:${guestSessionId}`).emit('allergy.message', payload);
+  }
 }

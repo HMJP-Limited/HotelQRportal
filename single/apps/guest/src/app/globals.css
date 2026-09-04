@@ -782,6 +782,45 @@ input {
   margin: 0;
   font-size: 0.86rem;
 }
+.allergy-chat {
+  margin-top: 1rem;
+  padding: 0.8rem;
+  background: #fff8e8;
+  border: 1px solid #e6c979;
+  border-radius: 0.8rem;
+}
+.allergy-chat summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+.allergy-chat__messages {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.8rem 0;
+}
+.allergy-chat__messages p {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.55rem;
+  background: #fff;
+  border-radius: 0.55rem;
+}
+.allergy-chat__messages p[data-sender='guest'] {
+  border-left: 3px solid var(--brand);
+}
+.allergy-chat form,
+.allergy-chat label {
+  display: grid;
+  gap: 0.45rem;
+}
+.allergy-chat textarea {
+  min-height: 4.5rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
+  resize: vertical;
+}
 .cart-lines {
   display: grid;
   gap: 0.75rem;
