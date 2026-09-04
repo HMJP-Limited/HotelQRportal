@@ -1,6 +1,7 @@
 import { createRootRouteWithContext, Link, Outlet, useRouterState } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { clearSession, currentUser } from '../lib/auth.js';
+import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -9,9 +10,10 @@ export interface RouterContext {
 export const Route = createRootRouteWithContext<RouterContext>()({ component: RootLayout });
 
 function RootLayout() {
+  const { t } = useStaffI18n();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const user = currentUser();
-  if (pathname === '/login') return <Outlet />;
+  if (pathname === '/login' || pathname === '/sso/callback') return <Outlet />;
 
   return (
     <div className="staff-shell">
@@ -20,20 +22,21 @@ function RootLayout() {
           <span>HQ</span>
           <strong>HotelQR</strong>
         </Link>
-        <nav aria-label="Staff navigation">
+        <StaffLocaleSelect />
+        <nav aria-label={t('nav.label')}>
           <Link to="/" activeOptions={{ exact: true }}>
-            Overview
+            {t('nav.overview')}
           </Link>
-          <Link to="/catalog">Catalog & QR</Link>
-          <Link to="/kds">Kitchen</Link>
-          <Link to="/runner">Runner</Link>
-          <Link to="/manager">Manager</Link>
+          <Link to="/catalog">{t('nav.catalog')}</Link>
+          <Link to="/kds">{t('nav.kitchen')}</Link>
+          <Link to="/runner">{t('nav.runner')}</Link>
+          <Link to="/manager">{t('nav.manager')}</Link>
           {user?.roles.some((role) => ['property_admin', 'group_admin'].includes(role.role)) ? (
-            <Link to="/privacy">Privacy</Link>
+            <Link to="/privacy">{t('nav.privacy')}</Link>
           ) : null}
         </nav>
         <div className="staff-account">
-          <strong>{user?.name ?? 'Staff user'}</strong>
+          <strong>{user?.name ?? t('account.fallback')}</strong>
           <span>{user?.email}</span>
           <button
             onClick={() => {
@@ -41,7 +44,7 @@ function RootLayout() {
               window.location.assign('/staff/login');
             }}
           >
-            Sign out
+            {t('account.signOut')}
           </button>
         </div>
       </aside>

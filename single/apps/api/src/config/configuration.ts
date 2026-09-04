@@ -15,6 +15,21 @@ export default () => ({
     secret: process.env.JWT_SECRET,
   },
 
+  sso: {
+    issuer: process.env.SSO_OIDC_ISSUER ?? '',
+    clientId: process.env.SSO_OIDC_CLIENT_ID ?? '',
+    clientSecret: process.env.SSO_OIDC_CLIENT_SECRET ?? '',
+    redirectUri: process.env.SSO_OIDC_REDIRECT_URI ?? '',
+    allowedEmailDomains: (process.env.SSO_ALLOWED_EMAIL_DOMAINS ?? '')
+      .split(',')
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean),
+    defaultPropertyId: process.env.SSO_DEFAULT_PROPERTY_ID ?? '',
+    defaultRole: process.env.SSO_DEFAULT_ROLE ?? 'front_desk',
+    autoProvision: process.env.SSO_AUTO_PROVISION === 'true',
+    scimBearerToken: process.env.SCIM_BEARER_TOKEN ?? '',
+  },
+
   qr: {
     signingSecret: process.env.QR_SIGNING_SECRET,
   },

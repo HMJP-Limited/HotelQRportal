@@ -64,6 +64,23 @@ button {
   color: #fff;
   text-decoration: none;
 }
+.staff-locale-select select {
+  padding: 0.45rem 1.8rem 0.45rem 0.55rem;
+  color: #e8f1ec;
+  background: #123d2e;
+  border-color: #45695b;
+  font-size: 0.7rem;
+}
+.auth-card > .staff-locale-select {
+  display: block;
+  width: 10rem;
+  margin: 0 0 1rem auto;
+}
+.auth-card > .staff-locale-select select {
+  color: var(--staff-ink);
+  background: #fff;
+  border-color: var(--staff-line);
+}
 .staff-brand > span {
   display: grid;
   place-items: center;
@@ -1163,6 +1180,25 @@ td > span {
   display: grid;
   gap: 0.9rem;
   margin-top: 1.5rem;
+}
+.sso-option {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  text-align: center;
+}
+.sso-option span {
+  color: var(--staff-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+}
+.sso-option a {
+  padding: 0.7rem 1rem;
+  color: var(--staff-brand);
+  border: 1px solid var(--staff-brand);
+  border-radius: 0.55rem;
+  font-weight: 750;
+  text-decoration: none;
 }
 .auth-card label {
   display: grid;

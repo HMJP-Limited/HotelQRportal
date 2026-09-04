@@ -1,0 +1,130 @@
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+
+const en = {
+  'nav.overview': 'Overview',
+  'nav.catalog': 'Catalog & QR',
+  'nav.kitchen': 'Kitchen',
+  'nav.runner': 'Runner',
+  'nav.manager': 'Manager',
+  'nav.privacy': 'Privacy',
+  'nav.label': 'Staff navigation',
+  'account.signOut': 'Sign out',
+  'account.fallback': 'Staff user',
+  'locale.label': 'Dashboard language',
+  'login.eyebrow': 'Hotel operations',
+  'login.title': 'HotelQR Staff',
+  'login.body': 'Sign in to manage menus, QR cards, and service.',
+  'login.email': 'Email',
+  'login.password': 'Password',
+  'login.signIn': 'Sign in',
+  'login.signingIn': 'Signing in…',
+  'login.failed': 'Sign-in failed',
+  'login.or': 'or',
+  'login.sso': 'Continue with company SSO',
+} as const;
+
+type Key = keyof typeof en;
+type StaffLocale = 'en' | 'pcm' | 'fr';
+const localeKey = 'hotelqr.staff.locale';
+const translations: Record<Exclude<StaffLocale, 'en'>, Partial<Record<Key, string>>> = {
+  pcm: {
+    'nav.overview': 'Overview',
+    'nav.catalog': 'Food & QR',
+    'nav.kitchen': 'Kitchen',
+    'nav.runner': 'Delivery',
+    'nav.manager': 'Manager',
+    'nav.privacy': 'Privacy',
+    'nav.label': 'Staff menu',
+    'account.signOut': 'Comot',
+    'account.fallback': 'Staff person',
+    'locale.label': 'Dashboard language',
+    'login.eyebrow': 'Hotel work',
+    'login.title': 'HotelQR Staff',
+    'login.body': 'Sign in make you manage food, QR card, and service.',
+    'login.email': 'Email',
+    'login.password': 'Password',
+    'login.signIn': 'Sign in',
+    'login.signingIn': 'E dey sign in…',
+    'login.failed': 'Sign-in no work',
+    'login.or': 'or',
+    'login.sso': 'Continue with company SSO',
+  },
+  fr: {
+    'nav.overview': 'Vue générale',
+    'nav.catalog': 'Catalogue et QR',
+    'nav.kitchen': 'Cuisine',
+    'nav.runner': 'Livraison',
+    'nav.manager': 'Gestion',
+    'nav.privacy': 'Confidentialité',
+    'nav.label': 'Navigation du personnel',
+    'account.signOut': 'Se déconnecter',
+    'account.fallback': 'Membre du personnel',
+    'locale.label': 'Langue du tableau de bord',
+    'login.eyebrow': 'Opérations hôtelières',
+    'login.title': 'Personnel HotelQR',
+    'login.body': 'Connectez-vous pour gérer les menus, les cartes QR et le service.',
+    'login.email': 'E-mail',
+    'login.password': 'Mot de passe',
+    'login.signIn': 'Se connecter',
+    'login.signingIn': 'Connexion…',
+    'login.failed': 'Échec de la connexion',
+    'login.or': 'ou',
+    'login.sso': "Continuer avec l'authentification de l’entreprise",
+  },
+};
+
+interface I18nContextValue {
+  locale: StaffLocale;
+  setLocale: (locale: StaffLocale) => void;
+  t: (key: Key) => string;
+}
+
+const I18nContext = createContext<I18nContextValue | null>(null);
+
+export function StaffI18nProvider({ children }: { children: React.ReactNode }) {
+  const [locale, setLocaleState] = useState<StaffLocale>('en');
+  useEffect(() => {
+    const stored = localStorage.getItem(localeKey);
+    if (stored === 'en' || stored === 'pcm' || stored === 'fr') {
+      document.documentElement.lang = stored === 'pcm' ? 'en-NG' : stored;
+      setLocaleState(stored);
+    }
+  }, []);
+  const value = useMemo<I18nContextValue>(
+    () => ({
+      locale,
+      setLocale: (next) => {
+        localStorage.setItem(localeKey, next);
+        document.documentElement.lang = next === 'pcm' ? 'en-NG' : next;
+        setLocaleState(next);
+      },
+      t: (key) => (locale === 'en' ? en[key] : (translations[locale][key] ?? en[key])),
+    }),
+    [locale],
+  );
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useStaffI18n() {
+  const value = useContext(I18nContext);
+  if (!value) throw new Error('StaffI18nProvider is required');
+  return value;
+}
+
+export function StaffLocaleSelect() {
+  const { locale, setLocale, t } = useStaffI18n();
+  return (
+    <label className="staff-locale-select">
+      <span className="sr-only">{t('locale.label')}</span>
+      <select
+        aria-label={t('locale.label')}
+        value={locale}
+        onChange={(event) => setLocale(event.currentTarget.value as StaffLocale)}
+      >
+        <option value="en">English</option>
+        <option value="pcm">Naijá Pidgin</option>
+        <option value="fr">Français</option>
+      </select>
+    </label>
+  );
+}

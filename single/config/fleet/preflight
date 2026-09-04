@@ -59,6 +59,37 @@ esac
 require_https FLEET_CONTROL_WEBHOOK
 require_https GUEST_ORIGIN
 
+if [ -n "${SSO_OIDC_ISSUER:-}" ]; then
+  require_value SSO_OIDC_CLIENT_ID
+  require_value SSO_OIDC_CLIENT_SECRET
+  require_value SSO_OIDC_REDIRECT_URI
+  require_value SSO_ALLOWED_EMAIL_DOMAINS
+  require_https SSO_OIDC_ISSUER
+  require_https SSO_OIDC_REDIRECT_URI
+  case "$SSO_OIDC_REDIRECT_URI" in
+    "$GUEST_ORIGIN/api/v1/auth/sso/callback") ;;
+    *) fail 'SSO_OIDC_REDIRECT_URI must use the hotel guest origin and exact callback path' ;;
+  esac
+fi
+
+case "${SSO_AUTO_PROVISION:-false}" in
+  true)
+    require_value SSO_DEFAULT_PROPERTY_ID
+    ;;
+  false) ;;
+  *) fail 'SSO_AUTO_PROVISION must be true or false' ;;
+esac
+
+if [ -n "${SCIM_BEARER_TOKEN:-}" ]; then
+  [ "${#SCIM_BEARER_TOKEN}" -ge 32 ] || fail 'SCIM_BEARER_TOKEN must contain at least 32 characters'
+  require_value SSO_DEFAULT_PROPERTY_ID
+fi
+
+case "${SSO_DEFAULT_ROLE:-front_desk}" in
+  property_admin|manager|kitchen|runner|front_desk) ;;
+  *) fail 'SSO_DEFAULT_ROLE is invalid' ;;
+esac
+
 pii_key_bytes=$(printf '%s' "$PII_ENCRYPTION_KEY" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')
 [ "$pii_key_bytes" = '32' ] || fail 'PII_ENCRYPTION_KEY must be a base64-encoded 32-byte key'
 case "$PII_ENCRYPTION_KEY_ID" in

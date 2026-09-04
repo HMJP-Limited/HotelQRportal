@@ -3,6 +3,7 @@ import { CartItemInputSchema } from './cart.js';
 import { PlaceOrderInputSchema } from './order.js';
 import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
+import { ScimPatchSchema } from './scim.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -58,5 +59,15 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(BrandingConfigSchema.safeParse({ logoUrl: 'javascript:alert(1)' }).success).toBe(false);
     expect(CurrencyDisplayInputSchema.safeParse({ rates: { USD: '0.00063' } }).success).toBe(true);
     expect(CurrencyDisplayInputSchema.safeParse({ rates: { USD: '0' } }).success).toBe(false);
+  });
+
+  it('normalizes SCIM operation casing while rejecting unknown operations', () => {
+    expect(
+      ScimPatchSchema.parse({ Operations: [{ op: 'Replace', path: 'active', value: false }] })
+        .Operations[0]?.op,
+    ).toBe('replace');
+    expect(
+      ScimPatchSchema.safeParse({ Operations: [{ op: 'execute', path: 'active' }] }).success,
+    ).toBe(false);
   });
 });

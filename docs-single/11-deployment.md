@@ -459,6 +459,29 @@ On-prem appliance variant:
 Fleet overhead is roughly flat as the fleet grows; the per-node Portainer line is the one
 exception, and it is the reason to check it now rather than at hotel #30.
 
+### 6.1 Group identity: OIDC and SCIM
+
+HotelQR keeps password login available unless the hotel disables it through its operating
+procedure. The staff sign-in page shows company SSO only when the OIDC issuer, client ID, client
+secret, callback URI, and at least one allowed email domain are configured. Register this exact
+callback with the identity provider:
+
+`https://order.<hotelbrand>.com/api/v1/auth/sso/callback`
+
+Set `SSO_OIDC_ISSUER`, `SSO_OIDC_CLIENT_ID`, `SSO_OIDC_CLIENT_SECRET`,
+`SSO_OIDC_REDIRECT_URI`, and `SSO_ALLOWED_EMAIL_DOMAINS`. Keep `SSO_AUTO_PROVISION=false` until
+the hotel's role-mapping policy is approved. If JIT is enabled, set `SSO_DEFAULT_PROPERTY_ID` and
+an explicit least-privilege `SSO_DEFAULT_ROLE`; `front_desk` is the shipped default. HotelQR uses
+authorization code + PKCE, stores state server-side for ten minutes, requires a verified email,
+and returns provider tokens only to the API process.
+
+For lifecycle automation, generate an independent 32-or-more-character `SCIM_BEARER_TOKEN` and
+configure the IdP base URL as `https://order.<hotelbrand>.com/api/v1/scim/v2`. SCIM users are
+scoped to `SSO_DEFAULT_PROPERTY_ID`; DELETE and `active=false` disable access without deleting the
+identity or financial/audit history. Rotate the SCIM token through the normal per-hotel secret
+rollout, and validate create, update, deactivate, and re-activate in the IdP sandbox before live
+assignment.
+
 ## 7. Stack choice
 
 The deployment machinery in this document (Docker Compose, the update agent, Portainer,

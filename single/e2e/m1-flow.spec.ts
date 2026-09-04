@@ -36,6 +36,23 @@ test.afterEach(async ({ page }) => {
 
 test.afterAll(async () => prisma.$disconnect());
 
+test('V1 staff language preference persists and the SSO callback fails safely', async ({
+  page,
+}) => {
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  await page.goto(`${staffBase}/login`);
+  const locale = page.getByLabel('Dashboard language');
+  await locale.selectOption('fr');
+  await expect(page.getByRole('heading', { name: 'Personnel HotelQR' })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.staff-locale-select select')).toHaveValue('fr');
+  await expect(page.locator('a[href="/api/v1/auth/sso/start"]')).toHaveCount(0);
+
+  await page.goto(`${staffBase}/sso/callback`);
+  await expect(page.getByRole('heading', { name: 'Completing sign-in' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('incomplete');
+});
+
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
@@ -80,7 +97,9 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
 
   await page.getByRole('link', { name: 'Catalog & QR' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Catalog & QR' })).toBeVisible();
-  await expect(page.locator('select').first()).toContainText('Performance Fixture Hotel');
+  await expect(page.getByRole('combobox', { name: 'Property', exact: true })).toContainText(
+    'Performance Fixture Hotel',
+  );
 });
 
 test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({

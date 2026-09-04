@@ -1,21 +1,36 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { SsoStatusSchema } from '@hotelqr/contracts';
 import { saveSession } from '../lib/auth.js';
 import type { StaffIdentity } from '../lib/auth.js';
+import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
 
 export const Route = createFileRoute('/login')({ component: LoginPage });
 
 function LoginPage() {
+  const { t } = useStaffI18n();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+
+  useEffect(() => {
+    void fetch('/api/v1/auth/sso/status')
+      .then((response) => response.json())
+      .then((value) => {
+        const parsed = SsoStatusSchema.safeParse(value);
+        setSsoEnabled(parsed.success && parsed.data.enabled);
+      })
+      .catch(() => setSsoEnabled(false));
+  }, []);
 
   return (
     <div className="auth-shell">
       <div className="auth-card">
-        <span className="staff-eyebrow">Hotel operations</span>
-        <h1>HotelQR Staff</h1>
-        <p>Sign in to manage menus, QR cards, and service.</p>
+        <StaffLocaleSelect />
+        <span className="staff-eyebrow">{t('login.eyebrow')}</span>
+        <h1>{t('login.title')}</h1>
+        <p>{t('login.body')}</p>
         <form
           onSubmit={async (event) => {
             event.preventDefault();
@@ -35,7 +50,7 @@ function LoginPage() {
                 error?: { message?: string };
               };
               if (!response.ok || !body.accessToken || !body.refreshToken || !body.user) {
-                throw new Error(body.error?.message ?? 'Sign-in failed');
+                throw new Error(body.error?.message ?? t('login.failed'));
               }
               saveSession({
                 accessToken: body.accessToken,
@@ -44,18 +59,18 @@ function LoginPage() {
               });
               await navigate({ to: '/' });
             } catch (reason) {
-              setError(reason instanceof Error ? reason.message : 'Sign-in failed');
+              setError(reason instanceof Error ? reason.message : t('login.failed'));
             } finally {
               setBusy(false);
             }
           }}
         >
           <label>
-            Email
+            {t('login.email')}
             <input name="email" type="email" autoComplete="username" required />
           </label>
           <label>
-            Password
+            {t('login.password')}
             <input name="password" type="password" autoComplete="current-password" required />
           </label>
           {error ? (
@@ -64,9 +79,15 @@ function LoginPage() {
             </p>
           ) : null}
           <button type="submit" disabled={busy}>
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? t('login.signingIn') : t('login.signIn')}
           </button>
         </form>
+        {ssoEnabled ? (
+          <div className="sso-option">
+            <span>{t('login.or')}</span>
+            <a href="/api/v1/auth/sso/start">{t('login.sso')}</a>
+          </div>
+        ) : null}
       </div>
     </div>
   );

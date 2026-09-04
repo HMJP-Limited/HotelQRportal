@@ -10,6 +10,13 @@ import {
   UpdateSessionLanguageSchema,
 } from './schemas/qr-session.js';
 import { GuestPropertyContextSchema, CurrencyDisplayInputSchema } from './schemas/property.js';
+import { SsoExchangeSchema, SsoStatusSchema } from './schemas/auth.js';
+import {
+  ScimListResponseSchema,
+  ScimPatchSchema,
+  ScimUserInputSchema,
+  ScimUserResourceSchema,
+} from './schemas/scim.js';
 import { LanguageTagSchema } from './schemas/language.js';
 import { GetMenuQuerySchema, MenuItemDetailSchema, MenuResponseSchema } from './schemas/menu.js';
 import { CartItemInputSchema, CartResponseSchema } from './schemas/cart.js';
@@ -73,8 +80,124 @@ registry.registerComponent('securitySchemes', 'staffBearer', {
   scheme: 'bearer',
   bearerFormat: 'JWT',
 });
+registry.registerComponent('securitySchemes', 'scimBearer', {
+  type: 'http',
+  scheme: 'bearer',
+});
 const adminSecurity = [{ staffBearer: [] }];
 const idParams = z.object({ id: z.string().uuid() });
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/sso/status',
+  tags: ['auth'],
+  summary: 'Report whether server-side OIDC is configured',
+  responses: {
+    200: {
+      description: 'SSO availability',
+      content: { 'application/json': { schema: SsoStatusSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/scim/v2/Users',
+  tags: ['scim'],
+  summary: 'List or filter property-scoped staff identities',
+  security: [{ scimBearer: [] }],
+  request: {
+    query: z.object({
+      filter: z.string().optional(),
+      startIndex: z.coerce.number().int().positive().optional(),
+      count: z.coerce.number().int().min(0).max(100).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'SCIM list response',
+      content: { 'application/scim+json': { schema: ScimListResponseSchema } },
+    },
+    401: { description: 'Invalid SCIM bearer token' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/scim/v2/Users',
+  tags: ['scim'],
+  summary: 'Provision or reconcile a staff identity',
+  security: [{ scimBearer: [] }],
+  request: { body: { content: { 'application/scim+json': { schema: ScimUserInputSchema } } } },
+  responses: {
+    201: {
+      description: 'SCIM user',
+      content: { 'application/scim+json': { schema: ScimUserResourceSchema } },
+    },
+  },
+});
+
+for (const method of ['get', 'put', 'patch', 'delete'] as const) {
+  registry.registerPath({
+    method,
+    path: '/api/v1/scim/v2/Users/{id}',
+    tags: ['scim'],
+    summary: `${method.toUpperCase()} a property-scoped SCIM staff identity`,
+    security: [{ scimBearer: [] }],
+    request: {
+      params: idParams,
+      ...(method === 'put'
+        ? { body: { content: { 'application/scim+json': { schema: ScimUserInputSchema } } } }
+        : method === 'patch'
+          ? { body: { content: { 'application/scim+json': { schema: ScimPatchSchema } } } }
+          : {}),
+    },
+    responses:
+      method === 'delete'
+        ? { 204: { description: 'Staff identity deactivated' } }
+        : {
+            200: {
+              description: 'SCIM user',
+              content: { 'application/scim+json': { schema: ScimUserResourceSchema } },
+            },
+          },
+  });
+}
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/sso/start',
+  tags: ['auth'],
+  summary: 'Start an OIDC authorization-code flow with PKCE',
+  responses: {
+    302: { description: 'Redirect to the configured identity provider' },
+    503: { description: 'SSO is not configured' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/sso/exchange',
+  tags: ['auth'],
+  summary: 'Exchange a one-time callback code for HotelQR staff tokens',
+  request: { body: { content: { 'application/json': { schema: SsoExchangeSchema } } } },
+  responses: {
+    200: { description: 'HotelQR access and refresh session' },
+    401: { description: 'Code is invalid, expired, or already used' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/sso/callback',
+  tags: ['auth'],
+  summary: 'Complete the provider callback and redirect with a one-time HotelQR exchange code',
+  request: { query: z.object({ code: z.string(), state: z.string() }) },
+  responses: {
+    302: { description: 'Redirect to the staff SSO callback route' },
+    401: { description: 'State or provider identity rejected' },
+  },
+});
 
 /** POST /session — FR-GS-001 */
 registry.registerPath({

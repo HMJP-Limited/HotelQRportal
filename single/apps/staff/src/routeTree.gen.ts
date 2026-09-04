@@ -16,6 +16,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RunnerRouteImport } from './routes/runner'
+import { Route as SsoCallbackRouteImport } from './routes/sso.callback'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +53,11 @@ const RunnerRoute = RunnerRouteImport.update({
   path: '/runner',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SsoCallbackRoute = SsoCallbackRouteImport.update({
+  id: '/sso/callback',
+  path: '/sso/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -61,6 +67,7 @@ export interface FileRoutesByFullPath {
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
+  '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -70,6 +77,7 @@ export interface FileRoutesByTo {
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
+  '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -80,13 +88,29 @@ export interface FileRoutesById {
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
   '/runner': typeof RunnerRoute
+  '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/catalog' | '/kds' | '/login' | '/manager' | '/privacy' | '/runner'
+    | '/'
+    | '/catalog'
+    | '/kds'
+    | '/login'
+    | '/manager'
+    | '/privacy'
+    | '/runner'
+    | '/sso/callback'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/catalog' | '/kds' | '/login' | '/manager' | '/privacy' | '/runner'
+  to:
+    | '/'
+    | '/catalog'
+    | '/kds'
+    | '/login'
+    | '/manager'
+    | '/privacy'
+    | '/runner'
+    | '/sso/callback'
   id:
     | '__root__'
     | '/'
@@ -96,6 +120,7 @@ export interface FileRouteTypes {
     | '/manager'
     | '/privacy'
     | '/runner'
+    | '/sso/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -106,6 +131,7 @@ export interface RootRouteChildren {
   ManagerRoute: typeof ManagerRoute
   PrivacyRoute: typeof PrivacyRoute
   RunnerRoute: typeof RunnerRoute
+  SsoCallbackRoute: typeof SsoCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -159,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RunnerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sso/callback': {
+      id: '/sso/callback'
+      path: '/sso/callback'
+      fullPath: '/sso/callback'
+      preLoaderRoute: typeof SsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -170,6 +203,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManagerRoute: ManagerRoute,
   PrivacyRoute: PrivacyRoute,
   RunnerRoute: RunnerRoute,
+  SsoCallbackRoute: SsoCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

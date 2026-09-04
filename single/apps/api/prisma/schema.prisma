@@ -162,21 +162,42 @@ model QrToken {
 // ─── Staff ───
 
 model User {
-  id           String   @id @default(uuid())
-  propertyId   String?
-  email        String   @unique
-  name         String
-  passwordHash String?
-  ssoSubject   String?
-  status       String   @default("active")
-  mfaSecret    String?
-  createdAt    DateTime @default(now())
+  id             String   @id @default(uuid())
+  propertyId     String?
+  email          String   @unique
+  name           String
+  passwordHash   String?
+  ssoSubject     String?
+  ssoIssuer      String?
+  scimExternalId String?  @unique
+  status         String   @default("active")
+  mfaSecret      String?
+  createdAt      DateTime @default(now())
 
-  property        Property?        @relation(fields: [propertyId], references: [id])
-  roleAssignments RoleAssignment[]
-  staffShifts     StaffShift[]
+  property         Property?         @relation(fields: [propertyId], references: [id])
+  roleAssignments  RoleAssignment[]
+  staffShifts      StaffShift[]
+  ssoLoginAttempts SsoLoginAttempt[]
 
+  @@unique([ssoIssuer, ssoSubject])
   @@map("users")
+}
+
+model SsoLoginAttempt {
+  id               String    @id @default(uuid())
+  stateHash        String    @unique
+  codeVerifier     String
+  exchangeCodeHash String?   @unique
+  userId           String?
+  expiresAt        DateTime
+  completedAt      DateTime?
+  usedAt           DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("sso_login_attempts")
 }
 
 model RoleAssignment {

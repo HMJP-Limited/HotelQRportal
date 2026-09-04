@@ -33,6 +33,19 @@ export class AuthService {
       });
     }
 
+    return this.issueSession(user.id);
+  }
+
+  async issueSession(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { roleAssignments: true },
+    });
+    if (!user || user.status !== 'active') {
+      throw new UnauthorizedException({
+        error: { code: 'USER_INACTIVE', message: 'User not active' },
+      });
+    }
     const accessToken = this.jwtGuard.signJwt(
       { sub: user.id, email: user.email, type: 'access' },
       600, // 10 minutes
