@@ -1,0 +1,60 @@
+# SRS evidence audit
+
+The machine-readable evidence register is [`srs-evidence.json`](./srs-evidence.json). It covers all
+166 requirement rows in `docs-single/12-srs.md`, including the four `NFR-L10N` rows and the three
+human-bounded rows moved to Annex A.
+
+Run the completeness audit with:
+
+```sh
+cd single
+pnpm srs:audit
+```
+
+The normal CI command fails for missing/duplicate IDs, unknown statuses, or missing evidence paths.
+`pnpm srs:release` additionally fails while any P0 or NFR is marked `implementation_gap` or
+`pending_external`. The release command is intentionally red in this pre-production workspace.
+
+Status meanings:
+
+- `verified_local`: implementation plus local automated/configuration evidence exists; this is not
+  a live-provider or production claim.
+- `implementation_gap`: code or an operator surface required by the SRS is missing or partial.
+- `pending_external`: the repository side exists, but live, provider, human-review, or operational
+  evidence cannot be produced in this workspace.
+- `not_applicable`: the SRS row itself says the measure moved to Annex A.
+
+## Implementation findings, in delivery order
+
+| Requirement      | Concrete finding                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NFR-SEC-004`    | Access JWTs are short-lived, but the seven-day refresh JWT is stateless, replayable, and not rotated or revoked server-side.                                         |
+| `NFR-SEC-005`    | `AuthService` explicitly labels MFA as a placeholder; refund/comp roles are not MFA-gated.                                                                           |
+| `NFR-SEC-006`    | Approval thresholds exist, but no fresh MFA/password/WebAuthn step-up is required for the approving manager.                                                         |
+| `NFR-SEC-008`    | QR/network throttling and a global API throttle exist; staff-user keys and actionable abuse alerts do not.                                                           |
+| `NFR-SEC-009`    | Caddy config supplies CSP/HSTS/TLS headers, but generated script/style assets do not carry subresource-integrity metadata.                                           |
+| `NFR-SEC-013`    | Audit rows are written widely, but staff erasure mutates them and the database has no append-only update/delete guard.                                               |
+| `NFR-DESIGN-002` | Guards/services and SaaS preflight scope data, but no ORM-level tenant middleware provides the SRS's second enforcement layer.                                       |
+| `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
+| `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
+| `FR-FE-011`      | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
+| `FR-AC-011`      | Audit events are stored and appear in targeted privacy workflows; there is no general property-scoped query API/dashboard.                                           |
+| `FR-PA-003`      | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
+| `FR-KT-008`      | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
+| `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
+| `NFR-COMP-006`   | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
+| `NFR-MAINT-003`  | Structured logs and OpenTelemetry exist; a correlation ID is not explicitly propagated through HTTP, WebSocket, queue jobs, and provider calls.                      |
+| `NFR-L10N-004`   | Guest/staff translations exist, but neither surface sets document direction nor provides verified RTL layout behavior.                                               |
+
+Security and tenant-boundary findings precede feature expansion. The audit already found and closed
+a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
+evidence record only after the corresponding implementation and test land.
+
+## External gates
+
+The 12 `pending_external` rows cover monthly availability observation, backup/PITR and host-loss
+recovery drills, a real vault, hosted SAST/DAST/container/SBOM evidence, third-party penetration
+testing, human-reviewed allergen translations, provider-controlled 3-D Secure, deployed data
+residency, licensed FIRS certification/current-schema confirmation, the trusted hourly synthetic
+journey, and a quarterly restore drill. These cannot honestly be marked complete without a Git
+remote, central services, provider credentials, and a real canary property.

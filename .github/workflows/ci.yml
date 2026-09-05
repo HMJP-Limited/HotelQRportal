@@ -70,6 +70,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:unit
       - run: pnpm openapi
+      - run: pnpm srs:audit
 
   licence-check:
     name: Licence Check

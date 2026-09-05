@@ -216,9 +216,15 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
 
 ## Ordered next work
 
-1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
+1. Close the security/tenant-control gaps found by the SRS audit: rotating server-side refresh
+   sessions, mandatory MFA and step-up, per-user abuse controls, append-only audit enforcement, and
+   ORM-level tenant scoping.
+2. Close the remaining P0 application gaps: per-property integration/FIRS administration,
+   queryable audit history, deferred PSP capture, and thermal-printer fallback. Then address
+   property-level compliance retention/allergen policy, correlation propagation, and RTL.
+3. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
    provider-owned current schemas and credentials.
-2. Configure a Git remote and central non-production services, then run the committed supply-chain,
+4. Configure a Git remote and central non-production services, then run the committed supply-chain,
    backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
-3. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before
-   declaring the roadmap complete.
+5. Run `pnpm srs:release`; attach the external evidence and obtain SRS sign-off before declaring the
+   roadmap complete.

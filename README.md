@@ -26,6 +26,8 @@ On a minimal host without GNU Make, run `./scripts/verify.sh` directly.
 See [`IMPLEMENTATION-STATUS.md`](./IMPLEMENTATION-STATUS.md) for the verified current
 state and the ordered next work. The roadmap and SRS remain the source of truth for
 scope; implementation status must not be inferred from scaffolded route names alone.
+The requirement-by-requirement evidence register and its open-gap report live in
+[`docs-evidence/`](./docs-evidence/README.md).
 
 The production fleet overlay and operator runbooks are under
 [`single/config/fleet/`](./single/config/fleet/README.md) and

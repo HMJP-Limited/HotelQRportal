@@ -1,0 +1,473 @@
+{
+  "schemaVersion": 1,
+  "assessedAt": "2026-09-05",
+  "srs": "docs-single/12-srs.md",
+  "evidence": [
+    {
+      "key": "fr-gs-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-GS-001",
+        "FR-GS-002",
+        "FR-GS-003",
+        "FR-GS-004",
+        "FR-GS-005",
+        "FR-GS-006",
+        "FR-GS-007",
+        "FR-GS-008",
+        "FR-GS-009"
+      ],
+      "paths": [
+        "single/apps/api/src/menu/catalog-flow.integration.spec.ts",
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-cm-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-CM-001",
+        "FR-CM-002",
+        "FR-CM-003",
+        "FR-CM-004",
+        "FR-CM-005",
+        "FR-CM-006",
+        "FR-CM-007",
+        "FR-CM-008",
+        "FR-CM-009",
+        "FR-CM-010",
+        "FR-CM-011",
+        "FR-CM-012"
+      ],
+      "paths": [
+        "single/apps/api/src/menu/catalog-flow.integration.spec.ts",
+        "single/apps/api/src/menu"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-co-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-CO-001",
+        "FR-CO-002",
+        "FR-CO-003",
+        "FR-CO-004",
+        "FR-CO-005",
+        "FR-CO-006",
+        "FR-CO-007"
+      ],
+      "paths": [
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/cart"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-pa-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-PA-001",
+        "FR-PA-002",
+        "FR-PA-004",
+        "FR-PA-005",
+        "FR-PA-006",
+        "FR-PA-007"
+      ],
+      "paths": [
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/payment"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-pa-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["FR-PA-003"],
+      "paths": [
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/payment"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "fr-ol-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-OL-001",
+        "FR-OL-002",
+        "FR-OL-003",
+        "FR-OL-004",
+        "FR-OL-005",
+        "FR-OL-006"
+      ],
+      "paths": [
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/order"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-kt-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-KT-001",
+        "FR-KT-002",
+        "FR-KT-003",
+        "FR-KT-004",
+        "FR-KT-005",
+        "FR-KT-006",
+        "FR-KT-007",
+        "FR-KT-009",
+        "FR-KT-010"
+      ],
+      "paths": [
+        "single/apps/api/src/staff/staff.service.ts",
+        "single/apps/staff/src/routes/kds.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-kt-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["FR-KT-008"],
+      "paths": [
+        "single/apps/api/src/staff/staff.service.ts",
+        "single/apps/staff/src/routes/kds.tsx"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "fr-rn-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-RN-001",
+        "FR-RN-002",
+        "FR-RN-003",
+        "FR-RN-004",
+        "FR-RN-005",
+        "FR-RN-006",
+        "FR-RN-007"
+      ],
+      "paths": [
+        "single/apps/api/src/staff",
+        "single/apps/staff/src/routes/runner.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-mo-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-MO-001",
+        "FR-MO-002",
+        "FR-MO-003",
+        "FR-MO-004",
+        "FR-MO-005",
+        "FR-MO-006",
+        "FR-MO-007"
+      ],
+      "paths": [
+        "single/apps/api/src/manager/manager.integration.spec.ts",
+        "single/apps/staff/src/routes/manager.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-ac-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-AC-001",
+        "FR-AC-002",
+        "FR-AC-003",
+        "FR-AC-004",
+        "FR-AC-005",
+        "FR-AC-006",
+        "FR-AC-007",
+        "FR-AC-008",
+        "FR-AC-010",
+        "FR-AC-015",
+        "FR-AC-012",
+        "FR-AC-013",
+        "FR-AC-014"
+      ],
+      "paths": [
+        "single/apps/api/src/admin",
+        "single/apps/staff/src/routes/catalog.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-ac-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["FR-AC-009", "FR-AC-011"],
+      "paths": [
+        "single/apps/api/src/admin",
+        "single/apps/staff/src/routes/catalog.tsx"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "fr-pe-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-PE-001",
+        "FR-PE-002",
+        "FR-PE-003",
+        "FR-PE-004",
+        "FR-PE-005",
+        "FR-PE-006"
+      ],
+      "paths": [
+        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/guest/src/app/orders/[id]/live-order-tracker.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-sc-verified_local",
+      "status": "verified_local",
+      "requirements": ["FR-SC-001", "FR-SC-002", "FR-SC-003"],
+      "paths": [
+        "single/apps/api/src/service/service.integration.spec.ts",
+        "single/apps/guest/src/app/orders/[id]/live-order-tracker.tsx"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-fe-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-FE-001",
+        "FR-FE-002",
+        "FR-FE-003",
+        "FR-FE-004",
+        "FR-FE-005",
+        "FR-FE-006",
+        "FR-FE-007",
+        "FR-FE-008",
+        "FR-FE-009",
+        "FR-FE-012",
+        "FR-FE-013"
+      ],
+      "paths": [
+        "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
+        "single/apps/api/src/firs"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "fr-fe-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["FR-FE-010", "FR-FE-011"],
+      "paths": [
+        "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
+        "single/apps/api/src/firs"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "nfr-perf-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-PERF-001",
+        "NFR-PERF-002",
+        "NFR-PERF-003",
+        "NFR-PERF-004",
+        "NFR-PERF-007",
+        "NFR-PERF-008",
+        "NFR-PERF-009"
+      ],
+      "paths": ["single/load", "single/lighthouserc.cjs"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-perf-not_applicable",
+      "status": "not_applicable",
+      "requirements": ["NFR-PERF-005", "NFR-PERF-006"],
+      "paths": ["single/load", "single/lighthouserc.cjs"],
+      "note": "The SRS row explicitly moves this human-bounded measure to Annex A."
+    },
+    {
+      "key": "nfr-rel-pending_external",
+      "status": "pending_external",
+      "requirements": ["NFR-REL-001", "NFR-REL-005", "NFR-REL-006"],
+      "paths": ["single/config/backup", "single/apps/api/src/workers"],
+      "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
+    },
+    {
+      "key": "nfr-rel-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-REL-002",
+        "NFR-REL-003",
+        "NFR-REL-004",
+        "NFR-REL-007",
+        "NFR-REL-008"
+      ],
+      "paths": ["single/config/backup", "single/apps/api/src/workers"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-sec-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-SEC-001",
+        "NFR-SEC-002",
+        "NFR-SEC-003",
+        "NFR-SEC-007",
+        "NFR-SEC-014"
+      ],
+      "paths": ["single/config/security", "single/apps/api/src/auth"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-sec-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": [
+        "NFR-SEC-004",
+        "NFR-SEC-005",
+        "NFR-SEC-006",
+        "NFR-SEC-008",
+        "NFR-SEC-009",
+        "NFR-SEC-013"
+      ],
+      "paths": ["single/config/security", "single/apps/api/src/auth"],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "nfr-sec-pending_external",
+      "status": "pending_external",
+      "requirements": ["NFR-SEC-010", "NFR-SEC-011", "NFR-SEC-012"],
+      "paths": ["single/config/security", "single/apps/api/src/auth"],
+      "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
+    },
+    {
+      "key": "nfr-comp-pending_external",
+      "status": "pending_external",
+      "requirements": [
+        "NFR-COMP-001",
+        "NFR-COMP-004",
+        "NFR-COMP-010",
+        "NFR-COMP-007"
+      ],
+      "paths": [
+        "single/apps/api/src/admin/privacy.integration.spec.ts",
+        "single/config/backup"
+      ],
+      "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
+    },
+    {
+      "key": "nfr-comp-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["NFR-COMP-002", "NFR-COMP-006"],
+      "paths": [
+        "single/apps/api/src/admin/privacy.integration.spec.ts",
+        "single/config/backup"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "nfr-comp-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-COMP-003",
+        "NFR-COMP-005",
+        "NFR-COMP-008",
+        "NFR-COMP-009"
+      ],
+      "paths": [
+        "single/apps/api/src/admin/privacy.integration.spec.ts",
+        "single/config/backup"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-use-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-USE-001",
+        "NFR-USE-003",
+        "NFR-USE-004",
+        "NFR-USE-005"
+      ],
+      "paths": ["single/e2e", "single/apps/guest/src"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-use-not_applicable",
+      "status": "not_applicable",
+      "requirements": ["NFR-USE-002"],
+      "paths": ["single/e2e", "single/apps/guest/src"],
+      "note": "The SRS row explicitly moves this human-bounded measure to Annex A."
+    },
+    {
+      "key": "nfr-l10n-verified_local",
+      "status": "verified_local",
+      "requirements": ["NFR-L10N-001", "NFR-L10N-002", "NFR-L10N-003"],
+      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-l10n-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["NFR-L10N-004"],
+      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "nfr-maint-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-MAINT-001",
+        "NFR-MAINT-002",
+        "NFR-MAINT-004",
+        "NFR-MAINT-006"
+      ],
+      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-maint-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["NFR-MAINT-003"],
+      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    },
+    {
+      "key": "nfr-maint-pending_external",
+      "status": "pending_external",
+      "requirements": ["NFR-MAINT-005", "NFR-MAINT-007"],
+      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
+      "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
+    },
+    {
+      "key": "nfr-design-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "NFR-DESIGN-001",
+        "NFR-DESIGN-007",
+        "NFR-DESIGN-003",
+        "NFR-DESIGN-004",
+        "NFR-DESIGN-005",
+        "NFR-DESIGN-006"
+      ],
+      "paths": [
+        "single/apps/api/prisma/schema.prisma",
+        "single/apps/api/src/migrate.ts"
+      ],
+      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
+    },
+    {
+      "key": "nfr-design-implementation_gap",
+      "status": "implementation_gap",
+      "requirements": ["NFR-DESIGN-002"],
+      "paths": [
+        "single/apps/api/prisma/schema.prisma",
+        "single/apps/api/src/migrate.ts"
+      ],
+      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+    }
+  ]
+}
