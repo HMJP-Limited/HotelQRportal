@@ -198,9 +198,23 @@ model User {
   staffShifts      StaffShift[]
   ssoLoginAttempts SsoLoginAttempt[]
   refreshSessions  StaffRefreshSession[]
+  mfaEnrollment    MfaEnrollment?
 
   @@unique([ssoIssuer, ssoSubject])
   @@map("users")
+}
+
+model MfaEnrollment {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  secretEnvelope String
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("mfa_enrollments")
 }
 
 model StaffRefreshSession {
@@ -211,6 +225,7 @@ model StaffRefreshSession {
   expiresAt DateTime
   rotatedAt DateTime?
   revokedAt DateTime?
+  mfaAt     DateTime?
   createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -229,6 +244,7 @@ model SsoLoginAttempt {
   expiresAt        DateTime
   completedAt      DateTime?
   usedAt           DateTime?
+  mfaSatisfiedAt   DateTime?
   createdAt        DateTime  @default(now())
 
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)

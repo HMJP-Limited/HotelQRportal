@@ -15,6 +15,7 @@ async function main() {
       throw new Error(`${name} must contain at least 32 characters`);
   }
   validatePiiKey();
+  validateEncryptionKey('MFA_ENCRYPTION_KEY');
   for (const name of ['PSP_SECRET_KEY', 'S3_ACCESS_KEY', 'S3_SECRET_KEY', 'S3_BUCKET'])
     requiredSecret(name);
   validateProviders();
@@ -33,12 +34,16 @@ async function main() {
 }
 
 function validatePiiKey() {
-  const value = requiredSecret('PII_ENCRYPTION_KEY');
-  const key = Buffer.from(value, 'base64');
-  if (key.length !== 32 || key.toString('base64').replace(/=+$/, '') !== value.replace(/=+$/, ''))
-    throw new Error('PII_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+  validateEncryptionKey('PII_ENCRYPTION_KEY');
   const keyId = requiredSecret('PII_ENCRYPTION_KEY_ID');
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(keyId)) throw new Error('PII_ENCRYPTION_KEY_ID is invalid');
+}
+
+function validateEncryptionKey(name: string) {
+  const value = requiredSecret(name);
+  const key = Buffer.from(value, 'base64');
+  if (key.length !== 32 || key.toString('base64').replace(/=+$/, '') !== value.replace(/=+$/, ''))
+    throw new Error(`${name} must be a base64-encoded 32-byte key`);
 }
 
 function requiredUuid(name: string) {

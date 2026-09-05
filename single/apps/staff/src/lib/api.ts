@@ -24,6 +24,43 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
+  if (response.status === 403) {
+    const denied = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as any;
+    if (denied?.error?.code === 'STEP_UP_REQUIRED') {
+      let verified = await request(
+        '/api/v1/auth/mfa/step-up',
+        { method: 'POST', body: '{}' },
+        accessToken(),
+      );
+      const challenge = (await verified
+        .clone()
+        .json()
+        .catch(() => null)) as any;
+      if (challenge?.error?.code === 'MFA_CODE_REQUIRED') {
+        const code = window.prompt('Enter the six-digit code from your authenticator')?.trim();
+        if (code) {
+          verified = await request(
+            '/api/v1/auth/mfa/step-up',
+            { method: 'POST', body: JSON.stringify({ code }) },
+            accessToken(),
+          );
+        }
+      } else if (challenge?.error?.code === 'SSO_REAUTH_REQUIRED') {
+        clearSession();
+        window.location.assign('/staff/login');
+      }
+      if (verified.ok) {
+        const proof = (await verified.json()) as { stepUpToken: string };
+        const headers = new Headers(init.headers);
+        headers.set('x-step-up-token', proof.stepUpToken);
+        response = await request(path, { ...init, headers }, accessToken());
+      }
+    }
+  }
+
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as any;
     const message = body?.error?.message ?? body?.message ?? `Request failed (${response.status})`;

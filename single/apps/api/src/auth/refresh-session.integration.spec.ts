@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { MfaService } from './mfa.service.js';
 
 const prisma = new PrismaClient();
 let propertyId = '';
@@ -26,7 +27,7 @@ describe('NFR-SEC-004 rotating staff refresh sessions', () => {
       jwt: { secret: 'refresh-integration-secret-that-is-long-enough' },
     });
     jwtGuard = new JwtAuthGuard(prisma, new Reflector(), config);
-    auth = new AuthService(prisma, jwtGuard);
+    auth = new AuthService(prisma, jwtGuard, new MfaService(config));
   });
 
   it('rotates once, detects reuse, and revokes the entire token family', async () => {

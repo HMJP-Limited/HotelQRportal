@@ -32,7 +32,13 @@ describe('OIDC SSO authorization-code flow', () => {
         findFirst: vi.fn(async ({ where }) =>
           where.stateHash
             ? attempt
-            : { ...attempt, userId: 'user-1', completedAt: new Date(), usedAt: null },
+            : {
+                ...attempt,
+                userId: 'user-1',
+                completedAt: new Date(),
+                usedAt: null,
+                mfaSatisfiedAt: new Date(),
+              },
         ),
         updateMany: vi.fn(async () => ({ count: 1 })),
       },
@@ -42,6 +48,7 @@ describe('OIDC SSO authorization-code flow', () => {
         update: vi.fn(),
         create: vi.fn(),
       },
+      roleAssignment: { count: vi.fn(async () => 1) },
     };
     const auth = { issueSession: vi.fn(async () => ({ accessToken: 'access' })) };
     const audit = { log: vi.fn(async () => undefined) };
@@ -71,6 +78,7 @@ describe('OIDC SSO authorization-code flow', () => {
             sub: 'subject-1',
             email: 'admin@example.com',
             email_verified: true,
+            amr: ['pwd', 'mfa'],
           }),
         ),
     );
@@ -90,7 +98,7 @@ describe('OIDC SSO authorization-code flow', () => {
     );
     expect(exchangeCode.length).toBeGreaterThanOrEqual(32);
     await expect(service.exchange(exchangeCode)).resolves.toEqual({ accessToken: 'access' });
-    expect(auth.issueSession).toHaveBeenCalledWith('user-1');
+    expect(auth.issueSession).toHaveBeenCalledWith('user-1', expect.any(Number));
   });
 
   it('stays disabled until all server-side provider settings exist', () => {

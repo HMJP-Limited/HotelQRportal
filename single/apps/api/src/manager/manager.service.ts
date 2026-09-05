@@ -41,6 +41,7 @@ export class ManagerService {
     input: { action: ManagerAction; reason: string; amountMinor?: number },
     idempotencyKey: string,
     user: StaffUserData,
+    stepUpVerified = false,
   ) {
     const action = input.action;
     const reason = input.reason?.trim();
@@ -74,6 +75,11 @@ export class ManagerService {
           code: 'PARTIAL_FOLIO_REVERSAL_UNSUPPORTED',
           message: 'Room charges require a full reversal',
         },
+      });
+    }
+    if (amountMinor >= this.approvalThresholdMinor && !stepUpVerified) {
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Fresh MFA verification is required' },
       });
     }
 
@@ -127,7 +133,12 @@ export class ManagerService {
     return request.status === 'approved' ? this.execute(request.id) : request;
   }
 
-  async approve(requestId: string, reason: string | undefined, user: StaffUserData) {
+  async approve(
+    requestId: string,
+    reason: string | undefined,
+    user: StaffUserData,
+    stepUpVerified = false,
+  ) {
     const request = await this.requireRequest(requestId);
     if (!this.hasPropertyRole(user, request.propertyId, ['property_admin', 'group_admin'])) {
       throw new ForbiddenException({
@@ -138,6 +149,11 @@ export class ManagerService {
       });
     }
     if (request.status !== 'pending') return request;
+    if (request.amountMinor >= this.approvalThresholdMinor && !stepUpVerified) {
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Fresh MFA verification is required' },
+      });
+    }
     if (request.requestedBy === user.id && request.amountMinor >= this.approvalThresholdMinor) {
       throw new ForbiddenException({
         error: { code: 'DUAL_CONTROL_REQUIRED', message: 'Requester cannot approve this action' },

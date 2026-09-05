@@ -10,7 +10,15 @@ import {
   UpdateSessionLanguageSchema,
 } from './schemas/qr-session.js';
 import { GuestPropertyContextSchema, CurrencyDisplayInputSchema } from './schemas/property.js';
-import { SsoExchangeSchema, SsoStatusSchema } from './schemas/auth.js';
+import {
+  MfaConfirmationSchema,
+  MfaEnrollmentSchema,
+  MfaStepUpSchema,
+  RefreshSessionSchema,
+  SsoExchangeSchema,
+  SsoStatusSchema,
+  StaffLoginSchema,
+} from './schemas/auth.js';
 import {
   ScimListResponseSchema,
   ScimPatchSchema,
@@ -122,6 +130,57 @@ const LoyaltyAccountResponseSchema = z.object({
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/login',
+  tags: ['auth'],
+  summary: 'Create a staff session with password and required TOTP assurance',
+  request: { body: { content: { 'application/json': { schema: StaffLoginSchema } } } },
+  responses: {
+    200: { description: 'Staff access and rotating refresh session' },
+    401: { description: 'Credentials or authenticator code rejected' },
+    403: { description: 'Privileged staff must enroll an authenticator' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/mfa/enroll',
+  tags: ['auth'],
+  summary: 'Start password-reauthenticated TOTP enrollment',
+  request: { body: { content: { 'application/json': { schema: MfaEnrollmentSchema } } } },
+  responses: { 200: { description: 'Short-lived TOTP provisioning secret and URI' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/mfa/confirm',
+  tags: ['auth'],
+  summary: 'Confirm TOTP enrollment and create an MFA-assured session',
+  request: { body: { content: { 'application/json': { schema: MfaConfirmationSchema } } } },
+  responses: { 200: { description: 'Staff access and rotating refresh session' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/mfa/step-up',
+  tags: ['auth'],
+  summary: 'Issue a five-minute user-bound proof after fresh TOTP verification',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: MfaStepUpSchema } } } },
+  responses: { 200: { description: 'Short-lived step-up token' } },
+});
+for (const path of ['/api/v1/auth/refresh', '/api/v1/auth/logout'] as const) {
+  registry.registerPath({
+    method: 'post',
+    path,
+    tags: ['auth'],
+    summary:
+      path === '/api/v1/auth/refresh'
+        ? 'Rotate a staff refresh token and preserve MFA assurance'
+        : 'Revoke a staff refresh-token family',
+    request: { body: { content: { 'application/json': { schema: RefreshSessionSchema } } } },
+    responses: { 200: { description: 'Session operation completed' } },
+  });
+}
 
 registry.registerPath({
   method: 'post',

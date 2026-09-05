@@ -28,11 +28,15 @@ import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { ManagerService } from './manager.service.js';
+import { AuthService } from '../auth/auth.service.js';
 
 @Controller('api/v1/staff')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ManagerController {
-  constructor(private readonly managerService: ManagerService) {}
+  constructor(
+    private readonly managerService: ManagerService,
+    private readonly authService: AuthService,
+  ) {}
 
   @Post('orders/:id/manager-action')
   @Roles('manager', 'property_admin', 'group_admin')
@@ -40,9 +44,16 @@ export class ManagerController {
     @Param('id') orderId: string,
     @Body() body: { action: 'refund' | 'void' | 'comp'; reason: string; amountMinor?: number },
     @Headers('idempotency-key') idempotencyKey: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
     @CurrentUser() user: StaffUserData,
   ) {
-    return this.managerService.requestAction(orderId, body, idempotencyKey, user);
+    return this.managerService.requestAction(
+      orderId,
+      body,
+      idempotencyKey,
+      user,
+      this.authService.verifyStepUp(stepUpToken, user.id),
+    );
   }
 
   @Get('property/:id/manager-actions')
@@ -56,9 +67,15 @@ export class ManagerController {
   approve(
     @Param('id') requestId: string,
     @Body() body: { reason?: string },
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
     @CurrentUser() user: StaffUserData,
   ) {
-    return this.managerService.approve(requestId, body.reason, user);
+    return this.managerService.approve(
+      requestId,
+      body.reason,
+      user,
+      this.authService.verifyStepUp(stepUpToken, user.id),
+    );
   }
 
   @Post('manager-actions/:id/reject')

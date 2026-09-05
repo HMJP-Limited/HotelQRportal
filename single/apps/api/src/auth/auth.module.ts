@@ -9,6 +9,7 @@ import { ScimBearerGuard } from './scim.guard.js';
 import { ScimController } from './scim.controller.js';
 import { ScimService } from './scim.service.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { MfaService } from './mfa.service.js';
 
 @Module({
   imports: [AuditModule],
@@ -21,7 +22,8 @@ import { AuditModule } from '../audit/audit.module.js';
     GuestSessionGuard,
     JwtAuthGuard,
     RolesGuard,
+    MfaService,
   ],
-  exports: [AuthService, GuestSessionGuard, JwtAuthGuard, RolesGuard],
+  exports: [AuthService, GuestSessionGuard, JwtAuthGuard, RolesGuard, MfaService],
 })
 export class AuthModule {}

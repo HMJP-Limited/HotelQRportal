@@ -38,4 +38,5 @@ export interface StaffUserData {
   name: string;
   propertyId: string | null;
   roles: { role: string; propertyId: string; outletId?: string }[];
+  mfaAt?: number;
 }

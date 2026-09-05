@@ -15,6 +15,10 @@ export default () => ({
   jwt: {
     secret: process.env.JWT_SECRET,
   },
+  mfa: {
+    encryptionKey: process.env.MFA_ENCRYPTION_KEY,
+    issuer: process.env.MFA_ISSUER ?? 'HotelQR',
+  },
 
   sso: {
     issuer: process.env.SSO_OIDC_ISSUER ?? '',

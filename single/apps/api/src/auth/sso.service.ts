@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
-import { AuthService } from './auth.service.js';
+import { AuthService, MFA_ROLES } from './auth.service.js';
 import { AuditService } from '../audit/audit.service.js';
 
 interface OidcDiscovery {
@@ -23,6 +23,7 @@ interface OidcProfile {
   email?: unknown;
   email_verified?: unknown;
   name?: unknown;
+  amr?: unknown;
 }
 
 @Injectable()
@@ -98,6 +99,18 @@ export class SsoService {
       headers: { authorization: `Bearer ${accessToken}` },
     })) as OidcProfile;
     const user = await this.resolveUser(discovery.issuer, profile);
+    const privilegedAssignments = await this.prisma.roleAssignment.count({
+      where: { userId: user.id, role: { in: [...MFA_ROLES] } },
+    });
+    const upstreamMfa =
+      Array.isArray(profile.amr) &&
+      profile.amr.some(
+        (method) => typeof method === 'string' && ['mfa', 'otp', 'hwk', 'swk'].includes(method),
+      );
+    if (privilegedAssignments > 0 && !upstreamMfa) {
+      throw new UnauthorizedException('The identity provider must assert MFA for this staff role');
+    }
+    const mfaSatisfiedAt = upstreamMfa ? new Date() : null;
     const exchangeCode = randomBytes(48).toString('base64url');
     const completed = await this.prisma.ssoLoginAttempt.updateMany({
       where: { id: attempt.id, completedAt: null, expiresAt: { gt: new Date() } },
@@ -105,6 +118,7 @@ export class SsoService {
         userId: user.id,
         exchangeCodeHash: digest(exchangeCode),
         completedAt: new Date(),
+        mfaSatisfiedAt,
       },
     });
     if (completed.count !== 1) throw new UnauthorizedException('OIDC login was already completed');
@@ -137,7 +151,7 @@ export class SsoService {
       data: { usedAt: new Date(), codeVerifier: '' },
     });
     if (consumed.count !== 1) throw new UnauthorizedException('SSO exchange code was already used');
-    return this.auth.issueSession(attempt.userId);
+    return this.auth.issueSession(attempt.userId, attempt.mfaSatisfiedAt?.getTime());
   }
 
   private async resolveUser(issuer: string, profile: OidcProfile) {

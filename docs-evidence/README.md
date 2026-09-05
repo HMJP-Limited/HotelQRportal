@@ -28,8 +28,6 @@ Status meanings:
 
 | Requirement      | Concrete finding                                                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NFR-SEC-005`    | `AuthService` explicitly labels MFA as a placeholder; refund/comp roles are not MFA-gated.                                                                           |
-| `NFR-SEC-006`    | Approval thresholds exist, but no fresh MFA/password/WebAuthn step-up is required for the approving manager.                                                         |
 | `NFR-SEC-008`    | QR/network throttling and a global API throttle exist; staff-user keys and actionable abuse alerts do not.                                                           |
 | `NFR-SEC-009`    | Caddy config supplies CSP/HSTS/TLS headers, but generated script/style assets do not carry subresource-integrity metadata.                                           |
 | `NFR-SEC-013`    | Audit rows are written widely, but staff erasure mutates them and the database has no append-only update/delete guard.                                               |
@@ -51,6 +49,13 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `NFR-SEC-005`: privileged password sessions require encrypted TOTP enrollment and every login;
+  privileged OIDC sessions require an upstream `amr` MFA assertion. MFA assurance is preserved across
+  rotating refresh-token families. Unit and PostgreSQL integration tests cover enrollment, encryption,
+  login enforcement, SSO assurance, and refresh.
+- `NFR-SEC-006`: refund, void, and comp operations at or above the configured approval threshold require
+  a fresh, user-bound TOTP proof that expires after five minutes. The staff client performs the step-up
+  and safely retries the original request; manager integration tests prove the server-side denial path.
 - `NFR-SEC-004`: staff refresh credentials are random opaque tokens stored only as hashes,
   single-use rotated in PostgreSQL, family-revoked on reuse or logout, and rejected for inactive
   users. Integration tests prove rotation, replay detection, family revocation, and logout.

@@ -80,6 +80,7 @@ export class JwtAuthGuard implements CanActivate {
           propertyId: ra.propertyId,
           outletId: ra.outletId ?? undefined,
         })),
+        mfaAt: payload.mfaAt,
       };
 
       return true;
@@ -99,6 +100,7 @@ export class JwtAuthGuard implements CanActivate {
     iat: number;
     type?: string;
     email?: string;
+    mfaAt?: number;
   } {
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Malformed JWT');
@@ -128,6 +130,7 @@ export class JwtAuthGuard implements CanActivate {
       iat?: number;
       type?: string;
       email?: string;
+      mfaAt?: number;
     };
 
     if (!payload.sub || !payload.exp || !payload.iat) {
@@ -143,6 +146,7 @@ export class JwtAuthGuard implements CanActivate {
       iat: number;
       type?: string;
       email?: string;
+      mfaAt?: number;
     };
   }
 

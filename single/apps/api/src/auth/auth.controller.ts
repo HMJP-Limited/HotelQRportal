@@ -1,11 +1,27 @@
-import { Controller, Post, Body, Get, HttpCode, Query, Res } from '@nestjs/common';
+import { Controller, Post, Body, Get, HttpCode, Query, Res, UseGuards } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
-import { SsoExchangeSchema } from '@hotelqr/contracts';
-import type { SsoExchange } from '@hotelqr/contracts';
+import {
+  MfaConfirmationSchema,
+  MfaEnrollmentSchema,
+  MfaStepUpSchema,
+  RefreshSessionSchema,
+  SsoExchangeSchema,
+  StaffLoginSchema,
+} from '@hotelqr/contracts';
+import type {
+  MfaConfirmation,
+  MfaEnrollment,
+  MfaStepUp,
+  RefreshSession,
+  SsoExchange,
+  StaffLogin,
+} from '@hotelqr/contracts';
 import { AuthService } from './auth.service.js';
 import { Public } from './public.decorator.js';
 import { SsoService } from './sso.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 
 @Controller('api/v1/auth')
 export class AuthController {
@@ -17,21 +33,45 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body() body: { email: string; password: string }) {
-    return this.authService.login(body.email, body.password);
+  async login(@Body(new ZodValidationPipe(StaffLoginSchema)) body: StaffLogin) {
+    return this.authService.login(body.email, body.password, body.mfaCode);
+  }
+
+  @Public()
+  @Post('mfa/enroll')
+  @HttpCode(200)
+  enrollMfa(@Body(new ZodValidationPipe(MfaEnrollmentSchema)) body: MfaEnrollment) {
+    return this.authService.startMfaEnrollment(body.email, body.password);
+  }
+
+  @Public()
+  @Post('mfa/confirm')
+  @HttpCode(200)
+  confirmMfa(@Body(new ZodValidationPipe(MfaConfirmationSchema)) body: MfaConfirmation) {
+    return this.authService.confirmMfaEnrollment(body.email, body.password, body.code);
+  }
+
+  @Post('mfa/step-up')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  stepUp(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(MfaStepUpSchema)) body: MfaStepUp,
+  ) {
+    return this.authService.stepUp(user.id, body.code, user.mfaAt);
   }
 
   @Public()
   @Post('refresh')
   @HttpCode(200)
-  async refresh(@Body() body: { refreshToken: string }) {
+  async refresh(@Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession) {
     return this.authService.refresh(body.refreshToken);
   }
 
   @Public()
   @Post('logout')
   @HttpCode(200)
-  async logout(@Body() body: { refreshToken: string }) {
+  async logout(@Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession) {
     return this.authService.logout(body.refreshToken);
   }
 

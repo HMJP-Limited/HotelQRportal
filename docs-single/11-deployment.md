@@ -497,7 +497,10 @@ Set `SSO_OIDC_ISSUER`, `SSO_OIDC_CLIENT_ID`, `SSO_OIDC_CLIENT_SECRET`,
 the hotel's role-mapping policy is approved. If JIT is enabled, set `SSO_DEFAULT_PROPERTY_ID` and
 an explicit least-privilege `SSO_DEFAULT_ROLE`; `front_desk` is the shipped default. HotelQR uses
 authorization code + PKCE, stores state server-side for ten minutes, requires a verified email,
-and returns provider tokens only to the API process.
+and returns provider tokens only to the API process. Configure the provider's UserInfo response to
+include the standard `amr` claim. Managers and administrators are rejected unless `amr` contains
+`mfa`, `otp`, `hwk`, or `swk`; a high-risk operation more than five minutes after that assertion
+requires the staff member to sign in with company SSO again.
 
 For lifecycle automation, generate an independent 32-or-more-character `SCIM_BEARER_TOKEN` and
 configure the IdP base URL as `https://order.<hotelbrand>.com/api/v1/scim/v2`. SCIM users are

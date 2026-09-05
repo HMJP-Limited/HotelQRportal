@@ -317,6 +317,8 @@
         "NFR-SEC-002",
         "NFR-SEC-003",
         "NFR-SEC-004",
+        "NFR-SEC-005",
+        "NFR-SEC-006",
         "NFR-SEC-007",
         "NFR-SEC-014"
       ],
@@ -326,13 +328,7 @@
     {
       "key": "nfr-sec-implementation_gap",
       "status": "implementation_gap",
-      "requirements": [
-        "NFR-SEC-005",
-        "NFR-SEC-006",
-        "NFR-SEC-008",
-        "NFR-SEC-009",
-        "NFR-SEC-013"
-      ],
+      "requirements": ["NFR-SEC-008", "NFR-SEC-009", "NFR-SEC-013"],
       "paths": ["single/config/security", "single/apps/api/src/auth"],
       "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
