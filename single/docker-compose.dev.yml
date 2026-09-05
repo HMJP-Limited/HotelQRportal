@@ -76,6 +76,12 @@ services:
       - '${HOTELQR_GUEST_PORT:-3000}:3000'
       - '${HOTELQR_API_PORT:-3001}:3001'
       - '${HOTELQR_STAFF_PORT:-3002}:3002'
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-guest
+          - hotelqrportal-api
+          - hotelqrportal-staff
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -231,6 +231,23 @@ Per-hotel config lifecycle:
 4. Wire branded subdomain (Cloudflare CNAME) → VPS IP; DNS auto via Caddy's ACME EAB
    or Cloudflare API.
 
+### 3.1 Cloudflare Tunnel origin naming
+
+Cloudflare Tunnel ingress must never target `localhost`, `127.0.0.1`, or an ephemeral container
+IP. Run `cloudflared` on the HotelQR Docker network and use one stable, unique internal DNS name
+per public service:
+
+| Service                          | Docker-network origin             |
+| -------------------------------- | --------------------------------- |
+| Guest portal                     | `http://hotelqrportal-guest:3000` |
+| API, WebSocket, and PSP webhooks | `http://hotelqrportal-api:3001`   |
+| Staff/admin portal               | `http://hotelqrportal-staff:3002` |
+
+The development Compose file assigns these aliases explicitly. A containerized tunnel must join
+the `hotelqr-dev_default` network (or the corresponding explicitly named production network) so
+Docker DNS can resolve them. Do not publish PostgreSQL, Valkey, or object-storage endpoints through
+the tunnel.
+
 ## 4. Central update flow — "every Docker picks it up on restart"
 
 ### 4.1 One image, one tag strategy
