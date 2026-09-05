@@ -58,7 +58,7 @@ function SsoCallbackPage() {
             <p className="form-error" role="alert">
               {error}
             </p>
-            <a href="/staff/login">Return to sign in</a>
+            <a href="/login">Return to sign in</a>
           </>
         ) : (
           <p>Verifying your one-time SSO response…</p>

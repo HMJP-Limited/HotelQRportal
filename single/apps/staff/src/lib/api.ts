@@ -50,7 +50,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
         }
       } else if (challenge?.error?.code === 'SSO_REAUTH_REQUIRED') {
         clearSession();
-        window.location.assign('/staff/login');
+        window.location.assign('/login');
       }
       if (verified.ok) {
         const proof = (await verified.json()) as { stepUpToken: string };
@@ -66,7 +66,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const message = body?.error?.message ?? body?.message ?? `Request failed (${response.status})`;
     if (response.status === 401) {
       clearSession();
-      window.location.assign('/staff/login');
+      window.location.assign('/login');
     }
     throw new ApiError(response.status, message);
   }

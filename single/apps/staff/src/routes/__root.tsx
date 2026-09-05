@@ -44,7 +44,7 @@ function RootLayout() {
           <button
             onClick={async () => {
               await revokeSession();
-              window.location.assign('/staff/login');
+              window.location.assign('/login');
             }}
           >
             {t('account.signOut')}

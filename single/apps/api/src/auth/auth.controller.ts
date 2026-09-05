@@ -102,9 +102,9 @@ export class AuthController {
     @Res() reply: FastifyReply,
   ) {
     if (providerError)
-      return reply.redirect(`/staff/sso/callback?error=${encodeURIComponent(providerError)}`);
+      return reply.redirect(`/sso/callback?error=${encodeURIComponent(providerError)}`);
     const exchangeCode = await this.ssoService.callback(code, state);
-    return reply.redirect(`/staff/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
+    return reply.redirect(`/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
   }
 
   @Public()

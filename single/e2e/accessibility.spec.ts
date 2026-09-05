@@ -21,7 +21,7 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expectNoWcagViolations(page);
 
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
   await page.goto(`${staffBase}/login`);
   await expect(page.getByRole('heading', { name: 'HotelQR Staff' })).toBeVisible();
   await expectNoWcagViolations(page);
@@ -30,7 +30,7 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
 test('authenticated manager and privacy workspaces have no automated WCAG A/AA violations', async ({
   page,
 }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   const accessToken = process.env.E2E_STAFF_ACCESS_TOKEN;
