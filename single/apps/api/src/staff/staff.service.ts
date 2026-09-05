@@ -77,6 +77,9 @@ export class StaffService {
           },
         },
         events: { orderBy: { createdAt: 'desc' }, take: 1 },
+        printJob: {
+          select: { status: true, attempts: true, lastError: true, printedAt: true },
+        },
       },
       orderBy: { placedAt: 'asc' },
     });

@@ -33,6 +33,7 @@ import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { AllergyChatModule } from './allergy-chat/allergy-chat.module.js';
 import { WarehouseModule } from './warehouse/warehouse.module.js';
 import { IntegrationConfigModule } from './integrations/integration-config.module.js';
+import { PrinterModule } from './printer/printer.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
@@ -69,6 +70,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     AllergyChatModule,
     WarehouseModule,
     IntegrationConfigModule,
+    PrinterModule,
     PrismaModule,
     // Sprint M-1
     AuthModule,

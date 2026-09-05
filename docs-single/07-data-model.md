@@ -144,6 +144,13 @@ language, allergen tags, modifiers, price), `quantity`, `unit_price_cents`,
 system), `actor_id?`, `note?`, `revision`, `created_at`. Drives status history,
 SLA/analytics, and the client re-sync protocol.
 
+### `PrintJob` (durable thermal fallback)
+
+`id`, `property_id`, `outlet_id`, `order_id` (unique), `provider`, `endpoint`, `payload`
+(immutable ESC/POS bytes), `payload_hash`, `status` (pending|printing|failed|printed|dlq),
+`attempts`, `next_attempt_at?`, `last_error?`, `printed_at?`, timestamps. Synthetic and
+unreleased scheduled orders never create jobs. Retries reuse the same bytes and idempotency key.
+
 ### `Payment`
 
 `id`, `order_id`, `method` (room_charge|card), `provider` (pms|paystack|flutterwave|stripe|adyen|…),

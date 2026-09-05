@@ -24,6 +24,7 @@ import { effectivePriceMinor } from '../menu/promotion.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { PrinterService } from '../printer/printer.service.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 
@@ -63,6 +64,7 @@ export class OrderService {
     config: ConfigService,
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly loyalty?: LoyaltyService,
+    @Optional() private readonly printers?: PrinterService,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
@@ -143,6 +145,7 @@ export class OrderService {
     await this.completePlacementSideEffects(order, guestSessionId, input);
     if (createdNow && order.status === 'placed' && !order.isSynthetic) {
       await this.realtime?.publishPlacedOrder(order.id);
+      await this.printers?.enqueueOrder(order.id);
     }
     return this.getOrder(order.id, guestSessionId);
   }

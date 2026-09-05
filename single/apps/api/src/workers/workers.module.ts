@@ -19,6 +19,8 @@ import { PmsScheduler } from './pms.scheduler.js';
 import { FirsScheduler } from './firs.scheduler.js';
 import { WebhookProcessor } from './webhook.processor.js';
 import { WebhookScheduler } from './webhook.scheduler.js';
+import { PrinterProcessor } from './printer.processor.js';
+import { PrinterScheduler } from './printer.scheduler.js';
 
 @Module({
   imports: [
@@ -63,6 +65,7 @@ import { WebhookScheduler } from './webhook.scheduler.js';
       name: 'payment',
     }),
     BullModule.registerQueue({ name: 'webhook' }),
+    BullModule.registerQueue({ name: 'printer' }),
   ],
   providers: [
     PmsProcessor,
@@ -75,6 +78,8 @@ import { WebhookScheduler } from './webhook.scheduler.js';
     FirsScheduler,
     WebhookProcessor,
     WebhookScheduler,
+    PrinterProcessor,
+    PrinterScheduler,
   ],
   exports: [BullModule],
 })

@@ -20,6 +20,7 @@ const directPropertyModels = new Set([
   'PropertyIntegrationConfig',
   'AuditLog',
   'FinancialArchive',
+  'PrintJob',
 ]);
 
 const scopedOperations = new Set([

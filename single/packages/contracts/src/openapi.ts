@@ -951,6 +951,16 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/staff/orders/{id}/print/retry',
+  tags: ['staff'],
+  summary: 'Retry a failed or DLQ thermal kitchen ticket',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: { 200: { description: 'Print job queued or already printed' } },
+});
+
 /** POST /cart/items — FR-CO-001/CO-002 */
 registry.registerPath({
   method: 'post',

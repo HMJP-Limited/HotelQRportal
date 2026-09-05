@@ -124,11 +124,12 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 
 ### Manager/ops
 
-| Method | Path                              | Purpose                                                                  |
-| ------ | --------------------------------- | ------------------------------------------------------------------------ |
-| `POST` | `/staff/orders/{id}/refund`       | Refund/void with reason. Idempotent. Large comps require approval scope. |
-| `GET`  | `/staff/property/{id}/live`       | Live overview across outlets.                                            |
-| `GET`  | `/staff/outlet/{id}/shift-report` | End-of-shift report.                                                     |
+| Method | Path                              | Purpose                                                                      |
+| ------ | --------------------------------- | ---------------------------------------------------------------------------- |
+| `POST` | `/staff/orders/{id}/refund`       | Refund/void with reason. Idempotent. Large comps require approval scope.     |
+| `GET`  | `/staff/property/{id}/live`       | Live overview across outlets.                                                |
+| `GET`  | `/staff/outlet/{id}/shift-report` | End-of-shift report.                                                         |
+| `POST` | `/staff/orders/{id}/print/retry`  | Reset a failed/DLQ thermal print job; automatic dispatch remains idempotent. |
 
 ## 3. Admin REST
 
@@ -158,6 +159,11 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 | `GET`                 | `/admin/privacy/consents`                          | Consent register — every `ConsentRecord` with version, grant, and withdrawal state (`FR-AC-015`).                                                                                                                           |
 | `POST`                | `/admin/privacy/dsar/export`                       | Export all data held for a staff user.                                                                                                                                                                                      |
 | `POST`                | `/admin/privacy/dsar/erase`                        | Erase a staff user's mutable personal data, pseudonymise operational identifiers, and append the decision without modifying retained audit evidence.                                                                        |
+
+When a property's printer integration is enabled, every eligible newly placed or released
+ticket is rendered to immutable ESC/POS bytes and dispatched through the configured HTTPS
+printer gateway. The database outbox retries five times before DLQ; the KDS exposes retry
+status and a browser-print fallback.
 
 ## 4. Public webhooks (group integrations, v1)
 

@@ -29,7 +29,6 @@ Status meanings:
 | Requirement | Concrete finding                                                                                                                       |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `FR-PA-003` | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path. |
-| `FR-KT-008` | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                            |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
@@ -37,6 +36,13 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `FR-KT-008`: enabled Epson/Star properties receive one durable print job per eligible order.
+  The renderer produces immutable, hashed ESC/POS bytes with destination, modifiers, prominent
+  allergens, and instructions; the HTTPS gateway receives a stable idempotency key and only a
+  managed credential reference. A five-second worker catches newly paid/scheduled releases,
+  retries to DLQ, and excludes synthetic orders. KDS staff can see state, retry, or invoke browser
+  print. Unit and PostgreSQL tests prove control-byte safety, idempotency, retry-byte identity,
+  outage recovery, and synthetic exclusion.
 - `FR-AC-009`, `FR-FE-010`, `FR-FE-011`: property admins have a tenant-scoped Integrations
   surface for PMS, PSP, ESC/POS printer, and FIRS provider/mode/schedule settings. Contracts
   accept only managed-vault references, audit records mask those references, PSP selection is

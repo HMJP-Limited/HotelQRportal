@@ -95,7 +95,11 @@ export const PropertyIntegrationConfigSchema = z
     pspProvider: z.enum(['paystack', 'flutterwave']),
     pspCredentialsRef: CredentialReferenceSchema.nullable(),
     printerProvider: z.enum(['none', 'epson_escpos', 'star_escpos']),
-    printerEndpoint: z.string().url().nullable(),
+    printerEndpoint: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith('https://'), 'Printer endpoint must use HTTPS')
+      .nullable(),
     printerCredentialsRef: CredentialReferenceSchema.nullable(),
   })
   .strict()

@@ -119,24 +119,21 @@
         "FR-KT-005",
         "FR-KT-006",
         "FR-KT-007",
+        "FR-KT-008",
         "FR-KT-009",
         "FR-KT-010"
       ],
       "paths": [
+        "single/apps/api/prisma/migrations/20260905190000_thermal_print_jobs/migration.sql",
+        "single/apps/api/src/printer/printer.integration.spec.ts",
+        "single/apps/api/src/printer/printer.service.spec.ts",
+        "single/apps/api/src/printer/printer.service.ts",
+        "single/apps/api/src/workers/printer.processor.ts",
+        "single/apps/api/src/workers/printer.scheduler.ts",
         "single/apps/api/src/staff/staff.service.ts",
         "single/apps/staff/src/routes/kds.tsx"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-kt-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-KT-008"],
-      "paths": [
-        "single/apps/api/src/staff/staff.service.ts",
-        "single/apps/staff/src/routes/kds.tsx"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-rn-verified_local",

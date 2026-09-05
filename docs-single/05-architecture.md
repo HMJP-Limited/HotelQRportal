@@ -144,8 +144,11 @@ the API using the monotonic `revision` protocol (NFR-REL-002).
 - **SMS**: **Termii** (default Nigeria) — sender ID per property; GSM 7-bit; per-guest
   opt-out.
 - **Web Push**: VAPID service-worker push (`runner.at_door`, `order.ready`, tip prompt).
-- **Kitchen**: Epson/Star thermal printers (ePOS-ESC/POS / WebPRNT) or our own KDS route as
-  the primary.
+- **Kitchen**: Epson/Star thermal printers through a credential-referenced HTTPS gateway.
+  The API persists immutable ESC/POS payload bytes and a SHA-256 hash before dispatch; a
+  five-second worker retries with one stable idempotency key, moves exhausted jobs to DLQ,
+  and excludes synthetic/unreleased orders. KDS operators see job state, can retry, or use
+  browser print. Our own KDS route remains available as the primary.
 
 All integration calls are made in workers, idempotent under `Idempotency-Key`, with retry +
 backoff + DLQ + reconciliation. A failed external dependency never blocks order creation —
