@@ -169,7 +169,9 @@ Exit criteria: ready to onboard **many hotels in parallel** with a repeatable pr
 - **Multi-tenant SaaS consolidation variant** (optional): collapse the per-hotel fleet into
   a single multi-tenant cluster once N hotels justify the consolidation — see
   [`../docs-saas/`](../docs-saas/). The shared `propertyId` discipline means this is an
-  ops change, not an app rewrite.
+  ops change, not an app rewrite. The implemented cluster boundary is one hotel group because
+  payment, tax, PMS, and identity connectors remain cluster-configured; unrelated operators require
+  property/group-scoped connector credentials before sharing a cluster.
 - BI/data-warehouse export; native guest mobile app (loyalty-led).
 - SSO-driven staff scheduling; reservations handoff to PMS.
 

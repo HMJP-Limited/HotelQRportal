@@ -1,0 +1,80 @@
+name: hotelqr-saas
+
+services:
+  migrate:
+    image: ${HOTELQR_API_IMAGE:?Set HOTELQR_API_IMAGE to an immutable digest}
+    env_file: ${SAAS_ENV_FILE:-saas.env}
+    environment:
+      PRISMA_SCHEMA_PATH: /app/apps/api/prisma/schema.prisma
+    command: ['node', 'apps/api/dist/migrate.js']
+    restart: 'no'
+
+  tenant-preflight:
+    image: ${HOTELQR_API_IMAGE:?Set HOTELQR_API_IMAGE to an immutable digest}
+    env_file: ${SAAS_ENV_FILE:-saas.env}
+    command: ['node', 'apps/api/dist/saas-preflight.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  tenant-provision:
+    profiles: [provision]
+    image: ${HOTELQR_API_IMAGE:?Set HOTELQR_API_IMAGE to an immutable digest}
+    env_file: ${SAAS_ENV_FILE:-saas.env}
+    command: ['node', 'apps/api/dist/provision-tenant.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  api:
+    image: ${HOTELQR_API_IMAGE:?Set HOTELQR_API_IMAGE to an immutable digest}
+    env_file: ${SAAS_ENV_FILE:-saas.env}
+    restart: unless-stopped
+    deploy:
+      replicas: ${SAAS_API_REPLICAS:-3}
+      update_config:
+        order: start-first
+        failure_action: rollback
+      rollback_config:
+        order: stop-first
+    depends_on:
+      tenant-preflight:
+        condition: service_completed_successfully
+
+  guest:
+    image: ${HOTELQR_GUEST_IMAGE:?Set HOTELQR_GUEST_IMAGE to an immutable digest}
+    environment:
+      API_URL: http://api:3001
+    restart: unless-stopped
+    deploy:
+      replicas: ${SAAS_GUEST_REPLICAS:-2}
+      update_config:
+        order: start-first
+        failure_action: rollback
+    depends_on:
+      api:
+        condition: service_started
+
+  edge:
+    image: ${HOTELQR_EDGE_IMAGE:?Set HOTELQR_EDGE_IMAGE to an immutable digest}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS}
+      API_UPSTREAM: api:3001
+      GUEST_UPSTREAM: guest:3000
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - guest
+
+volumes:
+  caddy_data:
+  caddy_config:

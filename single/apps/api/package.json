@@ -12,6 +12,8 @@
     "start:prod": "NODE_ENV=production node dist/main.js",
     "migrate": "node dist/migrate.js",
     "bootstrap:admin": "node dist/bootstrap-admin.js",
+    "saas:preflight": "node dist/saas-preflight.js",
+    "saas:provision-tenant": "node dist/provision-tenant.js",
     "seed:performance": "node dist/seed-performance.js",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",

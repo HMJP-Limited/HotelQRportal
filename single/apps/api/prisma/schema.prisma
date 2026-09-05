@@ -39,6 +39,7 @@ model Property {
   webhookEvents        WebhookEvent[]
   loyaltyAccounts      LoyaltyAccount[]
   reservationHandoffs  ReservationHandoff[]
+  roleAssignments      RoleAssignment[]
 
   @@map("properties")
 }
@@ -227,8 +228,10 @@ model RoleAssignment {
   scope      String?
   createdAt  DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
 
+  @@index([propertyId, role])
   @@map("role_assignments")
 }
 

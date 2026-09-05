@@ -52,10 +52,26 @@ export class AdminPropertyService {
   ) {}
 
   async list(user: StaffUserData) {
-    const isGroupAdmin = user.roles.some((assignment) => assignment.role === 'group_admin');
     const propertyIds = [...new Set(user.roles.map((assignment) => assignment.propertyId))];
+    const groupAdminPropertyIds = user.roles
+      .filter((assignment) => assignment.role === 'group_admin')
+      .map((assignment) => assignment.propertyId);
+    const anchors = groupAdminPropertyIds.length
+      ? await this.prisma.property.findMany({
+          where: { id: { in: groupAdminPropertyIds } },
+          select: { groupId: true },
+        })
+      : [];
+    const groupIds = [
+      ...new Set(anchors.flatMap((property) => (property.groupId ? [property.groupId] : []))),
+    ];
     return this.prisma.property.findMany({
-      where: isGroupAdmin ? {} : { id: { in: propertyIds } },
+      where: {
+        OR: [
+          { id: { in: propertyIds } },
+          ...(groupIds.length ? [{ groupId: { in: groupIds } }] : []),
+        ],
+      },
       include: { outlets: true, _count: { select: { rooms: true, menuItems: true } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -71,8 +87,25 @@ export class AdminPropertyService {
     return property;
   }
 
-  async create(data: CreateProperty) {
+  async create(data: CreateProperty, actor?: StaffUserData) {
+    if (actor) await this.assertGroupCreationScope(data.groupId, actor);
     return this.prisma.property.create({ data: data as any });
+  }
+
+  private async assertGroupCreationScope(groupId: string | undefined, actor: StaffUserData) {
+    const anchors = actor.roles
+      .filter((assignment) => assignment.role === 'group_admin')
+      .map((assignment) => assignment.propertyId);
+    const properties = await this.prisma.property.findMany({
+      where: { id: { in: anchors } },
+      select: { groupId: true },
+    });
+    const allowed = new Set(
+      properties.flatMap((property) => (property.groupId ? [property.groupId] : [])),
+    );
+    if ((groupId && !allowed.has(groupId)) || (!groupId && allowed.size > 0)) {
+      throw new ForbiddenException('A group admin can only create properties in their own group');
+    }
   }
 
   async update(id: string, data: UpdateProperty, actorId?: string) {

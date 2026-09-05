@@ -32,3 +32,7 @@ The production fleet overlay and operator runbooks are under
 [`single/config/backup/`](./single/config/backup/README.md). They require real GHCR,
 Portainer, backup, telemetry, and canary values; sample placeholders are intentionally
 rejected.
+
+The optional centrally operated, group-isolated SaaS variant is documented in
+[`docs-saas/`](./docs-saas/README.md). It consolidates properties belonging to one hotel group; it
+does not place unrelated legal operators behind shared cluster-level provider credentials.

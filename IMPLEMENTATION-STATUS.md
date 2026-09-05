@@ -10,10 +10,10 @@ Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application sl
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
 promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
 display-currency, enterprise-identity, and public-webhook foundations are implemented. Phase 3/v2
-now includes split payments, the first-party loyalty ledger, and a native rewards app. This is still a
-pre-production build: provider certification, central fleet services, a real canary property, and
-the release/rollback evidence that depends on those systems remain external launch gates. Phase
-3/v2 remains in progress.
+now includes all listed application slices and the optional group-isolated SaaS deployment variant.
+This is still a pre-production build: provider certification, central fleet services, a real canary
+property, and the release/rollback evidence that depends on those systems remain external launch
+gates. Phase 3/v2 remains in progress until that external evidence is complete.
 
 ## Verified locally
 
@@ -22,8 +22,8 @@ the release/rollback evidence that depends on those systems remain external laun
 - Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 59 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 54 PostgreSQL-backed
-  acceptance tests pass.
+- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 56
+  PostgreSQL-backed acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
   manager scheduling/analytics, public WCAG checks, and authenticated WCAG checks across Catalog,
@@ -185,6 +185,12 @@ the release/rollback evidence that depends on those systems remain external laun
   service requests, and loyalty entries under at-least-once warehouse semantics. The export is
   audited and explicitly omits guest/session/location free text, buyer/member identity, staff IDs,
   credentials, idempotency material, and provider references/raw payloads.
+- The optional SaaS deployment variant consolidates the properties of one hotel group behind
+  replicated API/guest services and external TLS PostgreSQL, Valkey, and object storage. A one-shot
+  startup gate rejects ungrouped or foreign-group data; group-admin authorization, property listing,
+  creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
+  provisioning and digest-pinned compose/runbook assets are included. Unrelated legal operators are
+  intentionally excluded while provider credentials remain cluster-level.
 
 ## External and remaining gates
 
@@ -205,17 +211,14 @@ the release/rollback evidence that depends on those systems remain external laun
 - The public hourly synthetic order remains disabled until a trusted synthetic credential can mark
   the order server-side; the existing read-only probe and application suppression must not be
   weakened by accepting a client-controlled `isSynthetic` flag.
-- The provider-dependent Phase 2/v1 gates and remaining Phase 3/v2 roadmap scope remain to be built
-  and verified.
+- The provider-dependent Phase 2/v1 gates and external Phase 3/v2 deployment evidence remain to be
+  completed and verified.
 
 ## Ordered next work
 
 1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
    provider-owned current schemas and credentials.
-2. Continue Phase 3/v2 with the optional SaaS deployment variant. Split payments, loyalty checkout
-   and native rewards, broader QR services, runner route balancing, proof of delivery, allergy chat,
-   privacy-safe warehouse export, and reservation handoff are implemented.
-3. Configure a Git remote and central non-production services, then run the committed supply-chain,
+2. Configure a Git remote and central non-production services, then run the committed supply-chain,
    backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
-4. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before
+3. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before
    declaring the roadmap complete.

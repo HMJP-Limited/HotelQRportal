@@ -41,13 +41,16 @@ export class RolesGuard implements CanActivate {
     }
 
     const scope = await this.resolveScope(request);
-    const hasRole = user.roles.some((assignment) => {
+    let hasRole = user.roles.some((assignment) => {
       if (!requiredRoles.includes(assignment.role)) return false;
-      if (assignment.role === 'group_admin' || !scope) return true;
+      if (!scope) return true;
       if (assignment.propertyId !== scope.propertyId) return false;
       if (!assignment.outletId) return true;
       return Boolean(scope.outletId && assignment.outletId === scope.outletId);
     });
+    if (!hasRole && scope && requiredRoles.includes('group_admin')) {
+      hasRole = await this.hasGroupScope(user, scope.propertyId);
+    }
     if (!hasRole) {
       throw new ForbiddenException({
         error: {
@@ -58,6 +61,22 @@ export class RolesGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  private async hasGroupScope(user: StaffUserData, targetPropertyId: string) {
+    const anchors = user.roles
+      .filter((assignment) => assignment.role === 'group_admin')
+      .map((assignment) => assignment.propertyId);
+    if (!anchors.length) return false;
+    const properties = await this.prisma.property.findMany({
+      where: { id: { in: [...anchors, targetPropertyId] } },
+      select: { id: true, groupId: true },
+    });
+    const target = properties.find((property) => property.id === targetPropertyId);
+    if (!target?.groupId) return false;
+    return properties.some(
+      (property) => property.id !== targetPropertyId && property.groupId === target.groupId,
+    );
   }
 
   private async resolveScope(request: any): Promise<{

@@ -1,5 +1,6 @@
 export default () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  deploymentMode: process.env.DEPLOYMENT_MODE ?? 'single',
   port: Number(process.env.PORT ?? '3001'),
   host: process.env.HOST ?? '0.0.0.0',
 

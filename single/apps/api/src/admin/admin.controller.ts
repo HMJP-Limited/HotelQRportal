@@ -99,8 +99,11 @@ export class AdminController {
 
   @Post('properties')
   @Roles('group_admin')
-  createProperty(@Body(new ZodValidationPipe(CreatePropertySchema)) body: CreateProperty) {
-    return this.propertyService.create(body);
+  createProperty(
+    @Body(new ZodValidationPipe(CreatePropertySchema)) body: CreateProperty,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.propertyService.create(body, user);
   }
 
   @Get('properties/:id')

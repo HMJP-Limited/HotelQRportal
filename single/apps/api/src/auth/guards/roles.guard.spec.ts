@@ -37,6 +37,58 @@ describe('RolesGuard outlet scope', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it('keeps group admins inside the group anchored by their assignment', async () => {
+    const prisma = {
+      property: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'property-a', groupId: 'group-a' },
+          { id: 'property-b', groupId: 'group-b' },
+        ]),
+      },
+    } as unknown as PrismaClient;
+    const guard = new RolesGuard(reflector('group_admin'), prisma);
+    await expect(
+      guard.canActivate(
+        context({
+          routeOptions: { url: '/api/v1/admin/properties/:id' },
+          params: { id: 'property-b' },
+          query: {},
+          body: {},
+          user: {
+            id: 'admin-a',
+            roles: [{ role: 'group_admin', propertyId: 'property-a' }],
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('allows group admins onto another property in the same group', async () => {
+    const prisma = {
+      property: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'property-a', groupId: 'group-a' },
+          { id: 'property-b', groupId: 'group-a' },
+        ]),
+      },
+    } as unknown as PrismaClient;
+    const guard = new RolesGuard(reflector('group_admin'), prisma);
+    await expect(
+      guard.canActivate(
+        context({
+          routeOptions: { url: '/api/v1/admin/properties/:id' },
+          params: { id: 'property-b' },
+          query: {},
+          body: {},
+          user: {
+            id: 'admin-a',
+            roles: [{ role: 'group_admin', propertyId: 'property-a' }],
+          },
+        }),
+      ),
+    ).resolves.toBe(true);
+  });
+
   it('allows an outlet-scoped assignment only for its resolved outlet', async () => {
     const prisma = {
       outlet: {

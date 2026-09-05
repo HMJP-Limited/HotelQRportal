@@ -21,6 +21,7 @@ const HttpsUrlSchema = z
 
 export const CreatePropertySchema = z.object({
   name: z.string().trim().min(1).max(160),
+  groupId: z.string().uuid().optional(),
   mobileCode: z
     .string()
     .trim()
