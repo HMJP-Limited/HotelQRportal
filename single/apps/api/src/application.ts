@@ -1,19 +1,32 @@
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { IncomingMessage } from 'node:http';
+import type { Http2ServerRequest } from 'node:http2';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { ConfigService } from '@nestjs/config';
 import cookie from '@fastify/cookie';
 import { ValkeyIoAdapter } from './realtime/valkey-io.adapter.js';
+import {
+  CORRELATION_HEADER,
+  correlationMiddleware,
+  resolveCorrelationId,
+} from './telemetry/correlation.js';
 
 export async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ trustProxy: true, logger: false }),
+    new FastifyAdapter({
+      trustProxy: true,
+      logger: false,
+      genReqId: (request: IncomingMessage | Http2ServerRequest) =>
+        resolveCorrelationId(request.headers[CORRELATION_HEADER]),
+    }),
     { bufferLogs: true, rawBody: true },
   );
 
   app.useLogger(app.get(Logger));
+  app.use(correlationMiddleware);
   await app.register(cookie);
 
   const config = app.get(ConfigService);

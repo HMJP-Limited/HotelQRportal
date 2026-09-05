@@ -76,7 +76,18 @@ describe('V1 durable, section-routed guest service requests', () => {
     ).resolves.toBe(1);
     expect(to).toHaveBeenCalledWith(`manager:${propertyId}`);
     expect(to).toHaveBeenCalledWith(`runner:${outletId}`);
-    expect(emit).toHaveBeenCalledWith('service.request', first);
+    expect(emit).toHaveBeenCalledWith(
+      'service.request',
+      expect.objectContaining({ ...first, correlationId: expect.any(String) }),
+    );
+    const routedPayloads = emit.mock.calls
+      .filter(([event]) => event === 'service.request')
+      .map(([, payload]) => payload as { correlationId: string });
+    const deliveriesByFlow = new Map<string, number>();
+    for (const { correlationId } of routedPayloads) {
+      deliveriesByFlow.set(correlationId, (deliveriesByFlow.get(correlationId) ?? 0) + 1);
+    }
+    expect([...deliveriesByFlow.values()].every((deliveries) => deliveries === 2)).toBe(true);
   });
 
   it('allows one atomic claim and only the assigned staff member to complete', async () => {

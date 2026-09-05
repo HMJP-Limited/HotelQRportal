@@ -14,6 +14,12 @@ import { PrismaClient } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { ConfigService } from '@nestjs/config';
 import { verifyGuestSessionToken } from '../session/session-token.js';
+import {
+  correlatedPayload,
+  currentCorrelationId,
+  ensureCorrelationId,
+  runWithCorrelation,
+} from '../telemetry/correlation.js';
 
 /**
  * WebSocket gateway — Socket.io on /realtime (05 §3, 08 §5).
@@ -46,6 +52,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   async handleConnection(client: Socket) {
+    return runWithCorrelation(this.socketCorrelation(client), () => this.connect(client));
+  }
+
+  private async connect(client: Socket) {
+    client.data.correlationId = currentCorrelationId();
     try {
       const bearer = String(
         client.handshake.auth?.token ?? client.handshake.headers.authorization ?? '',
@@ -116,35 +127,63 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         await client.join(`guest-outlet:${session.outletId}`);
       }
 
-      this.logger.log(`Authenticated socket connected: ${client.id}`);
+      this.logger.log({
+        event: 'realtime.connected',
+        socketId: client.id,
+        correlationId: currentCorrelationId(),
+      });
     } catch (error) {
-      this.logger.warn(`Rejected socket ${client.id}: ${(error as Error).message}`);
+      this.logger.warn({
+        event: 'realtime.rejected',
+        socketId: client.id,
+        reason: (error as Error).message,
+        correlationId: currentCorrelationId(),
+      });
       client.disconnect(true);
     }
   }
 
   handleDisconnect(client: Socket) {
-    this.logger.log(`Client disconnected: ${client.id}`);
+    return runWithCorrelation(this.socketCorrelation(client), () =>
+      this.logger.log({
+        event: 'realtime.disconnected',
+        socketId: client.id,
+        correlationId: currentCorrelationId(),
+      }),
+    );
   }
 
   /** Client joins a room based on their role/session. */
   @SubscribeMessage('join')
   handleJoin(@ConnectedSocket() client: Socket, @MessageBody() data: { room: string }) {
-    if (data.room && this.canJoinRoom(client, data.room)) {
-      void client.join(data.room);
-      this.logger.log(`Client ${client.id} joined room ${data.room}`);
-      return { event: 'joined', data: { room: data.room } };
-    }
-    throw new WsException('Not authorized for realtime room');
+    return runWithCorrelation(this.socketCorrelation(client), () => {
+      if (data.room && this.canJoinRoom(client, data.room)) {
+        void client.join(data.room);
+        this.logger.log({
+          event: 'realtime.room_joined',
+          socketId: client.id,
+          room: data.room,
+          correlationId: currentCorrelationId(),
+        });
+        return {
+          event: 'joined',
+          data: correlatedPayload({ room: data.room }),
+        };
+      }
+      throw new WsException('Not authorized for realtime room');
+    });
   }
 
   /** Client leaves a room. */
   @SubscribeMessage('leave')
   handleLeave(@ConnectedSocket() client: Socket, @MessageBody() data: { room: string }) {
-    if (data.room) {
-      void client.leave(data.room);
-      return { event: 'left', data: { room: data.room } };
-    }
+    return runWithCorrelation(this.socketCorrelation(client), () => {
+      if (data.room) {
+        void client.leave(data.room);
+        return { event: 'left', data: correlatedPayload({ room: data.room }) };
+      }
+      return undefined;
+    });
   }
 
   /**
@@ -156,6 +195,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { orderId: string; sinceRevision: number },
   ) {
+    return runWithCorrelation(this.socketCorrelation(client), () =>
+      this.subscribeToOrder(client, data),
+    );
+  }
+
+  private async subscribeToOrder(client: Socket, data: { orderId: string; sinceRevision: number }) {
     const sinceRevision =
       Number.isInteger(data.sinceRevision) && data.sinceRevision >= 0 ? data.sinceRevision : 0;
     const order = await this.prisma.order.findUnique({
@@ -190,20 +235,33 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     });
     return {
       event: 'order.subscribed',
-      data: {
+      data: correlatedPayload({
         orderId: data.orderId,
         status: order.status,
         revision: order.revision,
         etaSeconds: order.deliveryEtaSeconds ?? 0,
         events: events.map((event) => ({ ...event, createdAt: event.createdAt.toISOString() })),
-      },
+      }),
     };
   }
 
   @SubscribeMessage('kds.heartbeat')
   handleKdsHeartbeat(@ConnectedSocket() client: Socket, @MessageBody() data: unknown) {
-    if (client.data.auth?.kind !== 'staff') throw new WsException('Staff access required');
-    return { event: 'kds.heartbeat', data: { received: data, at: new Date().toISOString() } };
+    return runWithCorrelation(this.socketCorrelation(client), () => {
+      if (client.data.auth?.kind !== 'staff') throw new WsException('Staff access required');
+      return {
+        event: 'kds.heartbeat',
+        data: correlatedPayload({ received: data, at: new Date().toISOString() }),
+      };
+    });
+  }
+
+  private socketCorrelation(client: Socket) {
+    return (
+      client.data.correlationId ??
+      client.handshake.auth?.correlationId ??
+      client.handshake.headers['x-correlation-id']
+    );
   }
 
   private canJoinRoom(client: Socket, room: string): boolean {
@@ -235,14 +293,15 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       etaSeconds?: number;
     },
   ) {
-    this.server.to(`guest:${sessionId}`).emit('order.status', payload);
-    this.server.to(`manager:${propertyId}`).emit('order.status', payload);
-    this.server.to(`order:${payload.orderId}`).emit('order.status', payload);
+    const eventPayload = correlatedPayload(payload);
+    this.server.to(`guest:${sessionId}`).emit('order.status', eventPayload);
+    this.server.to(`manager:${propertyId}`).emit('order.status', eventPayload);
+    this.server.to(`order:${payload.orderId}`).emit('order.status', eventPayload);
   }
 
   /** Emit new order to kitchen. */
   emitNewOrderToKitchen(outletId: string, payload: unknown) {
-    this.server.to(`kitchen:${outletId}`).emit('order.new', payload);
+    this.server.to(`kitchen:${outletId}`).emit('order.new', correlatedPayload(payload));
   }
 
   /** Atomically publish a placed ticket once, including across webhook retries/instances. */
@@ -266,48 +325,62 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   /** Emit ticket ready to runners. */
   emitTicketReady(outletId: string, payload: unknown) {
-    this.server.to(`runner:${outletId}`).emit('ticket.ready', payload);
+    this.server.to(`runner:${outletId}`).emit('ticket.ready', correlatedPayload(payload));
   }
 
   /** Emit 86 toggle to all guest menus. */
   emitMenu86(outletId: string, payload: { outletMenuItemId: string; is86d: boolean }) {
-    this.server.to(`kitchen:${outletId}`).emit('menu.86', payload);
-    this.server.to(`guest-outlet:${outletId}`).emit('menu.86', {
-      outletId,
-      outletMenuItemIds: [payload.outletMenuItemId],
-    });
+    const correlationId = ensureCorrelationId();
+    this.server
+      .to(`kitchen:${outletId}`)
+      .emit('menu.86', correlatedPayload(payload, correlationId));
+    this.server.to(`guest-outlet:${outletId}`).emit(
+      'menu.86',
+      correlatedPayload(
+        {
+          outletId,
+          outletMenuItemIds: [payload.outletMenuItemId],
+        },
+        correlationId,
+      ),
+    );
   }
 
   /** Emit outlet pause to all guests. */
   emitOutletPaused(outletId: string, paused: boolean, reason?: string) {
-    this.server.to(`guest-outlet:${outletId}`).emit('outlet.paused', { outletId, paused, reason });
+    this.server
+      .to(`guest-outlet:${outletId}`)
+      .emit('outlet.paused', correlatedPayload({ outletId, paused, reason }));
   }
 
   /** Emit runner at door to guest. */
   emitRunnerAtDoor(sessionId: string, payload: { orderId: string }) {
-    this.server.to(`guest:${sessionId}`).emit('runner.at_door', payload);
+    this.server.to(`guest:${sessionId}`).emit('runner.at_door', correlatedPayload(payload));
   }
 
   /** Emit ETA update. */
   emitEtaUpdate(sessionId: string, payload: { orderId: string; etaSeconds: number }) {
-    this.server.to(`guest:${sessionId}`).emit('order.eta', payload);
+    this.server.to(`guest:${sessionId}`).emit('order.eta', correlatedPayload(payload));
   }
 
   emitOrderUpdated(outletId: string, payload: unknown) {
-    this.server.to(`kitchen:${outletId}`).emit('order.updated', payload);
+    this.server.to(`kitchen:${outletId}`).emit('order.updated', correlatedPayload(payload));
   }
 
   emitOrderCancelled(outletId: string, payload: unknown) {
-    this.server.to(`kitchen:${outletId}`).emit('order.cancelled', payload);
-    this.server.to(`runner:${outletId}`).emit('ticket.revoked', payload);
+    const eventPayload = correlatedPayload(payload);
+    this.server.to(`kitchen:${outletId}`).emit('order.cancelled', eventPayload);
+    this.server.to(`runner:${outletId}`).emit('ticket.revoked', eventPayload);
   }
 
   emitTicketClaimed(outletId: string, payload: { orderId: string; runnerId: string }) {
-    this.server.to(`runner:${outletId}`).emit('ticket.claimed', payload);
+    this.server.to(`runner:${outletId}`).emit('ticket.claimed', correlatedPayload(payload));
   }
 
   emitAllergyMessage(outletId: string, guestSessionId: string | null, payload: unknown) {
-    this.server.to(`kitchen:${outletId}`).emit('allergy.message', payload);
-    if (guestSessionId) this.server.to(`guest:${guestSessionId}`).emit('allergy.message', payload);
+    const eventPayload = correlatedPayload(payload);
+    this.server.to(`kitchen:${outletId}`).emit('allergy.message', eventPayload);
+    if (guestSessionId)
+      this.server.to(`guest:${guestSessionId}`).emit('allergy.message', eventPayload);
   }
 }

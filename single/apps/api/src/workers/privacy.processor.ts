@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { PhoneRetentionService } from '../privacy/phone-retention.service.js';
 import { DeliveryProofService } from '../staff/delivery-proof.service.js';
+import { currentCorrelationId, runCorrelatedJob } from '../telemetry/correlation.js';
 
 @Processor('privacy')
 export class PrivacyProcessor extends WorkerHost {
@@ -16,6 +17,10 @@ export class PrivacyProcessor extends WorkerHost {
   }
 
   async process(job: Job<unknown, unknown, string>) {
+    return runCorrelatedJob(job, () => this.processCorrelated(job));
+  }
+
+  private async processCorrelated(job: Job<unknown, unknown, string>) {
     if (job.name === 'purge-expired-delivery-proofs') {
       let total = 0;
       let count: number;
@@ -23,7 +28,12 @@ export class PrivacyProcessor extends WorkerHost {
         count = await this.deliveryProofs.purgeExpired();
         total += count;
       } while (count === 100);
-      if (total > 0) this.logger.log(`Purged ${total} expired delivery proofs`);
+      if (total > 0)
+        this.logger.log({
+          event: 'privacy.delivery_proofs_purged',
+          count: total,
+          correlationId: currentCorrelationId(),
+        });
       return { purged: total };
     }
     if (job.name !== 'purge-expired-phones') {
@@ -35,7 +45,12 @@ export class PrivacyProcessor extends WorkerHost {
       count = await this.retention.purgeExpiredPhones();
       total += count;
     } while (count === 500);
-    if (total > 0) this.logger.log(`Purged expired phone data for ${total} guest sessions`);
+    if (total > 0)
+      this.logger.log({
+        event: 'privacy.phone_data_purged',
+        count: total,
+        correlationId: currentCorrelationId(),
+      });
     return { purged: total };
   }
 }

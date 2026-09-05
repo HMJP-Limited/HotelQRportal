@@ -35,11 +35,24 @@ import { WarehouseModule } from './warehouse/warehouse.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
+import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlation.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
-    LoggerModule.forRoot({ pinoHttp: { transport: { target: 'pino-pretty' } } }),
+    LoggerModule.forRoot({
+      pinoHttp: {
+        genReqId(request, response) {
+          const id = resolveCorrelationId(request.headers[CORRELATION_HEADER]);
+          response.setHeader(CORRELATION_HEADER, id);
+          return id;
+        },
+        customProps(request) {
+          return { correlationId: request.id };
+        },
+        transport: { target: 'pino-pretty' },
+      },
+    }),
     ThrottlerModule.forRoot([
       {
         ttl: 60000,

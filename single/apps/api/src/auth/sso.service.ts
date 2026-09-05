@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { AuthService, MFA_ROLES } from './auth.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { correlationHeaders } from '../telemetry/correlation.js';
 
 interface OidcDiscovery {
   issuer: string;
@@ -243,6 +244,7 @@ export class SsoService {
   private async fetchJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
     const response = await fetch(url, {
       ...init,
+      headers: correlationHeaders(init?.headers),
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     }).catch(() => null);

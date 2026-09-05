@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { FlutterwaveAdapter, PaystackAdapter } from './psp.adapters.js';
+import { CORRELATION_HEADER, runWithCorrelation } from '../telemetry/correlation.js';
 
 const input = {
   reference: 'hqr-12345678',
@@ -25,16 +26,17 @@ describe('FR-PA-002/005 provider adapters', () => {
       }),
     );
     const adapter = new PaystackAdapter('paystack-test-secret', fetcher, 'https://paystack.test');
-    await expect(
-      adapter.createIntent({ ...input, channels: [...input.channels] }),
-    ).resolves.toEqual({
-      providerRef: input.reference,
-      clientSecret: 'access-code',
-      checkoutUrl: 'https://checkout.paystack.test/access-code',
-    });
+    await runWithCorrelation('paystack-flow', () =>
+      expect(adapter.createIntent({ ...input, channels: [...input.channels] })).resolves.toEqual({
+        providerRef: input.reference,
+        clientSecret: 'access-code',
+        checkoutUrl: 'https://checkout.paystack.test/access-code',
+      }),
+    );
     const [url, init] = fetcher.mock.calls[0]!;
     const body = JSON.parse(String(init.body));
     expect(url).toBe('https://paystack.test/transaction/initialize');
+    expect(new Headers(init.headers).get(CORRELATION_HEADER)).toBe('paystack-flow');
     expect(body).toMatchObject({
       reference: input.reference,
       amount: '1420930',

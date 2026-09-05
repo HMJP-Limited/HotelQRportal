@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import { NibssNinvoiceAdapter, type FirsInvoicePayload } from './firs.adapters.js';
+import { CORRELATION_HEADER, runWithCorrelation } from '../telemetry/correlation.js';
 
 const baseUrl = 'https://api-ninvoicex-sandbox.nibss-plc.com.ng/e-invoice/v1';
 const tokenUrl = 'https://api-ninvoicex-sandbox.nibss-plc.com.ng/oauth2/token';
@@ -32,11 +33,13 @@ describe('NIBSS NInvoiceX adapter', () => {
       .mockResolvedValueOnce(jsonResponse({ code: 201 }));
     const adapter = new NibssNinvoiceAdapter(config(), fetcher as unknown as typeof fetch);
 
-    await expect(adapter.transmit(invoice())).resolves.toEqual({
-      firsReference: 'IRN-123',
-      firsQr: 'https://verify.invalid/IRN-123',
-      providerResponse: { provider: 'nibss_ninvoicex', code: 201, irn: 'IRN-123' },
-    });
+    await runWithCorrelation('firs-flow', () =>
+      expect(adapter.transmit(invoice())).resolves.toEqual({
+        firsReference: 'IRN-123',
+        firsQr: 'https://verify.invalid/IRN-123',
+        providerResponse: { provider: 'nibss_ninvoicex', code: 201, irn: 'IRN-123' },
+      }),
+    );
 
     expect(fetcher).toHaveBeenCalledTimes(4);
     expect(fetcher.mock.calls[0]![0]).toBe(tokenUrl);
@@ -54,10 +57,10 @@ describe('NIBSS NInvoiceX adapter', () => {
     expect(fetcher.mock.calls[3]![0]).toBe(`${baseUrl}/invoices/IRN-123/transmit`);
 
     const providerRequest = fetcher.mock.calls[3]![1] as RequestInit;
-    expect(providerRequest.headers).toMatchObject({
-      Authorization: 'Bearer access-token',
-      businessId: 'business-id',
-    });
+    const providerHeaders = new Headers(providerRequest.headers);
+    expect(providerHeaders.get('authorization')).toBe('Bearer access-token');
+    expect(providerHeaders.get('businessId')).toBe('business-id');
+    expect(providerHeaders.get(CORRELATION_HEADER)).toBe('firs-flow');
     const document = JSON.parse(String(providerRequest.body));
     expect(document).toMatchObject({
       business_id: 'business-id',

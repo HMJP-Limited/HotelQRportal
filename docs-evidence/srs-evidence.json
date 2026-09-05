@@ -427,18 +427,20 @@
       "requirements": [
         "NFR-MAINT-001",
         "NFR-MAINT-002",
+        "NFR-MAINT-003",
         "NFR-MAINT-004",
         "NFR-MAINT-006"
       ],
-      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-maint-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-MAINT-003"],
-      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "paths": [
+        "single/apps/api/src/telemetry",
+        "single/apps/api/src/realtime/realtime.gateway.ts",
+        "single/apps/api/src/workers",
+        "single/apps/api/src/payment/psp.adapters.ts",
+        "single/apps/api/src/firs/firs.adapters.ts",
+        "single/apps/api/src/webhook/webhook-security.ts",
+        "single/config/fleet"
+      ],
+      "note": "Validated correlation IDs are shared by Fastify request logs, response headers, async application work, Socket.IO payloads, BullMQ jobs, and outbound OIDC/PSP/FIRS/SMS/webhook calls. Unit tests cover context isolation and each propagation boundary; live bootstrap verifies log/header identity and invalid-header replacement."
     },
     {
       "key": "nfr-maint-pending_external",

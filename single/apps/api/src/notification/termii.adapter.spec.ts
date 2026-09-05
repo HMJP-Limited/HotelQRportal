@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { TermiiAdapter } from './termii.adapter.js';
+import { CORRELATION_HEADER, runWithCorrelation } from '../telemetry/correlation.js';
 
 describe('TermiiAdapter', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -23,7 +24,9 @@ describe('TermiiAdapter', () => {
         },
       }),
     );
-    await expect(adapter.sendSms('2348012345678', 'Order confirmed')).resolves.toBe(true);
+    await runWithCorrelation('sms-flow', () =>
+      expect(adapter.sendSms('2348012345678', 'Order confirmed')).resolves.toBe(true),
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       'https://termii.hotel.example/api/sms/send',
       expect.objectContaining({
@@ -38,5 +41,7 @@ describe('TermiiAdapter', () => {
         }),
       }),
     );
+    const request = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(new Headers(request.headers).get(CORRELATION_HEADER)).toBe('sms-flow');
   });
 });

@@ -414,6 +414,10 @@ to the Compose dependency gate, this also proves the one-shot migration complete
 
 - Each hotel's `api` and `worker` ship **structured JSON logs** and **OTel metrics** to the
   platform-team's central Grafana/Loki/Tempo or Datadog.
+- Every inbound HTTP or Socket.IO flow receives a validated `x-correlation-id`; that identifier is
+  retained in structured request logs and response headers and propagated through realtime payloads,
+  BullMQ jobs, and outbound OIDC/PSP/FIRS/SMS/Web Push/webhook calls. Unsafe caller values are replaced
+  with a server-generated UUID.
 - Data is **telemetry only**. Guest sessions carry no personal data except a phone number
   supplied under SMS opt-in (`FR-GS-007..009`); that field and staff email are **scrubbed at
   the edge before export** and must never reach the central sink.

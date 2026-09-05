@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { HostedPaymentChannel } from '@hotelqr/contracts';
+import { correlationHeaders } from '../telemetry/correlation.js';
 
 type Fetcher = typeof fetch;
 
@@ -298,7 +299,11 @@ async function providerRequest(
   url: string,
   init: RequestInit,
 ): Promise<Record<string, unknown>> {
-  const response = await fetcher(url, { ...init, signal: AbortSignal.timeout(15_000) });
+  const response = await fetcher(url, {
+    ...init,
+    headers: correlationHeaders(init.headers),
+    signal: AbortSignal.timeout(15_000),
+  });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new PspRequestError(provider, response.status);

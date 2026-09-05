@@ -36,7 +36,6 @@ Status meanings:
 | `FR-KT-008`      | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
 | `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
 | `NFR-COMP-006`   | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
-| `NFR-MAINT-003`  | Structured logs and OpenTelemetry exist; a correlation ID is not explicitly propagated through HTTP, WebSocket, queue jobs, and provider calls.                      |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
@@ -44,6 +43,11 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `NFR-MAINT-003`: a validated correlation ID now drives Fastify request IDs, structured request
+  logs, response headers, asynchronous application context, Socket.IO messages, BullMQ job metadata,
+  and outbound OIDC, PSP, FIRS, SMS, Web Push, and webhook delivery calls. Unit tests cover context
+  isolation and boundary propagation; live bootstrap proves one identifier is shared by the request
+  log and response and that unsafe inbound values are replaced.
 - `NFR-L10N-004`: shared locale-direction resolution drives server-rendered guest `lang`/`dir`
   attributes and live guest/staff locale changes. Staff exposes Arabic as an RTL locale; guest item
   navigation and both applications' CSS use direction-aware arrows, alignment, edges, and spacing.
