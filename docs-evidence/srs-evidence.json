@@ -324,18 +324,17 @@
         "NFR-SEC-006",
         "NFR-SEC-007",
         "NFR-SEC-008",
+        "NFR-SEC-009",
         "NFR-SEC-013",
         "NFR-SEC-014"
       ],
-      "paths": ["single/config/security", "single/apps/api/src/auth"],
+      "paths": [
+        "single/config/security",
+        "single/apps/api/src/auth",
+        "single/apps/guest/next.config.mjs",
+        "single/scripts/staff-sri.test.mjs"
+      ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-sec-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-SEC-009"],
-      "paths": ["single/config/security", "single/apps/api/src/auth"],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "nfr-sec-pending_external",

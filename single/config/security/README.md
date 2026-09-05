@@ -22,6 +22,13 @@ blocks. Every application or QR limit breach emits a structured `security.*rate_
 event containing only hashed/pseudonymous tracker keys. Import `config/otel/loki-abuse-rules.yaml`
 into the central Loki ruler and route both alerts to the on-call security channel before canary.
 
+Both browser applications attach SHA-384 subresource-integrity metadata to their generated script
+entries. Next.js produces integrity values while rendering guest pages; the staff Vite build runs
+`scripts/staff-sri.mjs`, which also hashes the emitted CSS and rewrites `index.html`.
+`pnpm sri:test` proves tampered assets fail verification, and the staff build itself fails when no
+eligible entry assets are present. Content-hashed same-origin dynamic chunks remain constrained by
+the edge CSP and cannot be substituted without changing their parent bundle.
+
 Before adding a WAF exclusion, reproduce the false positive in the DAST suite, identify the exact CRS
 rule ID and narrow the exclusion to one route and parameter. Record the reason and expiry in this
 directory. Never disable the rule engine or exclude an entire API prefix.

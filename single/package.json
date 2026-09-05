@@ -25,6 +25,7 @@
     "openapi": "pnpm --filter @hotelqr/contracts openapi",
     "srs:audit": "node scripts/srs-audit.mjs",
     "srs:release": "node scripts/srs-audit.mjs --release",
+    "sri:test": "node --test scripts/staff-sri.test.mjs",
     "license:check": "license-checker --production --excludePrivatePackages --failOn 'GPL-2.0;GPL-3.0;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later;SSPL-1.0;RSALv2;BUSL-1.1'",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",

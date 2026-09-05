@@ -28,7 +28,6 @@ Status meanings:
 
 | Requirement      | Concrete finding                                                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NFR-SEC-009`    | Caddy config supplies CSP/HSTS/TLS headers, but generated script/style assets do not carry subresource-integrity metadata.                                           |
 | `NFR-DESIGN-002` | Guards/services and SaaS preflight scope data, but no ORM-level tenant middleware provides the SRS's second enforcement layer.                                       |
 | `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
 | `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
@@ -63,6 +62,10 @@ evidence record only after the corresponding implementation and test land.
   and all other traffic by source IP; credential and MFA routes have tighter blocking budgets, while
   QR exchange retains independent token/network counters. Breaches emit pseudonymous structured
   security events backed by deployable Loki alert rules, with unit and live-bootstrap verification.
+- `NFR-SEC-009`: Next.js emits SHA-384 integrity attributes for guest scripts, while a deterministic
+  staff post-build step hashes emitted JavaScript/CSS, injects matching attributes, and provides a
+  tamper-detection check. The normal build and CI exercise this alongside the existing CSP, HSTS,
+  secure headers, content-hashed chunks, and TLS-only production edge policy.
 - `NFR-SEC-004`: staff refresh credentials are random opaque tokens stored only as hashes,
   single-use rotated in PostgreSQL, family-revoked on reuse or logout, and rejected for inactive
   users. Integration tests prove rotation, replay detection, family revocation, and logout.

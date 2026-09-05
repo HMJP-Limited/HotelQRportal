@@ -2,6 +2,7 @@ const config = {
   reactStrictMode: true,
   experimental: {
     serverActions: { bodySizeLimit: '2mb' },
+    sri: { algorithm: 'sha384' },
   },
   images: {
     formats: ['image/avif', 'image/webp'],
