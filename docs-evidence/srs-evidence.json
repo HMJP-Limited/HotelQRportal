@@ -454,6 +454,7 @@
       "status": "verified_local",
       "requirements": [
         "NFR-DESIGN-001",
+        "NFR-DESIGN-002",
         "NFR-DESIGN-007",
         "NFR-DESIGN-003",
         "NFR-DESIGN-004",
@@ -462,19 +463,14 @@
       ],
       "paths": [
         "single/apps/api/prisma/schema.prisma",
+        "single/apps/api/src/prisma/tenant-context.ts",
+        "single/apps/api/src/prisma/tenant-prisma-client.ts",
+        "single/apps/api/src/prisma/tenant-prisma.integration.spec.ts",
+        "single/apps/api/src/auth/guards",
+        "single/apps/api/src/realtime/realtime.gateway.ts",
         "single/apps/api/src/migrate.ts"
       ],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-design-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-DESIGN-002"],
-      "paths": [
-        "single/apps/api/prisma/schema.prisma",
-        "single/apps/api/src/migrate.ts"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "note": "Authenticated staff, guest, mobile, and realtime flows establish an async tenant scope. Prisma middleware intersects direct and relation-owned model operations with that scope and rejects cross-property writes; PostgreSQL integration tests validate every mapped model, group expansion, unique reads, mutations, and JWT-to-ORM activation."
     }
   ]
 }

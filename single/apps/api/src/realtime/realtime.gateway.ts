@@ -20,6 +20,7 @@ import {
   ensureCorrelationId,
   runWithCorrelation,
 } from '../telemetry/correlation.js';
+import { resolveStaffTenantScope, runWithTenantScope } from '../prisma/tenant-context.js';
 
 /**
  * WebSocket gateway — Socket.io on /realtime (05 §3, 08 §5).
@@ -70,39 +71,54 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           include: { roleAssignments: true },
         });
         if (!user || user.status !== 'active') throw new Error('Inactive user');
-
-        client.data.auth = {
-          kind: 'staff',
-          userId: user.id,
-          roles: user.roleAssignments,
-          rooms: [] as string[],
-        };
-        const authorizedRooms = new Set<string>();
-        for (const assignment of user.roleAssignments) {
-          if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
-            authorizedRooms.add(`manager:${assignment.propertyId}`);
+        const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
+        client.data.tenantPropertyIds = [...tenantScope.propertyIds];
+        await runWithTenantScope(tenantScope.propertyIds, async () => {
+          client.data.auth = {
+            kind: 'staff',
+            userId: user.id,
+            roles: user.roleAssignments,
+            rooms: [] as string[],
+          };
+          const authorizedRooms = new Set<string>();
+          for (const assignment of user.roleAssignments) {
+            if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
+              authorizedRooms.add(`manager:${assignment.propertyId}`);
+            }
+            if (assignment.outletId && assignment.role === 'kitchen') {
+              authorizedRooms.add(`kitchen:${assignment.outletId}`);
+            }
+            if (assignment.outletId && assignment.role === 'runner') {
+              authorizedRooms.add(`runner:${assignment.outletId}`);
+            }
+            if (['manager', 'property_admin'].includes(assignment.role)) {
+              const outlets = assignment.outletId
+                ? [{ id: assignment.outletId }]
+                : await this.prisma.outlet.findMany({
+                    where: { propertyId: assignment.propertyId },
+                    select: { id: true },
+                  });
+              for (const outlet of outlets) {
+                authorizedRooms.add(`kitchen:${outlet.id}`);
+                authorizedRooms.add(`runner:${outlet.id}`);
+              }
+            }
           }
-          if (assignment.outletId && assignment.role === 'kitchen') {
-            authorizedRooms.add(`kitchen:${assignment.outletId}`);
-          }
-          if (assignment.outletId && assignment.role === 'runner') {
-            authorizedRooms.add(`runner:${assignment.outletId}`);
-          }
-          if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
-            const outlets = assignment.outletId
-              ? [{ id: assignment.outletId }]
-              : await this.prisma.outlet.findMany({
-                  where: { propertyId: assignment.propertyId },
-                  select: { id: true },
-                });
+          if (user.roleAssignments.some(({ role }) => role === 'group_admin')) {
+            const properties = [...tenantScope.propertyIds];
+            for (const propertyId of properties) authorizedRooms.add(`manager:${propertyId}`);
+            const outlets = await this.prisma.outlet.findMany({
+              where: { propertyId: { in: properties } },
+              select: { id: true },
+            });
             for (const outlet of outlets) {
               authorizedRooms.add(`kitchen:${outlet.id}`);
               authorizedRooms.add(`runner:${outlet.id}`);
             }
           }
-        }
-        client.data.auth.rooms = [...authorizedRooms];
-        await client.join([...authorizedRooms]);
+          client.data.auth.rooms = [...authorizedRooms];
+          await client.join([...authorizedRooms]);
+        });
       } else {
         const cookieSession = this.readCookie(String(client.handshake.headers.cookie ?? ''), 'sid');
         const sessionToken = String(
@@ -123,6 +139,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           outletId: session.outletId,
           propertyId: session.outlet.propertyId,
         };
+        client.data.tenantPropertyIds = [session.outlet.propertyId];
         await client.join(`guest:${session.id}`);
         await client.join(`guest-outlet:${session.outletId}`);
       }
@@ -196,7 +213,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     @MessageBody() data: { orderId: string; sinceRevision: number },
   ) {
     return runWithCorrelation(this.socketCorrelation(client), () =>
-      this.subscribeToOrder(client, data),
+      runWithTenantScope(this.socketTenantProperties(client), () =>
+        this.subscribeToOrder(client, data),
+      ),
     );
   }
 
@@ -262,6 +281,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       client.handshake.auth?.correlationId ??
       client.handshake.headers['x-correlation-id']
     );
+  }
+
+  private socketTenantProperties(client: Socket): string[] {
+    return Array.isArray(client.data.tenantPropertyIds)
+      ? client.data.tenantPropertyIds.map(String)
+      : [];
   }
 
   private canJoinRoom(client: Socket, room: string): boolean {

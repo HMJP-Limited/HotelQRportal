@@ -12,6 +12,7 @@ import {
   correlationMiddleware,
   resolveCorrelationId,
 } from './telemetry/correlation.js';
+import { tenantContextMiddleware } from './prisma/tenant-context.js';
 
 export async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -27,6 +28,7 @@ export async function bootstrap() {
 
   app.useLogger(app.get(Logger));
   app.use(correlationMiddleware);
+  app.use(tenantContextMiddleware);
   await app.register(cookie);
 
   const config = app.get(ConfigService);

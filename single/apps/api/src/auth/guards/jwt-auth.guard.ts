@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { IS_PUBLIC_KEY } from '../public.decorator.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { activateTenantScope, resolveStaffTenantScope } from '../../prisma/tenant-context.js';
 
 /**
  * Guard for staff endpoints. Verifies JWT from Authorization: Bearer header,
@@ -69,6 +70,9 @@ export class JwtAuthGuard implements CanActivate {
           error: { code: 'USER_INACTIVE', message: 'User account is not active' },
         });
       }
+
+      const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
+      activateTenantScope(tenantScope.propertyIds, tenantScope);
 
       request.user = {
         id: user.id,

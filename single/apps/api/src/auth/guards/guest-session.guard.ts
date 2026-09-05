@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 import { IS_PUBLIC_KEY } from '../public.decorator.js';
 import { ConfigService } from '@nestjs/config';
 import { verifyGuestSessionToken } from '../../session/session-token.js';
+import { activateTenantScope } from '../../prisma/tenant-context.js';
 
 /**
  * Guard for guest-facing endpoints. Extracts the `sid` cookie (or
@@ -85,6 +86,8 @@ export class GuestSessionGuard implements CanActivate {
         where: { id: sessionId },
         data: { lastSeenAt: new Date() },
       });
+
+      activateTenantScope([session.outlet.propertyId]);
 
       request.guestSession = {
         id: session.id,

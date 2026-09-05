@@ -55,9 +55,11 @@
 - **MFA** required for any role with payment/refund/comp authority (TOTP / WebAuthn).
 - **Step-up auth** for large refunds/voids/comps above policy threshold (re-enter
   password + possibly group-admin approval).
-- **Per-property scope within an instance** derived from token claims and enforced in the
-  service layer (the ORM middleware rejects any query whose where-clause omits `propertyId`).
-  Cross-hotel isolation is the container/DB boundary — one Postgres per hotel stack.
+- **Per-property scope within an instance** is derived from token claims and enforced in both the
+  service layer and Prisma middleware. The middleware intersects every direct or relation-owned
+  model query with the authenticated property set and rejects cross-property writes; group-admin
+  scope expands only to properties sharing the administrator's group. Cross-hotel isolation is the
+  container/DB boundary — one Postgres per hotel stack.
 
 ## 4. Payment security (PCI-DSS minimisation)
 

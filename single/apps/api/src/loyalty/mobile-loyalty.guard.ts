@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { hashMobileLoyaltyToken, isMobileLoyaltyToken } from './mobile-loyalty-token.js';
+import { activateTenantScope } from '../prisma/tenant-context.js';
 
 export interface MobileLoyaltySessionData {
   id: string;
@@ -45,6 +46,7 @@ export class MobileLoyaltyGuard implements CanActivate {
       where: { id: session.id },
       data: { lastSeenAt: new Date() },
     });
+    activateTenantScope([session.account.propertyId]);
     return true;
   }
 

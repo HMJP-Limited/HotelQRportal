@@ -26,16 +26,15 @@ Status meanings:
 
 ## Implementation findings, in delivery order
 
-| Requirement      | Concrete finding                                                                                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NFR-DESIGN-002` | Guards/services and SaaS preflight scope data, but no ORM-level tenant middleware provides the SRS's second enforcement layer.                                       |
-| `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
-| `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
-| `FR-FE-011`      | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
-| `FR-PA-003`      | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
-| `FR-KT-008`      | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
-| `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
-| `NFR-COMP-006`   | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
+| Requirement    | Concrete finding                                                                                                                                                     |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FR-AC-009`    | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
+| `FR-FE-010`    | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
+| `FR-FE-011`    | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
+| `FR-PA-003`    | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
+| `FR-KT-008`    | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
+| `NFR-COMP-002` | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
+| `NFR-COMP-006` | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
@@ -43,6 +42,11 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `NFR-DESIGN-002`: authenticated staff, guest, mobile, and Socket.IO flows establish an
+  async property scope. The tenant-aware Prisma client intersects direct and relation-owned reads,
+  updates, and deletes with the authorized property set and rejects cross-property creates or
+  property reassignment. PostgreSQL tests exercise all mapped models, unique queries, mutations,
+  group-admin expansion, property creation, and JWT-to-ORM activation.
 - `NFR-MAINT-003`: a validated correlation ID now drives Fastify request IDs, structured request
   logs, response headers, asynchronous application context, Socket.IO messages, BullMQ job metadata,
   and outbound OIDC, PSP, FIRS, SMS, Web Push, and webhook delivery calls. Unit tests cover context
