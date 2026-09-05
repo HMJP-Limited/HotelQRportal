@@ -22,7 +22,7 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
 - Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 56
+- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 57
   PostgreSQL-backed acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -187,8 +187,8 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
   credentials, idempotency material, and provider references/raw payloads.
 - The optional SaaS deployment variant consolidates the properties of one hotel group behind
   replicated API/guest services and external TLS PostgreSQL, Valkey, and object storage. A one-shot
-  startup gate rejects ungrouped or foreign-group data; group-admin authorization, property listing,
-  creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
+  startup gate rejects ungrouped or foreign-group data; group-admin authorization, property/user
+  listing, property creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
   provisioning and digest-pinned compose/runbook assets are included. Unrelated legal operators are
   intentionally excluded while provider credentials remain cluster-level.
 

@@ -2,12 +2,13 @@ import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-import { AdminPropertyService } from './admin.services.js';
+import { AdminPropertyService, AdminUserService } from './admin.services.js';
 
 const prisma = new PrismaClient();
 const groupA = randomUUID();
 const groupB = randomUUID();
 const propertyIds: string[] = [];
+const userIds: string[] = [];
 let anchorId = '';
 
 function groupActor(): StaffUserData {
@@ -31,6 +32,18 @@ describe('SaaS property-list tenant isolation', () => {
     ]);
     propertyIds.push(...properties.map((property) => property.id));
     anchorId = properties[0]!.id;
+    const users = await Promise.all(
+      properties.map((property, index) =>
+        prisma.user.create({
+          data: {
+            propertyId: property.id,
+            email: `tenant-isolation-${groupA}-${index}@example.invalid`,
+            name: `Tenant user ${index}`,
+          },
+        }),
+      ),
+    );
+    userIds.push(...users.map((user) => user.id));
   });
 
   it('shows a group admin only directly assigned and same-group properties', async () => {
@@ -57,7 +70,13 @@ describe('SaaS property-list tenant isolation', () => {
     expect(created.groupId).toBe(groupA);
   });
 
+  it('never exposes staff users from another group or an ungrouped property', async () => {
+    const visible = await new AdminUserService(prisma).list(groupActor());
+    expect(visible.map((user) => user.id).sort()).toEqual(userIds.slice(0, 2).sort());
+  });
+
   afterAll(async () => {
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
     await prisma.$disconnect();
   });

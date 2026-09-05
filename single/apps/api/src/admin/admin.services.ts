@@ -593,10 +593,26 @@ export class AdminUserService {
   ) {}
 
   async list(user: StaffUserData) {
-    const isGroupAdmin = user.roles.some((assignment) => assignment.role === 'group_admin');
     const propertyIds = [...new Set(user.roles.map((assignment) => assignment.propertyId))];
+    const groupAdminPropertyIds = user.roles
+      .filter((assignment) => assignment.role === 'group_admin')
+      .map((assignment) => assignment.propertyId);
+    if (groupAdminPropertyIds.length) {
+      const anchors = await this.prisma.property.findMany({
+        where: { id: { in: groupAdminPropertyIds } },
+        select: { groupId: true },
+      });
+      const groupIds = anchors.flatMap((property) => (property.groupId ? [property.groupId] : []));
+      if (groupIds.length) {
+        const groupedProperties = await this.prisma.property.findMany({
+          where: { groupId: { in: groupIds } },
+          select: { id: true },
+        });
+        propertyIds.push(...groupedProperties.map((property) => property.id));
+      }
+    }
     return this.prisma.user.findMany({
-      where: isGroupAdmin ? {} : { propertyId: { in: propertyIds } },
+      where: { propertyId: { in: [...new Set(propertyIds)] } },
       select: {
         id: true,
         propertyId: true,
