@@ -82,6 +82,10 @@ export class MenuService {
       pausedReason: outlet.isAcceptingOrders
         ? null
         : (outlet.pausedReason ?? 'Ordering is temporarily paused'),
+      allergenPolicy: {
+        standard: outlet.property.allergenStandard,
+        tags: outlet.property.allergenTags,
+      },
       context: resolvePropertyContext(outlet.property, session.displayCurrency),
       items,
     };

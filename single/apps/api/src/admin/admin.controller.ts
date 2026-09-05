@@ -35,6 +35,7 @@ import {
   UpdatePromotionSchema,
   UpdateRoomSchema,
   UpdateTableSchema,
+  UpdateAllergenPolicySchema,
 } from '@hotelqr/contracts';
 import type {
   BindOutletMenuItem,
@@ -60,6 +61,7 @@ import type {
   UpdatePromotion,
   UpdateRoom,
   UpdateTable,
+  UpdateAllergenPolicy,
 } from '@hotelqr/contracts';
 import {
   AdminPropertyService,
@@ -134,6 +136,16 @@ export class AdminController {
     @Body(new ZodValidationPipe(CurrencyDisplayInputSchema)) body: CurrencyDisplayInput,
   ) {
     return this.propertyService.updateCurrencyDisplay(id, body, user.id);
+  }
+
+  @Put('properties/:id/allergen-policy')
+  @Roles('group_admin', 'property_admin')
+  updateAllergenPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateAllergenPolicySchema)) body: UpdateAllergenPolicy,
+  ) {
+    return this.propertyService.updateAllergenPolicy(id, body, user.id);
   }
 
   // ─── Outlets ───

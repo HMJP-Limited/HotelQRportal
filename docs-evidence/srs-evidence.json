@@ -361,7 +361,7 @@
     {
       "key": "nfr-comp-implementation_gap",
       "status": "implementation_gap",
-      "requirements": ["NFR-COMP-002", "NFR-COMP-006"],
+      "requirements": ["NFR-COMP-006"],
       "paths": [
         "single/apps/api/src/admin/privacy.integration.spec.ts",
         "single/config/backup"
@@ -372,12 +372,22 @@
       "key": "nfr-comp-verified_local",
       "status": "verified_local",
       "requirements": [
+        "NFR-COMP-002",
         "NFR-COMP-003",
         "NFR-COMP-005",
         "NFR-COMP-008",
         "NFR-COMP-009"
       ],
       "paths": [
+        "single/apps/api/prisma/migrations/20260905160000_property_allergen_policy/migration.sql",
+        "single/apps/api/prisma/migrations/20260905161000_allergen_policy_constraints/migration.sql",
+        "single/apps/api/src/admin/allergen-policy.integration.spec.ts",
+        "single/apps/api/src/admin/admin.services.ts",
+        "single/apps/api/src/menu/catalog-flow.integration.spec.ts",
+        "single/apps/guest/src/app/menu/page.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/packages/contracts/src/schemas/contracts.spec.ts",
+        "single/packages/contracts/src/schemas/menu.ts",
         "single/apps/api/src/admin/privacy.integration.spec.ts",
         "single/config/backup"
       ],

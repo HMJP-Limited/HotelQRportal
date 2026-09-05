@@ -6,6 +6,7 @@ import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js'
 import { ScimPatchSchema } from './scim.js';
 import { AuditQuerySchema } from './admin.js';
 import { textDirection } from '../direction.js';
+import { AllergenPolicySchema, EU14_ALLERGENS, US9_ALLERGENS } from './menu.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -90,5 +91,26 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(textDirection('ar')).toBe('rtl');
     expect(textDirection('ar-EG')).toBe('rtl');
     expect(textDirection('en-NG')).toBe('ltr');
+  });
+
+  it('requires complete jurisdictional allergen presets and permits reviewed custom subsets', () => {
+    expect(EU14_ALLERGENS).toHaveLength(14);
+    expect(US9_ALLERGENS).toHaveLength(9);
+    expect(EU14_ALLERGENS).toContain('gluten');
+    expect(EU14_ALLERGENS).not.toContain('wheat');
+    expect(US9_ALLERGENS).toContain('wheat');
+    expect(US9_ALLERGENS).not.toContain('gluten');
+    expect(AllergenPolicySchema.safeParse({ standard: 'eu14', tags: EU14_ALLERGENS }).success).toBe(
+      true,
+    );
+    expect(AllergenPolicySchema.safeParse({ standard: 'us9', tags: US9_ALLERGENS }).success).toBe(
+      true,
+    );
+    expect(
+      AllergenPolicySchema.safeParse({ standard: 'us9', tags: US9_ALLERGENS.slice(1) }).success,
+    ).toBe(false);
+    expect(
+      AllergenPolicySchema.safeParse({ standard: 'custom', tags: ['milk', 'eggs'] }).success,
+    ).toBe(true);
   });
 });

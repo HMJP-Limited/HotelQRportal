@@ -61,6 +61,7 @@ import {
   UpdateOutletSchema,
   UpdatePropertySchema,
   UpdatePromotionSchema,
+  UpdateAllergenPolicySchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
@@ -756,6 +757,12 @@ for (const definition of [
     path: '/api/v1/admin/properties/{id}/currency-display',
     schema: CurrencyDisplayInputSchema,
     summary: 'Configure audited manual guest display-currency rates',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/allergen-policy',
+    schema: UpdateAllergenPolicySchema,
+    summary: 'Configure the property allergen jurisdiction and allowed structured tags',
   },
   {
     method: 'post' as const,

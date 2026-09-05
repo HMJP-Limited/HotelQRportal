@@ -33,7 +33,6 @@ Status meanings:
 | `FR-FE-011`    | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
 | `FR-PA-003`    | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
 | `FR-KT-008`    | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
-| `NFR-COMP-002` | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
 | `NFR-COMP-006` | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
@@ -42,6 +41,11 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `NFR-COMP-002`: each property persists a complete EU-14 or US-9 preset, or a reviewed
+  custom allergen set. Shared contracts and PostgreSQL constraints validate the presets;
+  catalog mutations reject out-of-policy tags and policy narrowing while excluded tags are
+  still in use. The staff editor and guest menu/filter both consume the property policy, with
+  contract and PostgreSQL integration coverage.
 - `NFR-DESIGN-002`: authenticated staff, guest, mobile, and Socket.IO flows establish an
   async property scope. The tenant-aware Prisma client intersects direct and relation-owned reads,
   updates, and deletes with the authorized property set and rejects cross-property creates or

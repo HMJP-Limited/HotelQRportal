@@ -39,6 +39,7 @@ import type {
   UpdatePromotion,
   UpdateRoom,
   UpdateTable,
+  UpdateAllergenPolicy,
 } from '@hotelqr/contracts';
 import { buildQrPdf } from './qr-pdf.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -167,6 +168,52 @@ export class AdminPropertyService {
       targetId: id,
       before: { baseCurrency: property.baseCurrency, currencyDisplay: property.currencyDisplay },
       after: { baseCurrency: property.baseCurrency, currencyDisplay },
+    });
+    return updated;
+  }
+
+  async updateAllergenPolicy(id: string, input: UpdateAllergenPolicy, actorId: string) {
+    const property = await this.getById(id);
+    const enabled = new Set<string>(input.tags);
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { propertyId: id },
+      select: {
+        sku: true,
+        allergenTags: true,
+        modifierGroups: { select: { options: { select: { allergenTags: true } } } },
+      },
+    });
+    const incompatible = menuItems.flatMap((item) => {
+      const tags = [
+        ...item.allergenTags,
+        ...item.modifierGroups.flatMap((group) =>
+          group.options.flatMap((option) => option.allergenTags),
+        ),
+      ];
+      return tags.some((tag) => !enabled.has(tag)) ? [item.sku] : [];
+    });
+    if (incompatible.length) {
+      throw new BadRequestException({
+        error: {
+          code: 'ALLERGEN_POLICY_IN_USE',
+          message: `Remove allergens outside the new policy from: ${incompatible.slice(0, 10).join(', ')}`,
+          details: { skus: incompatible },
+        },
+      });
+    }
+    const updated = await this.prisma.property.update({
+      where: { id },
+      data: { allergenStandard: input.standard, allergenTags: input.tags },
+    });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: id,
+      action: 'admin.allergen_policy.updated',
+      targetType: 'property',
+      targetId: id,
+      before: { standard: property.allergenStandard, tags: property.allergenTags },
+      after: { standard: input.standard, tags: input.tags },
     });
     return updated;
   }
@@ -327,11 +374,19 @@ export class AdminMenuItemService {
         error: { code: 'NOT_FOUND', message: 'Property not found' },
       });
     }
+    this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
     return this.prisma.menuItem.create({ data: data as any });
   }
 
   async update(id: string, data: UpdateMenuItem) {
-    await this.getById(id);
+    const item = await this.getById(id);
+    if (data.allergenTags) {
+      const property = await this.prisma.property.findUniqueOrThrow({
+        where: { id: item.propertyId },
+        select: { allergenTags: true },
+      });
+      this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
+    }
     return this.prisma.menuItem.update({ where: { id }, data: data as any });
   }
 
@@ -364,7 +419,15 @@ export class AdminMenuItemService {
   }
 
   async addModifierGroup(menuItemId: string, data: CreateModifierGroup) {
-    await this.getById(menuItemId);
+    const item = await this.getById(menuItemId);
+    const property = await this.prisma.property.findUniqueOrThrow({
+      where: { id: item.propertyId },
+      select: { allergenTags: true },
+    });
+    this.assertAllowedAllergens(
+      data.options.flatMap((option) => option.allergenTags),
+      property.allergenTags,
+    );
     return this.prisma.modifierGroup.create({
       data: {
         menuItemId,
@@ -382,6 +445,20 @@ export class AdminMenuItemService {
       },
       include: { options: true },
     });
+  }
+
+  private assertAllowedAllergens(selected: string[], allowed: string[]) {
+    const enabled = new Set(allowed);
+    const unsupported = [...new Set(selected.filter((tag) => !enabled.has(tag)))];
+    if (unsupported.length) {
+      throw new BadRequestException({
+        error: {
+          code: 'ALLERGEN_OUTSIDE_PROPERTY_POLICY',
+          message: `Allergens are outside the property's configured standard: ${unsupported.join(', ')}`,
+          details: { allergens: unsupported },
+        },
+      });
+    }
   }
 }
 

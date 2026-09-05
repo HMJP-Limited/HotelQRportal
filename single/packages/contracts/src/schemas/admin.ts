@@ -5,6 +5,7 @@ import {
   DaypartWindowSchema,
   DietaryTagSchema,
   KitchenStationSchema,
+  AllergenPolicySchema,
 } from './menu.js';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema } from './money.js';
@@ -43,6 +44,9 @@ export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 
 export const UpdatePropertySchema = CreatePropertySchema.partial().strict();
 export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
+
+export const UpdateAllergenPolicySchema = AllergenPolicySchema;
+export type UpdateAllergenPolicy = z.infer<typeof UpdateAllergenPolicySchema>;
 
 export const CreateOutletSchema = z
   .object({

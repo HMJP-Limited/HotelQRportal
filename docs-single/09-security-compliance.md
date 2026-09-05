@@ -89,7 +89,11 @@
   allergens change requires a translation re-review before it can be served again.
 - Incident protocol: allergen incident freezes the order, marks the guest session,
   notifies F&B manager on duty, and writes an auditable incident record. (See `04 §8`.)
-- Jurisdictional configurable allergen set per property (EU vs US vs others).
+- The jurisdictional allergen set is configured per property as a complete **EU-14** or
+  **US-9** preset, or a reviewed custom set. Wheat (US) remains distinct from cereals
+  containing gluten (EU). PostgreSQL and the shared API contract reject invalid presets;
+  the admin workflow refuses to narrow a policy while excluded tags remain in a dish or
+  modifier. Guest filters and admin dish controls expose only that property's selected set.
 - For Nigeria, the first reviewed translation set is English + Nigerian Pidgin; Yoruba,
   Hausa, and Igbo follow as fluency/quality reviewers permit (see `14`).
 

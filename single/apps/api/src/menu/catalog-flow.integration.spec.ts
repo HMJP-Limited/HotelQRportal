@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
+import { EU14_ALLERGENS } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import {
   AdminOutletMenuService,
@@ -195,6 +196,7 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
   it('FR-CM-001/004/006 returns only reviewed, localized data from that outlet', async () => {
     const menu = await new MenuService(prisma, config).getOutletMenu(session, 'pcm');
     expect(menu.outletName).toBe('Palm Food Place');
+    expect(menu.allergenPolicy).toEqual({ standard: 'eu14', tags: EU14_ALLERGENS });
     expect(menu.items).toHaveLength(1);
     expect(menu.items[0]).toMatchObject({
       id: bindingA,

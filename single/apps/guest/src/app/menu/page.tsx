@@ -135,7 +135,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           <fieldset>
             <legend>{copy.excludeAllergens}</legend>
             <div className="chip-grid">
-              {AllergenTagSchema.options.map((tag) => (
+              {menu.allergenPolicy.tags.map((tag) => (
                 <FilterChip
                   key={tag}
                   name="filter"

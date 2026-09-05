@@ -1,8 +1,14 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { AllergenTagSchema, DietaryTagSchema, LanguageTagSchema } from '@hotelqr/contracts';
-import type { GenerateQrBatchResponse } from '@hotelqr/contracts';
+import {
+  AllergenTagSchema,
+  DietaryTagSchema,
+  EU14_ALLERGENS,
+  LanguageTagSchema,
+  US9_ALLERGENS,
+} from '@hotelqr/contracts';
+import type { AllergenStandard, AllergenTag, GenerateQrBatchResponse } from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
 import { isAuthenticated } from '../lib/auth.js';
 
@@ -33,6 +39,8 @@ interface Property {
     rates?: Record<string, string>;
     updatedAt?: string;
   } | null;
+  allergenStandard: AllergenStandard;
+  allergenTags: AllergenTag[];
 }
 interface Outlet {
   id: string;
@@ -374,6 +382,18 @@ function CatalogPage() {
                   ))}
                 <button disabled={mutate.isPending}>Save display rates</button>
               </form>
+              <AllergenPolicyForm
+                key={`${currentProperty.id}-${currentProperty.allergenStandard}-${currentProperty.allergenTags.join(',')}`}
+                property={currentProperty}
+                pending={mutate.isPending}
+                save={(standard, tags) =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/allergen-policy`,
+                    method: 'PUT',
+                    body: { standard, tags },
+                  })
+                }
+              />
             </div>
           ) : (
             <p className="panel-empty">Select a property to edit its guest experience.</p>
@@ -555,7 +575,7 @@ function CatalogPage() {
             <fieldset className="span-2">
               <legend>Structured allergens</legend>
               <div className="check-row">
-                {AllergenTagSchema.options.map((tag) => (
+                {(currentProperty?.allergenTags ?? AllergenTagSchema.options).map((tag) => (
                   <label key={tag}>
                     <input type="checkbox" name="allergens" value={tag} />
                     {tag.replaceAll('_', ' ')}
@@ -924,6 +944,72 @@ function Panel({
       </div>
       {children}
     </section>
+  );
+}
+
+function AllergenPolicyForm({
+  property,
+  pending,
+  save,
+}: {
+  property: Property;
+  pending: boolean;
+  save: (standard: AllergenStandard, tags: AllergenTag[]) => void;
+}) {
+  const [standard, setStandard] = useState(property.allergenStandard);
+  const [tags, setTags] = useState<AllergenTag[]>(property.allergenTags);
+  const selectStandard = (next: AllergenStandard) => {
+    setStandard(next);
+    if (next === 'eu14') setTags([...EU14_ALLERGENS]);
+    if (next === 'us9') setTags([...US9_ALLERGENS]);
+  };
+  return (
+    <form
+      className="catalog-form allergen-policy-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save(standard, tags);
+      }}
+    >
+      <label>
+        Jurisdictional allergen standard
+        <select
+          value={standard}
+          onChange={(event) => selectStandard(event.currentTarget.value as AllergenStandard)}
+        >
+          <option value="eu14">EU-14</option>
+          <option value="us9">US-9</option>
+          <option value="custom">Other / custom</option>
+        </select>
+      </label>
+      <fieldset className="span-2">
+        <legend>Required structured allergens</legend>
+        <div className="check-row">
+          {AllergenTagSchema.options.map((tag) => (
+            <label key={tag}>
+              <input
+                type="checkbox"
+                checked={tags.includes(tag)}
+                disabled={standard !== 'custom'}
+                onChange={(event) =>
+                  setTags((current) =>
+                    event.currentTarget.checked
+                      ? [...current, tag]
+                      : current.filter((entry) => entry !== tag),
+                  )
+                }
+              />
+              {tag.replaceAll('_', ' ')}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="span-2 form-guidance">
+        Presets are complete and locked. Choose Other / custom only when the property's legal
+        jurisdiction requires a reviewed subset.
+      </p>
+      <button disabled={pending || tags.length === 0}>Save allergen policy</button>
+    </form>
   );
 }
 

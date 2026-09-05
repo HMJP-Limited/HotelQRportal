@@ -23,6 +23,8 @@ model Property {
   gratuityPolicy      Json?
   branding            Json?
   currencyDisplay     Json?
+  allergenStandard    String   @default("eu14")
+  allergenTags        String[] @default(["gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "tree_nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"])
   status              String   @default("active")
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
