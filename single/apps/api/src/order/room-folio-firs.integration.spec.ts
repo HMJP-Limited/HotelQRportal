@@ -396,7 +396,6 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
       await prisma.guestSession.deleteMany({ where: { id: guestSessionId } });
       await prisma.roomStay.deleteMany({ where: { roomId } });
-      await prisma.auditLog.deleteMany({ where: { propertyId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
       await prisma.room.deleteMany({ where: { id: roomId } });

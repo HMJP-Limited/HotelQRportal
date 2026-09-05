@@ -399,7 +399,6 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
 
   afterAll(async () => {
     if (propertyId) {
-      await prisma.auditLog.deleteMany({ where: { propertyId } });
       await prisma.staffShift.deleteMany({ where: { propertyId } });
       await prisma.managerActionRequest.deleteMany({ where: { propertyId } });
       await prisma.orderReview.deleteMany({ where: { order: { propertyId } } });

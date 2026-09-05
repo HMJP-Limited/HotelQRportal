@@ -30,7 +30,6 @@ Status meanings:
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NFR-SEC-008`    | QR/network throttling and a global API throttle exist; staff-user keys and actionable abuse alerts do not.                                                           |
 | `NFR-SEC-009`    | Caddy config supplies CSP/HSTS/TLS headers, but generated script/style assets do not carry subresource-integrity metadata.                                           |
-| `NFR-SEC-013`    | Audit rows are written widely, but staff erasure mutates them and the database has no append-only update/delete guard.                                               |
 | `NFR-DESIGN-002` | Guards/services and SaaS preflight scope data, but no ORM-level tenant middleware provides the SRS's second enforcement layer.                                       |
 | `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
 | `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
@@ -56,6 +55,9 @@ evidence record only after the corresponding implementation and test land.
 - `NFR-SEC-006`: refund, void, and comp operations at or above the configured approval threshold require
   a fresh, user-bound TOTP proof that expires after five minutes. The staff client performs the step-up
   and safely retries the original request; manager integration tests prove the server-side denial path.
+- `NFR-SEC-013`: PostgreSQL triggers reject every update, delete, and truncate of `audit_logs`.
+  Privacy erasure now appends its decision instead of rewriting prior evidence; integration tests prove
+  inserts remain possible while all three destructive mutation forms fail at the database boundary.
 - `NFR-SEC-004`: staff refresh credentials are random opaque tokens stored only as hashes,
   single-use rotated in PostgreSQL, family-revoked on reuse or logout, and rejected for inactive
   users. Integration tests prove rotation, replay detection, family revocation, and logout.

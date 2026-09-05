@@ -179,7 +179,6 @@ describe('v2 privacy-safe warehouse export', () => {
     }
     if (sessionId) await prisma.guestSession.deleteMany({ where: { id: sessionId } });
     if (propertyId) {
-      await prisma.auditLog.deleteMany({ where: { propertyId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }

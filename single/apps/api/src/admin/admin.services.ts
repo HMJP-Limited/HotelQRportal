@@ -1103,20 +1103,6 @@ export class AdminPrivacyService {
 
     await this.prisma.$transaction(async (tx) => {
       await Promise.all([
-        tx.auditLog.updateMany({
-          where: { actorId: userId },
-          data: {
-            actorId: pseudonym,
-            ip: null,
-            userAgent: null,
-            before: { pseudonymised: true },
-            after: { pseudonymised: true },
-          },
-        }),
-        tx.auditLog.updateMany({
-          where: { targetType: 'user', targetId: userId },
-          data: { before: { pseudonymised: true }, after: { pseudonymised: true } },
-        }),
         tx.orderEvent.updateMany({ where: { actorId: userId }, data: { actorId: pseudonym } }),
         tx.availability86.updateMany({
           where: { createdBy: userId },

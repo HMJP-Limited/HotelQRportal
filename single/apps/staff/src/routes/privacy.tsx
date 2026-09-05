@@ -176,8 +176,9 @@ function PrivacyPage() {
             </button>
           </div>
           <p className="privacy-note">
-            Erasure disables login, removes roles and credentials, and replaces staff identifiers in
-            retained operational and audit records with a one-way pseudonym.
+            Erasure disables login, removes roles and credentials, and pseudonymises mutable
+            operational identifiers. Immutable audit evidence is retained under the compliance
+            policy, with the erasure decision appended to it.
           </p>
         </div>
 

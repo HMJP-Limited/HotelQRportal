@@ -105,7 +105,6 @@ describe('v2 delivery proof object lifecycle', () => {
   afterAll(async () => {
     if (orderId) await prisma.order.deleteMany({ where: { id: orderId } });
     if (propertyId) {
-      await prisma.auditLog.deleteMany({ where: { propertyId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }

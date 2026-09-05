@@ -110,7 +110,7 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
     expect(JSON.stringify(register)).not.toContain('enc:v1');
   });
 
-  it('pseudonymises immutable activity and disables the staff identity', async () => {
+  it('pseudonymises mutable activity while preserving audit evidence', async () => {
     const result = await service.eraseDsar(subjectId, 'Verified employment DSAR', actor);
     expect(result).toMatchObject({ success: true, status: 'erased' });
     const [user, roles, activity] = await Promise.all([
@@ -128,18 +128,20 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
     });
     expect(roles).toHaveLength(0);
     expect(activity).toMatchObject({
-      actorId: result.pseudonym,
-      ip: null,
-      userAgent: null,
-      before: { pseudonymised: true },
+      actorId: subjectId,
+      ip: '192.0.2.1',
+      userAgent: 'Integration browser',
+      before: { email: `dsar-${marker}@integration.invalid` },
     });
+    await expect(
+      prisma.auditLog.findFirstOrThrow({
+        where: { action: 'privacy.dsar.erased', targetId: result.pseudonym },
+      }),
+    ).resolves.toMatchObject({ reason: 'Verified employment DSAR' });
   });
 
   afterAll(async () => {
     if (propertyId) {
-      await prisma.auditLog.deleteMany({
-        where: { propertyId: { in: [propertyId, otherPropertyId] } },
-      });
       await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
       await prisma.guestSession.deleteMany({ where: { id: guestSessionId } });
       await prisma.roleAssignment.deleteMany({

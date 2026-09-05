@@ -189,7 +189,6 @@ describe('v2 loyalty ledger', () => {
     }
     if (accountId) await prisma.loyaltyAccount.deleteMany({ where: { id: accountId } });
     if (propertyId) {
-      await prisma.auditLog.deleteMany({ where: { propertyId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }

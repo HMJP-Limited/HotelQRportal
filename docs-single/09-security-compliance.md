@@ -93,8 +93,8 @@
 
 ## 6. Privacy & NDPA / GDPR / regional regulation
 
-- **Lawful basis**: guest ordering is *contract performance* (to fulfil the order); staff
-  data is *employment*; analytics with optional consent.
+- **Lawful basis**: guest ordering is _contract performance_ (to fulfil the order); staff
+  data is _employment_; analytics with optional consent.
 - **Data minimisation**: the guest session holds no personal data by default. Two
   exceptions, both purpose-bound and retention-bounded:
   - **SMS phone number** (`GuestSession.notify_phone_enc`) — written only alongside a
@@ -108,8 +108,8 @@
 - **Consent record** for analytics, marketing, and SMS: granular, withdrawable, versioned
   against the notice text presented (`07` §6).
 - **Data subject rights**: export + erasure endpoints for staff users
-  (`/admin/privacy/dsar/*`, `FR-AC-015`); erasure pseudonymises audit rows rather than
-  deleting them, so the immutable log in §8 survives. Guests have no account, so a guest
+  (`/admin/privacy/dsar/*`, `FR-AC-015`); erasure pseudonymises mutable operational identifiers and
+  appends the decision without modifying audit evidence retained under the compliance policy. Guests have no account, so a guest
   DSAR resolves to the consent register and the phone-number erasure path. Card data is at
   the PSP — payment DSARs route there per its process.
 - **Retention**: order data retained per property policy + Nigerian tax practice (commonly
@@ -148,7 +148,7 @@
 - **Abuse** signals: a single IP scanning many tokens, unusual order velocity from one
   room — throttled and alerted.
 - **Dependency hygiene**: Renovate + automated SCA; Snyk/Trivy in CI; SBOM per image release.
-- **Licence hygiene for the appliance** (`NFR-SEC-014`): the image is *distributed* to
+- **Licence hygiene for the appliance** (`NFR-SEC-014`): the image is _distributed_ to
   customer-owned hardware, so component licences are a legal question, not a preference. CI
   fails on a copyleft or source-available licence appearing in the shipped image without a
   documented clearance. This is why the stack uses **Valkey** (BSD-3) rather than Redis
@@ -215,34 +215,34 @@
 - [ ] Allergen set configured for jurisdiction (EU-14 / US-9 / other).
 - [ ] All translations reviewed and versioned before go-live (Nigeria: EN + Pidgin first).
 - [ ] PSP chosen (Paystack/Flutterwave for Nigeria) + PCI attestation (SAQ-A) completed;
-  deferred capture policy set.
+      deferred capture policy set.
 - [ ] PMS connector configured + folio-post test passed in staging (or `local_ledger`
-  validated for properties without a formal PMS).
+      validated for properties without a formal PMS).
 - [ ] Tax/service-charge/gratuity policy configured (Nigeria: VAT 7.5%); price transparency
-  verified.
+      verified.
 - [ ] **FIRS e-invoicing adapter configured**: hotel-selected provider (`FIRS_PROVIDER`),
-  hotel TIN, mode (`live` first — `sandbox` re-confirmed for canary if rehearsing); receipt
-  rendering the FIRS reference/QR + TIN verified end-to-end; **B2C 24h reporting** path
-  smoke-tested; **B2B/B2G pre-clearance folio gating** demonstrated on a sample corporate
-  folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties: `FIRS_PROVIDER=none`
-  and the disabled state is visible in the admin UI. See `14` §1.1.
+      hotel TIN, mode (`live` first — `sandbox` re-confirmed for canary if rehearsing); receipt
+      rendering the FIRS reference/QR + TIN verified end-to-end; **B2C 24h reporting** path
+      smoke-tested; **B2B/B2G pre-clearance folio gating** demonstrated on a sample corporate
+      folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties: `FIRS_PROVIDER=none`
+      and the disabled state is visible in the admin UI. See `14` §1.1.
 - [ ] **FIRS schema version confirmed against the current FIRS MBS technical specification**
-  at the time of integration; the adapter is tagged with the certified schema version.
+      at the time of integration; the adapter is tagged with the certified schema version.
 - [ ] Consent + privacy notice published (NDPA); DPIA for analytics complete; the hotel's
-  own **NDPC registration and DPO** confirmed as the controller's responsibility.
+      own **NDPC registration and DPO** confirmed as the controller's responsibility.
 - [ ] SMS consent + opt-out wired (Termii); per-guest opt-out respected; phone-number
-  retention sweep verified to actually delete (`FR-GS-009`).
+      retention sweep verified to actually delete (`FR-GS-009`).
 - [ ] Audit logging verified for refunds/voids/comps/config/role changes; DSAR export and
-  erasure exercised once against a test staff user.
+      erasure exercised once against a test staff user.
 - [ ] Current annual pen-test report on file (not a per-customer test); security disclosure
-  contact published.
+      contact published.
 - [ ] Data-retention schedule applied; **restore drill completed for this hotel's backups,
-  including a point-in-time WAL replay.**
+      including a point-in-time WAL replay.**
 - [ ] Backup retention reconciled against the property's financial-record obligation
-  (annual archival export enabled).
+      (annual archival export enabled).
 - [ ] Synthetic-order suppression verified end to end — a monitoring order reaches neither
-  the KDS, nor a printer, nor the folio, nor an analytics aggregate.
+      the KDS, nor a printer, nor the folio, nor an analytics aggregate.
 - [ ] SLA quoted to the customer matches `NFR-REL-001` (99.5%), not a higher figure.
 - [ ] **Appliance SKU only:** split-horizon DNS and long-lived certificate validated on the
-  property's network; the documented degradation ceiling (`11` §2.2) shared with the buyer.
+      property's network; the documented degradation ceiling (`11` §2.2) shared with the buyer.
 - [ ] Incident response runbook + on-call set for the property (WAT hours).
