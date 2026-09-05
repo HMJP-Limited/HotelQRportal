@@ -248,6 +248,20 @@ the `hotelqr-dev_default` network (or the corresponding explicitly named product
 Docker DNS can resolve them. Do not publish PostgreSQL, Valkey, or object-storage endpoints through
 the tunnel.
 
+Store the connector token only in the ignored `single/secrets/cloudflared-token` file. The file is
+mounted read-only and the token does not appear in Compose, the container command, or its
+environment. Start the dedicated connector with:
+
+```bash
+chown 65532:65532 secrets/cloudflared-token
+chmod 400 secrets/cloudflared-token
+docker compose -f docker-compose.dev.yml --profile tunnel up -d --no-deps cloudflared
+```
+
+In Cloudflare Zero Trust, create three public-hostname routes and assign the corresponding origins
+from the table above. A connected tunnel with no public-hostname ingress configuration deliberately
+returns HTTP `503`.
+
 ## 4. Central update flow — "every Docker picks it up on restart"
 
 ### 4.1 One image, one tag strategy
