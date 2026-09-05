@@ -248,14 +248,16 @@ the `hotelqr-dev_default` network (or the corresponding explicitly named product
 Docker DNS can resolve them. Do not publish PostgreSQL, Valkey, or object-storage endpoints through
 the tunnel.
 
-Store the connector token only in the ignored `single/secrets/cloudflared-token` file. The file is
+The tunnel is an independent project under `cloudflareTunnel/`; it must not reuse or modify any
+other connector. Store its token only in the ignored `cloudflareTunnel/token` file. The file is
 mounted read-only and the token does not appear in Compose, the container command, or its
-environment. Start the dedicated connector with:
+environment. Start this project's dedicated connector with:
 
 ```bash
-chown 65532:65532 secrets/cloudflared-token
-chmod 400 secrets/cloudflared-token
-docker compose -f docker-compose.dev.yml --profile tunnel up -d --no-deps cloudflared
+cd cloudflareTunnel
+chown 65532:65532 token
+chmod 400 token
+docker compose up -d
 ```
 
 In Cloudflare Zero Trust, create three public-hostname routes and assign the corresponding origins
