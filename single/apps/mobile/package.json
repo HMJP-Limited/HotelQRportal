@@ -1,0 +1,31 @@
+{
+  "name": "@hotelqr/mobile",
+  "version": "0.0.1",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": {
+    "dev": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "build": "expo export --platform android --output-dir dist",
+    "lint": "eslint App.tsx src",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "vitest run --passWithNoTests",
+    "clean": "rimraf dist .expo coverage"
+  },
+  "dependencies": {
+    "@expo/dom-webview": "57.0.1",
+    "expo": "57.0.20",
+    "expo-secure-store": "57.0.3",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-web": "0.21.2"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "rimraf": "^6.0.1",
+    "typescript": "6.0.3",
+    "vitest": "^2.1.0"
+  }
+}

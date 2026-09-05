@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "HotelQR Rewards",
+    "slug": "hotelqr-rewards",
+    "scheme": "hotelqr",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hotelqr.rewards"
+    },
+    "android": {
+      "package": "com.hotelqr.rewards"
+    },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Allow HotelQR Rewards to securely access your membership."
+        }
+      ]
+    ]
+  }
+}

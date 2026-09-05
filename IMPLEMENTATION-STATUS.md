@@ -1,6 +1,6 @@
 # HotelQR implementation status
 
-**Assessed:** 2026-09-04
+**Assessed:** 2026-09-05
 
 **Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
 
@@ -10,7 +10,7 @@ Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application sl
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
 promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
 display-currency, enterprise-identity, and public-webhook foundations are implemented. Phase 3/v2
-has started with split payments and a first-party loyalty ledger. This is still a
+now includes split payments, the first-party loyalty ledger, and a native rewards app. This is still a
 pre-production build: provider certification, central fleet services, a real canary property, and
 the release/rollback evidence that depends on those systems remain external launch gates. Phase
 3/v2 remains in progress.
@@ -19,10 +19,10 @@ the release/rollback evidence that depends on those systems remain external laun
 
 ### Build and acceptance gates
 
-- Frozen pnpm install, formatting, ESLint, TypeScript, all four production builds, OpenAPI
+- Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 57 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 52 PostgreSQL-backed
+- 59 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 53 PostgreSQL-backed
   acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -157,6 +157,12 @@ the release/rollback evidence that depends on those systems remain external laun
   balance reservation, configurable integer point valuation and earn rate, idempotent reasoned
   admin adjustments, and one-time delivery awards. Redemption is represented as captured tender,
   so points can fund all or part of checkout without mutating prices, tax, or receipt totals.
+- The Expo/React Native rewards app uses stable SDK 57 and produces a real Android Hermes bundle.
+  Guests sign in with a public hotel code and membership credentials; the PIN is exchanged once for
+  a random, revocable, expiring session whose token is hashed in PostgreSQL and stored only in the
+  device secure store. The native surface shows current value and recent ledger activity, refreshes
+  safely, revokes on sign-out, and hands ordering to the property's guest experience. Expo Doctor
+  passes all checks; signed store binaries remain an external credential gate.
 - The no-app guest menu now opens durable housekeeping, towel, concierge, spa, waiter, and bill
   requests from the same QR session. Structured quantity, details, and preferred spa time flow
   through the existing section-routed, atomically claimed realtime queue and remain visible to
@@ -201,9 +207,9 @@ the release/rollback evidence that depends on those systems remain external laun
 
 1. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
    provider-owned current schemas and credentials.
-2. Continue Phase 3/v2 with mobile/loyalty surfaces, reservation handoff, and the optional SaaS
-   deployment variant. Split payments, loyalty checkout, broader QR services, runner route
-   balancing, proof of delivery, allergy chat, and privacy-safe warehouse export are implemented.
+2. Continue Phase 3/v2 with reservation handoff and the optional SaaS deployment variant. Split
+   payments, loyalty checkout and native rewards, broader QR services, runner route balancing,
+   proof of delivery, allergy chat, and privacy-safe warehouse export are implemented.
 3. Configure a Git remote and central non-production services, then run the committed supply-chain,
    backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
 4. Perform a requirement-by-requirement SRS audit and attach evidence for every P0/P1/P2 item before

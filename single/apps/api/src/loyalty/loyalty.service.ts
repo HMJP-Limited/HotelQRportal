@@ -6,12 +6,14 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createMobileLoyaltyToken, hashMobileLoyaltyToken } from './mobile-loyalty-token.js';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type {
   AdjustLoyaltyPoints,
   CreateLoyaltyAccount,
   LoyaltyCredentials,
   LoyaltyRedemption,
+  MobileLoyaltyLogin,
 } from '@hotelqr/contracts';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -23,10 +25,16 @@ export interface PreparedRedemption {
   valueMinor: number;
 }
 
+// Keeps unknown property/member paths on the same scrypt-shaped timing path as a wrong PIN.
+const DUMMY_PASSWORD_HASH =
+  'scrypt$aG90ZWxxci1tb2JpbGUtZHVtbXk$ig-qIJsWRXDPeCPF43bXAhNHlK2oQRonmFIfe1pXauHLBN48Cmlwnv7p9VHq6kdfJrlMxSSi5qbuIoFS0nKtvQ';
+
 @Injectable()
 export class LoyaltyService {
   private readonly pointValueMinor: number;
   private readonly earnMinorPerPoint: number;
+  private readonly mobileSessionDays: number;
+  private readonly guestUrl: string;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -35,10 +43,82 @@ export class LoyaltyService {
   ) {
     this.pointValueMinor = config.get<number>('loyalty.pointValueMinor') ?? 100;
     this.earnMinorPerPoint = config.get<number>('loyalty.earnMinorPerPoint') ?? 10_000;
+    this.mobileSessionDays = config.get<number>('loyalty.mobileSessionDays') ?? 30;
+    this.guestUrl = config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
     if (!Number.isSafeInteger(this.pointValueMinor) || this.pointValueMinor < 1)
       throw new Error('LOYALTY_POINT_VALUE_MINOR must be a positive safe integer');
     if (!Number.isSafeInteger(this.earnMinorPerPoint) || this.earnMinorPerPoint < 1)
       throw new Error('LOYALTY_EARN_MINOR_PER_POINT must be a positive safe integer');
+    if (!Number.isSafeInteger(this.mobileSessionDays) || this.mobileSessionDays < 1)
+      throw new Error('MOBILE_LOYALTY_SESSION_DAYS must be a positive safe integer');
+  }
+
+  async createMobileSession(input: MobileLoyaltyLogin) {
+    const property = await this.prisma.property.findUnique({
+      where: { mobileCode: input.propertyCode },
+      select: { id: true },
+    });
+    if (!property) {
+      await verifyPassword(input.pin, DUMMY_PASSWORD_HASH);
+      throw this.invalidCredentials();
+    }
+    let account;
+    try {
+      account = await this.authenticate(this.prisma, property.id, input);
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw this.invalidCredentials();
+      throw error;
+    }
+    const token = createMobileLoyaltyToken();
+    const expiresAt = new Date(Date.now() + this.mobileSessionDays * 86_400_000);
+    await this.prisma.mobileLoyaltySession.create({
+      data: { accountId: account.id, tokenHash: hashMobileLoyaltyToken(token), expiresAt },
+    });
+    return {
+      accessToken: token,
+      expiresAt: expiresAt.toISOString(),
+      profile: await this.mobileProfile(account.id),
+    };
+  }
+
+  async mobileProfile(accountId: string) {
+    const account = await this.prisma.loyaltyAccount.findUnique({
+      where: { id: accountId },
+      include: { property: { select: { name: true, baseCurrency: true } } },
+    });
+    if (!account || account.status !== 'active') throw this.invalidCredentials();
+    return {
+      propertyName: account.property.name,
+      memberCode: account.memberCode,
+      name: account.name,
+      pointsBalance: account.pointsBalance,
+      pointValueMinor: this.pointValueMinor,
+      currency: account.property.baseCurrency,
+      guestUrl: this.guestUrl,
+    };
+  }
+
+  mobileEntries(accountId: string) {
+    return this.prisma.loyaltyEntry.findMany({
+      where: { accountId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true,
+        type: true,
+        points: true,
+        valueMinor: true,
+        reason: true,
+        createdAt: true,
+      },
+    });
+  }
+
+  async revokeMobileSession(sessionId: string) {
+    await this.prisma.mobileLoyaltySession.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
   }
 
   async list(propertyId: string) {
@@ -297,16 +377,25 @@ export class LoyaltyService {
     const account = await client.loyaltyAccount.findUnique({
       where: { propertyId_memberCode: { propertyId, memberCode: credentials.memberCode } },
     });
-    if (
-      !account ||
-      account.status !== 'active' ||
-      !(await verifyPassword(credentials.pin, account.pinHash))
-    ) {
+    const pinMatches = await verifyPassword(
+      credentials.pin,
+      account?.pinHash ?? DUMMY_PASSWORD_HASH,
+    );
+    if (!account || account.status !== 'active' || !pinMatches) {
       throw new UnauthorizedException({
         error: { code: 'LOYALTY_AUTH_FAILED', message: 'Membership code or PIN is invalid' },
       });
     }
     return account;
+  }
+
+  private invalidCredentials() {
+    return new UnauthorizedException({
+      error: {
+        code: 'LOYALTY_AUTH_FAILED',
+        message: 'Property, membership code, or PIN is invalid',
+      },
+    });
   }
 
   private publicAccount<T extends { pinHash: string }>(account: T) {

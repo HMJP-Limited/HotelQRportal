@@ -5,10 +5,11 @@
   "description": "Hotel QR Code Ordering Platform — single-tenant per-hotel (Nigeria launch market). See ../docs-single/README.md.",
   "packageManager": "pnpm@9.12.0",
   "engines": {
-    "node": ">=20.11.0 <21"
+    "node": ">=22.13.0 <23"
   },
   "pnpm": {
     "overrides": {
+      "fastify": "^5.12.1",
       "fast-xml-parser": "^5.5.6",
       "postcss": "^8.5.18"
     }

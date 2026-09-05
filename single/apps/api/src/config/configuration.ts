@@ -104,6 +104,7 @@ export default () => ({
   loyalty: {
     pointValueMinor: Number(process.env.LOYALTY_POINT_VALUE_MINOR ?? '100'),
     earnMinorPerPoint: Number(process.env.LOYALTY_EARN_MINOR_PER_POINT ?? '10000'),
+    mobileSessionDays: Number(process.env.MOBILE_LOYALTY_SESSION_DAYS ?? '30'),
   },
   deliveryProof: {
     endpoint: process.env.S3_ENDPOINT ?? process.env.AWS_ENDPOINT ?? '',

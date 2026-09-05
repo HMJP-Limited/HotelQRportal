@@ -1,13 +1,17 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Delete } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   AdjustLoyaltyPointsSchema,
   CreateLoyaltyAccountSchema,
   LoyaltyCredentialsSchema,
+  MobileLoyaltyLoginSchema,
 } from '@hotelqr/contracts';
 import type {
   AdjustLoyaltyPoints,
   CreateLoyaltyAccount,
   LoyaltyCredentials,
+  MobileLoyaltyLogin,
 } from '@hotelqr/contracts';
 import { GuestSessionGuard } from '../auth/guards/guest-session.guard.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -16,9 +20,11 @@ import { Roles } from '../auth/roles.decorator.js';
 import {
   CurrentUser,
   GuestSession,
+  MobileLoyaltySession,
   type GuestSessionData,
   type StaffUserData,
 } from '../common/decorators/request.decorators.js';
+import { MobileLoyaltyGuard, type MobileLoyaltySessionData } from './mobile-loyalty.guard.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { LoyaltyService } from './loyalty.service.js';
 
@@ -32,6 +38,36 @@ export class GuestLoyaltyController {
     @Body(new ZodValidationPipe(LoyaltyCredentialsSchema)) body: LoyaltyCredentials,
   ) {
     return this.loyalty.balance(session.propertyId, body);
+  }
+}
+
+@Controller('api/v1/mobile/loyalty')
+export class MobileLoyaltyController {
+  constructor(private readonly loyalty: LoyaltyService) {}
+
+  @Post('sessions')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  createSession(@Body(new ZodValidationPipe(MobileLoyaltyLoginSchema)) body: MobileLoyaltyLogin) {
+    return this.loyalty.createMobileSession(body);
+  }
+
+  @Get('profile')
+  @UseGuards(MobileLoyaltyGuard)
+  profile(@MobileLoyaltySession() session: MobileLoyaltySessionData) {
+    return this.loyalty.mobileProfile(session.accountId);
+  }
+
+  @Get('entries')
+  @UseGuards(MobileLoyaltyGuard)
+  entries(@MobileLoyaltySession() session: MobileLoyaltySessionData) {
+    return this.loyalty.mobileEntries(session.accountId);
+  }
+
+  @Delete('session')
+  @UseGuards(MobileLoyaltyGuard)
+  async revoke(@MobileLoyaltySession() session: MobileLoyaltySessionData) {
+    await this.loyalty.revokeMobileSession(session.id);
+    return { revoked: true };
   }
 }
 

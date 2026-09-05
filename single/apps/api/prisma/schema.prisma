@@ -11,6 +11,7 @@ datasource db {
 
 model Property {
   id                  String   @id @default(uuid())
+  mobileCode          String?  @unique
   name                String
   groupId             String?
   baseCurrency        String   @default("NGN")
@@ -552,10 +553,26 @@ model LoyaltyAccount {
   property Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   orders   Order[]
   entries  LoyaltyEntry[]
+  mobileSessions MobileLoyaltySession[]
 
   @@unique([propertyId, memberCode])
   @@index([propertyId, status])
   @@map("loyalty_accounts")
+}
+
+model MobileLoyaltySession {
+  id         String    @id @default(uuid())
+  accountId  String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+
+  account LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, expiresAt])
+  @@map("mobile_loyalty_sessions")
 }
 
 model LoyaltyEntry {

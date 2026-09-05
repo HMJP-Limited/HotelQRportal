@@ -20,13 +20,18 @@ let propertyId = '';
 let outletId = '';
 let orderId = '';
 let accountId = '';
+let mobileAccountId = '';
 let loyalty: LoyaltyService;
 
 describe('v2 loyalty ledger', () => {
   beforeAll(async () => {
     await prisma.$connect();
     const property = await prisma.property.create({
-      data: { name: `Loyalty Hotel ${marker}`, baseCurrency: 'NGN' },
+      data: {
+        name: `Loyalty Hotel ${marker}`,
+        mobileCode: `HOTEL-${marker}`,
+        baseCurrency: 'NGN',
+      },
     });
     propertyId = property.id;
     const outlet = await prisma.outlet.create({
@@ -36,10 +41,47 @@ describe('v2 loyalty ledger', () => {
     loyalty = new LoyaltyService(
       prisma,
       new ConfigService({
-        loyalty: { pointValueMinor: 100, earnMinorPerPoint: 10_000 },
+        loyalty: { pointValueMinor: 100, earnMinorPerPoint: 10_000, mobileSessionDays: 30 },
+        hotel: { guestOrigin: 'https://guest.example.invalid' },
       }),
       new AuditService(prisma),
     );
+  });
+
+  it('issues revocable mobile sessions without returning a PIN or its hash', async () => {
+    const mobileAccount = await loyalty.create(
+      propertyId,
+      {
+        memberCode: `MOB-${marker}`,
+        name: 'Mobile Guest',
+        pin: '246810',
+        openingPoints: 250,
+      },
+      actor,
+    );
+    mobileAccountId = mobileAccount.id;
+    const session = await loyalty.createMobileSession({
+      propertyCode: `HOTEL-${marker}`,
+      memberCode: `MOB-${marker}`,
+      pin: '246810',
+    });
+    expect(session.accessToken).toMatch(/^mls_/);
+    expect(session).not.toHaveProperty('pin');
+    expect(session.profile).toMatchObject({
+      propertyName: `Loyalty Hotel ${marker}`,
+      pointsBalance: 250,
+      guestUrl: 'https://guest.example.invalid',
+    });
+    await expect(loyalty.mobileEntries(mobileAccountId)).resolves.toHaveLength(1);
+
+    const stored = await prisma.mobileLoyaltySession.findFirstOrThrow({
+      where: { accountId: mobileAccountId },
+    });
+    expect(stored.tokenHash).not.toContain(session.accessToken);
+    await loyalty.revokeMobileSession(stored.id);
+    await expect(
+      prisma.mobileLoyaltySession.findUniqueOrThrow({ where: { id: stored.id } }),
+    ).resolves.toMatchObject({ revokedAt: expect.any(Date) });
   });
 
   it('protects the PIN and keeps redemption, award, and adjustment idempotent', async () => {
@@ -134,6 +176,12 @@ describe('v2 loyalty ledger', () => {
   });
 
   afterAll(async () => {
+    if (mobileAccountId)
+      await prisma.mobileLoyaltySession.deleteMany({ where: { accountId: mobileAccountId } });
+    if (mobileAccountId)
+      await prisma.loyaltyEntry.deleteMany({ where: { accountId: mobileAccountId } });
+    if (mobileAccountId) await prisma.loyaltyAccount.deleteMany({ where: { id: mobileAccountId } });
+    if (accountId) await prisma.mobileLoyaltySession.deleteMany({ where: { accountId } });
     if (accountId) await prisma.loyaltyEntry.deleteMany({ where: { accountId } });
     if (orderId) {
       await prisma.payment.deleteMany({ where: { orderId } });

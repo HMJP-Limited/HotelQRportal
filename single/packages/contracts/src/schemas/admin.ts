@@ -15,6 +15,14 @@ const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
 
 export const CreatePropertySchema = z.object({
   name: z.string().trim().min(1).max(160),
+  mobileCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(3)
+    .max(24)
+    .regex(/^[A-Z0-9-]+$/)
+    .optional(),
   baseCurrency: CurrencyCodeSchema.default('NGN'),
   timeZone: z.string().min(1).default('Africa/Lagos'),
   locale: LanguageTagSchema.default('en-NG'),

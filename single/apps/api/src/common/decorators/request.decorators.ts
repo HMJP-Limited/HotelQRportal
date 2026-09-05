@@ -18,6 +18,10 @@ export const CurrentUser = createParamDecorator((_data: unknown, ctx: ExecutionC
   return request.user;
 });
 
+export const MobileLoyaltySession = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest().mobileLoyaltySession,
+);
+
 export interface GuestSessionData {
   id: string;
   propertyId: string;

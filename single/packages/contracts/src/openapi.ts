@@ -84,6 +84,10 @@ import {
   AdjustLoyaltyPointsSchema,
   CreateLoyaltyAccountSchema,
   LoyaltyCredentialsSchema,
+  MobileLoyaltyEntrySchema,
+  MobileLoyaltyLoginSchema,
+  MobileLoyaltyProfileSchema,
+  MobileLoyaltySessionResponseSchema,
 } from './schemas/loyalty.js';
 
 extendZodWithOpenApi(z);
@@ -98,6 +102,10 @@ registry.registerComponent('securitySchemes', 'staffBearer', {
   bearerFormat: 'JWT',
 });
 registry.registerComponent('securitySchemes', 'scimBearer', {
+  type: 'http',
+  scheme: 'bearer',
+});
+registry.registerComponent('securitySchemes', 'mobileLoyaltyBearer', {
   type: 'http',
   scheme: 'bearer',
 });
@@ -126,6 +134,58 @@ registry.registerPath({
     201: { description: 'Current balance and point valuation' },
     401: { description: 'Membership code or PIN is invalid' },
   },
+});
+
+const mobileSecurity = [{ mobileLoyaltyBearer: [] }];
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/mobile/loyalty/sessions',
+  tags: ['mobile', 'loyalty'],
+  summary: 'Exchange property and membership credentials for a revocable mobile session',
+  request: { body: { content: { 'application/json': { schema: MobileLoyaltyLoginSchema } } } },
+  responses: {
+    201: {
+      description: 'Mobile loyalty session',
+      content: { 'application/json': { schema: MobileLoyaltySessionResponseSchema } },
+    },
+    401: { description: 'Property, membership code, or PIN is invalid' },
+    429: { description: 'Too many sign-in attempts' },
+  },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/mobile/loyalty/profile',
+  tags: ['mobile', 'loyalty'],
+  summary: 'Return the authenticated member profile and current points balance',
+  security: mobileSecurity,
+  responses: {
+    200: {
+      description: 'Current loyalty profile',
+      content: { 'application/json': { schema: MobileLoyaltyProfileSchema } },
+    },
+    401: { description: 'Mobile session is invalid or expired' },
+  },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/mobile/loyalty/entries',
+  tags: ['mobile', 'loyalty'],
+  summary: 'Return up to 50 recent points ledger entries',
+  security: mobileSecurity,
+  responses: {
+    200: {
+      description: 'Recent loyalty activity',
+      content: { 'application/json': { schema: z.array(MobileLoyaltyEntrySchema) } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/mobile/loyalty/session',
+  tags: ['mobile', 'loyalty'],
+  summary: 'Revoke the current mobile loyalty session',
+  security: mobileSecurity,
+  responses: { 200: { description: 'Session revoked' } },
 });
 
 registry.registerPath({

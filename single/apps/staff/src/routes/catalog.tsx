@@ -15,6 +15,7 @@ export const Route = createFileRoute('/catalog')({
 
 interface Property {
   id: string;
+  mobileCode: string | null;
   name: string;
   baseCurrency: string;
   timeZone: string;
@@ -248,6 +249,7 @@ function CatalogPage() {
                     body: {
                       name: form.get('name'),
                       locale: form.get('locale'),
+                      mobileCode: form.get('mobileCode') || undefined,
                       branding: {
                         logoUrl: form.get('logoUrl') || null,
                         heroImageUrl: form.get('heroImageUrl') || null,
@@ -273,6 +275,17 @@ function CatalogPage() {
                       </option>
                     ))}
                   </select>
+                </label>
+                <label>
+                  Mobile hotel code
+                  <input
+                    name="mobileCode"
+                    defaultValue={currentProperty.mobileCode ?? ''}
+                    minLength={3}
+                    maxLength={24}
+                    pattern="[A-Za-z0-9-]+"
+                    placeholder="EKO-HOTEL"
+                  />
                 </label>
                 <label>
                   Logo URL

@@ -93,8 +93,18 @@ export class AdminPropertyService {
       action: 'admin.property.updated',
       targetType: 'property',
       targetId: id,
-      before: { name: before.name, locale: before.locale, branding: before.branding },
-      after: { name: updated.name, locale: updated.locale, branding: updated.branding },
+      before: {
+        name: before.name,
+        locale: before.locale,
+        mobileCode: before.mobileCode,
+        branding: before.branding,
+      },
+      after: {
+        name: updated.name,
+        locale: updated.locale,
+        mobileCode: updated.mobileCode,
+        branding: updated.branding,
+      },
     });
     return updated;
   }
