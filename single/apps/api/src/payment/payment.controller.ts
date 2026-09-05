@@ -54,6 +54,7 @@ export class PaymentController {
       request.rawBody,
       body,
       paystackSignature ?? flutterwaveSignature ?? '',
+      paystackSignature ? 'paystack' : flutterwaveSignature ? 'flutterwave' : undefined,
     );
   }
 }

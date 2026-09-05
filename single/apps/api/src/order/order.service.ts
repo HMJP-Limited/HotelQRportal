@@ -77,7 +77,10 @@ export class OrderService {
 
   /** Place a current, fully validated cart exactly once (FR-CO-005/OL-001/003/006). */
   async placeOrder(guestSessionId: string, input: PlaceOrderInput, idempotencyKey: string) {
-    if (input.paymentMethod === 'room_charge' && !this.pmsService.supportsRoomCharge()) {
+    if (
+      input.paymentMethod === 'room_charge' &&
+      !(await this.pmsService.supportsRoomCharge(guestSessionId))
+    ) {
       throw new BadRequestException({
         error: {
           code: 'ROOM_CHARGE_UNAVAILABLE',

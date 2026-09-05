@@ -37,6 +37,7 @@ model Property {
   orders               Order[]
   serviceRequests      ServiceRequest[]
   firsProviderConfig   FirsProviderConfig?
+  integrationConfig    PropertyIntegrationConfig?
   staffShifts          StaffShift[]
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
@@ -994,8 +995,8 @@ model FirsProviderConfig {
   propertyId           String   @unique
   provider             String
   mode                 String   @default("disabled")
-  merchantTin          String
-  credentialsRef       String
+  merchantTin          String?
+  credentialsRef       String?
   transmissionSchedule String   @default("24h")
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -1003,6 +1004,24 @@ model FirsProviderConfig {
   property Property @relation(fields: [propertyId], references: [id])
 
   @@map("firs_provider_configs")
+}
+
+model PropertyIntegrationConfig {
+  id                    String   @id @default(uuid())
+  propertyId            String   @unique
+  pmsProvider           String   @default("local_ledger")
+  pmsCredentialsRef     String?
+  pspProvider           String   @default("paystack")
+  pspCredentialsRef     String?
+  printerProvider       String   @default("none")
+  printerEndpoint       String?
+  printerCredentialsRef String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@map("property_integration_configs")
 }
 
 // ─── Audit & compliance (07 §6) ───

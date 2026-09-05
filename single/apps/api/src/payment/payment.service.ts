@@ -19,16 +19,23 @@ import {
 import { createHash } from 'node:crypto';
 import { FlutterwaveAdapter, PaystackAdapter, type PspAdapter } from './psp.adapters.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 
 export const PSP_ADAPTER = Symbol('PSP_ADAPTER');
 
-export function configuredPspAdapter(config: ConfigService): PspAdapter {
-  const provider = config.get<string>('psp.provider') ?? 'paystack';
-  const secretKey = config.get<string>('psp.secretKey') ?? '';
+export function configuredPspAdapter(config: ConfigService, selectedProvider?: string): PspAdapter {
+  const provider = selectedProvider ?? config.get<string>('psp.provider') ?? 'paystack';
   if (provider === 'flutterwave') {
-    return new FlutterwaveAdapter(secretKey, config.get<string>('psp.webhookSecret') ?? '');
+    return new FlutterwaveAdapter(
+      config.get<string>('psp.flutterwaveSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
+      config.get<string>('psp.flutterwaveWebhookSecret') ??
+        config.get<string>('psp.webhookSecret') ??
+        '',
+    );
   }
-  return new PaystackAdapter(secretKey);
+  return new PaystackAdapter(
+    config.get<string>('psp.paystackSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
+  );
 }
 
 @Injectable()
@@ -41,6 +48,7 @@ export class PaymentService {
     private readonly config: ConfigService,
     @Optional() @Inject(PSP_ADAPTER) private readonly adapter = configuredPspAdapter(config),
     @Optional() private readonly realtime?: RealtimeGateway,
+    @Optional() private readonly integrations?: IntegrationConfigService,
   ) {
     this.guestOrigin = this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
     if (this.config.get<string>('nodeEnv') === 'production') {
@@ -109,6 +117,7 @@ export class PaymentService {
       });
     }
     const requestedMinor = input.amountMinor ?? outstandingMinor;
+    const adapter = await this.adapterForProperty(order.propertyId);
     if (requestedMinor > outstandingMinor) {
       throw new ConflictException({
         error: {
@@ -174,7 +183,7 @@ export class PaymentService {
           data: {
             orderId: order.id,
             method: 'card',
-            provider: this.adapter.provider,
+            provider: adapter.provider,
             amountMinor: requestedMinor,
             currency: order.currency,
             status: 'initializing',
@@ -203,7 +212,7 @@ export class PaymentService {
 
     const providerRef = `hqr-${payment.id.replaceAll('-', '')}`;
     try {
-      const intent = await this.adapter.createIntent({
+      const intent = await adapter.createIntent({
         reference: providerRef,
         orderId: order.id,
         amountMinor: requestedMinor,
@@ -220,7 +229,7 @@ export class PaymentService {
       }
       const response = PaymentIntentResponseSchema.parse({
         paymentId: payment.id,
-        provider: this.adapter.provider,
+        provider: adapter.provider,
         providerRef,
         clientSecret: intent.clientSecret,
         checkoutUrl: intent.checkoutUrl,
@@ -252,15 +261,21 @@ export class PaymentService {
   }
 
   /** Verify the raw signature, then independently re-query money before ledger capture. */
-  async handleWebhook(rawBody: Buffer, body: unknown, signature: string) {
-    if (!this.adapter.verifyWebhook(rawBody, signature)) {
+  async handleWebhook(
+    rawBody: Buffer,
+    body: unknown,
+    signature: string,
+    provider?: 'paystack' | 'flutterwave',
+  ) {
+    const adapter = this.adapterForProvider(provider ?? this.adapter.provider);
+    if (!adapter.verifyWebhook(rawBody, signature)) {
       throw new UnauthorizedException({
         error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });
     }
-    const event = this.adapter.parseWebhook(body);
+    const event = adapter.parseWebhook(body);
     const key = event.eventId ?? createHash('sha256').update(rawBody).digest('hex');
-    const scope = `psp-webhook:${this.adapter.provider}`;
+    const scope = `psp-webhook:${adapter.provider}`;
     const requestHash = createHash('sha256').update(rawBody).digest('hex');
     const prior = await this.prisma.idempotencyRecord.findUnique({
       where: { scope_key: { scope, key } },
@@ -270,17 +285,14 @@ export class PaymentService {
     const payment = event.providerRef
       ? await this.prisma.payment.findUnique({ where: { providerRef: event.providerRef } })
       : null;
-    if (!payment || payment.provider !== this.adapter.provider || event.status === 'ignored') {
+    if (!payment || payment.provider !== adapter.provider || event.status === 'ignored') {
       await this.recordWebhook(scope, key, requestHash, payment?.id, { ignored: true });
       if (!payment && event.providerRef) this.logger.warn('Webhook for unknown payment reference');
       return { received: true };
     }
 
     if (event.status === 'captured') {
-      const verified = await this.adapter.verifyPayment(
-        event.providerRef!,
-        event.providerTransactionId,
-      );
+      const verified = await adapter.verifyPayment(event.providerRef!, event.providerTransactionId);
       if (
         verified.status !== 'captured' ||
         verified.providerRef !== payment.providerRef ||
@@ -310,7 +322,6 @@ export class PaymentService {
   async reconcilePending(limit = 100) {
     const payments = await this.prisma.payment.findMany({
       where: {
-        provider: this.adapter.provider,
         status: 'pending',
         providerRef: { not: null },
       },
@@ -321,7 +332,7 @@ export class PaymentService {
     let failed = 0;
     for (const payment of payments) {
       try {
-        const verified = await this.adapter.verifyPayment(
+        const verified = await this.adapterForProvider(payment.provider).verifyPayment(
           payment.providerRef!,
           payment.providerTransactionId,
         );
@@ -376,7 +387,7 @@ export class PaymentService {
       return payment;
     }
     if (!payment.providerRef) this.paymentConflict('PAYMENT_NOT_INITIALIZED');
-    const verified = await this.adapter.verifyPayment(
+    const verified = await this.adapterForProvider(payment.provider).verifyPayment(
       payment.providerRef,
       payment.providerTransactionId,
     );
@@ -457,7 +468,7 @@ export class PaymentService {
       return this.requirePayment(paymentId);
     }
     try {
-      const result = await this.adapter.refund(
+      const result = await this.adapterForProvider(payment.provider).refund(
         payment.providerRef!,
         payment.providerTransactionId,
         refundAmount,
@@ -489,6 +500,20 @@ export class PaymentService {
         },
       });
     }
+  }
+
+  private async adapterForProperty(propertyId: string) {
+    if (!this.integrations) return this.adapter;
+    const provider = (await this.integrations.get(propertyId)).pspProvider;
+    return this.adapterForProvider(provider);
+  }
+
+  private adapterForProvider(provider: string) {
+    if (provider === this.adapter.provider) return this.adapter;
+    if (provider !== 'paystack' && provider !== 'flutterwave') {
+      throw new Error(`Unsupported PSP provider: ${provider}`);
+    }
+    return configuredPspAdapter(this.config, provider);
   }
 
   private async replayIntent(scope: string, key: string, requestHash: string) {

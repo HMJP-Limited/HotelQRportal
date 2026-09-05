@@ -181,6 +181,14 @@ receipt renders from this row.
 `merchant_tin`, `credentials_ref` (vault reference — secrets never persisted as plaintext),
 `transmission_schedule` (e.g. "24h" for B2C reporting), `created_at`, `updated_at`.
 
+### `PropertyIntegrationConfig` (per-property, admin-managed)
+
+`id`, `property_id`, `pms_provider`, `pms_credentials_ref?`, `psp_provider`,
+`psp_credentials_ref?`, `printer_provider`, `printer_endpoint?`,
+`printer_credentials_ref?`, `created_at`, `updated_at`. Credential fields accept only
+vault/managed-secret references; plaintext secrets are rejected and audit events record only
+whether a reference is configured.
+
 ## 4. QR & outlets
 
 ### `QrToken` (issued/dynamic)

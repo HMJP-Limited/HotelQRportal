@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
+import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 
 /** PMS adapter interface (05 §4). */
 export interface PmsAdapter {
@@ -54,6 +55,7 @@ export class PmsService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
+    @Optional() private readonly integrations?: IntegrationConfigService,
   ) {
     this.adapterName = this.config.get<string>('pms.adapter') ?? 'local_ledger';
     if (!['local_ledger', 'none'].includes(this.adapterName)) {
@@ -65,13 +67,17 @@ export class PmsService {
     this.logger.log(`PMS adapter: ${this.adapterName}`);
   }
 
-  supportsRoomCharge() {
-    return this.adapterName !== 'none';
+  async supportsRoomCharge(guestSessionId: string) {
+    const session = await this.prisma.guestSession.findUnique({
+      where: { id: guestSessionId },
+      select: { outlet: { select: { propertyId: true } } },
+    });
+    if (!session) return false;
+    return (await this.providerForProperty(session.outlet.propertyId)) !== 'none';
   }
 
   /** Post a folio charge for a room-charge order (FR-PA-001). */
   async postFolio(orderId: string) {
-    if (!this.supportsRoomCharge()) return { blocked: true, reason: 'pms_disabled' };
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
@@ -81,13 +87,16 @@ export class PmsService {
       },
     });
     if (!order || order.paymentMethod !== 'room_charge') return { skipped: true };
+    const provider = await this.providerForProperty(order.propertyId);
+    if (provider === 'none') return { blocked: true, reason: 'pms_disabled' };
+    if (provider !== 'local_ledger') return { blocked: true, reason: 'pms_adapter_unavailable' };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
     if (!order.roomStay || !order.roomId || order.roomStay.roomId !== order.roomId) {
       return { blocked: true, reason: 'room_verification_missing' };
     }
     if (
       order.invoiceType !== 'b2c' &&
-      this.config.get<string>('firs.mode') !== 'disabled' &&
+      (await this.firsModeForProperty(order.propertyId)) !== 'disabled' &&
       order.firsRecords[0]?.status !== 'cleared' &&
       !order.firsRecords[0]?.clearanceOverrideAt
     ) {
@@ -115,7 +124,7 @@ export class PmsService {
       update: {},
       create: {
         orderId,
-        pmsVendor: this.adapterName,
+        pmsVendor: provider,
         pmsFolioRef: order.roomStay.folioRef,
         amountMinor: outstandingMinor,
         status: 'pending',
@@ -173,6 +182,18 @@ export class PmsService {
             : new Date(Date.now() + Math.min(60, 2 ** attempts) * 60_000),
       },
     });
+  }
+
+  private async providerForProperty(propertyId: string) {
+    return this.integrations
+      ? (await this.integrations.get(propertyId)).pmsProvider
+      : this.adapterName;
+  }
+
+  private async firsModeForProperty(propertyId: string) {
+    return this.integrations
+      ? (await this.integrations.getFirs(propertyId)).mode
+      : (this.config.get<string>('firs.mode') ?? 'disabled');
   }
 
   async reconcilePending(limit = 100) {

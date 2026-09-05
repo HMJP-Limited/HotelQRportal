@@ -64,6 +64,8 @@ import {
   UpdateAllergenPolicySchema,
   RetentionPolicySchema,
   FinancialArchiveMetadataSchema,
+  PropertyIntegrationConfigSchema,
+  FirsProviderConfigInputSchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
@@ -162,6 +164,34 @@ registry.registerPath({
     },
   },
 });
+
+for (const integration of [
+  {
+    path: '/api/v1/admin/properties/{id}/integrations',
+    summary: 'Read effective PMS, PSP, and kitchen-printer integration configuration',
+    schema: PropertyIntegrationConfigSchema,
+  },
+  {
+    path: '/api/v1/admin/properties/{id}/integrations/firs',
+    summary: 'Read effective FIRS provider configuration and disabled state',
+    schema: FirsProviderConfigInputSchema,
+  },
+]) {
+  registry.registerPath({
+    method: 'get',
+    path: integration.path,
+    tags: ['admin'],
+    summary: integration.summary,
+    security: adminSecurity,
+    request: { params: idParams },
+    responses: {
+      200: {
+        description: 'Effective property integration configuration',
+        content: { 'application/json': { schema: integration.schema } },
+      },
+    },
+  });
+}
 
 registry.registerPath({
   method: 'get',
@@ -818,6 +848,18 @@ for (const definition of [
     path: '/api/v1/admin/properties/{id}/retention-policy',
     schema: RetentionPolicySchema,
     summary: 'Configure retention independently for each property record class',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/integrations',
+    schema: PropertyIntegrationConfigSchema,
+    summary: 'Configure property PMS, PSP, and kitchen-printer integrations',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/integrations/firs',
+    schema: FirsProviderConfigInputSchema,
+    summary: 'Configure property FIRS provider, mode, schedule, and vault reference',
   },
   {
     method: 'post' as const,

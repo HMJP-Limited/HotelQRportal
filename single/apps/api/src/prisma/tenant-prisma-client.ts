@@ -17,6 +17,7 @@ const directPropertyModels = new Set([
   'WebhookSubscription',
   'WebhookEvent',
   'FirsProviderConfig',
+  'PropertyIntegrationConfig',
   'AuditLog',
   'FinancialArchive',
 ]);

@@ -226,12 +226,14 @@
       validated for properties without a formal PMS).
 - [ ] Tax/service-charge/gratuity policy configured (Nigeria: VAT 7.5%); price transparency
       verified.
-- [ ] **FIRS e-invoicing adapter configured**: hotel-selected provider (`FIRS_PROVIDER`),
+- [ ] **FIRS e-invoicing adapter configured**: hotel-selected provider in the property's
+      Integrations panel (deployment environment values are only the legacy/default fallback),
       hotel TIN, mode (`live` first — `sandbox` re-confirmed for canary if rehearsing); receipt
       rendering the FIRS reference/QR + TIN verified end-to-end; **B2C 24h reporting** path
       smoke-tested; **B2B/B2G pre-clearance folio gating** demonstrated on a sample corporate
-      folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties: `FIRS_PROVIDER=none`
-      and the disabled state is visible in the admin UI. See `14` §1.1.
+      folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties select **Disabled**;
+      the state is visible in the admin UI and blocks both new and queued transmissions. See
+      `14` §1.1.
 - [ ] **FIRS schema version confirmed against the current FIRS MBS technical specification**
       at the time of integration; the adapter is tagged with the certified schema version.
 - [ ] Consent + privacy notice published (NDPA); DPIA for analytics complete; the hotel's

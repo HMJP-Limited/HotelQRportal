@@ -186,6 +186,7 @@
         "FR-AC-006",
         "FR-AC-007",
         "FR-AC-008",
+        "FR-AC-009",
         "FR-AC-010",
         "FR-AC-011",
         "FR-AC-015",
@@ -195,21 +196,13 @@
       ],
       "paths": [
         "single/apps/api/src/admin",
+        "single/apps/api/src/integrations",
+        "single/apps/api/prisma/migrations/20260905180000_property_integration_config/migration.sql",
         "single/apps/api/src/audit/audit.integration.spec.ts",
         "single/apps/staff/src/routes/catalog.tsx",
         "single/apps/staff/src/routes/audit.tsx"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-ac-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-AC-009"],
-      "paths": [
-        "single/apps/api/src/admin",
-        "single/apps/staff/src/routes/catalog.tsx"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-pe-verified_local",
@@ -251,24 +244,20 @@
         "FR-FE-007",
         "FR-FE-008",
         "FR-FE-009",
+        "FR-FE-010",
+        "FR-FE-011",
         "FR-FE-012",
         "FR-FE-013"
       ],
       "paths": [
         "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
-        "single/apps/api/src/firs"
+        "single/apps/api/src/firs",
+        "single/apps/api/src/integrations/integration-config.integration.spec.ts",
+        "single/apps/api/src/integrations/integration-config.service.ts",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/packages/contracts/src/schemas/admin.ts"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-fe-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-FE-010", "FR-FE-011"],
-      "paths": [
-        "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
-        "single/apps/api/src/firs"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "nfr-perf-verified_local",

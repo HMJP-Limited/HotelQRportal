@@ -82,6 +82,82 @@ export const FinancialArchiveMetadataSchema = z.object({
 });
 export type FinancialArchiveMetadata = z.infer<typeof FinancialArchiveMetadataSchema>;
 
+export const CredentialReferenceSchema = z
+  .string()
+  .min(8)
+  .max(512)
+  .regex(/^(vault|aws-sm|gcp-sm|azure-kv):\/\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]+$/);
+
+export const PropertyIntegrationConfigSchema = z
+  .object({
+    pmsProvider: z.enum(['none', 'local_ledger', 'opera', 'protel']),
+    pmsCredentialsRef: CredentialReferenceSchema.nullable(),
+    pspProvider: z.enum(['paystack', 'flutterwave']),
+    pspCredentialsRef: CredentialReferenceSchema.nullable(),
+    printerProvider: z.enum(['none', 'epson_escpos', 'star_escpos']),
+    printerEndpoint: z.string().url().nullable(),
+    printerCredentialsRef: CredentialReferenceSchema.nullable(),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (config.printerProvider !== 'none' && !config.printerEndpoint) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['printerEndpoint'],
+        message: 'A printer endpoint is required when printing is enabled',
+      });
+    }
+    if (config.printerProvider === 'none' && config.printerEndpoint) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['printerEndpoint'],
+        message: 'A disabled printer cannot have an endpoint',
+      });
+    }
+  });
+export type PropertyIntegrationConfig = z.infer<typeof PropertyIntegrationConfigSchema>;
+
+export const FirsProviderConfigInputSchema = z
+  .object({
+    provider: z.enum(['none', 'local_sandbox', 'nibss_ninvoicex']),
+    mode: z.enum(['disabled', 'sandbox', 'live']),
+    merchantTin: z.string().min(8).max(32).nullable(),
+    credentialsRef: CredentialReferenceSchema.nullable(),
+    transmissionSchedule: z.enum(['immediate', '24h']),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (config.mode === 'disabled' && config.provider !== 'none') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider'],
+        message: 'Disabled FIRS must use provider none',
+      });
+    }
+    if (config.mode !== 'disabled' && (!config.merchantTin || config.provider === 'none')) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['merchantTin'],
+        message: 'Enabled FIRS requires a provider and hotel TIN',
+      });
+    }
+    if (config.mode === 'live' && config.provider !== 'nibss_ninvoicex') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider'],
+        message: 'Live mode requires a licensed provider',
+      });
+    }
+    if (config.provider === 'nibss_ninvoicex' && !config.credentialsRef) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['credentialsRef'],
+        message: 'NIBSS NInvoiceX requires a vaulted credential reference',
+      });
+    }
+  });
+export type FirsProviderConfigInput = z.infer<typeof FirsProviderConfigInputSchema>;
+
 export const CreateOutletSchema = z
   .object({
     propertyId: z.string().uuid(),

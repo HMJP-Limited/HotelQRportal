@@ -4,7 +4,13 @@ import { PlaceOrderInputSchema } from './order.js';
 import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
 import { ScimPatchSchema } from './scim.js';
-import { AuditQuerySchema, DEFAULT_RETENTION_POLICY, RetentionPolicySchema } from './admin.js';
+import {
+  AuditQuerySchema,
+  DEFAULT_RETENTION_POLICY,
+  FirsProviderConfigInputSchema,
+  PropertyIntegrationConfigSchema,
+  RetentionPolicySchema,
+} from './admin.js';
 import { textDirection } from '../direction.js';
 import { AllergenPolicySchema, EU14_ALLERGENS, US9_ALLERGENS } from './menu.js';
 
@@ -122,6 +128,49 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(
       RetentionPolicySchema.safeParse({ ...DEFAULT_RETENTION_POLICY, financialRecordDays: 364 })
         .success,
+    ).toBe(false);
+  });
+
+  it('accepts only vault references and internally consistent integration modes', () => {
+    expect(
+      PropertyIntegrationConfigSchema.safeParse({
+        pmsProvider: 'local_ledger',
+        pmsCredentialsRef: null,
+        pspProvider: 'paystack',
+        pspCredentialsRef: 'vault://hotel/property/psp',
+        printerProvider: 'epson_escpos',
+        printerEndpoint: 'https://printer.example.invalid/tickets',
+        printerCredentialsRef: 'aws-sm://hotel/property/printer',
+      }).success,
+    ).toBe(true);
+    expect(
+      PropertyIntegrationConfigSchema.safeParse({
+        pmsProvider: 'none',
+        pmsCredentialsRef: null,
+        pspProvider: 'paystack',
+        pspCredentialsRef: 'plain-text-secret',
+        printerProvider: 'none',
+        printerEndpoint: null,
+        printerCredentialsRef: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      FirsProviderConfigInputSchema.safeParse({
+        provider: 'none',
+        mode: 'disabled',
+        merchantTin: null,
+        credentialsRef: null,
+        transmissionSchedule: '24h',
+      }).success,
+    ).toBe(true);
+    expect(
+      FirsProviderConfigInputSchema.safeParse({
+        provider: 'local_sandbox',
+        mode: 'live',
+        merchantTin: '12345678-0001',
+        credentialsRef: null,
+        transmissionSchedule: 'immediate',
+      }).success,
     ).toBe(false);
   });
 });

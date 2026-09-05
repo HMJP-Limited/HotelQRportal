@@ -229,6 +229,7 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'webhookDelivery',
       'firsInvoiceRecord',
       'firsProviderConfig',
+      'propertyIntegrationConfig',
       'auditLog',
       'financialArchive',
       'consentRecord',

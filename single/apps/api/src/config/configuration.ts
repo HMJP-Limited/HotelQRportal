@@ -65,8 +65,12 @@ export default () => ({
   psp: {
     provider: process.env.PSP_PROVIDER ?? 'paystack',
     secretKey: process.env.PSP_SECRET_KEY ?? '',
+    paystackSecretKey: process.env.PAYSTACK_SECRET_KEY ?? process.env.PSP_SECRET_KEY ?? '',
+    flutterwaveSecretKey: process.env.FLUTTERWAVE_SECRET_KEY ?? process.env.PSP_SECRET_KEY ?? '',
     publicKey: process.env.PSP_PUBLIC_KEY ?? '',
     webhookSecret: process.env.PSP_WEBHOOK_SECRET ?? '',
+    flutterwaveWebhookSecret:
+      process.env.FLUTTERWAVE_WEBHOOK_SECRET ?? process.env.PSP_WEBHOOK_SECRET ?? '',
   },
 
   pms: {

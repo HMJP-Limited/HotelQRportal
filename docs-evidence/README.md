@@ -26,13 +26,10 @@ Status meanings:
 
 ## Implementation findings, in delivery order
 
-| Requirement | Concrete finding                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `FR-AC-009` | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.            |
-| `FR-FE-010` | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials. |
-| `FR-FE-011` | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                             |
-| `FR-PA-003` | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.  |
-| `FR-KT-008` | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                             |
+| Requirement | Concrete finding                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `FR-PA-003` | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path. |
+| `FR-KT-008` | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                            |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
@@ -40,6 +37,13 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `FR-AC-009`, `FR-FE-010`, `FR-FE-011`: property admins have a tenant-scoped Integrations
+  surface for PMS, PSP, ESC/POS printer, and FIRS provider/mode/schedule settings. Contracts
+  accept only managed-vault references, audit records mask those references, PSP selection is
+  resolved per order/provider, and PMS availability is property-specific. FIRS resolves mode and
+  TIN per order; Disabled is prominent in the UI and blocks both new and already queued
+  transmissions, while a sandbox property continues end to end. PostgreSQL tests prove two
+  properties can use different modes without leakage.
 - `NFR-COMP-006`: property admins configure bounded retention independently for six record
   classes. Phone and proof expiry consume that policy; hourly workers remove expired contact,
   proof, abandoned-cart, and push-subscription data. An idempotent annual worker exports complete

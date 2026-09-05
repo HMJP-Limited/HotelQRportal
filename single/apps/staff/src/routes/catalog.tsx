@@ -14,6 +14,8 @@ import type {
   AllergenTag,
   GenerateQrBatchResponse,
   RetentionPolicy,
+  PropertyIntegrationConfig,
+  FirsProviderConfigInput,
 } from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
 import { isAuthenticated } from '../lib/auth.js';
@@ -167,6 +169,18 @@ function CatalogPage() {
     queryFn: () =>
       api<FinancialArchive[]>(`/api/v1/admin/properties/${propertyId}/financial-archives`),
   });
+  const integrationConfig = useQuery({
+    queryKey: ['integration-config', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<PropertyIntegrationConfig>(`/api/v1/admin/properties/${propertyId}/integrations`),
+  });
+  const firsConfig = useQuery({
+    queryKey: ['firs-config', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<FirsProviderConfigInput>(`/api/v1/admin/properties/${propertyId}/integrations/firs`),
+  });
   const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   const currentProperty = properties.data?.find((property) => property.id === propertyId);
   const unbound = useMemo(
@@ -208,6 +222,10 @@ function CatalogPage() {
         await queryClient.invalidateQueries({ queryKey: ['properties'] });
       if (variables.path.includes('/financial-archives'))
         await queryClient.invalidateQueries({ queryKey: ['financial-archives'] });
+      if (variables.path.includes('/integrations')) {
+        await queryClient.invalidateQueries({ queryKey: ['integration-config'] });
+        await queryClient.invalidateQueries({ queryKey: ['firs-config'] });
+      }
     },
     onError: (reason) => {
       setNotice('');
@@ -435,6 +453,28 @@ function CatalogPage() {
                   })
                 }
               />
+              {integrationConfig.data && firsConfig.data ? (
+                <IntegrationConfigForm
+                  key={`${currentProperty.id}-${JSON.stringify(integrationConfig.data)}-${JSON.stringify(firsConfig.data)}`}
+                  integration={integrationConfig.data}
+                  firs={firsConfig.data}
+                  pending={mutate.isPending}
+                  saveIntegration={(body) =>
+                    mutate.mutate({
+                      path: `/api/v1/admin/properties/${currentProperty.id}/integrations`,
+                      method: 'PUT',
+                      body,
+                    })
+                  }
+                  saveFirs={(body) =>
+                    mutate.mutate({
+                      path: `/api/v1/admin/properties/${currentProperty.id}/integrations/firs`,
+                      method: 'PUT',
+                      body,
+                    })
+                  }
+                />
+              ) : null}
             </div>
           ) : (
             <p className="panel-empty">Select a property to edit its guest experience.</p>
@@ -1123,6 +1163,210 @@ function RetentionPolicyForm({
       </div>
     </form>
   );
+}
+
+function IntegrationConfigForm({
+  integration,
+  firs,
+  pending,
+  saveIntegration,
+  saveFirs,
+}: {
+  integration: PropertyIntegrationConfig;
+  firs: FirsProviderConfigInput;
+  pending: boolean;
+  saveIntegration: (config: PropertyIntegrationConfig) => void;
+  saveFirs: (config: FirsProviderConfigInput) => void;
+}) {
+  const [firsMode, setFirsMode] = useState(firs.mode);
+  const [firsProvider, setFirsProvider] = useState(firs.provider);
+  return (
+    <>
+      <form
+        className="catalog-form integration-config-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const printerProvider = form.get(
+            'printerProvider',
+          ) as PropertyIntegrationConfig['printerProvider'];
+          saveIntegration({
+            pmsProvider: form.get('pmsProvider') as PropertyIntegrationConfig['pmsProvider'],
+            pmsCredentialsRef: textOrNull(form.get('pmsCredentialsRef')),
+            pspProvider: form.get('pspProvider') as PropertyIntegrationConfig['pspProvider'],
+            pspCredentialsRef: textOrNull(form.get('pspCredentialsRef')),
+            printerProvider,
+            printerEndpoint:
+              printerProvider === 'none' ? null : textOrNull(form.get('printerEndpoint')),
+            printerCredentialsRef: textOrNull(form.get('printerCredentialsRef')),
+          });
+        }}
+      >
+        <div className="span-2 section-heading">
+          <strong>Property integrations</strong>
+          <span>Credential values are vault references only; secrets are never stored here.</span>
+        </div>
+        <label>
+          PMS provider
+          <select name="pmsProvider" defaultValue={integration.pmsProvider}>
+            <option value="none">Disabled</option>
+            <option value="local_ledger">Local ledger</option>
+            <option value="opera">Oracle OPERA</option>
+            <option value="protel">protel</option>
+          </select>
+        </label>
+        <VaultReferenceInput
+          name="pmsCredentialsRef"
+          label="PMS credential reference"
+          value={integration.pmsCredentialsRef}
+        />
+        <label>
+          PSP provider
+          <select name="pspProvider" defaultValue={integration.pspProvider}>
+            <option value="paystack">Paystack</option>
+            <option value="flutterwave">Flutterwave</option>
+          </select>
+        </label>
+        <VaultReferenceInput
+          name="pspCredentialsRef"
+          label="PSP credential reference"
+          value={integration.pspCredentialsRef}
+        />
+        <label>
+          Kitchen printer
+          <select name="printerProvider" defaultValue={integration.printerProvider}>
+            <option value="none">Disabled</option>
+            <option value="epson_escpos">Epson ESC/POS</option>
+            <option value="star_escpos">Star ESC/POS</option>
+          </select>
+        </label>
+        <label>
+          Printer HTTPS endpoint
+          <input
+            name="printerEndpoint"
+            type="url"
+            defaultValue={integration.printerEndpoint ?? ''}
+            placeholder="https://printer-gateway.hotel.example/tickets"
+          />
+        </label>
+        <VaultReferenceInput
+          name="printerCredentialsRef"
+          label="Printer credential reference"
+          value={integration.printerCredentialsRef}
+        />
+        <button disabled={pending}>Save integrations</button>
+      </form>
+
+      <form
+        className="catalog-form firs-config-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          saveFirs({
+            mode: firsMode,
+            provider: firsMode === 'disabled' ? 'none' : firsProvider,
+            merchantTin: firsMode === 'disabled' ? null : textOrNull(form.get('merchantTin')),
+            credentialsRef: firsMode === 'disabled' ? null : textOrNull(form.get('credentialsRef')),
+            transmissionSchedule: form.get(
+              'transmissionSchedule',
+            ) as FirsProviderConfigInput['transmissionSchedule'],
+          });
+        }}
+      >
+        <div className="span-2 section-heading">
+          <strong>FIRS e-invoicing</strong>
+          <span>
+            {firsMode === 'disabled'
+              ? 'Disabled — receipts omit FIRS fields and no transmissions are queued.'
+              : `${firsMode === 'sandbox' ? 'Sandbox/test' : 'Live'} mode is active.`}
+          </span>
+        </div>
+        <label>
+          Mode
+          <select
+            value={firsMode}
+            onChange={(event) => {
+              const mode = event.currentTarget.value as FirsProviderConfigInput['mode'];
+              setFirsMode(mode);
+              if (mode === 'disabled') setFirsProvider('none');
+              if (mode === 'live') setFirsProvider('nibss_ninvoicex');
+              if (mode === 'sandbox' && firsProvider === 'none') setFirsProvider('local_sandbox');
+            }}
+          >
+            <option value="disabled">Disabled</option>
+            <option value="sandbox">Sandbox / test</option>
+            <option value="live">Live</option>
+          </select>
+        </label>
+        <label>
+          Provider
+          <select
+            value={firsProvider}
+            disabled={firsMode === 'disabled' || firsMode === 'live'}
+            onChange={(event) =>
+              setFirsProvider(event.currentTarget.value as FirsProviderConfigInput['provider'])
+            }
+          >
+            <option value="none">None</option>
+            <option value="local_sandbox">Local sandbox</option>
+            <option value="nibss_ninvoicex">NIBSS NInvoiceX</option>
+          </select>
+        </label>
+        <label>
+          Hotel TIN
+          <input
+            name="merchantTin"
+            defaultValue={firs.merchantTin ?? ''}
+            disabled={firsMode === 'disabled'}
+          />
+        </label>
+        <VaultReferenceInput
+          name="credentialsRef"
+          label="FIRS credential reference"
+          value={firs.credentialsRef}
+          disabled={firsMode === 'disabled' || firsProvider === 'local_sandbox'}
+        />
+        <label>
+          Transmission schedule
+          <select name="transmissionSchedule" defaultValue={firs.transmissionSchedule}>
+            <option value="immediate">Immediate</option>
+            <option value="24h">Within 24 hours</option>
+          </select>
+        </label>
+        <button disabled={pending}>Save FIRS configuration</button>
+      </form>
+    </>
+  );
+}
+
+function VaultReferenceInput({
+  name,
+  label,
+  value,
+  disabled = false,
+}: {
+  name: string;
+  label: string;
+  value: string | null;
+  disabled?: boolean;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        name={name}
+        defaultValue={value ?? ''}
+        disabled={disabled}
+        placeholder="vault://hotel/property/integration"
+        autoComplete="off"
+      />
+    </label>
+  );
+}
+
+function textOrNull(value: FormDataEntryValue | null) {
+  const text = String(value ?? '').trim();
+  return text || null;
 }
 
 function TranslationForm({ save, pending }: { save: (body: unknown) => void; pending: boolean }) {
