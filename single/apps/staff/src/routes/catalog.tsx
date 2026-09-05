@@ -4,11 +4,17 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AllergenTagSchema,
   DietaryTagSchema,
+  DEFAULT_RETENTION_POLICY,
   EU14_ALLERGENS,
   LanguageTagSchema,
   US9_ALLERGENS,
 } from '@hotelqr/contracts';
-import type { AllergenStandard, AllergenTag, GenerateQrBatchResponse } from '@hotelqr/contracts';
+import type {
+  AllergenStandard,
+  AllergenTag,
+  GenerateQrBatchResponse,
+  RetentionPolicy,
+} from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
 import { isAuthenticated } from '../lib/auth.js';
 
@@ -41,6 +47,15 @@ interface Property {
   } | null;
   allergenStandard: AllergenStandard;
   allergenTags: AllergenTag[];
+  retentionPolicy: RetentionPolicy | null;
+}
+interface FinancialArchive {
+  id: string;
+  calendarYear: number;
+  sha256: string;
+  sizeBytes: number;
+  recordCount: number;
+  retainedUntil: string;
 }
 interface Outlet {
   id: string;
@@ -146,6 +161,12 @@ function CatalogPage() {
     enabled: Boolean(outletId),
     queryFn: () => api<Table[]>(`/api/v1/admin/tables?outletId=${outletId}`),
   });
+  const financialArchives = useQuery({
+    queryKey: ['financial-archives', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<FinancialArchive[]>(`/api/v1/admin/properties/${propertyId}/financial-archives`),
+  });
   const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   const currentProperty = properties.data?.find((property) => property.id === propertyId);
   const unbound = useMemo(
@@ -185,6 +206,8 @@ function CatalogPage() {
         await queryClient.invalidateQueries({ queryKey: ['tables'] });
       if (variables.path.includes('/properties'))
         await queryClient.invalidateQueries({ queryKey: ['properties'] });
+      if (variables.path.includes('/financial-archives'))
+        await queryClient.invalidateQueries({ queryKey: ['financial-archives'] });
     },
     onError: (reason) => {
       setNotice('');
@@ -391,6 +414,24 @@ function CatalogPage() {
                     path: `/api/v1/admin/properties/${currentProperty.id}/allergen-policy`,
                     method: 'PUT',
                     body: { standard, tags },
+                  })
+                }
+              />
+              <RetentionPolicyForm
+                key={`${currentProperty.id}-${JSON.stringify(currentProperty.retentionPolicy)}`}
+                policy={currentProperty.retentionPolicy ?? DEFAULT_RETENTION_POLICY}
+                pending={mutate.isPending}
+                archives={financialArchives.data ?? []}
+                save={(body) =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/retention-policy`,
+                    method: 'PUT',
+                    body,
+                  })
+                }
+                archivePriorYear={() =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/financial-archives/${new Date().getUTCFullYear() - 1}`,
                   })
                 }
               />
@@ -1009,6 +1050,77 @@ function AllergenPolicyForm({
         jurisdiction requires a reviewed subset.
       </p>
       <button disabled={pending || tags.length === 0}>Save allergen policy</button>
+    </form>
+  );
+}
+
+const retentionFields = [
+  ['guestContactDays', 'Guest SMS contact', 1, 365],
+  ['deliveryProofDays', 'Delivery proof photos', 1, 365],
+  ['abandonedCartDays', 'Abandoned carts', 1, 365],
+  ['pushSubscriptionDays', 'Push subscriptions', 1, 730],
+  ['financialRecordDays', 'Financial records', 365, 7_300],
+  ['auditLogDays', 'Audit logs', 365, 7_300],
+] as const;
+
+function RetentionPolicyForm({
+  policy,
+  pending,
+  archives,
+  save,
+  archivePriorYear,
+}: {
+  policy: RetentionPolicy;
+  pending: boolean;
+  archives: FinancialArchive[];
+  save: (policy: RetentionPolicy) => void;
+  archivePriorYear: () => void;
+}) {
+  return (
+    <form
+      className="catalog-form retention-policy-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        save(
+          Object.fromEntries(
+            retentionFields.map(([field]) => [field, Number(form.get(field))]),
+          ) as unknown as RetentionPolicy,
+        );
+      }}
+    >
+      <div className="span-2 section-heading">
+        <strong>Data retention by record class</strong>
+        <span>Days retained; financial archives use immutable object-storage retention.</span>
+      </div>
+      {retentionFields.map(([field, label, min, max]) => (
+        <label key={field}>
+          {label}
+          <input
+            name={field}
+            type="number"
+            min={min}
+            max={max}
+            defaultValue={policy[field]}
+            required
+          />
+        </label>
+      ))}
+      <button disabled={pending}>Save retention policy</button>
+      <button type="button" className="secondary" disabled={pending} onClick={archivePriorYear}>
+        Archive prior financial year
+      </button>
+      <div className="span-2 form-guidance">
+        {archives.length
+          ? archives.map((archive) => (
+              <div key={archive.id}>
+                {archive.calendarYear}: {archive.recordCount} orders · {archive.sizeBytes} bytes ·
+                retained until {new Date(archive.retainedUntil).toLocaleDateString()} · SHA-256{' '}
+                {archive.sha256.slice(0, 12)}…
+              </div>
+            ))
+          : 'No annual financial archives have been generated yet.'}
+      </div>
     </form>
   );
 }

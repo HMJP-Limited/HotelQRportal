@@ -23,6 +23,7 @@ model Property {
   gratuityPolicy      Json?
   branding            Json?
   currencyDisplay     Json?
+  retentionPolicy     Json?
   allergenStandard    String   @default("eu14")
   allergenTags        String[] @default(["gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "tree_nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"])
   status              String   @default("active")
@@ -42,6 +43,7 @@ model Property {
   loyaltyAccounts      LoyaltyAccount[]
   reservationHandoffs  ReservationHandoff[]
   roleAssignments      RoleAssignment[]
+  financialArchives    FinancialArchive[]
 
   @@map("properties")
 }
@@ -56,6 +58,24 @@ model ReservationHandoff {
 
   @@index([propertyId, createdAt])
   @@map("reservation_handoffs")
+}
+
+model FinancialArchive {
+  id            String   @id @default(uuid())
+  propertyId    String
+  calendarYear  Int
+  objectKey     String   @unique
+  sha256        String
+  sizeBytes     Int
+  recordCount   Int
+  retainedUntil DateTime
+  createdAt     DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  @@unique([propertyId, calendarYear])
+  @@index([propertyId, createdAt])
+  @@map("financial_archives")
 }
 
 model Outlet {

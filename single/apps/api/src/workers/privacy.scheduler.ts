@@ -28,6 +28,26 @@ export class PrivacyScheduler implements OnModuleInit {
           removeOnFail: 100,
         },
       ),
+      this.queue.add(
+        'purge-expired-operational-data',
+        {},
+        {
+          jobId: 'operational-retention-sweep',
+          repeat: { every: 60 * 60 * 1_000, immediately: true },
+          removeOnComplete: 24,
+          removeOnFail: 100,
+        },
+      ),
+      this.queue.add(
+        'archive-prior-year-financial-records',
+        {},
+        {
+          jobId: 'annual-financial-archive',
+          repeat: { pattern: '0 3 2 1 *', immediately: true },
+          removeOnComplete: 10,
+          removeOnFail: 100,
+        },
+      ),
     ]);
   }
 }

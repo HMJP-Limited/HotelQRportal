@@ -230,6 +230,7 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'firsInvoiceRecord',
       'firsProviderConfig',
       'auditLog',
+      'financialArchive',
       'consentRecord',
     ] as const;
     const scopedClient = tenant as unknown as Record<

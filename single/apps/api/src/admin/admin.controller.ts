@@ -36,6 +36,7 @@ import {
   UpdateRoomSchema,
   UpdateTableSchema,
   UpdateAllergenPolicySchema,
+  RetentionPolicySchema,
 } from '@hotelqr/contracts';
 import type {
   BindOutletMenuItem,
@@ -62,6 +63,7 @@ import type {
   UpdateRoom,
   UpdateTable,
   UpdateAllergenPolicy,
+  RetentionPolicy,
 } from '@hotelqr/contracts';
 import {
   AdminPropertyService,
@@ -80,6 +82,8 @@ import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { AuditService } from '../audit/audit.service.js';
+import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
+import { FinancialArchiveService } from '../privacy/financial-archive.service.js';
 
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -94,6 +98,8 @@ export class AdminController {
     private readonly adminPrivacyService: AdminPrivacyService,
     private readonly locationService: AdminLocationService,
     private readonly auditService: AuditService,
+    private readonly retentionPolicy: RetentionPolicyService,
+    private readonly financialArchives: FinancialArchiveService,
   ) {}
 
   // ─── Properties ───
@@ -146,6 +152,38 @@ export class AdminController {
     @Body(new ZodValidationPipe(UpdateAllergenPolicySchema)) body: UpdateAllergenPolicy,
   ) {
     return this.propertyService.updateAllergenPolicy(id, body, user.id);
+  }
+
+  @Get('properties/:id/retention-policy')
+  @Roles('group_admin', 'property_admin')
+  getRetentionPolicy(@Param('id') id: string) {
+    return this.retentionPolicy.get(id);
+  }
+
+  @Put('properties/:id/retention-policy')
+  @Roles('group_admin', 'property_admin')
+  updateRetentionPolicy(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(RetentionPolicySchema)) body: RetentionPolicy,
+  ) {
+    return this.retentionPolicy.update(id, body, user.id);
+  }
+
+  @Get('properties/:id/financial-archives')
+  @Roles('group_admin', 'property_admin')
+  listFinancialArchives(@Param('id') id: string) {
+    return this.financialArchives.list(id);
+  }
+
+  @Post('properties/:id/financial-archives/:year')
+  @Roles('group_admin', 'property_admin')
+  createFinancialArchive(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Param('year') year: string,
+  ) {
+    return this.financialArchives.archiveYear(id, Number(year), user.id);
   }
 
   // ─── Outlets ───

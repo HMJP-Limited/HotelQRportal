@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { ConsentScope, UpdateConsent } from '@hotelqr/contracts';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
 
 @Injectable()
 export class ConsentService {
@@ -12,6 +13,7 @@ export class ConsentService {
     private readonly prisma: PrismaClient,
     private readonly encryption: PhoneEncryptionService,
     config: ConfigService,
+    @Optional() private readonly retentionPolicy?: RetentionPolicyService,
   ) {
     this.retentionDays = config.get<number>('guestPhoneRetentionDays') ?? 30;
     if (
@@ -65,7 +67,8 @@ export class ConsentService {
       }
     }
     const now = new Date();
-    const purgeAt = new Date(now.getTime() + this.retentionDays * 86_400_000);
+    const retentionDays = await this.guestContactRetentionDays(sessionId);
+    const purgeAt = new Date(now.getTime() + retentionDays * 86_400_000);
 
     const record = await this.prisma.$transaction(async (tx) => {
       await tx.consentRecord.updateMany({
@@ -124,11 +127,17 @@ export class ConsentService {
   }
 
   async schedulePhonePurge(sessionId: string, completedAt: Date) {
-    const purgeAt = new Date(completedAt.getTime() + this.retentionDays * 86_400_000);
+    const retentionDays = await this.guestContactRetentionDays(sessionId);
+    const purgeAt = new Date(completedAt.getTime() + retentionDays * 86_400_000);
     await this.prisma.guestSession.updateMany({
       where: { id: sessionId, notifyPhoneEnc: { not: null } },
       data: { notifyPhonePurgeAt: purgeAt },
     });
+  }
+
+  private async guestContactRetentionDays(sessionId: string) {
+    if (!this.retentionPolicy) return this.retentionDays;
+    return (await this.retentionPolicy.forGuestSession(sessionId)).guestContactDays;
   }
 
   private async requireSession(sessionId: string) {

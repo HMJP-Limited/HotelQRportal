@@ -359,22 +359,13 @@
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {
-      "key": "nfr-comp-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-COMP-006"],
-      "paths": [
-        "single/apps/api/src/admin/privacy.integration.spec.ts",
-        "single/config/backup"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
-    },
-    {
       "key": "nfr-comp-verified_local",
       "status": "verified_local",
       "requirements": [
         "NFR-COMP-002",
         "NFR-COMP-003",
         "NFR-COMP-005",
+        "NFR-COMP-006",
         "NFR-COMP-008",
         "NFR-COMP-009"
       ],
@@ -388,6 +379,13 @@
         "single/apps/staff/src/routes/catalog.tsx",
         "single/packages/contracts/src/schemas/contracts.spec.ts",
         "single/packages/contracts/src/schemas/menu.ts",
+        "single/apps/api/prisma/migrations/20260905170000_property_retention_archives/migration.sql",
+        "single/apps/api/src/privacy/financial-archive.service.ts",
+        "single/apps/api/src/privacy/retention-policy.integration.spec.ts",
+        "single/apps/api/src/privacy/retention-policy.service.ts",
+        "single/apps/api/src/workers/privacy.processor.ts",
+        "single/apps/api/src/workers/privacy.scheduler.ts",
+        "single/packages/contracts/src/schemas/admin.ts",
         "single/apps/api/src/admin/privacy.integration.spec.ts",
         "single/config/backup"
       ],

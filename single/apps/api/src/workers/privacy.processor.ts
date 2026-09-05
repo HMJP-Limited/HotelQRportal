@@ -4,6 +4,8 @@ import type { Job } from 'bullmq';
 import { PhoneRetentionService } from '../privacy/phone-retention.service.js';
 import { DeliveryProofService } from '../staff/delivery-proof.service.js';
 import { currentCorrelationId, runCorrelatedJob } from '../telemetry/correlation.js';
+import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
+import { FinancialArchiveService } from '../privacy/financial-archive.service.js';
 
 @Processor('privacy')
 export class PrivacyProcessor extends WorkerHost {
@@ -12,6 +14,8 @@ export class PrivacyProcessor extends WorkerHost {
   constructor(
     private readonly retention: PhoneRetentionService,
     private readonly deliveryProofs: DeliveryProofService,
+    private readonly policies: RetentionPolicyService,
+    private readonly archives: FinancialArchiveService,
   ) {
     super();
   }
@@ -21,6 +25,21 @@ export class PrivacyProcessor extends WorkerHost {
   }
 
   private async processCorrelated(job: Job<unknown, unknown, string>) {
+    if (job.name === 'archive-prior-year-financial-records') {
+      const archived = await this.archives.archivePreviousYear();
+      return { archived: archived.length };
+    }
+    if (job.name === 'purge-expired-operational-data') {
+      const purged = await this.policies.purgeOperationalData();
+      if (purged.abandonedCarts + purged.pushSubscriptions > 0) {
+        this.logger.log({
+          event: 'privacy.operational_data_purged',
+          ...purged,
+          correlationId: currentCorrelationId(),
+        });
+      }
+      return purged;
+    }
     if (job.name === 'purge-expired-delivery-proofs') {
       let total = 0;
       let count: number;

@@ -48,6 +48,40 @@ export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
 export const UpdateAllergenPolicySchema = AllergenPolicySchema;
 export type UpdateAllergenPolicy = z.infer<typeof UpdateAllergenPolicySchema>;
 
+export const RetentionPolicySchema = z
+  .object({
+    guestContactDays: z.number().int().min(1).max(365),
+    deliveryProofDays: z.number().int().min(1).max(365),
+    abandonedCartDays: z.number().int().min(1).max(365),
+    pushSubscriptionDays: z.number().int().min(1).max(730),
+    financialRecordDays: z.number().int().min(365).max(7_300),
+    auditLogDays: z.number().int().min(365).max(7_300),
+  })
+  .strict();
+export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
+
+export const DEFAULT_RETENTION_POLICY: RetentionPolicy = {
+  guestContactDays: 30,
+  deliveryProofDays: 30,
+  abandonedCartDays: 30,
+  pushSubscriptionDays: 90,
+  financialRecordDays: 2_190,
+  auditLogDays: 2_555,
+};
+
+export const FinancialArchiveMetadataSchema = z.object({
+  id: z.string().uuid(),
+  propertyId: z.string().uuid(),
+  calendarYear: z.number().int().min(2000),
+  objectKey: z.string().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sizeBytes: z.number().int().positive(),
+  recordCount: z.number().int().nonnegative(),
+  retainedUntil: z.coerce.date(),
+  createdAt: z.coerce.date(),
+});
+export type FinancialArchiveMetadata = z.infer<typeof FinancialArchiveMetadataSchema>;
+
 export const CreateOutletSchema = z
   .object({
     propertyId: z.string().uuid(),

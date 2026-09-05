@@ -62,6 +62,8 @@ import {
   UpdatePropertySchema,
   UpdatePromotionSchema,
   UpdateAllergenPolicySchema,
+  RetentionPolicySchema,
+  FinancialArchiveMetadataSchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
@@ -143,6 +145,53 @@ registry.registerPath({
     200: { description: 'Staff access and rotating refresh session' },
     401: { description: 'Credentials or authenticator code rejected' },
     403: { description: 'Privileged staff must enroll an authenticator' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/retention-policy',
+  tags: ['admin'],
+  summary: 'Read the effective property retention policy',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Effective retention policy',
+      content: { 'application/json': { schema: RetentionPolicySchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/financial-archives',
+  tags: ['admin'],
+  summary: 'List integrity and retention metadata for annual financial archives',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Annual archive metadata',
+      content: { 'application/json': { schema: z.array(FinancialArchiveMetadataSchema) } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/financial-archives/{year}',
+  tags: ['admin'],
+  summary: 'Idempotently archive one completed financial year',
+  security: adminSecurity,
+  request: {
+    params: z.object({ id: z.string().uuid(), year: z.coerce.number().int().min(2000) }),
+  },
+  responses: {
+    200: {
+      description: 'Created or existing annual archive metadata',
+      content: { 'application/json': { schema: FinancialArchiveMetadataSchema } },
+    },
   },
 });
 registry.registerPath({
@@ -763,6 +812,12 @@ for (const definition of [
     path: '/api/v1/admin/properties/{id}/allergen-policy',
     schema: UpdateAllergenPolicySchema,
     summary: 'Configure the property allergen jurisdiction and allowed structured tags',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/retention-policy',
+    schema: RetentionPolicySchema,
+    summary: 'Configure retention independently for each property record class',
   },
   {
     method: 'post' as const,

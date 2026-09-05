@@ -4,7 +4,7 @@ import { PlaceOrderInputSchema } from './order.js';
 import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
 import { ScimPatchSchema } from './scim.js';
-import { AuditQuerySchema } from './admin.js';
+import { AuditQuerySchema, DEFAULT_RETENTION_POLICY, RetentionPolicySchema } from './admin.js';
 import { textDirection } from '../direction.js';
 import { AllergenPolicySchema, EU14_ALLERGENS, US9_ALLERGENS } from './menu.js';
 
@@ -112,5 +112,16 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     expect(
       AllergenPolicySchema.safeParse({ standard: 'custom', tags: ['milk', 'eggs'] }).success,
     ).toBe(true);
+  });
+
+  it('bounds every property retention record class', () => {
+    expect(RetentionPolicySchema.safeParse(DEFAULT_RETENTION_POLICY).success).toBe(true);
+    expect(
+      RetentionPolicySchema.safeParse({ ...DEFAULT_RETENTION_POLICY, guestContactDays: 0 }).success,
+    ).toBe(false);
+    expect(
+      RetentionPolicySchema.safeParse({ ...DEFAULT_RETENTION_POLICY, financialRecordDays: 364 })
+        .success,
+    ).toBe(false);
   });
 });

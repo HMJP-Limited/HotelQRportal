@@ -20,6 +20,15 @@ annual retention classes.
 - WAL-G PITR objects are intentionally not deleted by the logical-dump lifecycle. Define a
   separate, restore-tested WAL-G retention procedure before pruning a base-backup chain.
 
+The application also creates a purpose-built annual financial archive through the privacy
+worker. Configure `FINANCIAL_ARCHIVE_S3_BUCKET` as a versioned bucket with Object Lock
+enabled before the first upload; the worker requests AES-256/KMS encryption and GOVERNANCE
+retention through the property's `financialRecordDays`. On startup it idempotently catches
+up the prior completed calendar year, and thereafter runs every 2 January. Property admins
+can inspect integrity hashes/retention dates and trigger a completed year from the Catalog
+screen. This archive complements operational database backups; it does not replace restore
+drills or WAL retention.
+
 Example lifecycle installation:
 
 ```sh

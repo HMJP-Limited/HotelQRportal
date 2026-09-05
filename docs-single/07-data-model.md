@@ -19,6 +19,8 @@ future pivot to the multi-tenant SaaS variant (`../docs-saas/`) a no-op for appl
 `id`, `name`, `group_id`, `base_currency`, `time_zone`, `locale`, `tax_config`,
 `service_charge_policy`, `gratuity_policy`, `branding`, `allergen_standard`
 (`eu14|us9|custom`), `allergen_tags[]`, `status`, `created_at`.
+`retention_policy` stores independent day counts for guest contact data, delivery proofs,
+abandoned carts, push subscriptions, financial records, and audit logs.
 
 ### `Outlet` (F&B unit inside a property)
 
@@ -222,6 +224,15 @@ Per-ticket locks for `claimed_by_runner_id` with TTL to survive drops + auto-rel
 `version` (of the notice presented), `created_at`, `withdrawn_at?`.
 An `sms` record with `granted = true` and no `withdrawn_at` is the **only** lawful basis for
 writing `GuestSession.notify_phone_enc` or dispatching a Termii message (`FR-GS-008`).
+
+### `FinancialArchive`
+
+Immutable annual-export metadata: `id`, `property_id`, `calendar_year`, `object_key`,
+`sha256`, `size_bytes`, `record_count`, `retained_until`, `created_at`. The referenced
+gzip JSON object contains the completed year's non-synthetic orders and related line items,
+events, payments, PMS postings, FIRS invoice records/raw responses, manager actions, and
+delivery exceptions. The S3-compatible bucket must enforce server-side encryption and
+Object Lock through `retained_until`.
 
 ## 7. Reporting/analytics (derived)
 

@@ -18,6 +18,7 @@ const directPropertyModels = new Set([
   'WebhookEvent',
   'FirsProviderConfig',
   'AuditLog',
+  'FinancialArchive',
 ]);
 
 const scopedOperations = new Set([

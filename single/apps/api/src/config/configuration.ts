@@ -123,6 +123,16 @@ export default () => ({
     serverSideEncryption: process.env.DELIVERY_PROOF_S3_SSE ?? '',
     retentionDays: Number(process.env.DELIVERY_PROOF_RETENTION_DAYS ?? '30'),
   },
+  financialArchive: {
+    endpoint: process.env.FINANCIAL_ARCHIVE_S3_ENDPOINT ?? process.env.S3_ENDPOINT ?? '',
+    region: process.env.FINANCIAL_ARCHIVE_S3_REGION ?? process.env.S3_REGION ?? 'us-east-1',
+    accessKeyId: process.env.FINANCIAL_ARCHIVE_S3_ACCESS_KEY ?? process.env.S3_ACCESS_KEY ?? '',
+    secretAccessKey: process.env.FINANCIAL_ARCHIVE_S3_SECRET_KEY ?? process.env.S3_SECRET_KEY ?? '',
+    bucket: process.env.FINANCIAL_ARCHIVE_S3_BUCKET ?? '',
+    prefix: process.env.FINANCIAL_ARCHIVE_S3_PREFIX ?? 'financial-archives',
+    forcePathStyle: (process.env.FINANCIAL_ARCHIVE_S3_FORCE_PATH_STYLE ?? 'false') === 'true',
+    serverSideEncryption: process.env.FINANCIAL_ARCHIVE_S3_SSE ?? 'AES256',
+  },
   qrRateLimit: {
     perToken: Number(process.env.QR_RATE_LIMIT_PER_TOKEN ?? '300'),
     perNetwork: Number(process.env.QR_RATE_LIMIT_PER_NETWORK ?? '300'),
