@@ -30,5 +30,25 @@ describe('NFR-SEC-013 append-only audit history', () => {
     ).resolves.toMatchObject({ after: { immutable: true }, reason: null });
   });
 
+  it('queries only the requested property with bounded filters', async () => {
+    const service = new AuditService(prisma);
+    const propertyId = randomUUID();
+    const otherPropertyId = randomUUID();
+    const action = `integration.query.${randomUUID()}`;
+    await Promise.all([
+      service.log({ actorType: 'integration', propertyId, action, targetType: 'order' }),
+      service.log({
+        actorType: 'integration',
+        propertyId: otherPropertyId,
+        action,
+        targetType: 'order',
+      }),
+    ]);
+
+    const results = await service.query({ propertyId, action, targetType: 'order', limit: 10 });
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ propertyId, action, targetType: 'order' });
+  });
+
   afterAll(() => prisma.$disconnect());
 });

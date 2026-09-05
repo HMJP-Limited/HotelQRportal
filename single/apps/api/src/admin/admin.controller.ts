@@ -14,6 +14,7 @@ import type { FastifyReply } from 'fastify';
 import {
   BindOutletMenuItemSchema,
   AssignRoleSchema,
+  AuditQuerySchema,
   CreateAdminUserSchema,
   CreateMenuItemSchema,
   CreateMenuItemTranslationSchema,
@@ -38,6 +39,7 @@ import {
 import type {
   BindOutletMenuItem,
   AssignRole,
+  AuditQuery,
   CreateAdminUser,
   CreateMenuItem,
   CreateMenuItemTranslation,
@@ -75,6 +77,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { AuditService } from '../audit/audit.service.js';
 
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -88,6 +91,7 @@ export class AdminController {
     private readonly qrService: AdminQrService,
     private readonly adminPrivacyService: AdminPrivacyService,
     private readonly locationService: AdminLocationService,
+    private readonly auditService: AuditService,
   ) {}
 
   // ─── Properties ───
@@ -419,6 +423,13 @@ export class AdminController {
   @Roles('group_admin', 'property_admin')
   removeRole(@CurrentUser() user: StaffUserData, @Param('roleId') roleId: string) {
     return this.userService.removeRole(roleId, user.id);
+  }
+
+  // ─── Immutable audit history ───
+  @Get('audit')
+  @Roles('group_admin', 'property_admin')
+  queryAudit(@Query(new ZodValidationPipe(AuditQuerySchema)) query: AuditQuery) {
+    return this.auditService.query(query);
   }
 
   // ─── Privacy & data-subject requests ───

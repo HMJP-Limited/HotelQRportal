@@ -187,6 +187,7 @@
         "FR-AC-007",
         "FR-AC-008",
         "FR-AC-010",
+        "FR-AC-011",
         "FR-AC-015",
         "FR-AC-012",
         "FR-AC-013",
@@ -194,14 +195,16 @@
       ],
       "paths": [
         "single/apps/api/src/admin",
-        "single/apps/staff/src/routes/catalog.tsx"
+        "single/apps/api/src/audit/audit.integration.spec.ts",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/staff/src/routes/audit.tsx"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
     },
     {
       "key": "fr-ac-implementation_gap",
       "status": "implementation_gap",
-      "requirements": ["FR-AC-009", "FR-AC-011"],
+      "requirements": ["FR-AC-009"],
       "paths": [
         "single/apps/api/src/admin",
         "single/apps/staff/src/routes/catalog.tsx"

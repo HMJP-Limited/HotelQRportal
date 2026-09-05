@@ -299,3 +299,20 @@ export const SyncRoomStaySchema = z.object({
   checkedInAt: z.string().datetime().optional(),
 });
 export type SyncRoomStay = z.infer<typeof SyncRoomStaySchema>;
+
+export const AuditQuerySchema = z
+  .object({
+    propertyId: z.string().uuid(),
+    actorId: z.string().trim().min(1).max(200).optional(),
+    action: z.string().trim().min(1).max(200).optional(),
+    targetType: z.string().trim().min(1).max(120).optional(),
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+    offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  })
+  .refine((value) => !value.from || !value.to || value.from <= value.to, {
+    path: ['to'],
+    message: 'Audit end time must not precede start time',
+  });
+export type AuditQuery = z.infer<typeof AuditQuerySchema>;

@@ -34,7 +34,6 @@ Status meanings:
 | `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
 | `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
 | `FR-FE-011`      | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
-| `FR-AC-011`      | Audit events are stored and appear in targeted privacy workflows; there is no general property-scoped query API/dashboard.                                           |
 | `FR-PA-003`      | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
 | `FR-KT-008`      | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
 | `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
@@ -58,6 +57,9 @@ evidence record only after the corresponding implementation and test land.
 - `NFR-SEC-013`: PostgreSQL triggers reject every update, delete, and truncate of `audit_logs`.
   Privacy erasure now appends its decision instead of rewriting prior evidence; integration tests prove
   inserts remain possible while all three destructive mutation forms fail at the database boundary.
+- `FR-AC-011`: property and group administrators have a role- and property-scoped audit API plus a
+  staff viewer with actor, action, target, time-range, and bounded pagination filters. Contract and
+  PostgreSQL integration tests cover invalid ranges, tenant filtering, and newest-first results.
 - `NFR-SEC-004`: staff refresh credentials are random opaque tokens stored only as hashes,
   single-use rotated in PostgreSQL, family-revoked on reuse or logout, and rejected for inactive
   users. Integration tests prove rotation, replay detection, family revocation, and logout.

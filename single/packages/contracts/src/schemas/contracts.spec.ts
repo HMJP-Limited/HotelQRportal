@@ -4,6 +4,7 @@ import { PlaceOrderInputSchema } from './order.js';
 import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
 import { ScimPatchSchema } from './scim.js';
+import { AuditQuerySchema } from './admin.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -68,6 +69,19 @@ describe('NFR-MAINT-002 shared API contracts', () => {
     ).toBe('replace');
     expect(
       ScimPatchSchema.safeParse({ Operations: [{ op: 'execute', path: 'active' }] }).success,
+    ).toBe(false);
+  });
+
+  it('bounds audit queries and rejects inverted time ranges', () => {
+    const propertyId = 'c74a94bb-3f56-4df4-aa33-1bd17d9b6bc7';
+    expect(AuditQuerySchema.parse({ propertyId })).toMatchObject({ limit: 100, offset: 0 });
+    expect(AuditQuerySchema.safeParse({ propertyId, limit: 201 }).success).toBe(false);
+    expect(
+      AuditQuerySchema.safeParse({
+        propertyId,
+        from: '2026-09-05T12:00:00.000Z',
+        to: '2026-09-05T11:00:00.000Z',
+      }).success,
     ).toBe(false);
   });
 });

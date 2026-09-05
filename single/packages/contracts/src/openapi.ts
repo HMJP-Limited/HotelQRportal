@@ -42,6 +42,7 @@ import {
 import { z } from 'zod';
 import {
   BindOutletMenuItemSchema,
+  AuditQuerySchema,
   CreateMenuItemSchema,
   CreateMenuRecommendationSchema,
   CreateMenuItemTranslationSchema,
@@ -461,6 +462,19 @@ registry.registerPath({
       description: 'SSO availability',
       content: { 'application/json': { schema: SsoStatusSchema } },
     },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/audit',
+  tags: ['admin', 'audit'],
+  summary: 'Query immutable property-scoped audit history',
+  security: adminSecurity,
+  request: { query: AuditQuerySchema },
+  responses: {
+    200: { description: 'Newest-first filtered audit records' },
+    403: { description: 'Property scope is outside the administrator assignment' },
   },
 });
 

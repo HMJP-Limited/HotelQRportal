@@ -32,7 +32,10 @@ function RootLayout() {
           <Link to="/runner">{t('nav.runner')}</Link>
           <Link to="/manager">{t('nav.manager')}</Link>
           {user?.roles.some((role) => ['property_admin', 'group_admin'].includes(role.role)) ? (
-            <Link to="/privacy">{t('nav.privacy')}</Link>
+            <>
+              <Link to="/audit">{t('nav.audit')}</Link>
+              <Link to="/privacy">{t('nav.privacy')}</Link>
+            </>
           ) : null}
         </nav>
         <div className="staff-account">

@@ -116,7 +116,9 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
     const [user, roles, activity] = await Promise.all([
       prisma.user.findUniqueOrThrow({ where: { id: subjectId } }),
       prisma.roleAssignment.findMany({ where: { userId: subjectId } }),
-      prisma.auditLog.findFirstOrThrow({ where: { action: 'integration.personal_activity' } }),
+      prisma.auditLog.findFirstOrThrow({
+        where: { action: 'integration.personal_activity', actorId: subjectId, propertyId },
+      }),
     ]);
     expect(user).toMatchObject({
       status: 'erased',

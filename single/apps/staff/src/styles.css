@@ -281,6 +281,7 @@ button:disabled {
 
 .scope-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   margin-bottom: 1rem;
   padding: 0.85rem 1rem;
@@ -302,13 +303,30 @@ button:disabled {
   font-size: 0.76rem;
   font-weight: 750;
 }
-.scope-bar select {
+.scope-bar select,
+.scope-bar input {
   min-width: 12rem;
   padding: 0.5rem 2rem 0.5rem 0.6rem;
   color: var(--staff-ink);
   background: #fff;
   border: 1px solid var(--staff-line);
   border-radius: 0.5rem;
+}
+.audit-page .scope-bar input {
+  min-width: 10rem;
+}
+.audit-page details pre {
+  max-width: 32rem;
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.pagination-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1rem;
 }
 .admin-grid {
   display: grid;

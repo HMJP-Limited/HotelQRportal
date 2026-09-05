@@ -30,6 +30,8 @@ export class AuditService {
     actorId?: string;
     action?: string;
     targetType?: string;
+    from?: string;
+    to?: string;
     limit?: number;
     offset?: number;
   }) {
@@ -39,6 +41,14 @@ export class AuditService {
         ...(filters.actorId ? { actorId: filters.actorId } : {}),
         ...(filters.action ? { action: filters.action } : {}),
         ...(filters.targetType ? { targetType: filters.targetType } : {}),
+        ...(filters.from || filters.to
+          ? {
+              createdAt: {
+                ...(filters.from ? { gte: new Date(filters.from) } : {}),
+                ...(filters.to ? { lte: new Date(filters.to) } : {}),
+              },
+            }
+          : {}),
       },
       take: filters.limit ?? 100,
       skip: filters.offset ?? 0,
