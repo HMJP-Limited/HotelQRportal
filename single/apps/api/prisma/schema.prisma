@@ -193,13 +193,31 @@ model User {
   mfaSecret      String?
   createdAt      DateTime @default(now())
 
-  property         Property?         @relation(fields: [propertyId], references: [id])
+  property         Property?             @relation(fields: [propertyId], references: [id])
   roleAssignments  RoleAssignment[]
   staffShifts      StaffShift[]
   ssoLoginAttempts SsoLoginAttempt[]
+  refreshSessions  StaffRefreshSession[]
 
   @@unique([ssoIssuer, ssoSubject])
   @@map("users")
+}
+
+model StaffRefreshSession {
+  id        String    @id @default(uuid())
+  userId    String
+  familyId  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  rotatedAt DateTime?
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([familyId, revokedAt])
+  @@map("staff_refresh_sessions")
 }
 
 model SsoLoginAttempt {

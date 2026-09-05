@@ -1,6 +1,6 @@
 import { createRootRouteWithContext, Link, Outlet, useRouterState } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
-import { clearSession, currentUser } from '../lib/auth.js';
+import { currentUser, revokeSession } from '../lib/auth.js';
 import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
 
 export interface RouterContext {
@@ -39,8 +39,8 @@ function RootLayout() {
           <strong>{user?.name ?? t('account.fallback')}</strong>
           <span>{user?.email}</span>
           <button
-            onClick={() => {
-              clearSession();
+            onClick={async () => {
+              await revokeSession();
               window.location.assign('/staff/login');
             }}
           >

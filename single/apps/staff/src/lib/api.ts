@@ -1,4 +1,4 @@
-import { accessToken, clearSession, refreshToken, updateAccessToken } from './auth.js';
+import { accessToken, clearSession, refreshToken, updateTokens } from './auth.js';
 
 export class ApiError extends Error {
   constructor(
@@ -18,8 +18,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       body: JSON.stringify({ refreshToken: refreshToken() }),
     });
     if (refreshed.ok) {
-      const body = (await refreshed.json()) as { accessToken: string };
-      updateAccessToken(body.accessToken);
+      const body = (await refreshed.json()) as { accessToken: string; refreshToken: string };
+      updateTokens(body.accessToken, body.refreshToken);
       response = await request(path, init, body.accessToken);
     }
   }

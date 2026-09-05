@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { verifyPassword } from './password.js';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 @Injectable()
 export class AuthService {
@@ -51,10 +52,15 @@ export class AuthService {
       600, // 10 minutes
     );
 
-    const refreshToken = this.jwtGuard.signJwt(
-      { sub: user.id, type: 'refresh' },
-      86400 * 7, // 7 days
-    );
+    const refreshToken = this.newRefreshToken();
+    await this.prisma.staffRefreshSession.create({
+      data: {
+        userId: user.id,
+        familyId: randomUUID(),
+        tokenHash: this.hashRefreshToken(refreshToken),
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
 
     return {
       accessToken,
@@ -74,30 +80,90 @@ export class AuthService {
 
   /** Refresh an expired access token using a valid refresh token. */
   async refresh(refreshToken: string) {
+    if (!/^srt_[A-Za-z0-9_-]{43}$/.test(refreshToken)) return this.invalidRefresh();
+    const tokenHash = this.hashRefreshToken(refreshToken);
+    const nextToken = this.newRefreshToken();
     try {
-      // Verify will throw if expired/invalid
-      const payload = this.jwtGuard.verifyJwt(refreshToken);
-      if (payload.type !== 'refresh') {
-        throw new Error('Not a refresh token');
-      }
+      const rotated = await this.prisma.$transaction(async (tx) => {
+        const session = await tx.staffRefreshSession.findUnique({
+          where: { tokenHash },
+          include: { user: true },
+        });
+        if (!session) return null;
+        if (session.rotatedAt || session.revokedAt || session.expiresAt <= new Date()) {
+          await tx.staffRefreshSession.updateMany({
+            where: { familyId: session.familyId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          return null;
+        }
+        if (session.user.status !== 'active') {
+          await tx.staffRefreshSession.updateMany({
+            where: { familyId: session.familyId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          return null;
+        }
+        const claimed = await tx.staffRefreshSession.updateMany({
+          where: { id: session.id, rotatedAt: null, revokedAt: null },
+          data: { rotatedAt: new Date() },
+        });
+        if (claimed.count !== 1) {
+          await tx.staffRefreshSession.updateMany({
+            where: { familyId: session.familyId, revokedAt: null },
+            data: { revokedAt: new Date() },
+          });
+          return null;
+        }
+        await tx.staffRefreshSession.create({
+          data: {
+            userId: session.userId,
+            familyId: session.familyId,
+            tokenHash: this.hashRefreshToken(nextToken),
+            expiresAt: session.expiresAt,
+          },
+        });
+        return {
+          accessToken: this.jwtGuard.signJwt(
+            { sub: session.user.id, email: session.user.email, type: 'access' },
+            600,
+          ),
+          refreshToken: nextToken,
+        };
+      });
+      if (!rotated) return this.invalidRefresh();
+      return rotated;
+    } catch {
+      return this.invalidRefresh();
+    }
+  }
 
-      const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
-      if (!user || user.status !== 'active') {
-        throw new UnauthorizedException({
-          error: { code: 'USER_INACTIVE', message: 'User not active' },
+  async logout(refreshToken: string) {
+    if (/^srt_[A-Za-z0-9_-]{43}$/.test(refreshToken)) {
+      const session = await this.prisma.staffRefreshSession.findUnique({
+        where: { tokenHash: this.hashRefreshToken(refreshToken) },
+      });
+      if (session) {
+        await this.prisma.staffRefreshSession.updateMany({
+          where: { familyId: session.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
         });
       }
-
-      const accessToken = this.jwtGuard.signJwt(
-        { sub: user.id, email: user.email, type: 'access' },
-        600,
-      );
-
-      return { accessToken };
-    } catch {
-      throw new UnauthorizedException({
-        error: { code: 'INVALID_REFRESH', message: 'Refresh token is invalid or expired' },
-      });
     }
+    return { revoked: true };
+  }
+
+  private invalidRefresh(): never {
+    throw new UnauthorizedException({
+      error: { code: 'INVALID_REFRESH', message: 'Refresh token is invalid or expired' },
+    });
+  }
+
+  private newRefreshToken() {
+    return `srt_${randomBytes(32).toString('base64url')}`;
+  }
+
+  private hashRefreshToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
   }
 }

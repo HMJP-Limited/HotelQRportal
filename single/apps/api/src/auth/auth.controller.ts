@@ -29,6 +29,13 @@ export class AuthController {
   }
 
   @Public()
+  @Post('logout')
+  @HttpCode(200)
+  async logout(@Body() body: { refreshToken: string }) {
+    return this.authService.logout(body.refreshToken);
+  }
+
+  @Public()
   @Get('sso/status')
   ssoStatus() {
     return this.ssoService.status();

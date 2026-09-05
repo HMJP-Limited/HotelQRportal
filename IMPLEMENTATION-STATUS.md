@@ -22,7 +22,7 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
 - Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
   generation, production-license policy, and the High/Critical production-dependency audit pass.
   The remaining package advisory is Moderate.
-- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 57
+- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 59
   PostgreSQL-backed acceptance tests pass.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -191,6 +191,9 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
   listing, property creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
   provisioning and digest-pinned compose/runbook assets are included. Unrelated legal operators are
   intentionally excluded while provider credentials remain cluster-level.
+- Staff access tokens remain short-lived, while refresh credentials are random opaque values stored
+  only as hashes. Refresh is single-use and atomic; reuse or logout revokes the whole token family,
+  inactive users cannot refresh, and the staff client persists each rotated replacement.
 
 ## External and remaining gates
 
@@ -216,9 +219,8 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
 
 ## Ordered next work
 
-1. Close the security/tenant-control gaps found by the SRS audit: rotating server-side refresh
-   sessions, mandatory MFA and step-up, per-user abuse controls, append-only audit enforcement, and
-   ORM-level tenant scoping.
+1. Close the remaining security/tenant-control gaps found by the SRS audit: mandatory MFA and
+   step-up, per-user abuse controls, append-only audit enforcement, and ORM-level tenant scoping.
 2. Close the remaining P0 application gaps: per-property integration/FIRS administration,
    queryable audit history, deferred PSP capture, and thermal-printer fallback. Then address
    property-level compliance retention/allergen policy, correlation propagation, and RTL.

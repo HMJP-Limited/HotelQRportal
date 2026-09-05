@@ -28,7 +28,6 @@ Status meanings:
 
 | Requirement      | Concrete finding                                                                                                                                                     |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NFR-SEC-004`    | Access JWTs are short-lived, but the seven-day refresh JWT is stateless, replayable, and not rotated or revoked server-side.                                         |
 | `NFR-SEC-005`    | `AuthService` explicitly labels MFA as a placeholder; refund/comp roles are not MFA-gated.                                                                           |
 | `NFR-SEC-006`    | Approval thresholds exist, but no fresh MFA/password/WebAuthn step-up is required for the approving manager.                                                         |
 | `NFR-SEC-008`    | QR/network throttling and a global API throttle exist; staff-user keys and actionable abuse alerts do not.                                                           |
@@ -49,6 +48,12 @@ Status meanings:
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
 evidence record only after the corresponding implementation and test land.
+
+## Closed findings
+
+- `NFR-SEC-004`: staff refresh credentials are random opaque tokens stored only as hashes,
+  single-use rotated in PostgreSQL, family-revoked on reuse or logout, and rejected for inactive
+  users. Integration tests prove rotation, replay detection, family revocation, and logout.
 
 ## External gates
 

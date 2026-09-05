@@ -23,6 +23,11 @@ export function updateAccessToken(accessToken: string) {
   localStorage.setItem(accessKey, accessToken);
 }
 
+export function updateTokens(accessToken: string, refreshToken: string) {
+  localStorage.setItem(accessKey, accessToken);
+  localStorage.setItem(refreshKey, refreshToken);
+}
+
 export function accessToken() {
   return typeof window === 'undefined' ? null : localStorage.getItem(accessKey);
 }
@@ -52,4 +57,16 @@ export function clearSession() {
   localStorage.removeItem(accessKey);
   localStorage.removeItem(refreshKey);
   localStorage.removeItem(userKey);
+}
+
+export async function revokeSession() {
+  const token = refreshToken();
+  clearSession();
+  if (!token) return;
+  await fetch('/api/v1/auth/logout', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: token }),
+    keepalive: true,
+  }).catch(() => undefined);
 }
