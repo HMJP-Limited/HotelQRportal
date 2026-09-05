@@ -405,16 +405,21 @@
     {
       "key": "nfr-l10n-verified_local",
       "status": "verified_local",
-      "requirements": ["NFR-L10N-001", "NFR-L10N-002", "NFR-L10N-003"],
-      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-l10n-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-L10N-004"],
-      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "requirements": [
+        "NFR-L10N-001",
+        "NFR-L10N-002",
+        "NFR-L10N-003",
+        "NFR-L10N-004"
+      ],
+      "paths": [
+        "single/packages/contracts/src/direction.ts",
+        "single/apps/guest/src/app/layout.tsx",
+        "single/apps/guest/src/app/menu",
+        "single/apps/guest/src/app/globals.css",
+        "single/apps/staff/src/lib/i18n.tsx",
+        "single/apps/staff/src/styles.css"
+      ],
+      "note": "Guest and staff surfaces derive document direction from locale, expose Arabic selection, server-render guest direction, and use logical CSS layout properties; contract tests cover RTL language resolution."
     },
     {
       "key": "nfr-maint-verified_local",

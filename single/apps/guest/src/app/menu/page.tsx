@@ -6,6 +6,7 @@ import {
   DietaryTagSchema,
   LanguageTagSchema,
   MenuResponseSchema,
+  textDirection,
 } from '@hotelqr/contracts';
 import type { MenuResponse } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../lib/api';
@@ -56,7 +57,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   const selectedDietary = validList(queryParams.dietary, DietaryTagSchema);
 
   return (
-    <main className="guest-shell">
+    <main className="guest-shell" lang={menu.language} dir={textDirection(menu.language)}>
       <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
       <header
         className="menu-hero"

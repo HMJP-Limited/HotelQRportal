@@ -37,7 +37,6 @@ Status meanings:
 | `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
 | `NFR-COMP-006`   | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
 | `NFR-MAINT-003`  | Structured logs and OpenTelemetry exist; a correlation ID is not explicitly propagated through HTTP, WebSocket, queue jobs, and provider calls.                      |
-| `NFR-L10N-004`   | Guest/staff translations exist, but neither surface sets document direction nor provides verified RTL layout behavior.                                               |
 
 Security and tenant-boundary findings precede feature expansion. The audit already found and closed
 a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
@@ -45,6 +44,10 @@ evidence record only after the corresponding implementation and test land.
 
 ## Closed findings
 
+- `NFR-L10N-004`: shared locale-direction resolution drives server-rendered guest `lang`/`dir`
+  attributes and live guest/staff locale changes. Staff exposes Arabic as an RTL locale; guest item
+  navigation and both applications' CSS use direction-aware arrows, alignment, edges, and spacing.
+  Contract tests cover base and region-qualified RTL language tags.
 - `NFR-SEC-005`: privileged password sessions require encrypted TOTP enrollment and every login;
   privileged OIDC sessions require an upstream `amr` MFA assertion. MFA assurance is preserved across
   rotating refresh-token families. Unit and PostgreSQL integration tests cover enrollment, encryption,

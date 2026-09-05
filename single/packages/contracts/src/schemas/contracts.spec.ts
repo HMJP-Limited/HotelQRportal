@@ -5,6 +5,7 @@ import { AnalyticsRangeSchema, CreateStaffShiftSchema } from './operations.js';
 import { BrandingConfigSchema, CurrencyDisplayInputSchema } from './property.js';
 import { ScimPatchSchema } from './scim.js';
 import { AuditQuerySchema } from './admin.js';
+import { textDirection } from '../direction.js';
 
 describe('NFR-MAINT-002 shared API contracts', () => {
   it('rejects fractional and negative cart quantities', () => {
@@ -83,5 +84,11 @@ describe('NFR-MAINT-002 shared API contracts', () => {
         to: '2026-09-05T11:00:00.000Z',
       }).success,
     ).toBe(false);
+  });
+
+  it('resolves RTL direction from base language subtags', () => {
+    expect(textDirection('ar')).toBe('rtl');
+    expect(textDirection('ar-EG')).toBe('rtl');
+    expect(textDirection('en-NG')).toBe('ltr');
   });
 });

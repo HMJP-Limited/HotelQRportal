@@ -3,6 +3,7 @@ import type { Viewport } from 'next';
 import type { CSSProperties } from 'react';
 import { cookies } from 'next/headers';
 import { GuestPropertyContextSchema } from '@hotelqr/contracts';
+import { textDirection } from '@hotelqr/contracts';
 import type { GuestPropertyContext } from '@hotelqr/contracts';
 import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
@@ -45,7 +46,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       } as CSSProperties)
     : undefined;
   return (
-    <html lang={context?.locale ?? 'en'} style={style}>
+    <html lang={context?.locale ?? 'en'} dir={textDirection(context?.locale ?? 'en')} style={style}>
       <body>
         <PwaRegistrar />
         {children}

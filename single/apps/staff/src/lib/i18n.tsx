@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { textDirection } from '@hotelqr/contracts';
 import { translateRouteText, type StaffLocale } from './route-copy.js';
 
 const en = {
@@ -87,6 +88,33 @@ const translations: Record<Exclude<StaffLocale, 'en'>, Partial<Record<Key, strin
     'login.or': 'ou',
     'login.sso': "Continuer avec l'authentification de l’entreprise",
   },
+  ar: {
+    'nav.overview': 'نظرة عامة',
+    'nav.catalog': 'الكتالوج ورمز QR',
+    'nav.kitchen': 'المطبخ',
+    'nav.runner': 'التوصيل',
+    'nav.manager': 'الإدارة',
+    'nav.audit': 'التدقيق',
+    'nav.privacy': 'الخصوصية',
+    'nav.label': 'تنقل الموظفين',
+    'account.signOut': 'تسجيل الخروج',
+    'account.fallback': 'موظف',
+    'locale.label': 'لغة لوحة التحكم',
+    'login.eyebrow': 'عمليات الفندق',
+    'login.title': 'موظفو HotelQR',
+    'login.body': 'سجّل الدخول لإدارة القوائم وبطاقات QR والخدمة.',
+    'login.email': 'البريد الإلكتروني',
+    'login.password': 'كلمة المرور',
+    'login.mfaCode': 'رمز المصادقة',
+    'login.mfaRequired': 'أدخل الرمز المكوّن من ستة أرقام من تطبيق المصادقة.',
+    'login.mfaEnroll': 'أضف هذا السر إلى تطبيق المصادقة، ثم أدخل الرمز المكوّن من ستة أرقام.',
+    'login.mfaOpen': 'فتح تطبيق المصادقة',
+    'login.signIn': 'تسجيل الدخول',
+    'login.signingIn': 'جارٍ تسجيل الدخول…',
+    'login.failed': 'فشل تسجيل الدخول',
+    'login.or': 'أو',
+    'login.sso': 'المتابعة باستخدام تسجيل دخول الشركة',
+  },
 };
 
 interface I18nContextValue {
@@ -101,8 +129,9 @@ export function StaffI18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<StaffLocale>('en');
   useEffect(() => {
     const stored = localStorage.getItem(localeKey);
-    if (stored === 'en' || stored === 'pcm' || stored === 'fr') {
+    if (stored === 'en' || stored === 'pcm' || stored === 'fr' || stored === 'ar') {
       document.documentElement.lang = stored === 'pcm' ? 'en-NG' : stored;
+      document.documentElement.dir = textDirection(stored);
       setLocaleState(stored);
     }
   }, []);
@@ -112,6 +141,7 @@ export function StaffI18nProvider({ children }: { children: React.ReactNode }) {
       setLocale: (next) => {
         localStorage.setItem(localeKey, next);
         document.documentElement.lang = next === 'pcm' ? 'en-NG' : next;
+        document.documentElement.dir = textDirection(next);
         setLocaleState(next);
       },
       t: (key) => (locale === 'en' ? en[key] : (translations[locale][key] ?? en[key])),
@@ -208,6 +238,7 @@ export function StaffLocaleSelect() {
         <option value="en">English</option>
         <option value="pcm">Naijá Pidgin</option>
         <option value="fr">Français</option>
+        <option value="ar">العربية</option>
       </select>
     </label>
   );

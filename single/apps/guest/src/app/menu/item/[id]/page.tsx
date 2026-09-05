@@ -2,7 +2,12 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { LanguageTag, MenuItemDetail } from '@hotelqr/contracts';
-import { LanguageTagSchema, MenuItemDetailSchema } from '@hotelqr/contracts';
+import {
+  isRtlLanguage,
+  LanguageTagSchema,
+  MenuItemDetailSchema,
+  textDirection,
+} from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../../../lib/api';
 import { guestCopy } from '../../../lib/guest-copy';
 import { AddToCartForm } from './add-to-cart-form';
@@ -38,9 +43,9 @@ export default async function ItemPage({
 
   const copy = guestCopy(language);
   return (
-    <main className="guest-shell item-shell">
+    <main className="guest-shell item-shell" lang={language} dir={textDirection(language)}>
       <Link className="back-link" href={`/menu?lang=${language}`}>
-        ← {copy.backToMenu}
+        {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
       </Link>
       {item.imageUrl ? (
         <img className="item-hero" src={item.imageUrl} alt="" width="720" height="480" />

@@ -444,7 +444,7 @@ textarea {
   color: var(--staff-ink) !important;
   background: transparent !important;
   border-radius: 0.5rem !important;
-  text-align: left;
+  text-align: start;
 }
 .record-select:hover,
 .record-select.is-active {
@@ -505,7 +505,7 @@ th {
   color: var(--staff-muted);
   font-size: 0.66rem;
   letter-spacing: 0.05em;
-  text-align: left;
+  text-align: start;
   text-transform: uppercase;
 }
 td {
@@ -626,7 +626,7 @@ td > span {
 }
 .scope-bar > strong {
   align-self: center;
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--staff-muted);
   font-size: 0.75rem;
 }
@@ -820,7 +820,7 @@ td > span {
   font-weight: 750;
 }
 .runner-ticket li em {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: #a2291b;
   font-size: 0.68rem;
   font-style: normal;
@@ -907,16 +907,16 @@ td > span {
   min-width: 58rem;
 }
 .sla-row td:first-child {
-  border-left: 0.28rem solid #59a278;
+  border-inline-start: 0.28rem solid #59a278;
 }
 .sla-row--at_risk td:first-child {
-  border-left-color: #d69b2c;
+  border-inline-start-color: #d69b2c;
 }
 .sla-row--breached {
   background: #fff3f0;
 }
 .sla-row--breached td:first-child {
-  border-left-color: #c84231;
+  border-inline-start-color: #c84231;
 }
 .manager-control,
 .approval-actions button,
@@ -1151,7 +1151,7 @@ td > span {
 }
 .analytics-bar-row strong {
   color: var(--staff-ink);
-  text-align: right;
+  text-align: end;
 }
 .analytics-columns > div:first-child {
   grid-column: span 1;
@@ -1388,6 +1388,6 @@ td > span {
   }
   .analytics-bar-row strong {
     grid-column: 1 / -1;
-    text-align: left;
+    text-align: start;
   }
 }

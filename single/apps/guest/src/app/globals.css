@@ -176,7 +176,7 @@ input {
 .menu-hero::after {
   content: '';
   position: absolute;
-  right: -3rem;
+  inset-inline-end: -3rem;
   bottom: -5rem;
   width: 12rem;
   height: 12rem;
@@ -233,7 +233,8 @@ input {
 .language-select select,
 .currency-select select {
   max-width: 11rem;
-  padding: 0.55rem 2rem 0.55rem 0.75rem;
+  padding-block: 0.55rem;
+  padding-inline: 0.75rem 2rem;
   color: var(--brand-foreground);
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -271,7 +272,7 @@ input {
   position: relative;
   z-index: 1;
   display: inline-flex;
-  margin-left: 0.65rem;
+  margin-inline-start: 0.65rem;
   padding: 0.35rem 0.75rem;
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.42);
@@ -586,7 +587,7 @@ input {
   margin: 1.25rem 0;
   padding: 1rem;
   background: #fff5ef;
-  border-left: 4px solid #b85635;
+  border-inline-start: 4px solid #b85635;
   border-radius: 0.4rem;
 }
 .allergen-disclosure h2,
@@ -678,7 +679,7 @@ input {
   cursor: pointer;
 }
 .modifier-picker label small {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--muted);
 }
 .allergen-confirmation {
@@ -844,7 +845,7 @@ input {
   border-radius: 0.55rem;
 }
 .allergy-chat__messages p[data-sender='guest'] {
-  border-left: 3px solid var(--brand);
+  border-inline-start: 3px solid var(--brand);
 }
 .allergy-chat form,
 .allergy-chat label {

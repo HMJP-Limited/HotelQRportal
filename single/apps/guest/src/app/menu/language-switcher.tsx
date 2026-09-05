@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { LanguageTag } from '@hotelqr/contracts';
+import { textDirection } from '@hotelqr/contracts';
 import { guestClient } from '../lib/guest-client';
 
 const labels: Partial<Record<LanguageTag, string>> = {
@@ -33,6 +34,10 @@ export function LanguageSwitcher({
   const [busy, setBusy] = useState(false);
 
   useEffect(() => setHydrated(true), []);
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.documentElement.dir = textDirection(language);
+  }, [language]);
 
   return (
     <label className="language-select">
