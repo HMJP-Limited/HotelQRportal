@@ -1,0 +1,26 @@
+groups:
+  - name: hotelqr-security-abuse
+    interval: 1m
+    rules:
+      - alert: HotelQrApplicationRateLimitExceeded
+        expr: >-
+          sum by (hotel_id, trackerKind)
+          (count_over_time({service_name="hotelqr-api"} | json | event="security.rate_limit_exceeded" [5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: hotelqr-operations
+        annotations:
+          summary: 'HotelQR application rate limit exceeded for {{ $labels.hotel_id }}'
+          description: 'Inspect the hashed tracker and route fields, confirm whether traffic is legitimate, and follow the abuse runbook.'
+      - alert: HotelQrQrExchangeAbuse
+        expr: >-
+          sum by (hotel_id)
+          (count_over_time({service_name="hotelqr-api"} | json | event="security.qr_rate_limit_exceeded" [5m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          owner: hotelqr-operations
+        annotations:
+          summary: 'HotelQR QR exchange abuse signal for {{ $labels.hotel_id }}'
+          description: 'Inspect the pseudonymous token/network keys and decide whether to revoke the printed QR token or block the source network.'

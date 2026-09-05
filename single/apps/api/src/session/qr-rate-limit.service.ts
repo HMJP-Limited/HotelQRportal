@@ -55,6 +55,16 @@ export class QrRateLimitService implements OnModuleDestroy {
     }
 
     if (tokenCount > this.perTokenLimit || ipCount > this.perNetworkLimit) {
+      this.logger.warn({
+        event: 'security.qr_rate_limit_exceeded',
+        severity: 'warning',
+        tokenKey: tokenKey.slice('rate:qr:'.length),
+        networkKey: ipKey.slice('rate:qr-ip:'.length),
+        tokenCount,
+        networkCount: ipCount,
+        tokenLimit: this.perTokenLimit,
+        networkLimit: this.perNetworkLimit,
+      });
       throw new HttpException(
         {
           error: {

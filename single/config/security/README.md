@@ -15,6 +15,13 @@ The QR exchange also enforces independent 300-per-minute counters for both the s
 and source network. `QR_RATE_LIMIT_PER_TOKEN` and `QR_RATE_LIMIT_PER_NETWORK` may be lowered for a
 small property, but a launch configuration must pass the 200-session capacity scenario.
 
+Authenticated API traffic is keyed by the verified staff JWT subject instead of source IP, so users
+sharing a hotel network cannot consume one another's application budget. Password, MFA enrollment,
+MFA confirmation, step-up, and refresh endpoints have tighter route-specific limits and temporary
+blocks. Every application or QR limit breach emits a structured `security.*rate_limit_exceeded`
+event containing only hashed/pseudonymous tracker keys. Import `config/otel/loki-abuse-rules.yaml`
+into the central Loki ruler and route both alerts to the on-call security channel before canary.
+
 Before adding a WAF exclusion, reproduce the false positive in the DAST suite, identify the exact CRS
 rule ID and narrow the exclusion to one route and parameter. Record the reason and expiry in this
 directory. Never disable the rule engine or exclude an entire API prefix.

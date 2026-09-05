@@ -33,7 +33,8 @@ import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { AllergyChatModule } from './allergy-chat/allergy-chat.module.js';
 import { WarehouseModule } from './warehouse/warehouse.module.js';
 
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
 
 @Module({
   imports: [
@@ -78,7 +79,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: AbuseThrottlerGuard },
   ],
 })
 export class AppModule {}
