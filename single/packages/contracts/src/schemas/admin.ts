@@ -12,6 +12,12 @@ import { BrandingConfigSchema } from './property.js';
 
 const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
 const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
+const HttpsUrlSchema = z
+  .string()
+  .url()
+  .refine((value) => new URL(value).protocol === 'https:', {
+    message: 'Reservation handoff URLs must use HTTPS',
+  });
 
 export const CreatePropertySchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -23,6 +29,7 @@ export const CreatePropertySchema = z.object({
     .max(24)
     .regex(/^[A-Z0-9-]+$/)
     .optional(),
+  reservationUrl: HttpsUrlSchema.nullable().optional(),
   baseCurrency: CurrencyCodeSchema.default('NGN'),
   timeZone: z.string().min(1).default('Africa/Lagos'),
   locale: LanguageTagSchema.default('en-NG'),

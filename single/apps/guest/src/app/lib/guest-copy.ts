@@ -26,6 +26,8 @@ const english = {
   options: 'Options',
   unavailable: 'Currently unavailable',
   scanAgain: 'Please scan a hotel QR code to start.',
+  bookAnotherStay: 'Book another stay',
+  bookingHandoff: "Continue securely to the hotel's reservation system.",
 };
 
 const pidgin: typeof english = {
@@ -54,6 +56,8 @@ const pidgin: typeof english = {
   options: 'Choices',
   unavailable: 'E no dey available now',
   scanAgain: 'Abeg scan hotel QR code to start.',
+  bookAnotherStay: 'Book another stay',
+  bookingHandoff: 'Continue go hotel booking system make you book am well.',
 };
 
 export type GuestCopy = typeof english;

@@ -105,6 +105,8 @@ interface PropertyAnalytics {
   recommendationOpportunities: number;
   recommendationAttachments: number;
   recommendationAttachmentRate: number;
+  reservationHandoffs: number;
+  reservationHandoffSources: Array<{ source: 'guest_qr' | 'native_app'; count: number }>;
   daily: Array<{ date: string; orders: number; revenueMinor: number }>;
   peakHours: Array<{ hour: string; orderCount: number }>;
   outlets: Array<{ outletId: string; name: string; orders: number; revenueMinor: number }>;
@@ -913,6 +915,7 @@ function AnalyticsView({ analytics }: { analytics: PropertyAnalytics }) {
           label="Recommendation attach"
           value={`${(analytics.recommendationAttachmentRate * 100).toFixed(1)}%`}
         />
+        <Metric label="Reservation handoffs" value={analytics.reservationHandoffs} />
       </div>
       <div className="analytics-trend" aria-label="Daily revenue trend">
         <h3>Daily revenue</h3>

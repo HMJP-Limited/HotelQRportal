@@ -12,6 +12,7 @@ datasource db {
 model Property {
   id                  String   @id @default(uuid())
   mobileCode          String?  @unique
+  reservationUrl      String?
   name                String
   groupId             String?
   baseCurrency        String   @default("NGN")
@@ -37,8 +38,21 @@ model Property {
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
   loyaltyAccounts      LoyaltyAccount[]
+  reservationHandoffs  ReservationHandoff[]
 
   @@map("properties")
+}
+
+model ReservationHandoff {
+  id         String   @id @default(uuid())
+  propertyId String
+  source     String
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, createdAt])
+  @@map("reservation_handoffs")
 }
 
 model Outlet {
@@ -550,9 +564,9 @@ model LoyaltyAccount {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  property Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  orders   Order[]
-  entries  LoyaltyEntry[]
+  property       Property               @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  orders         Order[]
+  entries        LoyaltyEntry[]
   mobileSessions MobileLoyaltySession[]
 
   @@unique([propertyId, memberCode])

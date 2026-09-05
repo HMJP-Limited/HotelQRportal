@@ -97,12 +97,14 @@ export class AdminPropertyService {
         name: before.name,
         locale: before.locale,
         mobileCode: before.mobileCode,
+        reservationUrl: before.reservationUrl,
         branding: before.branding,
       },
       after: {
         name: updated.name,
         locale: updated.locale,
         mobileCode: updated.mobileCode,
+        reservationUrl: updated.reservationUrl,
         branding: updated.branding,
       },
     });

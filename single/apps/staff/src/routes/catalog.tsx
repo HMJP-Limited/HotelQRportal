@@ -16,6 +16,7 @@ export const Route = createFileRoute('/catalog')({
 interface Property {
   id: string;
   mobileCode: string | null;
+  reservationUrl: string | null;
   name: string;
   baseCurrency: string;
   timeZone: string;
@@ -250,6 +251,7 @@ function CatalogPage() {
                       name: form.get('name'),
                       locale: form.get('locale'),
                       mobileCode: form.get('mobileCode') || undefined,
+                      reservationUrl: form.get('reservationUrl') || null,
                       branding: {
                         logoUrl: form.get('logoUrl') || null,
                         heroImageUrl: form.get('heroImageUrl') || null,
@@ -285,6 +287,17 @@ function CatalogPage() {
                     maxLength={24}
                     pattern="[A-Za-z0-9-]+"
                     placeholder="EKO-HOTEL"
+                  />
+                </label>
+                <label>
+                  PMS reservation URL
+                  <input
+                    name="reservationUrl"
+                    type="url"
+                    inputMode="url"
+                    defaultValue={currentProperty.reservationUrl ?? ''}
+                    pattern="https://.*"
+                    placeholder="https://book.hotel.example"
                   />
                 </label>
                 <label>

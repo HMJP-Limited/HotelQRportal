@@ -89,6 +89,10 @@ export const PropertyAnalyticsSchema = z.object({
   recommendationOpportunities: z.number().int().nonnegative(),
   recommendationAttachments: z.number().int().nonnegative(),
   recommendationAttachmentRate: z.number().min(0).max(1),
+  reservationHandoffs: z.number().int().nonnegative(),
+  reservationHandoffSources: z.array(
+    z.object({ source: z.enum(['guest_qr', 'native_app']), count: z.number().int().nonnegative() }),
+  ),
   daily: z.array(z.object({ date: z.string(), orders: z.number(), revenueMinor: z.number() })),
   peakHours: z.array(z.object({ hour: z.string(), orderCount: z.number() })),
   outlets: z.array(

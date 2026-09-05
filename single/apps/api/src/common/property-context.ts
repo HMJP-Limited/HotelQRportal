@@ -12,6 +12,7 @@ interface PropertyPresentation {
   baseCurrency: string;
   branding: unknown;
   currencyDisplay: unknown;
+  reservationUrl: string | null;
 }
 
 const regionCurrency: Record<string, CurrencyCode> = {
@@ -64,8 +65,18 @@ export function resolvePropertyContext(
     displayRate: displayCurrency === baseCurrency ? '1' : (rates[displayCurrency] ?? '1'),
     displayRateUpdatedAt: parsedDisplay.success ? parsedDisplay.data.updatedAt : null,
     displayCurrencies,
+    reservationHandoffAvailable: isHttpsUrl(property.reservationUrl),
     branding,
   };
+}
+
+function isHttpsUrl(value: string | null) {
+  if (!value) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function inferCurrency(acceptLanguage?: string) {

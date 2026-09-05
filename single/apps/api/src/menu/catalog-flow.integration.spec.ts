@@ -43,6 +43,7 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
         data: {
           name: `Integration Hotel A ${marker}`,
           timeZone: 'Africa/Lagos',
+          reservationUrl: 'https://booking.integration.invalid/hotel-a',
           branding: {
             primaryColor: '#155e45',
             primaryForegroundColor: '#ffffff',
@@ -160,6 +161,7 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
     expect(session.propertyId).toBe(propertyA);
     expect(session.outletId).toBe(outletA);
     expect(session.deviceLanguage).toBe('pcm');
+    expect(session).toMatchObject({ propertyId: propertyA });
   });
 
   it('V1 persists an enabled display currency without changing base menu amounts', async () => {
@@ -182,6 +184,7 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
       baseCurrency: 'NGN',
       displayCurrency: 'USD',
       displayRate: '0.00063',
+      reservationHandoffAvailable: true,
       branding: { logoUrl: 'https://assets.integration.invalid/logo.png' },
     });
     const menu = await new MenuService(prisma, config).getOutletMenu(session, 'en');

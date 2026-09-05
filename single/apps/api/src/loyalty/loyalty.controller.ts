@@ -27,6 +27,7 @@ import {
 import { MobileLoyaltyGuard, type MobileLoyaltySessionData } from './mobile-loyalty.guard.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { LoyaltyService } from './loyalty.service.js';
+import { ReservationHandoffService } from '../pms/reservation-handoff.service.js';
 
 @Controller('api/v1/loyalty')
 @UseGuards(GuestSessionGuard)
@@ -43,7 +44,10 @@ export class GuestLoyaltyController {
 
 @Controller('api/v1/mobile/loyalty')
 export class MobileLoyaltyController {
-  constructor(private readonly loyalty: LoyaltyService) {}
+  constructor(
+    private readonly loyalty: LoyaltyService,
+    private readonly reservations: ReservationHandoffService,
+  ) {}
 
   @Post('sessions')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -61,6 +65,12 @@ export class MobileLoyaltyController {
   @UseGuards(MobileLoyaltyGuard)
   entries(@MobileLoyaltySession() session: MobileLoyaltySessionData) {
     return this.loyalty.mobileEntries(session.accountId);
+  }
+
+  @Post('reservation-handoff')
+  @UseGuards(MobileLoyaltyGuard)
+  reservationHandoff(@MobileLoyaltySession() session: MobileLoyaltySessionData) {
+    return this.reservations.create(session.propertyId, 'native_app');
   }
 
   @Delete('session')

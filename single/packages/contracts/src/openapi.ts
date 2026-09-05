@@ -80,6 +80,7 @@ import {
   UpdateWebhookSubscriptionSchema,
 } from './schemas/webhook.js';
 import { WarehouseExportQuerySchema, WarehouseExportResponseSchema } from './schemas/warehouse.js';
+import { ReservationHandoffResponseSchema } from './schemas/reservation.js';
 import {
   AdjustLoyaltyPointsSchema,
   CreateLoyaltyAccountSchema,
@@ -180,12 +181,40 @@ registry.registerPath({
   },
 });
 registry.registerPath({
+  method: 'post',
+  path: '/api/v1/mobile/loyalty/reservation-handoff',
+  tags: ['mobile', 'pms'],
+  summary: 'Record a native-app handoff and return the configured PMS booking URL',
+  security: mobileSecurity,
+  responses: {
+    201: {
+      description: 'HTTPS PMS or booking-engine destination',
+      content: { 'application/json': { schema: ReservationHandoffResponseSchema } },
+    },
+    404: { description: 'Online reservations are not configured' },
+  },
+});
+registry.registerPath({
   method: 'delete',
   path: '/api/v1/mobile/loyalty/session',
   tags: ['mobile', 'loyalty'],
   summary: 'Revoke the current mobile loyalty session',
   security: mobileSecurity,
   responses: { 200: { description: 'Session revoked' } },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/reservations/handoff',
+  tags: ['guest', 'pms'],
+  summary: 'Record a QR-guest handoff and return the configured PMS booking URL',
+  responses: {
+    201: {
+      description: 'HTTPS PMS or booking-engine destination',
+      content: { 'application/json': { schema: ReservationHandoffResponseSchema } },
+    },
+    404: { description: 'Online reservations are not configured' },
+  },
 });
 
 registry.registerPath({

@@ -6,6 +6,7 @@ export interface LoyaltyProfile {
   pointValueMinor: number;
   currency: string;
   guestUrl: string;
+  reservationHandoffAvailable: boolean;
 }
 
 export interface LoyaltyEntry {
@@ -74,4 +75,12 @@ export function getEntries(token: string) {
 
 export function revokeSession(token: string) {
   return request<{ revoked: true }>('/api/v1/mobile/loyalty/session', { method: 'DELETE' }, token);
+}
+
+export function createReservationHandoff(token: string) {
+  return request<{ url: string }>(
+    '/api/v1/mobile/loyalty/reservation-handoff',
+    { method: 'POST' },
+    token,
+  );
 }

@@ -3,7 +3,8 @@
 Native Expo/React Native loyalty surface for iOS and Android. It signs in with a property's public
 mobile code plus loyalty credentials, stores only the revocable bearer token in the platform secure
 store, shows the current balance and recent ledger entries, and hands ordering to the property's
-guest web experience.
+guest web experience. When configured, it also records an aggregate-only click and opens the
+property's HTTPS PMS or booking-engine reservation flow.
 
 ## Local development
 

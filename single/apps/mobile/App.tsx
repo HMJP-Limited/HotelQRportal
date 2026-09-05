@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import {
   ApiError,
+  createReservationHandoff,
   getEntries,
   getProfile,
   type LoyaltyEntry,
@@ -32,6 +33,7 @@ export default function App() {
   const [entries, setEntries] = useState<LoyaltyEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [openingBooking, setOpeningBooking] = useState(false);
 
   const clearSession = useCallback(async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
@@ -136,6 +138,30 @@ export default function App() {
         >
           <Text style={styles.primaryButtonText}>Order from the hotel</Text>
         </Pressable>
+
+        {profile.reservationHandoffAvailable ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={openingBooking}
+            style={styles.secondaryButton}
+            onPress={() => {
+              setOpeningBooking(true);
+              void createReservationHandoff(token)
+                .then(({ url }) => Linking.openURL(url))
+                .catch((error: unknown) =>
+                  Alert.alert(
+                    'Booking unavailable',
+                    error instanceof Error ? error.message : 'Try again.',
+                  ),
+                )
+                .finally(() => setOpeningBooking(false));
+            }}
+          >
+            <Text style={styles.secondaryButtonText}>
+              {openingBooking ? 'Opening reservations…' : 'Book another stay'}
+            </Text>
+          </Pressable>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Recent activity</Text>
         {entries.length === 0 ? (
@@ -298,6 +324,17 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryButtonText: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  secondaryButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderColor: '#155e45',
+    borderWidth: 1,
+    borderRadius: 13,
+    minHeight: 52,
+    paddingHorizontal: 20,
+    marginTop: 10,
+  },
+  secondaryButtonText: { color: '#155e45', fontSize: 16, fontWeight: '800' },
   buttonPressed: { opacity: 0.65 },
   sectionTitle: {
     color: '#17211b',

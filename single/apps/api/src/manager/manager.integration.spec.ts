@@ -353,6 +353,9 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       month: '2-digit',
       day: '2-digit',
     }).format(new Date());
+    await prisma.reservationHandoff.create({
+      data: { propertyId, source: 'guest_qr' },
+    });
     const analytics = await managerService.getAnalytics(propertyId, { from: date, to: date });
     expect(analytics).toMatchObject({
       totalOrders: 3,
@@ -364,6 +367,8 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       conversionRate: 0.5,
       averageRating: 5,
       ratingCount: 1,
+      reservationHandoffs: 1,
+      reservationHandoffSources: [{ source: 'guest_qr', count: 1 }],
     });
     expect(analytics.items[0]).toMatchObject({
       name: 'Manager test meal',

@@ -78,6 +78,7 @@ export const GuestPropertyContextSchema = z.object({
   displayRate: z.string(),
   displayRateUpdatedAt: z.string().datetime().nullable(),
   displayCurrencies: z.array(CurrencyCodeSchema),
+  reservationHandoffAvailable: z.boolean(),
   branding: BrandingConfigSchema,
 });
 export type GuestPropertyContext = z.infer<typeof GuestPropertyContextSchema>;

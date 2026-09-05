@@ -84,7 +84,9 @@ export class LoyaltyService {
   async mobileProfile(accountId: string) {
     const account = await this.prisma.loyaltyAccount.findUnique({
       where: { id: accountId },
-      include: { property: { select: { name: true, baseCurrency: true } } },
+      include: {
+        property: { select: { name: true, baseCurrency: true, reservationUrl: true } },
+      },
     });
     if (!account || account.status !== 'active') throw this.invalidCredentials();
     return {
@@ -95,6 +97,7 @@ export class LoyaltyService {
       pointValueMinor: this.pointValueMinor,
       currency: account.property.baseCurrency,
       guestUrl: this.guestUrl,
+      reservationHandoffAvailable: isHttpsUrl(account.property.reservationUrl),
     };
   }
 
@@ -401,5 +404,14 @@ export class LoyaltyService {
   private publicAccount<T extends { pinHash: string }>(account: T) {
     const { pinHash: _pin, ...value } = account;
     return value;
+  }
+}
+
+function isHttpsUrl(value: string | null) {
+  if (!value) return false;
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
   }
 }

@@ -782,6 +782,43 @@ input {
   margin: 0;
   font-size: 0.86rem;
 }
+.reservation-handoff {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  background: #e8f3ed;
+  border: 1px solid #b8d4c7;
+  border-radius: 1rem;
+}
+.reservation-handoff p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.reservation-handoff button {
+  min-height: 2.75rem;
+  padding: 0.65rem 0.9rem;
+  color: #fff;
+  background: var(--brand);
+  border: 0;
+  border-radius: 0.7rem;
+  cursor: pointer;
+  font-weight: 800;
+}
+.reservation-handoff .form-error {
+  grid-column: 1 / -1;
+}
+@media (max-width: 34rem) {
+  .reservation-handoff {
+    grid-template-columns: 1fr;
+  }
+  .reservation-handoff button {
+    width: 100%;
+  }
+}
 .allergy-chat {
   margin-top: 1rem;
   padding: 0.8rem;

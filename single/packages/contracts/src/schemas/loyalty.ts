@@ -36,6 +36,7 @@ export const MobileLoyaltyProfileSchema = z.object({
   pointValueMinor: z.number().int().positive(),
   currency: z.string().length(3),
   guestUrl: z.string().url(),
+  reservationHandoffAvailable: z.boolean(),
 });
 
 export const MobileLoyaltySessionResponseSchema = z.object({

@@ -496,7 +496,7 @@ export class ManagerService {
       }
     }
     const outletFilter = range.outletId ? { outletId: range.outletId } : {};
-    const [orders, carts, recommendations] = await Promise.all([
+    const [orders, carts, recommendations, reservationHandoffSources] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           propertyId,
@@ -530,6 +530,11 @@ export class ManagerService {
           targetOutletMenuItemId: true,
           type: true,
         },
+      }),
+      this.prisma.reservationHandoff.groupBy({
+        by: ['source'],
+        where: { propertyId, createdAt: { gte: start, lt: end } },
+        _count: { _all: true },
       }),
     ]);
 
@@ -634,6 +639,14 @@ export class ManagerService {
       recommendationAttachmentRate: recommendationOpportunities
         ? attachedRecommendations / recommendationOpportunities
         : 0,
+      reservationHandoffs: reservationHandoffSources.reduce(
+        (sum, item) => sum + item._count._all,
+        0,
+      ),
+      reservationHandoffSources: reservationHandoffSources.map((item) => ({
+        source: item.source as 'guest_qr' | 'native_app',
+        count: item._count._all,
+      })),
       daily: [...days.entries()].map(([date, value]) => ({ date, ...value })),
       peakHours: [...hours.entries()]
         .map(([hour, orderCount]) => ({ hour, orderCount }))

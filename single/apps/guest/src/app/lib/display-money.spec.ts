@@ -11,6 +11,7 @@ const context: GuestPropertyContext = {
   displayRate: '0.00063',
   displayRateUpdatedAt: '2026-09-04T00:00:00.000Z',
   displayCurrencies: ['NGN', 'USD'],
+  reservationHandoffAvailable: false,
   branding: {
     logoUrl: null,
     heroImageUrl: null,

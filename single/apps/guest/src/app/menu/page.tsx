@@ -15,6 +15,7 @@ import { PreferenceSync } from './preference-sync';
 import { CurrencySwitcher } from './currency-switcher';
 import { displayMoney, rateDisclosure } from '../lib/display-money';
 import { ServiceRequests } from './service-requests';
+import { ReservationHandoff } from './reservation-handoff';
 
 export const dynamic = 'force-dynamic';
 
@@ -105,6 +106,10 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       ) : null}
 
       <ServiceRequests />
+
+      {menu.context.reservationHandoffAvailable ? (
+        <ReservationHandoff label={copy.bookAnotherStay} guidance={copy.bookingHandoff} />
+      ) : null}
 
       <details
         className="filter-panel"
