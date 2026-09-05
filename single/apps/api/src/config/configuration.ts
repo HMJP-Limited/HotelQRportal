@@ -71,6 +71,8 @@ export default () => ({
     webhookSecret: process.env.PSP_WEBHOOK_SECRET ?? '',
     flutterwaveWebhookSecret:
       process.env.FLUTTERWAVE_WEBHOOK_SECRET ?? process.env.PSP_WEBHOOK_SECRET ?? '',
+    stripeSecretKey: process.env.STRIPE_SECRET_KEY ?? process.env.PSP_SECRET_KEY ?? '',
+    stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? process.env.PSP_WEBHOOK_SECRET ?? '',
   },
 
   pms: {

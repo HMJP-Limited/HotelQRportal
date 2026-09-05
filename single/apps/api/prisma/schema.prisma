@@ -873,6 +873,7 @@ model Payment {
   currency              String    @default("NGN")
   status                String    @default("pending")
   idempotencyKey        String    @unique
+  authorisedAt          DateTime?
   capturedAt            DateTime?
   refundedAmountMinor   Int?
   createdAt             DateTime  @default(now())

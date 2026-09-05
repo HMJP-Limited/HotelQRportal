@@ -24,11 +24,15 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { GuestSessionGuard } from '../auth/guards/guest-session.guard.js';
+import { PaymentService } from '../payment/payment.service.js';
 
 @Controller('api/v1/orders')
 @UseGuards(GuestSessionGuard)
 export class OrderController {
-  constructor(private readonly orderService: OrderService) {}
+  constructor(
+    private readonly orderService: OrderService,
+    private readonly payments: PaymentService,
+  ) {}
 
   /** POST /api/v1/orders — place order from validated cart (FR-OL-001). */
   @Post()
@@ -99,12 +103,14 @@ export class OrderController {
     @Body(new ZodValidationPipe(AddTipInputSchema)) body: AddTipInput,
     @Headers('idempotency-key') idempotencyKey?: string,
   ) {
-    return this.orderService.addTip(
+    const order = await this.orderService.addTip(
       id,
       body.amountMinor,
       session.id,
       this.idempotencyKey(idempotencyKey),
     );
+    await this.payments.captureAuthorisedForOrder(id, 'tip_after_delivery');
+    return order;
   }
 
   /** GET /api/v1/orders — list guest's orders. */

@@ -75,8 +75,10 @@ function requireRemoteUrl(name: string, protocols: string[]) {
 
 function validateProviders() {
   const psp = process.env.PSP_PROVIDER ?? 'paystack';
-  if (!['paystack', 'flutterwave'].includes(psp)) throw new Error('PSP_PROVIDER is invalid');
-  if (psp === 'flutterwave') requiredSecret('PSP_WEBHOOK_SECRET');
+  if (!['paystack', 'flutterwave', 'stripe'].includes(psp)) {
+    throw new Error('PSP_PROVIDER is invalid');
+  }
+  if (psp === 'flutterwave' || psp === 'stripe') requiredSecret('PSP_WEBHOOK_SECRET');
 
   const pms = process.env.PMS_ADAPTER ?? 'local_ledger';
   if (!['local_ledger', 'none'].includes(pms)) throw new Error('PMS_ADAPTER is invalid');

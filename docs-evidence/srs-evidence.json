@@ -70,6 +70,7 @@
       "requirements": [
         "FR-PA-001",
         "FR-PA-002",
+        "FR-PA-003",
         "FR-PA-004",
         "FR-PA-005",
         "FR-PA-006",
@@ -77,19 +78,11 @@
       ],
       "paths": [
         "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/payment/deferred-capture.integration.spec.ts",
+        "single/apps/api/src/payment/psp.adapters.spec.ts",
         "single/apps/api/src/payment"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-pa-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-PA-003"],
-      "paths": [
-        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
-        "single/apps/api/src/payment"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-ol-verified_local",

@@ -141,10 +141,13 @@ POSTGRES_USER=...
 POSTGRES_PASSWORD=...     # generated, vaulted
 POSTGRES_DB=hotelqr
 
-# PSP keys (Paystack / Flutterwave; see 14-nigeria-market-fit.md)
+# PSP keys (Paystack / Flutterwave / Stripe; see 14-nigeria-market-fit.md)
 PSP_PROVIDER=paystack
 PSP_SECRET_KEY=...        # vaulted
 PSP_PUBLIC_KEY=...
+PSP_WEBHOOK_SECRET=...  # Flutterwave/Stripe signature secret
+# Provider-specific overrides: PAYSTACK_SECRET_KEY, FLUTTERWAVE_SECRET_KEY,
+# FLUTTERWAVE_WEBHOOK_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
 
 # PMS adapter (often disabled for Nigerian properties without a formal PMS)
 PMS_ADAPTER=none            # or "local_ledger" if hotel uses manual folios

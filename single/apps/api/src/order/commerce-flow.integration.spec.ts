@@ -83,6 +83,16 @@ const fakePsp: PspAdapter = {
   async refund() {
     return { status: 'pending', providerRefundId: 'refund-integration' } as const;
   },
+  async capture(providerRef: string) {
+    return {
+      providerRef,
+      providerTransactionId: `txn-${providerRef}`,
+      status: 'captured',
+      amountMinor: providerAmounts.get(providerRef)!,
+      currency: 'NGN',
+    } as const;
+  },
+  async voidAuthorization() {},
   verifyWebhook(_rawBody: Buffer, signature: string) {
     return signature === 'valid-integration-signature';
   },

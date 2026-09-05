@@ -17,7 +17,12 @@ import {
   type PaymentIntentResponse,
 } from '@hotelqr/contracts';
 import { createHash } from 'node:crypto';
-import { FlutterwaveAdapter, PaystackAdapter, type PspAdapter } from './psp.adapters.js';
+import {
+  FlutterwaveAdapter,
+  PaystackAdapter,
+  StripeAdapter,
+  type PspAdapter,
+} from './psp.adapters.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 
@@ -29,6 +34,14 @@ export function configuredPspAdapter(config: ConfigService, selectedProvider?: s
     return new FlutterwaveAdapter(
       config.get<string>('psp.flutterwaveSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
       config.get<string>('psp.flutterwaveWebhookSecret') ??
+        config.get<string>('psp.webhookSecret') ??
+        '',
+    );
+  }
+  if (provider === 'stripe') {
+    return new StripeAdapter(
+      config.get<string>('psp.stripeSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
+      config.get<string>('psp.stripeWebhookSecret') ??
         config.get<string>('psp.webhookSecret') ??
         '',
     );
@@ -52,12 +65,18 @@ export class PaymentService {
   ) {
     this.guestOrigin = this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
     if (this.config.get<string>('nodeEnv') === 'production') {
-      if (!this.config.get<string>('psp.secretKey')) throw new Error('PSP_SECRET_KEY is required');
       if (
-        this.adapter.provider === 'flutterwave' &&
-        !this.config.get<string>('psp.webhookSecret')
+        !this.config.get<string>('psp.secretKey') &&
+        !this.config.get<string>(`psp.${this.adapter.provider}SecretKey`)
       ) {
-        throw new Error('PSP_WEBHOOK_SECRET is required for Flutterwave');
+        throw new Error('The selected PSP secret key is required');
+      }
+      if (
+        ['flutterwave', 'stripe'].includes(this.adapter.provider) &&
+        !this.config.get<string>('psp.webhookSecret') &&
+        !this.config.get<string>(`psp.${this.adapter.provider}WebhookSecret`)
+      ) {
+        throw new Error('The selected PSP webhook secret is required');
       }
     }
   }
@@ -95,14 +114,19 @@ export class PaymentService {
         },
       });
     }
-    const capturedMinor = ledger
+    const fundedMinor = ledger
       .filter((entry) =>
-        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
-          entry.status,
-        ),
+        [
+          'authorised',
+          'captured',
+          'refund_initiating',
+          'refund_pending',
+          'refund_unknown',
+          'refunded',
+        ].includes(entry.status),
       )
       .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
-    const outstandingMinor = order.totalMinor - capturedMinor;
+    const outstandingMinor = order.totalMinor - fundedMinor;
     if (outstandingMinor <= 0) {
       throw new ConflictException({
         error: { code: 'ORDER_ALREADY_PAID', message: 'The order has no outstanding balance' },
@@ -159,9 +183,10 @@ export class PaymentService {
             },
           });
         }
-        const freshCapturedMinor = freshLedger
+        const freshFundedMinor = freshLedger
           .filter((entry) =>
             [
+              'authorised',
               'captured',
               'refund_initiating',
               'refund_pending',
@@ -170,12 +195,12 @@ export class PaymentService {
             ].includes(entry.status),
           )
           .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
-        if (requestedMinor > order.totalMinor - freshCapturedMinor) {
+        if (requestedMinor > order.totalMinor - freshFundedMinor) {
           throw new ConflictException({
             error: {
               code: 'PAYMENT_AMOUNT_EXCEEDS_BALANCE',
               message: 'Payment part exceeds the outstanding order balance',
-              details: { outstandingMinor: String(order.totalMinor - freshCapturedMinor) },
+              details: { outstandingMinor: String(order.totalMinor - freshFundedMinor) },
             },
           });
         }
@@ -224,13 +249,10 @@ export class PaymentService {
         ).toString(),
         channels: input.channels ?? ['card', 'bank', 'ussd', 'bank_transfer'],
       });
-      if (intent.providerRef !== providerRef) {
-        throw new Error('PSP returned a different merchant reference');
-      }
       const response = PaymentIntentResponseSchema.parse({
         paymentId: payment.id,
         provider: adapter.provider,
-        providerRef,
+        providerRef: intent.providerRef,
         clientSecret: intent.clientSecret,
         checkoutUrl: intent.checkoutUrl,
         status: 'pending',
@@ -240,7 +262,7 @@ export class PaymentService {
       await this.prisma.$transaction([
         this.prisma.payment.update({
           where: { id: payment.id },
-          data: { providerRef, status: 'pending' },
+          data: { providerRef: intent.providerRef, status: 'pending' },
         }),
         this.prisma.idempotencyRecord.update({
           where: { scope_key: { scope, key: idempotencyKey } },
@@ -265,7 +287,7 @@ export class PaymentService {
     rawBody: Buffer,
     body: unknown,
     signature: string,
-    provider?: 'paystack' | 'flutterwave',
+    provider?: 'paystack' | 'flutterwave' | 'stripe',
   ) {
     const adapter = this.adapterForProvider(provider ?? this.adapter.provider);
     if (!adapter.verifyWebhook(rawBody, signature)) {
@@ -291,10 +313,10 @@ export class PaymentService {
       return { received: true };
     }
 
-    if (event.status === 'captured') {
+    if (event.status === 'authorised' || event.status === 'captured') {
       const verified = await adapter.verifyPayment(event.providerRef!, event.providerTransactionId);
       if (
-        verified.status !== 'captured' ||
+        verified.status !== event.status ||
         verified.providerRef !== payment.providerRef ||
         verified.amountMinor !== payment.amountMinor ||
         verified.currency !== payment.currency
@@ -307,8 +329,10 @@ export class PaymentService {
         });
       }
       const promoted = await this.applyWebhook(scope, key, requestHash, payment.id, {
-        status: 'captured',
-        capturedAt: new Date(),
+        status: verified.status,
+        ...(verified.status === 'authorised'
+          ? { authorisedAt: new Date() }
+          : { capturedAt: new Date() }),
         providerTransactionId: verified.providerTransactionId,
       });
       if (promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
@@ -344,13 +368,15 @@ export class PaymentService {
           this.logger.error(`PSP reconciliation mismatch for payment ${payment.id}`);
           continue;
         }
-        if (verified.status === 'captured') {
+        if (verified.status === 'authorised' || verified.status === 'captured') {
           const count = await this.prisma.$transaction(async (tx) => {
             const result = await tx.payment.updateMany({
               where: { id: payment.id, status: 'pending' },
               data: {
-                status: 'captured',
-                capturedAt: new Date(),
+                status: verified.status,
+                ...(verified.status === 'authorised'
+                  ? { authorisedAt: new Date() }
+                  : { capturedAt: new Date() }),
                 providerTransactionId: verified.providerTransactionId,
               },
             });
@@ -358,7 +384,7 @@ export class PaymentService {
               result.count === 1 ? await this.promotePaidOrder(tx, payment.id) : false;
             return { count: result.count, promoted };
           });
-          captured += count.count;
+          captured += verified.status === 'captured' ? count.count : 0;
           if (count.promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
         } else if (verified.status === 'failed') {
           const result = await this.prisma.payment.updateMany({
@@ -374,7 +400,7 @@ export class PaymentService {
     return { checked: payments.length, captured, failed };
   }
 
-  /** Provider verification used as capture for immediate-capture hosted PSPs. */
+  /** Capture an authorised payment exactly once at the provider and in the ledger. */
   async capture(paymentId: string, idempotencyKey: string) {
     const payment = await this.requirePayment(paymentId);
     const scope = `payment-capture:${paymentId}`;
@@ -386,10 +412,17 @@ export class PaymentService {
       this.assertHash(prior.requestHash, hash);
       return payment;
     }
-    if (!payment.providerRef) this.paymentConflict('PAYMENT_NOT_INITIALIZED');
-    const verified = await this.adapterForProvider(payment.provider).verifyPayment(
+    if (payment.status === 'captured') {
+      await this.writeActionRecord(scope, idempotencyKey, hash, paymentId);
+      return payment;
+    }
+    if (payment.status !== 'authorised' || !payment.providerRef) {
+      this.paymentConflict('PAYMENT_NOT_AUTHORISED');
+    }
+    const verified = await this.adapterForProvider(payment.provider).capture(
       payment.providerRef,
       payment.providerTransactionId,
+      payment.amountMinor,
     );
     if (
       verified.status !== 'captured' ||
@@ -413,6 +446,40 @@ export class PaymentService {
     });
     if (updated.promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
     return updated.updated;
+  }
+
+  async captureAuthorisedForOrder(orderId: string, trigger: 'delivered' | 'tip_after_delivery') {
+    const payments = await this.prisma.payment.findMany({
+      where: { orderId, status: 'authorised' },
+      orderBy: { createdAt: 'asc' },
+    });
+    for (const payment of payments) {
+      await this.capture(payment.id, `${trigger}:${orderId}:${payment.id}`);
+    }
+    return { captured: payments.length };
+  }
+
+  async voidAuthorization(paymentId: string, idempotencyKey: string) {
+    const payment = await this.requirePayment(paymentId);
+    const scope = `payment-void:${paymentId}`;
+    const requestHash = hashJson({ paymentId });
+    const prior = await this.prisma.idempotencyRecord.findUnique({
+      where: { scope_key: { scope, key: idempotencyKey } },
+    });
+    if (prior) {
+      this.assertHash(prior.requestHash, requestHash);
+      return this.requirePayment(paymentId);
+    }
+    if (payment.status === 'voided') return payment;
+    if (payment.status !== 'authorised' || !payment.providerRef) {
+      this.paymentConflict('PAYMENT_NOT_AUTHORISED');
+    }
+    await this.adapterForProvider(payment.provider).voidAuthorization(
+      payment.providerRef,
+      payment.providerTransactionId,
+    );
+    await this.writeActionRecord(scope, idempotencyKey, requestHash, paymentId);
+    return this.prisma.payment.update({ where: { id: paymentId }, data: { status: 'voided' } });
   }
 
   /** Initiate a full or partial provider refund once under the request key. */
@@ -510,7 +577,7 @@ export class PaymentService {
 
   private adapterForProvider(provider: string) {
     if (provider === this.adapter.provider) return this.adapter;
-    if (provider !== 'paystack' && provider !== 'flutterwave') {
+    if (provider !== 'paystack' && provider !== 'flutterwave' && provider !== 'stripe') {
       throw new Error(`Unsupported PSP provider: ${provider}`);
     }
     return configuredPspAdapter(this.config, provider);
@@ -546,16 +613,15 @@ export class PaymentService {
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const allowedStatuses =
-          data.status === 'captured'
-            ? ['initializing', 'pending', 'failed']
-            : ['initializing', 'pending'];
+        const funded = data.status === 'captured' || data.status === 'authorised';
+        const allowedStatuses = funded
+          ? ['initializing', 'pending', 'failed']
+          : ['initializing', 'pending'];
         await tx.payment.updateMany({
           where: { id: paymentId, status: { in: allowedStatuses } },
           data,
         });
-        const promoted =
-          data.status === 'captured' ? await this.promotePaidOrder(tx, paymentId) : false;
+        const promoted = funded ? await this.promotePaidOrder(tx, paymentId) : false;
         await tx.idempotencyRecord.create({
           data: {
             scope,
@@ -583,14 +649,19 @@ export class PaymentService {
     });
     if (!payment || payment.order.status !== 'cart_pending') return;
     const ledger = await tx.payment.findMany({ where: { orderId: payment.orderId } });
-    const capturedMinor = ledger
+    const fundedMinor = ledger
       .filter((entry) =>
-        ['captured', 'refund_initiating', 'refund_pending', 'refund_unknown', 'refunded'].includes(
-          entry.status,
-        ),
+        [
+          'authorised',
+          'captured',
+          'refund_initiating',
+          'refund_pending',
+          'refund_unknown',
+          'refunded',
+        ].includes(entry.status),
       )
       .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
-    if (capturedMinor < payment.order.totalMinor) return false;
+    if (fundedMinor < payment.order.totalMinor) return false;
     const revision = payment.order.revision + 1;
     const promoted = await tx.order.updateMany({
       where: {
@@ -607,7 +678,7 @@ export class PaymentService {
         fromStatus: 'cart_pending',
         toStatus: 'placed',
         actorType: 'system',
-        note: `Verified ${payment.provider} payment capture`,
+        note: `Verified ${payment.provider} payment ${payment.status}`,
         revision,
       },
     });

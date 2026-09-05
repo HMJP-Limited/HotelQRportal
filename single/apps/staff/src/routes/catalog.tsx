@@ -1225,6 +1225,7 @@ function IntegrationConfigForm({
           <select name="pspProvider" defaultValue={integration.pspProvider}>
             <option value="paystack">Paystack</option>
             <option value="flutterwave">Flutterwave</option>
+            <option value="stripe">Stripe (deferred capture)</option>
           </select>
         </label>
         <VaultReferenceInput

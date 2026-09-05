@@ -24,18 +24,18 @@ Status meanings:
   evidence cannot be produced in this workspace.
 - `not_applicable`: the SRS row itself says the measure moved to Annex A.
 
-## Implementation findings, in delivery order
+## Implementation findings
 
-| Requirement | Concrete finding                                                                                                                       |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `FR-PA-003` | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path. |
-
-Security and tenant-boundary findings precede feature expansion. The audit already found and closed
-a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
-evidence record only after the corresponding implementation and test land.
+There are no open repository implementation gaps. Live-provider, production, and human-review
+evidence remains explicitly gated as `pending_external` below.
 
 ## Closed findings
 
+- `FR-PA-003`: Stripe Checkout creates manual-capture PaymentIntents without card data crossing
+  the platform. Verified `requires_capture` funds enter the ledger as `authorised`, promote a fully
+  funded order to `placed`, and are captured idempotently on `delivered` with a retry from the
+  post-delivery tip action. Kitchen rejection cancels the provider authorisation. Paystack and
+  Flutterwave retain their native immediate-capture hosted flows.
 - `FR-KT-008`: enabled Epson/Star properties receive one durable print job per eligible order.
   The renderer produces immutable, hashed ESC/POS bytes with destination, modifiers, prominent
   allergens, and instructions; the HTTPS gateway receives a stable idempotency key and only a

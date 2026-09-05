@@ -83,10 +83,16 @@ data still exists. Termii uses the hotel's account-specific HTTPS base URL and t
 
 ### Payments (card) — server endpoints used with PSP hosted fields
 
-| Method | Path                | Purpose                                                                            |
-| ------ | ------------------- | ---------------------------------------------------------------------------------- |
-| `POST` | `/payments/intent`  | Create a PSP payment intent for an order. Returns client secret for the hosted UI. |
-| `POST` | `/payments/webhook` | PSP webhook receiver (also caught by worker for capture/refund).                   |
+| Method | Path                | Purpose                                                                                                             |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/payments/intent`  | Create a PSP-hosted checkout. Stripe uses a manual-capture PaymentIntent; Paystack/Flutterwave capture immediately. |
+| `POST` | `/payments/webhook` | Verify the provider signature and money, then reconcile `authorised`, `captured`, or failed ledger state.           |
+
+A fully authorised Stripe ledger promotes `cart_pending → placed`. The runner's idempotent
+`/staff/orders/{id}/delivered` action captures each outstanding authorisation. Repeating delivery
+after a provider outage, or submitting the post-delivery tip action, retries only uncaptured
+authorisations. Kitchen rejection cancels authorisations; already captured funds follow the refund
+path. Stripe uses the `Stripe-Signature` header; the other providers retain their native headers.
 
 ### Service
 
@@ -114,13 +120,13 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 
 ### Runner
 
-| Method | Path                              | Purpose                                     |
-| ------ | --------------------------------- | ------------------------------------------- |
-| `GET`  | `/staff/outlet/{id}/ready-queue`  | Tickets ready to deliver.                   |
-| `POST` | `/staff/orders/{id}/claim`        | Runner claims ticket.                       |
-| `POST` | `/staff/orders/{id}/out`          | Mark "on the way" (fires guest push + SMS). |
-| `POST` | `/staff/orders/{id}/delivered`    | Mark delivered (fires tip prompt).          |
-| `POST` | `/staff/orders/{id}/partial-void` | Mark line missing/substitute.               |
+| Method | Path                              | Purpose                                                                              |
+| ------ | --------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET`  | `/staff/outlet/{id}/ready-queue`  | Tickets ready to deliver.                                                            |
+| `POST` | `/staff/orders/{id}/claim`        | Runner claims ticket.                                                                |
+| `POST` | `/staff/orders/{id}/out`          | Mark "on the way" (fires guest push + SMS).                                          |
+| `POST` | `/staff/orders/{id}/delivered`    | Mark delivered, idempotently capture authorised card funds, and fire the tip prompt. |
+| `POST` | `/staff/orders/{id}/partial-void` | Mark line missing/substitute.                                                        |
 
 ### Manager/ops
 

@@ -33,7 +33,7 @@ within it, `propertyId` scopes the data (`07`).
                                 │
                                 ▼
                    worker (BullMQ — same image as api) ──▶ External integrations
-   PMS adapter (Opera/Mews/Cloudbeds/SIHOT/local_ledger/none) · Paystack/Flutterwave
+   PMS adapter (Opera/Mews/Cloudbeds/SIHOT/local_ledger/none) · Paystack/Flutterwave/Stripe
    Termii SMS · Web Push (VAPID) · kitchen thermal printer / KDS route
 
    migrate (one-shot, advisory-locked) runs to completion before api/worker start — `11` §4.5
@@ -130,8 +130,13 @@ the API using the monotonic `revision` protocol (NFR-REL-002).
 - **PMS**: `oracle_opera` / `mews` / `cloudbeds` / `sihot` / **`local_ledger`** (default for
   Nigerian properties with no formal PMS — writes a row to `folio_ledger`, exports CSV for
   the front desk) / `none`.
-- **PSP**: **Paystack** (default Nigeria) / **Flutterwave** (second adapter). USSD + Pay-by-
-  Bank surfaced per PSP support. Stripe / Adyen for non-Nigerian properties.
+- **PSP**: **Paystack** (default Nigeria) / **Flutterwave** (second adapter), both using their
+  native immediate-capture hosted flows. **Stripe Checkout** is available for manual capture:
+  Checkout authorises a `PaymentIntent`, the verified ledger state promotes the order to `placed`,
+  and delivery captures it under a stable provider idempotency key. A repeated delivery or
+  post-delivery tip action retries an outstanding authorisation; kitchen rejection cancels it.
+  Card data always goes directly to the selected PSP. USSD + Pay-by-Bank are surfaced per provider
+  support. Adyen remains an adapter extension point for non-Nigerian properties.
 - **FIRS e-invoicing**: pluggable `FirsProvider` adapter — the **hotel selects which
   FIRS-licensed provider** it uses at provisioning (`FIRS_PROVIDER`); the platform transmits
   invoices to FIRS MBS through that provider's API as a worker job (`12` §3.2.12 Domain FE,

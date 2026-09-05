@@ -44,6 +44,7 @@ export class PaymentController {
     @Body() body: unknown,
     @Headers('x-paystack-signature') paystackSignature?: string,
     @Headers('flutterwave-signature') flutterwaveSignature?: string,
+    @Headers('stripe-signature') stripeSignature?: string,
   ) {
     if (!request.rawBody) {
       throw new BadRequestException({
@@ -53,8 +54,14 @@ export class PaymentController {
     return this.paymentService.handleWebhook(
       request.rawBody,
       body,
-      paystackSignature ?? flutterwaveSignature ?? '',
-      paystackSignature ? 'paystack' : flutterwaveSignature ? 'flutterwave' : undefined,
+      paystackSignature ?? flutterwaveSignature ?? stripeSignature ?? '',
+      paystackSignature
+        ? 'paystack'
+        : flutterwaveSignature
+          ? 'flutterwave'
+          : stripeSignature
+            ? 'stripe'
+            : undefined,
     );
   }
 }

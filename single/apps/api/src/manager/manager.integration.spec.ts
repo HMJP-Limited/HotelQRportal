@@ -29,6 +29,12 @@ const fakePsp: PspAdapter = {
   async refund() {
     return { status: 'refunded', providerRefundId: 'manager-integration-refund' };
   },
+  async capture() {
+    throw new Error('Not used');
+  },
+  async voidAuthorization() {
+    throw new Error('Not used');
+  },
   verifyWebhook() {
     return false;
   },

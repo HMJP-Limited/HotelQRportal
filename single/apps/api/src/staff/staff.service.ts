@@ -155,13 +155,17 @@ export class StaffService {
 
     const financial = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { payments: { where: { status: 'captured' } } },
+      include: { payments: { where: { status: { in: ['authorised', 'captured'] } } } },
     });
     if (!financial || financial.status !== 'placed') {
       throw new BadRequestException('Only a newly placed ticket can be rejected');
     }
     for (const payment of financial.payments) {
-      await this.payments.refund(payment.id, undefined, `kds-reject:${orderId}:${payment.id}`);
+      if (payment.status === 'authorised') {
+        await this.payments.voidAuthorization(payment.id, `kds-reject:${orderId}:${payment.id}`);
+      } else {
+        await this.payments.refund(payment.id, undefined, `kds-reject:${orderId}:${payment.id}`);
+      }
     }
     const folioReversal = await this.pms.reverseFolio(orderId);
 
@@ -614,12 +618,18 @@ export class StaffService {
 
   /** POST /staff/orders/:id/delivered — mark delivered (FR-RN-004). */
   async markDelivered(orderId: string, runnerId: string) {
+    const current = await this.prisma.order.findUnique({ where: { id: orderId } });
+    if (current?.status === 'delivered') {
+      await this.payments.captureAuthorisedForOrder(orderId, 'delivered');
+      return this.orderService.getOrder(orderId);
+    }
     const result = await this.orderService.transitionStatus(
       orderId,
       'delivered',
       'runner',
       runnerId,
     );
+    await this.payments.captureAuthorisedForOrder(orderId, 'delivered');
 
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (order?.guestSessionId) {

@@ -154,8 +154,9 @@ unreleased scheduled orders never create jobs. Retries reuse the same bytes and 
 ### `Payment`
 
 `id`, `order_id`, `method` (room_charge|card), `provider` (pms|paystack|flutterwave|stripe|adyen|…),
-`provider_ref`, `amount_cents`, `currency`, `status` (pending|authorised|captured|
-refunded|voided|failed), `idempotency_key`, `captured_at?`, `refunded_amount_cents`,
+`provider_ref`, `provider_transaction_id?`, `amount_cents`, `currency`, `status`
+(pending|authorised|captured|refunded|voided|failed), `idempotency_key`, `authorised_at?`,
+`captured_at?`, `refunded_amount_cents`,
 `created_at`.
 
 ### `PmsPosting`

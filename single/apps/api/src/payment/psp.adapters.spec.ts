@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { FlutterwaveAdapter, PaystackAdapter } from './psp.adapters.js';
+import { FlutterwaveAdapter, PaystackAdapter, StripeAdapter } from './psp.adapters.js';
 import { CORRELATION_HEADER, runWithCorrelation } from '../telemetry/correlation.js';
 
 const input = {
@@ -136,6 +136,78 @@ describe('FR-PA-002/005 provider adapters', () => {
       amountMinor: 1_420_930,
       currency: 'NGN',
     });
+  });
+
+  it('creates a Stripe-hosted checkout with manual capture and no card data', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ id: 'cs_test_123', url: 'https://checkout.stripe.test/c/pay/cs_test_123' }),
+      );
+    const adapter = new StripeAdapter('sk_test', 'whsec_test', fetcher, 'https://stripe.test/v1');
+    await expect(
+      adapter.createIntent({ ...input, channels: [...input.channels] }),
+    ).resolves.toEqual({
+      providerRef: 'cs_test_123',
+      clientSecret: null,
+      checkoutUrl: 'https://checkout.stripe.test/c/pay/cs_test_123',
+    });
+    const [url, init] = fetcher.mock.calls[0]!;
+    const body = new URLSearchParams(String(init.body));
+    expect(url).toBe('https://stripe.test/v1/checkout/sessions');
+    expect(body.get('payment_intent_data[capture_method]')).toBe('manual');
+    expect(body.get('line_items[0][price_data][unit_amount]')).toBe('1420930');
+    expect(body.get('customer_email')).toBe('guest@example.test');
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe(input.reference);
+    expect(String(init.body)).not.toContain('card_number');
+  });
+
+  it('normalizes Stripe authorisation, captures it idempotently, and verifies signatures', async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: 'cs_test_123',
+          amount_total: 1_420_930,
+          currency: 'ngn',
+          payment_intent: { id: 'pi_test_123', status: 'requires_capture' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: 'pi_test_123',
+          status: 'succeeded',
+          amount_received: 1_420_930,
+          currency: 'ngn',
+        }),
+      );
+    const secret = 'whsec_test';
+    const adapter = new StripeAdapter('sk_test', secret, fetcher, 'https://stripe.test/v1');
+    await expect(adapter.verifyPayment('cs_test_123')).resolves.toEqual({
+      providerRef: 'cs_test_123',
+      providerTransactionId: 'pi_test_123',
+      status: 'authorised',
+      amountMinor: 1_420_930,
+      currency: 'NGN',
+    });
+    await expect(adapter.capture('cs_test_123', 'pi_test_123', 1_420_930)).resolves.toEqual({
+      providerRef: 'cs_test_123',
+      providerTransactionId: 'pi_test_123',
+      status: 'captured',
+      amountMinor: 1_420_930,
+      currency: 'NGN',
+    });
+    expect(new Headers(fetcher.mock.calls[1]![1].headers).get('Idempotency-Key')).toBe(
+      'capture-cs_test_123',
+    );
+
+    const raw = Buffer.from('{"id":"evt_1","type":"checkout.session.completed"}');
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac('sha256', secret)
+      .update(`${timestamp}.${raw.toString('utf8')}`)
+      .digest('hex');
+    expect(adapter.verifyWebhook(raw, `t=${timestamp},v1=${signature}`)).toBe(true);
+    expect(adapter.verifyWebhook(Buffer.from('{}'), `t=${timestamp},v1=${signature}`)).toBe(false);
   });
 });
 

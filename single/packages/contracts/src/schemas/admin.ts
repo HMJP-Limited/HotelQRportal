@@ -92,7 +92,7 @@ export const PropertyIntegrationConfigSchema = z
   .object({
     pmsProvider: z.enum(['none', 'local_ledger', 'opera', 'protel']),
     pmsCredentialsRef: CredentialReferenceSchema.nullable(),
-    pspProvider: z.enum(['paystack', 'flutterwave']),
+    pspProvider: z.enum(['paystack', 'flutterwave', 'stripe']),
     pspCredentialsRef: CredentialReferenceSchema.nullable(),
     printerProvider: z.enum(['none', 'epson_escpos', 'star_escpos']),
     printerEndpoint: z

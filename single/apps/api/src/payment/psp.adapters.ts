@@ -23,7 +23,7 @@ export interface PaymentIntentResult {
 export interface PaymentVerification {
   providerRef: string;
   providerTransactionId: string | null;
-  status: 'captured' | 'pending' | 'failed';
+  status: 'authorised' | 'captured' | 'pending' | 'failed';
   amountMinor: number;
   currency: string;
 }
@@ -32,7 +32,7 @@ export interface ProviderWebhookEvent {
   eventId: string | null;
   providerRef: string | null;
   providerTransactionId: string | null;
-  status: 'captured' | 'failed' | 'ignored';
+  status: 'authorised' | 'captured' | 'failed' | 'ignored';
 }
 
 export interface RefundResult {
@@ -41,7 +41,7 @@ export interface RefundResult {
 }
 
 export interface PspAdapter {
-  readonly provider: 'paystack' | 'flutterwave';
+  readonly provider: 'paystack' | 'flutterwave' | 'stripe';
   createIntent(input: PaymentIntentInput): Promise<PaymentIntentResult>;
   verifyPayment(
     providerRef: string,
@@ -52,6 +52,12 @@ export interface PspAdapter {
     providerTransactionId: string | null,
     amountMinor: number,
   ): Promise<RefundResult>;
+  capture(
+    providerRef: string,
+    providerTransactionId: string | null,
+    amountMinor: number,
+  ): Promise<PaymentVerification>;
+  voidAuthorization(providerRef: string, providerTransactionId: string | null): Promise<void>;
   verifyWebhook(rawBody: Buffer, signature: string): boolean;
   parseWebhook(body: unknown): ProviderWebhookEvent;
 }
@@ -127,6 +133,14 @@ export class PaystackAdapter implements PspAdapter {
       status: data.status === 'processed' ? 'refunded' : 'pending',
       providerRefundId: data.id === null || data.id === undefined ? null : String(data.id),
     };
+  }
+
+  async capture(): Promise<PaymentVerification> {
+    throw new Error('Paystack hosted checkout captures immediately');
+  }
+
+  async voidAuthorization(): Promise<void> {
+    throw new Error('Paystack hosted checkout does not expose authorisations');
   }
 
   verifyWebhook(rawBody: Buffer, signature: string): boolean {
@@ -241,6 +255,14 @@ export class FlutterwaveAdapter implements PspAdapter {
     };
   }
 
+  async capture(): Promise<PaymentVerification> {
+    throw new Error('Flutterwave Standard captures immediately');
+  }
+
+  async voidAuthorization(): Promise<void> {
+    throw new Error('Flutterwave Standard does not expose authorisations');
+  }
+
   verifyWebhook(rawBody: Buffer, signature: string): boolean {
     if (!this.webhookSecret || !signature) return false;
     const expected = createHmac('sha256', this.webhookSecret).update(rawBody).digest('base64');
@@ -287,6 +309,174 @@ export class FlutterwaveAdapter implements PspAdapter {
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
         'Content-Type': 'application/json',
+        ...init.headers,
+      },
+    });
+  }
+}
+
+/** Stripe Checkout with manual PaymentIntent capture (FR-PA-002/003/005). */
+export class StripeAdapter implements PspAdapter {
+  readonly provider = 'stripe' as const;
+
+  constructor(
+    private readonly secretKey: string,
+    private readonly webhookSecret: string,
+    private readonly fetcher: Fetcher = fetch,
+    private readonly baseUrl = 'https://api.stripe.com/v1',
+  ) {}
+
+  async createIntent(input: PaymentIntentInput): Promise<PaymentIntentResult> {
+    const body = new URLSearchParams({
+      mode: 'payment',
+      client_reference_id: input.reference,
+      success_url: input.callbackUrl,
+      cancel_url: input.callbackUrl,
+      'line_items[0][quantity]': '1',
+      'line_items[0][price_data][currency]': input.currency.toLowerCase(),
+      'line_items[0][price_data][unit_amount]': String(input.amountMinor),
+      'line_items[0][price_data][product_data][name]': 'Hotel order',
+      'payment_intent_data[capture_method]': 'manual',
+      'payment_intent_data[metadata][orderId]': input.orderId,
+      'payment_intent_data[metadata][merchantReference]': input.reference,
+      'metadata[orderId]': input.orderId,
+      'metadata[merchantReference]': input.reference,
+      customer_email: input.email,
+    });
+    const payload = await this.request('/checkout/sessions', {
+      method: 'POST',
+      body,
+      headers: { 'Idempotency-Key': input.reference },
+    });
+    return {
+      providerRef: stringValue(payload.id, 'Stripe Checkout Session ID'),
+      clientSecret: null,
+      checkoutUrl: stringValue(payload.url, 'Stripe Checkout URL'),
+    };
+  }
+
+  async verifyPayment(
+    providerRef: string,
+    providerTransactionId?: string | null,
+  ): Promise<PaymentVerification> {
+    const session = await this.request(
+      `/checkout/sessions/${encodeURIComponent(providerRef)}?expand%5B%5D=payment_intent`,
+    );
+    const intent = object(session.payment_intent);
+    const transactionId =
+      typeof intent.id === 'string' ? intent.id : (providerTransactionId ?? null);
+    const status = typeof intent.status === 'string' ? intent.status : '';
+    return {
+      providerRef: stringValue(session.id, 'Stripe Checkout Session ID'),
+      providerTransactionId: transactionId,
+      status:
+        status === 'requires_capture'
+          ? 'authorised'
+          : status === 'succeeded'
+            ? 'captured'
+            : status === 'canceled' || status === 'requires_payment_method'
+              ? 'failed'
+              : 'pending',
+      amountMinor: integerValue(session.amount_total, 'Stripe amount'),
+      currency: stringValue(session.currency, 'Stripe currency').toUpperCase(),
+    };
+  }
+
+  async capture(
+    providerRef: string,
+    providerTransactionId: string | null,
+    amountMinor: number,
+  ): Promise<PaymentVerification> {
+    if (!providerTransactionId) throw new Error('Stripe PaymentIntent ID is required to capture');
+    const payload = await this.request(
+      `/payment_intents/${encodeURIComponent(providerTransactionId)}/capture`,
+      {
+        method: 'POST',
+        body: new URLSearchParams({ amount_to_capture: String(amountMinor) }),
+        headers: { 'Idempotency-Key': `capture-${providerRef}` },
+      },
+    );
+    return {
+      providerRef,
+      providerTransactionId: stringValue(payload.id, 'Stripe PaymentIntent ID'),
+      status: payload.status === 'succeeded' ? 'captured' : 'pending',
+      amountMinor: integerValue(payload.amount_received, 'Stripe captured amount'),
+      currency: stringValue(payload.currency, 'Stripe currency').toUpperCase(),
+    };
+  }
+
+  async voidAuthorization(_providerRef: string, providerTransactionId: string | null) {
+    if (!providerTransactionId) throw new Error('Stripe PaymentIntent ID is required to cancel');
+    await this.request(`/payment_intents/${encodeURIComponent(providerTransactionId)}/cancel`, {
+      method: 'POST',
+      body: new URLSearchParams(),
+      headers: { 'Idempotency-Key': `void-${providerTransactionId}` },
+    });
+  }
+
+  async refund(
+    _providerRef: string,
+    providerTransactionId: string | null,
+    amountMinor: number,
+  ): Promise<RefundResult> {
+    if (!providerTransactionId) throw new Error('Stripe PaymentIntent ID is required to refund');
+    const payload = await this.request('/refunds', {
+      method: 'POST',
+      body: new URLSearchParams({
+        payment_intent: providerTransactionId,
+        amount: String(amountMinor),
+      }),
+      headers: { 'Idempotency-Key': `refund-${providerTransactionId}-${amountMinor}` },
+    });
+    return {
+      status: payload.status === 'succeeded' ? 'refunded' : 'pending',
+      providerRefundId: typeof payload.id === 'string' ? payload.id : null,
+    };
+  }
+
+  verifyWebhook(rawBody: Buffer, signature: string): boolean {
+    if (!this.webhookSecret || !signature) return false;
+    const fields = Object.fromEntries(
+      signature.split(',').map((part) => {
+        const [key, ...value] = part.split('=');
+        return [key, value.join('=')];
+      }),
+    );
+    const timestamp = fields.t;
+    const supplied = fields.v1;
+    if (!timestamp || !supplied || !/^\d+$/.test(timestamp)) return false;
+    if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+    const expected = createHmac('sha256', this.webhookSecret)
+      .update(`${timestamp}.${rawBody.toString('utf8')}`)
+      .digest('hex');
+    return safeEqual(expected, supplied);
+  }
+
+  parseWebhook(body: unknown): ProviderWebhookEvent {
+    const payload = object(body);
+    const event = typeof payload.type === 'string' ? payload.type : '';
+    const data = object(payload.data);
+    const session = object(data.object);
+    return {
+      eventId: typeof payload.id === 'string' ? payload.id : null,
+      providerRef: typeof session.id === 'string' ? session.id : null,
+      providerTransactionId:
+        typeof session.payment_intent === 'string' ? session.payment_intent : null,
+      status:
+        event === 'checkout.session.completed'
+          ? 'authorised'
+          : event === 'checkout.session.async_payment_failed'
+            ? 'failed'
+            : 'ignored',
+    };
+  }
+
+  private request(path: string, init: RequestInit = {}) {
+    return providerRequest(this.fetcher, this.provider, `${this.baseUrl}${path}`, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${this.secretKey}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
         ...init.headers,
       },
     });
