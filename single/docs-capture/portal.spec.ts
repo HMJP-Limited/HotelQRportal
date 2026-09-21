@@ -17,10 +17,9 @@ async function capture(page: Page, file: string, title: string, kind = 'applicat
   await page.waitForTimeout(400);
   mkdirSync(images, { recursive: true });
   const bytes = await page.screenshot({
-    path: resolve(images, file),
-    fullPage: false,
-    animations: 'disabled',
+    path: resolve(images, file), fullPage: false, animations: 'disabled',
     mask: [page.locator('input[type="password"]'), page.locator('.notice-card code')],
+    maskColor: '#d8ded8',
   });
   const manifest = existsSync(manifestPath)
     ? JSON.parse(readFileSync(manifestPath, 'utf8'))
@@ -69,7 +68,6 @@ test('capture staff workspaces after real MFA enrollment or challenge', async ({
   await expect(page.getByRole('heading', { name: 'HotelQR Staff' })).toBeVisible();
   await capture(page, 'staff-login.png', 'Staff sign-in — no credentials shown');
   await signInStaff(page);
-  await expect(page.getByText('Performance Fixture Hotel', { exact: true })).toHaveCount(0).catch(() => undefined);
   await capture(page, 'staff-dashboard.png', 'Staff dashboard');
   for (const [route, heading, title] of [
     ['catalog', 'Catalog & QR', 'Catalog, outlets and QR administration'],
@@ -79,11 +77,23 @@ test('capture staff workspaces after real MFA enrollment or challenge', async ({
     ['privacy', 'Privacy register', 'Consent and privacy operations'],
     ['audit', 'Audit', 'Immutable audit event viewer'],
   ]) {
+    const dataResponse = route === 'kds' || route === 'runner'
+      ? page.waitForResponse((response) => response.url().includes(route === 'kds' ? '/kds' : '/ready-queue') && response.request().resourceType() === 'fetch')
+      : null;
     await page.goto(`${staffBase}/${route}`);
+    if (dataResponse) expect((await dataResponse).ok()).toBe(true);
     if (route === 'audit') await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     else await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(page.locator('main')).not.toContainText('Could not load');
+    if (route === 'kds') await expect(page.getByRole('button', { name: 'Accept ticket', exact: true })).toBeVisible();
+    if (route === 'runner') await expect(page.getByText('Smoky jollof rice', { exact: false }).first()).toBeVisible();
     await capture(page, `staff-${route}.png`, title);
+    if (route === 'kds') {
+      await page.getByRole('button', { name: 'Accept ticket', exact: true }).click();
+      await page.getByRole('button', { name: 'Mark preparing', exact: true }).click();
+      await page.getByRole('button', { name: 'Mark ready', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Mark ready', exact: true })).toHaveCount(0);
+    }
   }
 });
 
@@ -128,7 +138,7 @@ test('capture the real React Native app in an explicitly labelled web preview', 
   await page.getByLabel('Hotel code').fill('DEMOHOTEL');
   await page.getByLabel('Membership code').fill('DEMO001');
   await page.getByLabel('Membership PIN').fill('482619');
-  await page.getByRole('button', { name: /Sign in/i }).click();
+  await page.getByRole('button', { name: 'View my rewards', exact: true }).click();
   await expect(page.getByText('Welcome, Demo Guest')).toBeVisible();
   await capture(page, 'mobile-rewards-web-preview.png', 'Rewards balance — real local API data; web preview only', 'labelled React Native web preview');
 });

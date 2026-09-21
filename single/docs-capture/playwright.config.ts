@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { resolve } from 'node:path';
 
 export default defineConfig({
   testDir: '.',
@@ -10,7 +11,7 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   reporter: [
     ['line'],
-    ['json', { outputFile: '../docs-evidence/capture-results.json' }],
+    ['json', { outputFile: resolve('../docs-evidence/capture-results.json') }],
   ],
   use: {
     browserName: 'chromium',
