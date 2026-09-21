@@ -1,0 +1,32 @@
+name: Documentation evidence
+
+on:
+  push:
+    branches: [docs/visual-audit-20260921]
+    paths:
+      - .github/workflows/documentation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-audit:
+    name: Reproducible source audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Export tracked source for documentation review
+        run: |
+          mkdir -p "$RUNNER_TEMP/hotelqr-audit"
+          git archive --format=zip HEAD -o "$RUNNER_TEMP/hotelqr-audit/HotelQRportal-source.zip"
+          git rev-parse HEAD > "$RUNNER_TEMP/hotelqr-audit/source-revision.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotelqr-source-audit
+          path: ${{ runner.temp }}/hotelqr-audit/
+          retention-days: 1
+          if-no-files-found: error
