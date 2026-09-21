@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "a1355a50723af84aa13b87599f3db030f0c81532",
+  "runUrl": "https://github.com/atanunu/HotelQRportal/actions/runs/35583019375",
+  "fixture": "Disposable local Performance Fixture Hotel; no real guests or live providers",
+  "images": [
+    {
+      "file": "guest-menu-mobile.png",
+      "title": "Guest menu — mobile browser",
+      "kind": "application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:26:56.240Z",
+      "sha256": "bc1024c73a1e923cd2130dbc581b407dcdd22408b56a5638d2a4050563bea8f4"
+    },
+    {
+      "file": "guest-menu-desktop.png",
+      "title": "Guest menu — desktop browser",
+      "kind": "application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:26:56.800Z",
+      "sha256": "e35f503225607cbd1034733ff53c50589bae5a85f188ab2d2c35d2db48e115ef"
+    },
+    {
+      "file": "guest-item.png",
+      "title": "Guest item details and configuration",
+      "kind": "application screenshot",
+      "route": "/menu/item/65d21cfc-9c71-463a-84f9-a658cadb5518",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:26:57.415Z",
+      "sha256": "17676e71fe5a270f8132a46fd1652249810031eaccb465cf22105be60261e86b"
+    },
+    {
+      "file": "guest-cart.png",
+      "title": "Guest cart with server-calculated prices",
+      "kind": "application screenshot",
+      "route": "/cart",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:26:58.075Z",
+      "sha256": "da4d91c0254fd8bcbd3853d2cdbe3bcee90a96b9d2531b4ce911c3c814749d39"
+    },
+    {
+      "file": "guest-checkout.png",
+      "title": "Guest checkout — local cash fixture, not a live payment",
+      "kind": "application screenshot",
+      "route": "/checkout",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:26:59.401Z",
+      "sha256": "41903d3d65441bb1d73d4fcaa017ffea21ea0a31e2068cef89f21783f22077fd"
+    },
+    {
+      "file": "guest-order.png",
+      "title": "Guest order tracking — persisted fixture order",
+      "kind": "application screenshot",
+      "route": "/orders/d00e8c8a-c39d-4c1e-a143-104e1247b1af",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:27:00.407Z",
+      "sha256": "f5711b46baeb86976de16cfa0f48218e815845c43e9f44e3fd7db042adaaca52"
+    },
+    {
+      "file": "guest-receipt.png",
+      "title": "Guest receipt — not a FIRS-certified invoice",
+      "kind": "application screenshot",
+      "route": "/orders/d00e8c8a-c39d-4c1e-a143-104e1247b1af/receipt",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:27:01.002Z",
+      "sha256": "763abf78c81007e516624bb10e14e35ad384fc2b4b7e7c628a4c9c849bbe36bd"
+    },
+    {
+      "file": "guest-scan-error.png",
+      "title": "Invalid or expired QR recovery",
+      "kind": "application screenshot",
+      "route": "/scan-error",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:27:01.615Z",
+      "sha256": "22eacf1bc25572a2e4b7a733f2e52ac99a40a82e667e445bad061c9dafeffcde"
+    },
+    {
+      "file": "staff-login.png",
+      "title": "Staff sign-in — no credentials shown",
+      "kind": "application screenshot",
+      "route": "/staff/login",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:02.385Z",
+      "sha256": "c2add24c177aa8df62a68830dc795b03c7f7a2ad60b224769fffb64b229c1066"
+    },
+    {
+      "file": "staff-dashboard.png",
+      "title": "Staff dashboard",
+      "kind": "application screenshot",
+      "route": "/staff/",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:03.420Z",
+      "sha256": "eef74a3f8ec6d2f889d6c20083a6516ea120ff69441ac78513c3137fd56c5a1a"
+    },
+    {
+      "file": "staff-catalog.png",
+      "title": "Catalog, outlets and QR administration",
+      "kind": "application screenshot",
+      "route": "/staff/catalog",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:04.082Z",
+      "sha256": "c8f9c4e1c765b599ae60444c14f29eb5172bdf3b958b633d59b15a68a9d2fb26"
+    },
+    {
+      "file": "staff-kds.png",
+      "title": "Kitchen display and live order queue",
+      "kind": "application screenshot",
+      "route": "/staff/kds",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:04.702Z",
+      "sha256": "2b41de550f34a90b35d1c5b21840240a615593b025ad8268d1bc6aed74c18e03"
+    },
+    {
+      "file": "staff-runner.png",
+      "title": "Runner and service-request workspace",
+      "kind": "application screenshot",
+      "route": "/staff/runner",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:05.718Z",
+      "sha256": "5d07a427d182503b42176aff566e2d691df4d648c2bf22167268e0906f213435"
+    },
+    {
+      "file": "staff-manager.png",
+      "title": "Manager operations, approvals and analytics",
+      "kind": "application screenshot",
+      "route": "/staff/manager",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:06.375Z",
+      "sha256": "bb0c59a6f8bb4145ef9b41988129ca7d5e4efeb29606ceb3ba8778a67926e966"
+    },
+    {
+      "file": "staff-privacy.png",
+      "title": "Consent and privacy operations",
+      "kind": "application screenshot",
+      "route": "/staff/privacy",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:06.959Z",
+      "sha256": "10fd8fbe72d2021140bfe8522f90a48e47afdd92f0a5d9badf059ded269774fd"
+    },
+    {
+      "file": "staff-audit.png",
+      "title": "Immutable audit event viewer",
+      "kind": "application screenshot",
+      "route": "/staff/audit",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:07.518Z",
+      "sha256": "cf1d0b544074be09e4543ee9501b7a7d029f61a5621defabb9a034e0270c5e47"
+    },
+    {
+      "file": "api-health.png",
+      "title": "API live /health response",
+      "kind": "headless service response screenshot",
+      "route": "/health",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:08.412Z",
+      "sha256": "692ee9ace84a73a75f3cd836ddb34fe15aa78c96934bafec3407efa7222bfb5b"
+    },
+    {
+      "file": "api-openapi.png",
+      "title": "API live OpenAPI contract response",
+      "kind": "headless service response screenshot",
+      "route": "/openapi.json",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "capturedAt": "2026-09-21T09:27:08.998Z",
+      "sha256": "f5bf34bca557766dc82dc94fdf46198d7d16ce8332f45f98cf821d98bfd47b28"
+    },
+    {
+      "file": "mobile-login-web-preview.png",
+      "title": "Rewards sign-in — React Native web preview, not a device screenshot",
+      "kind": "labelled React Native web preview",
+      "route": "/",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:27:09.725Z",
+      "sha256": "6255a9a58572af0d2d29fc892f4d6e6698cd3ffdcf934c9263c13e0ad0abe822"
+    },
+    {
+      "file": "mobile-rewards-web-preview.png",
+      "title": "Rewards balance — real local API data; web preview only",
+      "kind": "labelled React Native web preview",
+      "route": "/",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "capturedAt": "2026-09-21T09:27:10.376Z",
+      "sha256": "c51fe041a567e5573695de40fed9dfcbe3a53655e0fb49a9d3d0b15b6e26c90b"
+    }
+  ]
+}

@@ -17,21 +17,38 @@ async function capture(page: Page, file: string, title: string, kind = 'applicat
   await page.waitForTimeout(400);
   mkdirSync(images, { recursive: true });
   const bytes = await page.screenshot({
-    path: resolve(images, file), fullPage: false, animations: 'disabled',
+    path: resolve(images, file),
+    fullPage: false,
+    animations: 'disabled',
     mask: [page.locator('input[type="password"]'), page.locator('.notice-card code')],
     maskColor: '#d8ded8',
   });
   const manifest = existsSync(manifestPath)
     ? JSON.parse(readFileSync(manifestPath, 'utf8'))
-    : { schemaVersion: 1, sourceRevision: process.env.GITHUB_SHA ?? 'local', runUrl: process.env.DOCS_RUN_URL ?? null, fixture: 'Disposable local Performance Fixture Hotel; no real guests or live providers', images: [] };
+    : {
+        schemaVersion: 1,
+        sourceRevision: process.env.GITHUB_SHA ?? 'local',
+        runUrl: process.env.DOCS_RUN_URL ?? null,
+        fixture: 'Disposable local Performance Fixture Hotel; no real guests or live providers',
+        images: [],
+      };
   manifest.images = manifest.images.filter((entry: { file: string }) => entry.file !== file);
-  manifest.images.push({ file, title, kind, route: new URL(page.url()).pathname, viewport: page.viewportSize(), capturedAt: new Date().toISOString(), sha256: createHash('sha256').update(bytes).digest('hex') });
+  manifest.images.push({
+    file,
+    title,
+    kind,
+    route: new URL(page.url()).pathname,
+    viewport: page.viewportSize(),
+    capturedAt: new Date().toISOString(),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  });
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 test('capture guest ordering from a real signed QR session', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
-  if (!menuUrl || process.env.HOTELQR_DOCS_FIXTURES !== '1') throw new Error('Local documentation fixtures are required');
+  if (!menuUrl || process.env.HOTELQR_DOCS_FIXTURES !== '1')
+    throw new Error('Local documentation fixtures are required');
   expect(new URL(menuUrl).hostname).toBe('localhost');
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(menuUrl);
@@ -40,7 +57,11 @@ test('capture guest ordering from a real signed QR session', async ({ page }) =>
   await capture(page, 'guest-menu-mobile.png', 'Guest menu — mobile browser');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await capture(page, 'guest-menu-desktop.png', 'Guest menu — desktop browser');
-  await page.locator('article').filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) }).getByRole('link', { name: /View details/i }).click();
+  await page
+    .locator('article')
+    .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })
+    .getByRole('link', { name: /View details/i })
+    .click();
   await expect(page).toHaveURL(/\/menu\/item\//);
   await page.setViewportSize({ width: 412, height: 915 });
   await capture(page, 'guest-item.png', 'Guest item details and configuration');
@@ -51,7 +72,11 @@ test('capture guest ordering from a real signed QR session', async ({ page }) =>
   await capture(page, 'guest-cart.png', 'Guest cart with server-calculated prices');
   await page.getByRole('link', { name: 'Continue to checkout' }).click();
   await page.getByLabel('Cash on delivery').check();
-  await capture(page, 'guest-checkout.png', 'Guest checkout — local cash fixture, not a live payment');
+  await capture(
+    page,
+    'guest-checkout.png',
+    'Guest checkout — local cash fixture, not a live payment',
+  );
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/i);
   await expect(page.getByText('Placed', { exact: true })).toBeVisible();
@@ -77,16 +102,23 @@ test('capture staff workspaces after real MFA enrollment or challenge', async ({
     ['privacy', 'Privacy register', 'Consent and privacy operations'],
     ['audit', 'Audit', 'Immutable audit event viewer'],
   ]) {
-    const dataResponse = route === 'kds' || route === 'runner'
-      ? page.waitForResponse((response) => response.url().includes(route === 'kds' ? '/kds' : '/ready-queue') && response.request().resourceType() === 'fetch')
-      : null;
+    const dataResponse =
+      route === 'kds' || route === 'runner'
+        ? page.waitForResponse(
+            (response) =>
+              response.url().includes(route === 'kds' ? '/kds' : '/ready-queue') &&
+              response.request().resourceType() === 'fetch',
+          )
+        : null;
     await page.goto(`${staffBase}/${route}`);
     if (dataResponse) expect((await dataResponse).ok()).toBe(true);
     if (route === 'audit') await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     else await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(page.locator('main')).not.toContainText('Could not load');
-    if (route === 'kds') await expect(page.getByRole('button', { name: 'Accept ticket', exact: true })).toBeVisible();
-    if (route === 'runner') await expect(page.getByText('Smoky jollof rice', { exact: false }).first()).toBeVisible();
+    if (route === 'kds')
+      await expect(page.getByRole('button', { name: 'Accept ticket', exact: true })).toBeVisible();
+    if (route === 'runner')
+      await expect(page.getByText('Smoky jollof rice', { exact: false }).first()).toBeVisible();
     await capture(page, `staff-${route}.png`, title);
     if (route === 'kds') {
       await page.getByRole('button', { name: 'Accept ticket', exact: true }).click();
@@ -97,48 +129,95 @@ test('capture staff workspaces after real MFA enrollment or challenge', async ({
   }
 });
 
-test('capture headless API responses without inventing an API dashboard', async ({ page, request }) => {
+test('capture headless API responses without inventing an API dashboard', async ({
+  page,
+  request,
+}) => {
   const health = await request.get('http://localhost:3001/health');
   expect(health.ok()).toBe(true);
   expect((await health.json()).service).toBe('hotelqr-api');
   await page.goto('http://localhost:3001/health');
-  await capture(page, 'api-health.png', 'API live /health response', 'headless service response screenshot');
+  await capture(
+    page,
+    'api-health.png',
+    'API live /health response',
+    'headless service response screenshot',
+  );
   const openapi = await request.get('http://localhost:3001/openapi.json');
   expect(openapi.ok()).toBe(true);
   const document = await openapi.json();
   expect(Object.keys(document.paths).length).toBeGreaterThan(0);
   await page.goto('http://localhost:3001/openapi.json');
-  await capture(page, 'api-openapi.png', 'API live OpenAPI contract response', 'headless service response screenshot');
+  await capture(
+    page,
+    'api-openapi.png',
+    'API live OpenAPI contract response',
+    'headless service response screenshot',
+  );
 });
 
-test('capture the real React Native app in an explicitly labelled web preview', async ({ page }) => {
+test('capture the real React Native app in an explicitly labelled web preview', async ({
+  page,
+}) => {
   if (process.env.HOTELQR_DOCS_FIXTURES !== '1') throw new Error('Local fixture opt-in required');
   const databaseUrl = process.env.DATABASE_URL!;
   const database = new URL(databaseUrl);
-  if (database.hostname !== 'localhost' || database.pathname !== '/hotelqr_docs') throw new Error('Refusing non-documentation database');
+  if (database.hostname !== 'localhost' || database.pathname !== '/hotelqr_docs')
+    throw new Error('Refusing non-documentation database');
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   try {
-    const property = await prisma.property.findFirstOrThrow({ where: { groupId: 'performance-fixture' } });
+    const property = await prisma.property.findFirstOrThrow({
+      where: { groupId: 'performance-fixture' },
+    });
     await prisma.property.update({ where: { id: property.id }, data: { mobileCode: 'DEMOHOTEL' } });
     const account = await prisma.loyaltyAccount.upsert({
       where: { propertyId_memberCode: { propertyId: property.id, memberCode: 'DEMO001' } },
-      create: { propertyId: property.id, memberCode: 'DEMO001', name: 'Demo Guest', pinHash: await hashPassword('482619'), pointsBalance: 1250 },
+      create: {
+        propertyId: property.id,
+        memberCode: 'DEMO001',
+        name: 'Demo Guest',
+        pinHash: await hashPassword('482619'),
+        pointsBalance: 1250,
+      },
       update: {},
     });
     await prisma.loyaltyEntry.upsert({
-      where: { accountId_idempotencyKey: { accountId: account.id, idempotencyKey: 'documentation-opening' } },
-      create: { accountId: account.id, type: 'opening', points: 1250, idempotencyKey: 'documentation-opening', reason: 'Documentation fixture opening balance' },
+      where: {
+        accountId_idempotencyKey: {
+          accountId: account.id,
+          idempotencyKey: 'documentation-opening',
+        },
+      },
+      create: {
+        accountId: account.id,
+        type: 'opening',
+        points: 1250,
+        idempotencyKey: 'documentation-opening',
+        reason: 'Documentation fixture opening balance',
+      },
       update: {},
     });
-  } finally { await prisma.$disconnect(); }
+  } finally {
+    await prisma.$disconnect();
+  }
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto('http://localhost:3003/');
   await expect(page.getByText('Your stay, rewarded.')).toBeVisible();
-  await capture(page, 'mobile-login-web-preview.png', 'Rewards sign-in — React Native web preview, not a device screenshot', 'labelled React Native web preview');
+  await capture(
+    page,
+    'mobile-login-web-preview.png',
+    'Rewards sign-in — React Native web preview, not a device screenshot',
+    'labelled React Native web preview',
+  );
   await page.getByLabel('Hotel code').fill('DEMOHOTEL');
   await page.getByLabel('Membership code').fill('DEMO001');
   await page.getByLabel('Membership PIN').fill('482619');
   await page.getByRole('button', { name: 'View my rewards', exact: true }).click();
   await expect(page.getByText('Welcome, Demo Guest')).toBeVisible();
-  await capture(page, 'mobile-rewards-web-preview.png', 'Rewards balance — real local API data; web preview only', 'labelled React Native web preview');
+  await capture(
+    page,
+    'mobile-rewards-web-preview.png',
+    'Rewards balance — real local API data; web preview only',
+    'labelled React Native web preview',
+  );
 });

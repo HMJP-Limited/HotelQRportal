@@ -9,10 +9,7 @@ export default defineConfig({
   retries: 0,
   timeout: 180_000,
   expect: { timeout: 20_000 },
-  reporter: [
-    ['line'],
-    ['json', { outputFile: resolve('../docs-evidence/capture-results.json') }],
-  ],
+  reporter: [['line'], ['json', { outputFile: resolve('../docs-evidence/capture-results.json') }]],
   use: {
     browserName: 'chromium',
     viewport: { width: 1440, height: 1000 },

@@ -44,11 +44,18 @@ export async function signInStaff(page: Page) {
       }
       const key = process.env.MFA_ENCRYPTION_KEY
         ? Buffer.from(process.env.MFA_ENCRYPTION_KEY, 'base64')
-        : createHash('sha256').update('hotelqr-development-mfa-key-change-before-production').digest();
+        : createHash('sha256')
+            .update('hotelqr-development-mfa-key-change-before-production')
+            .digest();
       const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
       decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-      secret = Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8');
-    } finally { await prisma.$disconnect(); }
+      secret = Buffer.concat([
+        decipher.update(Buffer.from(ciphertext, 'base64url')),
+        decipher.final(),
+      ]).toString('utf8');
+    } finally {
+      await prisma.$disconnect();
+    }
   }
   await page.locator('input[name="mfaCode"]').fill(totp(secret));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

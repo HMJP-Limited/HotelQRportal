@@ -5,7 +5,12 @@ import { signInStaff } from './support/staff-auth.js';
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 async function expectNoWcagViolations(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
-  expect(results.violations, results.violations.map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.length} nodes)`).join('\n')).toEqual([]);
+  expect(
+    results.violations,
+    results.violations
+      .map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.length} nodes)`)
+      .join('\n'),
+  ).toEqual([]);
 }
 
 test('guest menu and staff login have no automated WCAG A/AA violations', async ({ page }) => {
@@ -20,7 +25,9 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
   await expectNoWcagViolations(page);
 });
 
-test('authenticated manager and privacy workspaces have no automated WCAG A/AA violations', async ({ page }) => {
+test('authenticated manager and privacy workspaces have no automated WCAG A/AA violations', async ({
+  page,
+}) => {
   await signInStaff(page);
   for (const workspace of [
     { link: 'Catalog & QR', heading: 'Catalog & QR' },
