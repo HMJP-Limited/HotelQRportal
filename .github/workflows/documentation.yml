@@ -5,28 +5,115 @@ on:
     branches: [docs/visual-audit-20260921]
     paths:
       - .github/workflows/documentation.yml
+      - single/docs-capture/**
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: documentation-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  source-audit:
-    name: Reproducible source audit
+  visual-evidence:
+    name: Build and capture real application screens
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hotelqr
+          POSTGRES_PASSWORD: hotelqr
+          POSTGRES_DB: hotelqr_docs
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U hotelqr -d hotelqr_docs"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports: [6379:6379]
+    env:
+      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_docs
+      VALKEY_URL: redis://localhost:6379
+      JWT_SECRET: documentation-jwt-fixture-with-at-least-thirty-two-characters
+      QR_SIGNING_SECRET: documentation-qr-fixture-with-at-least-thirty-two-characters
+      SESSION_SIGNING_SECRET: documentation-session-fixture-with-at-least-thirty-two-characters
+      BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
+      BOOTSTRAP_ADMIN_PASSWORD: documentation-bootstrap-password-with-32-characters
+      GUEST_ORIGIN: http://localhost:3000
+      API_URL: http://localhost:3001
+      HOST: 0.0.0.0
+      PORT: 3001
+      HOTELQR_DOCS_FIXTURES: '1'
+      DOCS_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    defaults:
+      run:
+        working-directory: single
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Export tracked source for documentation review
-        run: |
-          mkdir -p "$RUNNER_TEMP/hotelqr-audit"
-          git archive --format=zip HEAD -o "$RUNNER_TEMP/hotelqr-audit/HotelQRportal-source.zip"
-          git rev-parse HEAD > "$RUNNER_TEMP/hotelqr-audit/source-revision.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: pnpm/action-setup@v4
         with:
-          name: hotelqr-source-audit
-          path: ${{ runner.temp }}/hotelqr-audit/
-          retention-days: 1
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build every workspace
+        run: pnpm build 2>&1 | tee /tmp/hotelqr-docs-build.log
+      - name: Run unit and integrity evidence
+        run: |
+          pnpm test:unit 2>&1 | tee /tmp/hotelqr-docs-unit.log
+          pnpm sri:test
+          pnpm srs:audit
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Migrate and seed disposable documentation fixtures
+        run: |
+          pnpm --filter @hotelqr/api exec prisma migrate deploy
+          menu_url=$(pnpm --filter @hotelqr/api --silent seed:performance | tail -n 1)
+          echo "E2E_MENU_URL=$menu_url" >> "$GITHUB_ENV"
+          pnpm --filter @hotelqr/api bootstrap:admin
+      - name: Export labelled mobile web preview
+        run: node docs-capture/export-mobile-preview.cjs
+      - name: Start isolated local applications
+        run: |
+          nohup pnpm --filter @hotelqr/api start > /tmp/hotelqr-docs-api.log 2>&1 &
+          nohup pnpm --filter @hotelqr/guest start > /tmp/hotelqr-docs-guest.log 2>&1 &
+          nohup pnpm --filter @hotelqr/staff preview --host 127.0.0.1 > /tmp/hotelqr-docs-staff.log 2>&1 &
+          nohup node docs-capture/preview-server.mjs > /tmp/hotelqr-docs-mobile.log 2>&1 &
+          for port in 3000 3001 3002 3003; do
+            path=/
+            [ "$port" = 3001 ] && path=/health/ready
+            [ "$port" = 3002 ] && path=/staff/
+            for attempt in $(seq 1 60); do
+              curl --fail --silent "http://localhost:$port$path" > /dev/null && break
+              sleep 2
+            done
+            curl --fail --silent "http://localhost:$port$path" > /dev/null
+          done
+      - name: Capture asserted application screens
+        run: |
+          rm -f ../docs-evidence/screenshot-manifest.json
+          pnpm exec playwright test --config docs-capture/playwright.config.ts
+      - name: Package source and evidence for review
+        if: always()
+        run: |
+          mkdir -p /tmp/hotelqr-documentation
+          cp /tmp/hotelqr-docs-*.log /tmp/hotelqr-documentation/ 2>/dev/null || true
+          cp -r ../docs-evidence /tmp/hotelqr-documentation/
+          if [ -d ../docs/images ]; then cp -r ../docs/images /tmp/hotelqr-documentation/; fi
+          git archive --format=zip HEAD -o /tmp/hotelqr-documentation/source.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hotelqr-documentation-evidence
+          path: /tmp/hotelqr-documentation/
+          retention-days: 7
           if-no-files-found: error
