@@ -9,16 +9,11 @@ permissions:
 
 jobs:
   source-snapshot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Export tracked source for isolated review
-        run: git archive --format=tar.gz --output=source.tar.gz HEAD
-      - uses: actions/upload-artifact@v4
-        with:
-          name: operations-source
-          path: source.tar.gz
-          retention-days: 3
-          if-no-files-found: error
+      - name: Verify tracked revision
+        run: git rev-parse HEAD
