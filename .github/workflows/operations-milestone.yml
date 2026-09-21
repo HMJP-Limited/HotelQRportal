@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   source-snapshot:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, atanunu-linux]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
