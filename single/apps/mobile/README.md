@@ -1,23 +1,11 @@
-# HotelQR Rewards mobile app
+# Rewards application
 
-Native Expo/React Native loyalty surface for iOS and Android. It signs in with a property's public
-mobile code plus loyalty credentials, stores only the revocable bearer token in the platform secure
-store, shows the current balance and recent ledger entries, and hands ordering to the property's
-guest web experience. When configured, it also records an aggregate-only click and opens the
-property's HTTPS PMS or booking-engine reservation flow.
+Expo 57 / React Native 0.86 membership client. Supports member sign-in, balance/ledger display and configured hotel handoffs. Native session storage uses SecureStore. Booking handoff is not an internal reservations engine.
 
-## Local development
+![Rewards web preview — not Android/iOS device evidence](../../../docs/images/screenshots/mobile-rewards-web-preview.png)
 
-Use Node 22.13 or later in the supported Node 22 line, then from `single/`:
+From `single/`: `pnpm --filter @hotelqr/mobile build`. The build exports a native bundle; it is not an installed APK, signed iOS release or app-store approval. There are currently no native unit tests.
 
-```sh
-pnpm install
-EXPO_PUBLIC_API_URL=http://localhost:3001 pnpm --filter @hotelqr/mobile dev
-```
+The documentation harness exports the real application to a visibly labelled web preview, substituting volatile memory for SecureStore only in that temporary web build. Native code is unchanged. Device storage, installation, permissions, push and distribution still require real Android/iOS evidence.
 
-For a physical device, use the API host's LAN address rather than `localhost`. Configure a property's
-`mobileCode` through `PUT /api/v1/admin/properties/{id}` before signing in.
-
-`pnpm --filter @hotelqr/mobile build` produces a deterministic Android JavaScript bundle. Signed
-iOS/Android binaries use the checked-in `eas.json` profiles and still require the hotel operator's
-Expo, Apple, and Google credentials.
+[Setup](../../../docs/getting-started.md) · [Capture method](../../../docs/testing-and-evidence.md) · [All features/progress](../../../README.md)

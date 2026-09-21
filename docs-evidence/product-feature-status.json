@@ -1,0 +1,1302 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-09-21",
+  "source": "docs-single/03-features.md",
+  "semantics": "Source review, not production acceptance; historical SRS evidence remains distinct.",
+  "features": [
+    {
+      "id": "G-01",
+      "feature": "Scan QR \u2192 menu opens in phone browser",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-02",
+      "feature": "No app install, no account, no phone number to order",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-03",
+      "feature": "Auto-detect phone language; manual language switcher as fallback",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-04",
+      "feature": "Outlet auto-detected from QR (in-room vs pool vs lobby bar)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-05",
+      "feature": "Room/table number auto-detected; guest never types it",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-06",
+      "feature": "Optional \"remember me on this device\" for repeat orders in stay",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Not implemented",
+      "note": "Session preferences exist; no explicit optional remember-me control was found.",
+      "paths": [
+        "single/apps/api/src/session",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-10",
+      "feature": "Dayparted menu (all-day / breakfast / late-night) surfaced by time of day",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-11",
+      "feature": "Item cards with photo, name, description, **tax-inclusive** price",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-12",
+      "feature": "Categories + search + quick-scroll",
+      "phase": "MVP",
+      "priority": "P1",
+      "status": "Partial",
+      "note": "Dietary filtering/cards exist; category navigation, text search and quick-scroll remain incomplete.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-13",
+      "feature": "Structured per-dish allergen tags rendered on the dish page",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-14",
+      "feature": "\"Safe for me\" dietary filter (vegan, halal, kosher, gluten-free, nut-free\u2026)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-15",
+      "feature": "Items 86'd (sold out) hidden/disabled in real time",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-16",
+      "feature": "Menu loads in <2.5s on 4G (SSR + edge cache)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "External verification",
+      "note": "SSR/performance CI exist; real-device 4G acceptance is not proven by screenshots.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-17",
+      "feature": "Upsells/cross-sells (\"add a side\", \"make it a meal\")",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-18",
+      "feature": "Featured / signature items + daily specials",
+      "phase": "v1",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-19",
+      "feature": "Wine/cocktail pairing suggestions",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Partial",
+      "note": "Curated cross-sell links exist, not a dedicated wine/cocktail pairing engine.",
+      "paths": [
+        "single/apps/api/src/menu",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-20",
+      "feature": "Add to cart with modifiers (size, doneness, extras) and special instructions",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-21",
+      "feature": "Quantity, notes, remove, edit per line",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-22",
+      "feature": "Allergen \"conflict\" warning if a selected item clashes with declared dietary filter",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-23",
+      "feature": "Price breakdown: items subtotal, \"of which VAT\", service charge, gratuity, total",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-24",
+      "feature": "Scheduled order (\"deliver at 8am\") for breakfast",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-25",
+      "feature": "Repeat last order",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-26",
+      "feature": "Min/max order enforcement (e.g. late-night minimum)",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/cart",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-30",
+      "feature": "Pay by **room charge** (post to PMS folio)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Local ledger/room-stay verification exist; certified named PMS adapters remain outstanding.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-31",
+      "feature": "Pay by **card** (PSP) \u2014 card / Apple Pay / Google Pay; **USSD + Pay-by-Bank** surfaced per PSP",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Paystack/Flutterwave flows exist; each advertised wallet/USSD/bank scheme needs provider acceptance.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-32",
+      "feature": "Tip selection \u2014 **after delivery**, not before",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "After-delivery tipping exists; external notification delivery still needs acceptance.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-33",
+      "feature": "Order placed without immediate payment (room-charge default)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-34",
+      "feature": "Split payment (multiple folios / multiple cards)",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Partial",
+      "note": "Multiple card shares exist; multiple PMS folios are not complete.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-35",
+      "feature": "Capture buyer `{tin, name}` at checkout when billing to a company folio / banquet",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Buyer details/clearance gates exist; live provider/schema acceptance remains.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-36",
+      "feature": "FIRS reference / QR rendered on the receipt (printed, emailed, on-screen)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "On-screen/PDF receipts exist; FIRS certification, email delivery and thermal output remain incomplete.",
+      "paths": [
+        "single/apps/api/src/payment",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-40",
+      "feature": "Order confirmed with ETA in guest's language",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-41",
+      "feature": "Live order status tracker (accepted \u2192 preparing \u2192 ready \u2192 on the way \u2192 delivered)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-42",
+      "feature": "Push notification when runner is at the door",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "External verification",
+      "note": "Notification/consent code exists; live Termii/Web Push delivery remains unverified.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-48",
+      "feature": "SMS opt-in at checkout \u2014 phone + explicit versioned consent, withdrawable",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-43",
+      "feature": "Push notification when order is ready",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "External verification",
+      "note": "Push subscription/dispatch exists; real-device delivery acceptance remains.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-44",
+      "feature": "Tip-after-delivery prompt + receipt",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-45",
+      "feature": "Contact/feedback + rating after delivery",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-46",
+      "feature": "Reorder / order again",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-47",
+      "feature": "Cancel within configurable grace window",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/order",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-50",
+      "feature": "\"Call waiter / request service\" button",
+      "phase": "MVP",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/service",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-51",
+      "feature": "Request bill / checkout",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/service",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-52",
+      "feature": "Request housekeeping / towels (reuses same infra)",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/service",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "G-53",
+      "feature": "Concierge / spa booking via QR",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Partial",
+      "note": "Service requests exist; no appointment inventory/booking/settlement engine.",
+      "paths": [
+        "single/apps/api/src/service",
+        "single/apps/guest/src/app"
+      ]
+    },
+    {
+      "id": "K-01",
+      "feature": "Live order tickets queue with room/table, items, modifiers",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-02",
+      "feature": "Allergen flags + special instructions highlighted on ticket",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-03",
+      "feature": "One-tap status advance: accept \u2192 preparing \u2192 ready",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-04",
+      "feature": "Auto-assign to station by item type (hot/cold/bar)",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-05",
+      "feature": "Prep time per item \u2192 aggregated ETA shown to guest",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-06",
+      "feature": "Bump/park/recall tickets",
+      "phase": "MVP",
+      "priority": "P1",
+      "status": "Partial",
+      "note": "Normal progression exists; a complete park/recall lifecycle was not found.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-07",
+      "feature": "\"86 item\" toggle that propagates to menu in real time",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-08",
+      "feature": "Audible + visual alert for new tickets",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-09",
+      "feature": "Daypart/availability override per outlet",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-10",
+      "feature": "Kitchen-to-guest chat (clarify allergy, confirm substitute)",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-11",
+      "feature": "Offline fallback: local queue if WS drops, sync on reconnect",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-12",
+      "feature": "Print-to-kitchen fallback for sites without KDS",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Not implemented",
+      "note": "Thermal/ESC-POS/CloudPRNT adapter, retries and physical fallback remain open.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-13",
+      "feature": "Reject an order the kitchen cannot fulfil, with mandatory reason",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "K-14",
+      "feature": "Synthetic monitoring orders suppressed from KDS, printer, folio, analytics",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/kds.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-01",
+      "feature": "\"Ready to deliver\" queue with room/table, items, allergen notes",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-02",
+      "feature": "One-tap \"claim / on the way / delivered\" status",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-03",
+      "feature": "Auto-trigger guest \"runner at door\" push on \"on the way\"",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "External verification",
+      "note": "Dispatch trigger exists; live SMS/push needs provider evidence.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-04",
+      "feature": "Room location / floor / directions (map where available)",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-05",
+      "feature": "section assignment + route optimisation across runners",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Partial",
+      "note": "Section/floor grouping and ranked stops exist; not traffic-aware route optimisation.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-06",
+      "feature": "Mark item missing / sub upon delivery",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-07",
+      "feature": "Photo-of-door / proof of delivery (optional)",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "External verification",
+      "note": "Private S3 upload controls exist; storage/device acceptance remains.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "R-08",
+      "feature": "Tip visibility (post-delivery)",
+      "phase": "MVP",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/runner.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "M-01",
+      "feature": "Live overview of all in-flight orders by outlet",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-02",
+      "feature": "Daypart + availability windows editor",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-03",
+      "feature": "One-tap 86 and re-enable items",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-04",
+      "feature": "Modifier / option-set management",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-05",
+      "feature": "Happy-hour / promotion pricing",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-06",
+      "feature": "End-of-shift reports (orders, voids, comps, delivery times)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-07",
+      "feature": "Staff shift schedule + section/floor assignment",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-08",
+      "feature": "Refund / void / comp with reason + audit log",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-09",
+      "feature": "Pause/stop ordering for an outlet (kitchen down)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "M-10",
+      "feature": "Broadcast pause auto-applies \"kitchen temporarily unavailable\" to guests",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/manager.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/manager"
+      ]
+    },
+    {
+      "id": "A-01",
+      "feature": "Multi-property + multi-outlet management",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-02",
+      "feature": "Shared dish database across outlets; per-outlet pricing/availability",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-03",
+      "feature": "Menu builder with photos, translations, allergen tags",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-04",
+      "feature": "Translation management (dish names + descriptions + allergens)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Translation editing exists; complete human review of every language remains.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-05",
+      "feature": "Currency + tax + service-charge + gratuity policy per property",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-06",
+      "feature": "QR code generation + print-ready PDF (dynamic, per outlet)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-07",
+      "feature": "Role-based access (admin, manager, kitchen, runner, front desk)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-08",
+      "feature": "User/staff management + invite + SSO",
+      "phase": "MVP",
+      "priority": "P1",
+      "status": "Partial",
+      "note": "Accounts, OIDC and SCIM exist; complete invitation/SAML lifecycle is not established.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-09",
+      "feature": "PMS integration config (Opera / Mews / Cloudbeds / SIHOT / `local_ledger` / `none`)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Local ledger exists; property-level vendor configuration/certified PMS adapters remain.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-10",
+      "feature": "Payment provider config (Paystack / Flutterwave for Nigeria; Stripe / Adyen elsewhere)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Environment Paystack/Flutterwave exists; property key administration and Stripe/Adyen parity are absent.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-18",
+      "feature": "**FIRS e-invoicing provider** config \u2014 hotels **choose their provider**; provider credentials vaulted; TIN; mode `live\\|sandbox\\|disabled`; transmission schedule",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Adapters/environment configuration exist; property vault and disabled-state administration remain gaps.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-19",
+      "feature": "FIRS dashboard \u2014 pending/transmitted/cleared/reported/rejected transmissions by provider; DLQ manual-retry; B2B/B2G folio-clearance override",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Reconciliation/retry exist; certification and complete provider dashboard need closure.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-11",
+      "feature": "Kitchen printer / KDS hardware config",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Not implemented",
+      "note": "KDS browser exists; printer hardware configuration/integration does not.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-12",
+      "feature": "Analytics dashboard (items, AOV, peak hours, delivery time, upsell, abandonment)",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-13",
+      "feature": "Audit log of all sensitive actions",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-17",
+      "feature": "Consent register + DSAR export/erasure for staff users",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Consent/DSAR/erasure exist; property and record-class retention remain incomplete.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-14",
+      "feature": "Brand theming (logos, colours) per property",
+      "phase": "v1",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-15",
+      "feature": "Multi-currency display per guest locale",
+      "phase": "v1",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-16",
+      "feature": "Webhook/API for group BI / data warehouse export",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "N-01",
+      "feature": "Real-time via WebSockets (orders, status, 86s)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-02",
+      "feature": "REST API + documented OpenAPI spec",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-03",
+      "feature": "Public webhooks for group integrations",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-04",
+      "feature": "Offline-first PWA for guest menu (cached catalog)",
+      "phase": "v1",
+      "priority": "P1",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-05",
+      "feature": "Multi-language UI for staff dashboards",
+      "phase": "v1",
+      "priority": "P2",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-06",
+      "feature": "Accessibility (WCAG 2.1 AA)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Selected axe checks exist; keyboard/assistive-technology/device acceptance remain.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-07",
+      "feature": "Privacy controls (GDPR / NDPA \u2014 consent, data export, erasure)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "Privacy workflows exist; retention gaps and operational/legal review prevent a compliance claim.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-08",
+      "feature": "PCI-DSS scope minimisation (PSP-hosted card fields)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "External verification",
+      "note": "Hosted payments avoid card handling; PCI assessment is an external gate.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-09",
+      "feature": "Observability \u2014 metrics, logs, traces, alerts",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "OTel configuration exists; cross-boundary correlation/live alerts remain incomplete.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-10",
+      "feature": "Stateless API design (horizontal scaling available if needed but not required at single-hotel scale)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "Partial",
+      "note": "External database/cache and Socket.IO adapter exist; scaling/availability need measured evidence.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-11",
+      "feature": "Backup + point-in-time recovery: nightly `pg_dump` **plus WAL archiving** on both variants (RPO \u226415 min)",
+      "phase": "MVP",
+      "priority": "P0",
+      "status": "External verification",
+      "note": "Backup/WAL scripts exist; restore drills and measured RPO/RTO remain external.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "N-12",
+      "feature": "Multi-tenant SaaS consolidation variant (one cluster, many hotels)",
+      "phase": "v2",
+      "priority": "P2",
+      "status": "Partial",
+      "note": "SaaS configuration/preflight and scope guards exist; strict ORM middleware/RLS and operator acceptance remain.",
+      "paths": [
+        "single/apps/api/src",
+        "single/config",
+        ".github/workflows/ci.yml"
+      ]
+    }
+  ]
+}
