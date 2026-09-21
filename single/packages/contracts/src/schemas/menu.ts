@@ -146,6 +146,14 @@ export const OutletMenuItemSchema = z.object({
   imageUrl: z.string().url().nullable(),
   allergenTags: z.array(AllergenTagSchema),
   dietaryTags: z.array(DietaryTagSchema),
+  category: z
+    .object({
+      id: z.string().uuid(),
+      parentId: z.string().uuid().nullable(),
+      code: z.string(),
+      name: z.string(),
+    })
+    .nullable(),
   available: z.boolean(),
   daypart: z.array(DaypartSchema),
   featured: z.boolean(),
@@ -193,6 +201,16 @@ export const MenuResponseSchema = z.object({
   paused: z.boolean(),
   pausedReason: z.string().nullable(),
   allergenPolicy: AllergenPolicySchema,
+  categories: z.array(
+    z.object({
+      id: z.string().uuid(),
+      parentId: z.string().uuid().nullable(),
+      code: z.string(),
+      name: z.string(),
+      description: z.string().nullable(),
+      sortOrder: z.number().int(),
+    }),
+  ),
   context: GuestPropertyContextSchema,
   items: z.array(OutletMenuItemSchema),
 });

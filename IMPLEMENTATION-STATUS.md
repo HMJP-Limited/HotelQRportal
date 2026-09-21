@@ -1,6 +1,6 @@
 # HotelQR implementation status
 
-**Assessed:** 2026-09-05
+**Assessed:** 2026-09-21
 
 **Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
 
@@ -10,20 +10,34 @@ Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application sl
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
 promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
 display-currency, enterprise-identity, and public-webhook foundations are implemented. Phase 3/v2
-now includes all listed application slices and the optional group-isolated SaaS deployment variant.
-This is still a pre-production build: provider certification, central fleet services, a real canary
-property, and the release/rollback evidence that depends on those systems remain external launch
-gates. Phase 3/v2 remains in progress until that external evidence is complete.
+now includes all listed single-hotel application slices. This is still a pre-production build:
+provider certification, central fleet services, a real canary property, and the release/rollback
+evidence that depends on those systems remain external launch gates. Phase 3/v2 remains in
+progress until that external evidence is complete.
+
+The dedicated Super Admin Portal is the single hotel's owner command centre. It authenticates the
+same `group_admin` hotel identity used by hotel RBAC, requires MFA, exposes no tenant selector, and
+provides whole-hotel operations, staff, finance, configuration, integration, and audit views. On an
+empty deployment, its `/setup` route uses a protected deployment token and PostgreSQL advisory lock
+to create exactly one first Hotel Super Admin and audit record. That role owns every subsequent
+staff invitation, scope, recovery, suspension, and offboarding decision. The Staff Portal hands an
+unclaimed deployment to this owner setup instead of registering an owner itself.
+
+Experimental vendor tenant/fleet-control source, migration, and database models were removed and
+are absent from the active API, OpenAPI contract, single-hotel deployment configuration, and
+product claim. Multi-tenant/fleet work remains a future design under `docs-saas/`.
 
 ## Verified locally
 
 ### Build and acceptance gates
 
-- Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
-  generation, production-license policy, and the High/Critical production-dependency audit pass.
-  The remaining package advisory is Moderate.
-- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 59
-  PostgreSQL-backed acceptance tests pass.
+- Frozen pnpm install, formatting, ESLint, TypeScript, all nine production builds, OpenAPI
+  generation, production-license policy, and the production-dependency audit pass with no known
+  vulnerabilities.
+- 83 API unit tests, 17 shared-contract tests, 2 guest unit tests, 4 staff unit tests, 2 owner
+  portal unit tests, and 94 PostgreSQL-backed acceptance tests pass.
+- All 45 migrations apply in order to an empty PostgreSQL 17 database. The restaurant operations
+  acceptance slice also passes independently on a disposable clean database.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
   manager scheduling/analytics, public WCAG checks, and authenticated WCAG checks across Catalog,
@@ -185,15 +199,64 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
   service requests, and loyalty entries under at-least-once warehouse semantics. The export is
   audited and explicitly omits guest/session/location free text, buyer/member identity, staff IDs,
   credentials, idempotency material, and provider references/raw payloads.
-- The optional SaaS deployment variant consolidates the properties of one hotel group behind
-  replicated API/guest services and external TLS PostgreSQL, Valkey, and object storage. A one-shot
-  startup gate rejects ungrouped or foreign-group data; group-admin authorization, property/user
-  listing, property creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
-  provisioning and digest-pinned compose/runbook assets are included. Unrelated legal operators are
-  intentionally excluded while provider credentials remain cluster-level.
+- The released application remains one hotel-owned installation. Historical group-isolation and
+  deployment prototypes are not an active or supported product mode; the future design record is
+  isolated under `docs-saas/` and must undergo a separate architecture and security review before
+  any implementation is revived.
 - Staff access tokens remain short-lived, while refresh credentials are random opaque values stored
   only as hashes. Refresh is single-use and atomic; reuse or logout revokes the whole token family,
   inactive users cannot refresh, and the staff client persists each rotated replacement.
+- Staff authentication now ships as four independently selectable 2026 design systems: Passkey
+  Aura, Shift Scan, Single Prompt, and Workspace Ready. The selected theme is delivered at runtime,
+  while review-only query overrides allow all four to be evaluated without separate builds.
+- Discoverable passkeys use server-held, hash-only, five-minute, one-use challenges with exact
+  origin/RP verification and required user verification. Staff manage their own credentials from a
+  dedicated Security workspace. Optional shared-terminal badges combine a one-time-disclosed
+  256-bit QR secret with a separately scrypt-hashed PIN, immediate revocation, expiry, scoped admin
+  issuance, and additional TOTP for privileged roles.
+- Staff lifecycle management now provides scoped invitations, activation, employment profiles,
+  role/status maintenance, administrator recovery, last-admin continuity, immediate session
+  revocation, and an admin-only Team workspace. Refresh credentials are host-only Secure HttpOnly
+  cookies; access tokens are tab scoped; sensitive headers are redacted from structured logs.
+- Authenticator enrollment discloses ten one-time, hash-only recovery codes once. Per-account and
+  per-badge failure state enforces a durable five-attempt/15-minute lockout without storing staff
+  email or credential material. The Security workspace supports password change, active-session
+  review, and immediate sign-out across all devices.
+- A database-backed authentication version is embedded in staff access JWTs and compared with the
+  current user on every protected request. Password/reset, MFA reset, suspension, and session
+  revocation now invalidate access JWTs immediately as well as revoking opaque refresh families.
+- Restaurant operations now include three independent Expo apps for waiter, kitchen, and bar with
+  exact-role mobile authentication, rotating SecureStore sessions, foreground/poll refresh, and an
+  encrypted offline mutation queue. Waiters receive active tables, payment state, guest requests,
+  table transfer, and delivery handoff; kitchen and bar receive station-appropriate KDS actions.
+- Property administrators now manage translated category hierarchy and assign dishes to guest menu
+  navigation. Table metadata is editable; concurrent table merging is protected by a database
+  uniqueness rule, splitting preserves membership history, and active order transfers append
+  database-protected location evidence.
+- The Finance workspace now implements expense categories, suppliers, draft/submission/independent
+  approval and void workflows, recurring generation, scoped budgets, revenue/COGS/margin/expense
+  reporting, and business-day cash opening, movements, tender count, expected cash, variance, and
+  close. Staff controls include draft edits, approved-expense voiding, category/supplier lifecycle,
+  budget edits, and recurring pause/resume. Cash and location histories reject update/delete at the
+  PostgreSQL boundary.
+
+### Hotel Super Admin operations
+
+- A dedicated responsive owner SPA is served on its own hostname and opens direct routes such as
+  `/login`, `/operations`, `/team`, `/finance`, `/configuration`, and `/audit`; it is not mounted
+  below the Staff Portal.
+- An empty installation exposes a one-time, setup-code-protected first-owner form only in this
+  portal. A PostgreSQL advisory lock makes concurrent claims atomic; the first successful claim
+  writes the hotel identity, `group_admin` assignment, and audit event in one transaction.
+- The owner uses the normal hotel identity and rotating session system, with mandatory authenticator
+  enrollment. Ordinary staff roles are rejected by the portal and its overview API.
+- The command overview aggregates current and at-risk orders, 24-hour revenue, guest requests,
+  active staff, approvals, cash days, printing/invoice alerts, property/outlet state, and audit.
+- Owner controls reuse audited hotel APIs for outlet intervention, staff invitation/status,
+  financial reporting, property configuration, integrations, and audit history.
+- Property administrators cannot promote users to `group_admin`, remove that role, or administer a
+  Hotel Super Admin. Development wiring keeps unique `hotelqrportal-superadmin` and
+  `hotelqrportal-staff` internal origins.
 
 ## External and remaining gates
 
@@ -219,14 +282,12 @@ gates. Phase 3/v2 remains in progress until that external evidence is complete.
 
 ## Ordered next work
 
-1. Close the remaining security/tenant-control gaps found by the SRS audit: mandatory MFA and
-   step-up, per-user abuse controls, append-only audit enforcement, and ORM-level tenant scoping.
-2. Close the remaining P0 application gaps: per-property integration/FIRS administration,
-   queryable audit history, deferred PSP capture, and thermal-printer fallback. Then address
-   property-level compliance retention/allergen policy, correlation propagation, and RTL.
-3. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
-   provider-owned current schemas and credentials.
-4. Configure a Git remote and central non-production services, then run the committed supply-chain,
-   backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
-5. Run `pnpm srs:release`; attach the external evidence and obtain SRS sign-off before declaring the
-   roadmap complete.
+1. Configure the GitHub remote and run the committed CI workflow on the prepared feature branch.
+2. Complete external authenticator interoperability testing for MFA and passkeys using the intended
+   production identity and device estate.
+3. Certify the payment, FIRS, PMS, SMS, object-storage, and email integrations with provider-owned
+   current schemas, credentials, and failure scenarios.
+4. Provision the non-production single-hotel environment, then capture backup/PITR, telemetry,
+   staged rollout, rollback, load, and security evidence before the first hotel canary.
+5. Run `pnpm srs:release`, attach all 12 outstanding external evidence items, and obtain SRS sign-off
+   before declaring the roadmap complete.

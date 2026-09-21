@@ -634,6 +634,7 @@ export class OrderService {
           modifiers: cartItem.selectedModifiers,
           allergenAcknowledgements: cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
+          costPriceMinor: menuItem.menuItem.costPriceMinor,
           notes: cartItem.notes,
         },
         quantity: cartItem.quantity,

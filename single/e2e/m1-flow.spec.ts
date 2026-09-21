@@ -8,7 +8,7 @@ const prisma = new PrismaClient({
       url:
         process.env.E2E_DATABASE_URL ??
         process.env.DATABASE_URL ??
-        'postgresql://hotelqr:hotelqr@localhost:5432/hotelqr',
+        'postgresql://hotelqr:hotelqr@hotelqrportal-postgres:5432/hotelqr',
     },
   },
 });
@@ -40,7 +40,7 @@ test.afterAll(async () => prisma.$disconnect());
 test('V1 staff language preference persists and the SSO callback fails safely', async ({
   page,
 }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   await page.goto(`${staffBase}/login`);
   const locale = page.getByLabel('Dashboard language');
   await locale.selectOption('fr');
@@ -55,7 +55,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
 });
 
 test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!email || !password) throw new Error('Bootstrap staff credentials are required');
@@ -138,7 +138,7 @@ test('V1 guest can reopen the last menu offline without caching private flows', 
 });
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!email || !password) throw new Error('Bootstrap staff credentials are required');
@@ -159,7 +159,7 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
 test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({
   page,
 }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!email || !password) throw new Error('Bootstrap staff credentials are required');
@@ -201,7 +201,7 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
 test('V1 manager schedules scoped staff coverage and reads property analytics', async ({
   page,
 }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!email || !password) throw new Error('Bootstrap staff credentials are required');

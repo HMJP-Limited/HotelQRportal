@@ -1,6 +1,6 @@
 # 08 — API Contracts (REST + WebSocket)
 
-> **Doc control** — Status: Draft v1.2 · Owner: Platform lead · Last reviewed: 2026-08-10 ·
+> **Doc control** — Status: Draft v1.4 · Owner: Platform lead · Last reviewed: 2026-09-05 ·
 > Variant: single-tenant per-hotel (Nigeria). Changelog in `12-srs.md` §5.
 
 This is the target contract surface. All DTOs are defined once as **zod schemas in
@@ -105,6 +105,37 @@ path. Stripe uses the `Stripe-Signature` header; the other providers retain thei
 
 Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 
+Before normal staff sign-in, an empty hotel deployment exposes a one-time owner initialization
+contract. `GET /auth/setup/status` returns only `setupAvailable`, `setupConfigured`, and the hotel
+name; it never discloses the setup code. `POST /auth/setup` atomically creates the first Hotel Super
+Admin (`group_admin`) and permanently closes once any such assignment exists. The resulting account
+must complete authenticator enrollment before receiving a privileged session.
+
+| Method | Path                 | Purpose                                                               |
+| ------ | -------------------- | --------------------------------------------------------------------- |
+| `GET`  | `/auth/setup/status` | Report whether protected first-owner initialization remains available |
+| `POST` | `/auth/setup`        | Setup-code-gated, atomic creation of the first Hotel Super Admin      |
+
+### Role-bound mobile authentication
+
+| Method | Path                   | Purpose                                                                                           |
+| ------ | ---------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST` | `/auth/mobile/login`   | Password/MFA sign-in requiring explicit `appRole=waiter                                           | kitchen | bar`; returns refresh in body. |
+| `POST` | `/auth/mobile/refresh` | Atomically rotate the mobile refresh token and re-check the account still has the requested role. |
+
+Mobile refresh values belong in the OS secure store. Browser staff authentication continues to use
+the Secure HttpOnly refresh cookie and does not expose it to JavaScript.
+
+### Waiter
+
+| Method | Path                                    | Purpose                                                                          |
+| ------ | --------------------------------------- | -------------------------------------------------------------------------------- |
+| `GET`  | `/staff/outlet/{id}/waiter-board`       | Active table/room orders, payment states, table directory, and open guest calls. |
+| `POST` | `/staff/orders/{id}/table-transfer`     | Move an active order to a same-outlet table with reason and immutable history.   |
+| `GET`  | `/staff/service-requests?outletId={id}` | List routed guest calls and bill/service requests.                               |
+| `POST` | `/staff/service-requests/{id}/claim`    | Atomically claim a guest request.                                                |
+| `POST` | `/staff/service-requests/{id}/complete` | Complete the assigned request.                                                   |
+
 ### Kitchen
 
 | Method   | Path                         | Purpose                                                                                                                                 |
@@ -149,6 +180,9 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 | `POST`                | `/admin/properties/{id}/financial-archives/{year}` | Idempotently create the Object-Locked gzip financial export for a completed calendar year.                                                                                                                                  |
 | `GET/POST`            | `/admin/outlets`                                   | Manage outlets.                                                                                                                                                                                                             |
 | `GET/POST/PUT`        | `/admin/menu-items`                                | Shared dish database CRUD.                                                                                                                                                                                                  |
+| `GET/POST/PUT`        | `/admin/menu-categories`                           | Property category hierarchy with translation, order, cycle protection, and activation lifecycle.                                                                                                                            |
+| `GET/POST`            | `/admin/table-merges`                              | List history or atomically merge two or more free same-outlet tables.                                                                                                                                                       |
+| `POST`                | `/admin/table-merges/{id}/split`                   | Dissolve an active merge with a retained reason and member exit history.                                                                                                                                                    |
 | `POST`                | `/admin/menu-items/{id}/translations`              | Add/review a translation (versioned).                                                                                                                                                                                       |
 | `GET/POST/PUT/DELETE` | `/admin/outlet-menu`                               | Bind dishes to outlets + price + availability windows.                                                                                                                                                                      |
 | `POST`                | `/admin/qr/generate`                               | Generate batch of dynamic QR + print-ready PDF (per outlet).                                                                                                                                                                |
@@ -158,20 +192,63 @@ Auth via JWT with role claims. All scoped by `propertyId`/`outletId` in token.
 | `GET`                 | `/admin/firs/records`                              | Query `FirsInvoiceRecord` — filter by status (pending/transmitted/cleared/reported/rejected/failed), provider, property, date range. The manager reconciliation view (`FR-FE-008`) reads from here.                         |
 | `POST`                | `/admin/firs/records/{id}/retry`                   | Manually retry a DLQ'd B2C reporting or B2B/B2G transmission after the worker has given up. Idempotent.                                                                                                                     |
 | `POST`                | `/admin/firs/records/{id}/clear-blocking`          | The audit-logged manual override that lets a B2B/B2G folio issue without FIRS clearance during a FIRS outage + end-of-shift emergency (`FR-FE-007`). Reason mandatory; manager approval flow as configured.                 |
-| `GET/POST`            | `/admin/users`                                     | Staff user management + invite.                                                                                                                                                                                             |
-| `GET/POST/DELETE`     | `/admin/users/{id}/roles`                          | Role assignment, scoped by property/outlet.                                                                                                                                                                                 |
+| `GET/POST`            | `/admin/users`                                     | Compatibility user provisioning; scoped and step-up protected for writes. Human onboarding uses `/admin/staff/invitations`.                                                                                                 |
+| `GET`                 | `/admin/staff`                                     | Search/filter the administrator's property-scoped staff directory and lifecycle totals.                                                                                                                                     |
+| `POST`                | `/admin/staff/invitations`                         | Step-up protected one-use invitation; the activation URL is disclosed once.                                                                                                                                                 |
+| `PATCH`               | `/admin/staff/{id}/profile`                        | Update in-scope employment profile metadata.                                                                                                                                                                                |
+| `PATCH`               | `/admin/staff/{id}/status`                         | Step-up protected activation/suspension/deactivation with reason, session revocation, and last-administrator protection.                                                                                                    |
+| `POST`                | `/admin/staff/{id}/password-reset`                 | Issue a bounded one-use recovery URL and revoke existing sessions.                                                                                                                                                          |
+| `POST`                | `/admin/staff/{id}/mfa-reset`                      | Step-up protected authenticator reset and session revocation.                                                                                                                                                               |
+| `GET/DELETE`          | `/admin/staff/{id}/sessions`                       | Inspect secret-free active session metadata or revoke all sessions with step-up and reason.                                                                                                                                 |
+| `GET/POST/DELETE`     | `/admin/users/{id}/roles`                          | Step-up protected role assignment, scoped by property/outlet, with group- and last-administrator protection.                                                                                                                |
 | `GET`                 | `/admin/analytics/*`                               | Reports (items, AOV, peak, abandonment, delivery time). Excludes `is_synthetic` orders.                                                                                                                                     |
 | `GET`                 | `/admin/audit`                                     | Audit log query.                                                                                                                                                                                                            |
 | `GET`                 | `/admin/privacy/consents`                          | Consent register — every `ConsentRecord` with version, grant, and withdrawal state (`FR-AC-015`).                                                                                                                           |
 | `POST`                | `/admin/privacy/dsar/export`                       | Export all data held for a staff user.                                                                                                                                                                                      |
 | `POST`                | `/admin/privacy/dsar/erase`                        | Erase a staff user's mutable personal data, pseudonymise operational identifiers, and append the decision without modifying retained audit evidence.                                                                        |
 
+### Restaurant finance and closeout
+
+All routes begin `/admin/finance`. Manager access is read/entry scoped; property/group
+administrators configure reference data and make approval/close decisions.
+
+| Method         | Path                                    | Purpose                                                                    |
+| -------------- | --------------------------------------- | -------------------------------------------------------------------------- |
+| `GET/POST/PUT` | `/expense-categories`                   | Expense category lifecycle.                                                |
+| `GET/POST/PUT` | `/suppliers`                            | Supplier/payee lifecycle.                                                  |
+| `GET/POST/PUT` | `/expenses`                             | Date-range query and draft entry/edit.                                     |
+| `POST`         | `/expenses/{id}/submit`                 | Submit a draft/rejected expense.                                           |
+| `POST`         | `/expenses/{id}/decision`               | Approve, reject, or void with reason; creators cannot self-approve.        |
+| `GET/POST/PUT` | `/recurring-expenses`                   | Recurring schedule lifecycle.                                              |
+| `POST`         | `/recurring-expenses/generate/{date}`   | Idempotently materialise due schedules as expense drafts.                  |
+| `GET/POST/PUT` | `/budgets`                              | Property/outlet/category period budgets.                                   |
+| `GET`          | `/report`                               | Revenue, COGS, margin, approved expense, contribution and budget variance. |
+| `GET/POST`     | `/business-days`, `/business-days/open` | List or open an outlet day with float.                                     |
+| `POST`         | `/business-days/{id}/movements`         | Append paid-in/out or adjustment.                                          |
+| `GET`          | `/business-days/{id}/close-preview`     | Calculate sales, signed movements and expected closing cash.               |
+| `POST`         | `/business-days/{id}/close`             | Persist counted cash and variance under optimistic locking.                |
+
 When a property's printer integration is enabled, every eligible newly placed or released
 ticket is rendered to immutable ESC/POS bytes and dispatched through the configured HTTPS
 printer gateway. The database outbox retries five times before DLQ; the KDS exposes retry
 status and a browser-print fallback.
 
-## 4. Public webhooks (group integrations, v1)
+## 4. Hotel Super Admin
+
+The owner portal uses the normal hotel bearer token and requires the `group_admin` role. It is a
+whole-hotel view over the current installation, not a cross-customer platform identity.
+
+| Method | Path                   | Purpose                                                                 |
+| ------ | ---------------------- | ----------------------------------------------------------------------- |
+| `GET`  | `/superadmin/overview` | Hotel-wide operating metrics, properties, orders, alerts and audit feed |
+| `GET`  | `/auth/setup/status`   | One-time first-owner availability and Super Admin public origin         |
+| `POST` | `/auth/setup`          | Atomically create the first Hotel Super Admin, then permanently close   |
+
+Owner mutations intentionally reuse the audited `/admin`, `/manager`, and `/staff` hotel APIs.
+No `/platform/*` route is registered in the active single-hotel runtime. Future vendor fleet
+administration belongs to the optional design in `../docs-saas/`.
+
+## 5. Public webhooks (group integrations, v1)
 
 | Event                                                                       | When                                    |
 | --------------------------------------------------------------------------- | --------------------------------------- |
@@ -193,7 +270,7 @@ Property administrators manage endpoints under `/api/v1/admin/properties/{proper
 The signing secret is returned only on create or explicit rotation. Targets must use HTTPS and must
 resolve exclusively to public addresses; redirects are not followed.
 
-## 5. WebSocket events
+## 6. WebSocket events
 
 Connection: `wss://order.<hotelbrand>.com/realtime` — the **same origin as REST** — with an
 `auth` payload (staff JWT or guest session token). Server places the socket into

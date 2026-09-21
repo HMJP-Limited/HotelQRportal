@@ -6,34 +6,27 @@ export interface StaffIdentity {
 }
 
 const accessKey = 'hotelqr.staff.access';
-const refreshKey = 'hotelqr.staff.refresh';
 const userKey = 'hotelqr.staff.user';
+const sessionHintKey = 'hotelqr.staff.session';
 
-export function saveSession(session: {
-  accessToken: string;
-  refreshToken: string;
-  user: StaffIdentity;
-}) {
-  localStorage.setItem(accessKey, session.accessToken);
-  localStorage.setItem(refreshKey, session.refreshToken);
+export function saveSession(session: { accessToken: string; user: StaffIdentity }) {
+  sessionStorage.setItem(accessKey, session.accessToken);
   localStorage.setItem(userKey, JSON.stringify(session.user));
+  localStorage.setItem(sessionHintKey, '1');
+  // Remove refresh credentials stored by pre-cookie application releases.
+  localStorage.removeItem('hotelqr.staff.refresh');
 }
 
 export function updateAccessToken(accessToken: string) {
-  localStorage.setItem(accessKey, accessToken);
-}
-
-export function updateTokens(accessToken: string, refreshToken: string) {
-  localStorage.setItem(accessKey, accessToken);
-  localStorage.setItem(refreshKey, refreshToken);
+  sessionStorage.setItem(accessKey, accessToken);
 }
 
 export function accessToken() {
-  return typeof window === 'undefined' ? null : localStorage.getItem(accessKey);
+  return typeof window === 'undefined' ? null : sessionStorage.getItem(accessKey);
 }
 
-export function refreshToken() {
-  return typeof window === 'undefined' ? null : localStorage.getItem(refreshKey);
+export function hasSessionHint() {
+  return typeof window !== 'undefined' && localStorage.getItem(sessionHintKey) === '1';
 }
 
 export function currentUser(): StaffIdentity | null {
@@ -49,24 +42,32 @@ export function currentUser(): StaffIdentity | null {
 }
 
 export function isAuthenticated() {
-  return Boolean(accessToken() && refreshToken() && currentUser());
+  return Boolean((accessToken() || hasSessionHint()) && currentUser());
+}
+
+export function hasAnyRole(roles: string[]) {
+  return Boolean(
+    currentUser()?.roles.some(
+      (assignment) => assignment.role === 'group_admin' || roles.includes(assignment.role),
+    ),
+  );
 }
 
 export function clearSession() {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem(accessKey);
-  localStorage.removeItem(refreshKey);
+  sessionStorage.removeItem(accessKey);
   localStorage.removeItem(userKey);
+  localStorage.removeItem(sessionHintKey);
+  localStorage.removeItem('hotelqr.staff.refresh');
 }
 
 export async function revokeSession() {
-  const token = refreshToken();
   clearSession();
-  if (!token) return;
   await fetch('/api/v1/auth/logout', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ refreshToken: token }),
+    body: '{}',
     keepalive: true,
+    credentials: 'same-origin',
   }).catch(() => undefined);
 }

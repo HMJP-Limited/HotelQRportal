@@ -7,9 +7,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import type { ScimPatch, ScimUserInput } from '@hotelqr/contracts';
 import { AuditService } from '../audit/audit.service.js';
+import { createHash } from 'node:crypto';
 
 const userSchema = 'urn:ietf:params:scim:schemas:core:2.0:User';
 
@@ -66,14 +67,11 @@ export class ScimService {
     }
     const propertyId = this.defaultPropertyId();
     const user = existing
-      ? await this.prisma.user.update({
-          where: { id: existing.id },
-          data: {
-            email,
-            name: input.name?.formatted ?? existing.name,
-            status: input.active ? 'active' : 'inactive',
-            ...(input.externalId ? { scimExternalId: input.externalId } : {}),
-          },
+      ? await this.updateIdentity(existing, {
+          email,
+          name: input.name?.formatted ?? existing.name,
+          status: input.active ? 'active' : 'inactive',
+          ...(input.externalId ? { scimExternalId: input.externalId } : {}),
         })
       : await this.prisma.user.create({
           data: {
@@ -100,15 +98,12 @@ export class ScimService {
   }
 
   async replace(id: string, input: ScimUserInput) {
-    await this.scopedUser(id);
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: {
-        email: input.userName.toLowerCase(),
-        name: input.name?.formatted ?? input.userName,
-        status: input.active ? 'active' : 'inactive',
-        scimExternalId: input.externalId ?? null,
-      },
+    const existing = await this.scopedUser(id);
+    const user = await this.updateIdentity(existing, {
+      email: input.userName.toLowerCase(),
+      name: input.name?.formatted ?? input.userName,
+      status: input.active ? 'active' : 'inactive',
+      scimExternalId: input.externalId ?? null,
     });
     await this.audit?.log({
       actorType: 'scim',
@@ -148,7 +143,7 @@ export class ScimService {
         throw new BadRequestException(`Unsupported SCIM patch path: ${operation.path ?? '(root)'}`);
       }
     }
-    const user = await this.prisma.user.update({ where: { id }, data });
+    const user = await this.updateIdentity(existing, data);
     await this.audit?.log({
       actorType: 'scim',
       propertyId: this.defaultPropertyId(),
@@ -162,14 +157,59 @@ export class ScimService {
   }
 
   async deactivate(id: string) {
-    await this.scopedUser(id);
-    await this.prisma.user.update({ where: { id }, data: { status: 'inactive' } });
+    const existing = await this.scopedUser(id);
+    await this.updateIdentity(existing, { status: 'inactive' });
     await this.audit?.log({
       actorType: 'scim',
       propertyId: this.defaultPropertyId(),
       action: 'scim.user.deactivated',
       targetType: 'user',
       targetId: id,
+    });
+  }
+
+  private async updateIdentity(
+    existing: { id: string; email: string; status: string },
+    data: Prisma.UserUpdateInput,
+  ) {
+    const nextStatus = typeof data.status === 'string' ? data.status : existing.status;
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: existing.id },
+        data: {
+          ...data,
+          ...(nextStatus !== existing.status ? { authVersion: { increment: 1 } } : {}),
+        },
+      });
+      if (nextStatus !== 'active') {
+        const now = new Date();
+        await Promise.all([
+          tx.staffRefreshSession.updateMany({
+            where: { userId: existing.id, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+          tx.staffAuthChallenge.deleteMany({ where: { userId: existing.id } }),
+          tx.staffBadge.updateMany({
+            where: { userId: existing.id, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+          tx.staffCredentialToken.updateMany({
+            where: { userId: existing.id, consumedAt: null, revokedAt: null },
+            data: { revokedAt: now },
+          }),
+        ]);
+      } else {
+        await tx.staffAuthThrottle.deleteMany({
+          where: {
+            principalHash: {
+              in: [existing.email, user.email].map((email) =>
+                createHash('sha256').update(`password:${email.toLowerCase()}`).digest('hex'),
+              ),
+            },
+          },
+        });
+      }
+      return user;
     });
   }
 
@@ -244,7 +284,11 @@ export class ScimService {
 
   private defaultRole() {
     const role = this.config.get<string>('sso.defaultRole')?.trim() ?? '';
-    if (!['property_admin', 'manager', 'kitchen', 'runner', 'front_desk'].includes(role)) {
+    if (
+      !['property_admin', 'manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'].includes(
+        role,
+      )
+    ) {
       throw new ServiceUnavailableException('SSO_DEFAULT_ROLE is invalid');
     }
     return role;

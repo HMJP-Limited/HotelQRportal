@@ -21,16 +21,20 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expectNoWcagViolations(page);
 
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   await page.goto(`${staffBase}/login`);
-  await expect(page.getByRole('heading', { name: 'HotelQR Staff' })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Staff sign in' })).toBeVisible();
+  await expectNoWcagViolations(page);
+
+  await page.goto(`${staffBase}/setup`);
+  await expect(page.getByRole('heading', { name: 'Create hotel super admin' })).toBeVisible();
   await expectNoWcagViolations(page);
 });
 
 test('authenticated manager and privacy workspaces have no automated WCAG A/AA violations', async ({
   page,
 }) => {
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002';
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   const email = process.env.BOOTSTRAP_ADMIN_EMAIL;
   const password = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   const accessToken = process.env.E2E_STAFF_ACCESS_TOKEN;
@@ -44,8 +48,8 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
   if (accessToken && userJson) {
     await page.evaluate(
       ({ token, user }) => {
-        localStorage.setItem('hotelqr.staff.access', token);
-        localStorage.setItem('hotelqr.staff.refresh', 'accessibility-test-refresh');
+        sessionStorage.setItem('hotelqr.staff.access', token);
+        localStorage.setItem('hotelqr.staff.session', '1');
         localStorage.setItem('hotelqr.staff.user', user);
       },
       { token: accessToken, user: userJson },
@@ -60,10 +64,14 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
 
   for (const workspace of [
     { link: 'Catalog & QR', heading: 'Catalog & QR' },
+    { link: 'Restaurant setup', heading: 'Menu structure & floor plan' },
+    { link: 'Finance', heading: 'Finance & closeout' },
     { link: 'Kitchen', heading: 'Live tickets' },
     { link: 'Runner', heading: 'Delivery queue' },
     { link: 'Manager', heading: 'Service command' },
     { link: 'Privacy', heading: 'Privacy register' },
+    { link: 'Staff team', heading: 'Staff team' },
+    { link: 'Security', heading: 'Security' },
   ]) {
     await page.getByRole('link', { name: workspace.link, exact: true }).click();
     await expect(page.getByRole('heading', { name: workspace.heading })).toBeVisible();

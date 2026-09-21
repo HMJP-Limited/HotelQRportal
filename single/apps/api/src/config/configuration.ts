@@ -5,11 +5,13 @@ export default () => ({
   host: process.env.HOST ?? '0.0.0.0',
 
   database: {
-    url: process.env.DATABASE_URL ?? 'postgresql://hotelqr:hotelqr@localhost:5432/hotelqr',
+    url:
+      process.env.DATABASE_URL ??
+      'postgresql://hotelqr:hotelqr@hotelqrportal-postgres:5432/hotelqr',
   },
 
   valkey: {
-    url: process.env.VALKEY_URL ?? 'redis://localhost:6379',
+    url: process.env.VALKEY_URL ?? 'redis://hotelqrportal-valkey:6379',
   },
 
   jwt: {
@@ -96,17 +98,32 @@ export default () => ({
   hotel: {
     id: process.env.HOTEL_ID ?? 'dev',
     brandName: process.env.HOTEL_BRAND_NAME ?? 'Dev Hotel',
-    brandDomain: process.env.HOTEL_BRAND_DOMAIN ?? 'localhost',
+    brandDomain: process.env.HOTEL_BRAND_DOMAIN ?? 'hotelqrportal-guest',
     guestOrigin:
       process.env.GUEST_ORIGIN ??
-      (process.env.HOTEL_BRAND_DOMAIN && process.env.HOTEL_BRAND_DOMAIN !== 'localhost'
+      (process.env.HOTEL_BRAND_DOMAIN
         ? `https://${process.env.HOTEL_BRAND_DOMAIN}`
-        : 'http://localhost:3000'),
+        : 'http://hotelqrportal-guest:3000'),
     defaultCurrency: process.env.DEFAULT_CURRENCY ?? 'NGN',
     vatRate: Number(process.env.VAT_RATE ?? '0.075'),
     serviceChargeRate: Number(process.env.SERVICE_CHARGE_RATE ?? '0.10'),
     defaultLanguage: process.env.DEFAULT_LANGUAGE ?? 'en',
     guestLanguages: (process.env.GUEST_LANGUAGES ?? 'en,pcm').split(','),
+  },
+
+  staff: {
+    setupToken: process.env.SUPERADMIN_SETUP_TOKEN ?? '',
+    authTheme: ['aura', 'scan', 'prompt', 'workspace'].includes(process.env.STAFF_AUTH_THEME ?? '')
+      ? process.env.STAFF_AUTH_THEME
+      : 'aura',
+    publicOrigin: process.env.STAFF_PUBLIC_ORIGIN ?? '',
+    cookieDomain: process.env.STAFF_COOKIE_DOMAIN ?? '',
+    webauthnRpId: process.env.STAFF_WEBAUTHN_RP_ID ?? '',
+    webauthnOrigin: process.env.STAFF_WEBAUTHN_ORIGIN ?? '',
+    badgeAuthEnabled: process.env.STAFF_BADGE_AUTH_ENABLED === 'true',
+  },
+  superAdmin: {
+    publicOrigin: process.env.SUPERADMIN_PUBLIC_ORIGIN ?? 'http://hotelqrportal-superadmin:3003',
   },
 
   guestPhoneRetentionDays: Number(process.env.GUEST_PHONE_RETENTION_DAYS ?? '30'),

@@ -3,9 +3,9 @@ import { promisify } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 import { io } from 'socket.io-client';
 
-const apiOrigin = process.env.M3_API_ORIGIN ?? 'http://localhost:3101';
+const apiOrigin = process.env.M3_API_ORIGIN ?? 'http://hotelqrportal-api:3001';
 const databaseUrl =
-  process.env.M3_DATABASE_URL ?? 'postgresql://hotelqr:hotelqr@localhost:5432/hotelqr';
+  process.env.M3_DATABASE_URL ?? 'postgresql://hotelqr:hotelqr@hotelqrportal-postgres:5432/hotelqr';
 const qrToken =
   process.env.M3_QR_TOKEN ??
   'v1.RmAlTZ4W26xihgsMGu6LrqAA.-kivyG2gnmVeEUlP1wtNU2ahSyCrWmgfYh1DzXWwNGQ';

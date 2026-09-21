@@ -73,7 +73,14 @@ interface MenuItem {
   baseNameI18n: Record<string, string>;
   allergenTags: string[];
   dietaryTags: string[];
+  categoryId?: string | null;
+  category?: { id: string; nameI18n: Record<string, string> } | null;
   translations: Array<{ language: string; version: number; status: string }>;
+}
+interface MenuCategory {
+  id: string;
+  nameI18n: Record<string, string>;
+  isActive: boolean;
 }
 interface OutletMenuItem {
   id: string;
@@ -147,6 +154,11 @@ function CatalogPage() {
     queryKey: ['menu-items', propertyId],
     enabled: Boolean(propertyId),
     queryFn: () => api<MenuItem[]>(`/api/v1/admin/menu-items?propertyId=${propertyId}`),
+  });
+  const menuCategories = useQuery({
+    queryKey: ['menu-categories', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () => api<MenuCategory[]>(`/api/v1/admin/menu-categories?propertyId=${propertyId}`),
   });
   const outletMenu = useQuery({
     queryKey: ['outlet-menu', outletId],
@@ -624,6 +636,7 @@ function CatalogPage() {
                   sku: form.get('sku'),
                   baseNameI18n: { en: form.get('name') },
                   baseDescI18n: { en: form.get('description') || '' },
+                  categoryId: form.get('categoryId') || null,
                   allergenTags: form.getAll('allergens'),
                   dietaryTags: form.getAll('dietary'),
                 },
@@ -637,6 +650,19 @@ function CatalogPage() {
             <label>
               Dish name
               <input name="name" required />
+            </label>
+            <label>
+              Category
+              <select name="categoryId">
+                <option value="">Uncategorised</option>
+                {(menuCategories.data ?? [])
+                  .filter((category) => category.isActive)
+                  .map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.nameI18n.en ?? Object.values(category.nameI18n)[0]}
+                    </option>
+                  ))}
+              </select>
             </label>
             <label className="span-2">
               Description
@@ -672,6 +698,7 @@ function CatalogPage() {
                 <tr>
                   <th>Dish</th>
                   <th>Tags</th>
+                  <th>Category</th>
                   <th>Translation</th>
                 </tr>
               </thead>
@@ -683,6 +710,28 @@ function CatalogPage() {
                       <span>{item.sku}</span>
                     </td>
                     <td>{[...item.dietaryTags, ...item.allergenTags].join(', ') || '—'}</td>
+                    <td>
+                      <select
+                        aria-label={`Category for ${item.baseNameI18n.en ?? item.sku}`}
+                        value={item.categoryId ?? ''}
+                        onChange={(event) =>
+                          mutate.mutate({
+                            path: `/api/v1/admin/menu-items/${item.id}`,
+                            method: 'PUT',
+                            body: { categoryId: event.target.value || null },
+                          })
+                        }
+                      >
+                        <option value="">Uncategorised</option>
+                        {(menuCategories.data ?? [])
+                          .filter((category) => category.isActive)
+                          .map((category) => (
+                            <option key={category.id} value={category.id}>
+                              {category.nameI18n.en ?? Object.values(category.nameI18n)[0]}
+                            </option>
+                          ))}
+                      </select>
+                    </td>
                     <td>
                       <TranslationForm
                         pending={mutate.isPending}

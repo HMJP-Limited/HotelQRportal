@@ -4,7 +4,7 @@ import { SessionResponseSchema } from '@hotelqr/contracts';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest, context: { params: Promise<{ ref: string }> }) {
-  const apiOrigin = (process.env.API_URL ?? 'http://hotelqrportal:3001').replace(/\/$/, '');
+  const apiOrigin = (process.env.API_URL ?? 'http://hotelqrportal-api:3001').replace(/\/$/, '');
   const browserOrigin = externalOrigin(request);
   try {
     const exchange = await fetch(`${apiOrigin}/api/v1/session`, {
@@ -12,7 +12,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ref
       headers: {
         'content-type': 'application/json',
         'accept-language': request.headers.get('accept-language') ?? 'en',
-        'x-forwarded-for': request.headers.get('x-forwarded-for') ?? '127.0.0.1',
+        'x-forwarded-for':
+          request.headers.get('x-forwarded-for') ??
+          request.headers.get('cf-connecting-ip') ??
+          request.headers.get('x-real-ip') ??
+          '0.0.0.0',
       },
       body: JSON.stringify({ qrToken: (await context.params).ref }),
       cache: 'no-store',

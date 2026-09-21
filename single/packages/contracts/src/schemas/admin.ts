@@ -222,6 +222,7 @@ export type UpdateTable = z.infer<typeof UpdateTableSchema>;
 
 export const CreateMenuItemSchema = z.object({
   propertyId: z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional(),
   sku: z.string().trim().min(1).max(80),
   baseNameI18n: I18nTextSchema,
   baseDescI18n: I18nDescriptionSchema.default({}),
@@ -370,6 +371,8 @@ export const StaffRoleSchema = z.enum([
   'kitchen',
   'runner',
   'front_desk',
+  'waiter',
+  'bar',
 ]);
 
 export const CreateAdminUserSchema = z.object({
@@ -390,6 +393,87 @@ export const AssignRoleSchema = z.object({
   scope: z.string().max(120).optional(),
 });
 export type AssignRole = z.infer<typeof AssignRoleSchema>;
+
+export const StaffEmploymentTypeSchema = z.enum(['employee', 'contractor', 'temporary', 'agency']);
+
+export const StaffLifecycleStatusSchema = z.enum(['active', 'suspended', 'inactive']);
+
+const StaffProfileFields = {
+  name: z.string().trim().min(1).max(160),
+  employeeNumber: z.string().trim().min(1).max(80).nullable().optional(),
+  jobTitle: z.string().trim().min(1).max(120).nullable().optional(),
+  department: z.string().trim().min(1).max(120).nullable().optional(),
+  employmentType: StaffEmploymentTypeSchema.default('employee'),
+};
+
+export const CreateStaffInvitationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .email()
+    .max(320)
+    .transform((value) => value.toLowerCase()),
+  ...StaffProfileFields,
+  propertyId: z.string().uuid(),
+  role: StaffRoleSchema,
+  outletId: z.string().uuid().nullable().optional(),
+  expiresInHours: z.number().int().min(1).max(168).default(48),
+});
+export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
+
+export const UpdateStaffProfileSchema = z
+  .object(StaffProfileFields)
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
+export type UpdateStaffProfile = z.infer<typeof UpdateStaffProfileSchema>;
+
+export const UpdateStaffStatusSchema = z.object({
+  status: StaffLifecycleStatusSchema,
+  reason: z.string().trim().min(8).max(500),
+});
+export type UpdateStaffStatus = z.infer<typeof UpdateStaffStatusSchema>;
+
+export const StaffDirectoryQuerySchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  status: z.enum(['invited', 'active', 'suspended', 'inactive']).optional(),
+  role: StaffRoleSchema.optional(),
+  search: z.string().trim().max(160).optional(),
+  cursor: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type StaffDirectoryQuery = z.infer<typeof StaffDirectoryQuerySchema>;
+
+export const StaffCredentialTokenSchema = z.object({
+  token: z.string().regex(/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/),
+});
+export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
+
+export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
+  password: z.string().min(12).max(256),
+});
+export type AcceptStaffCredential = z.infer<typeof AcceptStaffCredentialSchema>;
+
+export const IssueStaffPasswordResetSchema = z.object({
+  expiresInHours: z.number().int().min(1).max(24).default(2),
+  reason: z.string().trim().min(8).max(500),
+});
+export type IssueStaffPasswordReset = z.infer<typeof IssueStaffPasswordResetSchema>;
+
+export const StaffSensitiveActionSchema = z.object({
+  reason: z.string().trim().min(8).max(500),
+});
+export type StaffSensitiveAction = z.infer<typeof StaffSensitiveActionSchema>;
+
+export const ChangeStaffPasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    newPassword: z.string().min(12).max(256),
+  })
+  .refine((value) => value.currentPassword !== value.newPassword, {
+    path: ['newPassword'],
+    message: 'New password must be different',
+  });
+export type ChangeStaffPassword = z.infer<typeof ChangeStaffPasswordSchema>;
 
 export const QrCardSchema = z.object({
   id: z.string().uuid(),

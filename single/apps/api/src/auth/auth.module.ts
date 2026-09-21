@@ -10,6 +10,9 @@ import { ScimController } from './scim.controller.js';
 import { ScimService } from './scim.service.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { MfaService } from './mfa.service.js';
+import { ModernAuthService } from './modern-auth.service.js';
+import { StaffManagementService } from './staff-management.service.js';
+import { StaffSetupService } from './staff-setup.service.js';
 
 @Module({
   imports: [AuditModule],
@@ -23,7 +26,19 @@ import { MfaService } from './mfa.service.js';
     JwtAuthGuard,
     RolesGuard,
     MfaService,
+    ModernAuthService,
+    StaffManagementService,
+    StaffSetupService,
   ],
-  exports: [AuthService, GuestSessionGuard, JwtAuthGuard, RolesGuard, MfaService],
+  exports: [
+    AuthService,
+    GuestSessionGuard,
+    JwtAuthGuard,
+    RolesGuard,
+    MfaService,
+    ModernAuthService,
+    StaffManagementService,
+    StaffSetupService,
+  ],
 })
 export class AuthModule {}

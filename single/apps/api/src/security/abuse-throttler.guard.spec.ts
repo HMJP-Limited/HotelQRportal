@@ -37,7 +37,7 @@ function setup() {
 describe('NFR-SEC-008 abuse throttling', () => {
   it('keys authenticated staff by verified user subject and all other traffic by IP', async () => {
     const { guard, jwt } = setup();
-    const token = jwt.signJwt({ sub: 'staff-user-1', type: 'access' });
+    const token = jwt.signJwt({ sub: 'staff-user-1', type: 'access', av: 0 });
 
     await expect(
       guard.tracker({ headers: { authorization: `Bearer ${token}` }, ip: '192.0.2.4' }),

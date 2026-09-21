@@ -23,6 +23,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-postgres
 
   valkey:
     image: valkey/valkey:8-alpine
@@ -35,6 +39,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-valkey
 
   migrate:
     image: ${HOTELQR_IMAGE:-hotelqr/api:local}
@@ -76,6 +84,10 @@ services:
         condition: service_completed_successfully
       valkey:
         condition: service_healthy
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-api
 
   guest:
     image: ${HOTELQR_GUEST_IMAGE:-hotelqr/guest:local}
@@ -84,10 +96,14 @@ services:
       target: guest
     restart: unless-stopped
     environment:
-      API_URL: http://api:3001
+      API_URL: http://hotelqrportal-api:3001
     depends_on:
       api:
         condition: service_started
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-guest
 
   edge:
     image: ${HOTELQR_EDGE_IMAGE:-hotelqr/edge:local}
@@ -96,8 +112,9 @@ services:
       target: edge
     restart: unless-stopped
     environment:
-      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
-      STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-staff.localhost}
+      SITE_ADDRESS: ${SITE_ADDRESS:-order.hotelqr.invalid}
+      STAFF_SITE_ADDRESS: ${STAFF_SITE_ADDRESS:-staff.hotelqr.invalid}
+      SUPERADMIN_SITE_ADDRESS: ${SUPERADMIN_SITE_ADDRESS:-superadmin.hotelqr.invalid}
     ports:
       - '80:80'
       - '443:443'

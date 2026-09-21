@@ -10,6 +10,6 @@ COPY . .
 
 RUN pnpm install
 
-EXPOSE 3000 3001 3002
+EXPOSE 3000 3001 3002 3003 8081 8082 8083 8084
 
 CMD ["sh", "-c", "pnpm config set config.interactive false && pnpm install --no-frozen-lockfile && pnpm run dev"]

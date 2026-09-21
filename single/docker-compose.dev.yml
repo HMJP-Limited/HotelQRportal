@@ -16,6 +16,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-postgres
 
   valkey:
     image: valkey/valkey:8-alpine
@@ -28,6 +32,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-valkey
 
   minio:
     image: minio/minio:latest
@@ -45,6 +53,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-object-storage
 
   migrate:
     build:
@@ -76,12 +88,18 @@ services:
       - '${HOTELQR_GUEST_PORT:-3000}:3000'
       - '${HOTELQR_API_PORT:-3001}:3001'
       - '${HOTELQR_STAFF_PORT:-3002}:3002'
+      - '${HOTELQR_SUPERADMIN_PORT:-3003}:3003'
     networks:
       default:
         aliases:
           - hotelqrportal-guest
           - hotelqrportal-api
           - hotelqrportal-staff
+          - hotelqrportal-superadmin
+          - hotelqrportal-rewards
+          - hotelqrportal-waiter
+          - hotelqrportal-kitchen
+          - hotelqrportal-bar
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -31,16 +31,14 @@ function SsoCallbackPage() {
       .then(async (response) => {
         const body = (await response.json()) as {
           accessToken?: string;
-          refreshToken?: string;
           user?: StaffIdentity;
           error?: { message?: string };
         };
-        if (!response.ok || !body.accessToken || !body.refreshToken || !body.user) {
+        if (!response.ok || !body.accessToken || !body.user) {
           throw new Error(body.error?.message ?? 'SSO sign-in failed');
         }
         saveSession({
           accessToken: body.accessToken,
-          refreshToken: body.refreshToken,
           user: body.user,
         });
         await navigate({ to: '/' });

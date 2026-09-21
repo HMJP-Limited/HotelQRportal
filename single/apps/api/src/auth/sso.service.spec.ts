@@ -112,6 +112,13 @@ describe('OIDC SSO authorization-code flow', () => {
       {} as never,
       {} as never,
     );
-    expect(service.status()).toEqual({ enabled: false, issuer: settings.issuer });
+    expect(service.status()).toEqual({
+      enabled: false,
+      issuer: settings.issuer,
+      theme: 'aura',
+      hotelName: 'HotelQR',
+      passkeyEnabled: false,
+      badgeEnabled: false,
+    });
   });
 });

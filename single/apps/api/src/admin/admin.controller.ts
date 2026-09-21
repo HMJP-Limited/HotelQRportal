@@ -2,8 +2,11 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  Headers,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -16,6 +19,8 @@ import {
   AssignRoleSchema,
   AuditQuerySchema,
   CreateAdminUserSchema,
+  CreateStaffBadgeSchema,
+  CreateStaffInvitationSchema,
   CreateMenuItemSchema,
   CreateMenuItemTranslationSchema,
   CreateMenuRecommendationSchema,
@@ -37,12 +42,19 @@ import {
   UpdateTableSchema,
   UpdateAllergenPolicySchema,
   RetentionPolicySchema,
+  IssueStaffPasswordResetSchema,
+  StaffDirectoryQuerySchema,
+  StaffSensitiveActionSchema,
+  UpdateStaffProfileSchema,
+  UpdateStaffStatusSchema,
 } from '@hotelqr/contracts';
 import type {
   BindOutletMenuItem,
   AssignRole,
   AuditQuery,
   CreateAdminUser,
+  CreateStaffBadge,
+  CreateStaffInvitation,
   CreateMenuItem,
   CreateMenuItemTranslation,
   CreateMenuRecommendation,
@@ -64,6 +76,11 @@ import type {
   UpdateTable,
   UpdateAllergenPolicy,
   RetentionPolicy,
+  IssueStaffPasswordReset,
+  StaffDirectoryQuery,
+  StaffSensitiveAction,
+  UpdateStaffProfile,
+  UpdateStaffStatus,
 } from '@hotelqr/contracts';
 import {
   AdminPropertyService,
@@ -84,6 +101,9 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
 import { FinancialArchiveService } from '../privacy/financial-archive.service.js';
+import { ModernAuthService } from '../auth/modern-auth.service.js';
+import { StaffManagementService } from '../auth/staff-management.service.js';
+import { AuthService } from '../auth/auth.service.js';
 
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -100,6 +120,9 @@ export class AdminController {
     private readonly auditService: AuditService,
     private readonly retentionPolicy: RetentionPolicyService,
     private readonly financialArchives: FinancialArchiveService,
+    private readonly modernAuth: ModernAuthService,
+    private readonly staffManagement: StaffManagementService,
+    private readonly auth: AuthService,
   ) {}
 
   // ─── Properties ───
@@ -448,31 +471,153 @@ export class AdminController {
   @Roles('group_admin', 'property_admin')
   createUser(
     @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
     @Body(new ZodValidationPipe(CreateAdminUserSchema)) body: CreateAdminUser,
   ) {
-    return this.userService.create(body, user.id);
+    this.requireStepUp(stepUpToken, user.id);
+    return this.userService.create(body, user);
   }
 
   @Get('users/:id/roles')
   @Roles('group_admin', 'property_admin')
-  getUserRoles(@Param('id') id: string) {
-    return this.userService.getRoles(id);
+  getUserRoles(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+    return this.userService.getRoles(id, user);
   }
 
   @Post('users/:id/roles')
   @Roles('group_admin', 'property_admin')
   assignRole(
     @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
     @Param('id') id: string,
     @Body(new ZodValidationPipe(AssignRoleSchema)) body: AssignRole,
   ) {
-    return this.userService.assignRole(id, body, user.id);
+    this.requireStepUp(stepUpToken, user.id);
+    return this.userService.assignRole(id, body, user);
   }
 
   @Delete('users/:id/roles/:roleId')
   @Roles('group_admin', 'property_admin')
-  removeRole(@CurrentUser() user: StaffUserData, @Param('roleId') roleId: string) {
-    return this.userService.removeRole(roleId, user.id);
+  removeRole(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('roleId') roleId: string,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.userService.removeRole(roleId, user);
+  }
+
+  @Get('staff')
+  @Roles('group_admin', 'property_admin')
+  staffDirectory(
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(StaffDirectoryQuerySchema)) query: StaffDirectoryQuery,
+  ) {
+    return this.staffManagement.directory(user, query);
+  }
+
+  @Post('staff/invitations')
+  @Roles('group_admin', 'property_admin')
+  createStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(CreateStaffInvitationSchema)) body: CreateStaffInvitation,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.invite(user, body);
+  }
+
+  @Patch('staff/:id/profile')
+  @Roles('group_admin', 'property_admin')
+  updateStaffProfile(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateStaffProfileSchema)) body: UpdateStaffProfile,
+  ) {
+    return this.staffManagement.updateProfile(user, id, body);
+  }
+
+  @Patch('staff/:id/status')
+  @Roles('group_admin', 'property_admin')
+  updateStaffStatus(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateStaffStatusSchema)) body: UpdateStaffStatus,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.updateStatus(user, id, body);
+  }
+
+  @Post('staff/:id/password-reset')
+  @Roles('group_admin', 'property_admin')
+  issueStaffPasswordReset(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(IssueStaffPasswordResetSchema)) body: IssueStaffPasswordReset,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.issuePasswordReset(user, id, body.expiresInHours, body.reason);
+  }
+
+  @Post('staff/:id/mfa-reset')
+  @Roles('group_admin', 'property_admin')
+  resetStaffMfa(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(StaffSensitiveActionSchema)) body: StaffSensitiveAction,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.resetMfa(user, id, body.reason);
+  }
+
+  @Get('staff/:id/sessions')
+  @Roles('group_admin', 'property_admin')
+  listStaffSessions(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+    return this.staffManagement.listSessions(user, id);
+  }
+
+  @Delete('staff/:id/sessions')
+  @Roles('group_admin', 'property_admin')
+  revokeStaffSessions(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(StaffSensitiveActionSchema)) body: StaffSensitiveAction,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.revokeSessions(user, id, body.reason);
+  }
+
+  @Get('users/:id/badges')
+  @Roles('group_admin', 'property_admin')
+  listStaffBadges(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+    return this.modernAuth.listBadges(user, id);
+  }
+
+  @Post('users/:id/badges')
+  @Roles('group_admin', 'property_admin')
+  createStaffBadge(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(CreateStaffBadgeSchema)) body: CreateStaffBadge,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.modernAuth.createBadge(user, id, body.label, body.pin, body.expiresAt);
+  }
+
+  @Delete('badges/:id')
+  @Roles('group_admin', 'property_admin')
+  revokeStaffBadge(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id') id: string,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.modernAuth.revokeBadge(user, id);
   }
 
   // ─── Immutable audit history ───
@@ -503,5 +648,16 @@ export class AdminController {
   @Roles('group_admin', 'property_admin')
   eraseDsar(@CurrentUser() user: StaffUserData, @Body() body: { userId: string; reason: string }) {
     return this.adminPrivacyService.eraseDsar(body.userId, body.reason, user);
+  }
+
+  private requireStepUp(token: string | undefined, userId: string) {
+    if (!this.auth.verifyStepUp(token, userId)) {
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Fresh multi-factor verification is required for this action',
+        },
+      });
+    }
   }
 }

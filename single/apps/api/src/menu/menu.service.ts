@@ -43,6 +43,7 @@ export class MenuService {
       include: {
         menuItem: {
           include: {
+            category: true,
             translations: {
               where: { language: { in: languageFallbacks }, status: 'approved' },
               orderBy: { version: 'desc' },
@@ -68,6 +69,11 @@ export class MenuService {
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
       .map((item) => this.formatItem(item, resolvedLanguage, outlet.property.timeZone));
 
+    const categories = await this.prisma.menuCategory.findMany({
+      where: { propertyId: outlet.propertyId, isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+    });
+
     return {
       propertyId: outlet.propertyId,
       outletId: outlet.id,
@@ -86,6 +92,14 @@ export class MenuService {
         standard: outlet.property.allergenStandard,
         tags: outlet.property.allergenTags,
       },
+      categories: categories.map((category) => ({
+        id: category.id,
+        parentId: category.parentId,
+        code: category.code,
+        name: this.localised(category.nameI18n, resolvedLanguage, category.code),
+        description: this.localised(category.descriptionI18n, resolvedLanguage, null),
+        sortOrder: category.sortOrder,
+      })),
       context: resolvePropertyContext(outlet.property, session.displayCurrency),
       items,
     };
@@ -108,6 +122,7 @@ export class MenuService {
         outlet: { include: { property: true } },
         menuItem: {
           include: {
+            category: true,
             translations: {
               where: {
                 language: { in: this.languageFallbacks(resolvedLanguage) },
@@ -211,6 +226,18 @@ export class MenuService {
       imageUrl: item.menuItem.imageUrl,
       allergenTags: item.menuItem.allergenTags,
       dietaryTags: item.menuItem.dietaryTags,
+      category: item.menuItem.category?.isActive
+        ? {
+            id: item.menuItem.category.id,
+            parentId: item.menuItem.category.parentId,
+            code: item.menuItem.category.code,
+            name: this.localised(
+              item.menuItem.category.nameI18n,
+              language,
+              item.menuItem.category.code,
+            ),
+          }
+        : null,
       featured: item.featured,
       kitchenStation: item.kitchenStation,
       available: true,

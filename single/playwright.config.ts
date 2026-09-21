@@ -8,7 +8,7 @@ export default defineConfig({
   workers: 1,
   reporter: process.env.CI ? [['line'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: process.env.E2E_GUEST_BASE_URL ?? 'http://localhost:3000',
+    baseURL: process.env.E2E_GUEST_BASE_URL ?? 'http://hotelqrportal-guest:3000',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

@@ -34,6 +34,9 @@ import { AllergyChatModule } from './allergy-chat/allergy-chat.module.js';
 import { WarehouseModule } from './warehouse/warehouse.module.js';
 import { IntegrationConfigModule } from './integrations/integration-config.module.js';
 import { PrinterModule } from './printer/printer.module.js';
+import { RestaurantModule } from './restaurant/restaurant.module.js';
+import { FinanceModule } from './finance/finance.module.js';
+import { SuperAdminModule } from './superadmin/superadmin.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
@@ -52,7 +55,17 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
         customProps(request) {
           return { correlationId: request.id };
         },
-        transport: { target: 'pino-pretty' },
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.headers["x-step-up-token"]',
+            'req.headers["x-guest-session"]',
+            'res.headers["set-cookie"]',
+          ],
+          censor: '[Redacted]',
+        },
+        ...(process.env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
       },
     }),
     ThrottlerModule.forRoot([
@@ -71,6 +84,9 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     WarehouseModule,
     IntegrationConfigModule,
     PrinterModule,
+    SuperAdminModule,
+    RestaurantModule,
+    FinanceModule,
     PrismaModule,
     // Sprint M-1
     AuthModule,

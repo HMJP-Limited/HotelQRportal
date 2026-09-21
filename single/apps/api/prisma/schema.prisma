@@ -34,6 +34,7 @@ model Property {
   rooms                Room[]
   users                User[]
   menuItems            MenuItem[]
+  menuCategories       MenuCategory[]
   orders               Order[]
   serviceRequests      ServiceRequest[]
   firsProviderConfig   FirsProviderConfig?
@@ -46,6 +47,12 @@ model Property {
   roleAssignments      RoleAssignment[]
   financialArchives    FinancialArchive[]
   printJobs            PrintJob[]
+  expenseCategories    ExpenseCategory[]
+  suppliers            Supplier[]
+  expenses             Expense[]
+  recurringExpenses    RecurringExpense[]
+  budgets              Budget[]
+  businessDays         BusinessDay[]
 
   @@map("properties")
 }
@@ -98,16 +105,21 @@ model Outlet {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
-  property        Property         @relation(fields: [propertyId], references: [id])
-  tables          Table[]
-  outletMenuItems OutletMenuItem[]
-  guestSessions   GuestSession[]
-  orders          Order[]
-  qrTokens        QrToken[]
-  carts           Cart[]
-  serviceRequests ServiceRequest[]
-  staffShifts     StaffShift[]
-  printJobs       PrintJob[]
+  property          Property           @relation(fields: [propertyId], references: [id])
+  tables            Table[]
+  outletMenuItems   OutletMenuItem[]
+  guestSessions     GuestSession[]
+  orders            Order[]
+  qrTokens          QrToken[]
+  carts             Cart[]
+  serviceRequests   ServiceRequest[]
+  staffShifts       StaffShift[]
+  printJobs         PrintJob[]
+  tableMerges       TableMerge[]
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+  budgets           Budget[]
+  businessDays      BusinessDay[]
 
   @@map("outlets")
 }
@@ -164,14 +176,50 @@ model Table {
   seats      Int?
   createdAt  DateTime @default(now())
 
-  outlet          Outlet           @relation(fields: [outletId], references: [id])
-  guestSessions   GuestSession[]
-  qrTokens        QrToken[]
-  serviceRequests ServiceRequest[]
-  orders          Order[]          @relation("order_table")
+  outlet           Outlet               @relation(fields: [outletId], references: [id])
+  guestSessions    GuestSession[]
+  qrTokens         QrToken[]
+  serviceRequests  ServiceRequest[]
+  orders           Order[]              @relation("order_table")
+  mergeMemberships TableMergeMember[]
+  transfersFrom    OrderLocationEvent[] @relation("location_event_from_table")
+  transfersTo      OrderLocationEvent[] @relation("location_event_to_table")
 
   @@unique([outletId, label])
   @@map("tables")
+}
+
+model TableMerge {
+  id              String    @id @default(uuid())
+  outletId        String
+  label           String
+  status          String    @default("active")
+  createdBy       String
+  createdAt       DateTime  @default(now())
+  dissolvedBy     String?
+  dissolvedAt     DateTime?
+  dissolvedReason String?
+
+  outlet  Outlet             @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  members TableMergeMember[]
+
+  @@index([outletId, status])
+  @@map("table_merges")
+}
+
+model TableMergeMember {
+  id           String    @id @default(uuid())
+  tableMergeId String
+  tableId      String
+  joinedAt     DateTime  @default(now())
+  leftAt       DateTime?
+
+  tableMerge TableMerge @relation(fields: [tableMergeId], references: [id], onDelete: Restrict)
+  table      Table      @relation(fields: [tableId], references: [id], onDelete: Restrict)
+
+  @@unique([tableMergeId, tableId])
+  @@index([tableId, leftAt])
+  @@map("table_merge_members")
 }
 
 // Stable printed references with server-side rotation/revocation (07 §4).
@@ -206,26 +254,53 @@ model QrToken {
 // ─── Staff ───
 
 model User {
-  id             String   @id @default(uuid())
-  propertyId     String?
-  email          String   @unique
-  name           String
-  passwordHash   String?
-  ssoSubject     String?
-  ssoIssuer      String?
-  scimExternalId String?  @unique
-  status         String   @default("active")
-  mfaSecret      String?
-  createdAt      DateTime @default(now())
+  id                  String    @id @default(uuid())
+  propertyId          String?
+  email               String    @unique
+  name                String
+  employeeNumber      String?
+  jobTitle            String?
+  department          String?
+  employmentType      String    @default("employee")
+  passwordHash        String?
+  ssoSubject          String?
+  ssoIssuer           String?
+  scimExternalId      String?   @unique
+  status              String    @default("active")
+  mfaSecret           String?
+  authVersion         Int       @default(0)
+  invitedAt           DateTime?
+  activatedAt         DateTime?
+  suspendedAt         DateTime?
+  deactivatedAt       DateTime?
+  lastAuthenticatedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  property         Property?             @relation(fields: [propertyId], references: [id])
-  roleAssignments  RoleAssignment[]
-  staffShifts      StaffShift[]
-  ssoLoginAttempts SsoLoginAttempt[]
-  refreshSessions  StaffRefreshSession[]
-  mfaEnrollment    MfaEnrollment?
+  property                 Property?              @relation(fields: [propertyId], references: [id])
+  roleAssignments          RoleAssignment[]
+  staffShifts              StaffShift[]
+  createdExpenses          Expense[]              @relation("expense_creator")
+  submittedExpenses        Expense[]              @relation("expense_submitter")
+  decidedExpenses          Expense[]              @relation("expense_decider")
+  createdRecurringExpenses RecurringExpense[]     @relation("recurring_expense_creator")
+  createdBudgets           Budget[]               @relation("budget_creator")
+  openedBusinessDays       BusinessDay[]          @relation("business_day_opener")
+  closedBusinessDays       BusinessDay[]          @relation("business_day_closer")
+  cashMovements            CashMovement[]         @relation("cash_movement_actor")
+  tableLocationEvents      OrderLocationEvent[]   @relation("location_event_actor")
+  ssoLoginAttempts         SsoLoginAttempt[]
+  refreshSessions          StaffRefreshSession[]
+  mfaEnrollment            MfaEnrollment?
+  passkeys                 StaffPasskey[]
+  authChallenges           StaffAuthChallenge[]
+  badges                   StaffBadge[]
+  credentialTokens         StaffCredentialToken[]
+  mfaRecoveryCodes         StaffMfaRecoveryCode[]
 
   @@unique([ssoIssuer, ssoSubject])
+  @@unique([propertyId, employeeNumber])
+  @@index([propertyId, status])
   @@map("users")
 }
 
@@ -258,6 +333,101 @@ model StaffRefreshSession {
   @@index([userId, expiresAt])
   @@index([familyId, revokedAt])
   @@map("staff_refresh_sessions")
+}
+
+model StaffPasskey {
+  id         String    @id
+  userId     String
+  name       String
+  publicKey  Bytes
+  counter    BigInt    @default(0)
+  transports String[]
+  deviceType String
+  backedUp   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("staff_passkeys")
+}
+
+model StaffAuthChallenge {
+  id            String    @id @default(uuid())
+  userId        String?
+  challengeHash String    @unique
+  purpose       String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt, usedAt])
+  @@map("staff_auth_challenges")
+}
+
+model StaffBadge {
+  id         String    @id @default(uuid())
+  userId     String
+  label      String
+  tokenHash  String    @unique
+  pinHash    String
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdBy  String
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("staff_badges")
+}
+
+model StaffCredentialToken {
+  id         String    @id @default(uuid())
+  userId     String
+  purpose    String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  revokedAt  DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([expiresAt, consumedAt, revokedAt])
+  @@map("staff_credential_tokens")
+}
+
+model StaffMfaRecoveryCode {
+  id         String    @id @default(uuid())
+  userId     String
+  codeHash   String    @unique
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consumedAt])
+  @@map("staff_mfa_recovery_codes")
+}
+
+// The key is a SHA-256 digest of the normalized principal, never an email address.
+model StaffAuthThrottle {
+  principalHash   String    @id
+  failedAttempts  Int       @default(0)
+  windowStartedAt DateTime  @default(now())
+  lockedUntil     DateTime?
+  updatedAt       DateTime  @updatedAt
+
+  @@index([lockedUntil])
+  @@map("staff_auth_throttles")
 }
 
 model SsoLoginAttempt {
@@ -324,6 +494,7 @@ model StaffShift {
 model MenuItem {
   id             String   @id @default(uuid())
   propertyId     String
+  categoryId     String?
   sku            String
   baseNameI18n   Json
   baseDescI18n   Json
@@ -335,12 +506,36 @@ model MenuItem {
   createdAt      DateTime @default(now())
 
   property        Property              @relation(fields: [propertyId], references: [id])
+  category        MenuCategory?         @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   translations    MenuItemTranslation[]
   modifierGroups  ModifierGroup[]
   outletMenuItems OutletMenuItem[]
 
   @@unique([propertyId, sku])
+  @@index([propertyId, categoryId, isActive])
   @@map("menu_items")
+}
+
+model MenuCategory {
+  id              String   @id @default(uuid())
+  propertyId      String
+  parentId        String?
+  code            String
+  nameI18n        Json
+  descriptionI18n Json?
+  sortOrder       Int      @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  property Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  parent   MenuCategory?  @relation("menu_category_tree", fields: [parentId], references: [id], onDelete: Restrict)
+  children MenuCategory[] @relation("menu_category_tree")
+  items    MenuItem[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId, parentId, sortOrder])
+  @@map("menu_categories")
 }
 
 model MenuItemTranslation {
@@ -608,12 +803,32 @@ model Order {
   deliveryProof      DeliveryProof?
   allergyMessages    AllergyMessage[]
   printJob           PrintJob?
+  locationEvents     OrderLocationEvent[]
+  cashMovements      CashMovement[]
 
   @@unique([outletId, number])
   @@index([propertyId, status])
   @@index([outletId, status])
   @@index([outletId, releaseAt])
   @@map("orders")
+}
+
+model OrderLocationEvent {
+  id          String   @id @default(uuid())
+  orderId     String
+  fromTableId String?
+  toTableId   String
+  actorId     String
+  reason      String
+  createdAt   DateTime @default(now())
+
+  order     Order  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  fromTable Table? @relation("location_event_from_table", fields: [fromTableId], references: [id], onDelete: Restrict)
+  toTable   Table  @relation("location_event_to_table", fields: [toTableId], references: [id], onDelete: Restrict)
+  actor     User   @relation("location_event_actor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([orderId, createdAt])
+  @@map("order_location_events")
 }
 
 model LoyaltyAccount {
@@ -883,6 +1098,199 @@ model Payment {
 
   @@index([status, updatedAt])
   @@map("payments")
+}
+
+// ─── Restaurant finance and daily cash control ───
+
+model ExpenseCategory {
+  id          String   @id @default(uuid())
+  propertyId  String
+  code        String
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  property          Property           @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+  budgets           Budget[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId, isActive])
+  @@map("expense_categories")
+}
+
+model Supplier {
+  id          String   @id @default(uuid())
+  propertyId  String
+  name        String
+  contactName String?
+  email       String?
+  phone       String?
+  status      String   @default("active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  property          Property           @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  expenses          Expense[]
+  recurringExpenses RecurringExpense[]
+
+  @@unique([propertyId, name])
+  @@index([propertyId, status])
+  @@map("suppliers")
+}
+
+model RecurringExpense {
+  id          String    @id @default(uuid())
+  propertyId  String
+  outletId    String?
+  categoryId  String
+  supplierId  String?
+  name        String
+  amountMinor Int
+  currency    String    @default("NGN")
+  frequency   String
+  interval    Int       @default(1)
+  dayOfMonth  Int?
+  startsOn    DateTime  @db.Date
+  endsOn      DateTime? @db.Date
+  nextDueOn   DateTime  @db.Date
+  remarks     String?
+  isActive    Boolean   @default(true)
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  property Property        @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  outlet   Outlet?         @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  supplier Supplier?       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  creator  User            @relation("recurring_expense_creator", fields: [createdBy], references: [id], onDelete: Restrict)
+  expenses Expense[]
+
+  @@index([propertyId, isActive, nextDueOn])
+  @@map("recurring_expenses")
+}
+
+model Expense {
+  id                    String    @id @default(uuid())
+  propertyId            String
+  outletId              String?
+  categoryId            String
+  supplierId            String?
+  recurringExpenseId    String?
+  recurringOccurrenceOn DateTime? @db.Date
+  businessDayId         String?
+  incurredOn            DateTime  @db.Date
+  amountMinor           Int
+  currency              String    @default("NGN")
+  paymentMethod         String
+  reference             String?
+  remarks               String
+  status                String    @default("draft")
+  createdBy             String
+  submittedBy           String?
+  submittedAt           DateTime?
+  decidedBy             String?
+  decidedAt             DateTime?
+  decisionReason        String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  property         Property          @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  outlet           Outlet?           @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  category         ExpenseCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  supplier         Supplier?         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  recurringExpense RecurringExpense? @relation(fields: [recurringExpenseId], references: [id], onDelete: Restrict)
+  businessDay      BusinessDay?      @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
+  creator          User              @relation("expense_creator", fields: [createdBy], references: [id], onDelete: Restrict)
+  submitter        User?             @relation("expense_submitter", fields: [submittedBy], references: [id], onDelete: Restrict)
+  decider          User?             @relation("expense_decider", fields: [decidedBy], references: [id], onDelete: Restrict)
+  cashMovement     CashMovement?
+
+  @@unique([recurringExpenseId, recurringOccurrenceOn])
+  @@index([propertyId, incurredOn, status])
+  @@index([outletId, incurredOn])
+  @@map("expenses")
+}
+
+model Budget {
+  id          String   @id @default(uuid())
+  propertyId  String
+  outletId    String?
+  categoryId  String?
+  name        String
+  periodStart DateTime @db.Date
+  periodEnd   DateTime @db.Date
+  amountMinor Int
+  currency    String   @default("NGN")
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  property Property         @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  outlet   Outlet?          @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  creator  User             @relation("budget_creator", fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, periodStart, periodEnd])
+  @@map("budgets")
+}
+
+model BusinessDay {
+  id                       String    @id @default(uuid())
+  propertyId               String
+  outletId                 String
+  businessDate             DateTime  @db.Date
+  currency                 String    @default("NGN")
+  status                   String    @default("open")
+  openingFloatMinor        Int
+  openedBy                 String
+  openedAt                 DateTime  @default(now())
+  openingNotes             String?
+  expectedClosingCashMinor Int?
+  countedClosingCashMinor  Int?
+  varianceMinor            Int?
+  closedBy                 String?
+  closedAt                 DateTime?
+  closingNotes             String?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  property  Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  outlet    Outlet         @relation(fields: [outletId], references: [id], onDelete: Restrict)
+  opener    User           @relation("business_day_opener", fields: [openedBy], references: [id], onDelete: Restrict)
+  closer    User?          @relation("business_day_closer", fields: [closedBy], references: [id], onDelete: Restrict)
+  movements CashMovement[]
+  expenses  Expense[]
+
+  @@unique([outletId, businessDate])
+  @@index([propertyId, status, businessDate])
+  @@map("business_days")
+}
+
+model CashMovement {
+  id                String   @id @default(uuid())
+  businessDayId     String
+  orderId           String?
+  expenseId         String?  @unique
+  type              String
+  signedAmountMinor Int
+  reason            String
+  reference         String?
+  actorId           String
+  createdAt         DateTime @default(now())
+
+  businessDay BusinessDay @relation(fields: [businessDayId], references: [id], onDelete: Restrict)
+  order       Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  expense     Expense?    @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  actor       User        @relation("cash_movement_actor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([businessDayId, createdAt])
+  @@index([orderId])
+  @@map("cash_movements")
 }
 
 model PmsPosting {

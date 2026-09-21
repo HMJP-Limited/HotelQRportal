@@ -107,9 +107,13 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_test
+      DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-ci-postgres:5432/hotelqr_test
     steps:
       - uses: actions/checkout@v4
+      - name: Register named CI service domains
+        run: |
+          runner_ip=$(hostname -I | awk '{print $1}')
+          echo "$runner_ip hotelqr-ci-postgres" | sudo tee -a /etc/hosts >/dev/null
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -145,19 +149,26 @@ jobs:
         ports:
           - 6379:6379
     env:
-      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_perf
-      VALKEY_URL: redis://localhost:6379
+      DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-ci-postgres:5432/hotelqr_perf
+      E2E_DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-ci-postgres:5432/hotelqr_perf
+      VALKEY_URL: redis://hotelqr-ci-valkey:6379
       JWT_SECRET: ci-jwt-secret-with-at-least-thirty-two-characters
       QR_SIGNING_SECRET: ci-qr-secret-with-at-least-thirty-two-characters
       SESSION_SIGNING_SECRET: ci-session-secret-with-at-least-thirty-two-characters
       BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
       BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-with-32-characters
-      GUEST_ORIGIN: http://localhost:3000
-      API_URL: http://localhost:3001
+      GUEST_ORIGIN: http://hotelqr-ci-guest:3000
+      API_URL: http://hotelqr-ci-api:3001
+      E2E_GUEST_BASE_URL: http://hotelqr-ci-guest:3000
+      E2E_STAFF_BASE_URL: http://hotelqr-ci-staff:3002
       HOST: 0.0.0.0
       PORT: 3001
     steps:
       - uses: actions/checkout@v4
+      - name: Register named CI service domains
+        run: |
+          runner_ip=$(hostname -I | awk '{print $1}')
+          echo "$runner_ip hotelqr-ci-postgres hotelqr-ci-valkey hotelqr-ci-api hotelqr-ci-guest hotelqr-ci-staff hotelqr-ci-edge" | sudo tee -a /etc/hosts >/dev/null
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -179,11 +190,11 @@ jobs:
         run: |
           nohup pnpm --filter @hotelqr/api start > /tmp/hotelqr-api.log 2>&1 &
           nohup pnpm --filter @hotelqr/guest start > /tmp/hotelqr-guest.log 2>&1 &
-          nohup pnpm --filter @hotelqr/staff preview --host 127.0.0.1 > /tmp/hotelqr-staff.log 2>&1 &
+          nohup pnpm --filter @hotelqr/staff preview --host 0.0.0.0 > /tmp/hotelqr-staff.log 2>&1 &
           attempts=0
-          until curl --fail --silent http://localhost:3001/health/ready >/dev/null && \
-                curl --fail --silent http://localhost:3000/ >/dev/null && \
-                curl --fail --silent http://localhost:3002/staff/ >/dev/null; do
+          until curl --fail --silent http://hotelqr-ci-api:3001/health/ready >/dev/null && \
+                curl --fail --silent http://hotelqr-ci-guest:3000/ >/dev/null && \
+                curl --fail --silent http://hotelqr-ci-staff:3002/login >/dev/null; do
             attempts=$((attempts + 1))
             if [ "$attempts" -ge 60 ]; then
               tail -n 100 /tmp/hotelqr-api.log /tmp/hotelqr-guest.log /tmp/hotelqr-staff.log
@@ -211,7 +222,7 @@ jobs:
             hotelqr/edge-builder:ci \
             caddy run --config /etc/caddy/Caddyfile
           attempts=0
-          until curl --fail --silent http://localhost:3080/ >/dev/null; do
+          until curl --fail --silent http://hotelqr-ci-edge:3080/ >/dev/null; do
             attempts=$((attempts + 1))
             if [ "$attempts" -ge 30 ]; then
               docker logs hotelqr-edge-dast
@@ -225,10 +236,11 @@ jobs:
           chmod 777 "$zap_work"
           cp config/security/zap-rules.tsv "$zap_work/zap-rules.tsv"
           docker run --rm --network host \
+            --add-host hotelqr-ci-edge:host-gateway \
             --volume "$zap_work:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py \
-            -t http://127.0.0.1:3080 \
+            -t http://hotelqr-ci-edge:3080 \
             -c zap-rules.tsv \
             -I \
             -m 1 \

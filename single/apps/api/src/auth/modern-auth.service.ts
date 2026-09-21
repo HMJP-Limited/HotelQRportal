@@ -1,0 +1,479 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaClient } from '@prisma/client';
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { AuditService } from '../audit/audit.service.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { AuthService, MFA_ROLES } from './auth.service.js';
+import { hashPassword, verifyPassword } from './password.js';
+import QRCode from 'qrcode';
+
+const CHALLENGE_TTL_MS = 5 * 60_000;
+const BADGE_PREFIX = 'hqr_badge_v1';
+
+@Injectable()
+export class ModernAuthService {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly config: ConfigService,
+    private readonly auth: AuthService,
+    private readonly audit: AuditService,
+  ) {}
+
+  capabilities() {
+    return {
+      passkeyEnabled: Boolean(this.rpId(false) && this.origin(false)),
+      badgeEnabled: this.config.get<boolean>('staff.badgeAuthEnabled') ?? false,
+    };
+  }
+
+  async registrationOptions(userId: string) {
+    const { rpId, origin } = this.requirePasskeys();
+    void origin;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { passkeys: true },
+    });
+    if (!user || user.status !== 'active') throw new UnauthorizedException('User is not active');
+    const options = await generateRegistrationOptions({
+      rpName: this.config.get<string>('hotel.brandName') ?? 'HotelQR Staff',
+      rpID: rpId,
+      userID: Buffer.from(user.id, 'utf8'),
+      userName: user.email,
+      userDisplayName: user.name,
+      timeout: CHALLENGE_TTL_MS,
+      attestationType: 'none',
+      excludeCredentials: user.passkeys.map((passkey) => ({
+        id: passkey.id,
+        transports: passkey.transports,
+      })),
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    });
+    const challenge = await this.rememberChallenge(
+      options.challenge,
+      'passkey_registration',
+      user.id,
+    );
+    return { challengeId: challenge.id, options };
+  }
+
+  async verifyRegistration(
+    userId: string,
+    challengeId: string,
+    response: RegistrationResponseJSON,
+    name: string,
+  ) {
+    const { rpId, origin } = this.requirePasskeys();
+    const challenge = await this.requireChallenge(challengeId, 'passkey_registration', userId);
+    let verification;
+    try {
+      verification = await verifyRegistrationResponse({
+        response,
+        expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
+        expectedOrigin: origin,
+        expectedRPID: rpId,
+        requireUserVerification: true,
+      });
+    } catch {
+      throw new UnauthorizedException('Passkey registration could not be verified');
+    }
+    if (!verification.verified || !verification.registrationInfo) {
+      throw new UnauthorizedException('Passkey registration could not be verified');
+    }
+    await this.consumeChallenge(challenge.id);
+    const info = verification.registrationInfo;
+    await this.prisma.staffPasskey.create({
+      data: {
+        id: info.credential.id,
+        userId,
+        name,
+        publicKey: Buffer.from(info.credential.publicKey),
+        counter: BigInt(info.credential.counter),
+        transports: info.credential.transports ?? [],
+        deviceType: info.credentialDeviceType,
+        backedUp: info.credentialBackedUp,
+      },
+    });
+    await this.audit.log({
+      actorId: userId,
+      actorType: 'staff',
+      action: 'auth.passkey.registered',
+      targetType: 'staff_passkey',
+      targetId: info.credential.id,
+      after: { name, deviceType: info.credentialDeviceType, backedUp: info.credentialBackedUp },
+    });
+    return { registered: true, id: info.credential.id, name };
+  }
+
+  async authenticationOptions() {
+    const { rpId } = this.requirePasskeys();
+    const options = await generateAuthenticationOptions({
+      rpID: rpId,
+      timeout: CHALLENGE_TTL_MS,
+      userVerification: 'required',
+    });
+    const challenge = await this.rememberChallenge(options.challenge, 'passkey_authentication');
+    return { challengeId: challenge.id, options };
+  }
+
+  async verifyAuthentication(challengeId: string, response: AuthenticationResponseJSON) {
+    const { rpId, origin } = this.requirePasskeys();
+    const challenge = await this.requireChallenge(challengeId, 'passkey_authentication');
+    const passkey = await this.prisma.staffPasskey.findUnique({
+      where: { id: response.id },
+      include: { user: true },
+    });
+    if (!passkey || passkey.user.status !== 'active') {
+      throw new UnauthorizedException('Passkey is not recognized');
+    }
+    let verification;
+    try {
+      verification = await verifyAuthenticationResponse({
+        response,
+        expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
+        expectedOrigin: origin,
+        expectedRPID: rpId,
+        credential: {
+          id: passkey.id,
+          publicKey: new Uint8Array(passkey.publicKey),
+          counter: Number(passkey.counter),
+          transports: passkey.transports,
+        },
+        requireUserVerification: true,
+      });
+    } catch {
+      throw new UnauthorizedException('Passkey sign-in could not be verified');
+    }
+    if (!verification.verified || !verification.authenticationInfo.userVerified) {
+      throw new UnauthorizedException('Passkey sign-in could not be verified');
+    }
+    await this.consumeChallenge(challenge.id);
+    await this.prisma.staffPasskey.update({
+      where: { id: passkey.id },
+      data: {
+        counter: BigInt(verification.authenticationInfo.newCounter),
+        backedUp: verification.authenticationInfo.credentialBackedUp,
+        lastUsedAt: new Date(),
+      },
+    });
+    await this.audit.log({
+      actorId: passkey.userId,
+      actorType: 'staff_passkey',
+      propertyId: passkey.user.propertyId ?? undefined,
+      action: 'auth.passkey.login',
+      targetType: 'staff_passkey',
+      targetId: passkey.id,
+    });
+    return this.auth.issueSession(passkey.userId, Date.now());
+  }
+
+  async listPasskeys(userId: string) {
+    return this.prisma.staffPasskey.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        name: true,
+        deviceType: true,
+        backedUp: true,
+        createdAt: true,
+        lastUsedAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async removePasskey(userId: string, id: string) {
+    const removed = await this.prisma.staffPasskey.deleteMany({ where: { id, userId } });
+    if (!removed.count) throw new NotFoundException('Passkey was not found');
+    await this.audit.log({
+      actorId: userId,
+      actorType: 'staff',
+      action: 'auth.passkey.removed',
+      targetType: 'staff_passkey',
+      targetId: id,
+    });
+    return { removed: true };
+  }
+
+  async createBadge(
+    actor: StaffUserData,
+    userId: string,
+    label: string,
+    pin: string,
+    expiresAt?: string,
+  ) {
+    this.requireBadges();
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { roleAssignments: true },
+    });
+    if (!target || target.status !== 'active')
+      throw new NotFoundException('Staff user was not found');
+    await this.assertCanManage(actor, [
+      ...(target.propertyId ? [target.propertyId] : []),
+      ...target.roleAssignments.map((role) => role.propertyId),
+    ]);
+    const id = randomUUID();
+    const secret = randomBytes(32).toString('base64url');
+    const expiry = expiresAt ? new Date(expiresAt) : null;
+    if (expiry && expiry <= new Date())
+      throw new BadRequestException('Badge expiry must be in the future');
+    await this.prisma.staffBadge.create({
+      data: {
+        id,
+        userId,
+        label,
+        tokenHash: digest(secret),
+        pinHash: await hashPassword(pin),
+        expiresAt: expiry,
+        createdBy: actor.id,
+      },
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: target.propertyId ?? undefined,
+      action: 'auth.badge.issued',
+      targetType: 'staff_badge',
+      targetId: id,
+      after: { userId, label, expiresAt: expiry?.toISOString() ?? null },
+    });
+    const credential = `${BADGE_PREFIX}_${id}_${secret}`;
+    return {
+      id,
+      userId,
+      label,
+      expiresAt: expiry,
+      credential,
+      qrCodeDataUrl: await QRCode.toDataURL(credential, {
+        width: 360,
+        margin: 2,
+        errorCorrectionLevel: 'H',
+      }),
+    };
+  }
+
+  async listBadges(actor: StaffUserData, userId: string) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { roleAssignments: true },
+    });
+    if (!target) throw new NotFoundException('Staff user was not found');
+    await this.assertCanManage(actor, [
+      ...(target.propertyId ? [target.propertyId] : []),
+      ...target.roleAssignments.map((role) => role.propertyId),
+    ]);
+    return this.prisma.staffBadge.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        label: true,
+        expiresAt: true,
+        revokedAt: true,
+        lastUsedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async revokeBadge(actor: StaffUserData, id: string) {
+    const badge = await this.prisma.staffBadge.findUnique({
+      where: { id },
+      include: { user: { include: { roleAssignments: true } } },
+    });
+    if (!badge) throw new NotFoundException('Badge was not found');
+    await this.assertCanManage(actor, [
+      ...(badge.user.propertyId ? [badge.user.propertyId] : []),
+      ...badge.user.roleAssignments.map((role) => role.propertyId),
+    ]);
+    await this.prisma.staffBadge.update({ where: { id }, data: { revokedAt: new Date() } });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: badge.user.propertyId ?? undefined,
+      action: 'auth.badge.revoked',
+      targetType: 'staff_badge',
+      targetId: id,
+    });
+    return { revoked: true };
+  }
+
+  async loginWithBadge(credential: string, pin: string, mfaCode?: string) {
+    this.requireBadges();
+    const match = credential.match(/^hqr_badge_v1_([0-9a-f-]{36})_([A-Za-z0-9_-]{43})$/i);
+    if (!match) return this.invalidBadge();
+    const badge = await this.prisma.staffBadge.findUnique({
+      where: { id: match[1] },
+      include: { user: { include: { roleAssignments: true } } },
+    });
+    const throttleKey = badge ? `badge:${badge.id}` : null;
+    if (
+      !badge ||
+      (throttleKey && (await this.auth.isCredentialLocked(throttleKey))) ||
+      badge.revokedAt ||
+      (badge.expiresAt && badge.expiresAt <= new Date()) ||
+      badge.user.status !== 'active' ||
+      !safeDigestEqual(badge.tokenHash, digest(match[2])) ||
+      !(await verifyPassword(pin, badge.pinHash))
+    ) {
+      if (throttleKey) await this.auth.recordCredentialFailure(throttleKey);
+      return this.invalidBadge();
+    }
+    const privileged = badge.user.roleAssignments.some((assignment) =>
+      MFA_ROLES.has(assignment.role),
+    );
+    if (privileged) {
+      if (
+        !badge.user.mfaSecret ||
+        !mfaCode ||
+        !(await this.auth.verifyMfaCode(badge.userId, badge.user.mfaSecret, mfaCode))
+      ) {
+        if (mfaCode) await this.auth.recordCredentialFailure(throttleKey!);
+        throw new UnauthorizedException({
+          error: {
+            code: 'MFA_REQUIRED',
+            message: 'A valid authenticator or recovery code is required',
+          },
+        });
+      }
+    }
+    await this.auth.clearCredentialFailures(throttleKey!);
+    await this.prisma.staffBadge.update({
+      where: { id: badge.id },
+      data: { lastUsedAt: new Date() },
+    });
+    await this.audit.log({
+      actorId: badge.userId,
+      actorType: 'staff_badge',
+      propertyId: badge.user.propertyId ?? undefined,
+      action: 'auth.badge.login',
+      targetType: 'staff_badge',
+      targetId: badge.id,
+    });
+    return this.auth.issueSession(badge.userId, privileged ? Date.now() : undefined);
+  }
+
+  private async rememberChallenge(challenge: string, purpose: string, userId?: string) {
+    await this.prisma.staffAuthChallenge.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    return this.prisma.staffAuthChallenge.create({
+      data: {
+        challengeHash: digest(challenge),
+        purpose,
+        userId,
+        expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
+      },
+    });
+  }
+
+  private async requireChallenge(id: string, purpose: string, userId?: string) {
+    const challenge = await this.prisma.staffAuthChallenge.findFirst({
+      where: {
+        id,
+        purpose,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+        ...(userId ? { userId } : {}),
+      },
+    });
+    if (!challenge)
+      throw new UnauthorizedException('Authentication challenge is invalid or expired');
+    return challenge;
+  }
+
+  private async consumeChallenge(id: string) {
+    const consumed = await this.prisma.staffAuthChallenge.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (consumed.count !== 1)
+      throw new UnauthorizedException('Authentication challenge was already used');
+  }
+
+  private requirePasskeys() {
+    const rpId = this.rpId(false);
+    const origin = this.origin(false);
+    if (!rpId || !origin)
+      throw new ServiceUnavailableException('Passkey authentication is not configured');
+    return { rpId, origin };
+  }
+
+  private rpId(required = true) {
+    const value = this.config.get<string>('staff.webauthnRpId')?.trim() ?? '';
+    if (required && !value)
+      throw new ServiceUnavailableException('Passkey RP ID is not configured');
+    return value;
+  }
+
+  private origin(required = true) {
+    const value = this.config.get<string>('staff.webauthnOrigin')?.trim() ?? '';
+    if (required && !value)
+      throw new ServiceUnavailableException('Passkey origin is not configured');
+    return value;
+  }
+
+  private requireBadges() {
+    if (!(this.config.get<boolean>('staff.badgeAuthEnabled') ?? false)) {
+      throw new ServiceUnavailableException('Staff badge authentication is not enabled');
+    }
+  }
+
+  private async assertCanManage(actor: StaffUserData, propertyIds: string[]) {
+    const allowed = new Set(
+      actor.roles
+        .filter((role) => role.role === 'property_admin' || role.role === 'group_admin')
+        .map((role) => role.propertyId),
+    );
+    const groupAnchors = actor.roles
+      .filter((role) => role.role === 'group_admin')
+      .map((role) => role.propertyId);
+    if (groupAnchors.length) {
+      const anchors = await this.prisma.property.findMany({
+        where: { id: { in: groupAnchors } },
+        select: { groupId: true },
+      });
+      const groupIds = anchors.flatMap((property) => (property.groupId ? [property.groupId] : []));
+      if (groupIds.length) {
+        const grouped = await this.prisma.property.findMany({
+          where: { groupId: { in: groupIds } },
+          select: { id: true },
+        });
+        grouped.forEach((property) => allowed.add(property.id));
+      }
+    }
+    if (!propertyIds.length || propertyIds.some((propertyId) => !allowed.has(propertyId))) {
+      throw new ForbiddenException('Badge target is outside your property scope');
+    }
+  }
+
+  private invalidBadge(): never {
+    throw new UnauthorizedException({
+      error: { code: 'INVALID_BADGE', message: 'Badge or PIN is invalid' },
+    });
+  }
+}
+
+function digest(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+function safeDigestEqual(left: string, right: string) {
+  const leftBuffer = Buffer.from(left, 'hex');
+  const rightBuffer = Buffer.from(right, 'hex');
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}

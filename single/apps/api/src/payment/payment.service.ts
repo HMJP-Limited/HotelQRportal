@@ -63,7 +63,8 @@ export class PaymentService {
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly integrations?: IntegrationConfigService,
   ) {
-    this.guestOrigin = this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
+    this.guestOrigin =
+      this.config.get<string>('hotel.guestOrigin') ?? 'http://hotelqrportal-guest:3000';
     if (this.config.get<string>('nodeEnv') === 'production') {
       if (
         !this.config.get<string>('psp.secretKey') &&

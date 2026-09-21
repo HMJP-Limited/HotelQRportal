@@ -30,13 +30,26 @@ export async function bootstrap() {
   app.use(correlationMiddleware);
   app.use(tenantContextMiddleware);
   await app.register(cookie);
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook('onRequest', (request, reply, done) => {
+      if (
+        request.url.startsWith('/api/v1/auth/') ||
+        request.url.startsWith('/api/v1/admin/') ||
+        request.url.startsWith('/api/v1/superadmin/')
+      ) {
+        reply.header('Cache-Control', 'no-store');
+      }
+      done();
+    });
 
   const config = app.get(ConfigService);
   const port = Number(config.get<string>('PORT') ?? '3001');
   const host = config.get<string>('HOST') ?? '0.0.0.0';
   const realtimeAdapter = new ValkeyIoAdapter(
     app,
-    config.get<string>('valkey.url') ?? 'redis://localhost:6379',
+    config.get<string>('valkey.url') ?? 'redis://hotelqrportal-valkey:6379',
   );
   await realtimeAdapter.connect();
   app.useWebSocketAdapter(realtimeAdapter);

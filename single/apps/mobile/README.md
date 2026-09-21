@@ -12,10 +12,10 @@ Use Node 22.13 or later in the supported Node 22 line, then from `single/`:
 
 ```sh
 pnpm install
-EXPO_PUBLIC_API_URL=http://localhost:3001 pnpm --filter @hotelqr/mobile dev
+EXPO_PUBLIC_API_URL=http://hotelqrportal-api:3001 pnpm --filter @hotelqr/mobile dev
 ```
 
-For a physical device, use the API host's LAN address rather than `localhost`. Configure a property's
+For a physical device, use the API host's approved LAN DNS name. Configure a property's
 `mobileCode` through `PUT /api/v1/admin/properties/{id}` before signing in.
 
 `pnpm --filter @hotelqr/mobile build` produces a deterministic Android JavaScript bundle. Signed

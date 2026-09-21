@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "HotelQR Waiter",
+    "slug": "hotelqr-waiter",
+    "scheme": "hotelqr-waiter",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.hotelqr.waiter" },
+    "android": { "package": "com.hotelqr.waiter" },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Allow HotelQR Waiter to unlock your secure work session."
+        }
+      ]
+    ]
+  }
+}

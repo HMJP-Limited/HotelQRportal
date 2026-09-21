@@ -40,19 +40,19 @@ export class StaffServiceRequestController {
   constructor(private readonly serviceCall: ServiceCallService) {}
 
   @Get()
-  @Roles('runner', 'front_desk', 'manager', 'property_admin')
+  @Roles('runner', 'waiter', 'front_desk', 'manager', 'property_admin')
   list(@Query('outletId') outletId: string, @Query('status') status?: string) {
     return this.serviceCall.list(outletId, status);
   }
 
   @Post(':id/claim')
-  @Roles('runner', 'front_desk', 'manager')
+  @Roles('runner', 'waiter', 'front_desk', 'manager')
   claim(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.serviceCall.claim(id, user.id);
   }
 
   @Post(':id/complete')
-  @Roles('runner', 'front_desk', 'manager')
+  @Roles('runner', 'waiter', 'front_desk', 'manager')
   complete(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.serviceCall.complete(id, user.id);
   }

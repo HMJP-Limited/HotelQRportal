@@ -20,6 +20,7 @@ within it, `propertyId` scopes the data (`07`).
 ```
    Guest phone ────────HTTPS────────▶ Caddy (TLS) ──▶ guest-web  (Next.js SSR PWA)
    Staff / KDS / Runner (browser) ───▶            ──▶ staff-web  (Vite React SPA)
+   Hotel owner / Super Admin (separate host + MFA) ▶ ──▶ superadmin-web (Vite React SPA)
                                                           │
                      ┌────────────────────────────────────┴────────────────────┐
                      │   api — NestJS: REST + Socket.io gateway (one process)   │
@@ -47,9 +48,11 @@ only** (`hotel.env` — `11` §3).
 ### 2.1 Edge — Caddy
 
 Caddy is preferred: auto-TLS via Let's Encrypt, a trivial per-hotel `Caddyfile` for the
-branded subdomain (`order.<hotelbrand>.com`), and reverse-proxy routing to the apps. nginx
-is a fine alternative. Routes: `/` → `guest-web`, `/staff*` → `staff-web`, `/api` → `api`,
-`/realtime` → WS gateway. A failed PSP/PMS upstream returns a maintenance page per service.
+branded subdomains, and reverse-proxy routing to the apps. nginx is a fine alternative. The guest
+hostname routes `/` to `guest-web`; the staff hostname routes `/login`, `/kitchen`, and the other
+SPA paths directly to `staff-web`; the owner hostname routes directly to `superadmin-web`.
+Each hostname proxies `/api` to the API and the guest hostname proxies `/realtime` to the WebSocket
+gateway. A failed PSP/PMS upstream returns a maintenance page per service.
 
 ### 2.2 Guest web (Next.js PWA)
 
@@ -72,6 +75,13 @@ not be on a global edge platform — a reason `14` §6 prefers `af-south-1` or i
 Single static SPA bundle (Vite + React), role-gated routes, served by Caddy. KDS =
 full-screen tablet route; runner = mobile route; manager = desktop. No SSR is needed behind
 a login, which keeps this image small — worthwhile on an appliance.
+
+### 2.3a Hotel Super Admin web
+
+A separate Vite SPA provides the owner command centre described in
+`15-super-admin-portal.md`. It has its own hostname and accepts only the hotel's MFA-protected
+`group_admin` identity. It uses the same hotel identity, RBAC and audit model as Staff, with a
+hotel-wide overview and control experience. There is no active cross-hotel tenant control plane.
 
 ### 2.4 API + WebSocket
 

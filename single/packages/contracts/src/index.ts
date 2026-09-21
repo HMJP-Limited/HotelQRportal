@@ -30,6 +30,7 @@ export * from './schemas/webhook.js';
 export * from './schemas/loyalty.js';
 export * from './schemas/warehouse.js';
 export * from './schemas/reservation.js';
+export * from './schemas/restaurant.js';
 export * from './direction.js';
 
 export { registry, openApiDocument } from './openapi.js';

@@ -19,6 +19,24 @@ function reflector(requiredRole = 'manager') {
 }
 
 describe('RolesGuard outlet scope', () => {
+  it('treats the hotel group administrator as the scoped staff super admin', async () => {
+    const guard = new RolesGuard(reflector('kitchen'), {} as PrismaClient);
+    await expect(
+      guard.canActivate(
+        context({
+          routeOptions: { url: '/api/v1/staff/property/:id/analytics' },
+          params: { id: 'property-a' },
+          query: {},
+          body: {},
+          user: {
+            id: 'super-admin-a',
+            roles: [{ role: 'group_admin', propertyId: 'property-a' }],
+          },
+        }),
+      ),
+    ).resolves.toBe(true);
+  });
+
   it('does not elevate an outlet-scoped assignment onto a property-wide route', async () => {
     const guard = new RolesGuard(reflector(), {} as PrismaClient);
     await expect(

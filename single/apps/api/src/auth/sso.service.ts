@@ -38,7 +38,17 @@ export class SsoService {
 
   status() {
     const issuer = this.config.get<string>('sso.issuer')?.replace(/\/$/, '') ?? '';
-    return { enabled: this.isConfigured(), issuer: issuer || null };
+    return {
+      enabled: this.isConfigured(),
+      issuer: issuer || null,
+      theme: this.config.get<string>('staff.authTheme') ?? 'aura',
+      hotelName: this.config.get<string>('hotel.brandName') ?? 'HotelQR',
+      passkeyEnabled: Boolean(
+        this.config.get<string>('staff.webauthnRpId') &&
+        this.config.get<string>('staff.webauthnOrigin'),
+      ),
+      badgeEnabled: this.config.get<boolean>('staff.badgeAuthEnabled') ?? false,
+    };
   }
 
   async start() {
@@ -212,7 +222,11 @@ export class SsoService {
 
   private defaultRole() {
     const role = this.required('sso.defaultRole');
-    if (!['property_admin', 'manager', 'kitchen', 'runner', 'front_desk'].includes(role)) {
+    if (
+      !['property_admin', 'manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'].includes(
+        role,
+      )
+    ) {
       throw new ServiceUnavailableException('SSO_DEFAULT_ROLE is invalid');
     }
     return role;

@@ -51,6 +51,75 @@ export class StaffService {
     });
   }
 
+  /** Mobile waiter board: only operational data required to serve and settle active tables. */
+  async getWaiterBoard(outletId: string) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { id: true, propertyId: true, nameI18n: true, isAcceptingOrders: true },
+    });
+    if (!outlet) throw new BadRequestException('Outlet not found');
+    const [orders, tables, requests] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          outletId,
+          isSynthetic: false,
+          status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] },
+        },
+        select: {
+          id: true,
+          number: true,
+          status: true,
+          revision: true,
+          totalMinor: true,
+          currency: true,
+          paymentMethod: true,
+          claimedByStaff: true,
+          placedAt: true,
+          table: { select: { id: true, label: true, section: true, seats: true } },
+          room: { select: { id: true, number: true, floor: true, wing: true } },
+          items: {
+            select: {
+              id: true,
+              menuItemSnapshot: true,
+              quantity: true,
+              status: true,
+              linePriceMinor: true,
+            },
+          },
+          payments: {
+            select: { id: true, status: true, amountMinor: true, refundedAmountMinor: true },
+            orderBy: { createdAt: 'desc' },
+          },
+        },
+        orderBy: { placedAt: 'asc' },
+      }),
+      this.prisma.table.findMany({
+        where: { outletId },
+        select: { id: true, label: true, section: true, seats: true },
+        orderBy: { label: 'asc' },
+      }),
+      this.prisma.serviceRequest.findMany({
+        where: { outletId, status: { in: ['open', 'claimed'] } },
+        select: {
+          id: true,
+          type: true,
+          details: true,
+          status: true,
+          createdAt: true,
+          assignedStaffId: true,
+          guestSession: {
+            select: {
+              table: { select: { id: true, label: true, section: true } },
+              room: { select: { id: true, number: true, floor: true, wing: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    return { outlet, orders, tables, requests, generatedAt: new Date().toISOString() };
+  }
+
   // ─── Kitchen KDS (FR-KT-001..010) ───
 
   /** GET /staff/outlet/:id/kds — active tickets excluding synthetic (FR-KT-010). */

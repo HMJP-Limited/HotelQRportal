@@ -1,6 +1,6 @@
 # 07 — Data Model (Overview)
 
-> **Doc control** — Status: Draft v1.2 · Owner: Platform lead · Last reviewed: 2026-08-10 ·
+> **Doc control** — Status: Draft v1.4 · Owner: Platform lead · Last reviewed: 2026-09-05 ·
 > Variant: single-tenant per-hotel (Nigeria). Changelog in `12-srs.md` §5.
 
 This is a logical data model — the entities, key fields, and relationships — not the final
@@ -52,7 +52,7 @@ stable-identifier rotation scheme in `FR-AC-006`.
 
 ### `Role` / `RoleAssignment`
 
-`Role` enum: `group_admin|property_admin|manager|kitchen|runner|front_desk`.
+`Role` enum: `group_admin|property_admin|manager|waiter|kitchen|bar|runner|front_desk`.
 `RoleAssignment`: `user_id`, `property_id`, `outlet_id?`, `role`, `scope`.
 
 ### `GuestSession`
@@ -95,10 +95,12 @@ languages must be human-vetted, never silently machine-translated.
 
 `id`, `modifier_group_id`, `name_i18n`, `price_delta_cents`, `allergen_tags[]`.
 
-### `Category`
+### `MenuCategory`
 
-`id`, `outlet_id?`, `name_i18n`, `sort_order`, `icon`. Items may belong to many categories
-via `CategoryItem`.
+`id`, `property_id`, `parent_id?`, `code`, `name_i18n`, `description_i18n?`, `sort_order`,
+`is_active`, timestamps. A property code is unique; the service prevents hierarchy cycles and
+deactivating a category with active children. `MenuItem.category_id?` assigns a dish to one
+navigation category while preserving an explicit uncategorised state.
 
 ### `OutletMenuItems` (the cross-table: which dishes an outlet serves + at what price)
 
@@ -196,6 +198,27 @@ receipt renders from this row.
 `printer_credentials_ref?`, `created_at`, `updated_at`. Credential fields accept only
 vault/managed-secret references; plaintext secrets are rejected and audit events record only
 whether a reference is configured.
+
+### `TableMerge` / `TableMergeMember` / `OrderLocationEvent`
+
+`TableMerge` records outlet, combined label, active/dissolved state, creator and dissolution
+evidence. `TableMergeMember` records join/leave timestamps; a partial unique index permits only one
+active membership per table. `OrderLocationEvent` records from/to table, actor, reason and time in
+an append-only table protected by database triggers.
+
+### Restaurant finance
+
+- `ExpenseCategory` and `Supplier` are property-scoped reference data.
+- `Expense` stores outlet/category/supplier/schedule/business-day references, incurred date,
+  integer-minor amount, ISO currency, payment method, reference, remarks, and the complete
+  draft/submission/decision evidence.
+- `RecurringExpense` stores frequency, interval, due window and next occurrence. The pair
+  `(recurring_expense_id, recurring_occurrence_on)` is unique.
+- `Budget` stores an inclusive period and optional outlet/category scope.
+- `BusinessDay` stores opening float and actor, immutable close figures, counted cash, variance and
+  closer. A partial unique index permits one open day per outlet.
+- `CashMovement` is append-only and stores signed paid-in/out, adjustment, or cash-expense movement
+  with actor/reason/reference. Database triggers reject update/delete.
 
 ## 4. QR & outlets
 

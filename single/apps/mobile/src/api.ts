@@ -24,7 +24,7 @@ export interface LoyaltySession {
   profile: LoyaltyProfile;
 }
 
-const configuredBase = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001';
+const configuredBase = process.env.EXPO_PUBLIC_API_URL ?? 'http://hotelqrportal-api:3001';
 export const API_URL = configuredBase.replace(/\/$/, '');
 
 export class ApiError extends Error {

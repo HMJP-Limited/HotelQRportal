@@ -1,8 +1,11 @@
-# HotelQR group SaaS deployment variant
+# Future HotelQR multi-property design record
 
-This directory defines the optional Phase 3 consolidation path. It deploys many HotelQR
-properties in one centrally operated cluster while retaining `propertyId` as the application
-tenant boundary.
+> **Not an active product or supported deployment mode.** HotelQR currently ships as one
+> hotel-owned installation. This directory preserves earlier multi-property research for a future
+> architecture cycle; none of it creates a second administration plane in the current product.
+
+This directory records a possible future consolidation path for many HotelQR properties in one
+centrally operated cluster while retaining `propertyId` as an application tenant boundary.
 
 ## Supported trust boundary
 
@@ -23,7 +26,7 @@ Within a group:
 - property listing and property creation apply the same group restriction;
 - provisioning creates the first property and group administrator atomically.
 
-## Components
+## Historical prototype components
 
 [`single/docker-compose.saas.yml`](../single/docker-compose.saas.yml) runs immutable API, guest, and
 edge images. It intentionally does not run PostgreSQL, Valkey, or S3-compatible storage: production
@@ -39,7 +42,7 @@ database migration -> tenant-boundary preflight -> replicated API -> replicated 
 The migration and preflight are one-shot gates. Application containers do not start if either
 fails. The optional provisioning job depends on migrations but is operator-triggered.
 
-## Operator quick start
+## Historical prototype procedure (do not use for the current product)
 
 1. Copy `single/saas.env.sample` to an operator-controlled `single/saas.env` and replace every
    placeholder from a vault or secret manager. Do not commit the resulting file.
@@ -87,5 +90,10 @@ provider certification, live identity interoperability, signed image provenance,
 a production burn-in. Those remain release gates in
 [`IMPLEMENTATION-STATUS.md`](../IMPLEMENTATION-STATUS.md) and the existing fleet runbooks.
 
-The single-hotel deployment remains the default. Choose this variant only when central operations
-and hotel-group scale justify the larger blast radius.
+The single-hotel deployment is the only current product. Reconsider this design only through a new
+approved architecture, security, migration, and product-scope decision.
+
+An eventual vendor-facing tenant/fleet console is a separate design concern; its security and
+ownership boundary is documented in
+[`15-future-fleet-control-plane.md`](15-future-fleet-control-plane.md). It is not enabled by the
+current single-hotel application.

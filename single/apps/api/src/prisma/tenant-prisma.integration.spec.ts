@@ -168,7 +168,7 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
     );
     const request = {
       headers: {
-        authorization: `Bearer ${guard.signJwt({ sub: user.id, type: 'access' })}`,
+        authorization: `Bearer ${guard.signJwt({ sub: user.id, type: 'access', av: user.authVersion })}`,
       },
     };
     const context = {
@@ -180,6 +180,14 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
     await withTenantRequest(async () => {
       await expect(guard.canActivate(context)).resolves.toBe(true);
       await expect(tenant.outlet.findMany()).resolves.toMatchObject([{ id: outletIds[0] }]);
+    });
+
+    await control.user.update({
+      where: { id: user.id },
+      data: { authVersion: { increment: 1 } },
+    });
+    await withTenantRequest(async () => {
+      await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 401 });
     });
   });
 

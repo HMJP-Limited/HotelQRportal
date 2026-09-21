@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "assessedAt": "2026-09-05",
+  "assessedAt": "2026-09-06",
   "srs": "docs-single/12-srs.md",
   "evidence": [
     {
@@ -186,9 +186,14 @@
       ],
       "paths": [
         "single/apps/api/src/admin",
+        "single/apps/api/src/auth/staff-setup.service.ts",
+        "single/apps/api/src/auth/staff-setup.integration.spec.ts",
+        "single/apps/api/src/auth/guards/roles.guard.spec.ts",
         "single/apps/api/src/integrations",
         "single/apps/api/prisma/migrations/20260905180000_property_integration_config/migration.sql",
         "single/apps/api/src/audit/audit.integration.spec.ts",
+        "single/apps/staff/src/routes/setup.tsx",
+        "single/apps/staff/src/routes/team.tsx",
         "single/apps/staff/src/routes/catalog.tsx",
         "single/apps/staff/src/routes/audit.tsx"
       ],
@@ -435,6 +440,34 @@
       "requirements": ["NFR-MAINT-005", "NFR-MAINT-007"],
       "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
+    },
+    {
+      "key": "fr-ro-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-RO-001",
+        "FR-RO-002",
+        "FR-RO-003",
+        "FR-RO-004",
+        "FR-RO-005",
+        "FR-RO-006",
+        "FR-RO-007",
+        "FR-RO-008",
+        "FR-RO-009",
+        "FR-RO-010"
+      ],
+      "paths": [
+        "single/apps/waiter-mobile",
+        "single/apps/kitchen-mobile",
+        "single/apps/bar-mobile",
+        "single/packages/operations-mobile",
+        "single/apps/staff/src/routes/restaurant.tsx",
+        "single/apps/staff/src/routes/finance.tsx",
+        "single/apps/guest/src/app/menu/page.tsx",
+        "single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts",
+        "single/apps/api/prisma/migrations/20260906010000_restaurant_operations"
+      ],
+      "note": "Independent role-bound native apps, menu/category and table operations, controlled expense/budget/report workflows, and append-only cash/location history have local build, contract, empty-database migration, and PostgreSQL acceptance evidence. Signed App Store/Play Store submissions remain an external credential gate."
     },
     {
       "key": "nfr-design-verified_local",

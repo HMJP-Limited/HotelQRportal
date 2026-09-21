@@ -237,11 +237,12 @@ Cloudflare Tunnel ingress must never target `localhost`, `127.0.0.1`, or an ephe
 IP. Run `cloudflared` on the HotelQR Docker network and use one stable, unique internal DNS name
 per public service:
 
-| Service                          | Docker-network origin             |
-| -------------------------------- | --------------------------------- |
-| Guest portal                     | `http://hotelqrportal-guest:3000` |
-| API, WebSocket, and PSP webhooks | `http://hotelqrportal-api:3001`   |
-| Staff/admin portal               | `http://hotelqrportal-staff:3002` |
+| Service                          | Docker-network origin                  |
+| -------------------------------- | -------------------------------------- |
+| Guest portal                     | `http://hotelqrportal-guest:3000`      |
+| API, WebSocket, and PSP webhooks | `http://hotelqrportal-api:3001`        |
+| Staff/admin portal               | `http://hotelqrportal-staff:3002`      |
+| Hotel Super Admin portal         | `http://hotelqrportal-superadmin:3003` |
 
 The development Compose file assigns these aliases explicitly. A containerized tunnel must join
 the `hotelqr-dev_default` network (or the corresponding explicitly named production network) so
@@ -260,7 +261,7 @@ chmod 400 token
 docker compose up -d
 ```
 
-In Cloudflare Zero Trust, create three public-hostname routes and assign the corresponding origins
+In Cloudflare Zero Trust, create four public-hostname routes and assign the corresponding origins
 from the table above. A connected tunnel with no public-hostname ingress configuration deliberately
 returns HTTP `503`.
 
@@ -530,7 +531,7 @@ procedure. The staff sign-in page shows company SSO only when the OIDC issuer, c
 secret, callback URI, and at least one allowed email domain are configured. Register this exact
 callback with the identity provider:
 
-`https://order.<hotelbrand>.com/api/v1/auth/sso/callback`
+`https://staff.<hotelbrand>.com/api/v1/auth/sso/callback`
 
 Set `SSO_OIDC_ISSUER`, `SSO_OIDC_CLIENT_ID`, `SSO_OIDC_CLIENT_SECRET`,
 `SSO_OIDC_REDIRECT_URI`, and `SSO_ALLOWED_EMAIL_DOMAINS`. Keep `SSO_AUTO_PROVISION=false` until
@@ -549,7 +550,26 @@ identity or financial/audit history. Rotate the SCIM token through the normal pe
 rollout, and validate create, update, deactivate, and re-activate in the IdP sandbox before live
 assignment.
 
-### 6.2 Public webhook operations
+### 6.2 Staff authentication theme, passkeys, and badges
+
+Generate a unique 32-or-more-character `SUPERADMIN_SETUP_TOKEN` for each hotel deployment. With
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` left blank, the unclaimed Staff Portal
+hands `/setup` to `SUPERADMIN_PUBLIC_ORIGIN`, where that token creates the first Hotel Super Admin
+exactly once.
+Complete authenticator enrollment, store the recovery codes, remove the setup token from the
+runtime secret set, and create all other staff through the Team workspace. The unattended
+bootstrap variables are an alternative for automated rollout; browser and unattended paths share
+the same database lock and permanently close after any Hotel Super Admin exists.
+
+Choose one of the four runtime themes with `STAFF_AUTH_THEME=aura|scan|prompt|workspace`. Enable
+staff lifecycle links with the exact HTTPS `STAFF_PUBLIC_ORIGIN`. Enable passkeys only after
+setting `STAFF_WEBAUTHN_RP_ID` and the exact HTTPS
+`STAFF_WEBAUTHN_ORIGIN`. Shared-terminal QR badges are separately gated by
+`STAFF_BADGE_AUTH_ENABLED=true`; leave it false until the hotel's issuance, loss, revocation, and
+managed-terminal procedures are approved. The full ceremony, threat model, and rollout checklist
+are in `16-staff-authentication.md`.
+
+### 6.3 Public webhook operations
 
 Create webhook subscriptions through the property administration API and transfer the one-time
 `whsec_…` value directly into the subscriber's secret store. HotelQR encrypts the stored value and

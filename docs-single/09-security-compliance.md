@@ -52,7 +52,12 @@
 - **SSO for groups:** SAML / OpenID Connect; JIT provisioning; SCIM for lifecycle.
 - **Least privilege + scope** (`RoleAssignment` includes `outletId?`); e.g. a kitchen user
   for the restaurant cannot see pool-bar tickets.
-- **MFA** required for any role with payment/refund/comp authority (TOTP / WebAuthn).
+- **MFA** required for any role with payment/refund/comp authority. TOTP and WebAuthn passkeys are
+  implemented; passkey ceremonies require authenticator user verification and one-use,
+  server-generated challenges (`16` §2).
+- **Shared-terminal badges** are optional, revocable 256-bit QR credentials protected by a
+  separately delivered scrypt-hashed PIN. A badge never bypasses TOTP for a privileged role, and
+  its QR secret is stored only as a digest (`16` §3).
 - **Step-up auth** for large refunds/voids/comps above policy threshold (re-enter
   password + possibly group-admin approval).
 - **Per-property scope within an instance** is derived from token claims and enforced in both the
@@ -170,6 +175,14 @@
   surface in a procurement security review.
 - **SAST/DAST**: language-appropriate security rules, Semgrep, and scheduled OWASP ZAP scans.
 - **CSRF**: cookie-based session + SameSite + double-submit token on mutating endpoints.
+- **Staff refresh credentials**: random, rotating, single-use refresh tokens are stored server-side
+  only as hashes and delivered to the browser only in a `Secure`, `HttpOnly`, `SameSite=Strict`,
+  staff-origin cookie. Staff JavaScript retains only the ten-minute access JWT in tab-scoped
+  session storage; refresh reuse revokes the entire token family.
+- **Authentication-log redaction**: authorization, refresh-cookie, step-up, and guest-session
+  headers are censored before request logs are emitted. Production emits structured JSON directly;
+  pretty-print transport is development-only. Invitation/reset secrets stay in URL fragments and
+  therefore never reach Cloudflare or origin request logs.
 - **File uploads** (menu photos, branding) validated by content sniffing, image-sanity
   checked, stored in private bucket, served via signed CDN URLs.
 

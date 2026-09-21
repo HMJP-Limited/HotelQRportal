@@ -3,16 +3,21 @@
 The application workspace is [`single/`](./single/) and the controlled product and
 technical documentation is in [`docs-single/`](./docs-single/).
 
+This repository's active product is one hotel-owned installation, not a shared SaaS tenant
+console. The dedicated Super Admin Portal is the Hotel Super Admin's whole-hotel command centre;
+the Staff Portal contains daily role-specific workflows. Both use the same hotel identity and
+RBAC model. The future multi-tenant design is documentation-only under `docs-saas/`.
+
 Start the local stack:
 
 ```sh
 make up
 ```
 
-If ports 3000–3002 are already in use:
+If ports 3000–3003 are already in use:
 
 ```sh
-HOTELQR_GUEST_PORT=3100 HOTELQR_API_PORT=3101 HOTELQR_STAFF_PORT=3102 make up
+HOTELQR_GUEST_PORT=3100 HOTELQR_API_PORT=3101 HOTELQR_STAFF_PORT=3102 HOTELQR_SUPERADMIN_PORT=3103 make up
 ```
 
 Run the repository gates:
@@ -35,6 +40,6 @@ The production fleet overlay and operator runbooks are under
 Portainer, backup, telemetry, and canary values; sample placeholders are intentionally
 rejected.
 
-The optional centrally operated, group-isolated SaaS variant is documented in
-[`docs-saas/`](./docs-saas/README.md). It consolidates properties belonging to one hotel group; it
-does not place unrelated legal operators behind shared cluster-level provider credentials.
+Future multi-property research is retained in [`docs-saas/`](./docs-saas/README.md) as a planning
+record only. It is not an active product, supported deployment mode, or second administration
+plane for this repository.

@@ -33,7 +33,9 @@ import { PrinterScheduler } from './printer.scheduler.js';
     BullModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => {
-        const valkeyUrl = new URL(config.get<string>('valkey.url') ?? 'redis://localhost:6379');
+        const valkeyUrl = new URL(
+          config.get<string>('valkey.url') ?? 'redis://hotelqrportal-valkey:6379',
+        );
 
         return {
           connection: {

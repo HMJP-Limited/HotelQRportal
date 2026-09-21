@@ -8,7 +8,7 @@ const config = {
     formats: ['image/avif', 'image/webp'],
   },
   async rewrites() {
-    const apiHost = process.env.API_URL ?? 'http://hotelqrportal:3001';
+    const apiHost = process.env.API_URL ?? 'http://hotelqrportal-api:3001';
     return [
       { source: '/api/:path*', destination: `${apiHost}/api/:path*` },
       { source: '/realtime', destination: `${apiHost}/realtime` },

@@ -11,7 +11,10 @@ const prisma = new PrismaClient();
 async function seed() {
   const signingSecret = process.env.QR_SIGNING_SECRET;
   if (!signingSecret) throw new Error('QR_SIGNING_SECRET is required');
-  const guestOrigin = (process.env.GUEST_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '');
+  const guestOrigin = (process.env.GUEST_ORIGIN ?? 'http://hotelqrportal-guest:3000').replace(
+    /\/$/,
+    '',
+  );
 
   let property = await prisma.property.findFirst({ where: { groupId: 'performance-fixture' } });
   if (!property) {
