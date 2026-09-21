@@ -1,232 +1,50 @@
-# HotelQR implementation status
+# Implementation status — reviewed 21 September 2026
 
-**Assessed:** 2026-09-05
+Evidence-qualified handoff, **not a production-readiness certificate**. The [README](README.md) lists all 106 defined product features and all 166 SRS requirements. Earlier status prose remains available in Git history and must not override this review.
 
-**Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
+## Established implementation
 
-## Current position
+Four applications exist: guest, staff, API and native rewards, plus shared contracts. Default Compose splits API/guest/edge; realtime and workers run within API. Staff is a compiled SPA served by edge. CI/release workflows and a remote already exist; older claims that these were missing are stale.
 
-Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
-implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
-promotion, KDS resilience, runner-guidance, staff scheduling/analytics, brand theming,
-display-currency, enterprise-identity, and public-webhook foundations are implemented. Phase 3/v2
-now includes all listed application slices and the optional group-isolated SaaS deployment variant.
-This is still a pre-production build: provider certification, central fleet services, a real canary
-property, and the release/rollback evidence that depends on those systems remain external launch
-gates. Phase 3/v2 remains in progress until that external evidence is complete.
+TOTP enrollment/challenge, encrypted authenticator secrets, fresh finance step-up and the audit viewer already exist. This pass corrects a nondeterministic encryption-tamper test, adds a real-MFA local fixture helper and makes staff API/Socket.IO proxies environment-aware. Production authentication/role guards are not weakened.
 
-## Verified locally
+The [capture manifest](docs-evidence/screenshot-manifest.json) records exact revision, workflow, route and image checksums. Rewards images are labelled React Native web previews, not Android/iOS acceptance. API images are real JSON responses; headless components have configuration/test evidence instead of invented dashboards.
 
-### Build and acceptance gates
+## Historical SRS register
 
-- Frozen pnpm install, formatting, ESLint, TypeScript, all five production builds, OpenAPI
-  generation, production-license policy, and the High/Critical production-dependency audit pass.
-  The remaining package advisory is Moderate.
-- 61 API unit tests, 5 shared-contract tests, 2 guest unit tests, 4 staff unit tests, and 59
-  PostgreSQL-backed acceptance tests pass.
-- Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
-  staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
-  manager scheduling/analytics, public WCAG checks, and authenticated WCAG checks across Catalog,
-  Kitchen, Runner, Manager, and Privacy.
-- Three production-mode Lighthouse runs pass the configured 4G performance, 2.5-second TTI/LCP,
-  accessibility, image, document, script, and total-transfer budgets.
-- The complete edge image builds from a clean Docker context. Its custom Caddy binary validates
-  with pinned Coraza/OWASP CRS and rate-limit modules. A local ZAP passive baseline reports zero
-  configured failures; CSP, HSTS, clickjacking, content-type, server-leak, and permissions checks
-  pass.
+Assessed **5 September 2026**: **141 verified_local, 10 implementation_gap, 12 pending_external, 3 not_applicable; total 166**. These records are not silently relabelled as fresh or production-verified. The 106 broader catalogue features are a separate review, not a percentage to combine with these totals.
 
-### Phase 0 and fleet foundations
+| Requirement | Open implementation |
+|---|---|
+| `NFR-DESIGN-002` | Strict ORM tenant middleware/RLS; scoped route guards alone do not meet the design requirement |
+| `FR-AC-009` | Complete per-property PMS/PSP/printer administration |
+| `FR-FE-010` | Property-level vaulted FIRS credentials/configuration lifecycle |
+| `FR-FE-011` | Complete disabled-FIRS administration/status visibility |
+| `FR-PA-003` | Authorize first and defer capture to the required delivery state |
+| `FR-KT-008` | Thermal/ESC-POS/CloudPRNT integration, retries and physical fallback |
+| `NFR-COMP-002` | Per-property allergen-standard configuration |
+| `NFR-COMP-006` | Property/record-class retention and financial archive policy |
+| `NFR-MAINT-003` | Correlation across HTTP, Socket.IO, jobs and providers |
+| `NFR-L10N-004` | RTL implementation/acceptance |
 
-- The Compose topology uses an advisory-locked one-shot migration gate, PostgreSQL 17, Valkey,
-  per-hotel environment configuration, Caddy, encrypted backup/WAL tooling, Diun, Portainer Edge,
-  and read-only/full synthetic boundaries.
-- Release workflows build multi-architecture GHCR images, create SPDX SBOMs and attestations,
-  scan with Trivy, run CodeQL/SCA/DAST, and promote an already-built semver manifest through the
-  canary/stable tracks.
-- The OTel collector scrubs PII on export. API/worker startup now initializes the Node OTel SDK
-  before application modules and supports OTLP HTTP traces and metrics with hotel/service labels.
-- Provisioning validates real domains, approved immutable image tracks, independently generated
-  secrets, FIRS/PSP/SMS configuration, VAPID, encrypted backups, and fleet control credentials.
-- A deterministic fleet runner plans canary, first-five, 25%, and 100% cohorts while always excluding
-  pinned hotels. Mutating rollout/rollback requires an exact typed confirmation and environment-held
-  token, checks pre-deploy health, waits for the migration-gated API to report the target immutable
-  version, stops on failure, and writes mode-0600 evidence for captain review.
+Read exact acceptance wording in the [SRS](docs-single/12-srs.md) and [register](docs-evidence/srs-evidence.json).
 
-### Sprint M-1 — catalog and QR menu
+## Additional findings
 
-- Property/outlet/room/table/catalog CRUD, versioned reviewed translations, structured allergens
-  and dietary tags, property-time-zone dayparts, stable HMAC QR references, server-side
-  rotation/revocation, and print-ready QR PDFs are implemented.
-- Signed guest sessions bind menu/item access to the resolved outlet. Valkey counters limit both a
-  QR reference and source network while preserving the 200-concurrent-session launch target.
-- The EN/Pidgin SSR guest menu supports filters, language switching, item details, and performance
-  telemetry without guest PII.
+Catalogue gaps include optional remember-me, complete category/search/quick-scroll navigation, full park/recall, multi-folio split parity, invitation/SAML/provider administration and printer hardware. Curated cross-sell is not a pairing engine; ranked delivery stops are not traffic-aware optimisation; concierge/spa requests are not a booking engine.
 
-### Sprint M-2 — commerce, settlement, PMS, and FIRS
+Legacy `single/docker-compose.dev.yml` references the retired `hotelqrportal` service; the [native setup](docs/getting-started.md) avoids that broken assumption. `/health/ready` is fixed rather than dependency-aware. Reviewed fixture logs contained request authorization headers; add production-safe sensitive-field redaction and regression tests before deployment. Do not commit raw diagnostic logs.
 
-- Modifier/note cart flows, allergen hard stops, integer-minor-unit pricing, tax-inclusive VAT
-  disclosure, service charge, scheduled placement data, idempotency, immutable snapshots, and
-  append-only revisions are implemented.
-- Paystack and Flutterwave hosted adapters implement signed webhooks, server-side verification,
-  reconciliation, and refunds. Room charge verifies an active stay and posts an idempotent local
-  folio. Serializable order creation now retries PostgreSQL write conflicts under bursts.
-- The FIRS provider interface includes a deterministic local adapter and NIBSS NInvoiceX
-  OAuth/IRN/UBL adapter, B2C reporting, B2B/B2G clearance gates, retry/DLQ/reconciliation, audited
-  override, immutable invoice payloads, and receipt QR/reference rendering.
-- SMS consent is append-only; phone data is AES-256-GCM encrypted, immediately removed on
-  withdrawal, and deleted by the retention worker.
+Native device installation, signing/distribution, platform SecureStore and push acceptance remain unproven by export/web preview.
 
-### Sprint M-3 — realtime kitchen and runner
+## CI and external acceptance
 
-- Socket.IO uses Valkey fan-out and authenticated property/outlet rooms. A reconnecting client can
-  replay persisted revisions; synthetic tickets are suppressed; Nest shutdown releases Socket.IO
-  servers and Valkey clients through the adapter lifecycle.
-- KDS supports accept/preparing/ready, per-item completion, rejection reasons, payment/folio
-  reversal, allergen/note emphasis, audible realtime updates, 86 toggles, and outlet pause.
-- Runner supports queue, atomic claim, on-the-way, delivered, guest status/ETA, Web Push, Termii,
-  and tip-after-delivery. The live lifecycle reaches revision 7.
-- A k6 acceptance run authenticated and held 120/120 staff WebSockets for 60 seconds with 100% of
-  checks passing and 472 ms connection p95.
+Pre-update CI run **35576985951** passed database integration, infrastructure and licence jobs but failed unit/browser/security jobs. The tamper test was unreliable, and password-only staff tests omitted required MFA. CodeQL reached upload but reported code scanning disabled for this private repository, preventing downstream scanning. This is not a clean security result or permission to skip SAST.
 
-### Sprint M-4 — management, privacy, and hardening
+Documentation run **35581333129** built all five workspaces and passed **79 unit tests**, integrity checks and SRS metadata validation. Its first capture attempt was incomplete; use the manifest's later successful run for published images. A screenshot run does not establish all CI checks passing. Mobile has no unit test files and is not counted as native coverage.
 
-- The manager live board exposes SLA breaches and realtime changes. Refund/void/comp requests are
-  idempotent, reasoned, audited, dual-controlled above a configurable threshold, and reconciled if
-  a provider side effect fails. Shift reports include gross/refund/net, AOV, void/comp rates,
-  delivery p50/p95, top items, and peak hours in the property time zone.
-- The privacy workspace provides a property-scoped consent register, staff DSAR export without
-  password/MFA/PSP secrets, and confirmed erasure that disables access and pseudonymizes related
-  operational/audit records without destroying retained financial records.
-- Edge hardening includes OWASP CRS, 2 MiB request limits, capacity-aware general and sensitive
-  rate zones, CSP/HSTS/COOP/CORP/permissions/frame/content-type headers, and origin header removal.
-- Automated WCAG A/AA scans cover the guest menu, staff login, manager, and privacy screens. The
-  audit fixed mobile navigation target overlap and insufficient muted-text contrast.
-- Reproducible k6 profiles cover 200 simultaneous QR/menu sessions, 120 authenticated sockets, and
-  a sustained 200 orders/hour. The 200-session run completed 400 HTTP requests with zero failures
-  and 1.98-second aggregate p95 in the local dev stack; an 18× order-rate smoke passed.
+Provider certification/live payments, SMS/push, PMS/FIRS, identity and storage need separate acceptance. Infrastructure availability/residency, restore/PITR, recovery objectives, load/4G, human translations, assistive technology and independent security assessment also remain external. No live provider transaction or production deployment was performed.
 
-### Phase 2/v1 — completed application slices
+## Next delivery order
 
-- Scheduled orders persist release times and stay out of KDS until release. Guests can repeat an
-  immutable prior order through current catalog/allergen checks, request service or a bill with
-  section routing and atomic staff claim, receive ready push notifications, and submit a
-  post-delivery rating.
-- Property-time-zone promotions support recurring and absolute windows, including overnight
-  windows and deterministic overlap resolution. Effective pricing is shared by menu, cart, and
-  order placement; same-outlet upsell/cross-sell recommendations are managed from the catalog.
-- KDS tickets auto-route to general/hot/cold/bar/pastry stations. Bounded daypart overrides expire
-  automatically, while browser-local offline actions replay deterministically and idempotently
-  after reconnect/resync.
-- Runner tickets include room floor/wing, section, written directions, and optional map links.
-  Missing/substituted delivery resolutions are durable and replay-safe; substitutes require an
-  explicit allergen acknowledgement and immutable snapshot, while missing items revise the order
-  financials and trigger idempotent card refunds or folio reversal/reposting.
-- Staff scheduling enforces active role/outlet scope, 15-minute to 24-hour bounds, and serializable
-  non-overlap under concurrent writes. Cancellation retains audit evidence. The manager analytics
-  dashboard reports property/outlet revenue, AOV, item and peak-hour performance, payment mix,
-  ratings, cart conversion/abandonment, and recommendation attachment while excluding synthetic
-  traffic.
-- Property admins can configure accessible guest brand colours, HTTP(S) logo/hero assets, and
-  audited display rates. Guest sessions infer or persist an enabled display currency, render it
-  consistently from menu through receipt, and disclose that settlement remains in the immutable
-  base currency. Existing orders also prevent a base-currency change.
-- Group IT can configure a fail-closed OIDC authorization-code flow with PKCE, server-held state,
-  verified-email/domain policy, one-time HotelQR token exchange, account linking, and optional
-  least-privilege JIT provisioning. Bearer-protected, property-scoped SCIM user create/list/get/
-  replace/patch/deactivate operations retain IdP external IDs and audit lifecycle changes. The
-  staff shell, login, and operational route headings, controls, guidance, states, and accessibility
-  attributes now persistently switch between English, Nigerian Pidgin, and French. Typed shell keys
-  remain the pattern for new screens; the compatibility boundary covers existing dynamic routes.
-- Property admins can create, disable, rotate, inspect, replay, and delete versioned public webhook
-  subscriptions without re-exposing stored secrets. Order, payment, and PMS changes enter a durable
-  outbox in the same database transaction, then deliver asynchronously with HMAC-SHA256 signatures,
-  exponential retry, and a queryable dead-letter state. HTTPS-only targets are DNS-checked and pinned
-  to the validated public address during connection to prevent private-network access and DNS rebinding.
-- The guest app installs as a PWA and warms the currently rendered menu plus hashed static assets for
-  read-only offline use. A new QR scan clears the prior menu snapshot, while carts, checkout, orders,
-  APIs, and receipts are never placed in Cache Storage. Eligible receipts can be downloaded as
-  self-contained PDFs through the same payment and FIRS clearance gates as the HTML receipt.
-
-### Phase 3/v2 — completed application slices
-
-- Card orders can be settled sequentially across up to ten hosted payment parts. Every part is
-  independently idempotent and provider-verified; the kitchen sees the order only after captured
-  net tender covers the total. Guests see captured and outstanding amounts and can resume the next
-  payment from the order screen.
-- Property-scoped loyalty accounts use scrypt-protected PINs, an immutable points ledger, atomic
-  balance reservation, configurable integer point valuation and earn rate, idempotent reasoned
-  admin adjustments, and one-time delivery awards. Redemption is represented as captured tender,
-  so points can fund all or part of checkout without mutating prices, tax, or receipt totals.
-- The Expo/React Native rewards app uses stable SDK 57 and produces a real Android Hermes bundle.
-  Guests sign in with a public hotel code and membership credentials; the PIN is exchanged once for
-  a random, revocable, expiring session whose token is hashed in PostgreSQL and stored only in the
-  device secure store. The native surface shows current value and recent ledger activity, refreshes
-  safely, revokes on sign-out, and hands ordering to the property's guest experience. Expo Doctor
-  passes all checks; signed store binaries remain an external credential gate.
-- Property admins can configure an HTTPS PMS or booking-engine reservation destination without
-  turning HotelQR into a reservation/check-in system. Authenticated QR guests and native members
-  receive the destination only when they choose the handoff. Aggregate events retain property,
-  source, and time—but no guest, member, session, room, or booking details—and the manager analytics
-  range reports total QR/native handoffs.
-- The no-app guest menu now opens durable housekeeping, towel, concierge, spa, waiter, and bill
-  requests from the same QR session. Structured quantity, details, and preferred spa time flow
-  through the existing section-routed, atomically claimed realtime queue and remain visible to
-  assigned staff through completion.
-- Runner queues now calculate a deterministic floor/section route and balance unclaimed stops
-  across the runners whose shifts are active, while keeping claimed work first. Optional proof
-  photos upload directly to per-hotel S3-compatible storage through ten-minute signed URLs, are
-  confirmed only after server-side content type and exact-size verification, and are deleted by a
-  retryable retention worker without storing photo bytes in PostgreSQL.
-- Guests and kitchen staff can exchange order-scoped allergy clarifications while the order is in
-  the active kitchen workflow. Messages are append-only, ownership/role scoped, capped, returned
-  without polymorphic sender IDs, and broadcast only to the order's authenticated guest room and
-  outlet kitchen room; history remains readable after the channel closes.
-- Property administrators can extract versioned, opaque-cursor pages for order events, payments,
-  service requests, and loyalty entries under at-least-once warehouse semantics. The export is
-  audited and explicitly omits guest/session/location free text, buyer/member identity, staff IDs,
-  credentials, idempotency material, and provider references/raw payloads.
-- The optional SaaS deployment variant consolidates the properties of one hotel group behind
-  replicated API/guest services and external TLS PostgreSQL, Valkey, and object storage. A one-shot
-  startup gate rejects ungrouped or foreign-group data; group-admin authorization, property/user
-  listing, property creation, and role-assignment referential integrity enforce the same boundary. Atomic tenant
-  provisioning and digest-pinned compose/runbook assets are included. Unrelated legal operators are
-  intentionally excluded while provider credentials remain cluster-level.
-- Staff access tokens remain short-lived, while refresh credentials are random opaque values stored
-  only as hashes. Refresh is single-use and atomic; reuse or logout revokes the whole token family,
-  inactive users cannot refresh, and the staff client persists each rotated replacement.
-
-## External and remaining gates
-
-- Git has no remote, so no GitHub-hosted CI run, GHCR publication, registry attestation inspection,
-  protected `main`/`production` environment, or read-only canary pull token exists yet.
-- Paystack, Flutterwave, NIBSS NInvoiceX, Termii, Web Push, and vendor PMS paths have not been
-  exercised with hotel-owned sandbox/live credentials. No provider-certified or live claim is
-  made. This build intentionally supports only `local_ledger`/`none` PMS until a connector can be
-  verified with a real hotel/vendor environment.
-- OIDC discovery/callback and SCIM interoperability have deterministic local coverage but have not
-  yet been certified against a hotel-owned identity provider tenant.
-- A canary VPS/property, Nigerian tax/provider onboarding, vault, backup bucket/KMS, Portainer
-  control plane, Diun receiver, and central OTLP/Loki/Tempo sink are not available in this
-  workspace. Therefore WAL arrival, point-in-time restore, migration-crossing rollback, fleet-scale
-  telemetry, and 48-hour canary burn-in cannot yet produce real external evidence.
-- The real FIRS canary smoke remains gated on merchant/provider credentials: B2C must reach
-  `reported` with receipt QR, and sandbox B2B/B2G must demonstrate clearance-gated folio issue.
-- The public hourly synthetic order remains disabled until a trusted synthetic credential can mark
-  the order server-side; the existing read-only probe and application suppression must not be
-  weakened by accepting a client-controlled `isSynthetic` flag.
-- The provider-dependent Phase 2/v1 gates and external Phase 3/v2 deployment evidence remain to be
-  completed and verified.
-
-## Ordered next work
-
-1. Close the remaining security/tenant-control gaps found by the SRS audit: mandatory MFA and
-   step-up, per-user abuse controls, append-only audit enforcement, and ORM-level tenant scoping.
-2. Close the remaining P0 application gaps: per-property integration/FIRS administration,
-   queryable audit history, deferred PSP capture, and thermal-printer fallback. Then address
-   property-level compliance retention/allergen policy, correlation propagation, and RTL.
-3. Finish Phase 2/v1 provider expansion by certifying additional licensed FIRS adapters against
-   provider-owned current schemas and credentials.
-4. Configure a Git remote and central non-production services, then run the committed supply-chain,
-   backup/PITR, telemetry, staged rollout, rollback, and FIRS canary gates with real credentials.
-5. Run `pnpm srs:release`; attach the external evidence and obtain SRS sign-off before declaring the
-   roadmap complete.
+Restore every required CI/security gate; repair development Compose, readiness and logging; close required/P0 SRS implementation gaps; complete broader partial features; obtain provider/infrastructure/device/security acceptance; then evaluate the actual release gate and a controlled hotel pilot. Documentation does not silently complete unfinished functionality.
