@@ -1,0 +1,52 @@
+name: Approved operations milestone
+
+on:
+  push:
+    branches: [feat/approved-ten-20260922]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: approved-ten-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - name: Install exact locked build tools
+        working-directory: single
+        run: pnpm install --frozen-lockfile
+      - name: Build all workspaces
+        working-directory: single
+        run: pnpm build
+      - name: Typecheck and unit tests
+        working-directory: single
+        run: |
+          pnpm typecheck
+          pnpm test:unit
+      - name: Package locked tooling for isolated offline verification
+        run: |
+          tar -czf "$RUNNER_TEMP/hotelqr-locked-tools.tgz" \
+            single/node_modules \
+            single/apps/api/node_modules single/apps/guest/node_modules \
+            single/apps/staff/node_modules single/apps/mobile/node_modules \
+            single/packages/contracts/node_modules single/packages/contracts/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotelqr-locked-tools
+          path: ${{ runner.temp }}/hotelqr-locked-tools.tgz
+          retention-days: 1
