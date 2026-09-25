@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { CreateServiceRequest, ServiceRequestType } from '@hotelqr/contracts';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { correlatedPayload } from '../telemetry/correlation.js';
 
 @Injectable()
 export class ServiceCallService {
@@ -130,8 +131,9 @@ export class ServiceCallService {
     request: { propertyId: string; outletId: string },
     response: ReturnType<ServiceCallService['response']>,
   ) {
-    this.gateway.server.to(`manager:${request.propertyId}`).emit(event, response);
-    this.gateway.server.to(`runner:${request.outletId}`).emit(event, response);
+    const payload = correlatedPayload(response);
+    this.gateway.server.to(`manager:${request.propertyId}`).emit(event, payload);
+    this.gateway.server.to(`runner:${request.outletId}`).emit(event, payload);
   }
 
   private response(request: {

@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "HotelQR Kitchen",
+    "slug": "hotelqr-kitchen",
+    "scheme": "hotelqr-kitchen",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.hotelqr.kitchen" },
+    "android": { "package": "com.hotelqr.kitchen" },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Allow HotelQR Kitchen to unlock your secure work session."
+        }
+      ]
+    ]
+  }
+}

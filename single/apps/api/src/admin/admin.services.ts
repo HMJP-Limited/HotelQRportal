@@ -39,6 +39,7 @@ import type {
   UpdatePromotion,
   UpdateRoom,
   UpdateTable,
+  UpdateAllergenPolicy,
 } from '@hotelqr/contracts';
 import { buildQrPdf } from './qr-pdf.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -52,7 +53,16 @@ export class AdminPropertyService {
   ) {}
 
   async list(user: StaffUserData) {
-    const propertyIds = [...new Set(user.roles.map((assignment) => assignment.propertyId))];
+    const propertyIds = [
+      ...new Set(
+        user.roles
+          .filter(
+            (assignment) =>
+              assignment.role === 'property_admin' || assignment.role === 'group_admin',
+          )
+          .map((assignment) => assignment.propertyId),
+      ),
+    ];
     const groupAdminPropertyIds = user.roles
       .filter((assignment) => assignment.role === 'group_admin')
       .map((assignment) => assignment.propertyId);
@@ -167,6 +177,52 @@ export class AdminPropertyService {
       targetId: id,
       before: { baseCurrency: property.baseCurrency, currencyDisplay: property.currencyDisplay },
       after: { baseCurrency: property.baseCurrency, currencyDisplay },
+    });
+    return updated;
+  }
+
+  async updateAllergenPolicy(id: string, input: UpdateAllergenPolicy, actorId: string) {
+    const property = await this.getById(id);
+    const enabled = new Set<string>(input.tags);
+    const menuItems = await this.prisma.menuItem.findMany({
+      where: { propertyId: id },
+      select: {
+        sku: true,
+        allergenTags: true,
+        modifierGroups: { select: { options: { select: { allergenTags: true } } } },
+      },
+    });
+    const incompatible = menuItems.flatMap((item) => {
+      const tags = [
+        ...item.allergenTags,
+        ...item.modifierGroups.flatMap((group) =>
+          group.options.flatMap((option) => option.allergenTags),
+        ),
+      ];
+      return tags.some((tag) => !enabled.has(tag)) ? [item.sku] : [];
+    });
+    if (incompatible.length) {
+      throw new BadRequestException({
+        error: {
+          code: 'ALLERGEN_POLICY_IN_USE',
+          message: `Remove allergens outside the new policy from: ${incompatible.slice(0, 10).join(', ')}`,
+          details: { skus: incompatible },
+        },
+      });
+    }
+    const updated = await this.prisma.property.update({
+      where: { id },
+      data: { allergenStandard: input.standard, allergenTags: input.tags },
+    });
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: id,
+      action: 'admin.allergen_policy.updated',
+      targetType: 'property',
+      targetId: id,
+      before: { standard: property.allergenStandard, tags: property.allergenTags },
+      after: { standard: input.standard, tags: input.tags },
     });
     return updated;
   }
@@ -298,7 +354,11 @@ export class AdminMenuItemService {
   async list(propertyId: string) {
     return this.prisma.menuItem.findMany({
       where: { propertyId },
-      include: { translations: true, modifierGroups: { include: { options: true } } },
+      include: {
+        category: true,
+        translations: true,
+        modifierGroups: { include: { options: true } },
+      },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -308,6 +368,7 @@ export class AdminMenuItemService {
       where: { id },
       include: {
         translations: { orderBy: [{ language: 'asc' }, { version: 'desc' }] },
+        category: true,
         modifierGroups: { include: { options: true } },
         outletMenuItems: true,
       },
@@ -327,11 +388,23 @@ export class AdminMenuItemService {
         error: { code: 'NOT_FOUND', message: 'Property not found' },
       });
     }
+    await this.assertCategory(data.propertyId, data.categoryId ?? null);
+    this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
     return this.prisma.menuItem.create({ data: data as any });
   }
 
   async update(id: string, data: UpdateMenuItem) {
-    await this.getById(id);
+    const item = await this.getById(id);
+    if (data.categoryId !== undefined) {
+      await this.assertCategory(item.propertyId, data.categoryId ?? null);
+    }
+    if (data.allergenTags) {
+      const property = await this.prisma.property.findUniqueOrThrow({
+        where: { id: item.propertyId },
+        select: { allergenTags: true },
+      });
+      this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
+    }
     return this.prisma.menuItem.update({ where: { id }, data: data as any });
   }
 
@@ -363,8 +436,24 @@ export class AdminMenuItemService {
     });
   }
 
+  private async assertCategory(propertyId: string, categoryId: string | null) {
+    if (!categoryId) return;
+    const category = await this.prisma.menuCategory.findUnique({ where: { id: categoryId } });
+    if (!category || category.propertyId !== propertyId || !category.isActive) {
+      throw new BadRequestException('Menu category must be active and belong to the property');
+    }
+  }
+
   async addModifierGroup(menuItemId: string, data: CreateModifierGroup) {
-    await this.getById(menuItemId);
+    const item = await this.getById(menuItemId);
+    const property = await this.prisma.property.findUniqueOrThrow({
+      where: { id: item.propertyId },
+      select: { allergenTags: true },
+    });
+    this.assertAllowedAllergens(
+      data.options.flatMap((option) => option.allergenTags),
+      property.allergenTags,
+    );
     return this.prisma.modifierGroup.create({
       data: {
         menuItemId,
@@ -382,6 +471,20 @@ export class AdminMenuItemService {
       },
       include: { options: true },
     });
+  }
+
+  private assertAllowedAllergens(selected: string[], allowed: string[]) {
+    const enabled = new Set(allowed);
+    const unsupported = [...new Set(selected.filter((tag) => !enabled.has(tag)))];
+    if (unsupported.length) {
+      throw new BadRequestException({
+        error: {
+          code: 'ALLERGEN_OUTSIDE_PROPERTY_POLICY',
+          message: `Allergens are outside the property's configured standard: ${unsupported.join(', ')}`,
+          details: { allergens: unsupported },
+        },
+      });
+    }
   }
 }
 
@@ -612,7 +715,12 @@ export class AdminUserService {
       }
     }
     return this.prisma.user.findMany({
-      where: { propertyId: { in: [...new Set(propertyIds)] } },
+      where: {
+        OR: [
+          { propertyId: { in: [...new Set(propertyIds)] } },
+          { roleAssignments: { some: { propertyId: { in: [...new Set(propertyIds)] } } } },
+        ],
+      },
       select: {
         id: true,
         propertyId: true,
@@ -620,13 +728,17 @@ export class AdminUserService {
         name: true,
         status: true,
         createdAt: true,
-        roleAssignments: true,
+        roleAssignments: { where: { propertyId: { in: [...new Set(propertyIds)] } } },
       },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  async create(data: CreateAdminUser, actorId?: string) {
+  async create(data: CreateAdminUser, actor: StaffUserData) {
+    const visiblePropertyIds = await this.visiblePropertyIds(actor);
+    if (!visiblePropertyIds.includes(data.propertyId)) {
+      throw new ForbiddenException('The property is outside your administration scope');
+    }
     const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
     if (!property) throw new NotFoundException('Property not found');
     const passwordHash = await hashPassword(data.password);
@@ -647,7 +759,7 @@ export class AdminUserService {
       },
     });
     await this.audit?.log({
-      actorId,
+      actorId: actor.id,
       actorType: 'staff',
       propertyId: data.propertyId,
       action: 'admin.user.created',
@@ -658,7 +770,15 @@ export class AdminUserService {
     return created;
   }
 
-  async assignRole(userId: string, data: AssignRole, actorId?: string) {
+  async assignRole(userId: string, data: AssignRole, actor: StaffUserData) {
+    await this.assertCanAdministerUser(actor, userId);
+    const visiblePropertyIds = await this.visiblePropertyIds(actor);
+    if (!visiblePropertyIds.includes(data.propertyId)) {
+      throw new ForbiddenException('The role property is outside your administration scope');
+    }
+    if (data.role === 'group_admin' && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a group administrator can grant group administration');
+    }
     const [user, property, outlet] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId } }),
       this.prisma.property.findUnique({ where: { id: data.propertyId } }),
@@ -683,7 +803,7 @@ export class AdminUserService {
       data: { userId, ...data },
     });
     await this.audit?.log({
-      actorId,
+      actorId: actor.id,
       actorType: 'staff',
       propertyId: data.propertyId,
       action: 'admin.role.assigned',
@@ -694,14 +814,41 @@ export class AdminUserService {
     return assignment;
   }
 
-  async removeRole(roleAssignmentId: string, actorId?: string) {
+  async removeRole(roleAssignmentId: string, actor: StaffUserData) {
     const existing = await this.prisma.roleAssignment.findUnique({
       where: { id: roleAssignmentId },
     });
     if (!existing) throw new NotFoundException('Role assignment not found');
+    await this.assertCanAdministerUser(actor, existing.userId);
+    const visiblePropertyIds = await this.visiblePropertyIds(actor);
+    if (!visiblePropertyIds.includes(existing.propertyId)) {
+      throw new ForbiddenException('The role property is outside your administration scope');
+    }
+    if (existing.role === 'group_admin' && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a group administrator can remove group administration');
+    }
+    if (existing.role === 'property_admin' || existing.role === 'group_admin') {
+      const replacement = await this.prisma.user.count({
+        where: {
+          id: { not: existing.userId },
+          status: 'active',
+          roleAssignments: {
+            some: {
+              propertyId: existing.propertyId,
+              role: { in: ['property_admin', 'group_admin'] },
+            },
+          },
+        },
+      });
+      if (!replacement) {
+        throw new ConflictException(
+          'Assign another active administrator before removing this role',
+        );
+      }
+    }
     const removed = await this.prisma.roleAssignment.delete({ where: { id: roleAssignmentId } });
     await this.audit?.log({
-      actorId,
+      actorId: actor.id,
       actorType: 'staff',
       propertyId: existing.propertyId,
       action: 'admin.role.removed',
@@ -712,8 +859,67 @@ export class AdminUserService {
     return removed;
   }
 
-  async getRoles(userId: string) {
-    return this.prisma.roleAssignment.findMany({ where: { userId } });
+  async getRoles(userId: string, actor: StaffUserData) {
+    await this.assertCanAdministerUser(actor, userId);
+    const visiblePropertyIds = await this.visiblePropertyIds(actor);
+    return this.prisma.roleAssignment.findMany({
+      where: { userId, propertyId: { in: visiblePropertyIds } },
+    });
+  }
+
+  private isGroupAdmin(actor: StaffUserData) {
+    return actor.roles.some((assignment) => assignment.role === 'group_admin');
+  }
+
+  private async assertCanAdministerUser(actor: StaffUserData, userId: string) {
+    const [visiblePropertyIds, target] = await Promise.all([
+      this.visiblePropertyIds(actor),
+      this.prisma.user.findUnique({
+        where: { id: userId },
+        include: { roleAssignments: true },
+      }),
+    ]);
+    if (!target) throw new NotFoundException('User not found');
+    const targetPropertyIds = new Set([
+      ...(target.propertyId ? [target.propertyId] : []),
+      ...target.roleAssignments.map((assignment) => assignment.propertyId),
+    ]);
+    if (
+      !targetPropertyIds.size ||
+      [...targetPropertyIds].some((propertyId) => !visiblePropertyIds.includes(propertyId))
+    ) {
+      throw new ForbiddenException('The user is outside your administration scope');
+    }
+    if (
+      !this.isGroupAdmin(actor) &&
+      target.roleAssignments.some((assignment) => assignment.role === 'group_admin')
+    ) {
+      throw new ForbiddenException('Only a group administrator can administer this user');
+    }
+  }
+
+  private async visiblePropertyIds(actor: StaffUserData) {
+    const direct = actor.roles
+      .filter(
+        (assignment) => assignment.role === 'property_admin' || assignment.role === 'group_admin',
+      )
+      .map((assignment) => assignment.propertyId);
+    const groupAnchors = actor.roles
+      .filter((assignment) => assignment.role === 'group_admin')
+      .map((assignment) => assignment.propertyId);
+    if (!groupAnchors.length) return [...new Set(direct)];
+    const anchors = await this.prisma.property.findMany({
+      where: { id: { in: groupAnchors } },
+      select: { groupId: true },
+    });
+    const groupIds = anchors.flatMap((property) => (property.groupId ? [property.groupId] : []));
+    const grouped = groupIds.length
+      ? await this.prisma.property.findMany({
+          where: { groupId: { in: groupIds } },
+          select: { id: true },
+        })
+      : [];
+    return [...new Set([...direct, ...grouped.map((property) => property.id)])];
   }
 }
 
@@ -734,7 +940,7 @@ export class AdminQrService {
     this.signingSecret =
       configuredSecret ?? 'hotelqr-development-qr-secret-change-before-production';
     this.guestOrigin = (
-      this.config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000'
+      this.config.get<string>('hotel.guestOrigin') ?? 'http://hotelqrportal-guest:3000'
     ).replace(/\/$/, '');
   }
 

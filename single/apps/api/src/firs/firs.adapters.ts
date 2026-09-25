@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
+import { correlationHeaders } from '../telemetry/correlation.js';
 
 export interface FirsInvoicePayload {
   merchantTin: string;
@@ -151,7 +152,7 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
     });
     const response = await this.fetcher(this.tokenUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: correlationHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
       body,
       signal: AbortSignal.timeout(15_000),
     });
@@ -163,11 +164,11 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
   private async request(path: string, token: string, body?: Record<string, unknown>) {
     const response = await this.fetcher(`${this.baseUrl.replace(/\/$/, '')}${path}`, {
       method: body ? 'POST' : 'GET',
-      headers: {
+      headers: correlationHeaders({
         Authorization: `Bearer ${token}`,
         businessId: this.businessId,
         'Content-Type': 'application/json',
-      },
+      }),
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(20_000),
     });

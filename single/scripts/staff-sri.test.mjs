@@ -17,7 +17,7 @@ test('injects and verifies SHA-384 integrity for staff entry assets', async () =
       writeFile(join(directory, 'assets/app.css'), style),
       writeFile(
         join(directory, 'index.html'),
-        '<script type="module" src="/staff/assets/app.js"></script><link rel="stylesheet" href="/staff/assets/app.css">',
+        '<script type="module" src="/assets/app.js"></script><link rel="stylesheet" href="/assets/app.css">',
       ),
     ]);
 

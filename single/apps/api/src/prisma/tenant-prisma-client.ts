@@ -1,0 +1,227 @@
+import { Prisma, PrismaClient } from '@prisma/client';
+import { addTenantProperty, currentTenantScope } from './tenant-context.js';
+
+type Where = Record<string, unknown>;
+
+const directPropertyModels = new Set([
+  'ReservationHandoff',
+  'Outlet',
+  'Room',
+  'RoleAssignment',
+  'StaffShift',
+  'MenuItem',
+  'MenuCategory',
+  'Order',
+  'LoyaltyAccount',
+  'ServiceRequest',
+  'ManagerActionRequest',
+  'WebhookSubscription',
+  'WebhookEvent',
+  'FirsProviderConfig',
+  'PropertyIntegrationConfig',
+  'AuditLog',
+  'FinancialArchive',
+  'PrintJob',
+  'ExpenseCategory',
+  'Supplier',
+  'RecurringExpense',
+  'Expense',
+  'Budget',
+  'BusinessDay',
+]);
+
+// These records are deliberately global: throttles are keyed only by a one-way
+// principal hash and idempotency records by an opaque, operation-specific scope.
+const explicitlyUnscopedModels = new Set(['StaffAuthThrottle', 'IdempotencyRecord']);
+
+const scopedOperations = new Set([
+  'findUnique',
+  'findUniqueOrThrow',
+  'findFirst',
+  'findFirstOrThrow',
+  'findMany',
+  'count',
+  'aggregate',
+  'groupBy',
+  'update',
+  'updateMany',
+  'delete',
+  'deleteMany',
+  'upsert',
+]);
+
+export class TenantPrismaClient extends PrismaClient {
+  constructor(options?: Prisma.PrismaClientOptions) {
+    super(options);
+    this.$use(tenantMiddleware);
+  }
+}
+
+export const tenantMiddleware: Prisma.Middleware = async (params, next) => {
+  const scope = currentTenantScope();
+  if (!scope || !params.model) return next(params);
+  const propertyIds = [...scope.propertyIds];
+  const boundary = tenantBoundary(params.model, propertyIds);
+  if (!boundary) {
+    if (explicitlyUnscopedModels.has(params.model)) return next(params);
+    throw new Error(`Tenant boundary is not defined for ${params.model}`);
+  }
+
+  if (params.action === 'create') {
+    if (params.model === 'Property') {
+      if (!scope.allowPropertyCreation) throw tenantViolation(params.model, 'create');
+      const result = await next(params);
+      const id = (result as { id?: unknown })?.id;
+      if (typeof id === 'string') addTenantProperty(id);
+      return result;
+    }
+    assertWriteScope(params.model, params.args?.data, scope.propertyIds);
+    return next(params);
+  }
+
+  if (params.action === 'createMany' || params.action === 'createManyAndReturn') {
+    if (params.model === 'Property') throw tenantViolation(params.model, params.action);
+    const rows = Array.isArray(params.args?.data) ? params.args.data : [params.args?.data];
+    for (const row of rows) assertWriteScope(params.model, row, scope.propertyIds);
+    return next(params);
+  }
+
+  if (!scopedOperations.has(params.action)) return next(params);
+  if (params.action === 'update' || params.action === 'updateMany') {
+    assertPropertyMutation(params.model, params.args?.data, scope.propertyIds);
+  }
+  if (params.action === 'upsert') {
+    assertWriteScope(params.model, params.args?.create, scope.propertyIds);
+    assertPropertyMutation(params.model, params.args?.update, scope.propertyIds);
+  }
+  const existingWhere = params.args?.where as Where | undefined;
+  params.args = {
+    ...(params.args ?? {}),
+    where: existingWhere
+      ? {
+          ...existingWhere,
+          AND: [...whereList(existingWhere.AND), boundary],
+        }
+      : boundary,
+  };
+  return next(params);
+};
+
+function tenantBoundary(model: string, propertyIds: string[]): Where | undefined {
+  const property = { propertyId: { in: propertyIds } };
+  const outlet = { outlet: property };
+  const order = { order: property };
+  const guestSession = { guestSession: { outlet: property } };
+  const user = {
+    user: {
+      OR: [property, { roleAssignments: { some: property } }],
+    },
+  };
+
+  if (model === 'Property') return { id: { in: propertyIds } };
+  if (model === 'User') {
+    return { OR: [property, { roleAssignments: { some: property } }] };
+  }
+  if (directPropertyModels.has(model)) return property;
+
+  switch (model) {
+    case 'Table':
+    case 'QrToken':
+    case 'Cart':
+    case 'TableMerge':
+      return outlet;
+    case 'TableMergeMember':
+      return { tableMerge: outlet };
+    case 'RoomStay':
+      return { room: property };
+    case 'MfaEnrollment':
+    case 'StaffRefreshSession':
+    case 'SsoLoginAttempt':
+    case 'StaffPasskey':
+    case 'StaffAuthChallenge':
+    case 'StaffBadge':
+    case 'StaffCredentialToken':
+    case 'StaffMfaRecoveryCode':
+      return user;
+    case 'MenuItemTranslation':
+    case 'ModifierGroup':
+      return { menuItem: property };
+    case 'ModifierOption':
+      return { modifierGroup: { menuItem: property } };
+    case 'OutletMenuItem':
+      return outlet;
+    case 'Promotion':
+      return { outletMenuItem: outlet };
+    case 'MenuRecommendation':
+      return { source: outlet };
+    case 'Availability86':
+      return { outletMenuItem: outlet };
+    case 'GuestSession':
+      return outlet;
+    case 'PushSubscription':
+      return guestSession;
+    case 'CartItem':
+      return { cart: outlet };
+    case 'MobileLoyaltySession':
+    case 'LoyaltyEntry':
+      return { account: property };
+    case 'OrderReview':
+    case 'OrderLocationEvent':
+    case 'DeliveryProof':
+    case 'AllergyMessage':
+    case 'OrderItem':
+    case 'DeliveryException':
+    case 'OrderEvent':
+    case 'Payment':
+    case 'PmsPosting':
+    case 'FirsInvoiceRecord':
+      return order;
+    case 'WebhookDelivery':
+      return { subscription: property };
+    case 'ConsentRecord':
+      return guestSession;
+    case 'CashMovement':
+      return { businessDay: property };
+    default:
+      return undefined;
+  }
+}
+
+function assertWriteScope(model: string, data: unknown, propertyIds: Set<string>) {
+  if (!data || typeof data !== 'object') throw tenantViolation(model, 'create');
+  if (model === 'User') {
+    const propertyId = scalarString((data as Where).propertyId);
+    if (propertyId && propertyIds.has(propertyId)) return;
+    throw tenantViolation(model, 'create');
+  }
+  if (!directPropertyModels.has(model)) return;
+  const propertyId = scalarString((data as Where).propertyId);
+  if (!propertyId || !propertyIds.has(propertyId)) throw tenantViolation(model, 'create');
+}
+
+function assertPropertyMutation(model: string, data: unknown, propertyIds: Set<string>) {
+  if (!data || typeof data !== 'object') return;
+  if (model === 'Property') return;
+  if (model !== 'User' && !directPropertyModels.has(model)) return;
+  const value = (data as Where).propertyId;
+  if (value === undefined) return;
+  const propertyId = scalarString(value);
+  if (!propertyId || !propertyIds.has(propertyId)) throw tenantViolation(model, 'update');
+}
+
+function scalarString(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && typeof (value as Where).set === 'string') {
+    return (value as Where).set as string;
+  }
+  return undefined;
+}
+
+function whereList(value: unknown): unknown[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+function tenantViolation(model: string, operation: string) {
+  return new Error(`Tenant scope rejected ${operation} on ${model}`);
+}

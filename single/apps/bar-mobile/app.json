@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "HotelQR Bar",
+    "slug": "hotelqr-bar",
+    "scheme": "hotelqr-bar",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "userInterfaceStyle": "dark",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.hotelqr.bar" },
+    "android": { "package": "com.hotelqr.bar" },
+    "plugins": [
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": true,
+          "faceIDPermission": "Allow HotelQR Bar to unlock your secure work session."
+        }
+      ]
+    ]
+  }
+}

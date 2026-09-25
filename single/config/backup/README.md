@@ -20,6 +20,15 @@ annual retention classes.
 - WAL-G PITR objects are intentionally not deleted by the logical-dump lifecycle. Define a
   separate, restore-tested WAL-G retention procedure before pruning a base-backup chain.
 
+The application also creates a purpose-built annual financial archive through the privacy
+worker. Configure `FINANCIAL_ARCHIVE_S3_BUCKET` as a versioned bucket with Object Lock
+enabled before the first upload; the worker requests AES-256/KMS encryption and GOVERNANCE
+retention through the property's `financialRecordDays`. On startup it idempotently catches
+up the prior completed calendar year, and thereafter runs every 2 January. Property admins
+can inspect integrity hashes/retention dates and trigger a completed year from the Catalog
+screen. This archive complements operational database backups; it does not replace restore
+drills or WAL retention.
+
 Example lifecycle installation:
 
 ```sh
@@ -35,11 +44,12 @@ attempt follows `BACKUP_RUN_ON_START` and the configured local schedule.
 
 ## Quarterly point-in-time restore drill
 
-Never run a drill against the production data volume. Use an isolated host or a dedicated
-named volume and a separately bound loopback port.
+Never run a drill against the production data volume. Use an isolated host, dedicated named
+volume, and dedicated Docker network with a unique internal DNS name.
 
 ```sh
 docker volume create hotelqr_restore_drill
+docker network create hotelqr-restore-drill
 
 docker run --rm --env-file hotel.env \
   -e RESTORE_TARGET_DIR=/restore/postgres \
@@ -48,12 +58,16 @@ docker run --rm --env-file hotel.env \
   "$HOTELQR_BACKUP_IMAGE" hotelqr-restore-prepare
 
 docker run --rm --name hotelqr-restore-drill \
+  --network hotelqr-restore-drill \
+  --network-alias hotelqr-restore-postgres \
   --env-file hotel.env \
   -e PGDATA=/restore/postgres \
   -v hotelqr_restore_drill:/restore \
-  -p 127.0.0.1:55432:5432 \
   "$HOTELQR_BACKUP_IMAGE" postgres -D /restore/postgres
 ```
+
+Run verification clients on `hotelqr-restore-drill` and connect to
+`hotelqr-restore-postgres:5432`; do not publish the restored database to the host.
 
 `hotelqr-restore-prepare` refuses any target outside `/restore` and refuses a non-empty
 target. It fetches the latest base backup, installs `restore_command`, adds

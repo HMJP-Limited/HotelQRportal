@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "sourceRevision": "a1355a50723af84aa13b87599f3db030f0c81532",
-  "runUrl": "https://github.com/atanunu/HotelQRportal/actions/runs/35583019375",
+  "runUrl": "https://github.com/HMJP-Limited/HotelQRportal/actions/runs/35583019375",
   "fixture": "Disposable local Performance Fixture Hotel; no real guests or live providers",
   "images": [
     {
@@ -104,7 +104,7 @@
       "file": "staff-login.png",
       "title": "Staff sign-in — no credentials shown",
       "kind": "application screenshot",
-      "route": "/staff/login",
+      "route": "/login",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -116,7 +116,7 @@
       "file": "staff-dashboard.png",
       "title": "Staff dashboard",
       "kind": "application screenshot",
-      "route": "/staff/",
+      "route": "/",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -128,7 +128,7 @@
       "file": "staff-catalog.png",
       "title": "Catalog, outlets and QR administration",
       "kind": "application screenshot",
-      "route": "/staff/catalog",
+      "route": "/catalog",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -140,7 +140,7 @@
       "file": "staff-kds.png",
       "title": "Kitchen display and live order queue",
       "kind": "application screenshot",
-      "route": "/staff/kds",
+      "route": "/kds",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -152,7 +152,7 @@
       "file": "staff-runner.png",
       "title": "Runner and service-request workspace",
       "kind": "application screenshot",
-      "route": "/staff/runner",
+      "route": "/runner",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -164,7 +164,7 @@
       "file": "staff-manager.png",
       "title": "Manager operations, approvals and analytics",
       "kind": "application screenshot",
-      "route": "/staff/manager",
+      "route": "/manager",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -176,7 +176,7 @@
       "file": "staff-privacy.png",
       "title": "Consent and privacy operations",
       "kind": "application screenshot",
-      "route": "/staff/privacy",
+      "route": "/privacy",
       "viewport": {
         "width": 1440,
         "height": 1000
@@ -188,7 +188,7 @@
       "file": "staff-audit.png",
       "title": "Immutable audit event viewer",
       "kind": "application screenshot",
-      "route": "/staff/audit",
+      "route": "/audit",
       "viewport": {
         "width": 1440,
         "height": 1000

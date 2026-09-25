@@ -1,8 +1,22 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { AllergenTagSchema, DietaryTagSchema, LanguageTagSchema } from '@hotelqr/contracts';
-import type { GenerateQrBatchResponse } from '@hotelqr/contracts';
+import {
+  AllergenTagSchema,
+  DietaryTagSchema,
+  DEFAULT_RETENTION_POLICY,
+  EU14_ALLERGENS,
+  LanguageTagSchema,
+  US9_ALLERGENS,
+} from '@hotelqr/contracts';
+import type {
+  AllergenStandard,
+  AllergenTag,
+  GenerateQrBatchResponse,
+  RetentionPolicy,
+  PropertyIntegrationConfig,
+  FirsProviderConfigInput,
+} from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
 import { isAuthenticated } from '../lib/auth.js';
 
@@ -33,6 +47,17 @@ interface Property {
     rates?: Record<string, string>;
     updatedAt?: string;
   } | null;
+  allergenStandard: AllergenStandard;
+  allergenTags: AllergenTag[];
+  retentionPolicy: RetentionPolicy | null;
+}
+interface FinancialArchive {
+  id: string;
+  calendarYear: number;
+  sha256: string;
+  sizeBytes: number;
+  recordCount: number;
+  retainedUntil: string;
 }
 interface Outlet {
   id: string;
@@ -48,7 +73,14 @@ interface MenuItem {
   baseNameI18n: Record<string, string>;
   allergenTags: string[];
   dietaryTags: string[];
+  categoryId?: string | null;
+  category?: { id: string; nameI18n: Record<string, string> } | null;
   translations: Array<{ language: string; version: number; status: string }>;
+}
+interface MenuCategory {
+  id: string;
+  nameI18n: Record<string, string>;
+  isActive: boolean;
 }
 interface OutletMenuItem {
   id: string;
@@ -123,6 +155,11 @@ function CatalogPage() {
     enabled: Boolean(propertyId),
     queryFn: () => api<MenuItem[]>(`/api/v1/admin/menu-items?propertyId=${propertyId}`),
   });
+  const menuCategories = useQuery({
+    queryKey: ['menu-categories', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () => api<MenuCategory[]>(`/api/v1/admin/menu-categories?propertyId=${propertyId}`),
+  });
   const outletMenu = useQuery({
     queryKey: ['outlet-menu', outletId],
     enabled: Boolean(outletId),
@@ -137,6 +174,24 @@ function CatalogPage() {
     queryKey: ['tables', outletId],
     enabled: Boolean(outletId),
     queryFn: () => api<Table[]>(`/api/v1/admin/tables?outletId=${outletId}`),
+  });
+  const financialArchives = useQuery({
+    queryKey: ['financial-archives', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<FinancialArchive[]>(`/api/v1/admin/properties/${propertyId}/financial-archives`),
+  });
+  const integrationConfig = useQuery({
+    queryKey: ['integration-config', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<PropertyIntegrationConfig>(`/api/v1/admin/properties/${propertyId}/integrations`),
+  });
+  const firsConfig = useQuery({
+    queryKey: ['firs-config', propertyId],
+    enabled: Boolean(propertyId),
+    queryFn: () =>
+      api<FirsProviderConfigInput>(`/api/v1/admin/properties/${propertyId}/integrations/firs`),
   });
   const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   const currentProperty = properties.data?.find((property) => property.id === propertyId);
@@ -177,6 +232,12 @@ function CatalogPage() {
         await queryClient.invalidateQueries({ queryKey: ['tables'] });
       if (variables.path.includes('/properties'))
         await queryClient.invalidateQueries({ queryKey: ['properties'] });
+      if (variables.path.includes('/financial-archives'))
+        await queryClient.invalidateQueries({ queryKey: ['financial-archives'] });
+      if (variables.path.includes('/integrations')) {
+        await queryClient.invalidateQueries({ queryKey: ['integration-config'] });
+        await queryClient.invalidateQueries({ queryKey: ['firs-config'] });
+      }
     },
     onError: (reason) => {
       setNotice('');
@@ -374,6 +435,58 @@ function CatalogPage() {
                   ))}
                 <button disabled={mutate.isPending}>Save display rates</button>
               </form>
+              <AllergenPolicyForm
+                key={`${currentProperty.id}-${currentProperty.allergenStandard}-${currentProperty.allergenTags.join(',')}`}
+                property={currentProperty}
+                pending={mutate.isPending}
+                save={(standard, tags) =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/allergen-policy`,
+                    method: 'PUT',
+                    body: { standard, tags },
+                  })
+                }
+              />
+              <RetentionPolicyForm
+                key={`${currentProperty.id}-${JSON.stringify(currentProperty.retentionPolicy)}`}
+                policy={currentProperty.retentionPolicy ?? DEFAULT_RETENTION_POLICY}
+                pending={mutate.isPending}
+                archives={financialArchives.data ?? []}
+                save={(body) =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/retention-policy`,
+                    method: 'PUT',
+                    body,
+                  })
+                }
+                archivePriorYear={() =>
+                  mutate.mutate({
+                    path: `/api/v1/admin/properties/${currentProperty.id}/financial-archives/${new Date().getUTCFullYear() - 1}`,
+                  })
+                }
+              />
+              {integrationConfig.data && firsConfig.data ? (
+                <IntegrationConfigForm
+                  key={`${currentProperty.id}-${JSON.stringify(integrationConfig.data)}-${JSON.stringify(firsConfig.data)}`}
+                  integration={integrationConfig.data}
+                  firs={firsConfig.data}
+                  pending={mutate.isPending}
+                  saveIntegration={(body) =>
+                    mutate.mutate({
+                      path: `/api/v1/admin/properties/${currentProperty.id}/integrations`,
+                      method: 'PUT',
+                      body,
+                    })
+                  }
+                  saveFirs={(body) =>
+                    mutate.mutate({
+                      path: `/api/v1/admin/properties/${currentProperty.id}/integrations/firs`,
+                      method: 'PUT',
+                      body,
+                    })
+                  }
+                />
+              ) : null}
             </div>
           ) : (
             <p className="panel-empty">Select a property to edit its guest experience.</p>
@@ -523,6 +636,7 @@ function CatalogPage() {
                   sku: form.get('sku'),
                   baseNameI18n: { en: form.get('name') },
                   baseDescI18n: { en: form.get('description') || '' },
+                  categoryId: form.get('categoryId') || null,
                   allergenTags: form.getAll('allergens'),
                   dietaryTags: form.getAll('dietary'),
                 },
@@ -536,6 +650,19 @@ function CatalogPage() {
             <label>
               Dish name
               <input name="name" required />
+            </label>
+            <label>
+              Category
+              <select name="categoryId">
+                <option value="">Uncategorised</option>
+                {(menuCategories.data ?? [])
+                  .filter((category) => category.isActive)
+                  .map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.nameI18n.en ?? Object.values(category.nameI18n)[0]}
+                    </option>
+                  ))}
+              </select>
             </label>
             <label className="span-2">
               Description
@@ -555,7 +682,7 @@ function CatalogPage() {
             <fieldset className="span-2">
               <legend>Structured allergens</legend>
               <div className="check-row">
-                {AllergenTagSchema.options.map((tag) => (
+                {(currentProperty?.allergenTags ?? AllergenTagSchema.options).map((tag) => (
                   <label key={tag}>
                     <input type="checkbox" name="allergens" value={tag} />
                     {tag.replaceAll('_', ' ')}
@@ -565,12 +692,13 @@ function CatalogPage() {
             </fieldset>
             <button disabled={!propertyId || mutate.isPending}>Create dish</button>
           </form>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} aria-label="Menu items">
             <table>
               <thead>
                 <tr>
                   <th>Dish</th>
                   <th>Tags</th>
+                  <th>Category</th>
                   <th>Translation</th>
                 </tr>
               </thead>
@@ -582,6 +710,28 @@ function CatalogPage() {
                       <span>{item.sku}</span>
                     </td>
                     <td>{[...item.dietaryTags, ...item.allergenTags].join(', ') || '—'}</td>
+                    <td>
+                      <select
+                        aria-label={`Category for ${item.baseNameI18n.en ?? item.sku}`}
+                        value={item.categoryId ?? ''}
+                        onChange={(event) =>
+                          mutate.mutate({
+                            path: `/api/v1/admin/menu-items/${item.id}`,
+                            method: 'PUT',
+                            body: { categoryId: event.target.value || null },
+                          })
+                        }
+                      >
+                        <option value="">Uncategorised</option>
+                        {(menuCategories.data ?? [])
+                          .filter((category) => category.isActive)
+                          .map((category) => (
+                            <option key={category.id} value={category.id}>
+                              {category.nameI18n.en ?? Object.values(category.nameI18n)[0]}
+                            </option>
+                          ))}
+                      </select>
+                    </td>
                     <td>
                       <TranslationForm
                         pending={mutate.isPending}
@@ -925,6 +1075,348 @@ function Panel({
       {children}
     </section>
   );
+}
+
+function AllergenPolicyForm({
+  property,
+  pending,
+  save,
+}: {
+  property: Property;
+  pending: boolean;
+  save: (standard: AllergenStandard, tags: AllergenTag[]) => void;
+}) {
+  const [standard, setStandard] = useState(property.allergenStandard);
+  const [tags, setTags] = useState<AllergenTag[]>(property.allergenTags);
+  const selectStandard = (next: AllergenStandard) => {
+    setStandard(next);
+    if (next === 'eu14') setTags([...EU14_ALLERGENS]);
+    if (next === 'us9') setTags([...US9_ALLERGENS]);
+  };
+  return (
+    <form
+      className="catalog-form allergen-policy-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save(standard, tags);
+      }}
+    >
+      <label>
+        Jurisdictional allergen standard
+        <select
+          value={standard}
+          onChange={(event) => selectStandard(event.currentTarget.value as AllergenStandard)}
+        >
+          <option value="eu14">EU-14</option>
+          <option value="us9">US-9</option>
+          <option value="custom">Other / custom</option>
+        </select>
+      </label>
+      <fieldset className="span-2">
+        <legend>Required structured allergens</legend>
+        <div className="check-row">
+          {AllergenTagSchema.options.map((tag) => (
+            <label key={tag}>
+              <input
+                type="checkbox"
+                checked={tags.includes(tag)}
+                disabled={standard !== 'custom'}
+                onChange={(event) =>
+                  setTags((current) =>
+                    event.currentTarget.checked
+                      ? [...current, tag]
+                      : current.filter((entry) => entry !== tag),
+                  )
+                }
+              />
+              {tag.replaceAll('_', ' ')}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="span-2 form-guidance">
+        Presets are complete and locked. Choose Other / custom only when the property's legal
+        jurisdiction requires a reviewed subset.
+      </p>
+      <button disabled={pending || tags.length === 0}>Save allergen policy</button>
+    </form>
+  );
+}
+
+const retentionFields = [
+  ['guestContactDays', 'Guest SMS contact', 1, 365],
+  ['deliveryProofDays', 'Delivery proof photos', 1, 365],
+  ['abandonedCartDays', 'Abandoned carts', 1, 365],
+  ['pushSubscriptionDays', 'Push subscriptions', 1, 730],
+  ['financialRecordDays', 'Financial records', 365, 7_300],
+  ['auditLogDays', 'Audit logs', 365, 7_300],
+] as const;
+
+function RetentionPolicyForm({
+  policy,
+  pending,
+  archives,
+  save,
+  archivePriorYear,
+}: {
+  policy: RetentionPolicy;
+  pending: boolean;
+  archives: FinancialArchive[];
+  save: (policy: RetentionPolicy) => void;
+  archivePriorYear: () => void;
+}) {
+  return (
+    <form
+      className="catalog-form retention-policy-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        save(
+          Object.fromEntries(
+            retentionFields.map(([field]) => [field, Number(form.get(field))]),
+          ) as unknown as RetentionPolicy,
+        );
+      }}
+    >
+      <div className="span-2 section-heading">
+        <strong>Data retention by record class</strong>
+        <span>Days retained; financial archives use immutable object-storage retention.</span>
+      </div>
+      {retentionFields.map(([field, label, min, max]) => (
+        <label key={field}>
+          {label}
+          <input
+            name={field}
+            type="number"
+            min={min}
+            max={max}
+            defaultValue={policy[field]}
+            required
+          />
+        </label>
+      ))}
+      <button disabled={pending}>Save retention policy</button>
+      <button type="button" className="secondary" disabled={pending} onClick={archivePriorYear}>
+        Archive prior financial year
+      </button>
+      <div className="span-2 form-guidance">
+        {archives.length
+          ? archives.map((archive) => (
+              <div key={archive.id}>
+                {archive.calendarYear}: {archive.recordCount} orders · {archive.sizeBytes} bytes ·
+                retained until {new Date(archive.retainedUntil).toLocaleDateString()} · SHA-256{' '}
+                {archive.sha256.slice(0, 12)}…
+              </div>
+            ))
+          : 'No annual financial archives have been generated yet.'}
+      </div>
+    </form>
+  );
+}
+
+function IntegrationConfigForm({
+  integration,
+  firs,
+  pending,
+  saveIntegration,
+  saveFirs,
+}: {
+  integration: PropertyIntegrationConfig;
+  firs: FirsProviderConfigInput;
+  pending: boolean;
+  saveIntegration: (config: PropertyIntegrationConfig) => void;
+  saveFirs: (config: FirsProviderConfigInput) => void;
+}) {
+  const [firsMode, setFirsMode] = useState(firs.mode);
+  const [firsProvider, setFirsProvider] = useState(firs.provider);
+  return (
+    <>
+      <form
+        className="catalog-form integration-config-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const printerProvider = form.get(
+            'printerProvider',
+          ) as PropertyIntegrationConfig['printerProvider'];
+          saveIntegration({
+            pmsProvider: form.get('pmsProvider') as PropertyIntegrationConfig['pmsProvider'],
+            pmsCredentialsRef: textOrNull(form.get('pmsCredentialsRef')),
+            pspProvider: form.get('pspProvider') as PropertyIntegrationConfig['pspProvider'],
+            pspCredentialsRef: textOrNull(form.get('pspCredentialsRef')),
+            printerProvider,
+            printerEndpoint:
+              printerProvider === 'none' ? null : textOrNull(form.get('printerEndpoint')),
+            printerCredentialsRef: textOrNull(form.get('printerCredentialsRef')),
+          });
+        }}
+      >
+        <div className="span-2 section-heading">
+          <strong>Property integrations</strong>
+          <span>Credential values are vault references only; secrets are never stored here.</span>
+        </div>
+        <label>
+          PMS provider
+          <select name="pmsProvider" defaultValue={integration.pmsProvider}>
+            <option value="none">Disabled</option>
+            <option value="local_ledger">Local ledger</option>
+            <option value="opera">Oracle OPERA</option>
+            <option value="protel">protel</option>
+          </select>
+        </label>
+        <VaultReferenceInput
+          name="pmsCredentialsRef"
+          label="PMS credential reference"
+          value={integration.pmsCredentialsRef}
+        />
+        <label>
+          PSP provider
+          <select name="pspProvider" defaultValue={integration.pspProvider}>
+            <option value="paystack">Paystack</option>
+            <option value="flutterwave">Flutterwave</option>
+            <option value="stripe">Stripe (deferred capture)</option>
+          </select>
+        </label>
+        <VaultReferenceInput
+          name="pspCredentialsRef"
+          label="PSP credential reference"
+          value={integration.pspCredentialsRef}
+        />
+        <label>
+          Kitchen printer
+          <select name="printerProvider" defaultValue={integration.printerProvider}>
+            <option value="none">Disabled</option>
+            <option value="epson_escpos">Epson ESC/POS</option>
+            <option value="star_escpos">Star ESC/POS</option>
+          </select>
+        </label>
+        <label>
+          Printer HTTPS endpoint
+          <input
+            name="printerEndpoint"
+            type="url"
+            defaultValue={integration.printerEndpoint ?? ''}
+            placeholder="https://printer-gateway.hotel.example/tickets"
+          />
+        </label>
+        <VaultReferenceInput
+          name="printerCredentialsRef"
+          label="Printer credential reference"
+          value={integration.printerCredentialsRef}
+        />
+        <button disabled={pending}>Save integrations</button>
+      </form>
+
+      <form
+        className="catalog-form firs-config-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          saveFirs({
+            mode: firsMode,
+            provider: firsMode === 'disabled' ? 'none' : firsProvider,
+            merchantTin: firsMode === 'disabled' ? null : textOrNull(form.get('merchantTin')),
+            credentialsRef: firsMode === 'disabled' ? null : textOrNull(form.get('credentialsRef')),
+            transmissionSchedule: form.get(
+              'transmissionSchedule',
+            ) as FirsProviderConfigInput['transmissionSchedule'],
+          });
+        }}
+      >
+        <div className="span-2 section-heading">
+          <strong>FIRS e-invoicing</strong>
+          <span>
+            {firsMode === 'disabled'
+              ? 'Disabled — receipts omit FIRS fields and no transmissions are queued.'
+              : `${firsMode === 'sandbox' ? 'Sandbox/test' : 'Live'} mode is active.`}
+          </span>
+        </div>
+        <label>
+          Mode
+          <select
+            value={firsMode}
+            onChange={(event) => {
+              const mode = event.currentTarget.value as FirsProviderConfigInput['mode'];
+              setFirsMode(mode);
+              if (mode === 'disabled') setFirsProvider('none');
+              if (mode === 'live') setFirsProvider('nibss_ninvoicex');
+              if (mode === 'sandbox' && firsProvider === 'none') setFirsProvider('local_sandbox');
+            }}
+          >
+            <option value="disabled">Disabled</option>
+            <option value="sandbox">Sandbox / test</option>
+            <option value="live">Live</option>
+          </select>
+        </label>
+        <label>
+          Provider
+          <select
+            value={firsProvider}
+            disabled={firsMode === 'disabled' || firsMode === 'live'}
+            onChange={(event) =>
+              setFirsProvider(event.currentTarget.value as FirsProviderConfigInput['provider'])
+            }
+          >
+            <option value="none">None</option>
+            <option value="local_sandbox">Local sandbox</option>
+            <option value="nibss_ninvoicex">NIBSS NInvoiceX</option>
+          </select>
+        </label>
+        <label>
+          Hotel TIN
+          <input
+            name="merchantTin"
+            defaultValue={firs.merchantTin ?? ''}
+            disabled={firsMode === 'disabled'}
+          />
+        </label>
+        <VaultReferenceInput
+          name="credentialsRef"
+          label="FIRS credential reference"
+          value={firs.credentialsRef}
+          disabled={firsMode === 'disabled' || firsProvider === 'local_sandbox'}
+        />
+        <label>
+          Transmission schedule
+          <select name="transmissionSchedule" defaultValue={firs.transmissionSchedule}>
+            <option value="immediate">Immediate</option>
+            <option value="24h">Within 24 hours</option>
+          </select>
+        </label>
+        <button disabled={pending}>Save FIRS configuration</button>
+      </form>
+    </>
+  );
+}
+
+function VaultReferenceInput({
+  name,
+  label,
+  value,
+  disabled = false,
+}: {
+  name: string;
+  label: string;
+  value: string | null;
+  disabled?: boolean;
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        name={name}
+        defaultValue={value ?? ''}
+        disabled={disabled}
+        placeholder="vault://hotel/property/integration"
+        autoComplete="off"
+      />
+    </label>
+  );
+}
+
+function textOrNull(value: FormDataEntryValue | null) {
+  const text = String(value ?? '').trim();
+  return text || null;
 }
 
 function TranslationForm({ save, pending }: { save: (body: unknown) => void; pending: boolean }) {

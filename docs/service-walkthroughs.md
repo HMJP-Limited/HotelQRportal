@@ -23,20 +23,20 @@ Payment return and external handoff routes require provider-specific acceptance;
 
 ## Staff web
 
-Sign in with password and real TOTP enrollment/challenge. The capture helper explicitly grants a scoped manager role only in a loopback, named fixture database; production role guards remain unchanged.
+Sign in with password and real TOTP enrollment/challenge. The capture helper explicitly grants a scoped manager role only in an isolated, named fixture database; production role guards remain unchanged.
 
 | Route | Responsibility |
 |---|---|
-| `/staff/login` | Authentication, locale preference and conditional SSO entry |
-| `/staff/` | Dashboard and workspace navigation |
-| `/staff/catalog` | Properties/outlets, menus, items, QR and administrative controls |
-| `/staff/kds` | Kitchen queue, ticket acceptance/progression and availability controls |
-| `/staff/runner` | Ready/claimed delivery work and service requests |
-| `/staff/manager` | Operations, approvals, staffing and analytics |
-| `/staff/privacy` | Consent, DSAR and privacy operations |
-| `/staff/audit` | Audit viewer |
+| `/login` | Authentication, locale preference and conditional SSO entry |
+| `/` | Dashboard and workspace navigation |
+| `/catalog` | Properties/outlets, menus, items, QR and administrative controls |
+| `/kds` | Kitchen queue, ticket acceptance/progression and availability controls |
+| `/runner` | Ready/claimed delivery work and service requests |
+| `/manager` | Operations, approvals, staffing and analytics |
+| `/privacy` | Consent, DSAR and privacy operations |
+| `/audit` | Audit viewer |
 
-The capture asserts successful KDS/ready-queue responses, displays the guest fixture order, and advances it using real kitchen controls before showing runner work. Empty historical registers are fixture states, not evidence that those services are missing. `/staff/sso/callback` is a transitional identity-provider route, not a separate dashboard.
+The capture asserts successful KDS/ready-queue responses, displays the guest fixture order, and advances it using real kitchen controls before showing runner work. Empty historical registers are fixture states, not evidence that those services are missing. `/sso/callback` is a transitional identity-provider route, not a separate dashboard.
 
 ## Rewards application
 

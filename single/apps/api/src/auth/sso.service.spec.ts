@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { SsoService } from './sso.service.js';
+import { CORRELATION_HEADER, runWithCorrelation } from '../telemetry/correlation.js';
 
 const settings = {
   issuer: 'https://identity.example',
@@ -89,16 +90,19 @@ describe('OIDC SSO authorization-code flow', () => {
       audit as never,
     );
 
-    const authorizationUrl = new URL(await service.start());
+    const authorizationUrl = new URL(await runWithCorrelation('sso-flow', () => service.start()));
     expect(authorizationUrl.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorizationUrl.searchParams.get('code_challenge')).toHaveLength(43);
-    const exchangeCode = await service.callback(
-      'provider-code',
-      authorizationUrl.searchParams.get('state')!,
+    const exchangeCode = await runWithCorrelation('sso-flow', () =>
+      service.callback('provider-code', authorizationUrl.searchParams.get('state')!),
     );
     expect(exchangeCode.length).toBeGreaterThanOrEqual(32);
     await expect(service.exchange(exchangeCode)).resolves.toEqual({ accessToken: 'access' });
     expect(auth.issueSession).toHaveBeenCalledWith('user-1', expect.any(Number));
+    const fetchMock = vi.mocked(fetch);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get(CORRELATION_HEADER)).toBe('sso-flow');
+    }
   });
 
   it('stays disabled until all server-side provider settings exist', () => {
@@ -108,6 +112,13 @@ describe('OIDC SSO authorization-code flow', () => {
       {} as never,
       {} as never,
     );
-    expect(service.status()).toEqual({ enabled: false, issuer: settings.issuer });
+    expect(service.status()).toEqual({
+      enabled: false,
+      issuer: settings.issuer,
+      theme: 'aura',
+      hotelName: 'HotelQR',
+      passkeyEnabled: false,
+      badgeEnabled: false,
+    });
   });
 });

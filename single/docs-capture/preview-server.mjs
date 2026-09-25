@@ -15,15 +15,15 @@ const types = {
   '.woff2': 'font/woff2',
 };
 createServer(async (req, res) => {
-  const pathname = new URL(req.url ?? '/', 'http://localhost:3003').pathname;
+  const pathname = new URL(req.url ?? '/', 'http://hotelqr-docs-mobile:3003').pathname;
   if (pathname.startsWith('/api/')) {
     const upstream = request(
       {
-        hostname: '127.0.0.1',
+        hostname: 'hotelqr-docs-api',
         port: 3001,
         path: req.url,
         method: req.method,
-        headers: { ...req.headers, host: 'localhost:3001' },
+        headers: { ...req.headers, host: 'hotelqr-docs-api:3001' },
       },
       (reply) => {
         res.writeHead(reply.statusCode ?? 502, reply.headers);
@@ -64,6 +64,6 @@ createServer(async (req, res) => {
     res.writeHead(404);
     res.end('Not found');
   }
-}).listen(3003, '127.0.0.1', () =>
-  console.log('Documentation mobile web preview listening on loopback:3003'),
+}).listen(3003, '0.0.0.0', () =>
+  console.log('Documentation mobile web preview listening on hotelqr-docs-mobile:3003'),
 );

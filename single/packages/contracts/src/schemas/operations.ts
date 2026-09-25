@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-export const SchedulableStaffRoleSchema = z.enum(['manager', 'kitchen', 'runner', 'front_desk']);
+export const SchedulableStaffRoleSchema = z.enum([
+  'manager',
+  'kitchen',
+  'bar',
+  'waiter',
+  'runner',
+  'front_desk',
+]);
 
 const StaffShiftFieldsSchema = z.object({
   userId: z.string().uuid(),

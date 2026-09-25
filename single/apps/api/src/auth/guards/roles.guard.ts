@@ -48,8 +48,8 @@ export class RolesGuard implements CanActivate {
       if (!assignment.outletId) return true;
       return Boolean(scope.outletId && assignment.outletId === scope.outletId);
     });
-    if (!hasRole && scope && requiredRoles.includes('group_admin')) {
-      hasRole = await this.hasGroupScope(user, scope.propertyId);
+    if (!hasRole && user.roles.some((assignment) => assignment.role === 'group_admin')) {
+      hasRole = scope ? await this.hasGroupScope(user, scope.propertyId) : true;
     }
     if (!hasRole) {
       throw new ForbiddenException({
@@ -65,9 +65,10 @@ export class RolesGuard implements CanActivate {
 
   private async hasGroupScope(user: StaffUserData, targetPropertyId: string) {
     const anchors = user.roles
-      .filter((assignment) => assignment.role === 'group_admin')
+      .filter((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
       .map((assignment) => assignment.propertyId);
     if (!anchors.length) return false;
+    if (anchors.includes(targetPropertyId)) return true;
     const properties = await this.prisma.property.findMany({
       where: { id: { in: [...anchors, targetPropertyId] } },
       select: { id: true, groupId: true },
@@ -75,7 +76,7 @@ export class RolesGuard implements CanActivate {
     const target = properties.find((property) => property.id === targetPropertyId);
     if (!target?.groupId) return false;
     return properties.some(
-      (property) => property.id !== targetPropertyId && property.groupId === target.groupId,
+      (property) => anchors.includes(property.id) && property.groupId === target.groupId,
     );
   }
 
@@ -89,7 +90,19 @@ export class RolesGuard implements CanActivate {
     const body = request.body ?? {};
 
     const explicitPropertyId = query.propertyId ?? body.propertyId;
-    if (explicitPropertyId) return { propertyId: String(explicitPropertyId) };
+    if (explicitPropertyId) {
+      const suppliedOutletId = query.outletId ?? body.outletId;
+      if (suppliedOutletId) {
+        const outlet = await this.prisma.outlet.findUnique({
+          where: { id: String(suppliedOutletId) },
+          select: { id: true, propertyId: true },
+        });
+        return outlet && outlet.propertyId === String(explicitPropertyId)
+          ? { propertyId: outlet.propertyId, outletId: outlet.id }
+          : null;
+      }
+      return { propertyId: String(explicitPropertyId) };
+    }
 
     const explicitRoomId =
       body.roomId ?? (/\/room-stays\/:roomId/.test(route) ? params.roomId : undefined);
@@ -167,6 +180,55 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true, outletId: true },
       });
       return serviceRequest;
+    }
+
+    if (/\/table-merges\/:id/.test(route) && params.id) {
+      const merge = await this.prisma.tableMerge.findUnique({
+        where: { id: String(params.id) },
+        select: { outlet: { select: { id: true, propertyId: true } } },
+      });
+      return merge ? { propertyId: merge.outlet.propertyId, outletId: merge.outlet.id } : null;
+    }
+
+    if (/\/menu-categories\/:id/.test(route) && params.id) {
+      return this.prisma.menuCategory.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true },
+      });
+    }
+
+    if (/\/finance\//.test(route) && params.id) {
+      const id = String(params.id);
+      if (/\/expense-categories\/:id/.test(route))
+        return this.prisma.expenseCategory.findUnique({
+          where: { id },
+          select: { propertyId: true },
+        });
+      if (/\/suppliers\/:id/.test(route))
+        return this.prisma.supplier.findUnique({ where: { id }, select: { propertyId: true } });
+      if (/\/expenses\/:id/.test(route)) {
+        const expense = await this.prisma.expense.findUnique({
+          where: { id },
+          select: { propertyId: true, outletId: true },
+        });
+        return expense
+          ? { propertyId: expense.propertyId, outletId: expense.outletId ?? undefined }
+          : null;
+      }
+      if (/\/recurring-expenses\/:id/.test(route))
+        return this.prisma.recurringExpense.findUnique({
+          where: { id },
+          select: { propertyId: true },
+        });
+      if (/\/budgets\/:id/.test(route))
+        return this.prisma.budget.findUnique({ where: { id }, select: { propertyId: true } });
+      if (/\/business-days\/:id/.test(route)) {
+        const day = await this.prisma.businessDay.findUnique({
+          where: { id },
+          select: { propertyId: true, outletId: true },
+        });
+        return day ?? null;
+      }
     }
 
     if (/\/shifts\/:id/.test(route) && params.id) {

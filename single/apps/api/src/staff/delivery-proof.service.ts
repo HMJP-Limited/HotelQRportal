@@ -17,6 +17,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { CreateDeliveryProofUpload } from '@hotelqr/contracts';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
+import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
 
 export const DELIVERY_PROOF_STORE = Symbol('DELIVERY_PROOF_STORE');
 
@@ -99,6 +100,7 @@ export class DeliveryProofService {
     @Optional()
     @Inject(DELIVERY_PROOF_STORE)
     private readonly store = new S3ProofObjectStore(config),
+    @Optional() private readonly retentionPolicy?: RetentionPolicyService,
   ) {
     this.prefix = (config.get<string>('deliveryProof.prefix') ?? 'delivery-proofs').replace(
       /^\/+|\/+$/g,
@@ -137,7 +139,10 @@ export class DeliveryProofService {
       input.contentType
     ];
     const objectKey = `${this.prefix}/${order.propertyId}/${order.id}/${randomUUID()}.${extension}`;
-    const expiresAt = new Date(Date.now() + this.retentionDays * 86_400_000);
+    const retentionDays = this.retentionPolicy
+      ? (await this.retentionPolicy.get(order.propertyId)).deliveryProofDays
+      : this.retentionDays;
+    const expiresAt = new Date(Date.now() + retentionDays * 86_400_000);
     const uploadUrl = await this.store.createUploadUrl(
       objectKey,
       input.contentType,

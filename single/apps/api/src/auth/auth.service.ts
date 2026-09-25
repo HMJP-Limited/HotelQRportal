@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
@@ -9,11 +10,21 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { verifyPassword } from './password.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { MfaService } from './mfa.service.js';
+import { authLookupDigest } from './auth-digest.js';
 
 export const MFA_ROLES = new Set(['manager', 'property_admin', 'group_admin']);
+const AUTH_FAILURE_WINDOW_MS = 15 * 60_000;
+const AUTH_LOCK_DURATION_MS = 15 * 60_000;
+const AUTH_FAILURE_LIMIT = 5;
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// A syntactically valid, fixed hash keeps unknown-principal password checks on the same scrypt path.
+const DUMMY_PASSWORD_HASH =
+  'scrypt$cHJvZHVjdGlvbi10aW1pbmc$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly jwtGuard: JwtAuthGuard,
@@ -22,36 +33,50 @@ export class AuthService {
 
   /** Staff login — validates password and enforces TOTP where required. */
   async login(email: string, password: string, mfaCode?: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const throttleKey = `password:${normalizedEmail}`;
     const user = await this.prisma.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
       include: { roleAssignments: true },
     });
 
-    if (!user || user.status !== 'active') {
-      throw new UnauthorizedException({
-        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
-      });
+    if (await this.isCredentialLocked(throttleKey)) {
+      await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+      return this.invalidCredentials();
     }
-
-    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
-      throw new UnauthorizedException({
-        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
-      });
+    const passwordMatches = await verifyPassword(
+      password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+    );
+    if (!user || user.status !== 'active' || !user.passwordHash || !passwordMatches) {
+      if (user) await this.recordCredentialFailure(throttleKey);
+      return this.invalidCredentials();
     }
     const mfaRequired =
       Boolean(user.mfaSecret) ||
       user.roleAssignments.some((assignment) => MFA_ROLES.has(assignment.role));
     if (mfaRequired && !user.mfaSecret) {
+      await this.clearCredentialFailures(throttleKey);
       throw new ForbiddenException({
         error: { code: 'MFA_ENROLLMENT_REQUIRED', message: 'Authenticator enrollment is required' },
       });
     }
-    if (mfaRequired && (!mfaCode || !this.mfa.verify(this.mfa.decrypt(user.mfaSecret!), mfaCode))) {
+    if (mfaRequired && !mfaCode) {
       throw new UnauthorizedException({
-        error: { code: 'MFA_REQUIRED', message: 'A valid authenticator code is required' },
+        error: { code: 'MFA_REQUIRED', message: 'An authenticator or recovery code is required' },
+      });
+    }
+    if (mfaRequired && !(await this.verifyMfaCode(user.id, user.mfaSecret!, mfaCode!))) {
+      await this.recordCredentialFailure(throttleKey);
+      throw new UnauthorizedException({
+        error: {
+          code: 'MFA_REQUIRED',
+          message: 'A valid authenticator or recovery code is required',
+        },
       });
     }
 
+    await this.clearCredentialFailures(throttleKey);
     return this.issueSession(user.id, mfaRequired ? Date.now() : undefined);
   }
 
@@ -72,20 +97,32 @@ export class AuthService {
       });
     }
     const accessToken = this.jwtGuard.signJwt(
-      { sub: user.id, email: user.email, type: 'access', ...(mfaAt ? { mfaAt } : {}) },
+      {
+        sub: user.id,
+        email: user.email,
+        type: 'access',
+        av: user.authVersion,
+        ...(mfaAt ? { mfaAt } : {}),
+      },
       600, // 10 minutes
     );
 
     const refreshToken = this.newRefreshToken();
-    await this.prisma.staffRefreshSession.create({
-      data: {
-        userId: user.id,
-        familyId: randomUUID(),
-        tokenHash: this.hashRefreshToken(refreshToken),
-        expiresAt: new Date(Date.now() + 7 * 86_400_000),
-        mfaAt: mfaAt ? new Date(mfaAt) : undefined,
-      },
-    });
+    await this.prisma.$transaction([
+      this.prisma.staffRefreshSession.create({
+        data: {
+          userId: user.id,
+          familyId: randomUUID(),
+          tokenHash: this.hashRefreshToken(refreshToken),
+          expiresAt: new Date(Date.now() + 7 * 86_400_000),
+          mfaAt: mfaAt ? new Date(mfaAt) : undefined,
+        },
+      }),
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { lastAuthenticatedAt: new Date() },
+      }),
+    ]);
 
     return {
       accessToken,
@@ -119,6 +156,7 @@ export class AuthService {
         expiresAt: new Date(Date.now() + 10 * 60_000),
       },
     });
+    await this.clearCredentialFailures(`password:${user.email}`);
     return enrollment;
   }
 
@@ -130,18 +168,28 @@ export class AuthService {
     if (!enrollment) throw new BadRequestException('MFA enrollment is missing or expired');
     const secret = this.mfa.decrypt(enrollment.secretEnvelope);
     if (!this.mfa.verify(secret, code)) {
+      await this.recordCredentialFailure(`password:${user.email}`);
       throw new UnauthorizedException({
         error: { code: 'INVALID_MFA', message: 'Authenticator code is invalid' },
       });
     }
+    const recoveryCodes = Array.from({ length: 10 }, () => this.newRecoveryCode());
     await this.prisma.$transaction([
       this.prisma.user.update({
         where: { id: user.id },
         data: { mfaSecret: this.mfa.encrypt(secret) },
       }),
       this.prisma.mfaEnrollment.delete({ where: { userId: user.id } }),
+      this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
+      this.prisma.staffMfaRecoveryCode.createMany({
+        data: recoveryCodes.map((recoveryCode) => ({
+          userId: user.id,
+          codeHash: this.hashRecoveryCode(user.id, recoveryCode),
+        })),
+      }),
     ]);
-    return this.issueSession(user.id, Date.now());
+    await this.clearCredentialFailures(`password:${user.email}`);
+    return { ...(await this.issueSession(user.id, Date.now())), recoveryCodes };
   }
 
   async stepUp(userId: string, code?: string, mfaAt?: number) {
@@ -157,9 +205,9 @@ export class AuthService {
           error: { code: 'MFA_CODE_REQUIRED', message: 'A fresh authenticator code is required' },
         });
       }
-      if (!this.mfa.verify(this.mfa.decrypt(user.mfaSecret), code)) {
+      if (!(await this.verifyMfaCode(user.id, user.mfaSecret, code))) {
         throw new UnauthorizedException({
-          error: { code: 'INVALID_MFA', message: 'Authenticator code is invalid' },
+          error: { code: 'INVALID_MFA', message: 'Authenticator or recovery code is invalid' },
         });
       }
     } else if (!mfaAt || mfaAt > Date.now() + 30_000 || Date.now() - mfaAt > 5 * 60_000) {
@@ -245,11 +293,22 @@ export class AuthService {
               sub: session.user.id,
               email: session.user.email,
               type: 'access',
+              av: session.user.authVersion,
               ...(session.mfaAt ? { mfaAt: session.mfaAt.getTime() } : {}),
             },
             600,
           ),
           refreshToken: nextToken,
+          user: {
+            id: session.user.id,
+            email: session.user.email,
+            name: session.user.name,
+            roles: session.user.roleAssignments.map((assignment) => ({
+              role: assignment.role,
+              propertyId: assignment.propertyId,
+              outletId: assignment.outletId,
+            })),
+          },
         };
       });
       if (!rotated) return this.invalidRefresh();
@@ -274,9 +333,87 @@ export class AuthService {
     return { revoked: true };
   }
 
+  async verifyMfaCode(userId: string, secretEnvelope: string, code: string) {
+    if (/^\d{6}$/.test(code)) return this.mfa.verify(this.mfa.decrypt(secretEnvelope), code);
+    const normalized = code.trim().toUpperCase();
+    if (!/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(normalized)) return false;
+    const now = new Date();
+    const consumed = await this.prisma.staffMfaRecoveryCode.updateMany({
+      where: {
+        userId,
+        codeHash: this.hashRecoveryCode(userId, normalized),
+        consumedAt: null,
+      },
+      data: { consumedAt: now },
+    });
+    return consumed.count === 1;
+  }
+
+  async isCredentialLocked(principal: string) {
+    const state = await this.prisma.staffAuthThrottle.findUnique({
+      where: { principalHash: this.hashPrincipal(principal) },
+    });
+    return Boolean(state?.lockedUntil && state.lockedUntil > new Date());
+  }
+
+  async recordCredentialFailure(principal: string) {
+    const principalHash = this.hashPrincipal(principal);
+    const now = new Date();
+    // A single PostgreSQL upsert keeps parallel attempts from losing increments.
+    const [state] = await this.prisma.$queryRaw<
+      Array<{ failedAttempts: number; lockedUntil: Date | null }>
+    >`
+      INSERT INTO "staff_auth_throttles"
+        ("principalHash", "failedAttempts", "windowStartedAt", "lockedUntil", "updatedAt")
+      VALUES (${principalHash}, 1, ${now}, NULL, ${now})
+      ON CONFLICT ("principalHash") DO UPDATE SET
+        "failedAttempts" = CASE
+          WHEN "staff_auth_throttles"."windowStartedAt" <= ${new Date(now.getTime() - AUTH_FAILURE_WINDOW_MS)}
+            THEN 1
+          ELSE "staff_auth_throttles"."failedAttempts" + 1
+        END,
+        "windowStartedAt" = CASE
+          WHEN "staff_auth_throttles"."windowStartedAt" <= ${new Date(now.getTime() - AUTH_FAILURE_WINDOW_MS)}
+            THEN ${now}
+          ELSE "staff_auth_throttles"."windowStartedAt"
+        END,
+        "lockedUntil" = CASE
+          WHEN "staff_auth_throttles"."windowStartedAt" <= ${new Date(now.getTime() - AUTH_FAILURE_WINDOW_MS)}
+            THEN NULL
+          WHEN "staff_auth_throttles"."failedAttempts" + 1 >= ${AUTH_FAILURE_LIMIT}
+            THEN ${new Date(now.getTime() + AUTH_LOCK_DURATION_MS)}
+          ELSE "staff_auth_throttles"."lockedUntil"
+        END,
+        "updatedAt" = ${now}
+      RETURNING "failedAttempts", "lockedUntil"
+    `;
+    if (state?.failedAttempts === AUTH_FAILURE_LIMIT && state.lockedUntil) {
+      this.logger.warn({
+        event: 'security.staff_credential_locked',
+        severity: 'warning',
+        credentialKind: principal.startsWith('badge:') ? 'staff_badge' : 'staff_account',
+        principalHash,
+        failedAttempts: state.failedAttempts,
+        lockedUntil: state.lockedUntil.toISOString(),
+      });
+    }
+  }
+
+  clearCredentialFailures(principal: string) {
+    return this.prisma.staffAuthThrottle.deleteMany({
+      where: { principalHash: this.hashPrincipal(principal) },
+    });
+  }
+
   private invalidRefresh(): never {
     throw new UnauthorizedException({
       error: { code: 'INVALID_REFRESH', message: 'Refresh token is invalid or expired' },
+    });
+  }
+
+  private invalidCredentials(): never {
+    throw new UnauthorizedException({
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
     });
   }
 
@@ -288,19 +425,37 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
+  private hashPrincipal(principal: string) {
+    return authLookupDigest(principal.trim().toLowerCase());
+  }
+
+  private hashRecoveryCode(userId: string, code: string) {
+    return authLookupDigest(`${userId}:${code.trim().toUpperCase()}`);
+  }
+
+  private newRecoveryCode() {
+    const bytes = randomBytes(12);
+    const value = Array.from(bytes, (byte) => RECOVERY_ALPHABET[byte & 31]).join('');
+    return `${value.slice(0, 4)}-${value.slice(4, 8)}-${value.slice(8, 12)}`;
+  }
+
   private async requirePassword(email: string, password: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    const throttleKey = `password:${normalizedEmail}`;
     const user = await this.prisma.user.findUnique({
-      where: { email: email.trim().toLowerCase() },
+      where: { email: normalizedEmail },
     });
-    if (
-      !user ||
-      user.status !== 'active' ||
-      !user.passwordHash ||
-      !(await verifyPassword(password, user.passwordHash))
-    ) {
-      throw new UnauthorizedException({
-        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
-      });
+    if (await this.isCredentialLocked(throttleKey)) {
+      await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
+      return this.invalidCredentials();
+    }
+    const passwordMatches = await verifyPassword(
+      password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH,
+    );
+    if (!user || user.status !== 'active' || !user.passwordHash || !passwordMatches) {
+      if (user) await this.recordCredentialFailure(throttleKey);
+      return this.invalidCredentials();
     }
     return user;
   }

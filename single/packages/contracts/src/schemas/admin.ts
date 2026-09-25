@@ -5,6 +5,7 @@ import {
   DaypartWindowSchema,
   DietaryTagSchema,
   KitchenStationSchema,
+  AllergenPolicySchema,
 } from './menu.js';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema } from './money.js';
@@ -43,6 +44,123 @@ export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 
 export const UpdatePropertySchema = CreatePropertySchema.partial().strict();
 export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
+
+export const UpdateAllergenPolicySchema = AllergenPolicySchema;
+export type UpdateAllergenPolicy = z.infer<typeof UpdateAllergenPolicySchema>;
+
+export const RetentionPolicySchema = z
+  .object({
+    guestContactDays: z.number().int().min(1).max(365),
+    deliveryProofDays: z.number().int().min(1).max(365),
+    abandonedCartDays: z.number().int().min(1).max(365),
+    pushSubscriptionDays: z.number().int().min(1).max(730),
+    financialRecordDays: z.number().int().min(365).max(7_300),
+    auditLogDays: z.number().int().min(365).max(7_300),
+  })
+  .strict();
+export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
+
+export const DEFAULT_RETENTION_POLICY: RetentionPolicy = {
+  guestContactDays: 30,
+  deliveryProofDays: 30,
+  abandonedCartDays: 30,
+  pushSubscriptionDays: 90,
+  financialRecordDays: 2_190,
+  auditLogDays: 2_555,
+};
+
+export const FinancialArchiveMetadataSchema = z.object({
+  id: z.string().uuid(),
+  propertyId: z.string().uuid(),
+  calendarYear: z.number().int().min(2000),
+  objectKey: z.string().min(1),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sizeBytes: z.number().int().positive(),
+  recordCount: z.number().int().nonnegative(),
+  retainedUntil: z.coerce.date(),
+  createdAt: z.coerce.date(),
+});
+export type FinancialArchiveMetadata = z.infer<typeof FinancialArchiveMetadataSchema>;
+
+export const CredentialReferenceSchema = z
+  .string()
+  .min(8)
+  .max(512)
+  .regex(/^(vault|aws-sm|gcp-sm|azure-kv):\/\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]+$/);
+
+export const PropertyIntegrationConfigSchema = z
+  .object({
+    pmsProvider: z.enum(['none', 'local_ledger', 'opera', 'protel']),
+    pmsCredentialsRef: CredentialReferenceSchema.nullable(),
+    pspProvider: z.enum(['paystack', 'flutterwave', 'stripe']),
+    pspCredentialsRef: CredentialReferenceSchema.nullable(),
+    printerProvider: z.enum(['none', 'epson_escpos', 'star_escpos']),
+    printerEndpoint: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith('https://'), 'Printer endpoint must use HTTPS')
+      .nullable(),
+    printerCredentialsRef: CredentialReferenceSchema.nullable(),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (config.printerProvider !== 'none' && !config.printerEndpoint) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['printerEndpoint'],
+        message: 'A printer endpoint is required when printing is enabled',
+      });
+    }
+    if (config.printerProvider === 'none' && config.printerEndpoint) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['printerEndpoint'],
+        message: 'A disabled printer cannot have an endpoint',
+      });
+    }
+  });
+export type PropertyIntegrationConfig = z.infer<typeof PropertyIntegrationConfigSchema>;
+
+export const FirsProviderConfigInputSchema = z
+  .object({
+    provider: z.enum(['none', 'local_sandbox', 'nibss_ninvoicex']),
+    mode: z.enum(['disabled', 'sandbox', 'live']),
+    merchantTin: z.string().min(8).max(32).nullable(),
+    credentialsRef: CredentialReferenceSchema.nullable(),
+    transmissionSchedule: z.enum(['immediate', '24h']),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (config.mode === 'disabled' && config.provider !== 'none') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider'],
+        message: 'Disabled FIRS must use provider none',
+      });
+    }
+    if (config.mode !== 'disabled' && (!config.merchantTin || config.provider === 'none')) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['merchantTin'],
+        message: 'Enabled FIRS requires a provider and hotel TIN',
+      });
+    }
+    if (config.mode === 'live' && config.provider !== 'nibss_ninvoicex') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['provider'],
+        message: 'Live mode requires a licensed provider',
+      });
+    }
+    if (config.provider === 'nibss_ninvoicex' && !config.credentialsRef) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['credentialsRef'],
+        message: 'NIBSS NInvoiceX requires a vaulted credential reference',
+      });
+    }
+  });
+export type FirsProviderConfigInput = z.infer<typeof FirsProviderConfigInputSchema>;
 
 export const CreateOutletSchema = z
   .object({
@@ -104,6 +222,7 @@ export type UpdateTable = z.infer<typeof UpdateTableSchema>;
 
 export const CreateMenuItemSchema = z.object({
   propertyId: z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional(),
   sku: z.string().trim().min(1).max(80),
   baseNameI18n: I18nTextSchema,
   baseDescI18n: I18nDescriptionSchema.default({}),
@@ -252,6 +371,8 @@ export const StaffRoleSchema = z.enum([
   'kitchen',
   'runner',
   'front_desk',
+  'waiter',
+  'bar',
 ]);
 
 export const CreateAdminUserSchema = z.object({
@@ -272,6 +393,87 @@ export const AssignRoleSchema = z.object({
   scope: z.string().max(120).optional(),
 });
 export type AssignRole = z.infer<typeof AssignRoleSchema>;
+
+export const StaffEmploymentTypeSchema = z.enum(['employee', 'contractor', 'temporary', 'agency']);
+
+export const StaffLifecycleStatusSchema = z.enum(['active', 'suspended', 'inactive']);
+
+const StaffProfileFields = {
+  name: z.string().trim().min(1).max(160),
+  employeeNumber: z.string().trim().min(1).max(80).nullable().optional(),
+  jobTitle: z.string().trim().min(1).max(120).nullable().optional(),
+  department: z.string().trim().min(1).max(120).nullable().optional(),
+  employmentType: StaffEmploymentTypeSchema.default('employee'),
+};
+
+export const CreateStaffInvitationSchema = z.object({
+  email: z
+    .string()
+    .trim()
+    .email()
+    .max(320)
+    .transform((value) => value.toLowerCase()),
+  ...StaffProfileFields,
+  propertyId: z.string().uuid(),
+  role: StaffRoleSchema,
+  outletId: z.string().uuid().nullable().optional(),
+  expiresInHours: z.number().int().min(1).max(168).default(48),
+});
+export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
+
+export const UpdateStaffProfileSchema = z
+  .object(StaffProfileFields)
+  .partial()
+  .refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
+export type UpdateStaffProfile = z.infer<typeof UpdateStaffProfileSchema>;
+
+export const UpdateStaffStatusSchema = z.object({
+  status: StaffLifecycleStatusSchema,
+  reason: z.string().trim().min(8).max(500),
+});
+export type UpdateStaffStatus = z.infer<typeof UpdateStaffStatusSchema>;
+
+export const StaffDirectoryQuerySchema = z.object({
+  propertyId: z.string().uuid().optional(),
+  status: z.enum(['invited', 'active', 'suspended', 'inactive']).optional(),
+  role: StaffRoleSchema.optional(),
+  search: z.string().trim().max(160).optional(),
+  cursor: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type StaffDirectoryQuery = z.infer<typeof StaffDirectoryQuerySchema>;
+
+export const StaffCredentialTokenSchema = z.object({
+  token: z.string().regex(/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/),
+});
+export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
+
+export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
+  password: z.string().min(12).max(256),
+});
+export type AcceptStaffCredential = z.infer<typeof AcceptStaffCredentialSchema>;
+
+export const IssueStaffPasswordResetSchema = z.object({
+  expiresInHours: z.number().int().min(1).max(24).default(2),
+  reason: z.string().trim().min(8).max(500),
+});
+export type IssueStaffPasswordReset = z.infer<typeof IssueStaffPasswordResetSchema>;
+
+export const StaffSensitiveActionSchema = z.object({
+  reason: z.string().trim().min(8).max(500),
+});
+export type StaffSensitiveAction = z.infer<typeof StaffSensitiveActionSchema>;
+
+export const ChangeStaffPasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    newPassword: z.string().min(12).max(256),
+  })
+  .refine((value) => value.currentPassword !== value.newPassword, {
+    path: ['newPassword'],
+    message: 'New password must be different',
+  });
+export type ChangeStaffPassword = z.infer<typeof ChangeStaffPasswordSchema>;
 
 export const QrCardSchema = z.object({
   id: z.string().uuid(),

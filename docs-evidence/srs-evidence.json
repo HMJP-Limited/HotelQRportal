@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "assessedAt": "2026-09-05",
+  "assessedAt": "2026-09-06",
   "srs": "docs-single/12-srs.md",
   "evidence": [
     {
@@ -70,6 +70,7 @@
       "requirements": [
         "FR-PA-001",
         "FR-PA-002",
+        "FR-PA-003",
         "FR-PA-004",
         "FR-PA-005",
         "FR-PA-006",
@@ -77,19 +78,11 @@
       ],
       "paths": [
         "single/apps/api/src/order/commerce-flow.integration.spec.ts",
+        "single/apps/api/src/payment/deferred-capture.integration.spec.ts",
+        "single/apps/api/src/payment/psp.adapters.spec.ts",
         "single/apps/api/src/payment"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-pa-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-PA-003"],
-      "paths": [
-        "single/apps/api/src/order/commerce-flow.integration.spec.ts",
-        "single/apps/api/src/payment"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-ol-verified_local",
@@ -119,24 +112,21 @@
         "FR-KT-005",
         "FR-KT-006",
         "FR-KT-007",
+        "FR-KT-008",
         "FR-KT-009",
         "FR-KT-010"
       ],
       "paths": [
+        "single/apps/api/prisma/migrations/20260905190000_thermal_print_jobs/migration.sql",
+        "single/apps/api/src/printer/printer.integration.spec.ts",
+        "single/apps/api/src/printer/printer.service.spec.ts",
+        "single/apps/api/src/printer/printer.service.ts",
+        "single/apps/api/src/workers/printer.processor.ts",
+        "single/apps/api/src/workers/printer.scheduler.ts",
         "single/apps/api/src/staff/staff.service.ts",
         "single/apps/staff/src/routes/kds.tsx"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-kt-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-KT-008"],
-      "paths": [
-        "single/apps/api/src/staff/staff.service.ts",
-        "single/apps/staff/src/routes/kds.tsx"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-rn-verified_local",
@@ -186,6 +176,7 @@
         "FR-AC-006",
         "FR-AC-007",
         "FR-AC-008",
+        "FR-AC-009",
         "FR-AC-010",
         "FR-AC-011",
         "FR-AC-015",
@@ -195,21 +186,18 @@
       ],
       "paths": [
         "single/apps/api/src/admin",
+        "single/apps/api/src/auth/staff-setup.service.ts",
+        "single/apps/api/src/auth/staff-setup.integration.spec.ts",
+        "single/apps/api/src/auth/guards/roles.guard.spec.ts",
+        "single/apps/api/src/integrations",
+        "single/apps/api/prisma/migrations/20260905180000_property_integration_config/migration.sql",
         "single/apps/api/src/audit/audit.integration.spec.ts",
+        "single/apps/staff/src/routes/setup.tsx",
+        "single/apps/staff/src/routes/team.tsx",
         "single/apps/staff/src/routes/catalog.tsx",
         "single/apps/staff/src/routes/audit.tsx"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-ac-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-AC-009"],
-      "paths": [
-        "single/apps/api/src/admin",
-        "single/apps/staff/src/routes/catalog.tsx"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "fr-pe-verified_local",
@@ -251,24 +239,20 @@
         "FR-FE-007",
         "FR-FE-008",
         "FR-FE-009",
+        "FR-FE-010",
+        "FR-FE-011",
         "FR-FE-012",
         "FR-FE-013"
       ],
       "paths": [
         "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
-        "single/apps/api/src/firs"
+        "single/apps/api/src/firs",
+        "single/apps/api/src/integrations/integration-config.integration.spec.ts",
+        "single/apps/api/src/integrations/integration-config.service.ts",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/packages/contracts/src/schemas/admin.ts"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "fr-fe-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["FR-FE-010", "FR-FE-011"],
-      "paths": [
-        "single/apps/api/src/order/room-folio-firs.integration.spec.ts",
-        "single/apps/api/src/firs"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
     },
     {
       "key": "nfr-perf-verified_local",
@@ -359,25 +343,33 @@
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {
-      "key": "nfr-comp-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-COMP-002", "NFR-COMP-006"],
-      "paths": [
-        "single/apps/api/src/admin/privacy.integration.spec.ts",
-        "single/config/backup"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
-    },
-    {
       "key": "nfr-comp-verified_local",
       "status": "verified_local",
       "requirements": [
+        "NFR-COMP-002",
         "NFR-COMP-003",
         "NFR-COMP-005",
+        "NFR-COMP-006",
         "NFR-COMP-008",
         "NFR-COMP-009"
       ],
       "paths": [
+        "single/apps/api/prisma/migrations/20260905160000_property_allergen_policy/migration.sql",
+        "single/apps/api/prisma/migrations/20260905161000_allergen_policy_constraints/migration.sql",
+        "single/apps/api/src/admin/allergen-policy.integration.spec.ts",
+        "single/apps/api/src/admin/admin.services.ts",
+        "single/apps/api/src/menu/catalog-flow.integration.spec.ts",
+        "single/apps/guest/src/app/menu/page.tsx",
+        "single/apps/staff/src/routes/catalog.tsx",
+        "single/packages/contracts/src/schemas/contracts.spec.ts",
+        "single/packages/contracts/src/schemas/menu.ts",
+        "single/apps/api/prisma/migrations/20260905170000_property_retention_archives/migration.sql",
+        "single/apps/api/src/privacy/financial-archive.service.ts",
+        "single/apps/api/src/privacy/retention-policy.integration.spec.ts",
+        "single/apps/api/src/privacy/retention-policy.service.ts",
+        "single/apps/api/src/workers/privacy.processor.ts",
+        "single/apps/api/src/workers/privacy.scheduler.ts",
+        "single/packages/contracts/src/schemas/admin.ts",
         "single/apps/api/src/admin/privacy.integration.spec.ts",
         "single/config/backup"
       ],
@@ -405,16 +397,21 @@
     {
       "key": "nfr-l10n-verified_local",
       "status": "verified_local",
-      "requirements": ["NFR-L10N-001", "NFR-L10N-002", "NFR-L10N-003"],
-      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-l10n-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-L10N-004"],
-      "paths": ["single/apps/guest/src", "single/apps/staff/src/lib/i18n.tsx"],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "requirements": [
+        "NFR-L10N-001",
+        "NFR-L10N-002",
+        "NFR-L10N-003",
+        "NFR-L10N-004"
+      ],
+      "paths": [
+        "single/packages/contracts/src/direction.ts",
+        "single/apps/guest/src/app/layout.tsx",
+        "single/apps/guest/src/app/menu",
+        "single/apps/guest/src/app/globals.css",
+        "single/apps/staff/src/lib/i18n.tsx",
+        "single/apps/staff/src/styles.css"
+      ],
+      "note": "Guest and staff surfaces derive document direction from locale, expose Arabic selection, server-render guest direction, and use logical CSS layout properties; contract tests cover RTL language resolution."
     },
     {
       "key": "nfr-maint-verified_local",
@@ -422,18 +419,20 @@
       "requirements": [
         "NFR-MAINT-001",
         "NFR-MAINT-002",
+        "NFR-MAINT-003",
         "NFR-MAINT-004",
         "NFR-MAINT-006"
       ],
-      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-maint-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-MAINT-003"],
-      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "paths": [
+        "single/apps/api/src/telemetry",
+        "single/apps/api/src/realtime/realtime.gateway.ts",
+        "single/apps/api/src/workers",
+        "single/apps/api/src/payment/psp.adapters.ts",
+        "single/apps/api/src/firs/firs.adapters.ts",
+        "single/apps/api/src/webhook/webhook-security.ts",
+        "single/config/fleet"
+      ],
+      "note": "Validated correlation IDs are shared by Fastify request logs, response headers, async application work, Socket.IO payloads, BullMQ jobs, and outbound OIDC/PSP/FIRS/SMS/webhook calls. Unit tests cover context isolation and each propagation boundary; live bootstrap verifies log/header identity and invalid-header replacement."
     },
     {
       "key": "nfr-maint-pending_external",
@@ -443,10 +442,39 @@
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {
+      "key": "fr-ro-verified_local",
+      "status": "verified_local",
+      "requirements": [
+        "FR-RO-001",
+        "FR-RO-002",
+        "FR-RO-003",
+        "FR-RO-004",
+        "FR-RO-005",
+        "FR-RO-006",
+        "FR-RO-007",
+        "FR-RO-008",
+        "FR-RO-009",
+        "FR-RO-010"
+      ],
+      "paths": [
+        "single/apps/waiter-mobile",
+        "single/apps/kitchen-mobile",
+        "single/apps/bar-mobile",
+        "single/packages/operations-mobile",
+        "single/apps/staff/src/routes/restaurant.tsx",
+        "single/apps/staff/src/routes/finance.tsx",
+        "single/apps/guest/src/app/menu/page.tsx",
+        "single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts",
+        "single/apps/api/prisma/migrations/20260906010000_restaurant_operations"
+      ],
+      "note": "Independent role-bound native apps, menu/category and table operations, controlled expense/budget/report workflows, and append-only cash/location history have local build, contract, empty-database migration, and PostgreSQL acceptance evidence. Signed App Store/Play Store submissions remain an external credential gate."
+    },
+    {
       "key": "nfr-design-verified_local",
       "status": "verified_local",
       "requirements": [
         "NFR-DESIGN-001",
+        "NFR-DESIGN-002",
         "NFR-DESIGN-007",
         "NFR-DESIGN-003",
         "NFR-DESIGN-004",
@@ -455,19 +483,14 @@
       ],
       "paths": [
         "single/apps/api/prisma/schema.prisma",
+        "single/apps/api/src/prisma/tenant-context.ts",
+        "single/apps/api/src/prisma/tenant-prisma-client.ts",
+        "single/apps/api/src/prisma/tenant-prisma.integration.spec.ts",
+        "single/apps/api/src/auth/guards",
+        "single/apps/api/src/realtime/realtime.gateway.ts",
         "single/apps/api/src/migrate.ts"
       ],
-      "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
-    },
-    {
-      "key": "nfr-design-implementation_gap",
-      "status": "implementation_gap",
-      "requirements": ["NFR-DESIGN-002"],
-      "paths": [
-        "single/apps/api/prisma/schema.prisma",
-        "single/apps/api/src/migrate.ts"
-      ],
-      "note": "Repository inspection found that the requirement is absent or only partially implemented."
+      "note": "Authenticated staff, guest, mobile, and realtime flows establish an async tenant scope. Prisma middleware intersects direct and relation-owned model operations with that scope and rejects cross-property writes; PostgreSQL integration tests validate every mapped model, group expansion, unique reads, mutations, and JWT-to-ORM activation."
     }
   ]
 }

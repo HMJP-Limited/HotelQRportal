@@ -20,6 +20,7 @@ within it, `propertyId` scopes the data (`07`).
 ```
    Guest phone ────────HTTPS────────▶ Caddy (TLS) ──▶ guest-web  (Next.js SSR PWA)
    Staff / KDS / Runner (browser) ───▶            ──▶ staff-web  (Vite React SPA)
+   Hotel owner / Super Admin (separate host + MFA) ▶ ──▶ superadmin-web (Vite React SPA)
                                                           │
                      ┌────────────────────────────────────┴────────────────────┐
                      │   api — NestJS: REST + Socket.io gateway (one process)   │
@@ -33,7 +34,7 @@ within it, `propertyId` scopes the data (`07`).
                                 │
                                 ▼
                    worker (BullMQ — same image as api) ──▶ External integrations
-   PMS adapter (Opera/Mews/Cloudbeds/SIHOT/local_ledger/none) · Paystack/Flutterwave
+   PMS adapter (Opera/Mews/Cloudbeds/SIHOT/local_ledger/none) · Paystack/Flutterwave/Stripe
    Termii SMS · Web Push (VAPID) · kitchen thermal printer / KDS route
 
    migrate (one-shot, advisory-locked) runs to completion before api/worker start — `11` §4.5
@@ -47,9 +48,11 @@ only** (`hotel.env` — `11` §3).
 ### 2.1 Edge — Caddy
 
 Caddy is preferred: auto-TLS via Let's Encrypt, a trivial per-hotel `Caddyfile` for the
-branded subdomain (`order.<hotelbrand>.com`), and reverse-proxy routing to the apps. nginx
-is a fine alternative. Routes: `/` → `guest-web`, `/staff*` → `staff-web`, `/api` → `api`,
-`/realtime` → WS gateway. A failed PSP/PMS upstream returns a maintenance page per service.
+branded subdomains, and reverse-proxy routing to the apps. nginx is a fine alternative. The guest
+hostname routes `/` to `guest-web`; the staff hostname routes `/login`, `/kitchen`, and the other
+SPA paths directly to `staff-web`; the owner hostname routes directly to `superadmin-web`.
+Each hostname proxies `/api` to the API and the guest hostname proxies `/realtime` to the WebSocket
+gateway. A failed PSP/PMS upstream returns a maintenance page per service.
 
 ### 2.2 Guest web (Next.js PWA)
 
@@ -72,6 +75,13 @@ not be on a global edge platform — a reason `14` §6 prefers `af-south-1` or i
 Single static SPA bundle (Vite + React), role-gated routes, served by Caddy. KDS =
 full-screen tablet route; runner = mobile route; manager = desktop. No SSR is needed behind
 a login, which keeps this image small — worthwhile on an appliance.
+
+### 2.3a Hotel Super Admin web
+
+A separate Vite SPA provides the owner command centre described in
+`15-super-admin-portal.md`. It has its own hostname and accepts only the hotel's MFA-protected
+`group_admin` identity. It uses the same hotel identity, RBAC and audit model as Staff, with a
+hotel-wide overview and control experience. There is no active cross-hotel tenant control plane.
 
 ### 2.4 API + WebSocket
 
@@ -130,8 +140,13 @@ the API using the monotonic `revision` protocol (NFR-REL-002).
 - **PMS**: `oracle_opera` / `mews` / `cloudbeds` / `sihot` / **`local_ledger`** (default for
   Nigerian properties with no formal PMS — writes a row to `folio_ledger`, exports CSV for
   the front desk) / `none`.
-- **PSP**: **Paystack** (default Nigeria) / **Flutterwave** (second adapter). USSD + Pay-by-
-  Bank surfaced per PSP support. Stripe / Adyen for non-Nigerian properties.
+- **PSP**: **Paystack** (default Nigeria) / **Flutterwave** (second adapter), both using their
+  native immediate-capture hosted flows. **Stripe Checkout** is available for manual capture:
+  Checkout authorises a `PaymentIntent`, the verified ledger state promotes the order to `placed`,
+  and delivery captures it under a stable provider idempotency key. A repeated delivery or
+  post-delivery tip action retries an outstanding authorisation; kitchen rejection cancels it.
+  Card data always goes directly to the selected PSP. USSD + Pay-by-Bank are surfaced per provider
+  support. Adyen remains an adapter extension point for non-Nigerian properties.
 - **FIRS e-invoicing**: pluggable `FirsProvider` adapter — the **hotel selects which
   FIRS-licensed provider** it uses at provisioning (`FIRS_PROVIDER`); the platform transmits
   invoices to FIRS MBS through that provider's API as a worker job (`12` §3.2.12 Domain FE,
@@ -144,8 +159,11 @@ the API using the monotonic `revision` protocol (NFR-REL-002).
 - **SMS**: **Termii** (default Nigeria) — sender ID per property; GSM 7-bit; per-guest
   opt-out.
 - **Web Push**: VAPID service-worker push (`runner.at_door`, `order.ready`, tip prompt).
-- **Kitchen**: Epson/Star thermal printers (ePOS-ESC/POS / WebPRNT) or our own KDS route as
-  the primary.
+- **Kitchen**: Epson/Star thermal printers through a credential-referenced HTTPS gateway.
+  The API persists immutable ESC/POS payload bytes and a SHA-256 hash before dispatch; a
+  five-second worker retries with one stable idempotency key, moves exhausted jobs to DLQ,
+  and excludes synthetic/unreleased orders. KDS operators see job state, can retry, or use
+  browser print. Our own KDS route remains available as the primary.
 
 All integration calls are made in workers, idempotent under `Idempotency-Key`, with retry +
 backoff + DLQ + reconciliation. A failed external dependency never blocks order creation —

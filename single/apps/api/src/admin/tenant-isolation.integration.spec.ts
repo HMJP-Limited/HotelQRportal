@@ -9,6 +9,7 @@ const groupA = randomUUID();
 const groupB = randomUUID();
 const propertyIds: string[] = [];
 const userIds: string[] = [];
+const roleIds: string[] = [];
 let anchorId = '';
 
 function groupActor(): StaffUserData {
@@ -18,6 +19,16 @@ function groupActor(): StaffUserData {
     name: 'Group A Admin',
     propertyId: anchorId,
     roles: [{ role: 'group_admin', propertyId: anchorId }],
+  };
+}
+
+function propertyActor(): StaffUserData {
+  return {
+    id: randomUUID(),
+    email: 'property-admin@example.invalid',
+    name: 'Property Admin',
+    propertyId: anchorId,
+    roles: [{ role: 'property_admin', propertyId: anchorId }],
   };
 }
 
@@ -75,7 +86,38 @@ describe('SaaS property-list tenant isolation', () => {
     expect(visible.map((user) => user.id).sort()).toEqual(userIds.slice(0, 2).sort());
   });
 
+  it('prevents property administrators from granting or administering group access', async () => {
+    const service = new AdminUserService(prisma);
+    const targetId = userIds[0]!;
+    await expect(
+      service.assignRole(
+        targetId,
+        { propertyId: anchorId, role: 'group_admin', scope: 'hotel' },
+        propertyActor(),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.assignRole(
+        targetId,
+        { propertyId: propertyIds[2]!, role: 'runner', scope: 'hotel' },
+        propertyActor(),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+
+    const groupRole = await prisma.roleAssignment.create({
+      data: { userId: targetId, propertyId: anchorId, role: 'group_admin', scope: 'hotel' },
+    });
+    roleIds.push(groupRole.id);
+    await expect(service.getRoles(targetId, propertyActor())).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(service.removeRole(groupRole.id, propertyActor())).rejects.toMatchObject({
+      status: 403,
+    });
+  });
+
   afterAll(async () => {
+    await prisma.roleAssignment.deleteMany({ where: { id: { in: roleIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });
     await prisma.$disconnect();

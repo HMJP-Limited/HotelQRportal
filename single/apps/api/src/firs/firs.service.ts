@@ -18,6 +18,7 @@ import {
   type FirsInvoicePayload,
   type FirsProviderAdapter,
 } from './firs.adapters.js';
+import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 
 export const FIRS_ADAPTER = Symbol('FIRS_ADAPTER');
 
@@ -38,8 +39,6 @@ export function configuredFirsAdapter(config: ConfigService): FirsProviderAdapte
 @Injectable()
 export class FirsService {
   private readonly logger = new Logger(FirsService.name);
-  private readonly mode: string;
-  private readonly provider: string;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -48,31 +47,33 @@ export class FirsService {
     @Optional()
     @Inject(FIRS_ADAPTER)
     private readonly adapter: FirsProviderAdapter = configuredFirsAdapter(config),
+    @Optional() private readonly integrations?: IntegrationConfigService,
   ) {
-    this.mode = this.config.get<string>('firs.mode') ?? 'disabled';
-    this.provider = this.config.get<string>('firs.provider') ?? 'none';
-    if (!['disabled', 'sandbox', 'live'].includes(this.mode)) {
+    const mode = this.config.get<string>('firs.mode') ?? 'disabled';
+    const provider = this.config.get<string>('firs.provider') ?? 'none';
+    if (!['disabled', 'sandbox', 'live'].includes(mode)) {
       throw new Error('FIRS_MODE must be disabled, sandbox, or live');
     }
-    if (this.mode !== 'disabled' && !this.config.get<string>('firs.merchantTin')) {
+    if (mode !== 'disabled' && !this.config.get<string>('firs.merchantTin')) {
       throw new Error('FIRS_MERCHANT_TIN is required when FIRS is enabled');
     }
-    if (this.mode !== 'disabled') this.logger.log(`FIRS adapter: ${this.provider} (${this.mode})`);
+    if (mode !== 'disabled') this.logger.log(`FIRS adapter fallback: ${provider} (${mode})`);
   }
 
   /** Create the immutable compliance record; B2B/B2G immediately attempts pre-clearance. */
   async prepareOrder(orderId: string) {
-    if (this.mode === 'disabled') return { skipped: true };
     const order = await this.requireOrder(orderId);
+    const providerConfig = await this.providerConfig(order.propertyId);
+    if (providerConfig.mode === 'disabled') return { skipped: true };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
-    const payload = this.buildPayload(order);
+    const payload = this.buildPayload(order, providerConfig.merchantTin ?? '');
     const idempotencyKey = `firs_${orderId}_${order.invoiceType}_${order.financialRevision}`;
     const record = await this.prisma.firsInvoiceRecord.upsert({
       where: { idempotencyKey },
       update: {},
       create: {
         orderId,
-        provider: this.provider,
+        provider: providerConfig.provider,
         invoiceType: order.invoiceType,
         merchantTin: payload.merchantTin,
         buyerTin: order.buyerTin,
@@ -83,7 +84,7 @@ export class FirsService {
         payloadHash: payloadHash(payload),
         status: 'pending',
         idempotencyKey,
-        sandbox: this.mode === 'sandbox',
+        sandbox: providerConfig.mode === 'sandbox',
       },
     });
     return order.invoiceType === 'b2c' ? record : this.transmitRecord(record.id);
@@ -100,8 +101,13 @@ export class FirsService {
   }
 
   async transmitRecord(recordId: string) {
-    const record = await this.prisma.firsInvoiceRecord.findUnique({ where: { id: recordId } });
+    const record = await this.prisma.firsInvoiceRecord.findUnique({
+      where: { id: recordId },
+      include: { order: { select: { propertyId: true } } },
+    });
     if (!record) throw new NotFoundException('FIRS record not found');
+    const currentConfig = await this.providerConfig(record.order.propertyId);
+    if (currentConfig.mode === 'disabled') return record;
     if (['reported', 'cleared'].includes(record.status)) return record;
     if (record.nextAttemptAt && record.nextAttemptAt > new Date()) return record;
     if (
@@ -114,7 +120,7 @@ export class FirsService {
 
     const payload = record.payload
       ? (record.payload as unknown as FirsInvoicePayload)
-      : this.buildPayload(await this.requireOrder(record.orderId));
+      : this.buildPayload(await this.requireOrder(record.orderId), currentConfig.merchantTin ?? '');
     if (payloadHash(payload) !== record.payloadHash) {
       return this.prisma.firsInvoiceRecord.update({
         where: { id: record.id },
@@ -148,7 +154,7 @@ export class FirsService {
       return this.prisma.firsInvoiceRecord.findUniqueOrThrow({ where: { id: record.id } });
     }
     try {
-      const result = await this.adapter.transmit(payload);
+      const result = await this.adapterFor(record.provider).transmit(payload);
       const finalStatus = record.invoiceType === 'b2c' ? 'reported' : 'cleared';
       const now = new Date();
       return this.prisma.firsInvoiceRecord.update({
@@ -181,7 +187,6 @@ export class FirsService {
   }
 
   async reconcilePending(limit = 100) {
-    if (this.mode === 'disabled') return { checked: 0, completed: 0 };
     const records = await this.prisma.firsInvoiceRecord.findMany({
       where: {
         status: { in: ['pending', 'failed', 'transmitted'] },
@@ -295,6 +300,7 @@ export class FirsService {
 
   private buildPayload(
     order: Awaited<ReturnType<FirsService['requireOrder']>>,
+    merchantTin: string,
   ): FirsInvoicePayload {
     const exclusiveAllocations = allocateTaxExclusive(
       order.items.map((item) => item.linePriceMinor),
@@ -338,7 +344,7 @@ export class FirsService {
       });
     }
     return {
-      merchantTin: this.config.get<string>('firs.merchantTin') ?? '',
+      merchantTin,
       merchantName: this.config.get<string>('hotel.brandName') ?? order.property.name,
       invoiceNumber:
         order.financialRevision === 1
@@ -353,6 +359,20 @@ export class FirsService {
       currency: order.currency,
       issuedAt: order.placedAt.toISOString(),
     };
+  }
+
+  private adapterFor(provider: string) {
+    return provider === 'local_sandbox' ? new FirsSandboxAdapter() : this.adapter;
+  }
+
+  private providerConfig(propertyId: string) {
+    if (this.integrations) return this.integrations.getFirs(propertyId);
+    const mode = this.config.get<string>('firs.mode') ?? 'disabled';
+    return Promise.resolve({
+      provider: mode === 'disabled' ? 'none' : (this.config.get<string>('firs.provider') ?? 'none'),
+      mode,
+      merchantTin: this.config.get<string>('firs.merchantTin') || null,
+    });
   }
 }
 

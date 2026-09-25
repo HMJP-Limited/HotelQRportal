@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request } from 'node:https';
+import { CORRELATION_HEADER, ensureCorrelationId } from '../telemetry/correlation.js';
 
 function privateV4(address: string) {
   const bytes = address.split('.').map(Number);
@@ -58,7 +59,11 @@ export async function postSafeWebhook(
       url,
       {
         method: 'POST',
-        headers: { ...headers, 'content-length': Buffer.byteLength(body).toString() },
+        headers: {
+          ...headers,
+          [CORRELATION_HEADER]: ensureCorrelationId(),
+          'content-length': Buffer.byteLength(body).toString(),
+        },
         timeout: 10_000,
         lookup: (_hostname, _options, callback) => callback(null, address.address, address.family),
       },

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api.js';
 import { currentUser, isAuthenticated } from '../lib/auth.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
+import { createRequestId } from '../lib/request-id.js';
 
 export const Route = createFileRoute('/manager')({
   beforeLoad: () => {
@@ -224,7 +225,7 @@ function ManagerPage() {
     }) =>
       api<ManagerAction>(`/api/v1/staff/orders/${input.orderId}/manager-action`, {
         method: 'POST',
-        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        headers: { 'Idempotency-Key': createRequestId() },
         body: JSON.stringify({
           action: input.action,
           reason: input.reason,
@@ -352,7 +353,7 @@ function ManagerPage() {
               <p>Oldest orders first; red rows have passed the outlet lead-time SLA.</p>
             </div>
           </div>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} aria-label="Property-wide service orders">
             <table>
               <thead>
                 <tr>
@@ -829,7 +830,7 @@ function ShiftScheduler({
         </label>
         <button disabled={busy || !staff.length || !roles.length}>Schedule shift</button>
       </form>
-      <div className="table-wrap">
+      <div className="table-wrap" tabIndex={0} aria-label="Scheduled staff shifts">
         <table>
           <thead>
             <tr>

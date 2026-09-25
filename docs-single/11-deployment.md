@@ -141,10 +141,13 @@ POSTGRES_USER=...
 POSTGRES_PASSWORD=...     # generated, vaulted
 POSTGRES_DB=hotelqr
 
-# PSP keys (Paystack / Flutterwave; see 14-nigeria-market-fit.md)
+# PSP keys (Paystack / Flutterwave / Stripe; see 14-nigeria-market-fit.md)
 PSP_PROVIDER=paystack
 PSP_SECRET_KEY=...        # vaulted
 PSP_PUBLIC_KEY=...
+PSP_WEBHOOK_SECRET=...  # Flutterwave/Stripe signature secret
+# Provider-specific overrides: PAYSTACK_SECRET_KEY, FLUTTERWAVE_SECRET_KEY,
+# FLUTTERWAVE_WEBHOOK_SECRET, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET
 
 # PMS adapter (often disabled for Nigerian properties without a formal PMS)
 PMS_ADAPTER=none            # or "local_ledger" if hotel uses manual folios
@@ -227,6 +230,40 @@ Per-hotel config lifecycle:
 3. `docker compose pull && docker compose up -d` — first run migrates DB and serves.
 4. Wire branded subdomain (Cloudflare CNAME) → VPS IP; DNS auto via Caddy's ACME EAB
    or Cloudflare API.
+
+### 3.1 Cloudflare Tunnel origin naming
+
+Cloudflare Tunnel ingress must never target `localhost`, `127.0.0.1`, or an ephemeral container
+IP. Run `cloudflared` on the HotelQR Docker network and use one stable, unique internal DNS name
+per public service:
+
+| Service                          | Docker-network origin                  |
+| -------------------------------- | -------------------------------------- |
+| Guest portal                     | `http://hotelqrportal-guest:3000`      |
+| API, WebSocket, and PSP webhooks | `http://hotelqrportal-api:3001`        |
+| Staff/admin portal               | `http://hotelqrportal-staff:3002`      |
+| Hotel Super Admin portal         | `http://hotelqrportal-superadmin:3003` |
+
+The development Compose file assigns these aliases explicitly. A containerized tunnel must join
+the `hotelqr-dev_default` network (or the corresponding explicitly named production network) so
+Docker DNS can resolve them. Do not publish PostgreSQL, Valkey, or object-storage endpoints through
+the tunnel.
+
+The tunnel is an independent project under `cloudflareTunnel/`; it must not reuse or modify any
+other connector. Store its token only in the ignored `cloudflareTunnel/token` file. The file is
+mounted read-only and the token does not appear in Compose, the container command, or its
+environment. Start this project's dedicated connector with:
+
+```bash
+cd cloudflareTunnel
+chown 65532:65532 token
+chmod 400 token
+docker compose up -d
+```
+
+In Cloudflare Zero Trust, create four public-hostname routes and assign the corresponding origins
+from the table above. A connected tunnel with no public-hostname ingress configuration deliberately
+returns HTTP `503`.
 
 ## 4. Central update flow — "every Docker picks it up on restart"
 
@@ -414,6 +451,10 @@ to the Compose dependency gate, this also proves the one-shot migration complete
 
 - Each hotel's `api` and `worker` ship **structured JSON logs** and **OTel metrics** to the
   platform-team's central Grafana/Loki/Tempo or Datadog.
+- Every inbound HTTP or Socket.IO flow receives a validated `x-correlation-id`; that identifier is
+  retained in structured request logs and response headers and propagated through realtime payloads,
+  BullMQ jobs, and outbound OIDC/PSP/FIRS/SMS/Web Push/webhook calls. Unsafe caller values are replaced
+  with a server-generated UUID.
 - Data is **telemetry only**. Guest sessions carry no personal data except a phone number
   supplied under SMS opt-in (`FR-GS-007..009`); that field and staff email are **scrubbed at
   the edge before export** and must never reach the central sink.
@@ -490,7 +531,7 @@ procedure. The staff sign-in page shows company SSO only when the OIDC issuer, c
 secret, callback URI, and at least one allowed email domain are configured. Register this exact
 callback with the identity provider:
 
-`https://order.<hotelbrand>.com/api/v1/auth/sso/callback`
+`https://staff.<hotelbrand>.com/api/v1/auth/sso/callback`
 
 Set `SSO_OIDC_ISSUER`, `SSO_OIDC_CLIENT_ID`, `SSO_OIDC_CLIENT_SECRET`,
 `SSO_OIDC_REDIRECT_URI`, and `SSO_ALLOWED_EMAIL_DOMAINS`. Keep `SSO_AUTO_PROVISION=false` until
@@ -509,7 +550,26 @@ identity or financial/audit history. Rotate the SCIM token through the normal pe
 rollout, and validate create, update, deactivate, and re-activate in the IdP sandbox before live
 assignment.
 
-### 6.2 Public webhook operations
+### 6.2 Staff authentication theme, passkeys, and badges
+
+Generate a unique 32-or-more-character `SUPERADMIN_SETUP_TOKEN` for each hotel deployment. With
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` left blank, the unclaimed Staff Portal
+hands `/setup` to `SUPERADMIN_PUBLIC_ORIGIN`, where that token creates the first Hotel Super Admin
+exactly once.
+Complete authenticator enrollment, store the recovery codes, remove the setup token from the
+runtime secret set, and create all other staff through the Team workspace. The unattended
+bootstrap variables are an alternative for automated rollout; browser and unattended paths share
+the same database lock and permanently close after any Hotel Super Admin exists.
+
+Choose one of the four runtime themes with `STAFF_AUTH_THEME=aura|scan|prompt|workspace`. Enable
+staff lifecycle links with the exact HTTPS `STAFF_PUBLIC_ORIGIN`. Enable passkeys only after
+setting `STAFF_WEBAUTHN_RP_ID` and the exact HTTPS
+`STAFF_WEBAUTHN_ORIGIN`. Shared-terminal QR badges are separately gated by
+`STAFF_BADGE_AUTH_ENABLED=true`; leave it false until the hotel's issuance, loss, revocation, and
+managed-terminal procedures are approved. The full ceremony, threat model, and rollout checklist
+are in `16-staff-authentication.md`.
+
+### 6.3 Public webhook operations
 
 Create webhook subscriptions through the property administration API and transfer the one-time
 `whsec_…` value directly into the subscriber's secret store. HotelQR encrypts the stored value and

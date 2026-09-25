@@ -9,7 +9,7 @@ on:
       capture_run:
         description: Successful, reviewed Documentation evidence run in this repository
         required: true
-        default: '35583019375'
+        default: "35583019375"
 
 permissions:
   contents: write
@@ -22,13 +22,13 @@ concurrency:
 jobs:
   publish:
     if: github.ref == 'refs/heads/docs/visual-audit-20260921'
-    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
       CAPTURE_RUN: ${{ inputs.capture_run || '35583019375' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Verify capture identity and conclusion
@@ -72,10 +72,10 @@ jobs:
           evidence = {'schemaVersion': 1, 'captureRun': run['html_url'], 'sourceRevision': run['head_sha'], 'captureStats': report['stats'], 'screenshots': len(seen), 'workspaceBuilds': 5, 'unitTests': {'api': 67, 'contracts': 6, 'guest': 2, 'staff': 4, 'mobile': None}, 'qualification': 'Capture, build and unit evidence only. Mobile has no unit tests; native previews are not device acceptance. Full CI and SRS release gates are separate.'}
           pathlib.Path('docs-evidence/visual-review.json').write_text(json.dumps(evidence, indent=2)+'\n')
           PY
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.12.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.19.0
           cache: pnpm
@@ -112,7 +112,7 @@ jobs:
           fi
       - name: Archive final tracked repository for review
         run: git archive --format=zip HEAD -o /tmp/HotelQRportal-documented-source.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: hotelqr-documented-source
           path: /tmp/HotelQRportal-documented-source.zip

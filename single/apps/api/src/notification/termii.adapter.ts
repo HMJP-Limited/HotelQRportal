@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { correlationHeaders } from '../telemetry/correlation.js';
 
 @Injectable()
 export class TermiiAdapter {
@@ -38,7 +39,7 @@ export class TermiiAdapter {
     try {
       const response = await fetch(`${this.baseUrl}/api/sms/send`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: correlationHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           to: phone,
           from: this.senderId,

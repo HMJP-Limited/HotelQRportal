@@ -30,12 +30,18 @@ export class StaffController {
     return this.staffService.getAccessibleOutlets(user.id);
   }
 
+  @Get('outlet/:id/waiter-board')
+  @Roles('waiter', 'manager', 'property_admin')
+  getWaiterBoard(@Param('id') outletId: string) {
+    return this.staffService.getWaiterBoard(outletId);
+  }
+
   // ─── Kitchen KDS ───
 
   @Get('outlet/:id/kds')
-  @Roles('kitchen', 'manager', 'property_admin')
-  getKds(@Param('id') outletId: string) {
-    return this.staffService.getKdsTickets(outletId);
+  @Roles('kitchen', 'bar', 'manager', 'property_admin')
+  getKds(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
+    return this.staffService.getKdsTickets(outletId, user);
   }
 
   @Patch('outlet/:id/daypart-override')
@@ -80,30 +86,30 @@ export class StaffController {
   }
 
   @Patch('orders/:id/items/:itemId/status')
-  @Roles('kitchen', 'manager')
+  @Roles('kitchen', 'bar', 'manager')
   updateItemStatus(
     @Param('id') id: string,
     @Param('itemId') itemId: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { status: string },
   ) {
-    return this.staffService.updateItemStatus(id, itemId, body.status, user.id);
+    return this.staffService.updateItemStatus(id, itemId, body.status, user);
   }
 
   @Post('outlet-menu/:id/86')
-  @Roles('kitchen', 'manager')
+  @Roles('kitchen', 'bar', 'manager')
   mark86(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { reason: string; expiresAt?: string },
   ) {
-    return this.staffService.mark86(id, body.reason, user.id, body.expiresAt);
+    return this.staffService.mark86(id, body.reason, user, body.expiresAt);
   }
 
   @Delete('outlet-menu/:id/86')
-  @Roles('kitchen', 'manager')
+  @Roles('kitchen', 'bar', 'manager')
   unmark86(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
-    return this.staffService.unmark86(id, user.id);
+    return this.staffService.unmark86(id, user);
   }
 
   @Post('outlet/:id/pause')
@@ -125,7 +131,7 @@ export class StaffController {
   // ─── Runner ───
 
   @Get('outlet/:id/ready-queue')
-  @Roles('runner', 'manager')
+  @Roles('runner', 'waiter', 'manager')
   getReadyQueue(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.getReadyQueue(outletId, user.id);
   }
@@ -137,19 +143,19 @@ export class StaffController {
   }
 
   @Post('orders/:id/claim')
-  @Roles('runner', 'manager')
+  @Roles('runner', 'waiter', 'manager')
   claimOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.claimOrder(id, user.id);
   }
 
   @Post('orders/:id/out')
-  @Roles('runner', 'manager')
+  @Roles('runner', 'waiter', 'manager')
   markOut(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.markOutForDelivery(id, user.id);
   }
 
   @Post('orders/:id/delivered')
-  @Roles('runner', 'manager')
+  @Roles('runner', 'waiter', 'manager')
   markDelivered(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.markDelivered(id, user.id);
   }

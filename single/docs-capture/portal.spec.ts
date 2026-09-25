@@ -9,8 +9,10 @@ import { hashPassword } from '../apps/api/dist/auth/password.js';
 const root = resolve('..');
 const images = resolve(root, 'docs/images/screenshots');
 const manifestPath = resolve(root, 'docs-evidence/screenshot-manifest.json');
-const guestBase = 'http://localhost:3000';
-const staffBase = 'http://localhost:3002/staff';
+const guestBase = 'http://hotelqr-docs-guest:3000';
+const staffBase = 'http://hotelqr-docs-staff:3002';
+const apiBase = 'http://hotelqr-docs-api:3001';
+const mobileBase = 'http://hotelqr-docs-mobile:3003';
 
 async function capture(page: Page, file: string, title: string, kind = 'application screenshot') {
   await page.evaluate(() => document.fonts.ready);
@@ -49,7 +51,7 @@ test('capture guest ordering from a real signed QR session', async ({ page }) =>
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl || process.env.HOTELQR_DOCS_FIXTURES !== '1')
     throw new Error('Local documentation fixtures are required');
-  expect(new URL(menuUrl).hostname).toBe('localhost');
+  expect(new URL(menuUrl).hostname).toBe('hotelqr-docs-guest');
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto(menuUrl);
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
@@ -133,21 +135,21 @@ test('capture headless API responses without inventing an API dashboard', async 
   page,
   request,
 }) => {
-  const health = await request.get('http://localhost:3001/health');
+  const health = await request.get(`${apiBase}/health`);
   expect(health.ok()).toBe(true);
   expect((await health.json()).service).toBe('hotelqr-api');
-  await page.goto('http://localhost:3001/health');
+  await page.goto(`${apiBase}/health`);
   await capture(
     page,
     'api-health.png',
     'API live /health response',
     'headless service response screenshot',
   );
-  const openapi = await request.get('http://localhost:3001/openapi.json');
+  const openapi = await request.get(`${apiBase}/openapi.json`);
   expect(openapi.ok()).toBe(true);
   const document = await openapi.json();
   expect(Object.keys(document.paths).length).toBeGreaterThan(0);
-  await page.goto('http://localhost:3001/openapi.json');
+  await page.goto(`${apiBase}/openapi.json`);
   await capture(
     page,
     'api-openapi.png',
@@ -162,7 +164,7 @@ test('capture the real React Native app in an explicitly labelled web preview', 
   if (process.env.HOTELQR_DOCS_FIXTURES !== '1') throw new Error('Local fixture opt-in required');
   const databaseUrl = process.env.DATABASE_URL!;
   const database = new URL(databaseUrl);
-  if (database.hostname !== 'localhost' || database.pathname !== '/hotelqr_docs')
+  if (database.hostname !== 'hotelqr-docs-postgres' || database.pathname !== '/hotelqr_docs')
     throw new Error('Refusing non-documentation database');
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   try {
@@ -201,7 +203,7 @@ test('capture the real React Native app in an explicitly labelled web preview', 
     await prisma.$disconnect();
   }
   await page.setViewportSize({ width: 412, height: 915 });
-  await page.goto('http://localhost:3003/');
+  await page.goto(`${mobileBase}/`);
   await expect(page.getByText('Your stay, rewarded.')).toBeVisible();
   await capture(
     page,

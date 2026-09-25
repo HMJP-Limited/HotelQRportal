@@ -13,8 +13,8 @@ export async function applyStaffSri(distDirectory, checkOnly = false) {
 
   for (const match of original.matchAll(assetTag)) {
     const [tag, , url] = match;
-    if (!url?.startsWith('/staff/')) continue;
-    const assetPath = resolve(distDirectory, url.slice('/staff/'.length));
+    if (!url?.startsWith('/assets/')) continue;
+    const assetPath = resolve(distDirectory, url.slice(1));
     const bytes = await readFile(assetPath);
     const integrity = `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
     referenced += 1;

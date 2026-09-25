@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { expect, type Page } from '@playwright/test';
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 import { prepareStaffFixture } from './prepare-staff-fixture.js';
+import { gotoNamedPage } from './navigation.js';
 
 /** Disposable fixtures only: use real MFA screens, never inject an application session. */
 export async function signInStaff(page: Page) {
@@ -12,24 +13,34 @@ export async function signInStaff(page: Page) {
     throw new Error('Bootstrap credentials and a local fixture database are required');
   }
   const database = new URL(databaseUrl);
+  const fixtureDatabaseHosts = [
+    'hotelqrportal-postgres',
+    'hotelqr-ci-postgres',
+    'hotelqr-docs-postgres',
+  ];
   if (
     process.env.NODE_ENV === 'production' ||
-    !['localhost', '127.0.0.1', '::1', '[::1]'].includes(database.hostname) ||
+    !fixtureDatabaseHosts.includes(database.hostname) ||
     !/^\/hotelqr(?:_perf|_docs|_test)?$/.test(database.pathname)
   ) {
     throw new Error('Staff authentication helper refuses non-local fixture databases');
   }
-  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://localhost:3002/staff';
-  if (!['localhost', '127.0.0.1'].includes(new URL(staffBase).hostname)) {
+  const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
+  if (
+    !['hotelqrportal-staff', 'hotelqr-ci-staff', 'hotelqr-docs-staff'].includes(
+      new URL(staffBase).hostname,
+    )
+  ) {
     throw new Error('Staff authentication helper refuses non-local application hosts');
   }
   await prepareStaffFixture(databaseUrl, email);
-  await page.goto(`${staffBase}/login`);
-  await page.getByLabel('Email').fill(email);
+  const emailInput = page.getByLabel('Email');
+  await gotoNamedPage(page, `${staffBase}/login`, emailInput);
+  await emailInput.fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
-  const enrollment = page.locator('.notice-card code');
+  const enrollment = page.locator('.staff-auth-enrollment code');
   let secret: string;
   if (await enrollment.count()) {
     secret = (await enrollment.innerText()).trim();
@@ -59,7 +70,16 @@ export async function signInStaff(page: Page) {
   }
   await page.locator('input[name="mfaCode"]').fill(totp(secret));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
+  const recoveryConfirmation = page.getByRole('button', {
+    name: 'I have stored these safely',
+  });
+  const welcome = page.getByRole('heading', { name: /Welcome/ });
+  // MFA enrollment renders recovery codes asynchronously after the confirm
+  // response. Wait for either valid post-authentication state before deciding
+  // whether the one-time acknowledgement is required.
+  await expect(recoveryConfirmation.or(welcome)).toBeVisible({ timeout: 10_000 });
+  if (await recoveryConfirmation.isVisible()) await recoveryConfirmation.click();
+  await expect(welcome).toBeVisible({ timeout: 10_000 });
 }
 
 function totp(secret: string): string {

@@ -44,7 +44,7 @@ export class LoyaltyService {
     this.pointValueMinor = config.get<number>('loyalty.pointValueMinor') ?? 100;
     this.earnMinorPerPoint = config.get<number>('loyalty.earnMinorPerPoint') ?? 10_000;
     this.mobileSessionDays = config.get<number>('loyalty.mobileSessionDays') ?? 30;
-    this.guestUrl = config.get<string>('hotel.guestOrigin') ?? 'http://localhost:3000';
+    this.guestUrl = config.get<string>('hotel.guestOrigin') ?? 'http://hotelqrportal-guest:3000';
     if (!Number.isSafeInteger(this.pointValueMinor) || this.pointValueMinor < 1)
       throw new Error('LOYALTY_POINT_VALUE_MINOR must be a positive safe integer');
     if (!Number.isSafeInteger(this.earnMinorPerPoint) || this.earnMinorPerPoint < 1)

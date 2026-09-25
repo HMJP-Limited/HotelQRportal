@@ -10,18 +10,29 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ActivateRouteImport } from './routes/activate'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as CatalogRouteImport } from './routes/catalog'
+import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
+import { Route as SecurityRouteImport } from './routes/security'
+import { Route as SetupRouteImport } from './routes/setup'
+import { Route as TeamRouteImport } from './routes/team'
 import { Route as SsoCallbackRouteImport } from './routes/sso.callback'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ActivateRoute = ActivateRouteImport.update({
+  id: '/activate',
+  path: '/activate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuditRoute = AuditRouteImport.update({
@@ -32,6 +43,11 @@ const AuditRoute = AuditRouteImport.update({
 const CatalogRoute = CatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FinanceRoute = FinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KdsRoute = KdsRouteImport.update({
@@ -54,9 +70,29 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RestaurantRoute = RestaurantRouteImport.update({
+  id: '/restaurant',
+  path: '/restaurant',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RunnerRoute = RunnerRouteImport.update({
   id: '/runner',
   path: '/runner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupRoute = SetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TeamRoute = TeamRouteImport.update({
+  id: '/team',
+  path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SsoCallbackRoute = SsoCallbackRouteImport.update({
@@ -67,83 +103,125 @@ const SsoCallbackRoute = SsoCallbackRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/activate': typeof ActivateRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
+  '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/security': typeof SecurityRoute
+  '/setup': typeof SetupRoute
+  '/team': typeof TeamRoute
   '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/activate': typeof ActivateRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
+  '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/security': typeof SecurityRoute
+  '/setup': typeof SetupRoute
+  '/team': typeof TeamRoute
   '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/activate': typeof ActivateRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
+  '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/security': typeof SecurityRoute
+  '/setup': typeof SetupRoute
+  '/team': typeof TeamRoute
   '/sso/callback': typeof SsoCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/activate'
     | '/audit'
     | '/catalog'
+    | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/restaurant'
     | '/runner'
+    | '/security'
+    | '/setup'
+    | '/team'
     | '/sso/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/activate'
     | '/audit'
     | '/catalog'
+    | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/restaurant'
     | '/runner'
+    | '/security'
+    | '/setup'
+    | '/team'
     | '/sso/callback'
   id:
     | '__root__'
     | '/'
+    | '/activate'
     | '/audit'
     | '/catalog'
+    | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/restaurant'
     | '/runner'
+    | '/security'
+    | '/setup'
+    | '/team'
     | '/sso/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ActivateRoute: typeof ActivateRoute
   AuditRoute: typeof AuditRoute
   CatalogRoute: typeof CatalogRoute
+  FinanceRoute: typeof FinanceRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
   PrivacyRoute: typeof PrivacyRoute
+  RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
+  SecurityRoute: typeof SecurityRoute
+  SetupRoute: typeof SetupRoute
+  TeamRoute: typeof TeamRoute
   SsoCallbackRoute: typeof SsoCallbackRoute
 }
 
@@ -154,6 +232,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/activate': {
+      id: '/activate'
+      path: '/activate'
+      fullPath: '/activate'
+      preLoaderRoute: typeof ActivateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audit': {
@@ -168,6 +253,13 @@ declare module '@tanstack/react-router' {
       path: '/catalog'
       fullPath: '/catalog'
       preLoaderRoute: typeof CatalogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/finance': {
+      id: '/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof FinanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kds': {
@@ -198,11 +290,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/restaurant': {
+      id: '/restaurant'
+      path: '/restaurant'
+      fullPath: '/restaurant'
+      preLoaderRoute: typeof RestaurantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/runner': {
       id: '/runner'
       path: '/runner'
       fullPath: '/runner'
       preLoaderRoute: typeof RunnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup': {
+      id: '/setup'
+      path: '/setup'
+      fullPath: '/setup'
+      preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/team': {
+      id: '/team'
+      path: '/team'
+      fullPath: '/team'
+      preLoaderRoute: typeof TeamRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sso/callback': {
@@ -217,13 +337,19 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ActivateRoute: ActivateRoute,
   AuditRoute: AuditRoute,
   CatalogRoute: CatalogRoute,
+  FinanceRoute: FinanceRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
   PrivacyRoute: PrivacyRoute,
+  RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
+  SecurityRoute: SecurityRoute,
+  SetupRoute: SetupRoute,
+  TeamRoute: TeamRoute,
   SsoCallbackRoute: SsoCallbackRoute,
 }
 export const routeTree = rootRouteImport

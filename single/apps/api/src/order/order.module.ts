@@ -7,9 +7,18 @@ import { ConsentModule } from '../consent/consent.module.js';
 import { PmsModule } from '../pms/pms.module.js';
 import { FirsModule } from '../firs/firs.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
+import { PaymentModule } from '../payment/payment.module.js';
 
 @Module({
-  imports: [CartModule, AuthModule, ConsentModule, PmsModule, FirsModule, LoyaltyModule],
+  imports: [
+    CartModule,
+    AuthModule,
+    ConsentModule,
+    PmsModule,
+    FirsModule,
+    LoyaltyModule,
+    PaymentModule,
+  ],
   controllers: [OrderController],
   providers: [OrderService],
   exports: [OrderService],

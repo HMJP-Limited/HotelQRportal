@@ -217,7 +217,7 @@ function PrivacyPage() {
               <p>Newest decisions first, limited to the selected property.</p>
             </div>
           </div>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} aria-label="Consent records">
             <table>
               <thead>
                 <tr>

@@ -50,14 +50,48 @@ describe('SCIM staff lifecycle', () => {
   it('filters, patches, and deprovisions without deleting the audit identity', async () => {
     const listed = await service.list(`userName eq "scim-${marker}@example.com"`);
     expect(listed).toMatchObject({ totalResults: 1, itemsPerPage: 1 });
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await Promise.all([
+      prisma.staffRefreshSession.create({
+        data: {
+          userId,
+          familyId: randomUUID(),
+          tokenHash: randomUUID().replaceAll('-', ''),
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      }),
+      prisma.staffBadge.create({
+        data: {
+          userId,
+          label: 'SCIM lifecycle badge',
+          tokenHash: randomUUID().replaceAll('-', ''),
+          pinHash: 'not-a-real-pin-hash',
+          createdBy: 'scim-test',
+        },
+      }),
+    ]);
     await expect(
       service.patch(userId, {
         Operations: [{ op: 'replace', path: 'active', value: false }],
       }),
     ).resolves.toMatchObject({ active: false });
+    const inactive = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(inactive.authVersion).toBe(before.authVersion + 1);
+    expect(await prisma.staffRefreshSession.count({ where: { userId, revokedAt: null } })).toBe(0);
+    expect(await prisma.staffBadge.count({ where: { userId, revokedAt: null } })).toBe(0);
+
+    await expect(
+      service.patch(userId, {
+        Operations: [{ op: 'replace', path: 'active', value: true }],
+      }),
+    ).resolves.toMatchObject({ active: true });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).authVersion).toBe(
+      before.authVersion + 2,
+    );
     await service.deactivate(userId);
     await expect(prisma.user.findUniqueOrThrow({ where: { id: userId } })).resolves.toMatchObject({
       status: 'inactive',
+      authVersion: before.authVersion + 3,
     });
   });
 

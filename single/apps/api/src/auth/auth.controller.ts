@@ -1,20 +1,52 @@
-import { Controller, Post, Body, Get, HttpCode, Query, Res, UseGuards } from '@nestjs/common';
-import type { FastifyReply } from 'fastify';
+import {
+  Controller,
+  Delete,
+  ForbiddenException,
+  Param,
+  Post,
+  Body,
+  Get,
+  HttpCode,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { ConfigService } from '@nestjs/config';
 import {
   MfaConfirmationSchema,
   MfaEnrollmentSchema,
   MfaStepUpSchema,
+  AcceptStaffCredentialSchema,
+  BadgeLoginSchema,
+  ChangeStaffPasswordSchema,
+  PasskeyCeremonySchema,
+  PasskeyRegistrationSchema,
   RefreshSessionSchema,
+  StaffCredentialTokenSchema,
   SsoExchangeSchema,
   StaffLoginSchema,
+  MobileStaffLoginSchema,
+  MobileStaffRefreshSchema,
+  StaffSuperAdminSetupSchema,
 } from '@hotelqr/contracts';
 import type {
   MfaConfirmation,
   MfaEnrollment,
   MfaStepUp,
+  AcceptStaffCredential,
+  BadgeLogin,
+  ChangeStaffPassword,
+  PasskeyCeremony,
+  PasskeyRegistration,
   RefreshSession,
+  StaffCredentialToken,
   SsoExchange,
   StaffLogin,
+  MobileStaffLogin,
+  MobileStaffRefresh,
+  StaffSuperAdminSetup,
 } from '@hotelqr/contracts';
 import { AuthService } from './auth.service.js';
 import { Public } from './public.decorator.js';
@@ -23,20 +55,77 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { Throttle } from '@nestjs/throttler';
+import { ModernAuthService } from './modern-auth.service.js';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
+import { StaffManagementService } from './staff-management.service.js';
+import { StaffSetupService } from './staff-setup.service.js';
 
 @Controller('api/v1/auth')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly ssoService: SsoService,
+    private readonly modernAuth: ModernAuthService,
+    private readonly staffManagement: StaffManagementService,
+    private readonly staffSetup: StaffSetupService,
+    private readonly config: ConfigService,
   ) {}
 
   @Public()
+  @Get('setup/status')
+  @Throttle({ default: { limit: 30, ttl: 60_000, blockDuration: 60_000 } })
+  staffSetupStatus() {
+    return this.staffSetup.status();
+  }
+
+  @Public()
+  @Post('setup')
+  @HttpCode(201)
+  @Throttle({ default: { limit: 5, ttl: 60_000, blockDuration: 15 * 60_000 } })
+  createStaffSuperAdmin(
+    @Req() request: FastifyRequest,
+    @Body(new ZodValidationPipe(StaffSuperAdminSetupSchema)) body: StaffSuperAdminSetup,
+  ) {
+    return this.staffSetup.create(body, {
+      ip: request.ip,
+      userAgent: String(request.headers['user-agent'] ?? ''),
+    });
+  }
+
+  @Public()
   @Post('login')
+  // Hotel staff commonly share one NAT address. Credential-level lockout in
+  // AuthService remains the primary brute-force control, while this wider
+  // source limit prevents a handful of legitimate MFA sign-ins from blocking
+  // every employee on the property network.
+  @Throttle({ default: { limit: 60, ttl: 60_000, blockDuration: 5 * 60_000 } })
+  @HttpCode(200)
+  async login(
+    @Body(new ZodValidationPipe(StaffLoginSchema)) body: StaffLogin,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.login(body.email, body.password, body.mfaCode),
+      reply,
+    );
+  }
+
+  @Public()
+  @Post('mobile/login')
   @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
   @HttpCode(200)
-  async login(@Body(new ZodValidationPipe(StaffLoginSchema)) body: StaffLogin) {
-    return this.authService.login(body.email, body.password, body.mfaCode);
+  async mobileLogin(@Body(new ZodValidationPipe(MobileStaffLoginSchema)) body: MobileStaffLogin) {
+    const session = await this.authService.login(body.email, body.password, body.mfaCode);
+    if (!session.user.roles.some((role) => role.role === body.appRole)) {
+      await this.authService.logout(session.refreshToken);
+      throw new ForbiddenException({
+        error: {
+          code: 'APP_ROLE_REQUIRED',
+          message: `This account is not assigned to the ${body.appRole} app`,
+        },
+      });
+    }
+    return session;
   }
 
   @Public()
@@ -51,8 +140,14 @@ export class AuthController {
   @Post('mfa/confirm')
   @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
   @HttpCode(200)
-  confirmMfa(@Body(new ZodValidationPipe(MfaConfirmationSchema)) body: MfaConfirmation) {
-    return this.authService.confirmMfaEnrollment(body.email, body.password, body.code);
+  async confirmMfa(
+    @Body(new ZodValidationPipe(MfaConfirmationSchema)) body: MfaConfirmation,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.confirmMfaEnrollment(body.email, body.password, body.code),
+      reply,
+    );
   }
 
   @Post('mfa/step-up')
@@ -70,21 +165,182 @@ export class AuthController {
   @Post('refresh')
   @Throttle({ default: { limit: 30, ttl: 60_000, blockDuration: 60_000 } })
   @HttpCode(200)
-  async refresh(@Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession) {
-    return this.authService.refresh(body.refreshToken);
+  async refresh(
+    @Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.refresh(body.refreshToken ?? request.cookies.hqr_staff_refresh ?? ''),
+      reply,
+    );
+  }
+
+  @Public()
+  @Post('mobile/refresh')
+  @Throttle({ default: { limit: 30, ttl: 60_000, blockDuration: 60_000 } })
+  @HttpCode(200)
+  async mobileRefresh(
+    @Body(new ZodValidationPipe(MobileStaffRefreshSchema)) body: MobileStaffRefresh,
+  ) {
+    const session = await this.authService.refresh(body.refreshToken);
+    if (!session.user.roles.some((role) => role.role === body.appRole)) {
+      await this.authService.logout(session.refreshToken);
+      throw new ForbiddenException({
+        error: {
+          code: 'APP_ROLE_REQUIRED',
+          message: `This account is not assigned to the ${body.appRole} app`,
+        },
+      });
+    }
+    return session;
   }
 
   @Public()
   @Post('logout')
   @HttpCode(200)
-  async logout(@Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession) {
-    return this.authService.logout(body.refreshToken);
+  async logout(
+    @Body(new ZodValidationPipe(RefreshSessionSchema)) body: RefreshSession,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.authService.logout(
+      body.refreshToken ?? request.cookies.hqr_staff_refresh ?? '',
+    );
+    reply.clearCookie('hqr_staff_refresh', this.refreshCookieOptions());
+    return result;
   }
 
   @Public()
   @Get('sso/status')
   ssoStatus() {
     return this.ssoService.status();
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('passkeys/registration/options')
+  @HttpCode(200)
+  passkeyRegistrationOptions(@CurrentUser() user: StaffUserData) {
+    return this.modernAuth.registrationOptions(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('passkeys/registration/verify')
+  @HttpCode(200)
+  verifyPasskeyRegistration(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(PasskeyRegistrationSchema)) body: PasskeyRegistration,
+  ) {
+    return this.modernAuth.verifyRegistration(
+      user.id,
+      body.challengeId,
+      body.response as unknown as RegistrationResponseJSON,
+      body.name,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('passkeys')
+  listPasskeys(@CurrentUser() user: StaffUserData) {
+    return this.modernAuth.listPasskeys(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('passkeys/:id')
+  removePasskey(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+    return this.modernAuth.removePasskey(user.id, id);
+  }
+
+  @Public()
+  @Post('passkeys/authentication/options')
+  @Throttle({ default: { limit: 20, ttl: 60_000, blockDuration: 60_000 } })
+  @HttpCode(200)
+  passkeyAuthenticationOptions() {
+    return this.modernAuth.authenticationOptions();
+  }
+
+  @Public()
+  @Post('passkeys/authentication/verify')
+  @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
+  @HttpCode(200)
+  verifyPasskeyAuthentication(
+    @Body(new ZodValidationPipe(PasskeyCeremonySchema)) body: PasskeyCeremony,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.modernAuth
+      .verifyAuthentication(
+        body.challengeId,
+        body.response as unknown as AuthenticationResponseJSON,
+      )
+      .then((session) => this.attachRefreshCookie(session, reply));
+  }
+
+  @Public()
+  @Post('badge/login')
+  @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
+  @HttpCode(200)
+  async loginWithBadge(
+    @Body(new ZodValidationPipe(BadgeLoginSchema)) body: BadgeLogin,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.modernAuth.loginWithBadge(body.credential, body.pin, body.mfaCode),
+      reply,
+    );
+  }
+
+  @Public()
+  @Post('credentials/inspect')
+  @Throttle({ default: { limit: 20, ttl: 60_000, blockDuration: 60_000 } })
+  @HttpCode(200)
+  inspectStaffCredential(
+    @Body(new ZodValidationPipe(StaffCredentialTokenSchema)) body: StaffCredentialToken,
+  ) {
+    return this.staffManagement.inspectCredential(body.token);
+  }
+
+  @Public()
+  @Post('credentials/complete')
+  @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
+  @HttpCode(200)
+  completeStaffCredential(
+    @Body(new ZodValidationPipe(AcceptStaffCredentialSchema)) body: AcceptStaffCredential,
+  ) {
+    return this.staffManagement.acceptCredential(body.token, body.password);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('password/change')
+  @HttpCode(200)
+  async changePassword(
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(ChangeStaffPasswordSchema)) body: ChangeStaffPassword,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.staffManagement.changePassword(
+      user.id,
+      body.currentPassword,
+      body.newPassword,
+    );
+    reply.clearCookie('hqr_staff_refresh', this.refreshCookieOptions());
+    return result;
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('sessions')
+  listSessions(@CurrentUser() user: StaffUserData) {
+    return this.staffManagement.listOwnSessions(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('sessions')
+  async revokeOwnSessions(
+    @CurrentUser() user: StaffUserData,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const result = await this.staffManagement.revokeOwnSessions(user.id);
+    reply.clearCookie('hqr_staff_refresh', this.refreshCookieOptions());
+    return result;
   }
 
   @Public()
@@ -102,15 +358,40 @@ export class AuthController {
     @Res() reply: FastifyReply,
   ) {
     if (providerError)
-      return reply.redirect(`/staff/sso/callback?error=${encodeURIComponent(providerError)}`);
+      return reply.redirect(`/sso/callback?error=${encodeURIComponent(providerError)}`);
     const exchangeCode = await this.ssoService.callback(code, state);
-    return reply.redirect(`/staff/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
+    return reply.redirect(`/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
   }
 
   @Public()
   @Post('sso/exchange')
   @HttpCode(200)
-  exchangeSso(@Body(new ZodValidationPipe(SsoExchangeSchema)) body: SsoExchange) {
-    return this.ssoService.exchange(body.code);
+  async exchangeSso(
+    @Body(new ZodValidationPipe(SsoExchangeSchema)) body: SsoExchange,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(await this.ssoService.exchange(body.code), reply);
+  }
+
+  private attachRefreshCookie<T extends { refreshToken: string }>(
+    session: T,
+    reply: FastifyReply,
+  ): Omit<T, 'refreshToken'> {
+    reply.setCookie('hqr_staff_refresh', session.refreshToken, {
+      ...this.refreshCookieOptions(),
+      maxAge: 7 * 24 * 60 * 60,
+    });
+    const { refreshToken: _secret, ...publicSession } = session;
+    return publicSession;
+  }
+
+  private refreshCookieOptions() {
+    return {
+      path: '/api/v1/auth',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict' as const,
+      domain: this.config.get<string>('staff.cookieDomain') || undefined,
+    };
   }
 }

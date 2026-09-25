@@ -6,6 +6,7 @@ import {
   DietaryTagSchema,
   LanguageTagSchema,
   MenuResponseSchema,
+  textDirection,
 } from '@hotelqr/contracts';
 import type { MenuResponse } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../lib/api';
@@ -54,9 +55,13 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   const copy = guestCopy(menu.language);
   const selectedAllergens = validList(queryParams.filter, AllergenTagSchema);
   const selectedDietary = validList(queryParams.dietary, DietaryTagSchema);
+  const populatedCategories = menu.categories.filter((category) =>
+    menu.items.some((item) => item.category?.id === category.id),
+  );
+  const uncategorised = menu.items.filter((item) => !item.category);
 
   return (
-    <main className="guest-shell">
+    <main className="guest-shell" lang={menu.language} dir={textDirection(menu.language)}>
       <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
       <header
         className="menu-hero"
@@ -134,7 +139,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           <fieldset>
             <legend>{copy.excludeAllergens}</legend>
             <div className="chip-grid">
-              {AllergenTagSchema.options.map((tag) => (
+              {menu.allergenPolicy.tags.map((tag) => (
                 <FilterChip
                   key={tag}
                   name="filter"
@@ -159,51 +164,124 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
         </form>
       </details>
 
-      <section className="menu-list" aria-live="polite">
+      {populatedCategories.length ? (
+        <nav className="menu-category-nav" aria-label="Menu categories">
+          {populatedCategories.map((category) => (
+            <a key={category.id} href={`#category-${category.code}`}>
+              {category.name}
+            </a>
+          ))}
+          {uncategorised.length ? <a href="#category-more">More</a> : null}
+        </nav>
+      ) : null}
+
+      <section className="menu-sections" aria-live="polite">
         {menu.items.length === 0 ? <p className="empty-state">{copy.noItems}</p> : null}
-        {menu.items.map((item, index) => (
-          <article className="menu-card" key={item.id}>
-            {item.imageUrl ? (
-              <img
-                src={item.imageUrl}
-                alt=""
-                width="320"
-                height="220"
-                loading={index < 2 ? 'eager' : 'lazy'}
-                className="menu-card__image"
-              />
-            ) : (
-              <div className="menu-card__image menu-card__image--placeholder" aria-hidden="true">
-                ✦
+        {populatedCategories.map((category, categoryIndex) => (
+          <section
+            key={category.id}
+            id={`category-${category.code}`}
+            className="menu-category-section"
+          >
+            <header>
+              <span>{String(categoryIndex + 1).padStart(2, '0')}</span>
+              <div>
+                <h2>{category.name}</h2>
+                {category.description ? <p>{category.description}</p> : null}
               </div>
-            )}
-            <div className="menu-card__body">
-              <div className="menu-card__heading">
-                <h2>{item.name}</h2>
-                <Price
-                  price={item.priceMinor}
-                  regular={item.regularPriceMinor}
-                  language={menu.language}
-                  context={menu.context}
-                />
-              </div>
-              {item.featured ? <span className="featured-badge">{copy.featured}</span> : null}
-              {item.promotion ? (
-                <span className="promotion-badge">
-                  {copy.promotion}: {item.promotion.name}
-                </span>
-              ) : null}
-              {item.description ? <p>{item.description}</p> : null}
-              <TagList label={copy.dietary} values={item.dietaryTags} tone="positive" />
-              <TagList label={copy.allergens} values={item.allergenTags} tone="warning" />
-              <Link className="detail-link" href={`/menu/item/${item.id}?lang=${menu.language}`}>
-                {copy.viewDetails} <span aria-hidden="true">→</span>
-              </Link>
+            </header>
+            <div className="menu-list">
+              {menu.items
+                .filter((item) => item.category?.id === category.id)
+                .map((item, index) => (
+                  <MenuCard
+                    key={item.id}
+                    item={item}
+                    eager={categoryIndex === 0 && index < 2}
+                    menu={menu}
+                    copy={copy}
+                  />
+                ))}
             </div>
-          </article>
+          </section>
         ))}
+        {uncategorised.length ? (
+          <section id="category-more" className="menu-category-section">
+            <header>
+              <span>•</span>
+              <div>
+                <h2>{populatedCategories.length ? 'More' : copy.menu}</h2>
+              </div>
+            </header>
+            <div className="menu-list">
+              {uncategorised.map((item, index) => (
+                <MenuCard
+                  key={item.id}
+                  item={item}
+                  eager={populatedCategories.length === 0 && index < 2}
+                  menu={menu}
+                  copy={copy}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </section>
     </main>
+  );
+}
+
+function MenuCard({
+  item,
+  eager,
+  menu,
+  copy,
+}: {
+  item: MenuResponse['items'][number];
+  eager: boolean;
+  menu: MenuResponse;
+  copy: ReturnType<typeof guestCopy>;
+}) {
+  return (
+    <article className="menu-card">
+      {item.imageUrl ? (
+        <img
+          src={item.imageUrl}
+          alt=""
+          width="320"
+          height="220"
+          loading={eager ? 'eager' : 'lazy'}
+          className="menu-card__image"
+        />
+      ) : (
+        <div className="menu-card__image menu-card__image--placeholder" aria-hidden="true">
+          ✦
+        </div>
+      )}
+      <div className="menu-card__body">
+        <div className="menu-card__heading">
+          <h3>{item.name}</h3>
+          <Price
+            price={item.priceMinor}
+            regular={item.regularPriceMinor}
+            language={menu.language}
+            context={menu.context}
+          />
+        </div>
+        {item.featured ? <span className="featured-badge">{copy.featured}</span> : null}
+        {item.promotion ? (
+          <span className="promotion-badge">
+            {copy.promotion}: {item.promotion.name}
+          </span>
+        ) : null}
+        {item.description ? <p>{item.description}</p> : null}
+        <TagList label={copy.dietary} values={item.dietaryTags} tone="positive" />
+        <TagList label={copy.allergens} values={item.allergenTags} tone="warning" />
+        <Link className="detail-link" href={`/menu/item/${item.id}?lang=${menu.language}`}>
+          {copy.viewDetails} <span aria-hidden="true">→</span>
+        </Link>
+      </div>
+    </article>
   );
 }
 

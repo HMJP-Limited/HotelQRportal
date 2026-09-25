@@ -52,12 +52,19 @@
 - **SSO for groups:** SAML / OpenID Connect; JIT provisioning; SCIM for lifecycle.
 - **Least privilege + scope** (`RoleAssignment` includes `outletId?`); e.g. a kitchen user
   for the restaurant cannot see pool-bar tickets.
-- **MFA** required for any role with payment/refund/comp authority (TOTP / WebAuthn).
+- **MFA** required for any role with payment/refund/comp authority. TOTP and WebAuthn passkeys are
+  implemented; passkey ceremonies require authenticator user verification and one-use,
+  server-generated challenges (`16` §2).
+- **Shared-terminal badges** are optional, revocable 256-bit QR credentials protected by a
+  separately delivered scrypt-hashed PIN. A badge never bypasses TOTP for a privileged role, and
+  its QR secret is stored only as a digest (`16` §3).
 - **Step-up auth** for large refunds/voids/comps above policy threshold (re-enter
   password + possibly group-admin approval).
-- **Per-property scope within an instance** derived from token claims and enforced in the
-  service layer (the ORM middleware rejects any query whose where-clause omits `propertyId`).
-  Cross-hotel isolation is the container/DB boundary — one Postgres per hotel stack.
+- **Per-property scope within an instance** is derived from token claims and enforced in both the
+  service layer and Prisma middleware. The middleware intersects every direct or relation-owned
+  model query with the authenticated property set and rejects cross-property writes; group-admin
+  scope expands only to properties sharing the administrator's group. Cross-hotel isolation is the
+  container/DB boundary — one Postgres per hotel stack.
 
 ## 4. Payment security (PCI-DSS minimisation)
 
@@ -87,7 +94,11 @@
   allergens change requires a translation re-review before it can be served again.
 - Incident protocol: allergen incident freezes the order, marks the guest session,
   notifies F&B manager on duty, and writes an auditable incident record. (See `04 §8`.)
-- Jurisdictional configurable allergen set per property (EU vs US vs others).
+- The jurisdictional allergen set is configured per property as a complete **EU-14** or
+  **US-9** preset, or a reviewed custom set. Wheat (US) remains distinct from cereals
+  containing gluten (EU). PostgreSQL and the shared API contract reject invalid presets;
+  the admin workflow refuses to narrow a policy while excluded tags remain in a dish or
+  modifier. Guest filters and admin dish controls expose only that property's selected set.
 - For Nigeria, the first reviewed translation set is English + Nigerian Pidgin; Yoruba,
   Hausa, and Igbo follow as fluency/quality reviewers permit (see `14`).
 
@@ -164,6 +175,14 @@
   surface in a procurement security review.
 - **SAST/DAST**: language-appropriate security rules, Semgrep, and scheduled OWASP ZAP scans.
 - **CSRF**: cookie-based session + SameSite + double-submit token on mutating endpoints.
+- **Staff refresh credentials**: random, rotating, single-use refresh tokens are stored server-side
+  only as hashes and delivered to the browser only in a `Secure`, `HttpOnly`, `SameSite=Strict`,
+  staff-origin cookie. Staff JavaScript retains only the ten-minute access JWT in tab-scoped
+  session storage; refresh reuse revokes the entire token family.
+- **Authentication-log redaction**: authorization, refresh-cookie, step-up, and guest-session
+  headers are censored before request logs are emitted. Production emits structured JSON directly;
+  pretty-print transport is development-only. Invitation/reset secrets stay in URL fragments and
+  therefore never reach Cloudflare or origin request logs.
 - **File uploads** (menu photos, branding) validated by content sniffing, image-sanity
   checked, stored in private bucket, served via signed CDN URLs.
 
@@ -220,12 +239,14 @@
       validated for properties without a formal PMS).
 - [ ] Tax/service-charge/gratuity policy configured (Nigeria: VAT 7.5%); price transparency
       verified.
-- [ ] **FIRS e-invoicing adapter configured**: hotel-selected provider (`FIRS_PROVIDER`),
+- [ ] **FIRS e-invoicing adapter configured**: hotel-selected provider in the property's
+      Integrations panel (deployment environment values are only the legacy/default fallback),
       hotel TIN, mode (`live` first — `sandbox` re-confirmed for canary if rehearsing); receipt
       rendering the FIRS reference/QR + TIN verified end-to-end; **B2C 24h reporting** path
       smoke-tested; **B2B/B2G pre-clearance folio gating** demonstrated on a sample corporate
-      folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties: `FIRS_PROVIDER=none`
-      and the disabled state is visible in the admin UI. See `14` §1.1.
+      folio (`FR-FE-004`). For sub-threshold / non-Nigerian properties select **Disabled**;
+      the state is visible in the admin UI and blocks both new and queued transmissions. See
+      `14` §1.1.
 - [ ] **FIRS schema version confirmed against the current FIRS MBS technical specification**
       at the time of integration; the adapter is tagged with the certified schema version.
 - [ ] Consent + privacy notice published (NDPA); DPIA for analytics complete; the hotel's

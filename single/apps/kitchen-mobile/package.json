@@ -1,0 +1,27 @@
+{
+  "name": "@hotelqr/kitchen-mobile",
+  "version": "0.0.1",
+  "private": true,
+  "main": "node_modules/expo/AppEntry.js",
+  "scripts": {
+    "dev": "expo start --port 8083",
+    "build": "expo export --platform android --output-dir dist",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint App.tsx",
+    "test:unit": "vitest run --passWithNoTests",
+    "clean": "rimraf dist .expo"
+  },
+  "dependencies": {
+    "@hotelqr/operations-mobile": "workspace:*",
+    "expo": "57.0.20",
+    "expo-secure-store": "57.0.3",
+    "react": "19.2.3",
+    "react-native": "0.86.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.18",
+    "rimraf": "^6.0.1",
+    "typescript": "6.0.3",
+    "vitest": "^4.1.11"
+  }
+}

@@ -18,7 +18,7 @@ concurrency:
 jobs:
   visual-evidence:
     name: Build and capture real application screens
-    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
       postgres:
@@ -35,30 +35,36 @@ jobs:
         image: valkey/valkey:8-alpine
         ports: [6379:6379]
     env:
-      DATABASE_URL: postgresql://hotelqr:hotelqr@localhost:5432/hotelqr_docs
-      VALKEY_URL: redis://localhost:6379
+      DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-docs-postgres:5432/hotelqr_docs
+      E2E_DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-docs-postgres:5432/hotelqr_docs
+      VALKEY_URL: redis://hotelqr-docs-valkey:6379
       JWT_SECRET: documentation-jwt-fixture-with-at-least-thirty-two-characters
       QR_SIGNING_SECRET: documentation-qr-fixture-with-at-least-thirty-two-characters
       SESSION_SIGNING_SECRET: documentation-session-fixture-with-at-least-thirty-two-characters
       BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
-      BOOTSTRAP_ADMIN_PASSWORD: documentation-bootstrap-password-with-32-characters
-      GUEST_ORIGIN: http://localhost:3000
-      API_URL: http://localhost:3001
+      BOOTSTRAP_ADMIN_PASSWORD: Documentation-bootstrap-password-with-32-characters!
+      GUEST_ORIGIN: http://hotelqr-docs-guest:3000
+      API_URL: http://hotelqr-docs-api:3001
+      E2E_STAFF_BASE_URL: http://hotelqr-docs-staff:3002
       HOST: 0.0.0.0
       PORT: 3001
-      HOTELQR_DOCS_FIXTURES: '1'
+      HOTELQR_DOCS_FIXTURES: "1"
       DOCS_RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     defaults:
       run:
         working-directory: single
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - name: Register named documentation service domains
+        run: |
+          runner_ip=$(hostname -I | awk '{print $1}')
+          echo "$runner_ip hotelqr-docs-postgres hotelqr-docs-valkey hotelqr-docs-api hotelqr-docs-guest hotelqr-docs-staff hotelqr-docs-mobile" | sudo tee -a /etc/hosts >/dev/null
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.12.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22.19.0
           cache: pnpm
@@ -86,17 +92,14 @@ jobs:
         run: |
           nohup pnpm --filter @hotelqr/api start > /tmp/hotelqr-docs-api.log 2>&1 &
           nohup pnpm --filter @hotelqr/guest start > /tmp/hotelqr-docs-guest.log 2>&1 &
-          nohup pnpm --filter @hotelqr/staff preview --host 127.0.0.1 > /tmp/hotelqr-docs-staff.log 2>&1 &
+          nohup pnpm --filter @hotelqr/staff preview --host 0.0.0.0 > /tmp/hotelqr-docs-staff.log 2>&1 &
           nohup node docs-capture/preview-server.mjs > /tmp/hotelqr-docs-mobile.log 2>&1 &
-          for port in 3000 3001 3002 3003; do
-            path=/
-            [ "$port" = 3001 ] && path=/health/ready
-            [ "$port" = 3002 ] && path=/staff/
+          for endpoint in hotelqr-docs-guest:3000/ hotelqr-docs-api:3001/health/ready hotelqr-docs-staff:3002/login hotelqr-docs-mobile:3003/; do
             for attempt in $(seq 1 60); do
-              curl --fail --silent "http://localhost:$port$path" > /dev/null && break
+              curl --fail --silent "http://$endpoint" > /dev/null && break
               sleep 2
             done
-            curl --fail --silent "http://localhost:$port$path" > /dev/null
+            curl --fail --silent "http://$endpoint" > /dev/null
           done
       - name: Capture asserted application screens
         run: |
@@ -110,7 +113,7 @@ jobs:
           cp -r ../docs-evidence /tmp/hotelqr-documentation/
           if [ -d ../docs/images ]; then cp -r ../docs/images /tmp/hotelqr-documentation/; fi
           git archive --format=zip HEAD -o /tmp/hotelqr-documentation/source.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: hotelqr-documentation-evidence

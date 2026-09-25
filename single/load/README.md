@@ -14,19 +14,19 @@ Create the fixture with `pnpm --filter @hotelqr/api seed:performance`; the last 
 signed value supplied as `K6_QR_TOKEN`. Obtain `K6_STAFF_ACCESS_TOKEN` from the staff login API. Do
 not commit either token.
 
-Run k6 from the repository's `single` directory. For a local API published on port 3101:
+Run k6 from the repository's `single` directory on the HotelQR Docker network:
 
 ```sh
-docker run --rm --network host -v "$PWD/load:/scripts:ro" \
-  -e K6_API_ORIGIN=http://127.0.0.1:3101 -e K6_QR_TOKEN \
+docker run --rm --network hotelqr-dev_default -v "$PWD/load:/scripts:ro" \
+  -e K6_API_ORIGIN=http://hotelqrportal-api:3001 -e K6_QR_TOKEN \
   grafana/k6 run /scripts/menu-sessions.js
 
-docker run --rm --network host -v "$PWD/load:/scripts:ro" \
-  -e K6_API_ORIGIN=http://127.0.0.1:3101 -e K6_STAFF_ACCESS_TOKEN \
+docker run --rm --network hotelqr-dev_default -v "$PWD/load:/scripts:ro" \
+  -e K6_API_ORIGIN=http://hotelqrportal-api:3001 -e K6_STAFF_ACCESS_TOKEN \
   grafana/k6 run /scripts/websockets.js
 
-docker run --rm --network host -v "$PWD/load:/scripts:ro" \
-  -e K6_API_ORIGIN=http://127.0.0.1:3101 -e K6_QR_TOKEN \
+docker run --rm --network hotelqr-dev_default -v "$PWD/load:/scripts:ro" \
+  -e K6_API_ORIGIN=http://hotelqrportal-api:3001 -e K6_QR_TOKEN \
   grafana/k6 run /scripts/orders.js
 ```
 

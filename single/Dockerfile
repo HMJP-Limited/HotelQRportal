@@ -35,3 +35,4 @@ FROM caddy:2.11.2-alpine AS edge
 COPY --from=edge-builder /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=builder /app/apps/staff/dist /srv/staff
+COPY --from=builder /app/apps/superadmin/dist /srv/superadmin

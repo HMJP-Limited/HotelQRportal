@@ -1,4 +1,4 @@
-export type StaffLocale = 'en' | 'pcm' | 'fr';
+export type StaffLocale = 'en' | 'pcm' | 'fr' | 'ar';
 
 const pcm: Record<string, string> = {
   Operations: 'Hotel work',
@@ -446,7 +446,7 @@ const fr: Record<string, string> = {
 };
 
 export function translateRouteText(value: string, locale: StaffLocale) {
-  if (locale === 'en') return value;
+  if (locale === 'en' || locale === 'ar') return value;
   const dictionary = locale === 'fr' ? fr : pcm;
   const exact = dictionary[value];
   if (exact) return exact;

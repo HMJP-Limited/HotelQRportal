@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import type { Job } from 'bullmq';
 import { PaymentService } from '../payment/payment.service.js';
+import { runCorrelatedJob } from '../telemetry/correlation.js';
 
 @Processor('payment')
 export class PaymentProcessor extends WorkerHost {
@@ -9,9 +10,11 @@ export class PaymentProcessor extends WorkerHost {
   }
 
   process(job: Job<unknown, unknown, string>) {
-    if (job.name !== 'reconcile-pending') {
-      throw new Error(`Unsupported payment job: ${job.name}`);
-    }
-    return this.payments.reconcilePending();
+    return runCorrelatedJob(job, () => {
+      if (job.name !== 'reconcile-pending') {
+        throw new Error(`Unsupported payment job: ${job.name}`);
+      }
+      return this.payments.reconcilePending();
+    });
   }
 }

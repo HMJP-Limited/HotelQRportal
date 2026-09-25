@@ -1,7 +1,7 @@
 import ws from 'k6/ws';
 import { check } from 'k6';
 
-const apiOrigin = (__ENV.K6_API_ORIGIN || 'http://localhost:3101').replace(/\/$/, '');
+const apiOrigin = (__ENV.K6_API_ORIGIN || 'http://hotelqrportal-api:3001').replace(/\/$/, '');
 const accessToken = __ENV.K6_STAFF_ACCESS_TOKEN;
 const vus = Number(__ENV.K6_WS_VUS || 120);
 const holdSeconds = Number(__ENV.K6_WS_HOLD_SECONDS || 60);

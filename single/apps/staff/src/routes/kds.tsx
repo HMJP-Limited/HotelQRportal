@@ -10,6 +10,7 @@ import {
   serializeOfflineQueue,
 } from '../lib/offline-queue.js';
 import type { OfflineOperation } from '../lib/offline-queue.js';
+import { createRequestId } from '../lib/request-id.js';
 
 export const Route = createFileRoute('/kds')({
   beforeLoad: () => {
@@ -52,6 +53,12 @@ interface Ticket {
   deliveryEtaSeconds: number | null;
   notes: string | null;
   items: TicketItem[];
+  printJob: {
+    status: 'pending' | 'printing' | 'failed' | 'printed' | 'dlq';
+    attempts: number;
+    lastError: string | null;
+    printedAt: string | null;
+  } | null;
 }
 interface AllergyMessage {
   id: string;
@@ -125,7 +132,7 @@ function KdsPage() {
       const enqueue = () => {
         const queue = readQueue();
         queue.push({
-          id: crypto.randomUUID(),
+          id: createRequestId(),
           path,
           method,
           body,
@@ -400,6 +407,12 @@ function TicketCard({
       {ticket.notes ? (
         <p className="instruction-flag">Special instruction: {ticket.notes}</p>
       ) : null}
+      {ticket.printJob ? (
+        <p className={ticket.printJob.status === 'printed' ? 'status-note' : 'instruction-flag'}>
+          Thermal printer: {ticket.printJob.status.replaceAll('_', ' ')}
+          {ticket.printJob.lastError ? ` — ${ticket.printJob.lastError}` : ''}
+        </p>
+      ) : null}
       <KitchenAllergyChat orderId={ticket.id} />
       <footer>
         {advance === 'accept' ? (
@@ -429,6 +442,17 @@ function TicketCard({
             Reject
           </button>
         ) : null}
+        {ticket.printJob && ['failed', 'dlq'].includes(ticket.printJob.status) ? (
+          <button
+            disabled={busy}
+            onClick={() => run(`/api/v1/staff/orders/${ticket.id}/print/retry`)}
+          >
+            Retry thermal print
+          </button>
+        ) : null}
+        <button type="button" className="secondary" onClick={() => window.print()}>
+          Browser print fallback
+        </button>
       </footer>
     </article>
   );

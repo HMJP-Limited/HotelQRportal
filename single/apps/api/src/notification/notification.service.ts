@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import webpush from 'web-push';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { correlatedPayload } from '../telemetry/correlation.js';
 
 @Injectable()
 export class NotificationService {
@@ -115,7 +116,7 @@ export class NotificationService {
             endpoint: subscription.endpoint,
             keys: { p256dh: subscription.p256dh, auth: subscription.auth },
           },
-          JSON.stringify(payload),
+          JSON.stringify(correlatedPayload(payload)),
           { TTL: 300, urgency: 'high' },
         );
         sent += 1;

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "reviewedAt": "2026-09-21",
+  "reviewedAt": "2026-09-25",
   "source": "docs-single/03-features.md",
   "semantics": "Source review, not production acceptance; historical SRS evidence remains distinct.",
   "features": [
@@ -915,6 +915,45 @@
       ]
     },
     {
+      "id": "M-11",
+      "feature": "Independent native waiter, kitchen, and bar apps with exact-role sign-in",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/packages/operations-mobile/src/index.tsx",
+        "single/apps/api/src/auth/mobile-auth.controller.spec.ts"
+      ]
+    },
+    {
+      "id": "M-12",
+      "feature": "Waiter table/order board, guest-call handling, transfer and delivery handoff",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/waiter-mobile/App.tsx",
+        "single/packages/operations-mobile/src/index.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
+      "id": "M-13",
+      "feature": "Station-filtered native kitchen/bar rails with item completion and 86",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/kitchen-mobile/App.tsx",
+        "single/apps/bar-mobile/App.tsx",
+        "single/packages/operations-mobile/src/index.tsx",
+        "single/apps/api/src/staff"
+      ]
+    },
+    {
       "id": "A-01",
       "feature": "Multi-property + multi-outlet management",
       "phase": "MVP",
@@ -1140,6 +1179,66 @@
       "paths": [
         "single/apps/staff/src/routes/catalog.tsx",
         "single/apps/api/src/admin"
+      ]
+    },
+    {
+      "id": "A-20",
+      "feature": "Hierarchical translated menu categories and guest quick navigation",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/restaurant/menu-category.service.ts",
+        "single/apps/staff/src/routes/catalog.tsx"
+      ]
+    },
+    {
+      "id": "A-21",
+      "feature": "Table directory editing, atomic merge/split history, and active-order transfer",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/restaurant/table-operations.service.ts",
+        "single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts"
+      ]
+    },
+    {
+      "id": "A-22",
+      "feature": "Expense categories, suppliers, daily entries, remarks, approval and void lifecycle",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/finance/finance.service.ts",
+        "single/apps/staff/src/routes/finance.tsx"
+      ]
+    },
+    {
+      "id": "A-23",
+      "feature": "Recurring expenses, scoped budgets, revenue/COGS/margin/expense reports",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/finance/finance.service.ts",
+        "single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts"
+      ]
+    },
+    {
+      "id": "A-24",
+      "feature": "Business-day opening float, immutable cash movements, tender count, expected cash and close variance",
+      "phase": "v2",
+      "priority": "P0",
+      "status": "Implemented in source",
+      "note": "Code exists; see SRS/test evidence. Not production acceptance.",
+      "paths": [
+        "single/apps/api/src/finance/finance.service.ts",
+        "single/apps/staff/src/routes/finance.tsx"
       ]
     },
     {

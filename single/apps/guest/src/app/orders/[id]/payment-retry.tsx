@@ -5,6 +5,7 @@ import type { GuestPropertyContext } from '@hotelqr/contracts';
 import { useState } from 'react';
 import { guestClient } from '../../lib/guest-client';
 import { displayMoney } from '../../lib/display-money';
+import { createRequestId } from '../../lib/request-id';
 
 export function PaymentRetry({
   orderId,
@@ -27,7 +28,7 @@ export function PaymentRetry({
       const result = PaymentIntentResponseSchema.parse(
         await guestClient('payments/intent', {
           method: 'POST',
-          headers: { 'idempotency-key': crypto.randomUUID() },
+          headers: { 'idempotency-key': createRequestId() },
           body: JSON.stringify({
             orderId,
             email,

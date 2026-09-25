@@ -10,13 +10,14 @@ import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { IS_PUBLIC_KEY } from '../public.decorator.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { activateTenantScope, resolveStaffTenantScope } from '../../prisma/tenant-context.js';
 
 /**
  * Guard for staff endpoints. Verifies JWT from Authorization: Bearer header,
  * loads user + role assignments, and attaches to request.
  *
- * JWT is HMAC-SHA256 signed with a server secret. In production, this would
- * use asymmetric keys or a dedicated identity provider.
+ * JWT is HMAC-SHA256 signed with a deployment-scoped secret. Production startup requires at
+ * least 32 bytes of key material; centrally managed hotels can use the OIDC exchange instead.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -31,8 +32,8 @@ export class JwtAuthGuard implements CanActivate {
     const configuredSecret = this.config.get<string>('jwt.secret');
     const isProduction = this.config.get<string>('nodeEnv') === 'production';
 
-    if (isProduction && !configuredSecret) {
-      throw new Error('JWT_SECRET must be configured in production');
+    if (isProduction && (!configuredSecret || Buffer.byteLength(configuredSecret) < 32)) {
+      throw new Error('JWT_SECRET must contain at least 32 bytes in production');
     }
 
     this.jwtSecret = configuredSecret ?? 'hotelqr-development-secret-change-before-production';
@@ -59,6 +60,8 @@ export class JwtAuthGuard implements CanActivate {
     try {
       const payload = this.verifyJwt(token);
 
+      if (payload.type !== 'access') throw new Error('Unsupported staff token type');
+
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
         include: { roleAssignments: true },
@@ -69,6 +72,14 @@ export class JwtAuthGuard implements CanActivate {
           error: { code: 'USER_INACTIVE', message: 'User account is not active' },
         });
       }
+      if (!Number.isInteger(payload.av) || payload.av !== user.authVersion) {
+        throw new UnauthorizedException({
+          error: { code: 'SESSION_REVOKED', message: 'Staff session has been revoked' },
+        });
+      }
+
+      const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
+      activateTenantScope(tenantScope.propertyIds, tenantScope);
 
       request.user = {
         id: user.id,
@@ -101,6 +112,7 @@ export class JwtAuthGuard implements CanActivate {
     type?: string;
     email?: string;
     mfaAt?: number;
+    av?: number;
   } {
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Malformed JWT');
@@ -131,6 +143,7 @@ export class JwtAuthGuard implements CanActivate {
       type?: string;
       email?: string;
       mfaAt?: number;
+      av?: number;
     };
 
     if (!payload.sub || !payload.exp || !payload.iat) {
@@ -147,6 +160,7 @@ export class JwtAuthGuard implements CanActivate {
       type?: string;
       email?: string;
       mfaAt?: number;
+      av?: number;
     };
   }
 

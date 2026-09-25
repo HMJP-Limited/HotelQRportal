@@ -1,0 +1,29 @@
+name: hotelqr-cloudflare-tunnel
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: hotelqrportal-cloudflared
+    restart: unless-stopped
+    command:
+      [
+        "tunnel",
+        "--no-autoupdate",
+        "run",
+        "--token-file",
+        "/run/secrets/tunnel-token",
+      ]
+    secrets:
+      - source: cloudflared_token
+        target: tunnel-token
+    networks:
+      - hotelqr
+
+networks:
+  hotelqr:
+    external: true
+    name: hotelqr-dev_default
+
+secrets:
+  cloudflared_token:
+    file: ./token

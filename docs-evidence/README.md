@@ -24,27 +24,58 @@ Status meanings:
   evidence cannot be produced in this workspace.
 - `not_applicable`: the SRS row itself says the measure moved to Annex A.
 
-## Implementation findings, in delivery order
+## Implementation findings
 
-| Requirement      | Concrete finding                                                                                                                                                     |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NFR-DESIGN-002` | Guards/services and SaaS preflight scope data, but no ORM-level tenant middleware provides the SRS's second enforcement layer.                                       |
-| `FR-AC-009`      | PMS/PSP/printer choices are cluster environment values; there is no complete per-property integration configuration surface.                                         |
-| `FR-FE-010`      | A `FirsProviderConfig` relation exists, but no complete admin API/UI safely manages per-property provider mode and vaulted credentials.                              |
-| `FR-FE-011`      | Disabled FIRS behavior works in the service, but its state is not visible as configuration in the admin UI.                                                          |
-| `FR-PA-003`      | Hosted PSP verification records immediate capture. There is no provider authorization ledger state or delivery-triggered capture path.                               |
-| `FR-KT-008`      | QR-card and receipt PDFs exist, but no Epson/Star/ESC-POS kitchen-printer adapter or fallback queue exists.                                                          |
-| `NFR-COMP-002`   | Allergen values are structured, but the applicable EU-14/US-9/other set is not configurable per property.                                                            |
-| `NFR-COMP-006`   | Phone/proof retention and backup policy exist, but retention is not configurable per property and record class, and the annual financial archive is not implemented. |
-| `NFR-MAINT-003`  | Structured logs and OpenTelemetry exist; a correlation ID is not explicitly propagated through HTTP, WebSocket, queue jobs, and provider calls.                      |
-| `NFR-L10N-004`   | Guest/staff translations exist, but neither surface sets document direction nor provides verified RTL layout behavior.                                               |
-
-Security and tenant-boundary findings precede feature expansion. The audit already found and closed
-a cross-group staff-directory leak in commit `9a037ab`; future status changes require changing the
-evidence record only after the corresponding implementation and test land.
+There are no open repository implementation gaps. Live-provider, production, and human-review
+evidence remains explicitly gated as `pending_external` below.
 
 ## Closed findings
 
+- `FR-PA-003`: Stripe Checkout creates manual-capture PaymentIntents without card data crossing
+  the platform. Verified `requires_capture` funds enter the ledger as `authorised`, promote a fully
+  funded order to `placed`, and are captured idempotently on `delivered` with a retry from the
+  post-delivery tip action. Kitchen rejection cancels the provider authorisation. Paystack and
+  Flutterwave retain their native immediate-capture hosted flows.
+- `FR-KT-008`: enabled Epson/Star properties receive one durable print job per eligible order.
+  The renderer produces immutable, hashed ESC/POS bytes with destination, modifiers, prominent
+  allergens, and instructions; the HTTPS gateway receives a stable idempotency key and only a
+  managed credential reference. A five-second worker catches newly paid/scheduled releases,
+  retries to DLQ, and excludes synthetic orders. KDS staff can see state, retry, or invoke browser
+  print. Unit and PostgreSQL tests prove control-byte safety, idempotency, retry-byte identity,
+  outage recovery, and synthetic exclusion.
+- `FR-AC-009`, `FR-FE-010`, `FR-FE-011`: property admins have a tenant-scoped Integrations
+  surface for PMS, PSP, ESC/POS printer, and FIRS provider/mode/schedule settings. Contracts
+  accept only managed-vault references, audit records mask those references, PSP selection is
+  resolved per order/provider, and PMS availability is property-specific. FIRS resolves mode and
+  TIN per order; Disabled is prominent in the UI and blocks both new and already queued
+  transmissions, while a sandbox property continues end to end. PostgreSQL tests prove two
+  properties can use different modes without leakage.
+- `NFR-COMP-006`: property admins configure bounded retention independently for six record
+  classes. Phone and proof expiry consume that policy; hourly workers remove expired contact,
+  proof, abandoned-cart, and push-subscription data. An idempotent annual worker exports complete
+  non-synthetic financial records as encrypted gzip JSON to an S3 Object Lock bucket, persists
+  SHA-256/size/retention metadata, and catches up the previous year on startup. PostgreSQL tests
+  verify expiry tightening, operational purges, archive content, retention date, integrity, and
+  replay safety.
+- `NFR-COMP-002`: each property persists a complete EU-14 or US-9 preset, or a reviewed
+  custom allergen set. Shared contracts and PostgreSQL constraints validate the presets;
+  catalog mutations reject out-of-policy tags and policy narrowing while excluded tags are
+  still in use. The staff editor and guest menu/filter both consume the property policy, with
+  contract and PostgreSQL integration coverage.
+- `NFR-DESIGN-002`: authenticated staff, guest, mobile, and Socket.IO flows establish an
+  async property scope. The tenant-aware Prisma client intersects direct and relation-owned reads,
+  updates, and deletes with the authorized property set and rejects cross-property creates or
+  property reassignment. PostgreSQL tests exercise all mapped models, unique queries, mutations,
+  group-admin expansion, property creation, and JWT-to-ORM activation.
+- `NFR-MAINT-003`: a validated correlation ID now drives Fastify request IDs, structured request
+  logs, response headers, asynchronous application context, Socket.IO messages, BullMQ job metadata,
+  and outbound OIDC, PSP, FIRS, SMS, Web Push, and webhook delivery calls. Unit tests cover context
+  isolation and boundary propagation; live bootstrap proves one identifier is shared by the request
+  log and response and that unsafe inbound values are replaced.
+- `NFR-L10N-004`: shared locale-direction resolution drives server-rendered guest `lang`/`dir`
+  attributes and live guest/staff locale changes. Staff exposes Arabic as an RTL locale; guest item
+  navigation and both applications' CSS use direction-aware arrows, alignment, edges, and spacing.
+  Contract tests cover base and region-qualified RTL language tags.
 - `NFR-SEC-005`: privileged password sessions require encrypted TOTP enrollment and every login;
   privileged OIDC sessions require an upstream `amr` MFA assertion. MFA assurance is preserved across
   rotating refresh-token families. Unit and PostgreSQL integration tests cover enrollment, encryption,

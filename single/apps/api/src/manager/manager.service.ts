@@ -100,7 +100,7 @@ export class ManagerService {
       return prior;
     }
 
-    const canSelfAuthorize = this.hasPropertyRole(user, order.propertyId, [
+    const canSelfAuthorize = await this.hasPropertyRole(user, order.propertyId, [
       'property_admin',
       'group_admin',
     ]);
@@ -140,7 +140,9 @@ export class ManagerService {
     stepUpVerified = false,
   ) {
     const request = await this.requireRequest(requestId);
-    if (!this.hasPropertyRole(user, request.propertyId, ['property_admin', 'group_admin'])) {
+    if (
+      !(await this.hasPropertyRole(user, request.propertyId, ['property_admin', 'group_admin']))
+    ) {
       throw new ForbiddenException({
         error: {
           code: 'APPROVER_ROLE_REQUIRED',
@@ -184,7 +186,9 @@ export class ManagerService {
 
   async reject(requestId: string, reason: string, user: StaffUserData) {
     const request = await this.requireRequest(requestId);
-    if (!this.hasPropertyRole(user, request.propertyId, ['property_admin', 'group_admin'])) {
+    if (
+      !(await this.hasPropertyRole(user, request.propertyId, ['property_admin', 'group_admin']))
+    ) {
       throw new ForbiddenException({
         error: {
           code: 'APPROVER_ROLE_REQUIRED',
@@ -358,7 +362,7 @@ export class ManagerService {
         roleAssignments: {
           some: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'runner', 'front_desk'] },
+            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
           },
         },
       },
@@ -369,7 +373,7 @@ export class ManagerService {
         roleAssignments: {
           where: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'runner', 'front_desk'] },
+            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
           },
           select: { role: true, outletId: true },
         },
@@ -942,9 +946,26 @@ export class ManagerService {
     return request;
   }
 
-  private hasPropertyRole(user: StaffUserData, propertyId: string, roles: string[]) {
-    return user.roles.some(
+  private async hasPropertyRole(user: StaffUserData, propertyId: string, roles: string[]) {
+    const direct = user.roles.some(
       (assignment) => roles.includes(assignment.role) && assignment.propertyId === propertyId,
+    );
+    if (direct) return true;
+    if (!roles.includes('group_admin')) return false;
+    const anchors = user.roles
+      .filter((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
+      .map((assignment) => assignment.propertyId);
+    if (!anchors.length) return false;
+    const properties = await this.prisma.property.findMany({
+      where: { id: { in: [...anchors, propertyId] } },
+      select: { id: true, groupId: true },
+    });
+    const target = properties.find((property) => property.id === propertyId);
+    return Boolean(
+      target?.groupId &&
+      properties.some(
+        (property) => anchors.includes(property.id) && property.groupId === target.groupId,
+      ),
     );
   }
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
-IDS = set('''G-01 G-02 G-03 G-04 G-05 G-06 G-10 G-11 G-12 G-13 G-14 G-15 G-16 G-17 G-18 G-19 G-20 G-21 G-22 G-23 G-24 G-25 G-26 G-30 G-31 G-32 G-33 G-34 G-35 G-36 G-40 G-41 G-42 G-48 G-43 G-44 G-45 G-46 G-47 G-50 G-51 G-52 G-53 K-01 K-02 K-03 K-04 K-05 K-06 K-07 K-08 K-09 K-10 K-11 K-12 K-13 K-14 R-01 R-02 R-03 R-04 R-05 R-06 R-07 R-08 M-01 M-02 M-03 M-04 M-05 M-06 M-07 M-08 M-09 M-10 A-01 A-02 A-03 A-04 A-05 A-06 A-07 A-08 A-09 A-10 A-18 A-19 A-11 A-12 A-13 A-17 A-14 A-15 A-16 N-01 N-02 N-03 N-04 N-05 N-06 N-07 N-08 N-09 N-10 N-11 N-12'''.split())
+IDS = set('''G-01 G-02 G-03 G-04 G-05 G-06 G-10 G-11 G-12 G-13 G-14 G-15 G-16 G-17 G-18 G-19 G-20 G-21 G-22 G-23 G-24 G-25 G-26 G-30 G-31 G-32 G-33 G-34 G-35 G-36 G-40 G-41 G-42 G-48 G-43 G-44 G-45 G-46 G-47 G-50 G-51 G-52 G-53 K-01 K-02 K-03 K-04 K-05 K-06 K-07 K-08 K-09 K-10 K-11 K-12 K-13 K-14 R-01 R-02 R-03 R-04 R-05 R-06 R-07 R-08 M-01 M-02 M-03 M-04 M-05 M-06 M-07 M-08 M-09 M-10 M-11 M-12 M-13 A-01 A-02 A-03 A-04 A-05 A-06 A-07 A-08 A-09 A-10 A-18 A-19 A-11 A-12 A-13 A-17 A-14 A-15 A-16 A-20 A-21 A-22 A-23 A-24 N-01 N-02 N-03 N-04 N-05 N-06 N-07 N-08 N-09 N-10 N-11 N-12'''.split())
 # Reviewed exceptions apply to the WHOLE advertised feature, not only an implemented subset.
 EXCEPTIONS = {
  'G-06': ('Not implemented', 'Session preferences exist; no explicit optional remember-me control was found.'),
@@ -54,6 +54,16 @@ PATHS = {
  'A': ['single/apps/staff/src/routes/catalog.tsx', 'single/apps/api/src/admin'],
  'N': ['single/apps/api/src', 'single/config', '.github/workflows/ci.yml'],
 }
+FEATURE_PATHS = {
+ 'M-11': ['single/packages/operations-mobile/src/index.tsx', 'single/apps/api/src/auth/mobile-auth.controller.spec.ts'],
+ 'M-12': ['single/apps/waiter-mobile/App.tsx', 'single/packages/operations-mobile/src/index.tsx', 'single/apps/api/src/staff'],
+ 'M-13': ['single/apps/kitchen-mobile/App.tsx', 'single/apps/bar-mobile/App.tsx', 'single/packages/operations-mobile/src/index.tsx', 'single/apps/api/src/staff'],
+ 'A-20': ['single/apps/api/src/restaurant/menu-category.service.ts', 'single/apps/staff/src/routes/catalog.tsx'],
+ 'A-21': ['single/apps/api/src/restaurant/table-operations.service.ts', 'single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts'],
+ 'A-22': ['single/apps/api/src/finance/finance.service.ts', 'single/apps/staff/src/routes/finance.tsx'],
+ 'A-23': ['single/apps/api/src/finance/finance.service.ts', 'single/apps/api/src/restaurant/restaurant-operations.integration.spec.ts'],
+ 'A-24': ['single/apps/api/src/finance/finance.service.ts', 'single/apps/staff/src/routes/finance.tsx'],
+}
 
 def rows(path, pattern):
     result = []
@@ -64,6 +74,7 @@ def rows(path, pattern):
     return result
 
 def evidence_paths(identifier):
+    if identifier in FEATURE_PATHS: return FEATURE_PATHS[identifier]
     group, number = identifier.split('-')
     if group != 'G': return PATHS[group]
     n = int(number)
@@ -146,7 +157,7 @@ def build():
                 api_rows.append((found.group(1).upper(), route, str(path.relative_to(ROOT))))
     api = '# API route inventory\n\nGenerated from controller decorators, not an authorization guarantee. Inspect guards, resource scope and shared schemas. Live contract: `/openapi.json`; there is no Swagger UI. `:id` denotes a parameter.\n\n| Method | Route | Controller |\n|---|---|---|\n'
     api += '\n'.join(f'| `{method}` | `{route}` | [`{path}`](../{path}) |' for method, route, path in api_rows) + '\n'
-    return {'README.md': readme, 'docs/api-route-inventory.md': api, 'docs-evidence/product-feature-status.json': json.dumps({'schemaVersion': 1, 'reviewedAt': '2026-09-21', 'source': 'docs-single/03-features.md', 'semantics': 'Source review, not production acceptance; historical SRS evidence remains distinct.', 'features': features}, indent=2) + '\n'}
+    return {'README.md': readme, 'docs/api-route-inventory.md': api, 'docs-evidence/product-feature-status.json': json.dumps({'schemaVersion': 1, 'reviewedAt': '2026-09-25', 'source': 'docs-single/03-features.md', 'semantics': 'Source review, not production acceptance; historical SRS evidence remains distinct.', 'features': features}, indent=2) + '\n'}
 
 def main():
     parser = argparse.ArgumentParser()
@@ -165,6 +176,6 @@ def main():
             if ':' in target or target.startswith('#'): continue
             relative = unquote(target.split('#')[0])
             if relative and not (document.parent / relative).exists(): raise SystemExit(f'Broken link in {document}: {target}')
-    print('Verified: 106 product features, complete SRS mapping, screenshot hashes and maintained links.')
+    print(f'Verified: {len(IDS)} product features, complete SRS mapping, screenshot hashes and maintained links.')
 
 if __name__ == '__main__': main()

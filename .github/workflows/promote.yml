@@ -30,7 +30,7 @@ concurrency:
 jobs:
   validate:
     name: Validate promotion request
-    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    runs-on: ubuntu-24.04
     steps:
       - name: Require explicit confirmation and semver
         shell: bash
@@ -45,7 +45,7 @@ jobs:
   promote:
     name: Promote ${{ matrix.target }}
     needs: validate
-    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    runs-on: ubuntu-24.04
     environment: production
     strategy:
       fail-fast: false

@@ -15,12 +15,15 @@ export class QrRateLimitService implements OnModuleDestroy {
   constructor(config: ConfigService) {
     this.perTokenLimit = config.get<number>('qrRateLimit.perToken') ?? 300;
     this.perNetworkLimit = config.get<number>('qrRateLimit.perNetwork') ?? 300;
-    this.redis = new Redis(config.get<string>('valkey.url') ?? 'redis://localhost:6379', {
-      connectTimeout: 750,
-      maxRetriesPerRequest: 1,
-      enableOfflineQueue: false,
-      lazyConnect: false,
-    });
+    this.redis = new Redis(
+      config.get<string>('valkey.url') ?? 'redis://hotelqrportal-valkey:6379',
+      {
+        connectTimeout: 750,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        lazyConnect: false,
+      },
+    );
     this.redis.on('error', () => {
       if (!this.warned) {
         this.warned = true;

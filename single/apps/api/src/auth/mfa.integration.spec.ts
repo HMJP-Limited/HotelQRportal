@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { createHmac, randomUUID } from 'node:crypto';
+import { authLookupDigest } from './auth-digest.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -15,6 +16,7 @@ let userId = '';
 let email = '';
 let auth: AuthService;
 let jwtGuard: JwtAuthGuard;
+let recoveryCodes: string[] = [];
 
 describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
   beforeAll(async () => {
@@ -47,6 +49,8 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     const enrollment = await auth.startMfaEnrollment(email, password);
     const code = currentTotp(enrollment.secret);
     const confirmed = await auth.confirmMfaEnrollment(email, password, code);
+    recoveryCodes = confirmed.recoveryCodes;
+    expect(recoveryCodes).toHaveLength(10);
     expect(jwtGuard.verifyJwt(confirmed.accessToken).mfaAt).toEqual(expect.any(Number));
 
     const stored = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
@@ -58,6 +62,56 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
 
     const refreshed = await auth.refresh(confirmed.refreshToken);
     expect(jwtGuard.verifyJwt(refreshed.accessToken).mfaAt).toEqual(expect.any(Number));
+  });
+
+  it('stores only user-bound recovery-code digests and consumes each code once', async () => {
+    const code = recoveryCodes[0]!;
+    const rows = await prisma.staffMfaRecoveryCode.findMany({ where: { userId } });
+    expect(rows).toHaveLength(10);
+    expect(rows.some((row) => row.codeHash.includes(code))).toBe(false);
+
+    await expect(auth.login(email, password, code)).resolves.toHaveProperty('accessToken');
+    await expect(auth.login(email, password, code)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('locks repeated password failures per normalized account without storing the email', async () => {
+    await expect(
+      auth.login(`unknown-${randomUUID()}@example.invalid`, 'not-the-password'),
+    ).rejects.toMatchObject({ status: 401 });
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(auth.login(email.toUpperCase(), `wrong-${attempt}`)).rejects.toMatchObject({
+        status: 401,
+      });
+    }
+    await expect(auth.login(email, password, recoveryCodes[1])).rejects.toMatchObject({
+      status: 401,
+    });
+    const principalHash = authLookupDigest(`password:${email}`);
+    const throttle = await prisma.staffAuthThrottle.findUniqueOrThrow({
+      where: { principalHash },
+    });
+    expect(throttle.failedAttempts).toBe(5);
+    expect(throttle.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
+    expect(JSON.stringify(throttle)).not.toContain(email);
+
+    await prisma.staffAuthThrottle.update({
+      where: { principalHash },
+      data: { lockedUntil: new Date(Date.now() - 1) },
+    });
+    await expect(auth.login(email, password, recoveryCodes[1])).resolves.toHaveProperty(
+      'accessToken',
+    );
+
+    await Promise.allSettled(
+      Array.from({ length: 5 }, (_, attempt) => auth.login(email, `parallel-wrong-${attempt}`)),
+    );
+    expect(
+      (
+        await prisma.staffAuthThrottle.findUniqueOrThrow({
+          where: { principalHash },
+        })
+      ).failedAttempts,
+    ).toBe(5);
   });
 
   it('issues a user-bound five-minute step-up proof after fresh TOTP verification', async () => {
@@ -105,6 +159,13 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     if (userId) {
       await prisma.roleAssignment.deleteMany({ where: { userId } });
       await prisma.user.delete({ where: { id: userId } });
+    }
+    if (email) {
+      await prisma.staffAuthThrottle.deleteMany({
+        where: {
+          principalHash: authLookupDigest(`password:${email}`),
+        },
+      });
     }
     if (propertyId) await prisma.property.delete({ where: { id: propertyId } });
     await prisma.$disconnect();

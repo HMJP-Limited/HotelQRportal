@@ -14,10 +14,18 @@ import {
   MfaConfirmationSchema,
   MfaEnrollmentSchema,
   MfaStepUpSchema,
+  BadgeLoginSchema,
+  CreateStaffBadgeSchema,
+  PasskeyCeremonySchema,
+  PasskeyRegistrationSchema,
   RefreshSessionSchema,
   SsoExchangeSchema,
   SsoStatusSchema,
   StaffLoginSchema,
+  StaffSuperAdminSetupSchema,
+  StaffSuperAdminSetupStatusSchema,
+  MobileStaffLoginSchema,
+  MobileStaffRefreshSchema,
 } from './schemas/auth.js';
 import {
   ScimListResponseSchema,
@@ -43,6 +51,9 @@ import { z } from 'zod';
 import {
   BindOutletMenuItemSchema,
   AuditQuerySchema,
+  AcceptStaffCredentialSchema,
+  ChangeStaffPasswordSchema,
+  CreateStaffInvitationSchema,
   CreateMenuItemSchema,
   CreateMenuRecommendationSchema,
   CreateMenuItemTranslationSchema,
@@ -61,6 +72,17 @@ import {
   UpdateOutletSchema,
   UpdatePropertySchema,
   UpdatePromotionSchema,
+  UpdateAllergenPolicySchema,
+  RetentionPolicySchema,
+  FinancialArchiveMetadataSchema,
+  PropertyIntegrationConfigSchema,
+  FirsProviderConfigInputSchema,
+  IssueStaffPasswordResetSchema,
+  StaffCredentialTokenSchema,
+  StaffDirectoryQuerySchema,
+  StaffSensitiveActionSchema,
+  UpdateStaffProfileSchema,
+  UpdateStaffStatusSchema,
 } from './schemas/admin.js';
 import { WebVitalSchema } from './schemas/telemetry.js';
 import {
@@ -99,6 +121,29 @@ import {
   MobileLoyaltyProfileSchema,
   MobileLoyaltySessionResponseSchema,
 } from './schemas/loyalty.js';
+import {
+  BusinessDayQuerySchema,
+  CloseBusinessDaySchema,
+  CreateBudgetSchema,
+  CreateCashMovementSchema,
+  CreateExpenseCategorySchema,
+  CreateExpenseSchema,
+  CreateMenuCategorySchema,
+  CreateRecurringExpenseSchema,
+  CreateSupplierSchema,
+  DecideExpenseSchema,
+  ExpenseRangeSchema,
+  MergeTablesSchema,
+  OpenBusinessDaySchema,
+  SplitTablesSchema,
+  TransferOrderTableSchema,
+  UpdateBudgetSchema,
+  UpdateExpenseCategorySchema,
+  UpdateExpenseSchema,
+  UpdateMenuCategorySchema,
+  UpdateRecurringExpenseSchema,
+  UpdateSupplierSchema,
+} from './schemas/restaurant.js';
 
 extendZodWithOpenApi(z);
 
@@ -121,6 +166,16 @@ registry.registerComponent('securitySchemes', 'mobileLoyaltyBearer', {
 });
 const adminSecurity = [{ staffBearer: [] }];
 const idParams = z.object({ id: z.string().uuid() });
+const StaffSetupResponseSchema = z.object({
+  created: z.literal(true),
+  user: z.object({
+    id: z.string().uuid(),
+    email: z.string().email(),
+    name: z.string(),
+  }),
+  role: z.literal('group_admin'),
+  mfaEnrollmentRequired: z.literal(true),
+});
 const LoyaltyAccountResponseSchema = z.object({
   id: z.string().uuid(),
   propertyId: z.string().uuid(),
@@ -133,15 +188,394 @@ const LoyaltyAccountResponseSchema = z.object({
 });
 
 registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/setup/status',
+  tags: ['auth'],
+  summary: 'Report one-time hotel super-admin setup availability',
+  responses: {
+    200: {
+      description: 'Setup availability without setup-code disclosure',
+      content: { 'application/json': { schema: StaffSuperAdminSetupStatusSchema } },
+    },
+    429: { description: 'Per-client setup status rate limit exceeded' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/superadmin/overview',
+  tags: ['superadmin'],
+  summary: 'Return the single-hotel owner command overview',
+  security: adminSecurity,
+  responses: {
+    200: {
+      description: 'Hotel-wide operations, staff, finance exception, property and audit summary',
+      content: {
+        'application/json': {
+          schema: z.object({
+            generatedAt: z.coerce.date(),
+            scope: z.object({ mode: z.literal('single_hotel'), properties: z.number().int() }),
+            navigation: z.object({ staffPortalOrigin: z.string().url() }),
+            metrics: z.object({
+              activeOrders: z.number().int(),
+              atRiskOrders: z.number().int(),
+              completedOrders24h: z.number().int(),
+              revenue24h: z.array(
+                z.object({ currency: z.string(), amountMinor: z.number().int() }),
+              ),
+              openServiceRequests: z.number().int(),
+              activeStaff: z.number().int(),
+              pendingManagerActions: z.number().int(),
+              openBusinessDays: z.number().int(),
+              failedPrintJobs: z.number().int(),
+              blockedInvoices: z.number().int(),
+            }),
+            properties: z.array(z.record(z.unknown())),
+            recentOrders: z.array(z.record(z.unknown())),
+            recentAudit: z.array(z.record(z.unknown())),
+          }),
+        },
+      },
+    },
+    401: { description: 'Authentication required' },
+    403: { description: 'Hotel Super Admin role required' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/setup',
+  tags: ['auth'],
+  summary: 'Atomically create the first hotel super administrator',
+  request: {
+    body: { content: { 'application/json': { schema: StaffSuperAdminSetupSchema } } },
+  },
+  responses: {
+    201: {
+      description: 'First hotel super administrator created; MFA enrollment is required',
+      content: { 'application/json': { schema: StaffSetupResponseSchema } },
+    },
+    403: { description: 'Setup code rejected or first-account setup is permanently closed' },
+    409: { description: 'The email address already belongs to an account' },
+    429: { description: 'Per-client setup attempt rate limit exceeded' },
+  },
+});
+
+registry.registerPath({
   method: 'post',
   path: '/api/v1/auth/login',
   tags: ['auth'],
   summary: 'Create a staff session with password and required TOTP assurance',
   request: { body: { content: { 'application/json': { schema: StaffLoginSchema } } } },
   responses: {
-    200: { description: 'Staff access and rotating refresh session' },
+    200: { description: 'Staff access token, identity, and HttpOnly rotating refresh cookie' },
     401: { description: 'Credentials or authenticator code rejected' },
     403: { description: 'Privileged staff must enroll an authenticator' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/passkeys/authentication/options',
+  tags: ['auth'],
+  summary: 'Begin a discoverable passkey sign-in ceremony',
+  responses: { 200: { description: 'One-use WebAuthn challenge and browser options' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/passkeys/authentication/verify',
+  tags: ['auth'],
+  summary: 'Verify a passkey assertion and issue a staff session',
+  request: { body: { content: { 'application/json': { schema: PasskeyCeremonySchema } } } },
+  responses: {
+    200: { description: 'Staff access token, identity, and HttpOnly rotating refresh cookie' },
+    401: { description: 'Challenge or authenticator verification failed' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/passkeys/registration/options',
+  tags: ['auth'],
+  summary: 'Begin passkey registration for the authenticated staff member',
+  security: adminSecurity,
+  responses: {
+    200: { description: 'One-use WebAuthn registration challenge and browser options' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/passkeys/registration/verify',
+  tags: ['auth'],
+  summary: 'Verify and store a passkey for the authenticated staff member',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: PasskeyRegistrationSchema } } } },
+  responses: { 200: { description: 'Registered passkey metadata' } },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/passkeys',
+  tags: ['auth'],
+  summary: 'List the authenticated staff member’s passkeys',
+  security: adminSecurity,
+  responses: { 200: { description: 'Passkey metadata without public keys' } },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/auth/passkeys/{id}',
+  tags: ['auth'],
+  summary: 'Remove one of the authenticated staff member’s passkeys',
+  security: adminSecurity,
+  request: { params: z.object({ id: z.string().min(1) }) },
+  responses: { 200: { description: 'Passkey removed' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/badge/login',
+  tags: ['auth'],
+  summary: 'Authenticate a shared-terminal staff badge and separate PIN',
+  request: { body: { content: { 'application/json': { schema: BadgeLoginSchema } } } },
+  responses: {
+    200: { description: 'Staff access token, identity, and HttpOnly rotating refresh cookie' },
+    401: { description: 'Badge, PIN, or required authenticator code is invalid' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/credentials/inspect',
+  tags: ['auth', 'staff-management'],
+  summary: 'Inspect a one-use staff invitation or password-reset credential',
+  request: { body: { content: { 'application/json': { schema: StaffCredentialTokenSchema } } } },
+  responses: {
+    200: { description: 'Credential purpose, staff identity, and expiry' },
+    401: { description: 'Credential is invalid, consumed, revoked, or expired' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/credentials/complete',
+  tags: ['auth', 'staff-management'],
+  summary: 'Accept an invitation or complete a password reset exactly once',
+  request: { body: { content: { 'application/json': { schema: AcceptStaffCredentialSchema } } } },
+  responses: {
+    200: { description: 'Credential completed; prior sessions remain revoked' },
+    401: { description: 'Credential is invalid, consumed, revoked, or expired' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/auth/password/change',
+  tags: ['auth', 'staff-management'],
+  summary: 'Change the current staff password and revoke all refresh sessions',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: ChangeStaffPasswordSchema } } } },
+  responses: { 200: { description: 'Password changed and sessions revoked' } },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/sessions',
+  tags: ['auth', 'staff-management'],
+  summary: 'List the current staff member’s active refresh-session families',
+  security: adminSecurity,
+  responses: { 200: { description: 'Active session metadata without token hashes' } },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/auth/sessions',
+  tags: ['auth', 'staff-management'],
+  summary: 'Revoke every active session for the current staff member',
+  security: adminSecurity,
+  responses: { 200: { description: 'All refresh-session families revoked' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/staff',
+  tags: ['staff-management'],
+  summary: 'Search a property-scoped staff directory',
+  security: adminSecurity,
+  request: { query: StaffDirectoryQuerySchema },
+  responses: { 200: { description: 'Cursor-ready staff records and lifecycle totals' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/staff/invitations',
+  tags: ['staff-management'],
+  summary: 'Invite a staff member and disclose the one-use activation URL once',
+  security: adminSecurity,
+  request: { body: { content: { 'application/json': { schema: CreateStaffInvitationSchema } } } },
+  responses: {
+    201: { description: 'Invited identity and one-use activation URL' },
+    403: { description: 'Fresh MFA step-up or property scope is missing' },
+  },
+});
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/admin/staff/{id}/profile',
+  tags: ['staff-management'],
+  summary: 'Update employment metadata for an in-scope staff member',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: UpdateStaffProfileSchema } } },
+  },
+  responses: { 200: { description: 'Updated staff profile' } },
+});
+registry.registerPath({
+  method: 'patch',
+  path: '/api/v1/admin/staff/{id}/status',
+  tags: ['staff-management'],
+  summary: 'Activate, suspend, or deactivate a staff identity with a reason',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: UpdateStaffStatusSchema } } },
+  },
+  responses: {
+    200: { description: 'Lifecycle state changed and access revoked where required' },
+    409: { description: 'The operation would remove the last active administrator' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/staff/{id}/password-reset',
+  tags: ['staff-management'],
+  summary: 'Issue a one-use password reset and revoke existing sessions',
+  security: adminSecurity,
+  request: {
+    params: idParams,
+    body: { content: { 'application/json': { schema: IssueStaffPasswordResetSchema } } },
+  },
+  responses: { 201: { description: 'One-use password reset URL and expiry' } },
+});
+for (const operation of [
+  { method: 'post' as const, suffix: 'mfa-reset', summary: 'Reset staff MFA enrollment' },
+  { method: 'delete' as const, suffix: 'sessions', summary: 'Revoke all staff sessions' },
+]) {
+  registry.registerPath({
+    method: operation.method,
+    path: `/api/v1/admin/staff/{id}/${operation.suffix}`,
+    tags: ['staff-management'],
+    summary: operation.summary,
+    security: adminSecurity,
+    request: {
+      params: idParams,
+      body: { content: { 'application/json': { schema: StaffSensitiveActionSchema } } },
+    },
+    responses: { 200: { description: 'Sensitive credential action completed and audited' } },
+  });
+}
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/staff/{id}/sessions',
+  tags: ['staff-management'],
+  summary: 'List active session families for an in-scope staff member',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: { 200: { description: 'Active session metadata without secrets' } },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/users/{id}/badges',
+  tags: ['admin', 'auth'],
+  summary: 'Issue a revocable staff badge and return its QR credential once',
+  security: adminSecurity,
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: CreateStaffBadgeSchema } } },
+  },
+  responses: { 201: { description: 'Badge metadata, one-time credential, and QR data URL' } },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/users/{id}/badges',
+  tags: ['admin', 'auth'],
+  summary: 'List revocable badge metadata for a staff member',
+  security: adminSecurity,
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: { 200: { description: 'Badge metadata without credential or PIN hashes' } },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/admin/badges/{id}',
+  tags: ['admin', 'auth'],
+  summary: 'Revoke a staff badge immediately',
+  security: adminSecurity,
+  request: { params: z.object({ id: z.string().uuid() }) },
+  responses: { 200: { description: 'Badge revoked' } },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/retention-policy',
+  tags: ['admin'],
+  summary: 'Read the effective property retention policy',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Effective retention policy',
+      content: { 'application/json': { schema: RetentionPolicySchema } },
+    },
+  },
+});
+
+for (const integration of [
+  {
+    path: '/api/v1/admin/properties/{id}/integrations',
+    summary: 'Read effective PMS, PSP, and kitchen-printer integration configuration',
+    schema: PropertyIntegrationConfigSchema,
+  },
+  {
+    path: '/api/v1/admin/properties/{id}/integrations/firs',
+    summary: 'Read effective FIRS provider configuration and disabled state',
+    schema: FirsProviderConfigInputSchema,
+  },
+]) {
+  registry.registerPath({
+    method: 'get',
+    path: integration.path,
+    tags: ['admin'],
+    summary: integration.summary,
+    security: adminSecurity,
+    request: { params: idParams },
+    responses: {
+      200: {
+        description: 'Effective property integration configuration',
+        content: { 'application/json': { schema: integration.schema } },
+      },
+    },
+  });
+}
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/financial-archives',
+  tags: ['admin'],
+  summary: 'List integrity and retention metadata for annual financial archives',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: {
+      description: 'Annual archive metadata',
+      content: { 'application/json': { schema: z.array(FinancialArchiveMetadataSchema) } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{id}/financial-archives/{year}',
+  tags: ['admin'],
+  summary: 'Idempotently archive one completed financial year',
+  security: adminSecurity,
+  request: {
+    params: z.object({ id: z.string().uuid(), year: z.coerce.number().int().min(2000) }),
+  },
+  responses: {
+    200: {
+      description: 'Created or existing annual archive metadata',
+      content: { 'application/json': { schema: FinancialArchiveMetadataSchema } },
+    },
   },
 });
 registry.registerPath({
@@ -158,7 +592,9 @@ registry.registerPath({
   tags: ['auth'],
   summary: 'Confirm TOTP enrollment and create an MFA-assured session',
   request: { body: { content: { 'application/json': { schema: MfaConfirmationSchema } } } },
-  responses: { 200: { description: 'Staff access and rotating refresh session' } },
+  responses: {
+    200: { description: 'Staff access token, identity, and HttpOnly rotating refresh cookie' },
+  },
 });
 registry.registerPath({
   method: 'post',
@@ -176,7 +612,7 @@ for (const path of ['/api/v1/auth/refresh', '/api/v1/auth/logout'] as const) {
     tags: ['auth'],
     summary:
       path === '/api/v1/auth/refresh'
-        ? 'Rotate a staff refresh token and preserve MFA assurance'
+        ? 'Rotate the HttpOnly staff refresh cookie and preserve MFA assurance'
         : 'Revoke a staff refresh-token family',
     request: { body: { content: { 'application/json': { schema: RefreshSessionSchema } } } },
     responses: { 200: { description: 'Session operation completed' } },
@@ -758,6 +1194,30 @@ for (const definition of [
     summary: 'Configure audited manual guest display-currency rates',
   },
   {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/allergen-policy',
+    schema: UpdateAllergenPolicySchema,
+    summary: 'Configure the property allergen jurisdiction and allowed structured tags',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/retention-policy',
+    schema: RetentionPolicySchema,
+    summary: 'Configure retention independently for each property record class',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/integrations',
+    schema: PropertyIntegrationConfigSchema,
+    summary: 'Configure property PMS, PSP, and kitchen-printer integrations',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/integrations/firs',
+    schema: FirsProviderConfigInputSchema,
+    summary: 'Configure property FIRS provider, mode, schedule, and vault reference',
+  },
+  {
     method: 'post' as const,
     path: '/api/v1/admin/outlets',
     schema: CreateOutletSchema,
@@ -845,6 +1305,16 @@ registry.registerPath({
       content: { 'application/json': { schema: GenerateQrBatchResponseSchema } },
     },
   },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/staff/orders/{id}/print/retry',
+  tags: ['staff'],
+  summary: 'Retry a failed or DLQ thermal kitchen ticket',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: { 200: { description: 'Print job queued or already printed' } },
 });
 
 /** POST /cart/items — FR-CO-001/CO-002 */
@@ -1402,6 +1872,308 @@ registry.registerPath({
     },
   },
 });
+
+const MobileStaffSessionSchema = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  user: z.object({
+    id: z.string().uuid(),
+    email: z.string().email(),
+    name: z.string(),
+    roles: z.array(
+      z.object({
+        role: z.string(),
+        propertyId: z.string().uuid(),
+        outletId: z.string().uuid().nullable().optional(),
+      }),
+    ),
+  }),
+});
+for (const operation of [
+  {
+    path: '/api/v1/auth/mobile/login',
+    schema: MobileStaffLoginSchema,
+    summary: 'Sign in to a role-bound waiter, kitchen, or bar app',
+  },
+  {
+    path: '/api/v1/auth/mobile/refresh',
+    schema: MobileStaffRefreshSchema,
+    summary: 'Rotate a role-bound mobile refresh session',
+  },
+] as const) {
+  registry.registerPath({
+    method: 'post',
+    path: operation.path,
+    tags: ['staff-auth', 'mobile'],
+    summary: operation.summary,
+    request: { body: { content: { 'application/json': { schema: operation.schema } } } },
+    responses: {
+      200: {
+        description: 'Role-bound mobile session',
+        content: { 'application/json': { schema: MobileStaffSessionSchema } },
+      },
+      401: { description: 'Invalid credentials or refresh token' },
+      403: { description: 'Account is not assigned to this app' },
+    },
+  });
+}
+
+function restaurantAdmin(
+  method: 'get' | 'post' | 'put',
+  path: string,
+  summary: string,
+  body?: z.ZodTypeAny,
+  query?: z.ZodTypeAny,
+) {
+  registry.registerPath({
+    method,
+    path,
+    tags: ['restaurant-admin'],
+    summary,
+    security: adminSecurity,
+    request: {
+      ...(path.includes('{id}') ? { params: idParams } : {}),
+      ...(query ? { query: query as any } : {}),
+      ...(body ? { body: { content: { 'application/json': { schema: body } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Operation completed' },
+      201: { description: 'Resource created' },
+      400: { description: 'Invalid operation' },
+      403: { description: 'Outside assigned scope' },
+      409: { description: 'Concurrent or lifecycle conflict' },
+    },
+  });
+}
+restaurantAdmin(
+  'get',
+  '/api/v1/admin/menu-categories',
+  'List hierarchical menu categories',
+  undefined,
+  z.object({ propertyId: z.string().uuid() }),
+);
+restaurantAdmin(
+  'post',
+  '/api/v1/admin/menu-categories',
+  'Create a menu category',
+  CreateMenuCategorySchema,
+);
+restaurantAdmin(
+  'put',
+  '/api/v1/admin/menu-categories/{id}',
+  'Edit, move, activate, or deactivate a menu category',
+  UpdateMenuCategorySchema,
+);
+restaurantAdmin(
+  'get',
+  '/api/v1/admin/table-merges',
+  'List table merge history',
+  undefined,
+  z.object({ outletId: z.string().uuid() }),
+);
+restaurantAdmin(
+  'post',
+  '/api/v1/admin/table-merges',
+  'Atomically merge two or more tables',
+  MergeTablesSchema,
+);
+restaurantAdmin(
+  'post',
+  '/api/v1/admin/table-merges/{id}/split',
+  'Split an active table merge',
+  SplitTablesSchema,
+);
+restaurantAdmin(
+  'post',
+  '/api/v1/staff/orders/{id}/table-transfer',
+  'Transfer an active order to another table with immutable location history',
+  TransferOrderTableSchema,
+);
+restaurantAdmin(
+  'get',
+  '/api/v1/staff/outlet/{id}/waiter-board',
+  'Get active tables, payment state, orders, and guest requests for waiters',
+);
+
+function financeOperation(
+  method: 'get' | 'post' | 'put',
+  path: string,
+  summary: string,
+  body?: z.ZodTypeAny,
+  query?: z.ZodTypeAny,
+) {
+  registry.registerPath({
+    method,
+    path,
+    tags: ['finance'],
+    summary,
+    security: adminSecurity,
+    request: {
+      ...(path.includes('{id}')
+        ? { params: idParams }
+        : path.includes('{through}')
+          ? { params: z.object({ through: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }) }
+          : {}),
+      ...(query ? { query: query as any } : {}),
+      ...(body ? { body: { content: { 'application/json': { schema: body } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Finance operation completed' },
+      201: { description: 'Finance resource created' },
+      400: { description: 'Invalid finance operation' },
+      403: { description: 'Role, scope, or dual-control restriction' },
+      409: { description: 'Lifecycle or concurrency conflict' },
+    },
+  });
+}
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/expense-categories',
+  'List expense categories',
+  undefined,
+  z.object({ propertyId: z.string().uuid() }),
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/expense-categories',
+  'Create an expense category',
+  CreateExpenseCategorySchema,
+);
+financeOperation(
+  'put',
+  '/api/v1/admin/finance/expense-categories/{id}',
+  'Update an expense category',
+  UpdateExpenseCategorySchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/suppliers',
+  'List suppliers',
+  undefined,
+  z.object({ propertyId: z.string().uuid() }),
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/suppliers',
+  'Create a supplier',
+  CreateSupplierSchema,
+);
+financeOperation(
+  'put',
+  '/api/v1/admin/finance/suppliers/{id}',
+  'Update a supplier',
+  UpdateSupplierSchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/expenses',
+  'List expenses for a date range',
+  undefined,
+  ExpenseRangeSchema,
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/expenses',
+  'Create an expense draft',
+  CreateExpenseSchema,
+);
+financeOperation(
+  'put',
+  '/api/v1/admin/finance/expenses/{id}',
+  'Update a draft or rejected expense',
+  UpdateExpenseSchema,
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/expenses/{id}/submit',
+  'Submit an expense for independent approval',
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/expenses/{id}/decision',
+  'Approve, reject, or void an expense',
+  DecideExpenseSchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/recurring-expenses',
+  'List recurring expense schedules',
+  undefined,
+  z.object({ propertyId: z.string().uuid() }),
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/recurring-expenses',
+  'Create a recurring expense schedule',
+  CreateRecurringExpenseSchema,
+);
+financeOperation(
+  'put',
+  '/api/v1/admin/finance/recurring-expenses/{id}',
+  'Update a recurring expense schedule',
+  UpdateRecurringExpenseSchema,
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/recurring-expenses/generate/{through}',
+  'Idempotently generate due recurring expense drafts',
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/budgets',
+  'List expense budgets',
+  undefined,
+  z.object({ propertyId: z.string().uuid() }),
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/budgets',
+  'Create an expense budget',
+  CreateBudgetSchema,
+);
+financeOperation(
+  'put',
+  '/api/v1/admin/finance/budgets/{id}',
+  'Update an expense budget',
+  UpdateBudgetSchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/report',
+  'Report revenue, COGS, gross profit, expenses, contribution, and budget variance',
+  undefined,
+  ExpenseRangeSchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/business-days',
+  'List business-day closeouts',
+  undefined,
+  BusinessDayQuerySchema,
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/business-days/open',
+  'Open an outlet business day with a cash float',
+  OpenBusinessDaySchema,
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/business-days/{id}/movements',
+  'Append an immutable cash movement',
+  CreateCashMovementSchema,
+);
+financeOperation(
+  'get',
+  '/api/v1/admin/finance/business-days/{id}/close-preview',
+  'Calculate expected closing cash',
+);
+financeOperation(
+  'post',
+  '/api/v1/admin/finance/business-days/{id}/close',
+  'Close the business day and record cash variance',
+  CloseBusinessDaySchema,
+);
 
 /** A thin wrapper for callers: an Order response may include a `firs` block — FR-FE-006. */
 registry.register('FirsBlock', FirsBlockSchema);

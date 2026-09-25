@@ -27,7 +27,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.target }}
     needs: verify
-    runs-on: [self-hosted, Linux, X64, atanunu-linux]
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -43,7 +43,7 @@ jobs:
           - target: synthetic
             dockerfile: single/Dockerfile.synthetic
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3

@@ -16,6 +16,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-postgres
 
   valkey:
     image: valkey/valkey:8-alpine
@@ -28,6 +32,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-valkey
 
   minio:
     image: minio/minio:latest
@@ -45,6 +53,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-object-storage
 
   migrate:
     build:
@@ -52,10 +64,18 @@ services:
       dockerfile: Dockerfile.dev
     volumes:
       - .:/app
+      - dev_node_modules:/app/node_modules
+      - dev_api_node_modules:/app/apps/api/node_modules
+      - dev_guest_node_modules:/app/apps/guest/node_modules
+      - dev_staff_node_modules:/app/apps/staff/node_modules
+      - dev_superadmin_node_modules:/app/apps/superadmin/node_modules
+      - dev_contracts_node_modules:/app/packages/contracts/node_modules
     env_file:
       - .env
     command: >-
-      sh -c "pnpm --filter @hotelqr/contracts build &&
+      sh -c "pnpm config set config.interactive false &&
+      pnpm install --frozen-lockfile &&
+      pnpm --filter @hotelqr/contracts build &&
       pnpm --filter @hotelqr/api build &&
       pnpm --filter @hotelqr/api migrate"
     depends_on:
@@ -70,12 +90,39 @@ services:
     hostname: hotelqrportal
     volumes:
       - .:/app
+      - dev_node_modules:/app/node_modules
+      - dev_api_node_modules:/app/apps/api/node_modules
+      - dev_guest_node_modules:/app/apps/guest/node_modules
+      - dev_staff_node_modules:/app/apps/staff/node_modules
+      - dev_superadmin_node_modules:/app/apps/superadmin/node_modules
+      - dev_contracts_node_modules:/app/packages/contracts/node_modules
     env_file:
       - .env
+    command: >-
+      sh -c "pnpm config set config.interactive false &&
+      pnpm install --frozen-lockfile &&
+      pnpm exec turbo run dev
+      --filter=@hotelqr/contracts
+      --filter=@hotelqr/api
+      --filter=@hotelqr/guest
+      --filter=@hotelqr/staff
+      --filter=@hotelqr/superadmin"
     ports:
       - '${HOTELQR_GUEST_PORT:-3000}:3000'
       - '${HOTELQR_API_PORT:-3001}:3001'
       - '${HOTELQR_STAFF_PORT:-3002}:3002'
+      - '${HOTELQR_SUPERADMIN_PORT:-3003}:3003'
+    networks:
+      default:
+        aliases:
+          - hotelqrportal-guest
+          - hotelqrportal-api
+          - hotelqrportal-staff
+          - hotelqrportal-superadmin
+          - hotelqrportal-rewards
+          - hotelqrportal-waiter
+          - hotelqrportal-kitchen
+          - hotelqrportal-bar
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -83,7 +130,14 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+
 volumes:
   postgres_data:
   valkey_data:
   minio_data:
+  dev_node_modules:
+  dev_api_node_modules:
+  dev_guest_node_modules:
+  dev_staff_node_modules:
+  dev_superadmin_node_modules:
+  dev_contracts_node_modules:

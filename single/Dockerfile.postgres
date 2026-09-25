@@ -34,3 +34,5 @@ RUN chmod 0755 \
       /usr/local/bin/hotelqr-restore-prepare \
       /usr/local/bin/hotelqr-wal-push \
       /usr/local/bin/hotelqr-fleet-preflight
+
+USER postgres

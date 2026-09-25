@@ -123,8 +123,13 @@ esac
 
 case "${PSP_PROVIDER:-}" in
   paystack) ;;
-  flutterwave) require_value PSP_WEBHOOK_SECRET ;;
-  *) fail 'PSP_PROVIDER must be paystack or flutterwave' ;;
+  flutterwave)
+    [ -n "${FLUTTERWAVE_WEBHOOK_SECRET:-}" ] || require_value PSP_WEBHOOK_SECRET
+    ;;
+  stripe)
+    [ -n "${STRIPE_WEBHOOK_SECRET:-}" ] || require_value PSP_WEBHOOK_SECRET
+    ;;
+  *) fail 'PSP_PROVIDER must be paystack, flutterwave, or stripe' ;;
 esac
 
 case "${PMS_ADAPTER:-}" in

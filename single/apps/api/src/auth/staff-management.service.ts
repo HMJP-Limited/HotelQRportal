@@ -1,0 +1,722 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaClient, type Prisma } from '@prisma/client';
+import type {
+  CreateStaffInvitation,
+  StaffDirectoryQuery,
+  UpdateStaffProfile,
+  UpdateStaffStatus,
+} from '@hotelqr/contracts';
+import { createHash, randomBytes } from 'node:crypto';
+import { AuditService } from '../audit/audit.service.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { hashPassword, verifyPassword } from './password.js';
+
+type CredentialPurpose = 'invite' | 'reset';
+
+@Injectable()
+export class StaffManagementService {
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly config: ConfigService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async directory(actor: StaffUserData, query: StaffDirectoryQuery) {
+    const visiblePropertyIds = await this.visiblePropertyIds(actor);
+    if (query.propertyId && !visiblePropertyIds.includes(query.propertyId)) {
+      throw new ForbiddenException('The selected property is outside your administration scope');
+    }
+    const propertyIds = query.propertyId ? [query.propertyId] : visiblePropertyIds;
+    const search = query.search?.trim();
+    const administrationBoundary: Prisma.UserWhereInput = {
+      AND: [
+        {
+          OR: [
+            { propertyId: { in: propertyIds } },
+            { roleAssignments: { some: { propertyId: { in: propertyIds } } } },
+          ],
+        },
+        { OR: [{ propertyId: null }, { propertyId: { in: visiblePropertyIds } }] },
+        { roleAssignments: { none: { propertyId: { notIn: visiblePropertyIds } } } },
+      ],
+    };
+    const where: Prisma.UserWhereInput = {
+      AND: [
+        administrationBoundary,
+        ...(search
+          ? [
+              {
+                OR: [
+                  { name: { contains: search, mode: 'insensitive' as const } },
+                  { email: { contains: search, mode: 'insensitive' as const } },
+                  { employeeNumber: { contains: search, mode: 'insensitive' as const } },
+                  { jobTitle: { contains: search, mode: 'insensitive' as const } },
+                  { department: { contains: search, mode: 'insensitive' as const } },
+                ],
+              },
+            ]
+          : []),
+      ],
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.role
+        ? { roleAssignments: { some: { propertyId: { in: propertyIds }, role: query.role } } }
+        : {}),
+    };
+    const [records, totals] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        take: query.limit + 1,
+        ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+        select: {
+          id: true,
+          propertyId: true,
+          email: true,
+          name: true,
+          employeeNumber: true,
+          jobTitle: true,
+          department: true,
+          employmentType: true,
+          status: true,
+          invitedAt: true,
+          activatedAt: true,
+          suspendedAt: true,
+          deactivatedAt: true,
+          lastAuthenticatedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          property: { select: { id: true, name: true } },
+          roleAssignments: {
+            where: { propertyId: { in: propertyIds } },
+            include: {
+              property: { select: { id: true, name: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+          _count: { select: { passkeys: true, badges: true } },
+        },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.user.groupBy({
+        by: ['status'],
+        where: administrationBoundary,
+        _count: { _all: true },
+      }),
+    ]);
+    const hasNextPage = records.length > query.limit;
+    const items = hasNextPage ? records.slice(0, query.limit) : records;
+    return {
+      items,
+      nextCursor: hasNextPage ? (items.at(-1)?.id ?? null) : null,
+      totals: Object.fromEntries(totals.map((entry) => [entry.status, entry._count._all])),
+    };
+  }
+
+  async invite(actor: StaffUserData, input: CreateStaffInvitation) {
+    await this.assertPropertyScope(actor, input.propertyId);
+    this.assertRoleGrant(actor, input.role);
+    await this.assertOutlet(input.propertyId, input.outletId ?? null);
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findUnique({
+      where: { email },
+      include: { roleAssignments: true },
+    });
+    if (existing && existing.status !== 'invited') {
+      throw new ConflictException('A staff identity already uses this email address');
+    }
+    if (existing) await this.assertCanAdministerUser(actor, existing.id);
+    const now = new Date();
+    const user = await this.prisma.$transaction(async (tx) => {
+      const target = existing
+        ? await tx.user.update({
+            where: { id: existing.id },
+            data: {
+              propertyId: input.propertyId,
+              name: input.name,
+              employeeNumber: input.employeeNumber ?? null,
+              jobTitle: input.jobTitle ?? null,
+              department: input.department ?? null,
+              employmentType: input.employmentType,
+              invitedAt: now,
+            },
+          })
+        : await tx.user.create({
+            data: {
+              propertyId: input.propertyId,
+              email,
+              name: input.name,
+              employeeNumber: input.employeeNumber ?? null,
+              jobTitle: input.jobTitle ?? null,
+              department: input.department ?? null,
+              employmentType: input.employmentType,
+              status: 'invited',
+              invitedAt: now,
+            },
+          });
+      // Reissuing an unaccepted invitation replaces the initial grant instead of accumulating
+      // stale privileges from earlier drafts.
+      if (existing) await tx.roleAssignment.deleteMany({ where: { userId: target.id } });
+      await tx.roleAssignment.create({
+        data: {
+          userId: target.id,
+          propertyId: input.propertyId,
+          role: input.role,
+          outletId: input.outletId ?? null,
+          scope: input.outletId ? 'outlet' : 'property',
+        },
+      });
+      return target;
+    });
+    const credential = await this.issueCredential(
+      user.id,
+      'invite',
+      input.expiresInHours,
+      actor.id,
+    );
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: input.propertyId,
+      action: 'staff.invitation.issued',
+      targetType: 'user',
+      targetId: user.id,
+      after: {
+        email,
+        role: input.role,
+        outletId: input.outletId ?? null,
+        expiresAt: credential.expiresAt.toISOString(),
+      },
+    });
+    return {
+      user: { id: user.id, email: user.email, name: user.name, status: user.status },
+      activationUrl: credential.url,
+      expiresAt: credential.expiresAt,
+      delivery: 'manual_secure_transfer' as const,
+    };
+  }
+
+  async inspectCredential(token: string) {
+    const credential = await this.validCredential(token);
+    return {
+      purpose: credential.purpose,
+      email: credential.user.email,
+      name: credential.user.name,
+      expiresAt: credential.expiresAt,
+      hotelName: this.config.get<string>('hotel.brandName') ?? 'HotelQR',
+    };
+  }
+
+  async acceptCredential(token: string, password: string) {
+    this.assertPassword(password);
+    const credential = await this.validCredential(token);
+    if (password.toLowerCase().includes(credential.user.email.split('@')[0]!.toLowerCase())) {
+      throw new BadRequestException('Password must not contain the email account name');
+    }
+    if (credential.purpose === 'invite' && credential.user.status !== 'invited') {
+      throw new UnauthorizedException('Invitation is no longer valid');
+    }
+    if (credential.purpose === 'reset' && credential.user.status !== 'active') {
+      throw new UnauthorizedException('Password reset is no longer valid');
+    }
+    const now = new Date();
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      const consumed = await tx.staffCredentialToken.updateMany({
+        where: {
+          id: credential.id,
+          consumedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) return false;
+      await tx.staffCredentialToken.updateMany({
+        where: {
+          userId: credential.userId,
+          id: { not: credential.id },
+          consumedAt: null,
+          revokedAt: null,
+        },
+        data: { revokedAt: now },
+      });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId: credential.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.staffAuthThrottle.deleteMany({
+        where: { principalHash: digest(`password:${credential.user.email.toLowerCase()}`) },
+      });
+      await tx.user.update({
+        where: { id: credential.userId },
+        data: {
+          passwordHash: await hashPassword(password),
+          authVersion: { increment: 1 },
+          ...(credential.purpose === 'invite'
+            ? { status: 'active', activatedAt: now, suspendedAt: null, deactivatedAt: null }
+            : {}),
+        },
+      });
+      return true;
+    });
+    if (!claimed) throw new UnauthorizedException('Credential link was already used');
+    const privileged = credential.user.roleAssignments.some((role) =>
+      ['manager', 'property_admin', 'group_admin'].includes(role.role),
+    );
+    await this.audit.log({
+      actorId: credential.userId,
+      actorType: credential.purpose === 'invite' ? 'staff_invitation' : 'staff_password_reset',
+      propertyId: credential.user.propertyId ?? undefined,
+      action:
+        credential.purpose === 'invite'
+          ? 'staff.invitation.accepted'
+          : 'staff.password_reset.completed',
+      targetType: 'user',
+      targetId: credential.userId,
+    });
+    return { completed: true, purpose: credential.purpose, mfaEnrollmentRequired: privileged };
+  }
+
+  async updateProfile(actor: StaffUserData, userId: string, input: UpdateStaffProfile) {
+    const current = await this.assertCanAdministerUser(actor, userId);
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...input,
+        employeeNumber: input.employeeNumber === undefined ? undefined : input.employeeNumber,
+        jobTitle: input.jobTitle === undefined ? undefined : input.jobTitle,
+        department: input.department === undefined ? undefined : input.department,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        employeeNumber: true,
+        jobTitle: true,
+        department: true,
+        employmentType: true,
+        status: true,
+        updatedAt: true,
+      },
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: current.propertyId ?? undefined,
+      action: 'staff.profile.updated',
+      targetType: 'user',
+      targetId: userId,
+      before: {
+        name: current.name,
+        employeeNumber: current.employeeNumber,
+        jobTitle: current.jobTitle,
+        department: current.department,
+        employmentType: current.employmentType,
+      },
+      after: updated,
+    });
+    return updated;
+  }
+
+  async updateStatus(actor: StaffUserData, userId: string, input: UpdateStaffStatus) {
+    if (actor.id === userId && input.status !== 'active') {
+      throw new ForbiddenException('You cannot suspend or deactivate your own account');
+    }
+    const target = await this.assertCanAdministerUser(actor, userId);
+    if (input.status !== 'active') await this.assertAdminContinuity(target.id);
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          status: input.status,
+          suspendedAt: input.status === 'suspended' ? now : null,
+          deactivatedAt: input.status === 'inactive' ? now : null,
+          ...(input.status === 'active' ? { activatedAt: target.activatedAt ?? now } : {}),
+          ...(input.status !== 'active' ? { authVersion: { increment: 1 } } : {}),
+        },
+      });
+      if (input.status !== 'active') {
+        await tx.staffRefreshSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.staffAuthChallenge.deleteMany({ where: { userId } });
+      }
+      if (input.status === 'active') {
+        await tx.staffAuthThrottle.deleteMany({
+          where: { principalHash: digest(`password:${target.email.toLowerCase()}`) },
+        });
+      }
+      if (input.status === 'inactive') {
+        await tx.staffBadge.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.staffCredentialToken.updateMany({
+          where: { userId, consumedAt: null, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: target.propertyId ?? undefined,
+      action: `staff.status.${input.status}`,
+      targetType: 'user',
+      targetId: userId,
+      before: { status: target.status },
+      after: { status: input.status, reason: input.reason },
+    });
+    return { id: userId, status: input.status, sessionsRevoked: input.status !== 'active' };
+  }
+
+  async issuePasswordReset(
+    actor: StaffUserData,
+    userId: string,
+    expiresInHours: number,
+    reason: string,
+  ) {
+    const target = await this.assertCanAdministerUser(actor, userId);
+    if (target.status !== 'active') {
+      throw new BadRequestException('Only active staff can receive a password reset link');
+    }
+    const credential = await this.issueCredential(userId, 'reset', expiresInHours, actor.id);
+    await this.prisma.$transaction([
+      this.prisma.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { authVersion: { increment: 1 } },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: target.propertyId ?? undefined,
+      action: 'staff.password_reset.issued',
+      targetType: 'user',
+      targetId: userId,
+      after: { reason, expiresAt: credential.expiresAt.toISOString() },
+    });
+    return {
+      resetUrl: credential.url,
+      expiresAt: credential.expiresAt,
+      delivery: 'manual_secure_transfer' as const,
+      sessionsRevoked: true,
+    };
+  }
+
+  async listSessions(actor: StaffUserData, userId: string) {
+    await this.assertCanAdministerUser(actor, userId);
+    return this.activeSessions(userId);
+  }
+
+  listOwnSessions(userId: string) {
+    return this.activeSessions(userId);
+  }
+
+  async revokeOwnSessions(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== 'active') throw new UnauthorizedException('User not active');
+    const [, revoked] = await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { authVersion: { increment: 1 } },
+      }),
+      this.prisma.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: userId,
+      actorType: 'staff',
+      propertyId: user.propertyId ?? undefined,
+      action: 'staff.sessions.self_revoked',
+      targetType: 'user',
+      targetId: userId,
+      after: { revokedRows: revoked.count },
+    });
+    return { revoked: revoked.count };
+  }
+
+  async revokeSessions(actor: StaffUserData, userId: string, reason: string) {
+    const target = await this.assertCanAdministerUser(actor, userId);
+    const [, revoked] = await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { authVersion: { increment: 1 } },
+      }),
+      this.prisma.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: target.propertyId ?? undefined,
+      action: 'staff.sessions.revoked',
+      targetType: 'user',
+      targetId: userId,
+      after: { reason, revokedRows: revoked.count },
+    });
+    return { revoked: revoked.count };
+  }
+
+  async changePassword(userId: string, currentPassword: string, nextPassword: string) {
+    this.assertPassword(nextPassword);
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (
+      !user?.passwordHash ||
+      user.status !== 'active' ||
+      !(await verifyPassword(currentPassword, user.passwordHash))
+    ) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    if (nextPassword.toLowerCase().includes(user.email.split('@')[0]!.toLowerCase())) {
+      throw new BadRequestException('Password must not contain the email account name');
+    }
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash: await hashPassword(nextPassword), authVersion: { increment: 1 } },
+      }),
+      this.prisma.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: userId,
+      actorType: 'staff',
+      propertyId: user.propertyId ?? undefined,
+      action: 'staff.password.changed',
+      targetType: 'user',
+      targetId: userId,
+    });
+    return { changed: true, sessionsRevoked: true };
+  }
+
+  async resetMfa(actor: StaffUserData, userId: string, reason: string) {
+    const target = await this.assertCanAdministerUser(actor, userId);
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { mfaSecret: null, authVersion: { increment: 1 } },
+      }),
+      this.prisma.mfaEnrollment.deleteMany({ where: { userId } }),
+      this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId } }),
+      this.prisma.staffAuthThrottle.deleteMany({
+        where: { principalHash: digest(`password:${target.email.toLowerCase()}`) },
+      }),
+      this.prisma.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+    ]);
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId: target.propertyId ?? undefined,
+      action: 'staff.mfa.reset',
+      targetType: 'user',
+      targetId: userId,
+      after: { reason, sessionsRevoked: true },
+    });
+    return { reset: true, sessionsRevoked: true };
+  }
+
+  private async activeSessions(userId: string) {
+    return this.prisma.staffRefreshSession.findMany({
+      where: {
+        userId,
+        rotatedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true, familyId: true, createdAt: true, expiresAt: true, mfaAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  private async issueCredential(
+    userId: string,
+    purpose: CredentialPurpose,
+    expiresInHours: number,
+    actorId?: string,
+  ) {
+    const token = `hqs_${purpose}_${randomBytes(32).toString('base64url')}`;
+    const expiresAt = new Date(Date.now() + expiresInHours * 3_600_000);
+    await this.prisma.$transaction([
+      this.prisma.staffCredentialToken.updateMany({
+        where: { userId, purpose, consumedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      this.prisma.staffCredentialToken.create({
+        data: { userId, purpose, tokenHash: digest(token), expiresAt, createdBy: actorId },
+      }),
+    ]);
+    // Keep bearer material in the URL fragment. Browsers do not send fragments to Cloudflare,
+    // reverse proxies, origin access logs, or Referer headers.
+    return { token, expiresAt, url: `${this.staffOrigin()}/activate#token=${token}` };
+  }
+
+  private async validCredential(token: string) {
+    if (!/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/.test(token)) {
+      throw new UnauthorizedException('Credential link is invalid or expired');
+    }
+    const credential = await this.prisma.staffCredentialToken.findUnique({
+      where: { tokenHash: digest(token) },
+      include: { user: { include: { roleAssignments: true } } },
+    });
+    if (
+      !credential ||
+      credential.consumedAt ||
+      credential.revokedAt ||
+      credential.expiresAt <= new Date() ||
+      !['invite', 'reset'].includes(credential.purpose)
+    ) {
+      throw new UnauthorizedException('Credential link is invalid or expired');
+    }
+    return credential as typeof credential & { purpose: CredentialPurpose };
+  }
+
+  private staffOrigin() {
+    const value =
+      this.config.get<string>('staff.publicOrigin')?.trim() ||
+      this.config.get<string>('staff.webauthnOrigin')?.trim();
+    if (!value) throw new ServiceUnavailableException('STAFF_PUBLIC_ORIGIN is not configured');
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      throw new ServiceUnavailableException('STAFF_PUBLIC_ORIGIN is invalid');
+    }
+    if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash) {
+      throw new ServiceUnavailableException('STAFF_PUBLIC_ORIGIN must be an HTTPS origin');
+    }
+    return url.origin;
+  }
+
+  private assertPassword(password: string) {
+    const normalized = password.toLowerCase();
+    if (password.length < 12 || password.length > 256) {
+      throw new BadRequestException('Password must contain between 12 and 256 characters');
+    }
+    if (['password1234', 'hotelqr12345', 'qwertyuiop12', 'letmein12345'].includes(normalized)) {
+      throw new BadRequestException('Choose a less common password');
+    }
+  }
+
+  private assertRoleGrant(actor: StaffUserData, role: string) {
+    if (role === 'group_admin' && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a group administrator can grant group administration');
+    }
+  }
+
+  private isGroupAdmin(actor: StaffUserData) {
+    return actor.roles.some((role) => role.role === 'group_admin');
+  }
+
+  private async assertOutlet(propertyId: string, outletId: string | null) {
+    if (!outletId) return;
+    const outlet = await this.prisma.outlet.findFirst({ where: { id: outletId, propertyId } });
+    if (!outlet) throw new BadRequestException('Role outlet must belong to the selected property');
+  }
+
+  private async assertPropertyScope(actor: StaffUserData, propertyId: string) {
+    const visible = await this.visiblePropertyIds(actor);
+    if (!visible.includes(propertyId)) {
+      throw new ForbiddenException('The property is outside your administration scope');
+    }
+  }
+
+  private async assertCanAdministerUser(actor: StaffUserData, userId: string) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { roleAssignments: true },
+    });
+    if (!target) throw new NotFoundException('Staff user was not found');
+    const visible = await this.visiblePropertyIds(actor);
+    const targetProperties = new Set([
+      ...(target.propertyId ? [target.propertyId] : []),
+      ...target.roleAssignments.map((role) => role.propertyId),
+    ]);
+    if (!targetProperties.size || [...targetProperties].some((id) => !visible.includes(id))) {
+      throw new ForbiddenException('The user is outside your administration scope');
+    }
+    if (
+      !this.isGroupAdmin(actor) &&
+      target.roleAssignments.some((role) => role.role === 'group_admin')
+    ) {
+      throw new ForbiddenException('Only a group administrator can administer this user');
+    }
+    return target;
+  }
+
+  private async assertAdminContinuity(userId: string) {
+    const roles = await this.prisma.roleAssignment.findMany({
+      where: { userId, role: { in: ['property_admin', 'group_admin'] } },
+      select: { propertyId: true },
+    });
+    for (const role of roles) {
+      const replacement = await this.prisma.user.count({
+        where: {
+          id: { not: userId },
+          status: 'active',
+          roleAssignments: {
+            some: {
+              propertyId: role.propertyId,
+              role: { in: ['property_admin', 'group_admin'] },
+            },
+          },
+        },
+      });
+      if (!replacement) {
+        throw new ConflictException('Assign another active administrator before removing access');
+      }
+    }
+  }
+
+  private async visiblePropertyIds(actor: StaffUserData) {
+    const direct = actor.roles
+      .filter((role) => role.role === 'property_admin' || role.role === 'group_admin')
+      .map((role) => role.propertyId);
+    const anchors = actor.roles
+      .filter((role) => role.role === 'group_admin')
+      .map((role) => role.propertyId);
+    if (!anchors.length) return [...new Set(direct)];
+    const anchorProperties = await this.prisma.property.findMany({
+      where: { id: { in: anchors } },
+      select: { groupId: true },
+    });
+    const groupIds = anchorProperties.flatMap((property) =>
+      property.groupId ? [property.groupId] : [],
+    );
+    const grouped = groupIds.length
+      ? await this.prisma.property.findMany({
+          where: { groupId: { in: groupIds } },
+          select: { id: true },
+        })
+      : [];
+    return [...new Set([...direct, ...grouped.map((property) => property.id)])];
+  }
+}
+
+function digest(value: string) {
+  return createHash('sha256').update(value).digest('hex');
+}

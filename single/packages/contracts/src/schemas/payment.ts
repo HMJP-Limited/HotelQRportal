@@ -15,11 +15,11 @@ export type CreatePaymentIntentInput = z.infer<typeof CreatePaymentIntentInputSc
 
 export const PaymentIntentResponseSchema = z.object({
   paymentId: z.string().uuid(),
-  provider: z.enum(['paystack', 'flutterwave']),
+  provider: z.enum(['paystack', 'flutterwave', 'stripe']),
   providerRef: z.string().min(1),
   clientSecret: z.string().min(1).nullable(),
   checkoutUrl: z.string().url(),
-  status: z.enum(['pending', 'captured']),
+  status: z.enum(['pending', 'authorised', 'captured']),
   amountMinor: MoneyMinorSchema,
   currency: CurrencyCodeSchema,
 });

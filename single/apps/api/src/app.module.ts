@@ -32,14 +32,42 @@ import { WebhookModule } from './webhook/webhook.module.js';
 import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { AllergyChatModule } from './allergy-chat/allergy-chat.module.js';
 import { WarehouseModule } from './warehouse/warehouse.module.js';
+import { IntegrationConfigModule } from './integrations/integration-config.module.js';
+import { PrinterModule } from './printer/printer.module.js';
+import { RestaurantModule } from './restaurant/restaurant.module.js';
+import { FinanceModule } from './finance/finance.module.js';
+import { SuperAdminModule } from './superadmin/superadmin.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
+import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlation.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, load: [configuration] }),
-    LoggerModule.forRoot({ pinoHttp: { transport: { target: 'pino-pretty' } } }),
+    LoggerModule.forRoot({
+      pinoHttp: {
+        genReqId(request, response) {
+          const id = resolveCorrelationId(request.headers[CORRELATION_HEADER], request.id);
+          response.setHeader(CORRELATION_HEADER, id);
+          return id;
+        },
+        customProps(request) {
+          return { correlationId: request.id };
+        },
+        redact: {
+          paths: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'req.headers["x-step-up-token"]',
+            'req.headers["x-guest-session"]',
+            'res.headers["set-cookie"]',
+          ],
+          censor: '[Redacted]',
+        },
+        ...(process.env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
+      },
+    }),
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
@@ -54,6 +82,11 @@ import { AbuseThrottlerGuard } from './security/abuse-throttler.guard.js';
     LoyaltyModule,
     AllergyChatModule,
     WarehouseModule,
+    IntegrationConfigModule,
+    PrinterModule,
+    SuperAdminModule,
+    RestaurantModule,
+    FinanceModule,
     PrismaModule,
     // Sprint M-1
     AuthModule,
