@@ -38,9 +38,9 @@ The [capture manifest](docs-evidence/screenshot-manifest.json) records exact rev
 - Frozen pnpm install, formatting, ESLint, TypeScript, all nine production builds, OpenAPI
   generation, production-license policy, and the production-dependency audit pass with no known
   vulnerabilities.
-- 83 API unit tests, 17 shared-contract tests, 2 guest unit tests, 4 staff unit tests, 2 owner
+- 86 API unit tests, 17 shared-contract tests, 2 guest unit tests, 4 staff unit tests, 2 owner
   portal unit tests, and 94 PostgreSQL-backed acceptance tests pass.
-- All 45 migrations apply in order to an empty PostgreSQL 17 database. The restaurant operations
+- All 46 migrations apply in order to an empty PostgreSQL 17 database. The restaurant operations
   acceptance slice also passes independently on a disposable clean database.
 - Ten mobile-Chromium journeys pass: QR/menu/filter/language/detail, offline menu recovery, cart/cash checkout/PDF receipt,
   staff login/catalog, persisted staff language and safe SSO callback handling, KDS offline replay,
@@ -68,6 +68,12 @@ Native device installation, signing/distribution, platform SecureStore and push 
 ## CI and external acceptance
 
 The unreliable MFA ciphertext-tamper test and password-only browser fixture were corrected; browser fixtures now complete real TOTP verification. GitHub code security, Dependabot security updates, secret scanning, and push protection are enabled on the organization repository. Workflows use supported GitHub-hosted runners and current action majors. A successful local baseline does not replace the required green pull-request checks or SAST upload.
+
+The organization pull-request review hardening is implemented: Fastify-native request hooks,
+single-flight browser/mobile refresh rotation, strict Prisma model boundaries, outlet-aware group
+administration, bar-station KDS isolation, provider-specific Stripe/Flutterwave preflight checks,
+one correlation ID per request, Stripe database constraints, and the post-delivery tip payment flow.
+Regression coverage now asserts correlation fallback and bar/kitchen station separation.
 
 Vitest, its coverage provider, Vite, and patched transitive build dependencies are updated to remove
 all critical, moderate, and low advisories and every high advisory for which an upstream fixed

@@ -78,7 +78,18 @@ function validateProviders() {
   if (!['paystack', 'flutterwave', 'stripe'].includes(psp)) {
     throw new Error('PSP_PROVIDER is invalid');
   }
-  if (psp === 'flutterwave' || psp === 'stripe') requiredSecret('PSP_WEBHOOK_SECRET');
+  if (psp === 'flutterwave') {
+    requiredSecret(
+      process.env.FLUTTERWAVE_WEBHOOK_SECRET?.trim()
+        ? 'FLUTTERWAVE_WEBHOOK_SECRET'
+        : 'PSP_WEBHOOK_SECRET',
+    );
+  }
+  if (psp === 'stripe') {
+    requiredSecret(
+      process.env.STRIPE_WEBHOOK_SECRET?.trim() ? 'STRIPE_WEBHOOK_SECRET' : 'PSP_WEBHOOK_SECRET',
+    );
+  }
 
   const pms = process.env.PMS_ADAPTER ?? 'local_ledger';
   if (!['local_ledger', 'none'].includes(pms)) throw new Error('PMS_ADAPTER is invalid');

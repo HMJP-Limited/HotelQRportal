@@ -8,6 +8,7 @@ import {
   correlationHeaders,
   currentCorrelationId,
   parseCorrelationId,
+  resolveCorrelationId,
   runCorrelatedJob,
   runWithCorrelation,
 } from './correlation.js';
@@ -17,6 +18,10 @@ describe('correlation propagation', () => {
     expect(parseCorrelationId('request:hotel-42')).toBe('request:hotel-42');
     expect(parseCorrelationId('request\r\ninjected: true')).toBeUndefined();
     expect(parseCorrelationId('x'.repeat(129))).toBeUndefined();
+  });
+
+  it('reuses the framework request identifier when no client identifier was supplied', () => {
+    expect(resolveCorrelationId(undefined, 'fastify-request-42')).toBe('fastify-request-42');
   });
 
   it('isolates nested asynchronous contexts', async () => {

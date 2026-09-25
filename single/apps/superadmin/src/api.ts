@@ -14,20 +14,33 @@ export class OwnerApiError extends Error {
   }
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshOwnerSession() {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const refreshed = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        credentials: 'same-origin',
+      });
+      if (!refreshed.ok) return null;
+      const session = (await refreshed.json()) as { accessToken: string };
+      updateOwnerAccessToken(session.accessToken);
+      return session.accessToken;
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
 export async function ownerApi<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response = await request(path, init, ownerAccessToken());
   if (response.status === 401 && hasOwnerSessionHint()) {
-    const refreshed = await fetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-      credentials: 'same-origin',
-    });
-    if (refreshed.ok) {
-      const session = (await refreshed.json()) as { accessToken: string };
-      updateOwnerAccessToken(session.accessToken);
-      response = await request(path, init, session.accessToken);
-    }
+    const accessToken = await refreshOwnerSession();
+    if (accessToken) response = await request(path, init, accessToken);
   }
 
   if (response.status === 403) {

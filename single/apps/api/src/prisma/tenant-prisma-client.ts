@@ -10,6 +10,7 @@ const directPropertyModels = new Set([
   'RoleAssignment',
   'StaffShift',
   'MenuItem',
+  'MenuCategory',
   'Order',
   'LoyaltyAccount',
   'ServiceRequest',
@@ -21,7 +22,17 @@ const directPropertyModels = new Set([
   'AuditLog',
   'FinancialArchive',
   'PrintJob',
+  'ExpenseCategory',
+  'Supplier',
+  'RecurringExpense',
+  'Expense',
+  'Budget',
+  'BusinessDay',
 ]);
+
+// These records are deliberately global: throttles are keyed only by a one-way
+// principal hash and idempotency records by an opaque, operation-specific scope.
+const explicitlyUnscopedModels = new Set(['StaffAuthThrottle', 'IdempotencyRecord']);
 
 const scopedOperations = new Set([
   'findUnique',
@@ -51,7 +62,10 @@ export const tenantMiddleware: Prisma.Middleware = async (params, next) => {
   if (!scope || !params.model) return next(params);
   const propertyIds = [...scope.propertyIds];
   const boundary = tenantBoundary(params.model, propertyIds);
-  if (!boundary) return next(params);
+  if (!boundary) {
+    if (explicitlyUnscopedModels.has(params.model)) return next(params);
+    throw new Error(`Tenant boundary is not defined for ${params.model}`);
+  }
 
   if (params.action === 'create') {
     if (params.model === 'Property') {
@@ -114,12 +128,20 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'Table':
     case 'QrToken':
     case 'Cart':
+    case 'TableMerge':
       return outlet;
+    case 'TableMergeMember':
+      return { tableMerge: outlet };
     case 'RoomStay':
       return { room: property };
     case 'MfaEnrollment':
     case 'StaffRefreshSession':
     case 'SsoLoginAttempt':
+    case 'StaffPasskey':
+    case 'StaffAuthChallenge':
+    case 'StaffBadge':
+    case 'StaffCredentialToken':
+    case 'StaffMfaRecoveryCode':
       return user;
     case 'MenuItemTranslation':
     case 'ModifierGroup':
@@ -144,6 +166,7 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'LoyaltyEntry':
       return { account: property };
     case 'OrderReview':
+    case 'OrderLocationEvent':
     case 'DeliveryProof':
     case 'AllergyMessage':
     case 'OrderItem':
@@ -157,6 +180,8 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
       return { subscription: property };
     case 'ConsentRecord':
       return guestSession;
+    case 'CashMovement':
+      return { businessDay: property };
     default:
       return undefined;
   }

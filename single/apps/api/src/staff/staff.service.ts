@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { DeliveryExceptionInput } from '@hotelqr/contracts';
 import { OrderService } from '../order/order.service.js';
@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 @Injectable()
 export class StaffService {
@@ -123,16 +124,24 @@ export class StaffService {
   // ─── Kitchen KDS (FR-KT-001..010) ───
 
   /** GET /staff/outlet/:id/kds — active tickets excluding synthetic (FR-KT-010). */
-  async getKdsTickets(outletId: string) {
+  async getKdsTickets(outletId: string, actor?: StaffUserData) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { propertyId: true },
+    });
+    if (!outlet) throw new BadRequestException('Outlet not found');
+    const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
     return this.prisma.order.findMany({
       where: {
         outletId,
         isSynthetic: false,
         status: { in: ['placed', 'accepted', 'preparing'] },
         OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
+        ...(station ? { items: { some: { outletMenuItem: { kitchenStation: station } } } } : {}),
       },
       include: {
         items: {
+          ...(station ? { where: { outletMenuItem: { kitchenStation: station } } } : {}),
           include: {
             outletMenuItem: {
               select: {
@@ -356,14 +365,19 @@ export class StaffService {
     return result;
   }
 
-  async updateItemStatus(orderId: string, itemId: string, status: string, actorId: string) {
+  async updateItemStatus(orderId: string, itemId: string, status: string, actor: StaffUserData) {
     if (!['pending', 'preparing', 'done'].includes(status)) {
       throw new BadRequestException('Invalid item status');
     }
     const existing = await this.prisma.orderItem.findFirst({
       where: { id: itemId, orderId },
-      include: { order: true },
+      include: { order: true, outletMenuItem: { select: { kitchenStation: true } } },
     });
+    if (!existing) throw new BadRequestException('Order item not found');
+    const station = this.kdsStation(actor, existing.order.propertyId, existing.order.outletId);
+    if (station && existing.outletMenuItem.kitchenStation !== station) {
+      throw new ForbiddenException('This item belongs to another preparation station');
+    }
     if (
       existing?.status === status ||
       (existing && ['ready', 'out_for_delivery', 'delivered'].includes(existing.order.status))
@@ -392,7 +406,7 @@ export class StaffService {
           fromStatus: order.status,
           toStatus: order.status,
           actorType: 'kitchen',
-          actorId,
+          actorId: actor.id,
           note: `Item ${itemId} marked ${status}`,
           revision,
         },
@@ -411,25 +425,31 @@ export class StaffService {
   }
 
   /** POST /staff/outlet-menu/:id/86 — mark item sold out (FR-KT-006). */
-  async mark86(outletMenuItemId: string, reason: string, actorId: string, expiresAt?: string) {
+  async mark86(outletMenuItemId: string, reason: string, actor: StaffUserData, expiresAt?: string) {
     if (!reason?.trim()) throw new BadRequestException('86 reason is required');
+    const omi = await this.prisma.outletMenuItem.findUnique({
+      where: { id: outletMenuItemId },
+      include: { outlet: { select: { propertyId: true } } },
+    });
+    if (!omi) throw new BadRequestException('Outlet menu item not found');
+    const station = this.kdsStation(actor, omi.outlet.propertyId, omi.outletId);
+    if (station && omi.kitchenStation !== station) {
+      throw new ForbiddenException('This item belongs to another preparation station');
+    }
     await this.prisma.availability86.deleteMany({ where: { outletMenuItemId } });
     await this.prisma.availability86.create({
       data: {
         outletMenuItemId,
         reason,
-        createdBy: actorId,
+        createdBy: actor.id,
         expiresAt: expiresAt ? new Date(expiresAt) : undefined,
       },
     });
 
-    const omi = await this.prisma.outletMenuItem.findUnique({ where: { id: outletMenuItemId } });
-    if (omi) {
-      this.realtime.emitMenu86(omi.outletId, { outletMenuItemId, is86d: true });
-    }
+    this.realtime.emitMenu86(omi.outletId, { outletMenuItemId, is86d: true });
 
     await this.audit.log({
-      actorId,
+      actorId: actor.id,
       actorType: 'kitchen',
       action: 'menu_item.86d',
       targetType: 'outlet_menu_item',
@@ -441,15 +461,21 @@ export class StaffService {
   }
 
   /** DELETE /staff/outlet-menu/:id/86 — re-enable item (FR-KT-006). */
-  async unmark86(outletMenuItemId: string, actorId?: string) {
+  async unmark86(outletMenuItemId: string, actor: StaffUserData) {
+    const omi = await this.prisma.outletMenuItem.findUnique({
+      where: { id: outletMenuItemId },
+      include: { outlet: { select: { propertyId: true } } },
+    });
+    if (!omi) throw new BadRequestException('Outlet menu item not found');
+    const station = this.kdsStation(actor, omi.outlet.propertyId, omi.outletId);
+    if (station && omi.kitchenStation !== station) {
+      throw new ForbiddenException('This item belongs to another preparation station');
+    }
     await this.prisma.availability86.deleteMany({ where: { outletMenuItemId } });
 
-    const omi = await this.prisma.outletMenuItem.findUnique({ where: { id: outletMenuItemId } });
-    if (omi) {
-      this.realtime.emitMenu86(omi.outletId, { outletMenuItemId, is86d: false });
-    }
+    this.realtime.emitMenu86(omi.outletId, { outletMenuItemId, is86d: false });
     await this.audit.log({
-      actorId,
+      actorId: actor.id,
       actorType: 'kitchen',
       action: 'menu_item.reenabled',
       targetType: 'outlet_menu_item',
@@ -938,6 +964,21 @@ export class StaffService {
       totalMinor,
       adjustmentMinor: Math.max(0, order.totalMinor - totalMinor),
     };
+  }
+
+  private kdsStation(actor: StaffUserData, propertyId: string, outletId: string) {
+    const assignments = actor.roles.filter(
+      (role) => role.propertyId === propertyId && (!role.outletId || role.outletId === outletId),
+    );
+    if (
+      assignments.some((role) =>
+        ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role.role),
+      )
+    ) {
+      return undefined;
+    }
+    if (assignments.some((role) => role.role === 'bar')) return 'bar';
+    throw new ForbiddenException('No preparation-station access for this outlet');
   }
 
   private async executeDeliveryException(id: string) {

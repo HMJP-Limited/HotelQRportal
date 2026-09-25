@@ -27,22 +27,23 @@ export async function bootstrap() {
   );
 
   app.useLogger(app.get(Logger));
-  app.use(correlationMiddleware);
-  app.use(tenantContextMiddleware);
   await app.register(cookie);
-  app
-    .getHttpAdapter()
-    .getInstance()
-    .addHook('onRequest', (request, reply, done) => {
-      if (
-        request.url.startsWith('/api/v1/auth/') ||
-        request.url.startsWith('/api/v1/admin/') ||
-        request.url.startsWith('/api/v1/superadmin/')
-      ) {
-        reply.header('Cache-Control', 'no-store');
-      }
-      done();
-    });
+  const fastify = app.getHttpAdapter().getInstance();
+  fastify.addHook('onRequest', (request, reply, done) =>
+    correlationMiddleware(request.raw, reply.raw, () =>
+      tenantContextMiddleware(request.raw, reply.raw, done),
+    ),
+  );
+  fastify.addHook('onRequest', (request, reply, done) => {
+    if (
+      request.url.startsWith('/api/v1/auth/') ||
+      request.url.startsWith('/api/v1/admin/') ||
+      request.url.startsWith('/api/v1/superadmin/')
+    ) {
+      reply.header('Cache-Control', 'no-store');
+    }
+    done();
+  });
 
   const config = app.get(ConfigService);
   const port = Number(config.get<string>('PORT') ?? '3001');

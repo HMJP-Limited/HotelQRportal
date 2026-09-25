@@ -65,11 +65,11 @@ export function runWithTenantScope<T>(
 
 export async function resolveStaffTenantScope(
   prisma: PrismaClient,
-  assignments: Array<{ propertyId: string; role: string }>,
+  assignments: Array<{ propertyId: string; role: string; outletId?: string | null }>,
 ) {
   const propertyIds = new Set(assignments.map(({ propertyId }) => propertyId));
   const groupAdminAnchors = assignments
-    .filter(({ role }) => role === 'group_admin')
+    .filter(({ role, outletId }) => role === 'group_admin' && !outletId)
     .map(({ propertyId }) => propertyId);
   if (groupAdminAnchors.length) {
     const anchors = await prisma.property.findMany({

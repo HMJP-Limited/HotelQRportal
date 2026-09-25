@@ -138,6 +138,16 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
     expect([...ordinary.propertyIds]).toEqual([propertyIds[0]]);
     expect(ordinary.allowPropertyCreation).toBe(false);
 
+    const outletScopedGroupAdmin = await resolveStaffTenantScope(control, [
+      {
+        propertyId: propertyIds[0]!,
+        outletId: outletIds[0]!,
+        role: 'group_admin',
+      },
+    ]);
+    expect([...outletScopedGroupAdmin.propertyIds]).toEqual([propertyIds[0]]);
+    expect(outletScopedGroupAdmin.allowPropertyCreation).toBe(false);
+
     const groupAdmin = await resolveStaffTenantScope(control, [
       { propertyId: propertyIds[0]!, role: 'group_admin' },
     ]);
@@ -199,14 +209,22 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'room',
       'roomStay',
       'table',
+      'tableMerge',
+      'tableMergeMember',
       'qrToken',
       'user',
       'mfaEnrollment',
       'staffRefreshSession',
+      'staffPasskey',
+      'staffAuthChallenge',
+      'staffBadge',
+      'staffCredentialToken',
+      'staffMfaRecoveryCode',
       'ssoLoginAttempt',
       'roleAssignment',
       'staffShift',
       'menuItem',
+      'menuCategory',
       'menuItemTranslation',
       'modifierGroup',
       'modifierOption',
@@ -219,6 +237,7 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'cart',
       'cartItem',
       'order',
+      'orderLocationEvent',
       'loyaltyAccount',
       'mobileLoyaltySession',
       'loyaltyEntry',
@@ -231,6 +250,13 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'deliveryException',
       'orderEvent',
       'payment',
+      'expenseCategory',
+      'supplier',
+      'recurringExpense',
+      'expense',
+      'budget',
+      'businessDay',
+      'cashMovement',
       'pmsPosting',
       'webhookSubscription',
       'webhookEvent',

@@ -25,7 +25,7 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
   await expectNoWcagViolations(page);
 
   await page.goto(`${staffBase}/setup`);
-  await expect(page.getByRole('heading', { name: 'Create hotel super admin' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Staff Portal' })).toBeVisible();
   await expectNoWcagViolations(page);
 });
 

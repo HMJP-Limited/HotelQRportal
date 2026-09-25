@@ -115,6 +115,7 @@ export function OperationalApp({ role }: { role: OperationalRole }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState(0);
+  const refreshPromiseRef = useRef<Promise<Session> | null>(null);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -136,14 +137,23 @@ export function OperationalApp({ role }: { role: OperationalRole }) {
   );
 
   const refreshSession = useCallback(async () => {
-    const current = sessionRef.current;
-    if (!current) throw new ApiError(401, 'Sign in required');
-    const next = await raw<Session>('/api/v1/auth/mobile/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken: current.refreshToken, appRole: role }),
-    });
-    await persistSession(next);
-    return next;
+    if (!refreshPromiseRef.current) {
+      const current = sessionRef.current;
+      if (!current) throw new ApiError(401, 'Sign in required');
+      const refresh = raw<Session>('/api/v1/auth/mobile/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken: current.refreshToken, appRole: role }),
+      }).then(async (next) => {
+        await persistSession(next);
+        return next;
+      });
+      refreshPromiseRef.current = refresh;
+      const clearRefresh = () => {
+        if (refreshPromiseRef.current === refresh) refreshPromiseRef.current = null;
+      };
+      void refresh.then(clearRefresh, clearRefresh);
+    }
+    return refreshPromiseRef.current;
   }, [persistSession, role]);
 
   const authorized = useCallback(

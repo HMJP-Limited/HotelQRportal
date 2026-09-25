@@ -19,7 +19,7 @@ CREATE TABLE "property_integration_configs" (
   CONSTRAINT "property_integrations_pms_check"
     CHECK ("pmsProvider" IN ('none', 'local_ledger', 'opera', 'protel')),
   CONSTRAINT "property_integrations_psp_check"
-    CHECK ("pspProvider" IN ('paystack', 'flutterwave')),
+    CHECK ("pspProvider" IN ('paystack', 'flutterwave', 'stripe')),
   CONSTRAINT "property_integrations_printer_check"
     CHECK ("printerProvider" IN ('none', 'epson_escpos', 'star_escpos')),
   CONSTRAINT "property_integrations_printer_endpoint_check"

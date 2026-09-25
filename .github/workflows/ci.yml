@@ -217,6 +217,8 @@ jobs:
             --add-host api:host-gateway \
             --add-host guest:host-gateway \
             --env SITE_ADDRESS=http://:80 \
+            --env API_UPSTREAM=http://api:3001 \
+            --env GUEST_UPSTREAM=http://guest:3000 \
             --publish 3080:80 \
             --volume "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
             --volume "$PWD/apps/staff/dist:/srv/staff:ro" \

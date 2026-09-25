@@ -40,12 +40,12 @@ export class StaffController {
 
   @Get('outlet/:id/kds')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')
-  getKds(@Param('id') outletId: string) {
-    return this.staffService.getKdsTickets(outletId);
+  getKds(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
+    return this.staffService.getKdsTickets(outletId, user);
   }
 
   @Patch('outlet/:id/daypart-override')
-  @Roles('kitchen', 'bar', 'manager', 'property_admin')
+  @Roles('kitchen', 'manager', 'property_admin')
   setDaypartOverride(
     @Param('id') outletId: string,
     @Body(new ZodValidationPipe(DaypartOverrideInputSchema)) body: DaypartOverrideInput,
@@ -54,19 +54,19 @@ export class StaffController {
   }
 
   @Delete('outlet/:id/daypart-override')
-  @Roles('kitchen', 'bar', 'manager', 'property_admin')
+  @Roles('kitchen', 'manager', 'property_admin')
   clearDaypartOverride(@Param('id') outletId: string) {
     return this.staffService.clearDaypartOverride(outletId);
   }
 
   @Post('orders/:id/accept')
-  @Roles('kitchen', 'bar', 'manager')
+  @Roles('kitchen', 'manager')
   acceptOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.acceptOrder(id, user.id);
   }
 
   @Post('orders/:id/reject')
-  @Roles('kitchen', 'bar', 'manager')
+  @Roles('kitchen', 'manager')
   rejectOrder(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
@@ -76,7 +76,7 @@ export class StaffController {
   }
 
   @Patch('orders/:id/status')
-  @Roles('kitchen', 'bar', 'manager')
+  @Roles('kitchen', 'manager')
   advanceStatus(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
@@ -93,7 +93,7 @@ export class StaffController {
     @CurrentUser() user: StaffUserData,
     @Body() body: { status: string },
   ) {
-    return this.staffService.updateItemStatus(id, itemId, body.status, user.id);
+    return this.staffService.updateItemStatus(id, itemId, body.status, user);
   }
 
   @Post('outlet-menu/:id/86')
@@ -103,13 +103,13 @@ export class StaffController {
     @CurrentUser() user: StaffUserData,
     @Body() body: { reason: string; expiresAt?: string },
   ) {
-    return this.staffService.mark86(id, body.reason, user.id, body.expiresAt);
+    return this.staffService.mark86(id, body.reason, user, body.expiresAt);
   }
 
   @Delete('outlet-menu/:id/86')
   @Roles('kitchen', 'bar', 'manager')
   unmark86(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
-    return this.staffService.unmark86(id, user.id);
+    return this.staffService.unmark86(id, user);
   }
 
   @Post('outlet/:id/pause')

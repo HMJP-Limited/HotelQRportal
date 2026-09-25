@@ -48,7 +48,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     LoggerModule.forRoot({
       pinoHttp: {
         genReqId(request, response) {
-          const id = resolveCorrelationId(request.headers[CORRELATION_HEADER]);
+          const id = resolveCorrelationId(request.headers[CORRELATION_HEADER], request.id);
           response.setHeader(CORRELATION_HEADER, id);
           return id;
         },
