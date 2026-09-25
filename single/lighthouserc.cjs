@@ -4,7 +4,9 @@ module.exports = {
       url: [process.env.LHCI_MENU_URL],
       numberOfRuns: 3,
       settings: {
-        chromeFlags: '--headless --no-sandbox --disable-dev-shm-usage',
+        chromeFlags: `--headless --no-sandbox --disable-dev-shm-usage${
+          process.env.LHCI_ALLOW_INSECURE_TLS === 'true' ? ' --ignore-certificate-errors' : ''
+        }`,
         formFactor: 'mobile',
         throttlingMethod: 'simulate',
         throttling: {

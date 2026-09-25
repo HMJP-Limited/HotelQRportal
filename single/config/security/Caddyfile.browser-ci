@@ -1,0 +1,16 @@
+{
+	admin off
+	auto_https disable_redirects
+}
+
+# Browser journeys must run in a real secure context so service workers and
+# secure-context APIs are exercised on the same named domains used by CI.
+https://hotelqr-ci-guest {
+	tls internal
+	reverse_proxy {$GUEST_UPSTREAM:guest:3000}
+}
+
+https://hotelqr-ci-staff {
+	tls internal
+	reverse_proxy {$STAFF_UPSTREAM:staff:3002}
+}

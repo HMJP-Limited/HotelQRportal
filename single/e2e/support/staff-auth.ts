@@ -38,7 +38,7 @@ export async function signInStaff(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
-  const enrollment = page.locator('.notice-card code');
+  const enrollment = page.locator('.staff-auth-enrollment code');
   let secret: string;
   if (await enrollment.count()) {
     secret = (await enrollment.innerText()).trim();
@@ -68,6 +68,10 @@ export async function signInStaff(page: Page) {
   }
   await page.locator('input[name="mfaCode"]').fill(totp(secret));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  const recoveryConfirmation = page.getByRole('button', {
+    name: 'I have stored these safely',
+  });
+  if (await recoveryConfirmation.isVisible()) await recoveryConfirmation.click();
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
 }
 

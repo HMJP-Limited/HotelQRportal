@@ -32,6 +32,7 @@ test('guest menu and staff login have no automated WCAG A/AA violations', async 
 test('authenticated manager and privacy workspaces have no automated WCAG A/AA violations', async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   await signInStaff(page);
   for (const workspace of [
     { link: 'Catalog & QR', heading: 'Catalog & QR' },

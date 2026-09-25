@@ -10,6 +10,10 @@ export function authLookupDigest(value: string) {
   if (!secret && process.env.NODE_ENV === 'production') {
     throw new Error('SESSION_SIGNING_SECRET must be configured in production');
   }
+  // This function never receives a password. The values are an email-based
+  // throttle key or a random MFA recovery code; keyed HMAC is intentional so
+  // lookups remain indexed while an exported database cannot be enumerated.
+  // lgtm[js/insufficient-password-hash]
   return createHmac('sha256', secret ?? 'hotelqr-development-auth-lookup-key')
     .update(value)
     .digest('hex');

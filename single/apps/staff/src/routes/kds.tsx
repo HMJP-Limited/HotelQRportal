@@ -10,6 +10,7 @@ import {
   serializeOfflineQueue,
 } from '../lib/offline-queue.js';
 import type { OfflineOperation } from '../lib/offline-queue.js';
+import { createRequestId } from '../lib/request-id.js';
 
 export const Route = createFileRoute('/kds')({
   beforeLoad: () => {
@@ -131,7 +132,7 @@ function KdsPage() {
       const enqueue = () => {
         const queue = readQueue();
         queue.push({
-          id: crypto.randomUUID(),
+          id: createRequestId(),
           path,
           method,
           body,

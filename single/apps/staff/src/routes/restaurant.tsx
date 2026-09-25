@@ -322,7 +322,7 @@ function RestaurantPage() {
       </section>
       <section className="staff-panel">
         <h2>Table directory</h2>
-        <div className="staff-table-wrap">
+        <div className="staff-table-wrap" tabIndex={0} aria-label="Restaurant tables">
           <table>
             <thead>
               <tr>

@@ -42,3 +42,12 @@ docker run --rm hotelqr/edge:local caddy validate --config /etc/caddy/Caddyfile
 
 `API_UPSTREAM` and `GUEST_UPSTREAM` can point the same immutable edge image at alternate local
 ports for DAST; production defaults remain `api:3001` and `guest:3000`.
+
+CI browser journeys use `Caddyfile.browser-ci` to terminate internal TLS for the explicit
+`hotelqr-ci-guest` and `hotelqr-ci-staff` domains. This gives Chromium a genuine secure context for
+service-worker/offline coverage without reintroducing loopback origins. The temporary Caddy CA is
+accepted only by the disposable Playwright/Lighthouse processes; production continues to use the
+public edge certificate and the main `Caddyfile`. Trivy scans deployable Dockerfiles and the frozen
+lockfile; installed `node_modules` source and `Dockerfile.dev` are excluded because dependency
+advisories are enforced separately by the production-only pnpm audit and the development image is
+never promoted.

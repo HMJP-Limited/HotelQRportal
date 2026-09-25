@@ -49,6 +49,10 @@ jobs:
           scanners: vuln,secret,misconfig
           severity: HIGH,CRITICAL
           ignore-unfixed: true
+          # Dependency internals are covered by pnpm audit above. Dockerfile.dev
+          # is a bind-mount development image; deployable images remain scanned.
+          skip-dirs: single/node_modules
+          skip-files: single/Dockerfile.dev
           exit-code: "1"
 
   verify:
@@ -158,10 +162,11 @@ jobs:
       SESSION_SIGNING_SECRET: ci-session-secret-with-at-least-thirty-two-characters
       BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
       BOOTSTRAP_ADMIN_PASSWORD: Ci-bootstrap-password-with-32-characters!
-      GUEST_ORIGIN: http://hotelqr-ci-guest:3000
+      GUEST_ORIGIN: https://hotelqr-ci-guest:3443
       API_URL: http://hotelqr-ci-api:3001
-      E2E_GUEST_BASE_URL: http://hotelqr-ci-guest:3000
-      E2E_STAFF_BASE_URL: http://hotelqr-ci-staff:3002
+      E2E_GUEST_BASE_URL: https://hotelqr-ci-guest:3443
+      E2E_STAFF_BASE_URL: https://hotelqr-ci-staff:3443
+      E2E_ALLOW_INSECURE_TLS: "true"
       HOST: 0.0.0.0
       PORT: 3001
     steps:
@@ -203,16 +208,35 @@ jobs:
             fi
             sleep 1
           done
+      - name: Start named TLS edge for browser journeys
+        run: |
+          docker build --target edge-builder --tag hotelqr/edge-builder:ci .
+          docker run --detach --name hotelqr-browser-edge \
+            --add-host guest:host-gateway \
+            --add-host staff:host-gateway \
+            --publish 3443:443 \
+            --volume "$PWD/config/security/Caddyfile.browser-ci:/etc/caddy/Caddyfile:ro" \
+            hotelqr/edge-builder:ci \
+            caddy run --config /etc/caddy/Caddyfile
+          attempts=0
+          until curl --insecure --fail --silent https://hotelqr-ci-guest:3443/ >/dev/null && \
+                curl --insecure --fail --silent https://hotelqr-ci-staff:3443/login >/dev/null; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 30 ]; then
+              docker logs hotelqr-browser-edge
+              exit 1
+            fi
+            sleep 1
+          done
       - name: Run M-1 and M-2 browser journeys
         run: E2E_MENU_URL="$LHCI_MENU_URL" pnpm exec playwright test
       - name: Enforce mobile 4G menu budget
         run: |
           CHROME_PATH=$(node --input-type=module -e "import { chromium } from '@playwright/test'; process.stdout.write(chromium.executablePath())")
           export CHROME_PATH
-          pnpm exec lhci autorun --config=./lighthouserc.cjs
+          LHCI_ALLOW_INSECURE_TLS=true pnpm exec lhci autorun --config=./lighthouserc.cjs
       - name: Start production edge policy for DAST
         run: |
-          docker build --target edge-builder --tag hotelqr/edge-builder:ci .
           docker run --detach --name hotelqr-edge-dast \
             --add-host api:host-gateway \
             --add-host guest:host-gateway \

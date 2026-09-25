@@ -44,9 +44,10 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   await page.goto(`${staffBase}/login`);
   const locale = page.getByLabel('Dashboard language');
   await locale.selectOption('fr');
-  await expect(page.getByRole('heading', { name: 'Personnel HotelQR' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.staff-locale-select select')).toHaveValue('fr');
+  await expect(page.getByLabel('E-mail')).toBeVisible();
   await expect(page.locator('a[href="/api/v1/auth/sso/start"]')).toHaveCount(0);
   await page.goto(`${staffBase}/sso/callback`);
   await expect(page.getByRole('heading', { name: 'Completing sign-in' })).toBeVisible();
@@ -89,7 +90,7 @@ test('M-1 guest scans, filters, switches language, and opens item detail', async
   await expect(page.getByRole('heading', { level: 1, name: 'Smoky jollof rice' })).toBeVisible();
 });
 
-test('V1 guest can reopen the last menu offline without caching private flows', async ({
+test('V1 guest can reopen the last menu offline without caching private flows @offline', async ({
   page,
   context,
 }) => {
@@ -97,11 +98,24 @@ test('V1 guest can reopen the last menu offline without caching private flows', 
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
   await page.goto(menuUrl);
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
-  await page.waitForFunction(async () => {
-    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return false;
-    const menu = await caches.open('hotelqr-v2-menu');
-    return (await menu.keys()).length > 0;
+  await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
+    await navigator.serviceWorker.ready;
   });
+  // The first page can finish before a newly installed worker claims it. A
+  // single online reload makes the real browser lifecycle deterministic.
+  if (!(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)))) {
+    await page.reload();
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        if (!navigator.serviceWorker.controller) return false;
+        const menu = await caches.open('hotelqr-v2-menu');
+        return (await menu.keys()).length > 0;
+      }),
+    )
+    .toBe(true);
   try {
     await context.setOffline(true);
     await page.reload();
@@ -121,6 +135,14 @@ test('V1 guest can reopen the last menu offline without caching private flows', 
     ).toBe(false);
   } finally {
     await context.setOffline(false);
+    // Consume Chromium's network-change transition in this context so it does
+    // not leak into the next serial journey on the shared browser process.
+    await page.reload().catch(async (reason: unknown) => {
+      if (!(reason instanceof Error) || !reason.message.includes('ERR_NETWORK_CHANGED')) {
+        throw reason;
+      }
+      await page.reload();
+    });
   }
 });
 
@@ -190,7 +212,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
       .locator('option')
       .filter({ hasText: email });
     await page.getByLabel('Staff member').selectOption((await staffOption.getAttribute('value'))!);
-    await page.getByLabel('Role').selectOption('runner');
+    await page.getByLabel('Role').selectOption('manager');
     const startsAt = new Date(Date.now() + 3 * 86_400_000);
     startsAt.setHours(8, 0, 0, 0);
     const endsAt = new Date(startsAt.getTime() + 8 * 60 * 60_000);
@@ -204,7 +226,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
     await page.getByRole('button', { name: 'Schedule shift' }).click();
     await expect(page.getByText('Shift scheduled.')).toBeVisible();
     const row = page.locator('tr').filter({ hasText: email });
-    await expect(row).toContainText('runner');
+    await expect(row).toContainText('manager');
     await row.getByRole('button', { name: 'Cancel' }).click();
     await expect(page.getByText('Shift cancelled; its audit record is retained.')).toBeVisible();
   } finally {

@@ -11,6 +11,7 @@ import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 import { GuestClientError, guestClient } from '../lib/guest-client';
 import { displayMoney, rateDisclosure } from '../lib/display-money';
+import { createRequestId } from '../lib/request-id';
 
 export function CheckoutForm({
   cart,
@@ -53,7 +54,7 @@ export function CheckoutForm({
       return;
     }
     setBusy(true);
-    orderKey.current ??= crypto.randomUUID();
+    orderKey.current ??= createRequestId();
     try {
       const placed = PlaceOrderResponseSchema.parse(
         await guestClient<PlaceOrderResponse>('orders', {
@@ -92,7 +93,7 @@ export function CheckoutForm({
         const intent = PaymentIntentResponseSchema.parse(
           await guestClient('payments/intent', {
             method: 'POST',
-            headers: { 'idempotency-key': crypto.randomUUID() },
+            headers: { 'idempotency-key': createRequestId() },
             body: JSON.stringify({
               orderId: placed.order.id,
               email,

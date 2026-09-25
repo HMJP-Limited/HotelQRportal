@@ -425,7 +425,7 @@ function FinancePage() {
       </section>
       <section className="staff-panel">
         <h2>Expense workflow</h2>
-        <div className="staff-table-wrap">
+        <div className="staff-table-wrap" tabIndex={0} aria-label="Finance records">
           <table>
             <thead>
               <tr>
