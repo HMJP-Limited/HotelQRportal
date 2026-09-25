@@ -18,7 +18,7 @@ defaults:
 jobs:
   security-analysis:
     name: SAST and Dependency Security
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: read
@@ -53,7 +53,7 @@ jobs:
 
   verify:
     name: Install, Build, Lint, Typecheck, Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -76,7 +76,7 @@ jobs:
 
   licence-check:
     name: Licence Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -92,7 +92,7 @@ jobs:
 
   catalog-integration:
     name: Catalog and QR Integration
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -130,7 +130,7 @@ jobs:
 
   guest-performance:
     name: Guest 4G Performance Budget
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17-alpine
@@ -262,7 +262,7 @@ jobs:
 
   infrastructure:
     name: Compose, Fleet Images, Telemetry Config
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

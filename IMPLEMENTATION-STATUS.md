@@ -67,7 +67,7 @@ Native device installation, signing/distribution, platform SecureStore and push 
 
 ## CI and external acceptance
 
-The unreliable MFA ciphertext-tamper test and password-only browser fixture were corrected; browser fixtures now complete real TOTP verification. GitHub code security, Dependabot security updates, secret scanning, and push protection are enabled on the organization repository. Workflows use supported GitHub-hosted runners and current action majors. A successful local baseline does not replace the required green pull-request checks or SAST upload.
+The unreliable MFA ciphertext-tamper test and password-only browser fixture were corrected; browser fixtures now complete real TOTP verification. GitHub code security, Dependabot security updates, secret scanning, and push protection are enabled on the organization repository. Workflows pin the supported Ubuntu 24.04 GitHub-hosted image and current action majors so the October 2026 `ubuntu-latest` migration cannot silently change the build platform. A successful local baseline does not replace the required green pull-request checks or SAST upload.
 
 The organization pull-request review hardening is implemented: Fastify-native request hooks,
 single-flight browser/mobile refresh rotation, strict Prisma model boundaries, outlet-aware group

@@ -22,7 +22,7 @@ concurrency:
 jobs:
   publish:
     if: github.ref == 'refs/heads/docs/visual-audit-20260921'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
