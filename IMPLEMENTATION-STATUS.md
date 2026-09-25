@@ -69,6 +69,13 @@ Native device installation, signing/distribution, platform SecureStore and push 
 
 The unreliable MFA ciphertext-tamper test and password-only browser fixture were corrected; browser fixtures now complete real TOTP verification. GitHub code security, Dependabot security updates, secret scanning, and push protection are enabled on the organization repository. Workflows use supported GitHub-hosted runners and current action majors. A successful local baseline does not replace the required green pull-request checks or SAST upload.
 
+Vitest, its coverage provider, Vite, and patched transitive build dependencies are updated to remove
+all critical, moderate, and low advisories and every high advisory for which an upstream fixed
+version exists. The full development graph retains two duplicate advisories for `extract-zip`
+through Puppeteer/Lighthouse; the advisory publishes no patched version. This dependency is used
+only by the documentation/performance toolchain and is excluded from production installs. It must
+remain tracked until Puppeteer removes or replaces it; it is not represented as remediated.
+
 The documentation capture workflow builds all application workspaces, validates the generated inventories and evidence hashes, and uses only named internal fixture domains. Screenshot evidence is a visual record, not native-device or production acceptance. Mobile packages without unit test files are not counted as native coverage.
 
 Provider certification/live payments, SMS/push, PMS/FIRS, identity and storage need separate acceptance. Infrastructure availability/residency, restore/PITR, recovery objectives, load/4G, human translations, assistive technology and independent security assessment also remain external. No live provider transaction or production deployment was performed.

@@ -70,7 +70,7 @@
     "@types/supertest": "^6.0.0",
     "@types/uuid": "^10.0.0",
     "@types/web-push": "^3.6.4",
-    "@vitest/coverage-v8": "^2.1.0",
+    "@vitest/coverage-v8": "^4.1.11",
     "prisma": "^5.20.0",
     "rimraf": "^6.0.1",
     "socket.io-client": "^4.8.3",
@@ -78,6 +78,6 @@
     "testcontainers": "^3.1.0",
     "tsc-watch": "^6.2.1",
     "typescript": "^5.6.0",
-    "vitest": "^2.1.0"
+    "vitest": "^4.1.11"
   }
 }
