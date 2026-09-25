@@ -16,11 +16,14 @@ and source network. `QR_RATE_LIMIT_PER_TOKEN` and `QR_RATE_LIMIT_PER_NETWORK` ma
 small property, but a launch configuration must pass the 200-session capacity scenario.
 
 Authenticated API traffic is keyed by the verified staff JWT subject instead of source IP, so users
-sharing a hotel network cannot consume one another's application budget. Password, MFA enrollment,
-MFA confirmation, step-up, and refresh endpoints have tighter route-specific limits and temporary
-blocks. Every application or QR limit breach emits a structured `security.*rate_limit_exceeded`
-event containing only hashed/pseudonymous tracker keys. Import `config/otel/loki-abuse-rules.yaml`
-into the central Loki ruler and route both alerts to the on-call security channel before canary.
+sharing a hotel network cannot consume one another's application budget. Staff login allows 60
+requests per source network per minute because a hotel workforce commonly shares one NAT address;
+an independent account-level control locks a credential after five failed password or MFA attempts.
+MFA enrollment, MFA confirmation, step-up, and refresh keep tighter route-specific limits and
+temporary blocks. Every application or QR limit breach emits a structured
+`security.*rate_limit_exceeded` event containing only hashed/pseudonymous tracker keys. Import
+`config/otel/loki-abuse-rules.yaml` into the central Loki ruler and route both alerts to the on-call
+security channel before canary.
 
 Both browser applications attach SHA-384 subresource-integrity metadata to their generated script
 entries. Next.js produces integrity values while rendering guest pages; the staff Vite build runs

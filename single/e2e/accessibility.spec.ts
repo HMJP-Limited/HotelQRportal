@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signInStaff } from './support/staff-auth.js';
+import { gotoNamedPage } from './support/navigation.js';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 async function expectNoWcagViolations(page: Page) {
@@ -16,15 +17,23 @@ async function expectNoWcagViolations(page: Page) {
 test('guest menu and staff login have no automated WCAG A/AA violations', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await page.goto(menuUrl);
+  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expectNoWcagViolations(page);
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
-  await page.goto(`${staffBase}/login`);
+  await gotoNamedPage(
+    page,
+    `${staffBase}/login`,
+    page.getByRole('form', { name: 'Staff sign in' }),
+  );
   await expect(page.getByRole('form', { name: 'Staff sign in' })).toBeVisible();
   await expectNoWcagViolations(page);
 
-  await page.goto(`${staffBase}/setup`);
+  await gotoNamedPage(
+    page,
+    `${staffBase}/setup`,
+    page.getByRole('heading', { name: 'Staff Portal' }),
+  );
   await expect(page.getByRole('heading', { name: 'Staff Portal' })).toBeVisible();
   await expectNoWcagViolations(page);
 });

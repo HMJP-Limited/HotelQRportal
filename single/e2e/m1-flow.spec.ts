@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { signInStaff } from './support/staff-auth.js';
+import { gotoNamedPage } from './support/navigation.js';
 
 const prisma = new PrismaClient({
   datasources: {
@@ -41,7 +42,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   page,
 }) => {
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
-  await page.goto(`${staffBase}/login`);
+  await gotoNamedPage(page, `${staffBase}/login`, page.getByLabel('Dashboard language'));
   const locale = page.getByLabel('Dashboard language');
   await locale.selectOption('fr');
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
@@ -49,7 +50,11 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   await expect(page.locator('.staff-locale-select select')).toHaveValue('fr');
   await expect(page.getByLabel('E-mail')).toBeVisible();
   await expect(page.locator('a[href="/api/v1/auth/sso/start"]')).toHaveCount(0);
-  await page.goto(`${staffBase}/sso/callback`);
+  await gotoNamedPage(
+    page,
+    `${staffBase}/sso/callback`,
+    page.getByRole('heading', { name: 'Completing sign-in' }),
+  );
   await expect(page.getByRole('heading', { name: 'Completing sign-in' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('incomplete');
 });
@@ -67,7 +72,7 @@ test('V1 operational route copy switches between French and Pidgin', async ({ pa
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await page.goto(menuUrl);
+  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
@@ -96,7 +101,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await page.goto(menuUrl);
+  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
@@ -151,9 +156,9 @@ test('M-1 staff can authenticate and open the catalog workspace', async ({ page 
   await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
   await page.getByRole('link', { name: 'Catalog & QR' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Catalog & QR' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Property', exact: true })).toContainText(
-    'Performance Fixture Hotel',
-  );
+  const property = page.getByRole('combobox', { name: 'Property', exact: true });
+  await expect(property).toContainText('Hotel');
+  await expect(property.locator('option')).toHaveCount(1);
 });
 
 test('V1 KDS filters stations and replays an offline daypart action on reconnect', async ({
@@ -243,7 +248,7 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await page.goto(menuUrl);
+  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
   await page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })

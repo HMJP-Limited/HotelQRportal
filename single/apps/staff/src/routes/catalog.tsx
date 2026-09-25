@@ -692,7 +692,7 @@ function CatalogPage() {
             </fieldset>
             <button disabled={!propertyId || mutate.isPending}>Create dish</button>
           </form>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} aria-label="Menu items">
             <table>
               <thead>
                 <tr>

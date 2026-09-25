@@ -94,7 +94,11 @@ export class AuthController {
 
   @Public()
   @Post('login')
-  @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
+  // Hotel staff commonly share one NAT address. Credential-level lockout in
+  // AuthService remains the primary brute-force control, while this wider
+  // source limit prevents a handful of legitimate MFA sign-ins from blocking
+  // every employee on the property network.
+  @Throttle({ default: { limit: 60, ttl: 60_000, blockDuration: 5 * 60_000 } })
   @HttpCode(200)
   async login(
     @Body(new ZodValidationPipe(StaffLoginSchema)) body: StaffLogin,

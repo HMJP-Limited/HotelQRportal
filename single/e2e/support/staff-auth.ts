@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { expect, type Page } from '@playwright/test';
 import { createDecipheriv, createHash, createHmac } from 'node:crypto';
 import { prepareStaffFixture } from './prepare-staff-fixture.js';
+import { gotoNamedPage } from './navigation.js';
 
 /** Disposable fixtures only: use real MFA screens, never inject an application session. */
 export async function signInStaff(page: Page) {
@@ -33,8 +34,9 @@ export async function signInStaff(page: Page) {
     throw new Error('Staff authentication helper refuses non-local application hosts');
   }
   await prepareStaffFixture(databaseUrl, email);
-  await page.goto(`${staffBase}/login`);
-  await page.getByLabel('Email').fill(email);
+  const emailInput = page.getByLabel('Email');
+  await gotoNamedPage(page, `${staffBase}/login`, emailInput);
+  await emailInput.fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
@@ -71,8 +73,13 @@ export async function signInStaff(page: Page) {
   const recoveryConfirmation = page.getByRole('button', {
     name: 'I have stored these safely',
   });
+  const welcome = page.getByRole('heading', { name: /Welcome/ });
+  // MFA enrollment renders recovery codes asynchronously after the confirm
+  // response. Wait for either valid post-authentication state before deciding
+  // whether the one-time acknowledgement is required.
+  await expect(recoveryConfirmation.or(welcome)).toBeVisible({ timeout: 10_000 });
   if (await recoveryConfirmation.isVisible()) await recoveryConfirmation.click();
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
+  await expect(welcome).toBeVisible({ timeout: 10_000 });
 }
 
 function totp(secret: string): string {

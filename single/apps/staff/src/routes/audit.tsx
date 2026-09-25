@@ -161,7 +161,7 @@ function AuditPage() {
             </p>
           </div>
         </div>
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} aria-label="Audit records">
           <table>
             <thead>
               <tr>

@@ -353,7 +353,7 @@ function ManagerPage() {
               <p>Oldest orders first; red rows have passed the outlet lead-time SLA.</p>
             </div>
           </div>
-          <div className="table-wrap">
+          <div className="table-wrap" tabIndex={0} aria-label="Property-wide service orders">
             <table>
               <thead>
                 <tr>
@@ -830,7 +830,7 @@ function ShiftScheduler({
         </label>
         <button disabled={busy || !staff.length || !roles.length}>Schedule shift</button>
       </form>
-      <div className="table-wrap">
+      <div className="table-wrap" tabIndex={0} aria-label="Scheduled staff shifts">
         <table>
           <thead>
             <tr>
