@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "captureRun": "https://github.com/atanunu/HotelQRportal/actions/runs/35583019375",
+  "sourceRevision": "a1355a50723af84aa13b87599f3db030f0c81532",
+  "captureStats": {
+    "startTime": "2026-09-21T09:26:53.940Z",
+    "duration": 16505.856,
+    "expected": 4,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "screenshots": 20,
+  "workspaceBuilds": 5,
+  "unitTests": {
+    "api": 67,
+    "contracts": 6,
+    "guest": 2,
+    "staff": 4,
+    "mobile": null
+  },
+  "qualification": "Capture, build and unit evidence only. Mobile has no unit tests; native previews are not device acceptance. Full CI and SRS release gates are separate."
+}

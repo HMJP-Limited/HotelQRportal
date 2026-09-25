@@ -1,0 +1,119 @@
+name: Publish reviewed documentation
+
+on:
+  push:
+    branches: [docs/visual-audit-20260921]
+    paths: [.github/workflows/documentation-publish.yml]
+  workflow_dispatch:
+    inputs:
+      capture_run:
+        description: Successful, reviewed Documentation evidence run in this repository
+        required: true
+        default: "35583019375"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: documentation-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/docs/visual-audit-20260921'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CAPTURE_RUN: ${{ inputs.capture_run || '35583019375' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Verify capture identity and conclusion
+        run: |
+          [[ "$CAPTURE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CAPTURE_RUN" > /tmp/capture-run.json
+          python3 - <<'PY'
+          import json, os, subprocess
+          run = json.load(open('/tmp/capture-run.json'))
+          assert run['conclusion'] == 'success', 'Capture must pass'
+          assert run['path'] == '.github/workflows/documentation.yml'
+          assert run['head_repository']['full_name'] == os.environ['GITHUB_REPOSITORY']
+          assert run['head_branch'] == 'docs/visual-audit-20260921'
+          subprocess.run(['git', 'merge-base', '--is-ancestor', run['head_sha'], 'HEAD'], check=True)
+          PY
+      - name: Download reviewed fixture artifacts
+        run: gh run download "$CAPTURE_RUN" --repo "$GITHUB_REPOSITORY" --name hotelqr-documentation-evidence --dir /tmp/reviewed-evidence
+      - name: Import only checksummed screenshots and compact evidence
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil
+          root = pathlib.Path('/tmp/reviewed-evidence')
+          manifest = json.loads((root/'docs-evidence/screenshot-manifest.json').read_text())
+          run = json.load(open('/tmp/capture-run.json'))
+          assert manifest['sourceRevision'] == run['head_sha']
+          assert manifest['runUrl'] == run['html_url']
+          assert len(manifest['images']) == 20
+          report = json.loads((root/'docs-evidence/capture-results.json').read_text())
+          assert report['stats']['expected'] == 4 and report['stats']['unexpected'] == 0
+          assert report['stats']['skipped'] == 0 and report['stats']['flaky'] == 0
+          destination = pathlib.Path('docs/images/screenshots'); destination.mkdir(parents=True, exist_ok=True)
+          seen = set()
+          for image in manifest['images']:
+              name = image['file']
+              assert pathlib.Path(name).name == name and name.endswith('.png') and name not in seen
+              seen.add(name)
+              source = root/'images/screenshots'/name
+              assert hashlib.sha256(source.read_bytes()).hexdigest() == image['sha256']
+              shutil.copyfile(source, destination/name)
+          shutil.copyfile(root/'docs-evidence/screenshot-manifest.json', 'docs-evidence/screenshot-manifest.json')
+          evidence = {'schemaVersion': 1, 'captureRun': run['html_url'], 'sourceRevision': run['head_sha'], 'captureStats': report['stats'], 'screenshots': len(seen), 'workspaceBuilds': 5, 'unitTests': {'api': 67, 'contracts': 6, 'guest': 2, 'staff': 4, 'mobile': None}, 'qualification': 'Capture, build and unit evidence only. Mobile has no unit tests; native previews are not device acceptance. Full CI and SRS release gates are separate.'}
+          pathlib.Path('docs-evidence/visual-review.json').write_text(json.dumps(evidence, indent=2)+'\n')
+          PY
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.12.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.0
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - name: Install locked tools
+        working-directory: single
+        run: pnpm install --frozen-lockfile
+      - name: Format only reviewed changed workspace files
+        working-directory: single
+        run: |
+          pnpm exec prettier --write \
+            apps/api/src/auth/mfa.service.spec.ts apps/staff/vite.config.ts \
+            e2e/m1-flow.spec.ts e2e/accessibility.spec.ts e2e/support/*.ts \
+            docs-capture/*.ts docs-capture/*.cjs docs-capture/*.mjs \
+            apps/api/README.md apps/guest/README.md apps/staff/README.md apps/mobile/README.md packages/contracts/README.md
+          pnpm format:check
+      - name: Generate and validate all documentation
+        run: |
+          python3 scripts/docs/generate.py
+          python3 scripts/docs/generate.py --check
+      - name: Commit reviewed paths without force or unrelated changes
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md docs/api-route-inventory.md docs/images/screenshots \
+            docs-evidence/screenshot-manifest.json docs-evidence/product-feature-status.json docs-evidence/visual-review.json \
+            single/apps/api/src/auth/mfa.service.spec.ts single/apps/staff/vite.config.ts \
+            single/e2e/m1-flow.spec.ts single/e2e/accessibility.spec.ts single/e2e/support \
+            single/docs-capture single/apps/api/README.md single/apps/guest/README.md \
+            single/apps/staff/README.md single/apps/mobile/README.md single/packages/contracts/README.md
+          if ! git diff --cached --quiet; then
+            git commit -m 'docs: publish 20 reviewed screens and complete feature and requirement inventories'
+            git push origin HEAD:docs/visual-audit-20260921
+          fi
+      - name: Archive final tracked repository for review
+        run: git archive --format=zip HEAD -o /tmp/HotelQRportal-documented-source.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hotelqr-documented-source
+          path: /tmp/HotelQRportal-documented-source.zip
+          retention-days: 7

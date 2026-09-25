@@ -32,11 +32,14 @@ describe('MfaService', () => {
     expect(envelope).toMatch(/^mfa:v1:/);
     expect(envelope).not.toContain(secret);
     expect(mfa.decrypt(envelope)).toBe(secret);
-    const segments = envelope.split(':');
-    const ciphertext = Buffer.from(segments[4]!, 'base64url');
-    ciphertext[0] ^= 1;
-    segments[4] = ciphertext.toString('base64url');
-    expect(() => mfa.decrypt(segments.join(':'))).toThrow();
+    // Flip authenticated bytes, not a base64 character that may decode identically.
+    for (const segment of [2, 3, 4]) {
+      const parts = envelope.split(':');
+      const bytes = Buffer.from(parts[segment]!, 'base64url');
+      bytes[0] = bytes[0]! ^ 1;
+      parts[segment] = bytes.toString('base64url');
+      expect(() => mfa.decrypt(parts.join(':'))).toThrow();
+    }
   });
 
   it('generates a standards-compatible provisioning URI without exposing the key elsewhere', () => {

@@ -1,10 +1,12 @@
-# HotelQR implementation status
+# Implementation status — reviewed 25 September 2026
 
-**Assessed:** 2026-09-21
+**Assessed:** 2026-09-25
 
-**Roadmap baseline:** `docs-single/10-roadmap.md`, Draft v1.2
+Evidence-qualified handoff, **not a production-readiness certificate**. The [README](README.md) lists all 114 defined product features and all 176 SRS requirements. Earlier status prose remains available in Git history and must not override this review.
 
-## Current position
+## Established implementation
+
+Eight applications exist: API, guest, staff, Hotel Super Admin, native rewards, waiter, kitchen, and bar, plus shared contracts. Development Compose runs the browser/API applications behind unique internal service names; realtime and workers run within API. Production Compose splits API, guest, and edge, and the edge serves the compiled staff and owner SPAs. CI/release workflows target GitHub-hosted runners and the canonical remote is `HMJP-Limited/HotelQRportal`.
 
 Phase 0 product/fleet foundations and the Phase 1 M-1 through M-4 application slices are
 implemented and proven locally. Phase 2/v1 is in progress: its guest retention/service,
@@ -27,9 +29,11 @@ Experimental vendor tenant/fleet-control source, migration, and database models 
 are absent from the active API, OpenAPI contract, single-hotel deployment configuration, and
 product claim. Multi-tenant/fleet work remains a future design under `docs-saas/`.
 
-## Verified locally
+TOTP enrollment/challenge, encrypted authenticator secrets, fresh finance step-up and the audit viewer already exist. This pass corrects a nondeterministic encryption-tamper test, adds a real-MFA local fixture helper and makes staff API/Socket.IO proxies environment-aware. Production authentication/role guards are not weakened.
 
-### Build and acceptance gates
+The [capture manifest](docs-evidence/screenshot-manifest.json) records exact revision, workflow, route and image checksums. Rewards images are labelled React Native web previews, not Android/iOS acceptance. API images are real JSON responses; headless components have configuration/test evidence instead of invented dashboards.
+
+## Verified local baseline
 
 - Frozen pnpm install, formatting, ESLint, TypeScript, all nine production builds, OpenAPI
   generation, production-license policy, and the production-dependency audit pass with no known
@@ -49,77 +53,27 @@ product claim. Multi-tenant/fleet work remains a future design under `docs-saas/
   configured failures; CSP, HSTS, clickjacking, content-type, server-leak, and permissions checks
   pass.
 
-### Phase 0 and fleet foundations
+Baseline assessed **25 September 2026**: **161 `verified_local`, 0 `implementation_gap`, 12 `pending_external`, 3 `not_applicable`; total 176**. These records are not silently relabelled as production-verified. The 114 broader catalogue features are a separate source review, not a percentage to combine with these totals.
 
-- The Compose topology uses an advisory-locked one-shot migration gate, PostgreSQL 17, Valkey,
-  per-hotel environment configuration, Caddy, encrypted backup/WAL tooling, Diun, Portainer Edge,
-  and read-only/full synthetic boundaries.
-- Release workflows build multi-architecture GHCR images, create SPDX SBOMs and attestations,
-  scan with Trivy, run CodeQL/SCA/DAST, and promote an already-built semver manifest through the
-  canary/stable tracks.
-- The OTel collector scrubs PII on export. API/worker startup now initializes the Node OTel SDK
-  before application modules and supports OTLP HTTP traces and metrics with hotel/service labels.
-- Provisioning validates real domains, approved immutable image tracks, independently generated
-  secrets, FIRS/PSP/SMS configuration, VAPID, encrypted backups, and fleet control credentials.
-- A deterministic fleet runner plans canary, first-five, 25%, and 100% cohorts while always excluding
-  pinned hotels. Mutating rollout/rollback requires an exact typed confirmation and environment-held
-  token, checks pre-deploy health, waits for the migration-gated API to report the target immutable
-  version, stops on failure, and writes mode-0600 evidence for captain review.
+Read exact acceptance wording in the [SRS](docs-single/12-srs.md) and [register](docs-evidence/srs-evidence.json).
 
-### Sprint M-1 — catalog and QR menu
+## Product qualifications
 
-- Property/outlet/room/table/catalog CRUD, versioned reviewed translations, structured allergens
-  and dietary tags, property-time-zone dayparts, stable HMAC QR references, server-side
-  rotation/revocation, and print-ready QR PDFs are implemented.
-- Signed guest sessions bind menu/item access to the resolved outlet. Valkey counters limit both a
-  QR reference and source network while preserving the 200-concurrent-session launch target.
-- The EN/Pidgin SSR guest menu supports filters, language switching, item details, and performance
-  telemetry without guest PII.
+Catalogue gaps include optional remember-me, complete category/search/quick-scroll navigation, full park/recall, multi-folio split parity, invitation/SAML/provider administration and printer hardware. Curated cross-sell is not a pairing engine; ranked delivery stops are not traffic-aware optimisation; concierge/spa requests are not a booking engine.
 
-### Sprint M-2 — commerce, settlement, PMS, and FIRS
+All active development services use distinct internal DNS names (`hotelqrportal-api`, `hotelqrportal-guest`, `hotelqrportal-staff`, and `hotelqrportal-superadmin`); CI fixtures use their own `hotelqr-ci-*` and `hotelqr-docs-*` namespaces. Structured logging redacts authorization, cookie, step-up, guest-session, and response-cookie fields. `/health/ready` remains a process-level readiness response rather than an exhaustive dependency probe, so deployment health checks must also cover PostgreSQL, Valkey, object storage, and the edge.
 
-- Modifier/note cart flows, allergen hard stops, integer-minor-unit pricing, tax-inclusive VAT
-  disclosure, service charge, scheduled placement data, idempotency, immutable snapshots, and
-  append-only revisions are implemented.
-- Paystack and Flutterwave hosted adapters implement signed webhooks, server-side verification,
-  reconciliation, and refunds. Room charge verifies an active stay and posts an idempotent local
-  folio. Serializable order creation now retries PostgreSQL write conflicts under bursts.
-- The FIRS provider interface includes a deterministic local adapter and NIBSS NInvoiceX
-  OAuth/IRN/UBL adapter, B2C reporting, B2B/B2G clearance gates, retry/DLQ/reconciliation, audited
-  override, immutable invoice payloads, and receipt QR/reference rendering.
-- SMS consent is append-only; phone data is AES-256-GCM encrypted, immediately removed on
-  withdrawal, and deleted by the retention worker.
+Native device installation, signing/distribution, platform SecureStore and push acceptance remain unproven by export/web preview.
 
-### Sprint M-3 — realtime kitchen and runner
+## CI and external acceptance
 
-- Socket.IO uses Valkey fan-out and authenticated property/outlet rooms. A reconnecting client can
-  replay persisted revisions; synthetic tickets are suppressed; Nest shutdown releases Socket.IO
-  servers and Valkey clients through the adapter lifecycle.
-- KDS supports accept/preparing/ready, per-item completion, rejection reasons, payment/folio
-  reversal, allergen/note emphasis, audible realtime updates, 86 toggles, and outlet pause.
-- Runner supports queue, atomic claim, on-the-way, delivered, guest status/ETA, Web Push, Termii,
-  and tip-after-delivery. The live lifecycle reaches revision 7.
-- A k6 acceptance run authenticated and held 120/120 staff WebSockets for 60 seconds with 100% of
-  checks passing and 472 ms connection p95.
+The unreliable MFA ciphertext-tamper test and password-only browser fixture were corrected; browser fixtures now complete real TOTP verification. GitHub code security, Dependabot security updates, secret scanning, and push protection are enabled on the organization repository. Workflows use supported GitHub-hosted runners and current action majors. A successful local baseline does not replace the required green pull-request checks or SAST upload.
 
-### Sprint M-4 — management, privacy, and hardening
+The documentation capture workflow builds all application workspaces, validates the generated inventories and evidence hashes, and uses only named internal fixture domains. Screenshot evidence is a visual record, not native-device or production acceptance. Mobile packages without unit test files are not counted as native coverage.
 
-- The manager live board exposes SLA breaches and realtime changes. Refund/void/comp requests are
-  idempotent, reasoned, audited, dual-controlled above a configurable threshold, and reconciled if
-  a provider side effect fails. Shift reports include gross/refund/net, AOV, void/comp rates,
-  delivery p50/p95, top items, and peak hours in the property time zone.
-- The privacy workspace provides a property-scoped consent register, staff DSAR export without
-  password/MFA/PSP secrets, and confirmed erasure that disables access and pseudonymizes related
-  operational/audit records without destroying retained financial records.
-- Edge hardening includes OWASP CRS, 2 MiB request limits, capacity-aware general and sensitive
-  rate zones, CSP/HSTS/COOP/CORP/permissions/frame/content-type headers, and origin header removal.
-- Automated WCAG A/AA scans cover the guest menu, staff login, manager, and privacy screens. The
-  audit fixed mobile navigation target overlap and insufficient muted-text contrast.
-- Reproducible k6 profiles cover 200 simultaneous QR/menu sessions, 120 authenticated sockets, and
-  a sustained 200 orders/hour. The 200-session run completed 400 HTTP requests with zero failures
-  and 1.98-second aggregate p95 in the local dev stack; an 18× order-rate smoke passed.
+Provider certification/live payments, SMS/push, PMS/FIRS, identity and storage need separate acceptance. Infrastructure availability/residency, restore/PITR, recovery objectives, load/4G, human translations, assistive technology and independent security assessment also remain external. No live provider transaction or production deployment was performed.
 
-### Phase 2/v1 — completed application slices
+## Next delivery order
 
 - Scheduled orders persist release times and stay out of KDS until release. Guests can repeat an
   immutable prior order through current catalog/allergen checks, request service or a bill with
@@ -260,8 +214,10 @@ product claim. Multi-tenant/fleet work remains a future design under `docs-saas/
 
 ## External and remaining gates
 
-- Git has no remote, so no GitHub-hosted CI run, GHCR publication, registry attestation inspection,
-  protected `main`/`production` environment, or read-only canary pull token exists yet.
+- The canonical Git remote is the private organization repository
+  `HMJP-Limited/HotelQRportal`. Pull-request and post-merge checks must still be green for the exact
+  release revision; branch protection, the production environment, GHCR publication/attestation,
+  and a read-only canary pull token require organization-side acceptance evidence.
 - Paystack, Flutterwave, NIBSS NInvoiceX, Termii, Web Push, and vendor PMS paths have not been
   exercised with hotel-owned sandbox/live credentials. No provider-certified or live claim is
   made. This build intentionally supports only `local_ledger`/`none` PMS until a connector can be
@@ -282,12 +238,16 @@ product claim. Multi-tenant/fleet work remains a future design under `docs-saas/
 
 ## Ordered next work
 
-1. Configure the GitHub remote and run the committed CI workflow on the prepared feature branch.
-2. Complete external authenticator interoperability testing for MFA and passkeys using the intended
+1. Complete external authenticator interoperability testing for MFA and passkeys using the intended
    production identity and device estate.
-3. Certify the payment, FIRS, PMS, SMS, object-storage, and email integrations with provider-owned
+2. Certify the payment, FIRS, PMS, SMS, object-storage, and email integrations with provider-owned
    current schemas, credentials, and failure scenarios.
-4. Provision the non-production single-hotel environment, then capture backup/PITR, telemetry,
+3. Provision the non-production single-hotel environment, then capture backup/PITR, telemetry,
    staged rollout, rollback, load, and security evidence before the first hotel canary.
-5. Run `pnpm srs:release`, attach all 12 outstanding external evidence items, and obtain SRS sign-off
+4. Run `pnpm srs:release`, attach all 12 outstanding external evidence items, and obtain SRS sign-off
    before declaring the roadmap complete.
+
+Keep every required CI/security gate green, complete the explicitly qualified broader catalogue
+features, obtain provider/infrastructure/device/security acceptance, then evaluate the actual
+release gate and a controlled hotel pilot. Documentation does not silently complete unfinished
+functionality.

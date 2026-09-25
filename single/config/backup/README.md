@@ -44,11 +44,12 @@ attempt follows `BACKUP_RUN_ON_START` and the configured local schedule.
 
 ## Quarterly point-in-time restore drill
 
-Never run a drill against the production data volume. Use an isolated host or a dedicated
-named volume and a separately bound loopback port.
+Never run a drill against the production data volume. Use an isolated host, dedicated named
+volume, and dedicated Docker network with a unique internal DNS name.
 
 ```sh
 docker volume create hotelqr_restore_drill
+docker network create hotelqr-restore-drill
 
 docker run --rm --env-file hotel.env \
   -e RESTORE_TARGET_DIR=/restore/postgres \
@@ -57,12 +58,16 @@ docker run --rm --env-file hotel.env \
   "$HOTELQR_BACKUP_IMAGE" hotelqr-restore-prepare
 
 docker run --rm --name hotelqr-restore-drill \
+  --network hotelqr-restore-drill \
+  --network-alias hotelqr-restore-postgres \
   --env-file hotel.env \
   -e PGDATA=/restore/postgres \
   -v hotelqr_restore_drill:/restore \
-  -p 127.0.0.1:55432:5432 \
   "$HOTELQR_BACKUP_IMAGE" postgres -D /restore/postgres
 ```
+
+Run verification clients on `hotelqr-restore-drill` and connect to
+`hotelqr-restore-postgres:5432`; do not publish the restored database to the host.
 
 `hotelqr-restore-prepare` refuses any target outside `/restore` and refuses a non-empty
 target. It fetches the latest base backup, installs `restore_command`, adds

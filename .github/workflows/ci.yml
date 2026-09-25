@@ -23,11 +23,11 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -54,11 +54,11 @@ jobs:
     name: Install, Build, Lint, Typecheck, Test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -77,11 +77,11 @@ jobs:
     name: Licence Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -109,15 +109,15 @@ jobs:
     env:
       DATABASE_URL: postgresql://hotelqr:hotelqr@hotelqr-ci-postgres:5432/hotelqr_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Register named CI service domains
         run: |
           runner_ip=$(hostname -I | awk '{print $1}')
           echo "$runner_ip hotelqr-ci-postgres" | sudo tee -a /etc/hosts >/dev/null
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -164,15 +164,15 @@ jobs:
       HOST: 0.0.0.0
       PORT: 3001
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Register named CI service domains
         run: |
           runner_ip=$(hostname -I | awk '{print $1}')
           echo "$runner_ip hotelqr-ci-postgres hotelqr-ci-valkey hotelqr-ci-api hotelqr-ci-guest hotelqr-ci-staff hotelqr-ci-edge" | sudo tee -a /etc/hosts >/dev/null
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -250,7 +250,7 @@ jobs:
           cp "$zap_work/zap-report.html" config/security/zap-report.html
       - name: Upload DAST report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zap-baseline
           path: |
@@ -261,11 +261,11 @@ jobs:
     name: Compose, Fleet Images, Telemetry Config
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Validate infrastructure configuration
