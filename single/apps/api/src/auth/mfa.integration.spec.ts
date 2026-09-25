@@ -1,7 +1,8 @@
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
+import { authLookupDigest } from './auth-digest.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -85,7 +86,7 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     await expect(auth.login(email, password, recoveryCodes[1])).rejects.toMatchObject({
       status: 401,
     });
-    const principalHash = createHash('sha256').update(`password:${email}`).digest('hex');
+    const principalHash = authLookupDigest(`password:${email}`);
     const throttle = await prisma.staffAuthThrottle.findUniqueOrThrow({
       where: { principalHash },
     });
@@ -162,7 +163,7 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     if (email) {
       await prisma.staffAuthThrottle.deleteMany({
         where: {
-          principalHash: createHash('sha256').update(`password:${email}`).digest('hex'),
+          principalHash: authLookupDigest(`password:${email}`),
         },
       });
     }

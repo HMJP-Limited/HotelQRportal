@@ -72,8 +72,9 @@ The unreliable MFA ciphertext-tamper test and password-only browser fixture were
 The organization pull-request review hardening is implemented: Fastify-native request hooks,
 single-flight browser/mobile refresh rotation, strict Prisma model boundaries, outlet-aware group
 administration, bar-station KDS isolation, provider-specific Stripe/Flutterwave preflight checks,
-one correlation ID per request, Stripe database constraints, and the post-delivery tip payment flow.
-Regression coverage now asserts correlation fallback and bar/kitchen station separation.
+one correlation ID per request, keyed authentication-metadata digests, Stripe database constraints,
+and the post-delivery tip payment flow. Regression coverage now asserts correlation fallback and
+bar/kitchen station separation.
 
 Vitest, its coverage provider, Vite, and patched transitive build dependencies are updated to remove
 all critical, moderate, and low advisories and every high advisory for which an upstream fixed

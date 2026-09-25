@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient, type Prisma } from '@prisma/client';
 import type { ScimPatch, ScimUserInput } from '@hotelqr/contracts';
 import { AuditService } from '../audit/audit.service.js';
-import { createHash } from 'node:crypto';
+import { authLookupDigest } from './auth-digest.js';
 
 const userSchema = 'urn:ietf:params:scim:schemas:core:2.0:User';
 
@@ -203,7 +203,7 @@ export class ScimService {
           where: {
             principalHash: {
               in: [existing.email, user.email].map((email) =>
-                createHash('sha256').update(`password:${email.toLowerCase()}`).digest('hex'),
+                authLookupDigest(`password:${email.toLowerCase()}`),
               ),
             },
           },

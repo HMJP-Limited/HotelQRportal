@@ -10,6 +10,7 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { verifyPassword } from './password.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { MfaService } from './mfa.service.js';
+import { authLookupDigest } from './auth-digest.js';
 
 export const MFA_ROLES = new Set(['manager', 'property_admin', 'group_admin']);
 const AUTH_FAILURE_WINDOW_MS = 15 * 60_000;
@@ -425,11 +426,11 @@ export class AuthService {
   }
 
   private hashPrincipal(principal: string) {
-    return createHash('sha256').update(principal.trim().toLowerCase()).digest('hex');
+    return authLookupDigest(principal.trim().toLowerCase());
   }
 
   private hashRecoveryCode(userId: string, code: string) {
-    return createHash('sha256').update(`${userId}:${code.trim().toUpperCase()}`).digest('hex');
+    return authLookupDigest(`${userId}:${code.trim().toUpperCase()}`);
   }
 
   private newRecoveryCode() {
