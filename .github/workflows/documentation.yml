@@ -42,7 +42,7 @@ jobs:
       QR_SIGNING_SECRET: documentation-qr-fixture-with-at-least-thirty-two-characters
       SESSION_SIGNING_SECRET: documentation-session-fixture-with-at-least-thirty-two-characters
       BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
-      BOOTSTRAP_ADMIN_PASSWORD: documentation-bootstrap-password-with-32-characters
+      BOOTSTRAP_ADMIN_PASSWORD: Documentation-bootstrap-password-with-32-characters!
       GUEST_ORIGIN: http://hotelqr-docs-guest:3000
       API_URL: http://hotelqr-docs-api:3001
       E2E_STAFF_BASE_URL: http://hotelqr-docs-staff:3002

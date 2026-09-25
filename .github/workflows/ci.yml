@@ -20,6 +20,7 @@ jobs:
     name: SAST and Dependency Security
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       security-events: write
     steps:
@@ -156,7 +157,7 @@ jobs:
       QR_SIGNING_SECRET: ci-qr-secret-with-at-least-thirty-two-characters
       SESSION_SIGNING_SECRET: ci-session-secret-with-at-least-thirty-two-characters
       BOOTSTRAP_ADMIN_EMAIL: admin@hotelqr.test
-      BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password-with-32-characters
+      BOOTSTRAP_ADMIN_PASSWORD: Ci-bootstrap-password-with-32-characters!
       GUEST_ORIGIN: http://hotelqr-ci-guest:3000
       API_URL: http://hotelqr-ci-api:3001
       E2E_GUEST_BASE_URL: http://hotelqr-ci-guest:3000
