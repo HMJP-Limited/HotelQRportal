@@ -39,15 +39,20 @@ make up
 
 Compose migrates before the application container starts. Its project network provides these stable origins:
 
-| Surface | Internal origin |
-|---|---|
-| Guest | `http://hotelqrportal-guest:3000` |
-| API | `http://hotelqrportal-api:3001` |
-| Staff | `http://hotelqrportal-staff:3002/login` |
+The Compose `apps` service runs only the API and the guest, staff, and Hotel Super Admin web
+portals. Container dependencies stay in the `dev_node_modules` volume, preventing Alpine artifacts
+from replacing host dependencies. Start rewards, waiter, kitchen, or bar from its own workspace
+only when native development is required.
+
+| Surface           | Internal origin                              |
+| ----------------- | -------------------------------------------- |
+| Guest             | `http://hotelqrportal-guest:3000`            |
+| API               | `http://hotelqrportal-api:3001`              |
+| Staff             | `http://hotelqrportal-staff:3002/login`      |
 | Hotel Super Admin | `http://hotelqrportal-superadmin:3003/login` |
-| PostgreSQL | `hotelqrportal-postgres:5432` |
-| Valkey | `hotelqrportal-valkey:6379` |
-| Object storage | `http://hotelqrportal-object-storage:9000` |
+| PostgreSQL        | `hotelqrportal-postgres:5432`                |
+| Valkey            | `hotelqrportal-valkey:6379`                  |
+| Object storage    | `http://hotelqrportal-object-storage:9000`   |
 
 Browser access uses the dedicated HTTPS hostnames configured in [the project tunnel](../cloudflareTunnel/README.md). The first hotel owner opens the Super Admin Portal `/setup`, supplies `SUPERADMIN_SETUP_TOKEN`, and then completes mandatory authenticator enrollment. The one-time setup closes after that owner is created; the owner subsequently creates and controls staff access. Keep `MFA_ENCRYPTION_KEY` stable because rotation requires an explicit migration or re-enrollment procedure.
 
