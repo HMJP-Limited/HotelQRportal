@@ -104,6 +104,7 @@ jobs:
           format: sarif
           output: /tmp/${{ matrix.target }}-trivy.sarif
           severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
           ignore-unfixed: true
           scanners: vuln
           timeout: 15m
