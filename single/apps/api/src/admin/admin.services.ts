@@ -1036,7 +1036,15 @@ export class AdminQrService {
     return response;
   }
 
-  async renderPdf(outletId: string, tokenIds: string[]) {
+  async renderPdf(outletId: unknown, tokenIds: string[]) {
+    if (
+      typeof outletId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(outletId)
+    ) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_OUTLET', message: 'A valid outlet ID is required' },
+      });
+    }
     if (tokenIds.length === 0 || tokenIds.length > 500) {
       throw new BadRequestException({
         error: { code: 'INVALID_BATCH', message: 'Select between 1 and 500 QR cards' },
