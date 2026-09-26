@@ -1,26 +1,42 @@
+# syntax=docker/dockerfile:1
+
+ARG GO_VERSION=1.26.8
 ARG POSTGRES_VERSION=17
+ARG WALG_VERSION=3.0.9
+ARG WALG_COMMIT=3e493188db28335fb93a45bd680c6ff8fc3028c1
+ARG BUILDPLATFORM=linux/amd64
+
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS walg-builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+ARG WALG_VERSION
+ARG WALG_COMMIT
+
+WORKDIR /src
+RUN git clone https://github.com/wal-g/wal-g.git . \
+    && git checkout --detach "${WALG_COMMIT}" \
+    && test "$(git rev-parse HEAD)" = "${WALG_COMMIT}"
+
+ENV GOEXPERIMENT=jsonv2
+RUN go get google.golang.org/grpc@v1.83.2
+RUN cd main/pg \
+    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+      go build -mod=mod -trimpath \
+        -ldflags "-s -w -X github.com/wal-g/wal-g/cmd/pg.gitRevision=${WALG_COMMIT} -X github.com/wal-g/wal-g/cmd/pg.walgVersion=v${WALG_VERSION}" \
+        -o /out/wal-g .
+
 FROM postgres:${POSTGRES_VERSION}-bookworm AS backup
 
-ARG TARGETARCH
-ARG WALG_VERSION=3.0.9
-
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends awscli ca-certificates curl \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends awscli ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN set -eux; \
-    target_arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
-    case "$target_arch" in \
-      amd64) walg_sha256='d6795c663894d836ba20840bffe8970aed81bbe25d3151bd4951f6f9c362def9' ;; \
-      arm64) walg_sha256='072eb4a4a119f817e1fa888c64a776b01e3453b2e0d967a67d149adb18fde652' ;; \
-      *) echo "Unsupported WAL-G architecture: $target_arch" >&2; exit 1 ;; \
-    esac; \
-    curl --fail --location --retry 3 \
-      "https://github.com/wal-g/wal-g/releases/download/v${WALG_VERSION}/wal-g-pg-22.04-${target_arch}" \
-      --output /usr/local/bin/wal-g; \
-    echo "${walg_sha256}  /usr/local/bin/wal-g" | sha256sum --check --strict; \
-    chmod 0755 /usr/local/bin/wal-g; \
-    wal-g --version
+COPY --from=walg-builder /out/wal-g /usr/local/bin/wal-g
+RUN chmod 0755 /usr/local/bin/wal-g \
+    && wal-g --version \
+    && rm -f /usr/local/bin/gosu
 
 COPY config/backup/hotelqr-backup-preflight /usr/local/bin/hotelqr-backup-preflight
 COPY config/backup/hotelqr-backup-loop /usr/local/bin/hotelqr-backup-loop
