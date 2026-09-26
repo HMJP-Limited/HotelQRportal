@@ -1,5 +1,12 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
 const config = {
   reactStrictMode: true,
+  output: 'standalone',
+  outputFileTracingRoot: workspaceRoot,
   experimental: {
     serverActions: { bodySizeLimit: '2mb' },
     sri: { algorithm: 'sha384' },

@@ -87,7 +87,7 @@ jobs:
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=min,scope=${{ matrix.target }}
 
       - name: Generate SPDX SBOM
         uses: anchore/sbom-action@v0
@@ -97,7 +97,7 @@ jobs:
           artifact-name: ${{ matrix.target }}-${{ github.sha }}.spdx.json
           output-file: /tmp/${{ matrix.target }}.spdx.json
 
-      - name: Scan image and write SARIF
+      - name: Scan image and enforce vulnerability gate
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
@@ -105,23 +105,17 @@ jobs:
           output: /tmp/${{ matrix.target }}-trivy.sarif
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "0"
+          scanners: vuln
+          timeout: 15m
+          exit-code: "1"
 
       - name: Upload scan results
+        if: ${{ always() }}
         uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: /tmp/${{ matrix.target }}-trivy.sarif
           category: image-${{ matrix.target }}
-
-      - name: Enforce vulnerability gate
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
-          format: table
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
 
       - name: Attest published image
         uses: actions/attest@v4

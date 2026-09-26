@@ -269,9 +269,21 @@ returns HTTP `503`.
 
 ### 4.1 One image, one tag strategy
 
-- **Build pipeline** (GitHub Actions): on every `main` commit + tag, build the same image,
-  tag it with both `:vMAJOR.MINOR.PATCH` (semver) **and** `:stable`/`:stable-MAJOR` (e.g.
-  `:stable-1`).
+- **Build pipeline** (GitHub Actions): on every `main` commit and version tag, build the five
+  deployable image roles (`api`, `guest`, `edge`, `backup`, and `synthetic`) for AMD64 and ARM64.
+  Every role is tagged with the commit SHA; `main` also updates `:canary`, while a `v*` Git tag
+  adds matching semantic-version tags. Stable-track promotion remains an explicit release-captain
+  action after canary acceptance; the workflow does not silently publish `:stable`.
+- **Minimal runtime contents:** the API image contains a production-only pnpm deployment, the guest
+  image contains Next.js standalone output, and edge contains only Caddy plus compiled static staff
+  and super-admin assets. Mobile tooling and the source workspace do not ship in those images.
+- **Supply-chain gate:** each published digest receives an SPDX SBOM and provenance attestation. A
+  single Trivy pass writes SARIF and fails the release on fixed HIGH or CRITICAL vulnerabilities;
+  unfixed findings remain visible for triage without making an impossible-to-remediate release gate.
+  Node, Alpine, Caddy, Go, and WAL-G source revision are pinned in the Dockerfiles. The WAL-G binary
+  is rebuilt from that revision with the patched Go toolchain instead of trusting a stale release
+  binary. Update those pins deliberately, rebuild every architecture, and rerun both CI and release
+  scans before promotion.
 - Per-hotel image reference in `docker-compose.yml` is **pinned to a moving track**:
   - `image: ghcr.io/<org>/hotelqr-api:stable-1` (recommended default — receives patch and
     minor updates on the same major automatically).
