@@ -277,6 +277,10 @@ returns HTTP `503`.
 - **Minimal runtime contents:** the API image contains a production-only pnpm deployment, the guest
   image contains Next.js standalone output, and edge contains only Caddy plus compiled static staff
   and super-admin assets. Mobile tooling and the source workspace do not ship in those images.
+- **Native multi-architecture build:** the edge image compiles Caddy for `TARGETOS`/`TARGETARCH`
+  from a native build-platform stage, and builds the static staff and super-admin assets once on
+  that native platform. The final AMD64 and ARM64 images remain architecture-specific, but release
+  runners do not spend an hour compiling Go and frontend dependencies through QEMU emulation.
 - **Supply-chain gate:** each published digest receives an SPDX SBOM and provenance attestation. A
   single Trivy pass writes SARIF and fails the release on fixed HIGH or CRITICAL vulnerabilities;
   unfixed findings remain visible for triage without making an impossible-to-remediate release gate.

@@ -2,14 +2,28 @@ ARG NODE_VERSION=22.23.3
 ARG ALPINE_VERSION=3.24
 ARG CADDY_VERSION=2.11.4
 
-FROM caddy:${CADDY_VERSION}-builder-alpine AS edge-builder
-RUN xcaddy build \
+FROM --platform=$BUILDPLATFORM caddy:${CADDY_VERSION}-builder-alpine AS edge-builder
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} xcaddy build \
   --with github.com/corazawaf/coraza-caddy/v2@v2.5.0 \
   --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db \
   --replace golang.org/x/crypto=golang.org/x/crypto@v0.55.0 \
   --replace golang.org/x/net=golang.org/x/net@v0.56.0 \
   --replace golang.org/x/text=golang.org/x/text@v0.39.0 \
   --replace google.golang.org/grpc=google.golang.org/grpc@v1.83.2
+
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS frontend-builder
+WORKDIR /app
+
+RUN apk upgrade --no-cache && apk add --no-cache openssl
+RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
+
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN pnpm exec turbo run build \
+  --filter=@hotelqr/staff \
+  --filter=@hotelqr/superadmin
 
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS builder
 WORKDIR /app
@@ -21,9 +35,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm exec turbo run build \
   --filter=@hotelqr/api \
-  --filter=@hotelqr/guest \
-  --filter=@hotelqr/staff \
-  --filter=@hotelqr/superadmin
+  --filter=@hotelqr/guest
 RUN pnpm --filter @hotelqr/api deploy --prod /out/apps/api \
   && rm -rf \
     /out/apps/api/.dev-dist \
@@ -66,5 +78,5 @@ FROM caddy:${CADDY_VERSION}-alpine AS edge
 RUN apk upgrade --no-cache
 COPY --from=edge-builder /usr/bin/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
-COPY --from=builder /app/apps/staff/dist /srv/staff
-COPY --from=builder /app/apps/superadmin/dist /srv/superadmin
+COPY --from=frontend-builder /app/apps/staff/dist /srv/staff
+COPY --from=frontend-builder /app/apps/superadmin/dist /srv/superadmin
