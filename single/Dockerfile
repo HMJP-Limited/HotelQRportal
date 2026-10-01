@@ -25,6 +25,9 @@ RUN pnpm exec turbo run build \
   --filter=@hotelqr/staff \
   --filter=@hotelqr/superadmin
 RUN pnpm --filter @hotelqr/api deploy --prod /out/apps/api \
+  && node /out/apps/api/node_modules/prisma/build/index.js generate --schema /out/apps/api/prisma/schema.prisma \
+  && cd /out/apps/api \
+  && node --input-type=module -e 'import { PrismaClient } from "@prisma/client"; const client = new PrismaClient(); await client.$disconnect();' \
   && rm -rf \
     /out/apps/api/.dev-dist \
     /out/apps/api/coverage \

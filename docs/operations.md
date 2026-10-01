@@ -10,6 +10,15 @@ PostgreSQL readiness precedes migrations and first-admin bootstrap; API also nee
 
 Apply TLS, restrict management endpoints and keep PostgreSQL/Valkey private. Preserve guest session, resource-scope, MFA, callback signature and audit controls. Back up encrypted MFA data and keys through separate controlled procedures. Do not resolve a setup problem by disabling authentication or bypassing tenant checks.
 
+### API container packaging
+
+The API image also runs the one-shot migration job, so `prisma` is a runtime dependency.
+After `pnpm deploy --prod`, generate Prisma's client again inside the deployed package;
+the workspace's generated client is not reliably preserved by the deployment copy.
+The Docker build constructs and disconnects a client without opening a database connection
+to catch missing generated artifacts before startup. Verify the migration and bootstrap
+containers exit successfully, then check API/database/cache health and portal routes.
+
 ## Release gates
 
 Application builds and fixture screenshots do not certify Paystack/Flutterwave settlement, SMS/Web Push, PMS, FIRS, S3 storage or an identity provider. Record each provider's sandbox and live acceptance, callback/retry/reconciliation evidence, onboarding scope and rollback procedure. No public tax/security compliance claim follows merely from a schema or setting.
