@@ -241,11 +241,16 @@ jobs:
             --add-host api:host-gateway \
             --add-host guest:host-gateway \
             --env SITE_ADDRESS=http://:80 \
+            --env STAFF_SITE_ADDRESS=http://:3002 \
+            --env SUPERADMIN_SITE_ADDRESS=http://:3003 \
             --env API_UPSTREAM=http://api:3001 \
             --env GUEST_UPSTREAM=http://guest:3000 \
             --publish 3080:80 \
+            --publish 3082:3002 \
+            --publish 3083:3003 \
             --volume "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
             --volume "$PWD/apps/staff/dist:/srv/staff:ro" \
+            --volume "$PWD/apps/superadmin/dist:/srv/superadmin:ro" \
             hotelqr/edge-builder:ci \
             caddy run --config /etc/caddy/Caddyfile
           attempts=0
@@ -257,6 +262,8 @@ jobs:
             fi
             sleep 1
           done
+      - name: Verify production staff and owner API routing
+        run: node scripts/portal-route-smoke.mjs http://hotelqr-ci-edge:3082 http://hotelqr-ci-edge:3083
       - name: OWASP ZAP passive baseline
         run: |
           zap_work=$(mktemp -d)

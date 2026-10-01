@@ -39,6 +39,13 @@ Historical run `35576985951` failed the flaky MFA tamper assertion and password-
 
 ## Troubleshooting
 
+For staff/owner edge changes, run `node single/scripts/portal-route-smoke.mjs` inside the
+application network, or pass public portal origins as arguments. The Caddy `handle @api`
+blocks must remain separate from the frontend `handle` fallback. Otherwise directive ordering
+can rewrite `/api/*` to `/index.html`, returning HTML 200 instead of JSON/authentication errors.
+The smoke check also verifies that anonymous owner API access is still rejected, and that bad
+login payloads reach validation. It uses no account credentials and creates no accounts.
+
 | Symptom | Check |
 |---|---|
 | Menu rejects direct visit | Open the signed seed/QR URL to create a session |
