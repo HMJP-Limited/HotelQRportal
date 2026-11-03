@@ -48,8 +48,10 @@ link must be uploaded into the kit to become an embedded print asset. Legacy hot
 settings cannot replace a managed asset URL; use Brand Settings to replace/remove it.
 Profile provisioning preserves saved admin branding on subsequent runs.
 
-QR layouts keep their individual colour palettes; the guest menu uses the brand palette,
-cover and logos. Saved typography and display name are used by the guest experience and
+QR layouts keep their individual colour palettes. The existing ten guest ordering layouts
+and browser-only design previews are retained. Guest menus using hotel colours use the
+brand palette; preset colour mode keeps the chosen design palette. Cover images and
+logos remain shared across the guest layouts. Saved typography and display name are used by the guest experience and
 QR artwork. The guest browser/PWA title, icon and manifest use the saved kit. A session's
 manifest is private and varies by cookie, so one hotel's metadata is not cached for another.
 

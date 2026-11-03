@@ -63,7 +63,12 @@ export class SessionService {
     if (token.table && token.table.outletId !== token.outletId) return this.invalidQr();
 
     const language = this.resolveLanguage(acceptLanguage);
-    const context = resolvePropertyContext(token.outlet.property, null, acceptLanguage);
+    const context = resolvePropertyContext(
+      token.outlet.property,
+      null,
+      acceptLanguage,
+      token.outletId,
+    );
     return this.issueSession({
       propertyId: token.outlet.propertyId,
       outletId: token.outletId,
@@ -97,7 +102,12 @@ export class SessionService {
       include: { outlet: { include: { property: true } } },
     });
     if (!session) throw new NotFoundException('Guest session not found');
-    return resolvePropertyContext(session.outlet.property, session.displayCurrency);
+    return resolvePropertyContext(
+      session.outlet.property,
+      session.displayCurrency,
+      undefined,
+      session.outletId,
+    );
   }
 
   async updateCurrency(sessionId: string, currency: CurrencyCode) {

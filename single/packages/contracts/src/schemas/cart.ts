@@ -26,6 +26,7 @@ export type UpdateCartItemInput = z.infer<typeof UpdateCartItemInputSchema>;
 export const CartItemSchema = CartItemInputSchema.extend({
   id: z.string().uuid(),
   name: z.string().min(1),
+  imageUrl: z.string().url().nullable().optional(),
   unitPriceMinor: MoneyMinorSchema,
   linePriceMinor: MoneyMinorSchema,
   allergenConflictWarnings: z.array(AllergenTagSchema).default([]),

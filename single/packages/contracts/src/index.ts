@@ -40,3 +40,5 @@ export * from './schemas/staff-auth-theme.js';
 
 export { registry, openApiDocument } from './openapi.js';
 export * from './schemas/staff-access.js';
+
+export * from './schemas/guest-presentation.js';

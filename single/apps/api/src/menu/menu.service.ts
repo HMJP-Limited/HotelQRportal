@@ -103,7 +103,12 @@ export class MenuService {
         description: this.localised(category.descriptionI18n, resolvedLanguage, null),
         sortOrder: category.sortOrder,
       })),
-      context: resolvePropertyContext(outlet.property, session.displayCurrency),
+      context: resolvePropertyContext(
+        outlet.property,
+        session.displayCurrency,
+        undefined,
+        session.outletId,
+      ),
       items,
     };
   }
@@ -207,7 +212,12 @@ export class MenuService {
         (windows.includes('all_day') || windows.includes(daypart)),
       is86d: item.availability86s.length > 0,
       daypart: windows,
-      context: resolvePropertyContext(item.outlet.property, session.displayCurrency),
+      context: resolvePropertyContext(
+        item.outlet.property,
+        session.displayCurrency,
+        undefined,
+        session.outletId,
+      ),
     };
   }
 
