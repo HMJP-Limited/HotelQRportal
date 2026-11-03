@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { guestApi, guestPropertyContext } from '../../lib/api';
 import { displayMoney, rateDisclosure } from '../../lib/display-money';
+import { GuestImage } from '../../components/guest-image';
+import { GuestLocation } from '../../components/guest-location';
 import { PaymentRetry } from './payment-retry';
 import { LiveOrderTracker } from './live-order-tracker';
 
@@ -24,11 +26,13 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <header className="commerce-heading">
         <h1>Order {result.order.number}</h1>
       </header>
+      <GuestLocation context={context} />
       <LiveOrderTracker
         orderId={result.order.id}
         initialStatus={result.status}
         initialRevision={result.order.revision}
         etaSeconds={result.etaSeconds}
+        servicesEnabled={context.presentation?.showServices ?? true}
       />
       {result.status === 'cart_pending' ? (
         <PaymentRetry
@@ -39,10 +43,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       ) : null}
       <section className="order-card">
         {result.order.items.map((item) => (
-          <div className="order-line" key={item.id}>
-            <span>
-              {item.quantity} × {item.name}
-            </span>
+          <div className="order-line order-line--with-photo" key={item.id}>
+            <GuestImage src={item.imageUrl} alt={item.name} className="commerce-item-photo" />
+            <div>
+              <strong>
+                {item.quantity} × {item.name}
+              </strong>
+              {item.notes ? <small>{item.notes}</small> : null}
+            </div>
             <strong>{displayMoney(item.lineMinor, context)}</strong>
           </div>
         ))}

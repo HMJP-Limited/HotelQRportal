@@ -152,6 +152,7 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       data: {
         propertyId,
         sku: `SAFE-CART-${marker}`,
+        imageUrl: 'https://photos.integration.invalid/groundnut-stew.jpg',
         baseNameI18n: { en: 'Groundnut stew' },
         baseDescI18n: { en: 'Integration fixture' },
         allergenTags: ['peanuts'],
@@ -263,6 +264,7 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
       currency: 'NGN',
       items: [
         {
+          imageUrl: 'https://photos.integration.invalid/groundnut-stew.jpg',
           unitPriceMinor: '1300000',
           linePriceMinor: '1300000',
           allergenConflictWarnings: ['milk', 'peanuts'],
@@ -312,6 +314,18 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
         total: '1420930',
       },
     });
+    expect(first.order.items[0]).toMatchObject({
+      imageUrl: 'https://photos.integration.invalid/groundnut-stew.jpg',
+      notes: 'No garnish',
+    });
+    await prisma.menuItem.update({
+      where: { id: menuItemId },
+      data: { imageUrl: 'https://photos.integration.invalid/new-stew.jpg' },
+    });
+    const historical = await orderService.getOrder(orderId, guestSessionId);
+    expect(historical.order.items[0]?.imageUrl).toBe(
+      'https://photos.integration.invalid/groundnut-stew.jpg',
+    );
     const [storedCart, storedOrder, events] = await Promise.all([
       prisma.cart.findUniqueOrThrow({ where: { id: cartId } }),
       prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: true } }),
@@ -321,6 +335,8 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(storedOrder.items).toHaveLength(1);
     expect(storedOrder.items[0]!.menuItemSnapshot).toMatchObject({
       name: 'Reviewed groundnut stew',
+      imageUrl: 'https://photos.integration.invalid/groundnut-stew.jpg',
+      notes: 'No garnish',
       price: 1_300_000,
       allergenAcknowledgements: ['milk', 'peanuts'],
     });

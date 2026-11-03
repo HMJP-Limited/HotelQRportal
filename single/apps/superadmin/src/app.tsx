@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
@@ -9,6 +9,12 @@ import {
   saveOwnerSession,
   type HotelSuperAdminIdentity,
 } from './auth.js';
+
+const GuestOrderingSettings = lazy(() =>
+  import('./guest-ordering-settings.js').then((module) => ({
+    default: module.GuestOrderingSettings,
+  })),
+);
 
 type Section = 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit';
 
@@ -558,6 +564,7 @@ function PasswordField({
       <span className="owner-password">
         <input
           name={name}
+          aria-label={label}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
           minLength={autoComplete === 'new-password' ? 10 : 1}
@@ -1253,6 +1260,9 @@ function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propert
           </p>
         </Panel>
       </div>
+      <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
+        <GuestOrderingSettings propertyId={propertyId} />
+      </Suspense>
       <Panel title="Outlet inventory" meta={`${property.outlets.length} outlets`}>
         <PropertyMap properties={[property]} />
       </Panel>

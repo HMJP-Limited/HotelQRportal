@@ -305,6 +305,7 @@ export class CartService {
       currency: cart.outlet.property.baseCurrency,
       items: cart.items.map((item) => ({
         id: item.id,
+        imageUrl: item.outletMenuItem.menuItem.imageUrl,
         name:
           translatedName(
             item.outletMenuItem.menuItem.translations,

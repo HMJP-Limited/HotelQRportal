@@ -72,9 +72,9 @@ test('V1 operational route copy switches between French and Pidgin', async ({ pa
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+  await expect(page.locator('.guest-menu-hero h1')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
   await page.getByText('Filters', { exact: true }).click();
   const veganFilter = page.locator('form').getByLabel('Vegan');
@@ -101,7 +101,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
@@ -124,7 +124,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
   try {
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+    await expect(page.locator('.guest-menu-hero h1')).toBeVisible();
     await expect(page.getByRole('status')).toContainText('Offline');
     const cachedUrls = await page.evaluate(async () => {
       const urls: string[] = [];
@@ -248,7 +248,7 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })

@@ -11,11 +11,13 @@ export function LiveOrderTracker({
   initialStatus,
   initialRevision,
   etaSeconds,
+  servicesEnabled = true,
 }: {
   orderId: string;
   initialStatus: string;
   initialRevision: number;
   etaSeconds: number;
+  servicesEnabled?: boolean;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
@@ -51,12 +53,15 @@ export function LiveOrderTracker({
         'order.subscribe',
         { orderId, sinceRevision: latestRevision },
         (response: { data?: { status?: string; revision?: number; etaSeconds?: number } }) => {
-          if (response.data?.status) setStatus(response.data.status);
-          if (typeof response.data?.revision === 'number') {
+          if (
+            typeof response.data?.revision === 'number' &&
+            response.data.revision >= latestRevision
+          ) {
+            if (response.data.status) setStatus(response.data.status);
+            if (typeof response.data.etaSeconds === 'number') setEta(response.data.etaSeconds);
             latestRevision = response.data.revision;
             setRevision(response.data.revision);
           }
-          if (typeof response.data?.etaSeconds === 'number') setEta(response.data.etaSeconds);
         },
       );
     });
@@ -90,9 +95,9 @@ export function LiveOrderTracker({
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-    void guestClient<{ enabled: boolean }>('notifications/push-key').then((value) =>
-      setPushAvailable(value.enabled),
-    );
+    void guestClient<{ enabled: boolean }>('notifications/push-key')
+      .then((value) => setPushAvailable(value.enabled))
+      .catch(() => setPushAvailable(false));
   }, []);
 
   async function enablePush() {
@@ -187,18 +192,41 @@ export function LiveOrderTracker({
   }
 
   return (
-    <section className="live-tracker" aria-live="polite">
+    <section className="live-tracker" aria-live="polite" data-revision={revision}>
       <div>
         <span className={`live-dot ${connected ? 'is-connected' : ''}`} />
         {connected ? 'Live updates connected' : 'Reconnecting…'}
       </div>
       <strong>{humanise(status)}</strong>
-      <p>
-        Revision {revision}
-        {eta > 0 && !['delivered', 'completed'].includes(status)
-          ? ` · About ${Math.ceil(eta / 60)} minutes`
-          : ''}
-      </p>
+      {progressIndex(status) >= 0 ? (
+        <ol className="guest-order-progress" aria-label="Order progress">
+          {['Order received', 'Preparing your food', 'Ready', 'On the way', 'Delivered'].map(
+            (label, index) => (
+              <li
+                key={label}
+                aria-current={index === progressIndex(status) ? 'step' : undefined}
+                data-complete={index < progressIndex(status)}
+              >
+                <span className="progress-dot" aria-hidden="true">
+                  {index < progressIndex(status) ? '✓' : index + 1}
+                </span>
+                <span>{label}</span>
+              </li>
+            ),
+          )}
+        </ol>
+      ) : null}
+      {eta > 0 &&
+      ![
+        'cart_pending',
+        'cancelled',
+        'voided',
+        'delivered',
+        'completed',
+        'completed_with_comp',
+      ].includes(status) ? (
+        <p>About {Math.ceil(eta / 60)} minutes</p>
+      ) : null}
       {atDoor ? <p className="runner-alert">Your runner is approaching.</p> : null}
       {pushAvailable ? (
         <button type="button" onClick={enablePush}>
@@ -212,15 +240,23 @@ export function LiveOrderTracker({
             Cancel order
           </button>
         ) : null}
-        <button type="button" onClick={repeatOrder}>
-          Order again
-        </button>
-        <button type="button" onClick={() => requestService('call')}>
-          Call waiter
-        </button>
-        <button type="button" onClick={() => requestService('bill-request')}>
-          Request bill
-        </button>
+        {['delivered', 'completed', 'completed_with_comp', 'cancelled', 'voided'].includes(
+          status,
+        ) ? (
+          <button type="button" onClick={repeatOrder}>
+            Order again
+          </button>
+        ) : null}
+        {servicesEnabled ? (
+          <>
+            <button type="button" onClick={() => requestService('call')}>
+              Call waiter
+            </button>
+            <button type="button" onClick={() => requestService('bill-request')}>
+              Request bill
+            </button>
+          </>
+        ) : null}
       </div>
       {['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length ? (
         <details className="allergy-chat">
@@ -300,4 +336,13 @@ function realtimeNamespace() {
 }
 function humanise(value: string) {
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function progressIndex(status: string) {
+  if (['placed', 'accepted'].includes(status)) return 0;
+  if (status === 'preparing') return 1;
+  if (status === 'ready') return 2;
+  if (status === 'out_for_delivery') return 3;
+  if (['delivered', 'completed', 'completed_with_comp'].includes(status)) return 4;
+  return -1;
 }

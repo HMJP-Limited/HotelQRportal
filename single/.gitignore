@@ -37,6 +37,7 @@ pnpm-debug.log*
 
 # turbo cache
 .turbo/
+.tanstack/
 
 # prisma generated client (committed only when prisma generate is part of CI)
 apps/api/prisma/generated/

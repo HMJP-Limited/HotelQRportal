@@ -33,6 +33,10 @@ TOTP enrollment/challenge, encrypted authenticator secrets, fresh finance step-u
 
 The [capture manifest](docs-evidence/screenshot-manifest.json) records exact revision, workflow, route and image checksums. Rewards images are labelled React Native web previews, not Android/iOS acceptance. API images are real JSON responses; headless components have configuration/test evidence instead of invented dashboards.
 
+## Customer ordering presentation
+
+Ten configurable guest designs are implemented in source with hotel defaults, optional outlet overrides, catalog photo controls and an audited admin endpoint. The shared editor is available in Hotel Super Admin configuration and the Staff Portal catalog. Photos and notes continue through cart, checkout and immutable order snapshots. Allergen rules, API pricing, real payment verification, scoped authorization and order transitions remain authoritative. See the [configuration and test guide](docs/guest-ordering-designs.md). This change does not constitute deployment or external provider acceptance.
+
 ## Verified local baseline
 
 - Frozen pnpm install, formatting, ESLint, TypeScript, all nine production builds, OpenAPI

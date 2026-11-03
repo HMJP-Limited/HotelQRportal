@@ -18,7 +18,9 @@ import type {
   FirsProviderConfigInput,
 } from '@hotelqr/contracts';
 import { api, ApiError, download } from '../lib/api.js';
-import { isAuthenticated } from '../lib/auth.js';
+import { currentUser, isAuthenticated } from '../lib/auth.js';
+import { MenuPhotoEditor } from '../components/menu-photo-editor.js';
+import { GuestExperienceForm } from '../components/guest-experience-form.js';
 
 export const Route = createFileRoute('/catalog')({
   beforeLoad: () => {
@@ -29,6 +31,7 @@ export const Route = createFileRoute('/catalog')({
 
 interface Property {
   id: string;
+  updatedAt: string;
   mobileCode: string | null;
   reservationUrl: string | null;
   name: string;
@@ -68,6 +71,7 @@ interface Outlet {
 }
 interface MenuItem {
   id: string;
+  imageUrl?: string | null;
   propertyId: string;
   sku: string;
   baseNameI18n: Record<string, string>;
@@ -193,6 +197,12 @@ function CatalogPage() {
     queryFn: () =>
       api<FirsProviderConfigInput>(`/api/v1/admin/properties/${propertyId}/integrations/firs`),
   });
+  const mayManageGuestDesign = currentUser()?.roles.some(
+    (assignment) =>
+      !assignment.outletId &&
+      (assignment.role === 'group_admin' ||
+        (assignment.role === 'property_admin' && assignment.propertyId === propertyId)),
+  );
   const currentOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   const currentProperty = properties.data?.find((property) => property.id === propertyId);
   const unbound = useMemo(
@@ -300,7 +310,22 @@ function CatalogPage() {
         <Panel title="Property experience" subtitle="Guest branding and display currencies" wide>
           {currentProperty ? (
             <div className="property-experience-grid">
+              {mayManageGuestDesign ? (
+                <GuestExperienceForm
+                  key={currentProperty.id}
+                  request={api}
+                  property={currentProperty}
+                  outlets={outlets.data ?? []}
+                  items={menuItems.data ?? []}
+                  onSaved={() => queryClient.invalidateQueries({ queryKey: ['properties'] })}
+                />
+              ) : (
+                <p className="form-guidance">
+                  A hotel or group administrator can change the customer ordering design.
+                </p>
+              )}
               <form
+                key={`branding-${currentProperty.id}`}
                 className="catalog-form"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -639,6 +664,7 @@ function CatalogPage() {
                   categoryId: form.get('categoryId') || null,
                   allergenTags: form.getAll('allergens'),
                   dietaryTags: form.getAll('dietary'),
+                  imageUrl: form.get('imageUrl') || null,
                 },
               }),
             )}
@@ -667,6 +693,15 @@ function CatalogPage() {
             <label className="span-2">
               Description
               <textarea name="description" rows={2} />
+            </label>
+            <label className="span-2">
+              Dish photo URL
+              <input
+                name="imageUrl"
+                type="url"
+                placeholder="https://your-image-host.example/dish.jpg"
+              />
+              <small>Use a photo of this exact dish. HTTPS is recommended.</small>
             </label>
             <fieldset className="span-2">
               <legend>Dietary tags</legend>
@@ -697,6 +732,7 @@ function CatalogPage() {
               <thead>
                 <tr>
                   <th>Dish</th>
+                  <th>Photo</th>
                   <th>Tags</th>
                   <th>Category</th>
                   <th>Translation</th>
@@ -708,6 +744,21 @@ function CatalogPage() {
                     <td>
                       <strong>{item.baseNameI18n.en ?? item.sku}</strong>
                       <span>{item.sku}</span>
+                    </td>
+                    <td>
+                      <MenuPhotoEditor
+                        key={`${item.id}-${item.imageUrl ?? ''}`}
+                        item={{
+                          id: item.id,
+                          name: item.baseNameI18n.en ?? item.sku,
+                          imageUrl: item.imageUrl,
+                        }}
+                        request={api}
+                        disabled={!mayManageGuestDesign}
+                        onSaved={() =>
+                          queryClient.invalidateQueries({ queryKey: ['menu-items', propertyId] })
+                        }
+                      />
                     </td>
                     <td>{[...item.dietaryTags, ...item.allergenTags].join(', ') || '—'}</td>
                     <td>

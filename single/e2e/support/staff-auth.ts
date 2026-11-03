@@ -41,34 +41,10 @@ export async function signInStaff(page: Page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
   const enrollment = page.locator('.staff-auth-enrollment code');
-  let secret: string;
-  if (await enrollment.count()) {
-    secret = (await enrollment.innerText()).trim();
-  } else {
-    const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-    try {
-      const user = await prisma.user.findUnique({ where: { email } });
-      if (!user?.mfaSecret) throw new Error('Fixture user has no enrolled authenticator');
-      const [, version, iv, tag, ciphertext] = user.mfaSecret.split(':');
-      if (version !== 'v1' || !iv || !tag || !ciphertext) {
-        throw new Error('Unsupported fixture MFA envelope');
-      }
-      const key = process.env.MFA_ENCRYPTION_KEY
-        ? Buffer.from(process.env.MFA_ENCRYPTION_KEY, 'base64')
-        : createHash('sha256')
-            .update('hotelqr-development-mfa-key-change-before-production')
-            .digest();
-      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
-      decipher.setAuthTag(Buffer.from(tag, 'base64url'));
-      secret = Buffer.concat([
-        decipher.update(Buffer.from(ciphertext, 'base64url')),
-        decipher.final(),
-      ]).toString('utf8');
-    } finally {
-      await prisma.$disconnect();
-    }
-  }
-  await page.locator('input[name="mfaCode"]').fill(totp(secret));
+  const code = (await enrollment.count())
+    ? totp((await enrollment.innerText()).trim())
+    : await fixtureStaffMfaCode(databaseUrl, email);
+  await page.locator('input[name="mfaCode"]').fill(code);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const recoveryConfirmation = page.getByRole('button', {
     name: 'I have stored these safely',
@@ -80,6 +56,41 @@ export async function signInStaff(page: Page) {
   await expect(recoveryConfirmation.or(welcome)).toBeVisible({ timeout: 10_000 });
   if (await recoveryConfirmation.isVisible()) await recoveryConfirmation.click();
   await expect(welcome).toBeVisible({ timeout: 10_000 });
+}
+
+/** Read only the authenticator belonging to an explicitly disposable local fixture. */
+export async function fixtureStaffMfaCode(databaseUrl: string, email: string): Promise<string> {
+  const database = new URL(databaseUrl);
+  if (
+    process.env.NODE_ENV === 'production' ||
+    !['hotelqrportal-postgres', 'hotelqr-ci-postgres', 'hotelqr-docs-postgres'].includes(
+      database.hostname,
+    ) ||
+    !/^\/hotelqr(?:_perf|_docs|_test)?$/.test(database.pathname)
+  )
+    throw new Error('MFA helper refuses non-local fixture databases');
+  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
+  try {
+    const user = await prisma.user.findUnique({ where: { email } });
+    if (!user?.mfaSecret) throw new Error('Fixture user has no enrolled authenticator');
+    const [, version, iv, tag, ciphertext] = user.mfaSecret.split(':');
+    if (version !== 'v1' || !iv || !tag || !ciphertext)
+      throw new Error('Unsupported fixture MFA envelope');
+    const key = process.env.MFA_ENCRYPTION_KEY
+      ? Buffer.from(process.env.MFA_ENCRYPTION_KEY, 'base64')
+      : createHash('sha256')
+          .update('hotelqr-development-mfa-key-change-before-production')
+          .digest();
+    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'));
+    const secret = Buffer.concat([
+      decipher.update(Buffer.from(ciphertext, 'base64url')),
+      decipher.final(),
+    ]).toString('utf8');
+    return totp(secret);
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
 function totp(secret: string): string {

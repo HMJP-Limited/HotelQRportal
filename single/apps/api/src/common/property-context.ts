@@ -2,6 +2,7 @@ import {
   BrandingConfigSchema,
   CurrencyCodeSchema,
   CurrencyDisplayConfigSchema,
+  resolveGuestPresentation,
 } from '@hotelqr/contracts';
 import type { CurrencyCode, GuestPropertyContext } from '@hotelqr/contracts';
 
@@ -37,6 +38,7 @@ export function resolvePropertyContext(
   property: PropertyPresentation,
   preferredCurrency?: string | null,
   acceptLanguage?: string,
+  outletId?: string,
 ): GuestPropertyContext {
   const parsedBase = CurrencyCodeSchema.safeParse(property.baseCurrency);
   const baseCurrency = parsedBase.success ? parsedBase.data : 'NGN';
@@ -66,7 +68,9 @@ export function resolvePropertyContext(
     displayRateUpdatedAt: parsedDisplay.success ? parsedDisplay.data.updatedAt : null,
     displayCurrencies,
     reservationHandoffAvailable: isHttpsUrl(property.reservationUrl),
-    branding,
+    // Guest sessions receive only their resolved presentation, never other outlets' overrides.
+    branding: { ...branding, guestExperience: undefined },
+    presentation: resolveGuestPresentation(branding.guestExperience, outletId),
   };
 }
 

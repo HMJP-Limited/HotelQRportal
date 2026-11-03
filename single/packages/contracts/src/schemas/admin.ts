@@ -228,7 +228,14 @@ export const CreateMenuItemSchema = z.object({
   baseDescI18n: I18nDescriptionSchema.default({}),
   allergenTags: z.array(AllergenTagSchema).default([]),
   dietaryTags: z.array(DietaryTagSchema).default([]),
-  imageUrl: z.string().url().optional(),
+  imageUrl: z
+    .string()
+    .url()
+    .refine((value) => ['https:', 'http:'].includes(new URL(value).protocol), {
+      message: 'Menu photos must use HTTP or HTTPS',
+    })
+    .nullable()
+    .optional(),
   costPriceMinor: z.number().int().nonnegative().optional(),
 });
 export type CreateMenuItem = z.infer<typeof CreateMenuItemSchema>;

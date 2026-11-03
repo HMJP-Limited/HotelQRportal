@@ -107,6 +107,36 @@ describe('RolesGuard outlet scope', () => {
     ).resolves.toBe(true);
   });
 
+  it.each(['query', 'body'])(
+    'does not let %s filters change a guest-design route’s property scope',
+    async (source) => {
+      const guard = new RolesGuard(reflector('property_admin'), {} as PrismaClient);
+      await expect(
+        guard.canActivate(
+          context({
+            routeOptions: { url: '/api/v1/admin/properties/:id/guest-experience' },
+            params: { id: 'property-b' },
+            [source]: { propertyId: 'property-a' },
+            user: { id: 'admin-a', roles: [{ role: 'property_admin', propertyId: 'property-a' }] },
+          }),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    },
+  );
+
+  it('does not grant managers guest-design write permission', async () => {
+    const guard = new RolesGuard(reflector('property_admin'), {} as PrismaClient);
+    await expect(
+      guard.canActivate(
+        context({
+          routeOptions: { url: '/api/v1/admin/properties/:id/guest-experience' },
+          params: { id: 'property-a' },
+          user: { id: 'manager-a', roles: [{ role: 'manager', propertyId: 'property-a' }] },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
   it('allows an outlet-scoped assignment only for its resolved outlet', async () => {
     const prisma = {
       outlet: {

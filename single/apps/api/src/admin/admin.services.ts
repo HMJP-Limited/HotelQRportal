@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../auth/password.js';
 import {
@@ -40,7 +40,10 @@ import type {
   UpdateRoom,
   UpdateTable,
   UpdateAllergenPolicy,
+  UpdateGuestExperience,
+  GuestExperienceConfig,
 } from '@hotelqr/contracts';
+import { BrandingConfigSchema, GuestExperienceConfigSchema } from '@hotelqr/contracts';
 import { buildQrPdf } from './qr-pdf.js';
 import { AuditService } from '../audit/audit.service.js';
 import { createHash } from 'node:crypto';
@@ -99,6 +102,15 @@ export class AdminPropertyService {
 
   async create(data: CreateProperty, actor?: StaffUserData) {
     if (actor) await this.assertGroupCreationScope(data.groupId, actor);
+    const experience = data.branding?.guestExperience;
+    if (
+      experience &&
+      (Object.keys(experience.outletOverrides).length || experience.default.featuredMenuItemId)
+    ) {
+      throw new BadRequestException(
+        'Create the hotel, outlets and menu items before configuring their presentation references',
+      );
+    }
     return this.prisma.property.create({ data: data as any });
   }
 
@@ -128,7 +140,23 @@ export class AdminPropertyService {
         );
       }
     }
-    const updated = await this.prisma.property.update({ where: { id }, data: data as any });
+    const branding = data.branding ? { ...data.branding } : undefined;
+    if (branding && branding.guestExperience === undefined) {
+      const stored =
+        before.branding && typeof before.branding === 'object' && !Array.isArray(before.branding)
+          ? before.branding.guestExperience
+          : undefined;
+      const parsed = GuestExperienceConfigSchema.safeParse(stored);
+      if (stored !== undefined && parsed.success) branding.guestExperience = parsed.data;
+    }
+    if (branding?.guestExperience)
+      await this.validateExperienceReferences(id, branding.guestExperience);
+    const updated = await this.prisma.property
+      .update({
+        where: { id, ...(branding ? { updatedAt: before.updatedAt } : {}) },
+        data: { ...data, ...(branding ? { branding } : {}) } as any,
+      })
+      .catch((error: unknown) => this.rethrowPresentationConflict(error));
     await this.audit?.log({
       actorId,
       actorType: 'staff',
@@ -152,6 +180,96 @@ export class AdminPropertyService {
       },
     });
     return updated;
+  }
+
+  async updateGuestExperience(id: string, input: UpdateGuestExperience, actorId: string) {
+    const before = await this.getById(id);
+    if (
+      input.expectedUpdatedAt &&
+      new Date(input.expectedUpdatedAt).getTime() !== before.updatedAt.getTime()
+    ) {
+      throw new ConflictException(
+        'The hotel settings changed. Reload them before saving your design.',
+      );
+    }
+    if (input.outletId) {
+      const outlet = await this.prisma.outlet.findFirst({
+        where: { id: input.outletId, propertyId: id },
+        select: { id: true },
+      });
+      if (!outlet) throw new BadRequestException('The outlet must belong to this hotel');
+    }
+    const parsed = BrandingConfigSchema.safeParse(before.branding ?? {});
+    if (!parsed.success)
+      throw new BadRequestException('Correct the hotel branding before saving its guest design');
+    const branding = parsed.data;
+    const experience = GuestExperienceConfigSchema.parse(branding.guestExperience ?? {});
+    if (input.outletId) {
+      if (input.settings) experience.outletOverrides[input.outletId] = input.settings;
+      else delete experience.outletOverrides[input.outletId];
+    } else if (input.settings) experience.default = input.settings;
+    await this.validateExperienceReferences(id, experience);
+    const updated = await this.prisma.property
+      .update({
+        where: { id, updatedAt: before.updatedAt },
+        data: { branding: { ...branding, guestExperience: experience } },
+      })
+      .catch((error: unknown) => this.rethrowPresentationConflict(error));
+    await this.audit?.log({
+      actorId,
+      actorType: 'staff',
+      propertyId: id,
+      action: 'admin.guest_experience.updated',
+      targetType: 'property',
+      targetId: id,
+      before: { guestExperience: branding.guestExperience ?? null },
+      after: { guestExperience: experience, outletId: input.outletId },
+    });
+    return updated;
+  }
+
+  private async validateExperienceReferences(
+    propertyId: string,
+    experience: GuestExperienceConfig,
+  ) {
+    // Parse again after adding an override so the persisted map also obeys its size limit.
+    const checked = GuestExperienceConfigSchema.safeParse(experience);
+    if (!checked.success) throw new BadRequestException(checked.error.flatten());
+    const outletIds = Object.keys(experience.outletOverrides);
+    if (outletIds.length) {
+      const owned = await this.prisma.outlet.findMany({
+        where: { propertyId, id: { in: outletIds } },
+        select: { id: true },
+      });
+      if (owned.length !== outletIds.length)
+        throw new BadRequestException(
+          'Every design override must belong to an outlet in this hotel',
+        );
+    }
+    const itemIds = [
+      ...new Set(
+        [experience.default, ...Object.values(experience.outletOverrides)].flatMap((settings) =>
+          settings.featuredMenuItemId ? [settings.featuredMenuItemId] : [],
+        ),
+      ),
+    ];
+    if (itemIds.length) {
+      const owned = await this.prisma.menuItem.findMany({
+        where: { propertyId, id: { in: itemIds } },
+        select: { id: true },
+      });
+      if (owned.length !== itemIds.length)
+        throw new BadRequestException('Featured menu items must belong to this hotel');
+    }
+  }
+
+  private rethrowPresentationConflict(error: unknown): never {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      throw new ConflictException(
+        'The hotel settings changed. Reload them before saving your design.',
+      );
+    }
+    throw error;
   }
 
   async updateCurrencyDisplay(id: string, input: CurrencyDisplayInput, actorId: string) {

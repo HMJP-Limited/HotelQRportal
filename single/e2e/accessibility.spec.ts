@@ -17,7 +17,7 @@ async function expectNoWcagViolations(page: Page) {
 test('guest menu and staff login have no automated WCAG A/AA violations', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expectNoWcagViolations(page);
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';

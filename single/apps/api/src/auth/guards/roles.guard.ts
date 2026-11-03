@@ -89,6 +89,11 @@ export class RolesGuard implements CanActivate {
     const query = request.query ?? {};
     const body = request.body ?? {};
 
+    // Path resources take precedence over caller-supplied filters.
+    if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
+      return { propertyId: String(params.id) };
+    }
+
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
@@ -112,10 +117,6 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true },
       });
       return room;
-    }
-
-    if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
-      return { propertyId: String(params.id) };
     }
 
     const explicitOutletId = query.outletId ?? body.outletId;

@@ -161,27 +161,6 @@ export function CheckoutForm({
         ))}
       </fieldset>
 
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={schedule}
-          onChange={(event) => setSchedule(event.currentTarget.checked)}
-        />
-        Schedule delivery for later
-      </label>
-      {schedule ? (
-        <label className="field-label">
-          Delivery date and time
-          <input
-            type="datetime-local"
-            required
-            value={scheduledFor}
-            onChange={(event) => setScheduledFor(event.currentTarget.value)}
-          />
-          <small>Available up to 30 days ahead and subject to that daypart&apos;s menu.</small>
-        </label>
-      ) : null}
-
       {method === 'card' ? (
         <div className="field-grid">
           <label className="field-label field-grid__wide">
@@ -242,111 +221,137 @@ export function CheckoutForm({
         </div>
       ) : null}
 
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={useLoyalty}
-          onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
-        />
-        Redeem loyalty points
-      </label>
-      {useLoyalty ? (
-        <div className="field-grid">
-          <label className="field-label">
-            Membership code
+      <details className="checkout-extras">
+        <summary>Schedule delivery, loyalty points &amp; billing options</summary>
+        <div className="checkout-extras__body">
+          <label className="check-row">
             <input
-              required
-              autoComplete="off"
-              value={memberCode}
-              onChange={(event) => setMemberCode(event.currentTarget.value.toUpperCase())}
+              type="checkbox"
+              checked={schedule}
+              onChange={(event) => setSchedule(event.currentTarget.checked)}
             />
+            Schedule delivery for later
           </label>
-          <label className="field-label">
-            Loyalty PIN
-            <input
-              required
-              type="password"
-              autoComplete="off"
-              minLength={6}
-              value={loyaltyPin}
-              onChange={(event) => setLoyaltyPin(event.currentTarget.value)}
-            />
-          </label>
-          <label className="field-label field-grid__wide">
-            Points to redeem
-            <input
-              required
-              type="number"
-              inputMode="numeric"
-              min="1"
-              step="1"
-              value={redeemPoints}
-              onChange={(event) => setRedeemPoints(event.currentTarget.value)}
-            />
-            <small>Points are verified and reserved only when you place the order.</small>
-          </label>
-        </div>
-      ) : null}
+          {schedule ? (
+            <label className="field-label">
+              Delivery date and time
+              <input
+                type="datetime-local"
+                required
+                value={scheduledFor}
+                onChange={(event) => setScheduledFor(event.currentTarget.value)}
+              />
+              <small>Available up to 30 days ahead and subject to that daypart&apos;s menu.</small>
+            </label>
+          ) : null}
 
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={business}
-          onChange={(event) => setBusiness(event.currentTarget.checked)}
-        />
-        Bill a company or government entity
-      </label>
-      {business ? (
-        <div className="field-grid">
-          <label className="field-label">
-            Buyer type
-            <select
-              value={buyerKind}
-              onChange={(event) => setBuyerKind(event.currentTarget.value as 'b2b' | 'b2g')}
-            >
-              <option value="b2b">Business</option>
-              <option value="b2g">Government</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Buyer TIN
+          <label className="check-row">
             <input
-              required
-              value={buyerTin}
-              onChange={(event) => setBuyerTin(event.currentTarget.value)}
+              type="checkbox"
+              checked={useLoyalty}
+              onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
             />
+            Redeem loyalty points
           </label>
-          <label className="field-label field-grid__wide">
-            Legal buyer name
-            <input
-              required
-              value={buyerName}
-              onChange={(event) => setBuyerName(event.currentTarget.value)}
-            />
-          </label>
-        </div>
-      ) : null}
+          {useLoyalty ? (
+            <div className="field-grid">
+              <label className="field-label">
+                Membership code
+                <input
+                  required
+                  autoComplete="off"
+                  value={memberCode}
+                  onChange={(event) => setMemberCode(event.currentTarget.value.toUpperCase())}
+                />
+              </label>
+              <label className="field-label">
+                Loyalty PIN
+                <input
+                  required
+                  type="password"
+                  autoComplete="off"
+                  minLength={6}
+                  value={loyaltyPin}
+                  onChange={(event) => setLoyaltyPin(event.currentTarget.value)}
+                />
+              </label>
+              <label className="field-label field-grid__wide">
+                Points to redeem
+                <input
+                  required
+                  type="number"
+                  inputMode="numeric"
+                  min="1"
+                  step="1"
+                  value={redeemPoints}
+                  onChange={(event) => setRedeemPoints(event.currentTarget.value)}
+                />
+                <small>Points are verified and reserved only when you place the order.</small>
+              </label>
+            </div>
+          ) : null}
 
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={smsOptIn}
-          onChange={(event) => setSmsOptIn(event.currentTarget.checked)}
-        />
-        Send order updates by SMS (optional)
-      </label>
-      {smsOptIn ? (
-        <label className="field-label">
-          Mobile number, including country code
-          <input
-            required
-            pattern="\+\d{6,15}"
-            placeholder="+234…"
-            value={phone}
-            onChange={(event) => setPhone(event.currentTarget.value)}
-          />
-        </label>
-      ) : null}
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={business}
+              onChange={(event) => setBusiness(event.currentTarget.checked)}
+            />
+            Bill a company or government entity
+          </label>
+          {business ? (
+            <div className="field-grid">
+              <label className="field-label">
+                Buyer type
+                <select
+                  value={buyerKind}
+                  onChange={(event) => setBuyerKind(event.currentTarget.value as 'b2b' | 'b2g')}
+                >
+                  <option value="b2b">Business</option>
+                  <option value="b2g">Government</option>
+                </select>
+              </label>
+              <label className="field-label">
+                Buyer TIN
+                <input
+                  required
+                  value={buyerTin}
+                  onChange={(event) => setBuyerTin(event.currentTarget.value)}
+                />
+              </label>
+              <label className="field-label field-grid__wide">
+                Legal buyer name
+                <input
+                  required
+                  value={buyerName}
+                  onChange={(event) => setBuyerName(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={smsOptIn}
+              onChange={(event) => setSmsOptIn(event.currentTarget.checked)}
+            />
+            Send order updates by SMS (optional)
+          </label>
+          {smsOptIn ? (
+            <label className="field-label">
+              Mobile number, including country code
+              <input
+                required
+                pattern="\+\d{6,15}"
+                placeholder="+234…"
+                value={phone}
+                onChange={(event) => setPhone(event.currentTarget.value)}
+              />
+            </label>
+          ) : null}
+        </div>
+      </details>
 
       <div className="checkout-total">
         <span>Total</span>

@@ -48,6 +48,7 @@ import {
   FirsRecordQuerySchema,
 } from './schemas/firs.js';
 import { z } from 'zod';
+import { UpdateGuestExperienceSchema } from './schemas/guest-presentation.js';
 import {
   BindOutletMenuItemSchema,
   AuditQuerySchema,
@@ -1186,6 +1187,12 @@ for (const definition of [
     path: '/api/v1/admin/properties/{id}',
     schema: UpdatePropertySchema,
     summary: 'Update property',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/guest-experience',
+    schema: UpdateGuestExperienceSchema,
+    summary: 'Configure an audited guest design default or an owned outlet override',
   },
   {
     method: 'put' as const,

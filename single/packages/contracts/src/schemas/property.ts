@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CurrencyCodeSchema } from './money.js';
+import { GuestExperienceConfigSchema, GuestPresentationSchema } from './guest-presentation.js';
 
 const HexColourSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 const AssetUrlSchema = z
@@ -36,6 +37,7 @@ export const BrandingConfigSchema = z
     primaryForegroundColor: HexColourSchema.default('#ffffff'),
     accentColor: HexColourSchema.default('#b8832f'),
     surfaceColor: HexColourSchema.default('#f3f1e9'),
+    guestExperience: GuestExperienceConfigSchema.optional(),
   })
   .superRefine((value, context) => {
     if (contrast(value.primaryColor, value.primaryForegroundColor) < 4.5) {
@@ -80,5 +82,12 @@ export const GuestPropertyContextSchema = z.object({
   displayCurrencies: z.array(CurrencyCodeSchema),
   reservationHandoffAvailable: z.boolean(),
   branding: BrandingConfigSchema,
+  presentation: GuestPresentationSchema.optional(),
+  location: z
+    .object({
+      type: z.enum(['room', 'table', 'outlet']),
+      label: z.string().min(1),
+    })
+    .optional(),
 });
 export type GuestPropertyContext = z.infer<typeof GuestPropertyContextSchema>;

@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { guestApi, guestPropertyContext } from '../lib/api';
 import { CartActions } from './cart-actions';
-import { displayMoney, rateDisclosure } from '../lib/display-money';
+import { CartTotals } from './cart-totals';
+import { GuestLocation } from '../components/guest-location';
+import { rateDisclosure } from '../lib/display-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,40 +26,15 @@ export default async function CartPage() {
         <span className="eyebrow eyebrow--dark">Your order</span>
         <h1>Cart</h1>
       </header>
+      <GuestLocation context={context} />
       <CartActions cart={cart} context={context} />
-      <Totals cart={cart} context={context} />
+      <CartTotals cart={cart} context={context} />
       {rateDisclosure(context) ? (
         <p className="currency-disclosure">{rateDisclosure(context)}</p>
       ) : null}
+      <Link className="primary-link" href={cart.items.length ? '/checkout' : '/menu'}>
+        {cart.items.length ? 'Continue to checkout' : 'Browse the menu'}
+      </Link>
     </main>
-  );
-}
-
-function Totals({
-  cart,
-  context,
-}: {
-  cart: ReturnType<typeof CartResponseSchema.parse>;
-  context: Awaited<ReturnType<typeof guestPropertyContext>>;
-}) {
-  return (
-    <dl className="totals-card">
-      <div>
-        <dt>Items (VAT included)</dt>
-        <dd>{displayMoney(cart.totals.itemsSubtotal, context)}</dd>
-      </div>
-      <div>
-        <dt>of which VAT</dt>
-        <dd>{displayMoney(cart.totals.ofWhichVat, context)}</dd>
-      </div>
-      <div>
-        <dt>Service charge</dt>
-        <dd>{displayMoney(cart.totals.serviceCharge, context)}</dd>
-      </div>
-      <div className="total-row">
-        <dt>Total</dt>
-        <dd>{displayMoney(cart.totals.total, context)}</dd>
-      </div>
-    </dl>
   );
 }
