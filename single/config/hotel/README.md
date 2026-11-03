@@ -160,7 +160,9 @@ For local development, ports default to guest `3000`, API `3001`, and staff
 
 ## Product catalogue
 
-The supplied 93-item red menu, reviewed product image sources and local WebP packshots are kept in
-`red-menu.json`, `product-image-sources.json` and `product-images/`. See
+The supplied 93-item Red menu and 143-item Blue menu are kept in `red-menu.json` and
+`blue-menu.json`. Reviewed Red-menu image sources and local WebP packshots are kept in
+`product-image-sources.json` and `product-images/`; Blue-menu photos remain pending. See
 [shared product catalogue and stock](../../../docs/shared-product-catalogue.md) for the admin
-workflow, stock semantics and explicit dry-run/apply importer. Existing SKUs are preserved.
+workflow, stock semantics and explicit dry-run/apply importer. Use `--menu blue` to add the
+Blue menu. Both imports default to shared drafts; existing SKUs and admin edits are preserved.

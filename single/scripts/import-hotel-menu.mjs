@@ -14,6 +14,7 @@ const { CreateMenuItemSchema } =
 const { syncProductOutlets } = await import('../apps/api/dist/catalog/catalog-inventory.js');
 const { values } = parseArgs({
   options: {
+    menu: { type: 'string', default: 'red' },
     'property-id': { type: 'string' },
     apply: { type: 'boolean', default: false },
     'publish-ready': { type: 'boolean', default: false },
@@ -21,22 +22,38 @@ const { values } = parseArgs({
     'guest-origin': { type: 'string' },
   },
 });
+const menu = values.menu;
+assert(['red', 'blue'].includes(menu), '--menu must be red or blue');
 assert(values['property-id'], 'Supply an explicit --property-id');
 assert(!values.images || values['guest-origin'], '--images requires --guest-origin');
 if (values['guest-origin']) assert.equal(new URL(values['guest-origin']).protocol, 'https:');
 const source = JSON.parse(
-  await readFile(new URL('../config/hotel/red-menu.json', import.meta.url), 'utf8'),
+  await readFile(new URL(`../config/hotel/${menu}-menu.json`, import.meta.url), 'utf8'),
 );
+assert.equal(source.currency, 'NGN');
+const categories = z
+  .array(
+    z.object({
+      code: z.string().startsWith(`tdh-${menu}-`),
+      name: z.string().trim().min(1),
+      sort_order: z.number().int().nonnegative(),
+    }),
+  )
+  .length(menu === 'red' ? 21 : 17)
+  .parse(source.categories);
+assert.equal(new Set(categories.map((category) => category.code)).size, categories.length);
 const itemSchema = z
   .object({
-    sku: z.string().regex(/^TDH-RED-\d{3}$/),
+    sku: z.string().regex(new RegExp(`^TDH-${menu.toUpperCase()}-\\d{3}$`)),
     legacy_code: z.string().regex(/^\d{3}$/),
     name: z.string().min(1),
     category_code: z.string().min(1),
     price_ngn: z.number().positive(),
     price_minor: z.number().int().positive(),
     currency: z.literal('NGN'),
-    alcoholic: z.boolean().nullable(),
+    cost_price_minor: z.null(),
+    alcoholic: z.boolean().nullable().default(null),
+    item_kind: z.enum(['food', 'beverage', 'packaging', 'add_on', 'fee']).optional(),
     review_required: z.boolean(),
     review_note: z.string(),
     publish_ready: z.boolean(),
@@ -44,13 +61,19 @@ const itemSchema = z
     dayparts: z.array(z.literal('all_day')),
   })
   .passthrough();
-const items = z.array(itemSchema).length(93).parse(source.items);
+const items = z
+  .array(itemSchema)
+  .length(menu === 'red' ? 93 : 143)
+  .parse(source.items);
 assert.equal(new Set(items.map((item) => item.sku)).size, items.length);
 assert.equal(new Set(items.map((item) => item.legacy_code)).size, items.length);
 for (const item of items) {
   assert.equal(item.price_minor, item.price_ngn * 100);
   assert.equal(item.publish_ready, !item.review_required);
-  assert(source.categories.some((category) => category.code === item.category_code));
+  assert.equal(item.sku, `TDH-${menu.toUpperCase()}-${item.legacy_code}`);
+  assert(categories.some((category) => category.code === item.category_code));
+  if (['fee', 'packaging', 'add_on'].includes(item.item_kind))
+    assert(item.review_required, 'Service, packaging and add-on entries need review');
 }
 const imageSources = JSON.parse(
   await readFile(new URL('../config/hotel/product-image-sources.json', import.meta.url), 'utf8'),
@@ -85,7 +108,7 @@ try {
         imagesAdded: 0,
         apply: values.apply,
       };
-      for (const category of source.categories)
+      for (const category of categories)
         await tx.menuCategory.upsert({
           where: { propertyId_code: { propertyId: property.id, code: category.code } },
           create: {
@@ -122,7 +145,11 @@ try {
           kitchenStation: row.kitchen_station,
           stockTracked: false,
           stockUnit:
-            row.sku === 'TDH-RED-079' ? 'service' : row.sku === 'TDH-RED-081' ? 'shot' : 'unit',
+            row.sku === 'TDH-RED-079' || row.item_kind === 'fee'
+              ? 'service'
+              : row.sku === 'TDH-RED-081'
+                ? 'shot'
+                : 'unit',
           isActive: values['publish-ready'] && row.publish_ready && !row.review_required,
         });
         const product = await tx.menuItem.create({
@@ -163,8 +190,7 @@ try {
             targetType: 'property',
             targetId: property.id,
             after: summary,
-            reason:
-              'User-provided red menu; shared catalogue across all active outlets. No stock quantities or product costs were inferred.',
+            reason: `User-provided ${menu} menu; shared catalogue across all active outlets. No stock quantities or product costs were inferred.`,
           },
         });
       if (!values.apply) throw Object.assign(new Error('Dry-run rollback'), { summary });

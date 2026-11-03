@@ -59,7 +59,7 @@ These are product reference photos and do not establish the hotel’s pack volum
 The manifest distinguishes sourced images from entries still awaiting an exact photo. Do not infer
 product identity, allergen absence, cost, stock quantity or local packaging from a reference image.
 
-## Red-menu import
+## Red- and Blue-menu imports
 
 `single/config/hotel/red-menu.json` preserves the supplied 93-item dataset and 21 categories.
 The importer maps every entry to all active outlets; B/R remains provenance rather than an outlet
@@ -67,10 +67,24 @@ assignment. It preserves the 40 review flags and leaves opening quantities and c
 `--publish-ready` publishes only the 53 entries marked ready. Without it every imported entry stays
 hidden. Existing SKUs and admin edits are preserved on repeated imports.
 
+`single/config/hotel/blue-menu.json` adds the supplied 143-item dataset and 17 categories.
+Its CSV and JSON versions agree on every field. There are 37 review flags and 106 entries
+marked ready in the source; the default import keeps all 143 as drafts. Both Oatmeal SKUs
+are retained for review. The eight empty legacy rows and nine unphotographed codes are not
+invented. Service, packaging and add-on entries remain held for review and do not automatically
+add charges to orders. Costs, opening stock, alcohol classification and product photos remain
+unset for Blue-menu entries; the admin can supply them in the catalogue editor.
+
+Use `--menu blue` for this dataset; omitting `--menu` retains the Red-menu behaviour. Both
+datasets use the user's shared, all-outlet catalogue setting; legacy department labels are
+provenance rather than outlet restrictions. The admin can restrict an individual product later.
+
 Run from `single` after building contracts/API, using the intended database environment:
 
 ```sh
 node scripts/import-hotel-menu.mjs --property-id PROPERTY_UUID
+node scripts/import-hotel-menu.mjs --property-id PROPERTY_UUID --menu blue
+node scripts/import-hotel-menu.mjs --property-id PROPERTY_UUID --menu blue --apply
 node scripts/import-hotel-menu.mjs --property-id PROPERTY_UUID --apply --publish-ready \
   --images --guest-origin https://order.example.com
 ```
@@ -89,5 +103,9 @@ fetched from arbitrary URLs by the running API.
   stock replay protection and public normalized images against an isolated test database.
 - `staff-workspaces-e2e/catalogue.spec.ts`: desktop/mobile edits, incomplete-information filters,
   review/publication, outlet settings, stock controls and accessibility.
+- `scripts/import-hotel-menu.test.mjs`: preview rollback, combined Red/Blue imports, shared
+  outlet bindings, publication/review holds, separate properties and preservation of admin edits.
+  Run after migrating a disposable loopback PostgreSQL database whose name ends in `_test` or
+  `_tests`: `HOTELQR_IMPORT_TEST_DATABASE_URL=... node --test scripts/import-hotel-menu.test.mjs`.
 
 The existing 15 QR designs and A4/A5 one-design-per-page PDF renderer are unchanged.
