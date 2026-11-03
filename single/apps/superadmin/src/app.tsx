@@ -23,7 +23,11 @@ import { PrivacyPage } from './administration/privacy.js';
 import { StaffCardsPage } from './administration/staff-cards.js';
 import { CorporateSsoPage } from './administration/corporate-sso.js';
 
-const GuestOrderingSettings = lazy(() => import('./guest-ordering-settings.js').then((module) => ({ default: module.GuestOrderingSettings })));
+const GuestOrderingSettings = lazy(() =>
+  import('./guest-ordering-settings.js').then((module) => ({
+    default: module.GuestOrderingSettings,
+  })),
+);
 
 const adminPages = {
   'settings/general': 'General Settings',
@@ -884,7 +888,11 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? <PrivacyPage /> : null}
             {section === 'settings/guest-ordering' ? (
               <div className="owner-page">
-                <PageHeader eyebrow="Settings" title="Guest Ordering" body="Choose the guest ordering design and presentation for your hotel and outlets." />
+                <PageHeader
+                  eyebrow="Settings"
+                  title="Guest Ordering"
+                  body="Choose the guest ordering design and presentation for your hotel and outlets."
+                />
                 <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
                   <GuestOrderingSettings key={propertyId} propertyId={propertyId} />
                 </Suspense>

@@ -35,13 +35,21 @@ export function normalisePrintText(value: string) {
     .join('');
 }
 function layout(value: string, size: number, options: QrTextOptions) {
-  const font = options.font ? (options.font === 'cormorant_garamond' ? (options.medium ? mediumDisplay : display) : (options.medium ? mediumBody : body)) : options.serif
-    ? options.medium
-      ? mediumDisplay
-      : display
-    : options.medium
-      ? mediumBody
-      : body;
+  const font = options.font
+    ? options.font === 'cormorant_garamond'
+      ? options.medium
+        ? mediumDisplay
+        : display
+      : options.medium
+        ? mediumBody
+        : body
+    : options.serif
+      ? options.medium
+        ? mediumDisplay
+        : display
+      : options.medium
+        ? mediumBody
+        : body;
   const run = font.layout(value);
   const spacing = ((options.spacing ?? 0) * font.unitsPerEm) / size;
   const units =

@@ -56,7 +56,11 @@ const xml = (value: string) =>
 class PrintCanvas {
   constructor(private readonly brand: QrArtworkBrand) {}
   private options(options: QrTextOptions): QrTextOptions {
-    return { medium: true, ...options, font: options.font ?? (options.serif ? this.brand.headingFont : this.brand.bodyFont) };
+    return {
+      medium: true,
+      ...options,
+      font: options.font ?? (options.serif ? this.brand.headingFont : this.brand.bodyFont),
+    };
   }
   readonly texts: QrPrintText[] = [];
   private qrBounds?: TextBounds;
@@ -182,9 +186,10 @@ function brandHeader(
 ) {
   const image = dark ? (brand.logoDarkDataUri ?? brand.logoDataUri) : brand.logoDataUri;
   if (image && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) {
-    const backing = dark && !brand.logoDarkDataUri
-      ? `<rect x="${x}" y="25" width="${width}" height="73" rx="6" fill="#ffffff"/>`
-      : '';
+    const backing =
+      dark && !brand.logoDarkDataUri
+        ? `<rect x="${x}" y="25" width="${width}" height="73" rx="6" fill="#ffffff"/>`
+        : '';
     return `${backing}<image data-brand-logo="${dark && brand.logoDarkDataUri ? 'light' : 'primary'}" x="${x + 5}" y="30" width="${width - 10}" height="63" preserveAspectRatio="xMidYMid meet" href="${image}"/>`;
   }
   const ink = dark ? '#fffaf0' : '#0b342f';

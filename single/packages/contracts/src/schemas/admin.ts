@@ -232,7 +232,15 @@ export const CreateMenuItemSchema = z.object({
   baseDescI18n: I18nDescriptionSchema.prefault({}),
   allergenTags: z.array(AllergenTagSchema).default([]),
   dietaryTags: z.array(DietaryTagSchema).default([]),
-  imageUrl: z.string().url().refine((value) => ['http:', 'https:'].includes(new URL(value).protocol), 'Menu photos must use HTTP or HTTPS').nullable().optional(),
+  imageUrl: z
+    .string()
+    .url()
+    .refine(
+      (value) => ['http:', 'https:'].includes(new URL(value).protocol),
+      'Menu photos must use HTTP or HTTPS',
+    )
+    .nullable()
+    .optional(),
   costPriceMinor: z.number().int().nonnegative().max(2147483647).nullable().optional(),
   brand: z.string().trim().max(120).nullable().optional(),
   packageSize: z.string().trim().max(120).nullable().optional(),
@@ -256,7 +264,9 @@ export const CreateMenuItemSchema = z.object({
 });
 export type CreateMenuItem = z.infer<typeof CreateMenuItemSchema>;
 
-export const UpdateMenuItemSchema = partialWithoutDefaults(CreateMenuItemSchema.omit({ propertyId: true }))
+export const UpdateMenuItemSchema = partialWithoutDefaults(
+  CreateMenuItemSchema.omit({ propertyId: true }),
+)
   .extend({ expectedRevision: z.number().int().nonnegative().optional() })
   .strict();
 export type UpdateMenuItem = z.infer<typeof UpdateMenuItemSchema>;
@@ -489,7 +499,8 @@ export const CreateStaffInvitationSchema = z.object({
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
 
-export const UpdateStaffProfileSchema = partialWithoutDefaults(z.object({
+export const UpdateStaffProfileSchema = partialWithoutDefaults(
+  z.object({
     ...StaffProfileFields,
     photoDataUrl: z
       .string()
@@ -497,8 +508,8 @@ export const UpdateStaffProfileSchema = partialWithoutDefaults(z.object({
       .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/)
       .nullable()
       .optional(),
-  }))
-  .refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
+  }),
+).refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
 export type UpdateStaffProfile = z.infer<typeof UpdateStaffProfileSchema>;
 
 export const UpdateStaffStatusSchema = z.object({
