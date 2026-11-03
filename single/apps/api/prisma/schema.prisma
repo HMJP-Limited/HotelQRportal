@@ -22,6 +22,7 @@ model Property {
   serviceChargePolicy Json?
   gratuityPolicy      Json?
   branding            Json?
+  brandRevision       Int       @default(0)
   staffPortalTheme    String    @default("slate_operations")
   staffAuthTheme      String?
   qrCardDesign        QrCardDesign @default(signature_evergreen)
@@ -58,6 +59,7 @@ model Property {
   recurringExpenses    RecurringExpense[]
   budgets              Budget[]
   businessDays         BusinessDay[]
+  brandAssets          BrandAsset[]
 
   @@map("properties")
 }
@@ -743,6 +745,24 @@ model ProductImage {
 
   @@index([propertyId])
   @@map("product_images")
+}
+
+model BrandAsset {
+  id          String @id @default(uuid())
+  propertyId  String
+  kind        String
+  sha256      String
+  contentType String
+  data        Bytes
+  width       Int
+  height      Int
+  fileName    String
+  sizeBytes   Int
+  updatedAt   DateTime @updatedAt
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, kind])
+  @@map("brand_assets")
 }
 
 model Promotion {

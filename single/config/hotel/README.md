@@ -176,3 +176,11 @@ Blue menu. Both imports default to shared drafts; existing SKUs and admin edits 
 Use `scripts/import-product-images.mjs` to preview/apply missing images without replacing existing
 photos or changing review/publication, costs, prices or stock. The dashboard offers **Add image** /
 **Replace image** with a preview, optional source and shared-outlet updates.
+
+## Admin brand kit
+
+Use **Management → Brand Settings** to upload property logos, an icon and a cover image,
+edit business identity/colours/typography, and download the complete kit. All fifteen QR
+designs use the uploaded logo. See the [brand kit guide](../../../docs/brand-settings.md)
+for image specifications and the full workflow. Profile provisioning preserves saved
+admin branding on subsequent runs.

@@ -22,8 +22,7 @@ const {
 const { AdminQrService } = await import('../apps/api/dist/admin/admin.services.js');
 const { AuditService } = await import('../apps/api/dist/audit/audit.service.js');
 const { buildQrPdf } = await import('../apps/api/dist/admin/qr-pdf.js');
-const { artworkBrand, buildQrSvg, renderQrImage } =
-  await import('../apps/api/dist/admin/qr-artwork.js');
+const { buildQrSvg, renderQrImage } = await import('../apps/api/dist/admin/qr-artwork.js');
 const { default: configuration } = await import('../apps/api/dist/config/configuration.js');
 
 const { values } = parseArgs({
@@ -185,7 +184,8 @@ try {
     await mkdir(output, { recursive: true, mode: 0o700 });
     const combined = await PDFDocument.create();
     const property = await prisma.property.findUniqueOrThrow({ where: { id: result.propertyId } });
-    const brand = artworkBrand(property);
+    const { resolveArtworkBrand } = await import('../apps/api/dist/admin/brand-artwork.js');
+    const brand = await resolveArtworkBrand(prisma, property);
     result.activeDesign = property.qrCardDesign;
     result.paperSize = paperSize;
     const rows = [['Group', 'Location', 'Type', 'Placement', 'URL']];

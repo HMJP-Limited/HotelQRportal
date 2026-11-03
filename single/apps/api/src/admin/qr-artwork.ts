@@ -18,17 +18,19 @@ export interface QrArtworkBrand {
   name: string;
   ternopilIdentity?: boolean;
   websiteLabel?: string;
+  logoDataUri?: string;
+  logoDarkDataUri?: string;
+  headingFont?: 'inter' | 'cormorant_garamond';
+  bodyFont?: 'inter' | 'cormorant_garamond';
 }
 
-// Trusted, bundled assets only: no remote images, font discovery, or user-supplied SVG.
+// Bundled fonts and validated raster data only; no remote fetches or uploaded SVG.
 const assets = new URL('../../assets/qr/', import.meta.url);
 const body = fontkit.create(readFileSync(new URL('inter-400.ttf', assets))) as fontkit.Font;
 const mediumBody = fontkit.create(readFileSync(new URL('inter-500.ttf', assets))) as fontkit.Font;
 const display = fontkit.create(
   readFileSync(new URL('cormorant-garamond-400.ttf', assets)),
 ) as fontkit.Font;
-const wordmark = readFileSync(new URL('ternopil-dew-logo.svg', assets), 'utf8');
-const lightWordmark = readFileSync(new URL('ternopil-dew-logo-light.svg', assets), 'utf8');
 const xml = (value: string) =>
   value
     .replaceAll('&', '&amp;')
@@ -52,9 +54,15 @@ export function text(
     width?: number;
     medium?: boolean;
     spacing?: number;
+    font?: 'inter' | 'cormorant_garamond';
   } = {},
 ) {
-  const font = options.serif ? display : options.medium ? mediumBody : body;
+  const font =
+    options.font === 'cormorant_garamond' || (!options.font && options.serif)
+      ? display
+      : options.medium
+        ? mediumBody
+        : body;
   const safe = Array.from(value)
     .map((character) =>
       character.codePointAt(0)! < 32 || character.codePointAt(0) === 127 ? ' ' : character,
@@ -80,14 +88,23 @@ export function text(
 }
 
 function logo(brand: QrArtworkBrand, dark: boolean, x = 94, y = 27, width = 232, height = 80) {
-  if (brand.ternopilIdentity)
-    return `<svg x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 1368.517 468">${innerSvg(dark ? lightWordmark : wordmark)}</svg>`;
-  return text(brand.name, 210, 48, 27, dark ? '#f3efe6' : '#0b342f', {
+  const image = dark ? (brand.logoDarkDataUri ?? brand.logoDataUri) : brand.logoDataUri;
+  if (image && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+    const backing =
+      dark && !brand.logoDarkDataUri
+        ? `<rect x="${x - 5}" y="${y - 5}" width="${width + 10}" height="${height + 10}" rx="6" fill="#ffffff"/>`
+        : '';
+    return `${backing}<image data-brand-logo="${dark && brand.logoDarkDataUri ? 'light' : 'primary'}" x="${x}" y="${y}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" href="${image}"/>`;
+  }
+  return text(brand.name, x + width / 2, y + 15, 24, dark ? '#f3efe6' : '#0b342f', {
     centre: true,
     serif: true,
-    width: 340,
+    width,
+    font: brand.headingFont,
   });
 }
+
+const outlinedText = text;
 
 export async function buildQrSvg(
   card: QrArtworkCard,
@@ -96,6 +113,11 @@ export async function buildQrSvg(
   preview = false,
 ): Promise<string> {
   QrCardDesignSchema.parse(design);
+  const text: typeof outlinedText = (value, x, y, size, colour, options = {}) =>
+    outlinedText(value, x, y, size, colour, {
+      ...options,
+      font: options.serif ? brand.headingFont : brand.bodyFont,
+    });
   const room = card.type === 'room' || (!card.type && card.label.startsWith('Room '));
   const eyebrow =
     card.type === 'outlet'

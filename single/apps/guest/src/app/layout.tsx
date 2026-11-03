@@ -1,21 +1,26 @@
 import type { Metadata } from 'next';
 import type { Viewport } from 'next';
 import type { CSSProperties } from 'react';
-import { cookies } from 'next/headers';
-import { GuestPropertyContextSchema } from '@hotelqr/contracts';
 import { textDirection } from '@hotelqr/contracts';
-import type { GuestPropertyContext } from '@hotelqr/contracts';
 import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
-import { guestApi } from './lib/api';
+import { guestBrandContext } from './lib/brand-context';
 import { PwaRegistrar } from './pwa-registrar';
 
-export const metadata: Metadata = {
-  title: 'Hotel QR Ordering',
-  description: 'Scan. Order. Enjoy.',
-  manifest: '/manifest.json',
-  appleWebApp: { capable: true, title: 'Hotel QR', statusBarStyle: 'black-translucent' },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const context = await guestBrandContext();
+  const identity = context?.branding.brandKit;
+  const title = identity?.displayName ?? context?.propertyName ?? 'Hotel QR Ordering';
+  return {
+    title,
+    description: identity?.tagline || 'Scan. Order. Enjoy.',
+    manifest: '/brand-manifest',
+    appleWebApp: { capable: true, title, statusBarStyle: 'black-translucent' },
+    ...(context?.branding.iconUrl
+      ? { icons: { icon: context.branding.iconUrl, apple: context.branding.iconUrl } }
+      : {}),
+  };
+}
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -24,18 +29,13 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const sid = (await cookies()).get('sid')?.value;
-  let context: GuestPropertyContext | null = null;
-  if (sid) {
-    try {
-      const parsed = GuestPropertyContextSchema.safeParse(
-        await guestApi<unknown>('/session/context', sid),
-      );
-      if (parsed.success) context = parsed.data;
-    } catch {
-      // An expired session is handled by the destination page; retain the safe default theme here.
-    }
-  }
+  const context = await guestBrandContext();
+  const font = (value?: string) =>
+    value === 'cormorant_garamond'
+      ? '"Brand Cormorant Garamond", Georgia, serif'
+      : value === 'inter'
+        ? '"Brand Inter", Inter, system-ui, sans-serif'
+        : undefined;
   const style = context
     ? ({
         '--brand': context.branding.primaryColor,
@@ -43,6 +43,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         '--brand-foreground': context.branding.primaryForegroundColor,
         '--gold': context.branding.accentColor,
         '--surface': context.branding.surfaceColor,
+        '--brand-heading-font': font(context.branding.brandKit?.headingFont),
+        '--brand-body-font': font(context.branding.brandKit?.bodyFont),
       } as CSSProperties)
     : undefined;
   return (

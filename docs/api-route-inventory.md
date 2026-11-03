@@ -71,6 +71,12 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/admin/privacy/consents` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/privacy/dsar/export` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/privacy/dsar/erase` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/brand` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/brand` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
+| `POST` | `/api/v1/admin/properties/:propertyId/brand/assets/:kind` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
+| `DELETE` | `/api/v1/admin/properties/:propertyId/brand/assets/:kind` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/brand/kit` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
+| `GET` | `/api/v1/brand-assets/:propertyId/:kind/:filename` | [`single/apps/api/src/admin/brand.controller.ts`](../single/apps/api/src/admin/brand.controller.ts) |
 | `GET` | `/api/v1/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |
 | `POST` | `/api/v1/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |
 | `GET` | `/api/v1/staff/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |

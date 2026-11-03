@@ -1,0 +1,118 @@
+.brand-settings {
+  display: grid;
+  gap: 24px;
+}
+.brand-kit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.brand-identity-summary {
+  padding: 20px;
+  background: var(--staff-surface);
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.brand-identity-summary h2 {
+  margin: 0;
+}
+.brand-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.brand-swatches li {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.8rem;
+}
+.brand-swatches span {
+  height: 48px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+}
+.brand-swatches strong {
+  text-transform: capitalize;
+}
+.brand-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.brand-asset-card {
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.brand-asset-card h3 {
+  margin: 0 0 16px;
+}
+.brand-asset-preview {
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: #17211b;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  padding: 16px;
+}
+.brand-asset-preview.is-dark {
+  background: #17211b;
+  color: #fff;
+}
+.brand-asset-preview img {
+  max-height: 160px;
+  max-width: 100%;
+  object-fit: contain;
+}
+.brand-asset-form {
+  display: grid;
+  gap: 16px;
+}
+.brand-asset-form input[type='file'] {
+  width: 100%;
+  max-width: 100%;
+}
+.brand-instructions {
+  list-style: decimal;
+  padding-left: 24px;
+  display: grid;
+  gap: 16px;
+  line-height: 1.65;
+}
+.brand-qr-previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.brand-qr-previews figure {
+  margin: 0;
+  min-width: 0;
+}
+.brand-qr-previews img {
+  width: 100%;
+  max-height: 540px;
+  object-fit: contain;
+}
+.brand-qr-previews figcaption {
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
+@media (max-width: 650px) {
+  .brand-asset-grid,
+  .brand-qr-previews {
+    grid-template-columns: 1fr;
+  }
+  .brand-swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

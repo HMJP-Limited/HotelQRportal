@@ -8,6 +8,12 @@ import {
 } from './schemas/staff-access.js';
 import { UpdateStaffAuthAppearanceSchema } from './schemas/staff-auth-theme.js';
 import {
+  BrandAssetKindSchema,
+  BrandAssetUploadSchema,
+  BrandRevisionSchema,
+  UpdateBrandSettingsSchema,
+} from './schemas/brand.js';
+import {
   extendZodWithOpenApi,
   OpenAPIRegistry,
   OpenApiGeneratorV3,
@@ -1259,6 +1265,94 @@ registry.registerPath({
       content: { 'application/json': { schema: MenuItemDetailSchema } },
     },
     404: { description: 'Item is not in the session outlet' },
+  },
+});
+
+registry.registerPath({
+  method: 'put',
+  path: '/api/v1/admin/properties/{propertyId}/brand',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Update identity, accessible colours and typography with revision protection',
+  request: {
+    params: z.object({ propertyId: z.string().uuid() }),
+    body: { content: { 'application/json': { schema: UpdateBrandSettingsSchema } } },
+  },
+  responses: {
+    200: { description: 'Updated brand kit' },
+    409: { description: 'Brand revision changed' },
+  },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{propertyId}/brand',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Read the property brand kit, revision and uploaded asset metadata',
+  request: { params: z.object({ propertyId: z.string().uuid() }) },
+  responses: {
+    200: { description: 'Saved identity, palette and asset metadata' },
+    403: { description: 'Property-wide administrator access required' },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/admin/properties/{propertyId}/brand/assets/{kind}',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Validate and upload a still PNG/JPEG/WebP brand asset, up to 5 MiB and 25 megapixels',
+  request: {
+    params: z.object({ propertyId: z.string().uuid(), kind: BrandAssetKindSchema }),
+    body: { content: { 'application/json': { schema: BrandAssetUploadSchema } } },
+  },
+  responses: {
+    201: { description: 'Updated brand kit with content-hashed public asset URL' },
+    409: { description: 'Brand revision changed' },
+  },
+});
+registry.registerPath({
+  method: 'delete',
+  path: '/api/v1/admin/properties/{propertyId}/brand/assets/{kind}',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Remove an uploaded brand asset with revision protection',
+  request: {
+    params: z.object({ propertyId: z.string().uuid(), kind: BrandAssetKindSchema }),
+    body: { content: { 'application/json': { schema: BrandRevisionSchema } } },
+  },
+  responses: { 200: { description: 'Updated brand kit' } },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{propertyId}/brand/kit',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Download an offline ZIP of uploaded assets, palette, fonts, licences and brand guide',
+  request: { params: z.object({ propertyId: z.string().uuid() }) },
+  responses: {
+    200: {
+      description: 'Brand kit ZIP archive',
+      content: {
+        'application/zip': { schema: z.string().openapi({ type: 'string', format: 'binary' }) },
+      },
+    },
+  },
+});
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/brand-assets/{propertyId}/{kind}/{filename}',
+  tags: ['branding'],
+  summary: 'Read a public immutable normalized PNG/WebP brand asset',
+  request: {
+    params: z.object({
+      propertyId: z.string().uuid(),
+      kind: BrandAssetKindSchema,
+      filename: z.string(),
+    }),
+  },
+  responses: {
+    200: { description: 'Normalized raster bytes with content-hash cache headers' },
+    404: { description: 'Missing asset or obsolete hash' },
   },
 });
 

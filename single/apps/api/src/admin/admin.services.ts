@@ -50,7 +50,8 @@ import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { streamQrArchive } from './qr-archive.js';
 import { QrCardDesignSchema, QrExportFormatSchema, QrPaperSizeSchema } from '@hotelqr/contracts';
-import { artworkBrand, buildQrSvg, renderQrImage } from './qr-artwork.js';
+import { buildQrSvg, renderQrImage } from './qr-artwork.js';
+import { resolveArtworkBrand } from './brand-artwork.js';
 import { syncProductOutlets } from '../catalog/catalog-inventory.js';
 
 @Injectable()
@@ -141,6 +142,26 @@ export class AdminPropertyService {
 
   async update(id: string, data: UpdateProperty, actorId?: string) {
     const before = await this.getById(id);
+    if (data.branding) {
+      const fields = {
+        logo: 'logoUrl',
+        logo_dark: 'logoDarkUrl',
+        icon: 'iconUrl',
+        hero: 'heroImageUrl',
+      } as const;
+      const managed = await this.prisma.brandAsset.findMany({
+        where: { propertyId: id },
+        select: { kind: true },
+      });
+      const previous = before.branding as Record<string, unknown> | null;
+      for (const asset of managed) {
+        const field = fields[asset.kind as keyof typeof fields];
+        if (field && field in data.branding && data.branding[field] !== previous?.[field])
+          throw new BadRequestException(
+            'Replace or remove uploaded brand assets from Brand Settings.',
+          );
+      }
+    }
     if (data.baseCurrency && data.baseCurrency !== before.baseCurrency) {
       const orderCount = await this.prisma.order.count({ where: { propertyId: id } });
       if (orderCount > 0) {
@@ -153,9 +174,22 @@ export class AdminPropertyService {
       ? {
           ...data,
           branding: { ...(before.branding as Record<string, unknown> | null), ...data.branding },
+          brandRevision: { increment: 1 },
         }
       : data;
-    const updated = await this.prisma.property.update({ where: { id }, data: update as any });
+    const updated = data.branding
+      ? await this.prisma.$transaction(async (tx) => {
+          const changed = await tx.property.updateMany({
+            where: { id, brandRevision: before.brandRevision },
+            data: update as any,
+          });
+          if (changed.count !== 1)
+            throw new ConflictException(
+              'Brand settings changed. Reload before saving hotel settings.',
+            );
+          return tx.property.findUniqueOrThrow({ where: { id } });
+        })
+      : await this.prisma.property.update({ where: { id }, data: update as any });
     await this.audit?.log({
       actorId,
       actorType: 'staff',
@@ -1256,7 +1290,7 @@ export class AdminQrService {
     if (this.activeExports >= 1)
       throw new ServiceUnavailableException('QR exports are busy. Please try again shortly.');
     const design = QrCardDesignSchema.parse(first.outlet.property.qrCardDesign);
-    const brand = artworkBrand(first.outlet.property);
+    const brand = await resolveArtworkBrand(this.prisma, first.outlet.property);
     const byId = new Map(records.map((record) => [record.id, record]));
     const cards = tokenIds
       .map((id) => byId.get(id)!)

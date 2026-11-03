@@ -23,6 +23,7 @@ import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as ManagementBrandRouteImport } from './routes/management.brand'
 import { Route as ManagementDestinationsRouteImport } from './routes/management.destinations'
 import { Route as ManagementDishesRouteImport } from './routes/management.dishes'
 import { Route as ManagementOutletMenuRouteImport } from './routes/management.outlet-menu'
@@ -110,6 +111,11 @@ const SetupRoute = SetupRouteImport.update({
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementBrandRoute = ManagementBrandRouteImport.update({
+  id: '/management/brand',
+  path: '/management/brand',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ManagementDestinationsRoute = ManagementDestinationsRouteImport.update({
@@ -219,6 +225,7 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
@@ -253,6 +260,7 @@ export interface FileRoutesByTo {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
@@ -288,6 +296,7 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
@@ -324,6 +333,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/outlet-menu'
@@ -358,6 +368,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/outlet-menu'
@@ -392,6 +403,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/outlet-menu'
@@ -427,6 +439,7 @@ export interface RootRouteChildren {
   SecurityRoute: typeof SecurityRoute
   SetupRoute: typeof SetupRoute
   TeamRoute: typeof TeamRoute
+  ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
   ManagementDishesRoute: typeof ManagementDishesRoute
   ManagementOutletMenuRoute: typeof ManagementOutletMenuRoute
@@ -545,6 +558,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/brand': {
+      id: '/management/brand'
+      path: '/management/brand'
+      fullPath: '/management/brand'
+      preLoaderRoute: typeof ManagementBrandRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/management/destinations': {
@@ -691,6 +711,7 @@ const rootRouteChildren: RootRouteChildren = {
   SecurityRoute: SecurityRoute,
   SetupRoute: SetupRoute,
   TeamRoute: TeamRoute,
+  ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,
   ManagementDishesRoute: ManagementDishesRoute,
   ManagementOutletMenuRoute: ManagementOutletMenuRoute,

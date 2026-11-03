@@ -35,7 +35,7 @@
   font-weight: 750;
 }
 .live-tracker > strong {
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
   font-size: 1.45rem;
 }
 .live-tracker p,
@@ -118,7 +118,7 @@ body {
   background:
     radial-gradient(circle at 85% 0%, rgba(184, 131, 47, 0.12), transparent 28rem), var(--surface);
   font-family:
-    Inter,
+    var(--brand-body-font, Inter),
     ui-sans-serif,
     system-ui,
     -apple-system,
@@ -257,7 +257,7 @@ input {
   max-width: 36rem;
   margin: 0;
   color: #13241c;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: clamp(3.2rem, 6.2vw, 5.4rem);
   font-weight: 500;
   line-height: 0.94;
@@ -324,7 +324,7 @@ input {
 .qr-entry__scan-card h2 {
   margin: 0;
   color: #15241d;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: clamp(1.8rem, 3.5vw, 2.5rem);
   font-weight: 500;
   letter-spacing: -0.035em;
@@ -726,7 +726,7 @@ input {
   position: relative;
   z-index: 1;
   margin: 2rem 0 0.65rem;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: clamp(2.7rem, 14vw, 4.5rem);
   font-weight: 500;
   line-height: 0.92;
@@ -940,7 +940,7 @@ input {
 }
 .menu-category-section h2 {
   margin: 0;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: clamp(1.5rem, 4vw, 2rem);
 }
 .menu-category-section header p {
@@ -969,7 +969,7 @@ input {
   display: grid;
   place-items: center;
   color: rgba(21, 94, 69, 0.55);
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
   font-size: 3rem;
 }
 .menu-card__body {
@@ -986,7 +986,7 @@ input {
 .menu-card__heading h2,
 .menu-card__heading h3 {
   margin: 0;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-weight: 600;
   line-height: 1.12;
 }
@@ -1113,7 +1113,7 @@ input {
   border-top: 1px solid var(--line);
 }
 .recommendations h2 {
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: 1.2rem;
 }
 .recommendation-grid {
@@ -1190,7 +1190,7 @@ input {
 .commerce-heading h1,
 .receipt-card > h1 {
   margin: 0.2rem 0;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--brand-heading-font, Georgia, 'Times New Roman', serif);
   font-size: clamp(2.2rem, 10vw, 3.7rem);
   font-weight: 550;
   letter-spacing: -0.04em;
@@ -1436,7 +1436,7 @@ input {
 }
 .cart-line h2 {
   margin: 0;
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
   font-size: 1.15rem;
 }
 .cart-line p {
@@ -1548,7 +1548,7 @@ input {
   border-top: 2px solid var(--line);
 }
 .receipt-firs h2 {
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
 }
 .receipt-firs img {
   display: block;
@@ -1594,12 +1594,12 @@ input {
   color: #fff;
   background: var(--warning);
   border-radius: 50%;
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
   font-size: 2rem;
 }
 .centre-state h1 {
   margin: 1rem 0 0.5rem;
-  font-family: Georgia, serif;
+  font-family: var(--brand-heading-font, Georgia, serif);
   font-size: 2rem;
 }
 .centre-state p {
@@ -1671,4 +1671,33 @@ input {
   object-fit: contain;
   background: #fff;
   padding: 12px;
+}
+
+@font-face {
+  font-family: 'Brand Inter';
+  src: url('/brand-fonts/inter-400.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Inter';
+  src: url('/brand-fonts/inter-500.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 500 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Cormorant Garamond';
+  src: url('/brand-fonts/cormorant-garamond-400.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Brand Cormorant Garamond';
+  src: url('/brand-fonts/cormorant-garamond-500.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 500 900;
+  font-display: swap;
 }

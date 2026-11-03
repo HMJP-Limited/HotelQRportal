@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CurrencyCodeSchema } from './money.js';
+import { BrandIdentitySchema } from './brand-identity.js';
 
 const HexColourSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 const AssetUrlSchema = z
@@ -32,6 +33,9 @@ export const BrandingConfigSchema = z
   .object({
     logoUrl: AssetUrlSchema.nullable().default(null),
     heroImageUrl: AssetUrlSchema.nullable().default(null),
+    logoDarkUrl: AssetUrlSchema.nullable().optional(),
+    iconUrl: AssetUrlSchema.nullable().optional(),
+    brandKit: BrandIdentitySchema.optional(),
     primaryColor: HexColourSchema.default('#155e45'),
     primaryForegroundColor: HexColourSchema.default('#ffffff'),
     accentColor: HexColourSchema.default('#b8832f'),

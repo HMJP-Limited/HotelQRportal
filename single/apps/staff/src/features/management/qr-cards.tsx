@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { QR_PAPER_SIZES, QR_IMAGE_EXPORT, QrPaperSizeSchema } from '@hotelqr/contracts';
 import type { GenerateQrBatchResponse, QrPaperSize, QrExportFormat } from '@hotelqr/contracts';
 import { api, download } from '../../lib/api.js';
@@ -35,6 +36,11 @@ export function QrCardsPage() {
     type === 'room' ? (rooms.data?.length ?? 0) : type === 'table' ? (tables.data?.length ?? 0) : 1;
   return (
     <>
+      <p className="form-guidance">
+        Cards use your saved logo.{' '}
+        <Link to="/management/brand">Upload or replace logos in Brand Settings</Link>. Download
+        fresh artwork after updating the brand kit.
+      </p>
       <QrDesignSettings propertyId={propertyId} request={api} />
       <Panel
         title="Generate printable cards"

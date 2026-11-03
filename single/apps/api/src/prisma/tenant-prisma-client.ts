@@ -16,6 +16,7 @@ const directPropertyModels = new Set([
   'StockMovement',
   'StockReservation',
   'ProductImage',
+  'BrandAsset',
   'Order',
   'LoyaltyAccount',
   'ServiceRequest',

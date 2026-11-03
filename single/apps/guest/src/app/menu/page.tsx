@@ -77,10 +77,22 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
         <div className="menu-hero__topline">
           <div className="property-mark">
             {menu.context.branding.logoUrl ? (
-              <img src={menu.context.branding.logoUrl} alt="" width="40" height="40" />
+              <img
+                src={menu.context.branding.logoDarkUrl ?? menu.context.branding.logoUrl}
+                alt=""
+                width="120"
+                height="44"
+                style={{
+                  objectFit: 'contain',
+                  backgroundColor: menu.context.branding.logoDarkUrl ? 'transparent' : '#ffffff',
+                  padding: 4,
+                  borderRadius: 6,
+                }}
+              />
             ) : null}
             <span className="eyebrow">
-              {menu.context.propertyName} · {menu.outletName}
+              {menu.context.branding.brandKit?.displayName ?? menu.context.propertyName} ·{' '}
+              {menu.outletName}
             </span>
           </div>
           <div className="menu-preferences">
@@ -92,6 +104,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           </div>
         </div>
         <h1>{copy.menu}</h1>
+        {menu.context.branding.brandKit?.tagline && <p>{menu.context.branding.brandKit.tagline}</p>}
         <p className="daypart-pill">{copy[menu.daypart]}</p>
         <Link className="hero-cart-link" href="/cart">
           Cart

@@ -9,6 +9,7 @@ import {
   UtensilsCrossed,
   BookOpen,
   Settings2,
+  Palette,
   QrCode,
   ShieldCheck,
   type LucideIcon,
@@ -30,6 +31,7 @@ export type StaffPage =
   | '/management/outlet-menu'
   | '/restaurant'
   | '/management/qr-cards'
+  | '/management/brand'
   | '/security';
 export interface StaffNavItem {
   to: StaffPage;
@@ -148,6 +150,13 @@ export function staffNavigation(user: StaffIdentity): StaffNavItem[] {
         label: 'Print QR Cards',
         description: 'Create and export guest QR cards',
         icon: QrCode,
+        group: 'Management',
+      },
+      {
+        to: '/management/brand',
+        label: 'Brand Settings',
+        description: 'Hotel logos, colours and branding kit',
+        icon: Palette,
         group: 'Management',
       },
     );

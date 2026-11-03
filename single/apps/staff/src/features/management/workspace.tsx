@@ -22,8 +22,14 @@ import { OutletMenuPage } from './outlet-menu.js';
 import { integrationValues } from './integration-values.js';
 import { QrCardsPage } from './qr-cards.js';
 import { catalogueGroups, type CatalogueGroup } from './catalogue-groups.js';
+import { BrandSettingsPage } from './brand-settings.js';
 
 export const managementPages = {
+  brand: [
+    'Management',
+    'Brand Settings',
+    'Manage your hotel identity, logos, colours and complete branding kit.',
+  ],
   general: [
     'Settings',
     'General Settings',
@@ -187,19 +193,21 @@ export function ManagementWorkspace({
     },
     onMutate: () => setNotice(''),
     onSuccess: async (_, variables) => {
-      const keys = variables.path.includes('/integrations')
-        ? ['integration-config', 'firs-config']
-        : variables.path.includes('/properties')
-          ? ['properties', 'financial-archives']
-          : variables.path.includes('/outlets')
-            ? ['outlets']
-            : variables.path.includes('/menu-items')
-              ? ['menu-items', 'outlet-menu', 'product-stock']
-              : variables.path.includes('/rooms')
-                ? ['rooms']
-                : variables.path.includes('/tables')
-                  ? ['tables']
-                  : ['outlet-menu'];
+      const keys = variables.path.includes('/brand')
+        ? ['brand-settings', 'brand-preview', 'properties']
+        : variables.path.includes('/integrations')
+          ? ['integration-config', 'firs-config']
+          : variables.path.includes('/properties')
+            ? ['properties', 'financial-archives']
+            : variables.path.includes('/outlets')
+              ? ['outlets']
+              : variables.path.includes('/menu-items')
+                ? ['menu-items', 'outlet-menu', 'product-stock']
+                : variables.path.includes('/rooms')
+                  ? ['rooms']
+                  : variables.path.includes('/tables')
+                    ? ['tables']
+                    : ['outlet-menu'];
       await Promise.all(keys.map((key) => client.invalidateQueries({ queryKey: [key] })));
       setSettingsDirty(false);
       setNotice('Changes saved.');
@@ -351,7 +359,9 @@ export function ManagementWorkspace({
             aria-busy={mutate.isPending}
           >
             <fieldset className="management-editor-fields" disabled={mutate.isPending}>
-              {page === 'outlets' ? (
+              {page === 'brand' ? (
+                <BrandSettingsPage />
+              ) : page === 'outlets' ? (
                 <OutletsPage />
               ) : page === 'destinations' ? (
                 <DestinationsPage />

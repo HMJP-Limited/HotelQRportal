@@ -54,6 +54,7 @@ const prisma = new PrismaClient();
 try {
   const result = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${values['property-id']}))`;
+    await tx.$queryRaw`SELECT id FROM properties WHERE id = ${values['property-id']} FOR UPDATE`;
     const before = await tx.property.findUniqueOrThrow({ where: { id: values['property-id'] } });
     assert.equal(before.status, 'active');
     if (!values.apply) return { beforeName: before.name, afterName: update.name, applied: false };
@@ -61,7 +62,13 @@ try {
       where: { id: before.id },
       data: {
         ...update,
-        branding: { ...before.branding, ...update.branding, hotelProfile: details },
+        branding: {
+          ...before.branding,
+          ...update.branding,
+          ...(before.brandRevision > 0 ? before.branding : {}),
+          hotelProfile: details,
+        },
+        brandRevision: { increment: 1 },
       },
     });
     await new AuditService(tx).log({

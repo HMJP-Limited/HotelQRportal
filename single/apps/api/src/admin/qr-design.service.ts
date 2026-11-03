@@ -8,7 +8,8 @@ import { PrismaClient } from '@prisma/client';
 import { QrCardDesignSchema, UpdateQrDesignSchema } from '@hotelqr/contracts';
 import type { UpdateQrDesign, QrDesignPreviewQuery } from '@hotelqr/contracts';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-import { artworkBrand, buildQrSvg } from './qr-artwork.js';
+import { buildQrSvg } from './qr-artwork.js';
+import { resolveArtworkBrand } from './brand-artwork.js';
 
 @Injectable()
 export class QrDesignService {
@@ -116,7 +117,7 @@ export class QrDesignService {
           placement: input.type === 'room' ? 'nightstand' : 'table_tent',
           url: 'https://example.invalid/hotelqr-design-preview',
         },
-        artworkBrand(property),
+        await resolveArtworkBrand(this.prisma, property),
         input.design,
         true,
       ),
