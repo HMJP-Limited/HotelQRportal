@@ -33,8 +33,10 @@ outlet but cannot change the property's design.
 ## Exports and printing
 
 PDF, PNG, JPEG and SVG exports share one offline SVG artwork source. Text is outlined using bundled,
-licensed Cormorant Garamond and Inter fonts. Official Ternopil Dew wordmarks are bundled;
-other properties use their own name. Neither rendering nor preview fetches remote images,
+licensed Cormorant Garamond and Inter fonts. The print header uses the official Ternopil
+Dew TD monogram with a larger, high-contrast name and hotel subtitle; the tiny seal
+inscriptions and pale-gold wordmark copy are omitted from these cards. Other properties
+use their own name. Neither rendering nor preview fetches remote images,
 SVG or fonts. QR artwork retains four clear modules around the code and never overlays
 it with a logo. Existing signed QR links and location assignments are unchanged by a
 visual design change.
@@ -51,6 +53,22 @@ dialog, print at **actual size / 100%**, and use **borderless printing** for edg
 output. Use matte stock or a non-glare holder;
 verify one physical sample using the intended phones before printing the full run.
 PDFs embed 300 dpi artwork at the actual printed face size.
+
+The print layouts are sized for A6 first. All outlined copy, including the hotel name,
+subtitle, outlet, instruction, location, context and footer, uses at least **12 pt at A6**
+(the normal minimum is approximately **12.75 pt**). A4 and A5 scale that artwork up.
+Body text uses Inter Medium and serif headings use Cormorant Garamond Medium. A print
+canvas checks the actual glyph bounds after fitting: text must stay at least 5.5 mm
+inside the A6 face, must not overlap another text block, and must not enter the QR or
+its four-module quiet zone. Oversized or unsupported labels are rejected rather than
+silently shrinking, truncating or printing missing-glyph boxes.
+
+Each of the fifteen styles retains its palette and visual direction. Readability changes
+include larger sidebar copy, reflowed bottom rows, a separate instruction below option
+1's table headline, and ornaments moved away from text. A rendered-colour regression
+check requires at least 4.5:1 RGB contrast behind every sampled word, including the new
+brand header. This is a digital preflight reference, not a measurement of printed ink.
+Printer margins, stock, colour conversion and lighting still require a physical proof.
 
 PNG and JPEG archives contain one face per location at **4961 × 6993 pixels**, tagged
 **600 dpi**, independently of PDF paper selection. Images are rendered directly from the
@@ -102,6 +120,7 @@ foreign-scope requests, revoked cards, input validation, atomic audit changes, p
 without token creation, and preservation of signed URLs. See
 [`qr-design.integration.spec.ts`](../single/apps/api/src/admin/qr-design.integration.spec.ts),
 [`qr-artwork.spec.ts`](../single/apps/api/src/admin/qr-artwork.spec.ts),
+[`print legibility checks`](../single/apps/api/src/admin/qr-legibility.spec.ts),
 [`HTTP acceptance`](../single/apps/api/scripts/qr-design-http-acceptance.mjs), and
 [`browser acceptance`](../single/staff-workspaces-e2e/qr-designs.spec.ts).
 The HTTP test requires a disposable loopback database whose name ends in `_tests`, with
@@ -118,6 +137,25 @@ pnpm --filter @hotelqr/api exec node scripts/qr-design-http-acceptance.mjs
 pnpm --filter @hotelqr/staff build
 pnpm exec playwright test --config staff-workspaces.playwright.config.ts qr-designs.spec.ts
 ```
+
+Generate all fifteen A6 review samples and verify actual PDF/image pixels with:
+
+```sh
+cd single
+pnpm --filter @hotelqr/contracts build
+pnpm --filter @hotelqr/api build
+pnpm --filter @hotelqr/api exec node scripts/qr-print-proofs.mjs --output /tmp/hotelqr-print-proofs
+```
+
+The command measures all 76 configured locations, exports A4/A5/A6 proofs across room,
+table, outlet and all four placements, checks one upright face covering every sheet,
+and decodes the QR from each PDF's embedded image and from full-resolution PNG/JPEG.
+Its `a6` directory contains fifteen individual Room 001 PDFs, a combined fifteen-page
+review PDF, and a separate option 1 table proof. Default fixture links use `.invalid`
+domains. To render real review links, pass `--input /private/proof-input.json` containing
+`brand` and `cards` in the renderer's shapes; the input must include Room 001 and Table 20.
+Keep real QR input/output outside the repository. Generated PDFs, images and raw logs
+are review artifacts and must not be committed.
 
 On 29 October 2026, independent ZXing decoding passed for 120 final-renderer PNGs and
 120 PDF pages covering all ten designs, all three destination types and all four
@@ -179,6 +217,26 @@ and desktop/mobile paper-selection and download checks. The first integration ru
 hit four export-test timeouts during competing builds; the complete rerun passed with
 a 120-second test budget for full-resolution exports.
 
+The 3 November print-legibility revision passed 46 geometry, contrast and preview
+checks across all 76 configured locations and a generic outlet, plus the existing 62
+native artwork checks. All outlined text stays above 12 pt at A6, and rendered text
+contrast meets the 4.5:1 digital preflight threshold. The 24 QR integration checks,
+real-guard HTTP acceptance and ten desktop/mobile admin/download checks also passed.
+The shared outlining helper retains the existing staff ID artwork behavior.
+
+The repeatable proof run measured 10,707 text runs across all fifteen styles and 76
+locations plus the generic outlet: the minimum was 12.76 pt at A6 with at least 5.85 mm
+of text inset on that face. Independent PDFium/ZXing checks passed for 225 rendered
+A4/A5/A6 pages and 30 PNG/JPEG exports. Each page contained one upright QR with the
+expected destination. Images retained 4961 × 6993 pixels and 600 dpi; JPEG quantization
+and 4:4:4 sampling matched quality 100. The fifteen individual A6 samples matched the
+corresponding pages of the combined review PDF, and their ZIP passed integrity checks.
+
+The exact packaged API completed a full 43-room gradient JPEG archive and A4 PDF
+inside a two-CPU container with a 1 GiB memory limit and swap disabled. The process
+peaked at approximately 621 MiB; the JPEG archive was approximately 127 MiB and began
+streaming in 284 ms. The PDF contained 43 upright full-page designs without fold guides.
+
 This feature's functional checks do **not** certify the whole HotelQR installation for
 production. Security patch updates on 29 October reduced the production dependency audit from 50
 findings to three (Zod, plus node-forge/deepmerge in mobile tooling), with no critical
@@ -211,6 +269,14 @@ services and authentication guards retained their deployed SHA-256 hashes. Nativ
 checks and desktop/mobile download checks passed against that exact package. The rollout
 preserved every QR record and saved design/revision, and required no database migration.
 The maintained source supports A6 in subsequent normal builds.
+
+The print-legibility rollout on the same date replaced only the artwork and shared text
+modules in an overlay on the current API image, adding the cropped monogram and the
+bundled Medium display font. The deployed PDF generator, export/authentication services,
+API environment, QR records and saved design/revision values were preserved. Readiness
+passed and the public admin settings endpoint continued rejecting unauthenticated access.
+The native 43-room batch checks ran against that exact image before release. No database
+migration, guest application or edge restart was required.
 
 Build the normal API/edge images so native SVG rendering and licensed assets are packaged
 for the target operating system. The API package allowlist includes `dist`, `prisma` and
