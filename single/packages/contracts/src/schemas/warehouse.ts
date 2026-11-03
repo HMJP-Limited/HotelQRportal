@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 export const WarehouseDatasetSchema = z.enum([
   'order_events',
@@ -20,7 +20,7 @@ export const WarehouseExportResponseSchema = z.object({
   propertyId: z.string().uuid(),
   dataset: WarehouseDatasetSchema,
   generatedAt: z.string().datetime(),
-  records: z.array(z.record(z.unknown())),
+  records: z.array(z.record(z.string(), z.unknown())),
   nextCursor: z.string().nullable(),
 });
 export type WarehouseExportResponse = z.infer<typeof WarehouseExportResponseSchema>;

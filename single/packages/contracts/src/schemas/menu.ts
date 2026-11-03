@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 import { GuestPropertyContextSchema } from './property.js';

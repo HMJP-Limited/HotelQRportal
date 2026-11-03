@@ -30,7 +30,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ ref
       return NextResponse.redirect(new URL('/scan-error?reason=unavailable', browserOrigin), 303);
     }
 
-    const response = NextResponse.redirect(new URL('/menu', browserOrigin), 303);
+    const response = NextResponse.redirect(
+      new URL(
+        request.nextUrl.searchParams.get('next') === 'designs' ? '/designs' : '/menu',
+        browserOrigin,
+      ),
+      303,
+    );
     response.cookies.set('sid', parsed.data.guestSessionToken, {
       httpOnly: true,
       secure: browserOrigin.startsWith('https://'),

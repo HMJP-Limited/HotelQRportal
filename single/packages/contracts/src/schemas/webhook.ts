@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, partialWithoutDefaults } from '../zod.js';
 
 export const PublicWebhookEventSchema = z.enum([
   'order.placed',
@@ -20,7 +20,9 @@ export const CreateWebhookSubscriptionSchema = z.object({
     .transform((events) => [...new Set(events)]),
 });
 
-export const UpdateWebhookSubscriptionSchema = CreateWebhookSubscriptionSchema.partial().extend({
+export const UpdateWebhookSubscriptionSchema = partialWithoutDefaults(
+  CreateWebhookSubscriptionSchema,
+).extend({
   status: z.enum(['active', 'disabled']).optional(),
 });
 

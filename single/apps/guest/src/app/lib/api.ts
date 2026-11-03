@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 
 export class GuestApiError extends Error {
   constructor(readonly status: number) {
@@ -17,6 +18,17 @@ export async function guestApi<T>(path: string, sessionId: string): Promise<T> {
 }
 
 export const guestPropertyContext = cache(async (sessionId: string) => {
-  const { GuestPropertyContextSchema } = await import('@hotelqr/contracts');
-  return GuestPropertyContextSchema.parse(await guestApi('/session/context', sessionId));
+  const { GuestPropertyContextSchema, GuestDesignSchema, GuestPresentationSchema } =
+    await import('@hotelqr/contracts');
+  const context = GuestPropertyContextSchema.parse(await guestApi('/session/context', sessionId));
+  const preview = GuestDesignSchema.safeParse(
+    (await cookies()).get('hotelqr-design-preview')?.value,
+  );
+  if (preview.success)
+    context.presentation = {
+      ...GuestPresentationSchema.parse(context.presentation ?? {}),
+      design: preview.data,
+      colourMode: 'preset',
+    };
+  return context;
 });

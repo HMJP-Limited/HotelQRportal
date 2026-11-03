@@ -45,7 +45,9 @@ export function resolvePropertyContext(
   const parsedBranding = BrandingConfigSchema.safeParse(property.branding ?? {});
   const branding = parsedBranding.success ? parsedBranding.data : BrandingConfigSchema.parse({});
   const parsedDisplay = CurrencyDisplayConfigSchema.safeParse(property.currencyDisplay);
-  const rates = parsedDisplay.success ? parsedDisplay.data.rates : {};
+  const rates: Partial<Record<CurrencyCode, string>> = parsedDisplay.success
+    ? parsedDisplay.data.rates
+    : {};
   const displayCurrencies = [
     baseCurrency,
     ...CurrencyCodeSchema.options.filter(

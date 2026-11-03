@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import type { Viewport } from 'next';
 import type { CSSProperties } from 'react';
 import { cookies } from 'next/headers';
-import { GUEST_DESIGNS, GuestPresentationSchema } from '@hotelqr/contracts';
+import { GUEST_DESIGNS, GuestDesignSchema, GuestPresentationSchema } from '@hotelqr/contracts';
 import { textDirection } from '@hotelqr/contracts';
 import type { GuestPropertyContext } from '@hotelqr/contracts';
 import './globals.css';
@@ -25,7 +25,9 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const sid = (await cookies()).get('sid')?.value;
+  const cookieStore = await cookies();
+  const sid = cookieStore.get('sid')?.value;
+  const preview = GuestDesignSchema.safeParse(cookieStore.get('hotelqr-design-preview')?.value);
   let context: GuestPropertyContext | null = null;
   if (sid) {
     try {
@@ -58,6 +60,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     >
       <body>
         <PwaRegistrar />
+        {context && preview.success ? (
+          <aside className="guest-preview-banner" aria-label="Design preview">
+            <span>Preview: {GUEST_DESIGNS[preview.data].name}</span>
+            <a href="/designs">All 10 designs</a>
+            <a href="/designs/hotel">Use hotel design</a>
+          </aside>
+        ) : null}
         {children}
         <WebVitalsReporter />
       </body>

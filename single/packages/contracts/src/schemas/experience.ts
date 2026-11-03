@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { AllergenTagSchema } from './menu.js';
 
 export const OrderReviewInputSchema = z.object({
@@ -87,7 +87,7 @@ export const DeliveryProofUploadResponseSchema = z.object({
   proofId: z.string().uuid(),
   uploadUrl: z.string().url(),
   expiresAt: z.string().datetime(),
-  requiredHeaders: z.record(z.string()),
+  requiredHeaders: z.record(z.string(), z.string()),
 });
 export type DeliveryProofUploadResponse = z.infer<typeof DeliveryProofUploadResponseSchema>;
 

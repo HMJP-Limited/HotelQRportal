@@ -47,7 +47,7 @@ import {
   FirsClearanceOverrideSchema,
   FirsRecordQuerySchema,
 } from './schemas/firs.js';
-import { z } from 'zod';
+import { z } from './zod.js';
 import { UpdateGuestExperienceSchema } from './schemas/guest-presentation.js';
 import {
   BindOutletMenuItemSchema,
@@ -231,9 +231,9 @@ registry.registerPath({
               failedPrintJobs: z.number().int(),
               blockedInvoices: z.number().int(),
             }),
-            properties: z.array(z.record(z.unknown())),
-            recentOrders: z.array(z.record(z.unknown())),
-            recentAudit: z.array(z.record(z.unknown())),
+            properties: z.array(z.record(z.string(), z.unknown())),
+            recentOrders: z.array(z.record(z.string(), z.unknown())),
+            recentAudit: z.array(z.record(z.string(), z.unknown())),
           }),
         },
       },
@@ -1616,7 +1616,7 @@ const staffOperation = (
   method: 'get' | 'post' | 'patch' | 'delete',
   path: string,
   summary: string,
-  params: z.AnyZodObject,
+  params: z.ZodObject<z.ZodRawShape>,
   body?: z.ZodTypeAny,
 ) =>
   registry.registerPath({

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
 import { FirsBlockSchema } from './firs.js';

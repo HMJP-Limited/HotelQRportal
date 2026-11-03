@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 /** Language tags rendered by the guest and staff applications. */
 export const LanguageTagSchema = z.enum([

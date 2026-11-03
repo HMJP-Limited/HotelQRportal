@@ -3,12 +3,16 @@ ARG ALPINE_VERSION=3.24
 ARG CADDY_VERSION=2.11.4
 
 FROM caddy:${CADDY_VERSION}-builder-alpine AS edge-builder
+ENV GOTOOLCHAIN=go1.27.3
 RUN xcaddy build \
   --with github.com/corazawaf/coraza-caddy/v2@v2.5.0 \
   --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db \
+  --replace github.com/corazawaf/coraza/v3=github.com/corazawaf/coraza/v3@v3.8.1 \
+  --replace github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@v4.1.6 \
+  --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.18.7 \
   --replace golang.org/x/crypto=golang.org/x/crypto@v0.55.0 \
-  --replace golang.org/x/net=golang.org/x/net@v0.56.0 \
-  --replace golang.org/x/text=golang.org/x/text@v0.39.0 \
+  --replace golang.org/x/net=golang.org/x/net@v0.60.0 \
+  --replace golang.org/x/text=golang.org/x/text@v0.41.0 \
   --replace google.golang.org/grpc=google.golang.org/grpc@v1.83.2
 
 FROM node:${NODE_VERSION}-alpine${ALPINE_VERSION} AS builder

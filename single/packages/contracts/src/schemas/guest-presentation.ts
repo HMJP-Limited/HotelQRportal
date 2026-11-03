@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { LanguageTagSchema } from './language.js';
 
 export const GuestDesignSchema = z.enum([
@@ -30,7 +30,7 @@ export const GuestPresentationSchema = z
     stickyBasket: z.boolean().default(true),
     featuredMenuItemId: z.string().uuid().nullable().default(null),
     copy: z
-      .record(
+      .partialRecord(
         LanguageTagSchema,
         z
           .object({
@@ -39,21 +39,21 @@ export const GuestPresentationSchema = z
           })
           .strict(),
       )
-      .default({}),
+      .prefault({}),
   })
   .strict();
 export type GuestPresentation = z.infer<typeof GuestPresentationSchema>;
 
 export const GuestExperienceConfigSchema = z
   .object({
-    default: GuestPresentationSchema.default({}),
+    default: GuestPresentationSchema.prefault({}),
     outletOverrides: z
       .record(z.string().uuid(), GuestPresentationSchema)
       .refine(
         (value) => Object.keys(value).length <= 100,
         'At most 100 outlet overrides are supported',
       )
-      .default({}),
+      .prefault({}),
   })
   .strict();
 export type GuestExperienceConfig = z.infer<typeof GuestExperienceConfigSchema>;

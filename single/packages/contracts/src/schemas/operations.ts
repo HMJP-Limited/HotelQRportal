@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, partialWithoutDefaults } from '../zod.js';
 
 export const SchedulableStaffRoleSchema = z.enum([
   'manager',
@@ -29,7 +29,7 @@ export const CreateStaffShiftSchema = StaffShiftFieldsSchema.refine(
 );
 export type CreateStaffShift = z.infer<typeof CreateStaffShiftSchema>;
 
-export const UpdateStaffShiftSchema = StaffShiftFieldsSchema.partial().extend({
+export const UpdateStaffShiftSchema = partialWithoutDefaults(StaffShiftFieldsSchema).extend({
   status: z.enum(['scheduled', 'completed']).optional(),
 });
 export type UpdateStaffShift = z.infer<typeof UpdateStaffShiftSchema>;

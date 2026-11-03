@@ -4,7 +4,7 @@ HotelQR supports ten customer ordering designs: **Express, Boutique, Bistro, Gal
 
 ## Choose and apply a design
 
-In the **Hotel Super Admin portal → Hotel configuration**, use **Customer ordering design**. Hotel and group administrators can also use **Staff Portal → Catalog & QR → Property experience**. Managers cannot change these settings.
+In the **Hotel Super Admin portal → Hotel configuration**, use **Customer ordering design**. The current hotel release also provides a dedicated **Customer ordering designs** page at `/settings/guest-ordering`. Managers cannot change these settings. The older catalog administration layout retains the same shared editor where that layout is deployed.
 
 1. Select **Hotel default**, or choose an outlet in **Apply to**.
 2. Choose a design. The unsaved preview uses your catalog's actual photo URLs.
@@ -16,6 +16,12 @@ In the **Hotel Super Admin portal → Hotel configuration**, use **Customer orde
 Outlet settings are complete overrides. Changing a hotel default does not alter an outlet with an override. Select **Use the hotel default for this outlet** and apply to remove the override. A hotel's featured dish is selected only when available in the current menu; otherwise an available featured or first available item is used.
 
 **Reload saved design** fetches the current configuration and discards unsaved changes. A concurrent configuration change returns HTTP 409 and requires a reload. Saves retain hotel branding, check that referenced outlets/dishes belong to the hotel, and record `admin.guest_experience.updated` in the audit trail.
+
+## Try every design
+
+Open an existing valid guest QR link with `?next=designs`, or visit `/designs` after scanning a QR. The gallery links to all ten complete ordering flows. Each selection lasts for one hour in this browser and survives cart, checkout, tracking and reloads. **Use hotel design** removes the preview. Previewing never saves a hotel or outlet setting; use the authenticated admin editor to do that.
+
+The preview uses the actual hotel menu and backend: **orders placed from it are real hotel orders**. Item availability, prices, payments, guest scope and authorization keep their normal enforcement. The gallery requires an ordinary signed guest session. Only the ten validated preset names are accepted, and preview redirects use a fixed relative path.
 
 ## Photos and order clarity
 
@@ -41,6 +47,7 @@ Regression coverage lives in:
 - `single/apps/api/src/admin/guest-experience.integration.spec.ts`: real database persistence, references, branding preservation and stale edits.
 - `single/apps/api/src/auth/guards/roles.guard.spec.ts`: write permissions and property route precedence over query/body filters.
 - `single/apps/api/src/order/commerce-flow.integration.spec.ts`: existing commerce safeguards plus immutable photo and notes snapshots.
+- `single/e2e/design-preview.spec.ts`: browser-local preview gallery, authenticated owner settings and photo persistence, all ten real ordering flows and default preservation.
 - `single/e2e/guest-designs.spec.ts`: real MFA, admin saves and guest cash orders through each design, photos, quantities, totals, tracking, receipts and outlet inheritance.
 
 Use the disposable database, named application origins, real MFA fixture credentials and signed seed URL described in [testing](testing-and-evidence.md). The test image is synthetic jollof photography served only for the corresponding disposable fixture dish. Local cash orders do not prove external payment settlement or production readiness.
@@ -63,3 +70,7 @@ These captures use disposable hotel data and the real application. Missing catal
 - [Resort screenshot](images/guest-designs/resort.png)
 
 ![Hotel Super Admin customer design settings](images/guest-designs/admin-settings.png)
+
+## Security maintenance
+
+The follow-up [security and live-release report](../docs-evidence/guest-designs-security-20261103.md) supersedes the initial dependency-audit blocker. Dependency audit overrides and runtime image patches remain enforced; no audit threshold or authentication rule was disabled.

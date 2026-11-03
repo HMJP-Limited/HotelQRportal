@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 const EmailSchema = z
   .string()
@@ -88,7 +88,7 @@ export type SsoStatus = z.infer<typeof SsoStatusSchema>;
 
 export const PasskeyCeremonySchema = z.object({
   challengeId: z.string().uuid(),
-  response: z.record(z.unknown()),
+  response: z.record(z.string(), z.unknown()),
 });
 export type PasskeyCeremony = z.infer<typeof PasskeyCeremonySchema>;
 
