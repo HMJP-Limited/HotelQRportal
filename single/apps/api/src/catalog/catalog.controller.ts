@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { FastifyReply } from 'fastify';
+import { readFile } from 'node:fs/promises';
 import {
   ProductImageUploadSchema,
   ProductOutletSettingsSchema,
@@ -68,6 +69,22 @@ export class CatalogController {
 @Controller('api/v1/catalog/images')
 export class ProductImageController {
   constructor(private readonly catalog: CatalogService) {}
+  @Get('credits')
+  async credits(@Res() reply: FastifyReply) {
+    const html = await readFile(
+      new URL('../../assets/catalog/product-image-credits.html', import.meta.url),
+      'utf8',
+    );
+    return reply
+      .header('Cache-Control', 'public, max-age=300')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+      )
+      .type('text/html; charset=utf-8')
+      .send(html);
+  }
   @Get(':id/:filename')
   async image(
     @Param('id', ParseUUIDPipe) id: string,

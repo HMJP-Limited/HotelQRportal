@@ -143,7 +143,10 @@ export function ProductCatalogue({
                 <Drawer title={`Edit ${name}`} trigger="Edit product">
                   <ProductForm item={item} />
                 </Drawer>
-                <Drawer title={`Image: ${name}`} trigger="Image">
+                <Drawer
+                  title={`Image: ${name}`}
+                  trigger={item.imageUrl ? 'Replace image' : 'Add image'}
+                >
                   <ProductImageForm item={item} />
                 </Drawer>
                 <Drawer title={`Stock: ${name}`} trigger="Stock" closeOnSave={false}>
@@ -680,7 +683,8 @@ function ProductImageForm({ item }: { item: MenuItem }) {
   const [file, setFile] = useState<File | null>(null),
     [preview, setPreview] = useState(''),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [sourceUrl, setSourceUrl] = useState(item.imageSourceUrl ?? '');
   useEffect(() => {
     if (!file) {
       setPreview('');
@@ -696,7 +700,6 @@ function ProductImageForm({ item }: { item: MenuItem }) {
       onSubmit={async (event) => {
         event.preventDefault();
         if (!file) return;
-        const form = new FormData(event.currentTarget);
         setBusy(true);
         setError('');
         try {
@@ -705,7 +708,7 @@ function ProductImageForm({ item }: { item: MenuItem }) {
             path: `/api/v1/admin/menu-items/${item.id}/image`,
             body: {
               data,
-              sourceUrl: form.get('sourceUrl') || null,
+              sourceUrl: sourceUrl.trim() || null,
               expectedRevision: item.revision ?? 0,
             },
           });
@@ -754,6 +757,7 @@ function ProductImageForm({ item }: { item: MenuItem }) {
           required
           onChange={(event) => {
             setFile(event.target.files?.[0] ?? null);
+            setSourceUrl('');
             setError('');
           }}
         />
@@ -763,10 +767,12 @@ function ProductImageForm({ item }: { item: MenuItem }) {
         <input
           name="sourceUrl"
           type="url"
-          defaultValue={item.imageSourceUrl ?? ''}
+          value={sourceUrl}
+          onChange={(event) => setSourceUrl(event.target.value)}
           maxLength={2000}
         />
       </label>
+      {file && <p className="span-2">Selected: {file.name}. Save to replace the current image.</p>}
       {error && (
         <p className="span-2" role="alert">
           {error}

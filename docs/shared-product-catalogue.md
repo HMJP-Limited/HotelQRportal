@@ -54,10 +54,35 @@ optimized WebP in PostgreSQL. SVG, animated and malformed uploads are rejected. 
 image URLs contain a content hash; replacements change the URL. The staff dashboard uses the
 same-origin image path, and guest cards show the complete packshot rather than cropping bottles.
 
+Each row offers **Add image** or **Replace image**. Choose a file, check the preview and selected
+filename, optionally enter its source page, then select **Save image**. Choosing a replacement
+clears the previous source link so a hotel photo is not attributed to the old reference source.
+One saved image updates every assigned outlet. Revision checks protect concurrent admin edits.
+
 `single/config/hotel/product-image-sources.json` records source pages, reference titles and hashes.
 These are product reference photos and do not establish the hotel’s pack volume or stock variant.
-The manifest distinguishes sourced images from entries still awaiting an exact photo. Do not infer
+The reference library covers 239 existing products, including every Red- and Blue-menu SKU. It
+combines brand/retailer photos, attributed Wikimedia Commons food photos, category references for
+unverified legacy names, and original illustrations for two packaging entries and two undefined
+house specials. Prepared dishes are references, rather than photographs of the hotel's servings.
+Original vector sources are in `product-image-vectors/`. Existing photos are preserved by the
+missing-image importer. Do not infer
 product identity, allergen absence, cost, stock quantity or local packaging from a reference image.
+
+The manifest records source pages, original image URLs, authors, licences, reference type and
+normalized hashes. Public source credits are generated into the API's bundled assets and linked
+from guest menu/item pages at `/api/v1/catalog/images/credits`:
+
+```sh
+node scripts/build-product-image-credits.mjs
+node scripts/import-product-images.mjs --property-id PROPERTY_UUID --guest-origin https://order.example.com
+node scripts/import-product-images.mjs --property-id PROPERTY_UUID --guest-origin https://order.example.com --apply
+```
+
+The first import previews and rolls back its transaction. Applying fills only empty image slots,
+validates local WebP bytes/hashes and records image-source audits. It preserves existing images,
+names, prices, costs, outlet settings, stock and review/publication state. It does not download
+arbitrary URLs or execute metadata. Repeated runs preserve admin replacements.
 
 ## Red- and Blue-menu imports
 
@@ -72,8 +97,9 @@ Its CSV and JSON versions agree on every field. There are 37 review flags and 10
 marked ready in the source; the default import keeps all 143 as drafts. Both Oatmeal SKUs
 are retained for review. The eight empty legacy rows and nine unphotographed codes are not
 invented. Service, packaging and add-on entries remain held for review and do not automatically
-add charges to orders. Costs, opening stock, alcohol classification and product photos remain
-unset for Blue-menu entries; the admin can supply them in the catalogue editor.
+add charges to orders. Costs, opening stock and alcohol classification remain
+unset for Blue-menu entries; the admin can supply them in the catalogue editor. Blue-menu image
+references are included in the shared image library and can be replaced from the dashboard.
 
 Use `--menu blue` for this dataset; omitting `--menu` retains the Red-menu behaviour. Both
 datasets use the user's shared, all-outlet catalogue setting; legacy department labels are
@@ -107,5 +133,8 @@ fetched from arbitrary URLs by the running API.
   outlet bindings, publication/review holds, separate properties and preservation of admin edits.
   Run after migrating a disposable loopback PostgreSQL database whose name ends in `_test` or
   `_tests`: `HOTELQR_IMPORT_TEST_DATABASE_URL=... node --test scripts/import-hotel-menu.test.mjs`.
+- `scripts/import-product-images.test.mjs`: validates bytes/hashes before writes, rolls back previews,
+  preserves existing admin photos and unrelated fields/stock, isolates properties and supports retries.
+  Use the same disposable database guard and run `node --test scripts/import-product-images.test.mjs`.
 
 The existing 15 QR designs and A4/A5 one-design-per-page PDF renderer are unchanged.

@@ -12,6 +12,7 @@ import { guestApi, GuestApiError } from '../../../lib/api';
 import { guestCopy } from '../../../lib/guest-copy';
 import { AddToCartForm } from './add-to-cart-form';
 import { displayMoney, rateDisclosure } from '../../../lib/display-money';
+import { MenuPhotoCredits } from '../../photo-credits';
 
 export const dynamic = 'force-dynamic';
 
@@ -97,6 +98,7 @@ export default async function ItemPage({
           </section>
         ) : null}
       </article>
+      {item.imageUrl ? <MenuPhotoCredits language={language} /> : null}
     </main>
   );
 }

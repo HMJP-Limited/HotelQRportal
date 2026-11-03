@@ -126,6 +126,12 @@ export async function fixture(page: Page, role = 'group_admin') {
       }
       if (path.endsWith('/outlets')) outlets.push({ ...outlets[0], ...body, id: 'new-outlet' });
       if (path === `/api/v1/admin/menu-items/${dishId}`) Object.assign(dishes[0], body);
+      if (path === `/api/v1/admin/menu-items/${dishId}/image`)
+        Object.assign(dishes[0], {
+          imageUrl: `data:image/webp;base64,${body.data}`,
+          imageSourceUrl: body.sourceUrl ?? null,
+          revision: Number(body.expectedRevision) + 1,
+        });
       if (path.endsWith('/integrations')) Object.assign(integration, body);
       if (path.endsWith('/firs')) Object.assign(firs, body);
       await route.fulfill({

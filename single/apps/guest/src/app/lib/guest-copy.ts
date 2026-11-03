@@ -28,6 +28,8 @@ const english = {
   scanAgain: 'Please scan a hotel QR code to start.',
   bookAnotherStay: 'Book another stay',
   bookingHandoff: "Continue securely to the hotel's reservation system.",
+  referencePhotos: 'Reference photos',
+  photoCredits: 'Photo credits',
 };
 
 const pidgin: typeof english = {
@@ -58,6 +60,8 @@ const pidgin: typeof english = {
   scanAgain: 'Abeg scan hotel QR code to start.',
   bookAnotherStay: 'Book another stay',
   bookingHandoff: 'Continue go hotel booking system make you book am well.',
+  referencePhotos: 'Example photos',
+  photoCredits: 'Who take the photos',
 };
 
 export type GuestCopy = typeof english;

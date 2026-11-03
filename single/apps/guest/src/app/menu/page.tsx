@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MenuPhotoCredits } from './photo-credits';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
@@ -227,6 +228,9 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           </section>
         ) : null}
       </section>
+      {menu.items.some((item) => item.imageUrl) ? (
+        <MenuPhotoCredits language={menu.language} />
+      ) : null}
     </main>
   );
 }

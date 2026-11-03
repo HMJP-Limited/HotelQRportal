@@ -1654,7 +1654,20 @@ input {
 }
 
 /* Keep product packshots fully visible at every card width. */
-.menu-card__image[src*='/api/v1/catalog/images/'] {
+.menu-photo-note {
+  margin: 24px 0;
+  color: inherit;
+  font-size: 0.8rem;
+  text-align: center;
+}
+.menu-photo-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.menu-card__image[src*='/api/v1/catalog/images/'],
+.item-hero[src*='/api/v1/catalog/images/'],
+.guest-image img[src*='/api/v1/catalog/images/'] {
   object-fit: contain;
   background: #fff;
   padding: 12px;

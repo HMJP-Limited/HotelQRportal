@@ -162,7 +162,12 @@ For local development, ports default to guest `3000`, API `3001`, and staff
 
 The supplied 93-item Red menu and 143-item Blue menu are kept in `red-menu.json` and
 `blue-menu.json`. Reviewed Red-menu image sources and local WebP packshots are kept in
-`product-image-sources.json` and `product-images/`; Blue-menu photos remain pending. See
+`product-image-sources.json` and `product-images/`. The shared reference library covers all 239
+existing products, including the Blue menu, with source/author/licence metadata and original
+illustrations in `product-image-vectors/` for packaging and undefined house specials. See
 [shared product catalogue and stock](../../../docs/shared-product-catalogue.md) for the admin
 workflow, stock semantics and explicit dry-run/apply importer. Use `--menu blue` to add the
 Blue menu. Both imports default to shared drafts; existing SKUs and admin edits are preserved.
+Use `scripts/import-product-images.mjs` to preview/apply missing images without replacing existing
+photos or changing review/publication, costs, prices or stock. The dashboard offers **Add image** /
+**Replace image** with a preview, optional source and shared-outlet updates.
