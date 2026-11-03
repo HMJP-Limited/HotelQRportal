@@ -133,6 +133,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/admin/menu-items/:id/stock-adjustments` | [`single/apps/api/src/catalog/catalog.controller.ts`](../single/apps/api/src/catalog/catalog.controller.ts) |
 | `PUT` | `/api/v1/admin/menu-items/:id/outlet-settings` | [`single/apps/api/src/catalog/catalog.controller.ts`](../single/apps/api/src/catalog/catalog.controller.ts) |
 | `POST` | `/api/v1/admin/menu-items/:id/image` | [`single/apps/api/src/catalog/catalog.controller.ts`](../single/apps/api/src/catalog/catalog.controller.ts) |
+| `GET` | `/api/v1/catalog/images/credits` | [`single/apps/api/src/catalog/catalog.controller.ts`](../single/apps/api/src/catalog/catalog.controller.ts) |
 | `GET` | `/api/v1/catalog/images/:id/:filename` | [`single/apps/api/src/catalog/catalog.controller.ts`](../single/apps/api/src/catalog/catalog.controller.ts) |
 | `GET` | `/api/v1/consent` | [`single/apps/api/src/consent/consent.controller.ts`](../single/apps/api/src/consent/consent.controller.ts) |
 | `POST` | `/api/v1/consent` | [`single/apps/api/src/consent/consent.controller.ts`](../single/apps/api/src/consent/consent.controller.ts) |

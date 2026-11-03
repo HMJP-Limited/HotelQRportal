@@ -16,15 +16,20 @@ function link(url, label) {
   if (!url || !['http:', 'https:'].includes(new URL(url).protocol)) return escape(label);
   return `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)}</a>`;
 }
-const images = source.images.filter((entry) => entry.status === 'ready');
+// Credit each image once without publishing the private catalogue's SKU/name mapping.
+const images = [
+  ...new Map(
+    source.images.filter((entry) => entry.status === 'ready').map((entry) => [entry.sha256, entry]),
+  ).values(),
+];
 const rows = images
   .map(
-    (entry) => `<article id="${escape(entry.sku.toLowerCase())}-${escape(entry.sha256)}">
-<h2>${escape(entry.productName ?? entry.sku)}</h2>
+    (entry) => `<article id="${escape(entry.sha256)}">
+<h2>${escape(entry.referenceTitle)}</h2>
 <p>${link(entry.sourceUrl, entry.referenceTitle)} — ${escape(entry.author ?? entry.sourceName)}.</p>
 <p>${link(entry.licenseUrl, entry.license ?? 'Product reference; respective rights holders')}. Resized and converted to WebP.</p>
 <p class="note">${escape(entry.imageKind === 'category_reference' ? 'Category reference; exact legacy product identity is awaiting confirmation.' : 'Reference image; not a photograph of the hotel’s own serving or stock.')}</p>
-<small>Reference: ${escape(entry.sku)} · ${escape(entry.sha256)}</small>
+<small>Image reference: ${escape(entry.sha256)}</small>
 </article>`,
   )
   .join('\n');
