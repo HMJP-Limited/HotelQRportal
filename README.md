@@ -21,7 +21,7 @@ A guest scans a room, table or outlet QR, browses a contextual menu, orders and 
 
 The signed QR resolves server-side to a property, outlet and optional destination. The API owns prices, idempotency and state transitions. Provider redirects are not proof of payment: authenticated callbacks and reconciliation decide settlement. Socket.IO carries realtime updates. Background processors run inside the API process in the default deployment.
 
-The [guest group setup](single/config/hotel/README.md#guest-groups-and-qr-cards) provisions Rooms (43), Restaurant (5), Inner Bar (3), Outside Pool Bar (20), and Pool Bar Inside (5), with 76 stable destination QR codes, individual images, and print-ready PDFs. Repeating setup preserves printed links and existing hotel data. All [fifteen QR card designs](docs/qr-card-designs.md) are available in the owner and staff admin selectors; Signature Evergreen is the default. Exports support A4/A5/A6 PDFs, 4961 × 6993 px PNG/JPEG images at 600 dpi, and scalable SVGs.
+The [guest group setup](single/config/hotel/README.md#guest-groups-and-qr-cards) provisions Rooms (43), Restaurant (5), Inner Bar (3), Outside Pool Bar (20), and Pool Bar Inside (5), with 76 stable destination QR codes, individual images, and print-ready PDFs. Repeating setup preserves printed links and existing hotel data. All [fifteen QR card designs](docs/qr-card-designs.md) are available in the owner and staff admin selectors; Signature Evergreen is the default. Exports support A4/A5/A6 PDFs with one full-page design per sheet, 4961 × 6993 px PNG/JPEG images at 600 dpi, and scalable SVGs. The print layouts use at least 12 pt copy at A6, high-contrast branding and protected text/QR margins.
 
 ## Applications and services
 

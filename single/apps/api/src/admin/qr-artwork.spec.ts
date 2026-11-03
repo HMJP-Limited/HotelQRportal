@@ -103,17 +103,22 @@ describe('QR production artwork', () => {
     },
     20_000,
   );
-  it('outlines untrusted labels, fits long names and never executes markup', async () => {
+  it('outlines untrusted markup without executing it', async () => {
     const svg = await buildQrSvg(
       {
         ...card,
-        label: '<script>alert("x")</script>' + '長'.repeat(100),
-        outletName: '&'.repeat(100),
+        label: '<b>Room 001</b>',
+        outletName: 'Rooms & dining',
       },
       { name: 'Other hotel' },
     );
     expect(svg).not.toContain('<script>');
     expect(svg).not.toContain('Ternopil Dew Hotel');
     await expect(rasterizeQrSvg(svg, 420)).resolves.toBeInstanceOf(Buffer);
+  });
+  it('rejects overlong or unsupported labels instead of silently shrinking or losing characters', async () => {
+    for (const label of ['W'.repeat(100), '長'.repeat(20)]) {
+      await expect(buildQrSvg({ ...card, label }, brand)).rejects.toMatchObject({ status: 400 });
+    }
   });
 });
