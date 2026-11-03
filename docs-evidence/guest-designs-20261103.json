@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "7f594112a41d3deb37e95ca7360f8171abab0a37",
+  "captureSource": "Uncommitted candidate source subsequently committed unchanged as sourceRevision; actual production-built guest application and local admin application, not mockups.",
+  "fixture": "Isolated Performance Fixture Hotel, disposable PostgreSQL 17 and Valkey 8, synthetic jollof image, no real guests or live provider transactions.",
+  "browser": "Playwright 1.55.1 Chromium, Pixel 7 context; guest viewport override recorded per image.",
+  "images": [
+    {
+      "file": "docs/images/guest-designs/express.png",
+      "design": "express",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1387,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:54:35.056762+00:00",
+      "sha256": "d993c7b9b3eb500db65f01800491a1c85deb37d643973e9f12a7a313dbdc36b8"
+    },
+    {
+      "file": "docs/images/guest-designs/boutique.png",
+      "design": "boutique",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1376,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:54:43.120891+00:00",
+      "sha256": "b55d98668105bcd7d849824a85ee4d429df9a858b11f1e81fd56e857e9870a03"
+    },
+    {
+      "file": "docs/images/guest-designs/bistro.png",
+      "design": "bistro",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1490,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:54:50.399007+00:00",
+      "sha256": "fc8a8c3519a50c5cb6ea4dba7fa2cbd252c339ccfcd6b57395d664597f1a7c49"
+    },
+    {
+      "file": "docs/images/guest-designs/gallery.png",
+      "design": "gallery",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1474,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:54:57.571122+00:00",
+      "sha256": "094fb9384c536326c744016fd6eac314672db9ddc05d55b8fbc4d9d4d8866e3d"
+    },
+    {
+      "file": "docs/images/guest-designs/garden.png",
+      "design": "garden",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1474,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:05.829254+00:00",
+      "sha256": "fc3b5f4abcaede493aebf7541456df81c6f688f72c96046a8ac0a3df1c7d74de"
+    },
+    {
+      "file": "docs/images/guest-designs/spotlight.png",
+      "design": "spotlight",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1462,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:13.072369+00:00",
+      "sha256": "fbf3e2652398151b4d8df642ec88f1b0e83001517b9b7b8a3879cd9401494576"
+    },
+    {
+      "file": "docs/images/guest-designs/concierge.png",
+      "design": "concierge",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1395,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:19.858478+00:00",
+      "sha256": "56055d4e32bf6846717068ec695a6aca1414a6d4b868066dd66bf8283d15c743"
+    },
+    {
+      "file": "docs/images/guest-designs/market.png",
+      "design": "market",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1737,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:30.175642+00:00",
+      "sha256": "000ff57e68b49487fcc2b4beb2d980af9d3d0a5985d8b4b77ff6d2953d418115"
+    },
+    {
+      "file": "docs/images/guest-designs/mosaic.png",
+      "design": "mosaic",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1363,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:41.647825+00:00",
+      "sha256": "0016f93d68ccfb3a0db5a2be97fdbb105527d94802a3286ca439796e0439f71e"
+    },
+    {
+      "file": "docs/images/guest-designs/resort.png",
+      "design": "resort",
+      "kind": "running application screenshot",
+      "route": "/menu",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pixelWidth": 390,
+      "pixelHeight": 1610,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:55:50.375965+00:00",
+      "sha256": "fa85a16d0f550a1431244175574abb3d54131ac6a0e8897c178a8782083d1504"
+    },
+    {
+      "file": "docs/images/guest-designs/admin-settings.png",
+      "design": "admin-settings",
+      "kind": "running application screenshot",
+      "route": "/configuration",
+      "viewport": {
+        "width": 412,
+        "height": 915
+      },
+      "pixelWidth": 330,
+      "pixelHeight": 3058,
+      "scale": "css",
+      "capturedAt": "2026-11-03T10:56:15.120360+00:00",
+      "sha256": "4961820e86641fd3655c22e0dcf536976fd8d451fd14ef9cd27fed6de359b8d7"
+    }
+  ]
+}

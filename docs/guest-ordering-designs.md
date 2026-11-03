@@ -44,3 +44,22 @@ Regression coverage lives in:
 - `single/e2e/guest-designs.spec.ts`: real MFA, admin saves and guest cash orders through each design, photos, quantities, totals, tracking, receipts and outlet inheritance.
 
 Use the disposable database, named application origins, real MFA fixture credentials and signed seed URL described in [testing](testing-and-evidence.md). The test image is synthetic jollof photography served only for the corresponding disposable fixture dish. Local cash orders do not prove external payment settlement or production readiness.
+
+## Running application screenshots
+
+These captures use disposable hotel data and the real application. Missing catalog photos deliberately show placeholders; only the synthetic jollof fixture has a photo. The [manifest](../docs-evidence/guest-designs-20261103.json) records source revision, viewport, capture time and image hashes.
+
+![Garden customer menu](images/guest-designs/garden.png)
+
+- [Express screenshot](images/guest-designs/express.png)
+- [Boutique screenshot](images/guest-designs/boutique.png)
+- [Bistro screenshot](images/guest-designs/bistro.png)
+- [Gallery screenshot](images/guest-designs/gallery.png)
+- [Garden screenshot](images/guest-designs/garden.png)
+- [Spotlight screenshot](images/guest-designs/spotlight.png)
+- [Concierge screenshot](images/guest-designs/concierge.png)
+- [Market screenshot](images/guest-designs/market.png)
+- [Mosaic screenshot](images/guest-designs/mosaic.png)
+- [Resort screenshot](images/guest-designs/resort.png)
+
+![Hotel Super Admin customer design settings](images/guest-designs/admin-settings.png)
