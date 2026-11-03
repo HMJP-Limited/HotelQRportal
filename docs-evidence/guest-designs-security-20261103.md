@@ -26,3 +26,15 @@ This follow-up supersedes the dependency-audit blocker in the initial design rep
 The previous initial contract test count included generated duplicate spec files. Production contract builds now exclude specs; the current source test count is reported above.
 
 The live candidate combines this PR with the hotel's already deployed catalog, staff-access, QR artwork and staff interface changes. It is not a replacement of the hotel with the older GitHub main snapshot. Private database backups, runtime environment files and raw authentication traces are excluded from Git. No payment-provider certification is claimed by these local cash-order tests.
+
+## Live deployment
+
+The user explicitly selected the live hotel. API, guest and edge were deployed on 3 November 2026 at approximately **13:11 UTC**, preserving PostgreSQL, Valkey, object storage, the tunnel, operational environment and the latest staff interface styling. All three services passed health checks. Every release migration was already applied; no live schema change or bootstrap was run.
+
+The locally built images are `hotelqr/api:guest-designs-secure-20261103`, `hotelqr/guest:guest-designs-secure-20261103` and `hotelqr/edge:guest-designs-secure-20261103`. Combined-source snapshot: `7d46043` (archived privately with the release rather than pushed over unrelated repository work). The server release manifest records full image identities, container identities, timestamps, private rollback references and the source bundle. A fresh database dump and immutable prior-image tags were saved before the update. Normal Compose image selections are persisted in the deployment environment.
+
+The authenticated owner settings page is [Customer ordering designs](https://qr-admin.ternopildew.ltd.ng/settings/guest-ordering). An ordinary signed hotel QR with `?next=designs` opens the customer gallery. Existing admin credentials and MFA remain required. Previews do not save configuration, but orders placed from the live gallery are real.
+
+At verification, **Palm Court has three published items without photo URLs**. The other customer outlets have no active catalogue entries; some products require review. The provided customer test entry therefore uses the existing Palm Court QR. Photo areas show the documented placeholder until an administrator supplies a dish photo. Other outlets' items were not activated, repriced or approved as part of this deployment. Photo rendering and editing were exercised with actual image files in the isolated exact-image browser test.
+
+These checks cover this release and its tested paths. They do not certify external payment settlement, tax-provider onboarding or the broader roadmap's external acceptance gates.

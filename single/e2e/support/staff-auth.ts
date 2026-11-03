@@ -37,15 +37,17 @@ export async function signInStaff(page: Page) {
   const emailInput = page.getByLabel('Email');
   await gotoNamedPage(page, `${staffBase}/login`, emailInput);
   await emailInput.fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.locator('input[name="password"]').fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
   const enrollment = page.locator('.staff-auth-enrollment code');
   const code = (await enrollment.count())
-    ? totp((await enrollment.innerText()).trim())
+    ? totp((await enrollment.textContent())!.trim())
     : await fixtureStaffMfaCode(databaseUrl, email);
   await page.locator('input[name="mfaCode"]').fill(code);
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page
+    .getByRole('button', { name: /^(Sign in|Confirm authenticator|Verify and sign in)$/ })
+    .click();
   const recoveryConfirmation = page.getByRole('button', {
     name: 'I have stored these safely',
   });
@@ -54,7 +56,14 @@ export async function signInStaff(page: Page) {
   // response. Wait for either valid post-authentication state before deciding
   // whether the one-time acknowledgement is required.
   await expect(recoveryConfirmation.or(welcome)).toBeVisible({ timeout: 10_000 });
-  if (await recoveryConfirmation.isVisible()) await recoveryConfirmation.click();
+  if (await recoveryConfirmation.isVisible()) {
+    const acknowledgement = page.getByRole('checkbox', {
+      name: 'I have saved these recovery codes somewhere safe.',
+    });
+    if (await acknowledgement.isVisible()) await acknowledgement.check();
+    await recoveryConfirmation.click();
+  }
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
   await expect(welcome).toBeVisible({ timeout: 10_000 });
 }
 

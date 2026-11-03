@@ -97,6 +97,7 @@ services:
     restart: unless-stopped
     environment:
       API_URL: http://hotelqrportal-api:3001
+      SUPERADMIN_PUBLIC_ORIGIN: ${SUPERADMIN_PUBLIC_ORIGIN:-}
     depends_on:
       api:
         condition: service_started

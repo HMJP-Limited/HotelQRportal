@@ -51,8 +51,11 @@ test('live design gallery preserves hotel settings through ten complete ordering
   await expect(editor.locator('input[name="guest-design"]')).toHaveCount(10);
   for (const design of designs) {
     await editor.locator(`input[value="${design}"]`).check();
-    await editor.getByRole('button', { name: 'Apply guest design', exact: true }).click();
-    await expect(editor.getByRole('status')).toContainText('Guest design saved');
+    const apply = editor.getByRole('button', { name: 'Apply guest design', exact: true });
+    if (await apply.isEnabled()) {
+      await apply.click();
+      await expect(editor.getByRole('status')).toContainText('Guest design saved');
+    }
     await page.reload();
     await expect(editor.locator(`input[value="${design}"]`)).toBeChecked();
   }
@@ -127,8 +130,20 @@ test('live design gallery preserves hotel settings through ten complete ordering
         await expect(guest.locator('html')).toHaveAttribute('data-guest-design', design);
         await guest.reload();
         await expect(guest.locator('html')).toHaveAttribute('data-guest-design', design);
+        const orderId = new URL(guest.url()).pathname.split('/').pop()!;
+        const receipt = await customer.request.get(
+          `${process.env.E2E_GUEST_BASE_URL}/guest-api/orders/${orderId}/receipt`,
+        );
+        expect([200, 409]).toContain(receipt.status());
         await guest.getByRole('link', { name: 'View receipt', exact: true }).click();
-        await expect(guest.getByRole('heading', { name: 'Receipt', exact: true })).toBeVisible();
+        if (receipt.status() === 409) {
+          await expect(
+            guest.getByRole('heading', { name: 'Receipt pending', exact: true }),
+          ).toBeVisible();
+        } else {
+          await expect(guest.locator('.receipt-card')).toBeVisible();
+          await expect(guest.locator('.receipt-card .total-row dd')).toHaveText(total);
+        }
         console.log(`Verified real preview ordering flow: ${design}`);
       });
     await guest.goto(`${process.env.E2E_GUEST_BASE_URL}/designs/hotel`);

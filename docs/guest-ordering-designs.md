@@ -74,3 +74,7 @@ These captures use disposable hotel data and the real application. Missing catal
 ## Security maintenance
 
 The follow-up [security and live-release report](../docs-evidence/guest-designs-security-20261103.md) supersedes the initial dependency-audit blocker. Dependency audit overrides and runtime image patches remain enforced; no audit threshold or authentication rule was disabled.
+
+## Current hotel release
+
+The ten-design release is deployed at `order.ternopildew.com`, with owner settings at `qr-admin.ternopildew.ltd.ng/settings/guest-ordering`. The supplied test QR uses Palm Court's existing published menu. Its three items currently have no photo URLs, so they display placeholders; other outlets' catalogue items remain inactive or pending review. An administrator can add photographs and activate reviewed items through the normal catalogue controls. Deployment did not approve draft product prices or change availability.
