@@ -1,0 +1,49 @@
+{
+  "propertyName": "Ternopil Dew Hotel & Suite",
+  "verifiedOn": "2026-11-03",
+  "purpose": "Reviewed high-resolution defaults for the admin-managed branding kit and QR exports. Future admin replacements remain authoritative.",
+  "assets": [
+    {
+      "kind": "logo",
+      "file": "primary-logo.png",
+      "width": 3000,
+      "height": 1026,
+      "format": "png",
+      "transparent": true,
+      "sha256": "30696ec046356d09b25c1e5889d91edeee015d8a4d5f7be9eb8f41cd10e43181",
+      "sourcePage": "https://www.ternopildew.com/",
+      "sourceUrl": "https://www.ternopildew.com/brand/01a00ac7-a4ad-719f-acff-e03b40b3e1b2",
+      "sourceSha256": "6124358c4a3787fb010487320c495badc4cf75abed4a002ecd39d63a30154918",
+      "vectorMaster": "../../../apps/api/assets/qr/ternopil-dew-logo.svg",
+      "derivation": "Rasterized directly from the official SVG at the stated pixel width; aspect ratio preserved."
+    },
+    {
+      "kind": "logo_dark",
+      "file": "light-logo.png",
+      "width": 3000,
+      "height": 1026,
+      "format": "png",
+      "transparent": true,
+      "sha256": "beb6bd5b539759166cb3823e4922bda5f4c645780de3e520ed45b659d79b4d07",
+      "sourcePage": "https://www.ternopildew.com/",
+      "sourceUrl": "https://www.ternopildew.com/brand/01a00ac9-104c-70c8-a6bd-5a735f44bfcc",
+      "sourceSha256": "f866434acbf2c976cd9288b6cb2e20ab8eb359d6c48e668eee397e7f7ecd714a",
+      "vectorMaster": "../../../apps/api/assets/qr/ternopil-dew-logo-light.svg",
+      "derivation": "Rasterized directly from the official SVG at the stated pixel width; aspect ratio preserved."
+    },
+    {
+      "kind": "icon",
+      "file": "seal-icon.png",
+      "width": 1024,
+      "height": 1024,
+      "format": "png",
+      "transparent": true,
+      "sha256": "3b91251273f2487ac02557525e573b1a5111bd4a81e43de98cbe70873704d927",
+      "sourcePage": "https://www.ternopildew.com/",
+      "sourceUrl": "https://www.ternopildew.com/brand/01a00ac7-a4ad-719f-acff-e03b40b3e1b2",
+      "sourceSha256": "6124358c4a3787fb010487320c495badc4cf75abed4a002ecd39d63a30154918",
+      "vectorMaster": "seal-icon.svg",
+      "derivation": "Official primary SVG seal group, with its layout-only outer translate/scale removed; native 1024 \u00d7 1024 viewBox. No artwork redrawn."
+    }
+  ]
+}
