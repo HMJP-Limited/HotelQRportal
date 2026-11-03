@@ -224,6 +224,14 @@ contrast meets the 4.5:1 digital preflight threshold. The 24 QR integration chec
 real-guard HTTP acceptance and ten desktop/mobile admin/download checks also passed.
 The shared outlining helper retains the existing staff ID artwork behavior.
 
+The repeatable proof run measured 10,707 text runs across all fifteen styles and 76
+locations plus the generic outlet: the minimum was 12.76 pt at A6 with at least 5.85 mm
+of text inset on that face. Independent PDFium/ZXing checks passed for 225 rendered
+A4/A5/A6 pages and 30 PNG/JPEG exports. Each page contained one upright QR with the
+expected destination. Images retained 4961 × 6993 pixels and 600 dpi; JPEG quantization
+and 4:4:4 sampling matched quality 100. The fifteen individual A6 samples matched the
+corresponding pages of the combined review PDF, and their ZIP passed integrity checks.
+
 The exact packaged API completed a full 43-room gradient JPEG archive and A4 PDF
 inside a two-CPU container with a 1 GiB memory limit and swap disabled. The process
 peaked at approximately 621 MiB; the JPEG archive was approximately 127 MiB and began
@@ -261,6 +269,14 @@ services and authentication guards retained their deployed SHA-256 hashes. Nativ
 checks and desktop/mobile download checks passed against that exact package. The rollout
 preserved every QR record and saved design/revision, and required no database migration.
 The maintained source supports A6 in subsequent normal builds.
+
+The print-legibility rollout on the same date replaced only the artwork and shared text
+modules in an overlay on the current API image, adding the cropped monogram and the
+bundled Medium display font. The deployed PDF generator, export/authentication services,
+API environment, QR records and saved design/revision values were preserved. Readiness
+passed and the public admin settings endpoint continued rejecting unauthenticated access.
+The native 43-room batch checks ran against that exact image before release. No database
+migration, guest application or edge restart was required.
 
 Build the normal API/edge images so native SVG rendering and licensed assets are packaged
 for the target operating system. The API package allowlist includes `dist`, `prisma` and
