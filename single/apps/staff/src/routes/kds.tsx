@@ -1,4 +1,4 @@
-import { useWorkspaceScope } from '../lib/workspace-scope.js';
+import { useWorkspaceScope, validateWorkspaceSearch } from '../lib/workspace-scope.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -14,6 +14,7 @@ import type { OfflineOperation } from '../lib/offline-queue.js';
 import { createRequestId } from '../lib/request-id.js';
 
 export const Route = createFileRoute('/kds')({
+  validateSearch: validateWorkspaceSearch,
   beforeLoad: () => {
     if (!isAuthenticated()) throw redirect({ to: '/login' });
   },
@@ -74,6 +75,8 @@ type KitchenStation = 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
 const queueKey = 'hotelqr.kds.offline-actions.v1';
 
 function KdsPage() {
+  const requestedOutlet = Route.useSearch().outletId;
+  const navigate = Route.useNavigate();
   const client = useQueryClient();
   const [outletId, setOutletId] = useState('');
   const [station, setStation] = useState<'all' | KitchenStation>('all');
@@ -85,8 +88,11 @@ function KdsPage() {
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
-    if (!outletId && outlets.data?.[0]) setOutletId(outlets.data[0].id);
-  }, [outletId, outlets.data]);
+    if (requestedOutlet && outlets.data?.some((outlet) => outlet.id === requestedOutlet))
+      setOutletId(requestedOutlet);
+    else if (!outlets.data?.some((outlet) => outlet.id === outletId))
+      setOutletId(outlets.data?.[0]?.id ?? '');
+  }, [requestedOutlet, outlets.data]);
   const tickets = useQuery({
     queryKey: ['kds', outletId],
     queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds`),
@@ -201,7 +207,14 @@ function KdsPage() {
       <div className="scope-bar">
         <label>
           Outlet
-          <select value={outletId} onChange={(event) => setOutletId(event.target.value)}>
+          <select
+            value={outletId}
+            onChange={(event) => {
+              const selected = event.target.value;
+              setOutletId(selected);
+              void navigate({ search: { outletId: selected }, replace: true, resetScroll: false });
+            }}
+          >
             {(outlets.data ?? []).map((outlet) => (
               <option key={outlet.id} value={outlet.id}>
                 {outlet.nameI18n.en ?? Object.values(outlet.nameI18n)[0]}

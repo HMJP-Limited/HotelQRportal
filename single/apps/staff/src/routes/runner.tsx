@@ -1,4 +1,4 @@
-import { useWorkspaceScope } from '../lib/workspace-scope.js';
+import { useWorkspaceScope, validateWorkspaceSearch } from '../lib/workspace-scope.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -7,6 +7,7 @@ import { currentUser, isAuthenticated } from '../lib/auth.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
 
 export const Route = createFileRoute('/runner')({
+  validateSearch: validateWorkspaceSearch,
   beforeLoad: () => {
     if (!isAuthenticated()) throw redirect({ to: '/login' });
   },
@@ -84,6 +85,8 @@ const serviceRequestLabels: Record<ServiceRequest['type'], string> = {
 };
 
 function RunnerPage() {
+  const requestedOutlet = Route.useSearch().outletId;
+  const navigate = Route.useNavigate();
   const client = useQueryClient();
   const user = currentUser();
   const [outletId, setOutletId] = useState('');
@@ -94,8 +97,11 @@ function RunnerPage() {
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
-    if (!outletId && outlets.data?.[0]) setOutletId(outlets.data[0].id);
-  }, [outletId, outlets.data]);
+    if (requestedOutlet && outlets.data?.some((outlet) => outlet.id === requestedOutlet))
+      setOutletId(requestedOutlet);
+    else if (!outlets.data?.some((outlet) => outlet.id === outletId))
+      setOutletId(outlets.data?.[0]?.id ?? '');
+  }, [requestedOutlet, outlets.data]);
   const scopeOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   useWorkspaceScope({
     propertyId: scopeOutlet?.propertyId,
@@ -193,7 +199,14 @@ function RunnerPage() {
       <div className="scope-bar">
         <label>
           Outlet
-          <select value={outletId} onChange={(event) => setOutletId(event.target.value)}>
+          <select
+            value={outletId}
+            onChange={(event) => {
+              const selected = event.target.value;
+              setOutletId(selected);
+              void navigate({ search: { outletId: selected }, replace: true, resetScroll: false });
+            }}
+          >
             {(outlets.data ?? []).map((outlet) => (
               <option key={outlet.id} value={outlet.id}>
                 {outlet.nameI18n.en ?? Object.values(outlet.nameI18n)[0]}

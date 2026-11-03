@@ -2,6 +2,8 @@ import { createRootRouteWithContext, Outlet, useRouterState } from '@tanstack/re
 import type { QueryClient } from '@tanstack/react-query';
 import { currentUser } from '../lib/auth.js';
 import { StaffShell } from '../components/staff-shell.js';
+import { useLayoutEffect } from 'react';
+import { initializeStaffAppearance } from '../lib/appearance.js';
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -9,8 +11,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({ component: Ro
 function RootLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const user = currentUser();
-  if (!user || ['/login', '/setup', '/activate', '/sso/callback'].includes(pathname))
-    return <Outlet />;
+  const publicPage = !user || ['/login', '/setup', '/activate', '/sso/callback'].includes(pathname);
+  useLayoutEffect(() => {
+    if (publicPage) initializeStaffAppearance();
+  }, [publicPage, pathname]);
+  if (publicPage) return <Outlet />;
   return (
     <StaffShell user={user}>
       <Outlet />

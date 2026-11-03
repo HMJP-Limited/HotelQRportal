@@ -1,16 +1,31 @@
 # Staff portal themes
 
-The staff portal provides **Slate Operations** (light surfaces and navy navigation) and **Graphite Night** (dark surfaces and an order-card overview). Slate Operations is the default for existing hotels.
+The staff portal provides nine dashboard designs in three directions, plus the original two themes for existing installations. Slate Operations remains the default until a super admin saves a different choice.
 
-Hotel super admins can select and save the active theme in either:
+| Direction          | Designs                                         | Navigation and order views                                               |
+| ------------------ | ----------------------------------------------- | ------------------------------------------------------------------------ |
+| Refined Operations | Command Desk, Service Workspace, Minimal Ledger | Full sidebar/register, icon rail/service board, compact sidebar/register |
+| Warm Hospitality   | Courtyard, Concierge, Heritage Desk             | Forest sidebar/cards, ivory sidebar/register, forest icon rail/register  |
+| Modern Graphite    | Night Shift, Dispatch, Focus Console            | Full sidebar/register, icon rail/service board, compact sidebar/register |
+| Original themes    | Slate Operations, Graphite Night                | Refreshed light register and original dark order cards                   |
+
+The nine identifiers are `command_desk`, `service_workspace`, `minimal_ledger`, `courtyard`, `concierge`, `heritage_desk`, `night_shift`, `dispatch`, and `focus_console`. The original identifiers `slate_operations` and `graphite_night` remain valid.
+
+Hotel super admins select and save the active theme in:
 
 - QR Admin → Settings → Portal Appearance. The old staff settings URL displays the new portal location.
 
 The setting applies to all properties in the super admin's hotel scope. It is stored in the database, not as a personal browser preference. Existing staff sessions refresh it every 30 seconds while visible and on window focus. A per-user browser cache prevents unnecessary flashes and retains the last successful theme if the settings service becomes unavailable. The page reports refresh failures and allows retrying. New staff sessions obtain the setting from the API.
 
-Selecting an option does not activate it until Save succeeds. Failed saves retain the selection. General staff and property administrators may read the theme but cannot change it. Authenticated `GET /api/v1/staff/appearance` returns the saved theme. `PUT` requires a property-wide `group_admin` assignment, accepts only the two supported identifiers, and atomically records `staff_portal.theme_changed` audit events with the change. Other hotels and ordinary role assignments are excluded from the write scope. Newly created properties inherit their group's theme.
+Selecting an option does not activate it until Save succeeds. Failed saves retain the selection. General staff and property administrators may read the theme but cannot change it. Authenticated `GET /api/v1/staff/appearance` returns the saved theme. `PUT` requires a property-wide `group_admin` assignment, accepts only the eleven supported identifiers, and atomically records `staff_portal.theme_changed` audit events with the change. Other hotels and ordinary role assignments are excluded from the write scope. Newly created properties inherit their group's theme.
 
-Both themes cover the staff application shell, forms, tables, kitchen and runner surfaces, finance, staff management, settings, drawers, validation messages, and security confirmation dialogs. Authentication screens retain their independent visual designs.
+All themes cover the staff application shell, operational and management workspaces, forms, tables, kitchen and runner surfaces, finance, account security, drawers and validation messages. QR Admin and authentication screens retain their independent visual designs.
+
+The dashboard uses real property service data and preserves role-scoped access. Filters include ready orders, both at-risk and delayed priorities, outlet and free-text search. Order drawers show item details. Order registers/cards and service boards share the same data and controls. Show more exposes every matching order rather than silently truncating a busy service queue. A cached theme survives route changes and temporary settings outages. Full/compact sidebars and icon rails remain fixed on desktop; tablet and phone navigation uses the existing accessible drawer. Icon navigation retains accessible names, native tooltips, a language picker and account-security access.
+
+Apply `20261103160000_staff_dashboard_designs` before exposing the new QR Admin choices. It extends the database check constraint and preserves the active value. Deploy the API/contracts, staff and QR Admin bundles together. Rolling back to an older API requires first selecting an original theme, since older code cannot parse new identifiers.
+
+Run `pnpm test:staff-designs` from `single/` for the QR Admin save/retry/reload flow, nine responsive dashboard interaction flows, live theme refresh, role restrictions and route-wide layout/contrast checks. The matrix includes 320, 390, 768, 1024 and 1440px widths, order drawers and outlet forms. `STAFF_DESIGN_BROWSER=firefox` or `STAFF_DESIGN_BROWSER=webkit` selects the alternative engine; install the Playwright browser runtimes first. Touch/RTL checks use Chromium's mobile emulation. API persistence and audit/tenant checks are in `apps/api/src/superadmin/staff-appearance.integration.spec.ts`; run these only against a disposable migrated database. `scripts/staff-theme-http-check.mjs` additionally exercises real HTTP authentication, validation and owner-only updates for every new theme and requires an isolated `hotelqr_theme_*` database.
 
 The twelve staff authentication themes have independent form palettes and responsive layouts. Graphite Security uses a dark palette; the other eleven use light form surfaces. On narrow screens, decorative panels give way to the form; headings, long hotel names, inputs and recovery codes remain within the available width. The owner portal uses a compact brand header below 1000px, with the authenticator QR code scaling within its panel. Inputs remain at least 16px to avoid mobile browser focus zoom.
 
@@ -18,28 +33,46 @@ Staff password and badge sign-in transition to a separate authenticator form for
 
 Run `pnpm test:auth-responsive` from `single` to verify credentials, passkey failures, badge MFA, enrollment, recovery codes, activation/reset links, setup and SSO states at 320×568, 390×844, 768×1024, 1024×768, 1440×900 and 844×390, plus an intermediate-width sweep from 360px to 1920px. The suite checks overflow, clipped text, input sizing, auth palette isolation and automated accessibility for the four sign-in themes. It runs in CI alongside the owner authentication flow tests.
 
-The overview uses real, existing property-scoped service data for authorized managers and administrators, refreshed every 15 seconds. Slate shows a table; Graphite shows order cards. Both offer filters and order details, with the full service board linked for operational actions. Other staff receive role-appropriate workspace links. Missing data is shown as unavailable rather than fabricated zero totals; failed refreshes identify retained snapshots.
+The overview uses real, existing property-scoped service data for authorized managers and administrators, refreshed every 15 seconds. The original Slate theme shows a table; the original Graphite theme shows order cards. All designs offer filters and order details, with the full service board linked for operational actions. Other staff receive role-appropriate workspace links. Missing data is shown as unavailable rather than fabricated zero totals; failed refreshes identify retained snapshots.
 
-Verification includes database tests for persistence, role enforcement, hotel isolation, inheritance and audit records; desktop/mobile browser tests for both themes, failed saves, independent sessions, filters, dialogs and automated accessibility checks. These checks establish feature behavior, not certification of the entire platform or its external payment integrations.
+Verification includes database tests for persistence, role enforcement, hotel isolation, inheritance and audit records; desktop/mobile browser tests for all dashboard designs, failed saves, independent sessions, filters, dialogs and automated accessibility checks. These checks establish feature behavior, not certification of the entire platform or its external payment integrations.
 
 Deployment requires the additive `20261002150000_staff_portal_theme` Prisma migration before starting the new API. The database constraint restricts the saved identifiers. Deploy the API, shared contracts, staff bundle and super admin bundle together. Old application code can continue operating with the additive column present.
 
 The Caddy WAF explicitly permits PUT on the exact appearance resource; authentication, authorization, request inspection and method enforcement elsewhere remain enabled. The default CRS method list excludes PUT; see the [official CRS configuration](https://github.com/coreruleset/coreruleset/blob/main/crs-setup.conf.example). Public smoke checks must reach the API's authentication response for PUT, not just verify that GET loads.
 
+## Slate Operations refresh
+
+Slate Operations retains the `slate_operations` identifier and the existing hotel-wide selection. Its daylight palette now uses a light slate sidebar, cobalt navigation accents, white panels and a prominent dark slate active-order metric. The fixed header and sidebar, profile menu, notifications and page search remain available across staff pages. Shared forms, tables, operational tickets, drawers and security dialogs use the refreshed palette and component geometry.
+
+The dashboard places the service register beside a priority rail on wide screens, with both panels reflowing on tablet and phone layouts. It offers three clear queue filters (All, Attention, Ready), the existing search/outlet selector, and a direct link to the service board. Outlet health rows are now toggle buttons: choosing an outlet scopes the queue and metrics, updates the outlet selector and moves keyboard focus to the service register. Choosing it again clears that outlet scope. Delayed and at-risk priorities have distinct labelled status treatments.
+
+The QR Admin gallery's existing Slate card describes the new layout and shows its light navigation and primary metric. Authentication designs remain independent. Deploy the staff and QR Admin web bundles together; this refresh requires no migration, API restart or saved-theme change. Existing open tabs receive the new bundle when reloaded.
+
+`staff-designs-e2e/slate.spec.ts` checks queue filtering, outlet toggles and focus, native order/outlet dialogs, seven viewport configurations including landscape, shared-page contrast and the QR Admin card. The refreshed dashboard and admin card are also checked in Firefox and WebKit. Original-theme and representative light/dark theme regressions retain coverage in the existing suites.
+
+## Graphite Night refresh
+
+Graphite Night retains the `graphite_night` identifier and its existing admin selection. Charcoal layers now distinguish navigation, page surfaces, panels and cards; mint accents identify actions and selected filters. The dashboard uses a unified metric strip, a responsive service-card grid and a separate priority/outlet rail. Cards show destination, outlet, two item lines, an additional-item count when needed, a labelled service status, elapsed time and an explicit View order action. Full item details remain in the native order drawer.
+
+The three queue filters (All, Attention, Ready) work alongside search and outlet selection. Outlet rows toggle the queue scope and move keyboard focus to the service queue, while Open service board links to operational controls. Shared staff forms, menus, tables, kitchen/runner surfaces and dialogs inherit the same dark palette. QR Admin's Graphite card shows the new palette and metric/card treatment. Staff authentication themes retain their independent appearance.
+
+This refresh changes the staff and QR Admin web bundles only: no migration or API restart is required. The active hotel theme is retained during release. `staff-designs-e2e/graphite.spec.ts` covers the dashboard, item summaries and full details, keyboard focus, seven viewport configurations, shared-page contrast and the admin preview; Firefox, WebKit and original-theme regression checks supplement Chromium coverage.
+
 ## Additional staff authentication designs
 
 Eight designs from the ten-option staff auth preview are implemented with their original numbering:
 
-| Preview | Identifier | Design |
-| --- | --- | --- |
-| 1 | `slate_access` | Slate Access |
-| 2 | `hospitality_sand` | Hospitality Sand |
-| 3 | `graphite_security` | Graphite Security |
-| 4 | `quiet_focus` | Quiet Focus |
-| 5 | `shift_desk` | Shift Desk |
-| 7 | `sage_courtyard` | Sage Courtyard |
-| 8 | `ivory_identity` | Ivory Identity |
-| 10 | `access_hub` | Access Hub |
+| Preview | Identifier          | Design            |
+| ------- | ------------------- | ----------------- |
+| 1       | `slate_access`      | Slate Access      |
+| 2       | `hospitality_sand`  | Hospitality Sand  |
+| 3       | `graphite_security` | Graphite Security |
+| 4       | `quiet_focus`       | Quiet Focus       |
+| 5       | `shift_desk`        | Shift Desk        |
+| 7       | `sage_courtyard`    | Sage Courtyard    |
+| 8       | `ivory_identity`    | Ivory Identity    |
+| 10      | `access_hub`        | Access Hub        |
 
 All eight cover password sign-in, separate MFA verification, QR enrollment, recovery-code download/acknowledgment, invited-account activation, password reset, ownership setup handoff and SSO callbacks. Passkeys, badge/PIN and company SSO are offered only when enabled by the server. Quiet Focus progressively collects email and password; Shift Desk starts with badge access when enabled; Sage Courtyard exposes method tabs; Access Hub offers a method chooser. Graphite Security always uses its dark palette; the other seven use their own light palettes independently of the dashboard setting.
 
@@ -51,7 +84,6 @@ Apply migration `20261103090000_staff_auth_themes` before deploying the API. The
 
 The responsive Playwright suite includes all eight additional designs at six viewport sizes. `scripts/staff-auth-theme-http-check.mjs` exercises the built controller with real authentication/authorization guards and an isolated `hotelqr_theme_*` database. Never run database acceptance tests against the live hotel database.
 
-
 ## Aura refresh
 
 Aura retains the `aura` identifier and the saved active-theme setting. It now uses a lavender and mint welcome panel, a focused white account card, a single hotel identity header, restrained typography, consistent line icons and visible keyboard focus. On tablet and phone widths, the decorative welcome panel gives way to the account form. Form fields retain 16px text and primary action buttons are at least 44px high. The design keeps its light palette independently of the dashboard's appearance.
@@ -59,7 +91,6 @@ Aura retains the `aura` identifier and the saved active-theme setting. It now us
 The same Aura frame covers password and badge sign-in, separate authenticator verification, QR enrollment with a manual-key fallback, recovery-code saving, invitation/password-reset links, setup handoff and SSO callbacks. MFA stages remove email/password or badge/PIN fields; Back clears retained credentials. Password visibility is available on the sign-in form, and newly issued recovery codes require acknowledgment before continuing. Decorative artwork is static, and form transitions respect reduced-motion preferences.
 
 Aura has a preview card in the admin authentication selector, with a link to `/login?theme=aura`. No migration or API restart is required for this visual refresh; deploy the staff and super-admin web bundles together. The twelve supported authentication identifiers are unchanged.
-
 
 ## Scan refresh
 
@@ -69,7 +100,6 @@ Password sign-in, separate MFA verification, QR enrollment, recovery codes, acti
 
 Scan has its own preview card in both admin authentication selectors. The twelve supported identifiers are unchanged. This refresh requires the staff and super-admin web bundles only; no migration, API restart or active-theme setting change is needed. Camera behavior is tested with browser API fixtures; live checks cover rendering and navigation without signing in or accessing a physical camera.
 
-
 ## Prompt refresh
 
 Prompt retains the `prompt` identifier and its progressive sign-in flow. Its warm ivory canvas, restrained serif headings, white account card and persistent progress indicator guide staff through one question at a time. The decorative editorial column gives way to the form on narrow screens. A single hotel header, 16px form input text, 48px primary actions and visible keyboard focus cover all screen sizes independently of the dashboard palette.
@@ -77,7 +107,6 @@ Prompt retains the `prompt` identifier and its progressive sign-in flow. Its war
 The first step validates the email address locally; pressing Enter or Continue advances to password entry without submitting an authentication request. The password step displays the selected email, offers password visibility and lets staff change email. Returning to email removes the password field and clears its value. MFA uses a separate form, and Back clears credentials and returns to the first step. Verification is required according to the account's server policy. Enabled passkey, badge/PIN and company SSO options appear on the email step. Method changes clear method-specific errors, and badge entry has appropriate badge/PIN labels.
 
 Enrollment, recovery-code saving, account invitations, password reset, setup handoff and SSO callback states share the Prompt design. The admin selectors now show Prompt as a preview card alongside Aura, Scan and the eight selected designs. Workspace remains available as the twelfth layout. Deploy the staff and super-admin web bundles together; no migration, API restart or active-theme setting write is needed for this refresh.
-
 
 ## Workspace refresh
 
@@ -88,7 +117,6 @@ The overview contains static service categories and abstract rows, with a role-b
 Workspace now shares the modern authentication components for password visibility, passkeys, badge/PIN, separate MFA verification, QR enrollment/manual-key fallback, recovery-code saving, invitations, password reset, setup handoff and SSO callbacks. MFA removes the identity/password or badge/PIN inputs; Back clears retained credentials. Recovery codes require acknowledgment before continuing. Server capability flags control the available sign-in methods.
 
 Both admin selectors now display all twelve themes as preview cards, including Workspace. The supported identifiers, hotel-wide saved choice and role restrictions are unchanged. Deploy the staff and super-admin web bundles together; no migration, API restart or active-theme setting write is required.
-
 
 ## Slate Access refresh
 
@@ -139,7 +167,6 @@ Enabled passkey, badge/PIN and company sign-in methods retain their server-contr
 Access Hub retains the `access_hub` identifier and preview number 10. Clear blue entry cards present work email, enabled passkeys and enabled staff badges, with consistent icons and directional cues. Cards form a horizontal row on desktop and a vertical list on smaller screens. Selecting email or badge opens a compact account card; only the relevant fields and a return-to-chooser action remain. The hotel identity appears once, inputs use 16px text, primary actions are 48px high and keyboard focus remains visible independently of dashboard appearance.
 
 Choosing email or badge does not submit authentication. Returning to the chooser removes password/PIN fields, clears method errors and restores masked entry. Passkey requests disable the chooser and show progress text. Disabled methods are omitted; an email-only configuration bypasses the chooser and retains company sign-in when enabled. MFA, QR enrollment, recovery codes, invitations/reset, setup and company callbacks share the layout. Admin preview and saved-choice behavior remain supported. This web-only refresh requires no migration, API restart or active-theme write.
-
 
 ## Authentication production browser audit
 

@@ -88,6 +88,11 @@ for (const theme of ['slate_operations', 'graphite_night'])
       await page.getByRole('button', { name: 'Menu', exact: true }).click();
       const drawer = page.getByRole('dialog', { name: 'Staff navigation', exact: true });
       await expect(drawer).toBeVisible();
+      await page.keyboard.press('Control+k');
+      await expect(
+        page.getByRole('dialog', { name: 'Search pages', exact: true }),
+      ).not.toBeVisible();
+      await expect(drawer).toBeVisible();
       await expect(drawer.getByRole('link', { name: 'Overview', exact: true })).toBeVisible();
       await page.keyboard.press('Tab');
       expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -143,6 +148,9 @@ for (const theme of ['slate_operations', 'graphite_night'])
         .getByRole('textbox', { name: 'Find a page' })
         .or(search.getByRole('searchbox', { name: 'Find a page' })),
     ).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(search.getByRole('link', { name: /My account security/ })).toBeFocused();
+    await page.getByLabel('Find a page').focus();
     await page.getByLabel('Find a page').fill('QR');
     await expect(search.getByRole('link', { name: /Print QR Cards/ })).toBeVisible();
     await fits(page);
@@ -221,4 +229,92 @@ test('profile sign-out revokes the session and returns to sign-in', async ({ pag
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect(f.writes.some((w) => w.path === '/api/v1/auth/logout' && w.method === 'POST')).toBe(true);
+});
+
+for (const role of ['kitchen', 'runner'])
+  test(`${role}: notification opens the right outlet and allows changing it`, async ({ page }) => {
+    test.skip(
+      ![1440, 390].includes(page.viewportSize()!.width),
+      'Focused desktop and phone workflow',
+    );
+    await setup(page, 'slate_operations', role);
+    const second = '99999999-9999-4999-8999-999999999999';
+    await page.route('**/api/v1/staff/outlets', (r) =>
+      r.fulfill({
+        json: [
+          {
+            id: outletId,
+            propertyId,
+            nameI18n: { en: 'Palm Court' },
+            isAcceptingOrders: true,
+            pausedReason: null,
+          },
+          {
+            id: second,
+            propertyId,
+            nameI18n: { en: 'Garden Bar' },
+            isAcceptingOrders: true,
+            pausedReason: null,
+          },
+        ],
+      }),
+    );
+    const kind = role === 'kitchen' ? 'kds' : 'ready-queue';
+    await page.route(`**/api/v1/staff/outlet/*/${kind}`, (r) => {
+      const id = new URL(r.request().url()).pathname.split('/')[5]!;
+      return r.fulfill({
+        json: [
+          {
+            id: `ticket-${id}`,
+            number: id === second ? 'SECOND' : 'FIRST',
+            status: role === 'kitchen' ? 'preparing' : 'ready',
+            placedAt: new Date(Date.now() - 3600_000).toISOString(),
+            items: [],
+            room: null,
+            table: null,
+            routeRank: 1,
+            claimedByStaff: null,
+          },
+        ],
+      });
+    });
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Notifications', exact: true });
+    await panel.getByRole('link', { name: /Order #SECOND/ }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/${role === 'kitchen' ? 'kds' : 'runner'}\\?outletId=${second}$`),
+    );
+    await expect(page.getByRole('combobox', { name: 'Outlet', exact: true })).toHaveValue(second);
+    await expect(page.locator('.staff-topbar__breadcrumb')).toContainText('Garden Bar');
+    await page.getByRole('combobox', { name: 'Outlet', exact: true }).selectOption(outletId);
+    await expect(page).toHaveURL(new RegExp(`outletId=${outletId}$`));
+    await expect(page.locator('.staff-topbar__breadcrumb')).toContainText('Palm Court');
+    await fits(page);
+  });
+test('navigation supports right-to-left layouts and keeps its footer reachable', async ({
+  page,
+}) => {
+  test.skip(
+    ![1440, 390].includes(page.viewportSize()!.width),
+    'Focused desktop and phone workflow',
+  );
+  await setup(page);
+  await page.goto('/');
+  const small = page.viewportSize()!.width <= 900;
+  if (small) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const nav = small
+    ? page.getByRole('dialog', { name: 'Staff navigation', exact: true })
+    : page.locator('aside.staff-sidebar');
+  await nav.getByLabel('Dashboard language').selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await fits(page);
+  const box = (await nav.boundingBox())!;
+  expect(Math.abs(box.x + box.width - page.viewportSize()!.width)).toBeLessThan(2);
+  await nav.locator('nav').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(nav.locator('a[href="/management/qr-cards"]')).toBeInViewport();
+  await expect(nav.locator('.staff-sidebar__security')).toBeInViewport();
+  if (small) await page.keyboard.press('Escape');
 });

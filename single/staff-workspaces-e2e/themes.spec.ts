@@ -191,10 +191,15 @@ for (const theme of ['slate_operations', 'graphite_night']) {
     await themes(page, { theme });
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme);
-    await expect(page.getByRole('heading', { name: 'Recent orders' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', {
+        name: theme === 'slate_operations' ? 'Service orders' : 'Service queue',
+      }),
+    ).toBeVisible();
     await expect(page.getByText('Completed today')).toBeVisible();
-    await expect(page.locator('.staff-sidebar svg')).toHaveCount(5);
-    await expect(page.locator('.staff-topbar__location')).toContainText('Ternopil Test Hotel');
+    for (const link of await page.locator('aside.staff-sidebar .staff-navigation a').all())
+      await expect(link.locator('svg')).toHaveCount(1);
+    await expect(page.locator('.staff-topbar__property')).toContainText('Ternopil Test Hotel');
     const design = await page.evaluate(() => ({
       font: getComputedStyle(document.body).fontFamily,
       sidebarWidth: document.querySelector('.staff-sidebar')?.getBoundingClientRect().width,
@@ -208,10 +213,13 @@ for (const theme of ['slate_operations', 'graphite_night']) {
     }));
     expect(design.font).toContain('Inter Variable');
     if (testInfo.project.name === 'desktop') {
-      expect(design.sidebarWidth).toBe(theme === 'graphite_night' ? 180 : 200);
-      expect(design.topbarHeight).toBe(72);
+      expect(design.sidebarWidth).toBeGreaterThanOrEqual(220);
+      expect(design.sidebarWidth).toBeLessThanOrEqual(280);
+      await expect(page.locator('aside.staff-sidebar')).toHaveCSS('position', 'fixed');
+      await expect(page.locator('.staff-topbar')).toHaveCSS('position', 'fixed');
+      expect(design.topbarHeight).toBe(80);
       expect(design.metricColumns).toBe(4);
-      expect(design.attentionColumns).toBe(2);
+      expect(design.attentionColumns).toBe(1);
     } else {
       expect(design.metricColumns).toBe(2);
       expect(design.attentionColumns).toBe(1);

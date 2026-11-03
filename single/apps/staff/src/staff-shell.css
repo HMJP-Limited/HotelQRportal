@@ -137,8 +137,9 @@
   text-transform: uppercase;
   letter-spacing: 1.4px;
 }
-.staff-shell--fixed .staff-nav-group__toggle > span::before {
+.staff-shell--fixed .staff-nav-group__toggle[aria-expanded] > span::before {
   content: none;
+  display: none;
 }
 .staff-nav-group__toggle > svg {
   width: 14px;

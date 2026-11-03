@@ -6,6 +6,7 @@ export interface StaffAlert {
   priority: 'urgent' | 'ready' | 'notice';
   to: StaffPage;
   ageSeconds: number;
+  outletId?: string;
 }
 export interface AlertOutlet {
   id: string;
@@ -19,9 +20,11 @@ export interface AlertOrder {
   number: string;
   status: string;
   ageSeconds?: number;
+  outletId?: string;
   sla?: string;
   placedAt?: string;
   readyAt?: string | null;
+  scheduledFor?: string | null;
 }
 export const staffOutletName = (outlet: Pick<AlertOutlet, 'nameI18n'>) =>
   outlet.nameI18n.en ?? Object.values(outlet.nameI18n)[0] ?? 'Outlet';
@@ -39,15 +42,19 @@ export function orderAlert(
   const urgent =
     order.sla === 'breached' ||
     order.sla === 'at_risk' ||
-    (['placed', 'accepted', 'preparing'].includes(order.status) && safeAge >= 1200);
-  if (!urgent && order.status !== 'ready') return;
-  const kind = urgent ? 'attention' : 'ready';
+    (!order.sla &&
+      !(order.scheduledFor && Date.parse(order.scheduledFor) > now) &&
+      ['placed', 'accepted', 'preparing'].includes(order.status) &&
+      safeAge >= 1200);
+  if (!urgent && !['ready', 'placed'].includes(order.status)) return;
+  const kind = urgent ? 'attention' : order.status === 'placed' ? 'new' : 'ready';
   return {
     id: `order:${order.id}:${kind}`,
-    title: `Order #${order.number} ${urgent ? 'needs attention' : 'is ready'}`,
+    title: `Order #${order.number} ${urgent ? 'needs attention' : order.status === 'placed' ? 'is waiting for acceptance' : 'is ready'}`,
     detail: `${outlet}${safeAge ? ` · ${Math.floor(safeAge / 60)} min elapsed` : ''}`,
-    priority: urgent ? 'urgent' : 'ready',
+    priority: urgent ? 'urgent' : order.status === 'placed' ? 'notice' : 'ready',
     to,
+    outletId: order.outletId,
     ageSeconds: safeAge,
   };
 }

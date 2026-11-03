@@ -81,7 +81,7 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
     const target = targets[index]!;
     for (const order of query.data ?? []) {
       const alert = orderAlert(
-        order,
+        { ...order, outletId: target.outlet.id },
         staffOutletName(target.outlet),
         target.kind === 'kds' ? '/kds' : '/runner',
       );
@@ -97,6 +97,7 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
         priority: 'notice',
         to: hasStaffRole(user, 'manager', 'property_admin') ? '/manager' : '/',
         ageSeconds: 0,
+        outletId: outlet.id,
       });
   const sorted = sortStaffAlerts(alerts);
   const storageKey = `hotelqr.staff.alerts.read.${user.id}.${propertyId}`;

@@ -25,7 +25,7 @@ describe('staff operational alerts', () => {
   it('handles kitchen waiting times without inventing an SLA or a negative duration', () => {
     expect(
       orderAlert(
-        { id: 'new', number: '1', status: 'placed', placedAt: '2026-11-03T12:00:00Z' },
+        { id: 'new', number: '1', status: 'accepted', placedAt: '2026-11-03T12:00:00Z' },
         'Kitchen',
         '/kds',
         Date.parse('2026-11-03T12:10:00Z'),
@@ -37,6 +37,27 @@ describe('staff operational alerts', () => {
       '/kds',
       Date.parse('2026-11-03T12:00:00Z'),
     )!;
+    expect(
+      orderAlert(
+        { id: 'on-track', number: '5', status: 'preparing', sla: 'on_track', ageSeconds: 3600 },
+        'Kitchen',
+        '/kds',
+      ),
+    ).toBeUndefined();
+    expect(
+      orderAlert(
+        {
+          id: 'scheduled',
+          number: '6',
+          status: 'preparing',
+          ageSeconds: 3600,
+          scheduledFor: '2026-11-04T12:00:00Z',
+        },
+        'Kitchen',
+        '/kds',
+        Date.parse('2026-11-03T12:00:00Z'),
+      ),
+    ).toBeUndefined();
     expect(waiting.title).toBe('Order #2 needs attention');
     expect(waiting.detail).toContain('60 min elapsed');
     expect(waiting.to).toBe('/kds');
@@ -48,6 +69,13 @@ describe('staff operational alerts', () => {
     )!;
     expect(future.ageSeconds).toBe(0);
     expect(future.detail).not.toContain('min elapsed');
+    expect(
+      orderAlert(
+        { id: 'incoming', number: '4', status: 'placed', ageSeconds: 20 },
+        'Kitchen',
+        '/kds',
+      )?.title,
+    ).toBe('Order #4 is waiting for acceptance');
   });
 });
 describe('staff navigation permissions', () => {

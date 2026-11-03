@@ -2,6 +2,8 @@ import { useLayoutEffect, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StaffPortalThemeSchema,
+  staffPortalDesign,
+  type StaffPortalTheme,
   UpdateStaffAppearanceSchema,
   type StaffAppearance,
 } from '@hotelqr/contracts';
@@ -20,12 +22,22 @@ function cachedAppearance(id?: string): StaffAppearance | undefined {
   }
 }
 
+function applyAppearance(theme: StaffPortalTheme) {
+  const design = staffPortalDesign(theme);
+  const root = document.documentElement;
+  root.dataset.staffTheme = theme;
+  root.dataset.staffFamily = design.family;
+  root.dataset.staffNavigation = design.navigation;
+  root.dataset.staffLayout = design.layout;
+}
+
 export function initializeStaffAppearance() {
   const publicPage = ['/login', '/setup', '/activate', '/sso/callback'].includes(
     window.location.pathname,
   );
-  document.documentElement.dataset.staffTheme =
-    (!publicPage && cachedAppearance(currentUser()?.id)?.theme) || 'slate_operations';
+  applyAppearance(
+    (!publicPage && cachedAppearance(currentUser()?.id)?.theme) || 'slate_operations',
+  );
 }
 
 export function useStaffAppearance() {
@@ -50,7 +62,7 @@ export function StaffAppearanceSync() {
   const id = currentUser()?.id;
   useLayoutEffect(() => {
     const theme = appearance.data?.theme ?? 'slate_operations';
-    document.documentElement.dataset.staffTheme = theme;
+    applyAppearance(theme);
     if (id && appearance.data) {
       try {
         localStorage.setItem(cacheKey(id), theme);
@@ -67,7 +79,6 @@ export function StaffAppearanceSync() {
     window.addEventListener('storage', sync);
     return () => {
       window.removeEventListener('storage', sync);
-      document.documentElement.dataset.staffTheme = 'slate_operations';
     };
   }, [id, queryClient]);
   return appearance.isError ? (

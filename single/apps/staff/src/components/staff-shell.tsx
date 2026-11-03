@@ -10,6 +10,7 @@ import {
   CircleCheck,
   ExternalLink,
   LogOut,
+  Globe,
   Menu,
   RefreshCw,
   Search,
@@ -124,6 +125,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     const open = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        if (document.querySelector('dialog[open]:not(.staff-page-search)')) return;
         setDrawerOpen(false);
         setPanel(null);
         setSearchOpen((value) => !value);
@@ -150,7 +152,10 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     const resize = () => {
       if (media.matches) {
         setDrawerOpen(false);
-        if (drawer.current?.open) document.getElementById('staff-page-content')?.focus();
+        if (drawer.current?.open) {
+          drawer.current.close();
+          document.getElementById('staff-page-content')?.focus();
+        }
       }
     };
     media.addEventListener('change', resize);
@@ -237,12 +242,15 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
         <Link
           to="/security"
           className="staff-sidebar__security"
+          aria-label="My account security"
+          title="My account security"
           onClick={() => setDrawerOpen(false)}
         >
           <ShieldCheck aria-hidden="true" />
           <span>My account security</span>
         </Link>
         <div className="staff-sidebar-locale">
+          <Globe className="staff-sidebar-locale__icon" aria-hidden="true" />
           <StaffLocaleSelect />
         </div>
         <p>
@@ -312,7 +320,8 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           <div className="staff-topbar__actions">
             <span
               className={online ? 'staff-connection' : 'staff-connection is-offline'}
-              role="status"
+              aria-live="polite"
+              aria-atomic="true"
               title={
                 online
                   ? 'Your device is online'
@@ -416,6 +425,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       <small>{role}</small>
                     </div>
                   </div>
+                  <div className="staff-profile-locale">
+                    <StaffLocaleSelect />
+                  </div>
                   <div className="staff-profile-links">
                     <Link to="/security" onClick={() => setPanel(null)}>
                       <ShieldCheck aria-hidden="true" />
@@ -513,6 +525,11 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                         <li key={alert.id}>
                           <Link
                             to={alert.to}
+                            search={
+                              alert.outletId && alert.to !== '/'
+                                ? { outletId: alert.outletId }
+                                : undefined
+                            }
                             className={alerts.isRead(alert.id) ? 'is-read' : ''}
                             onClick={() => {
                               alerts.markRead([alert.id]);
@@ -594,7 +611,13 @@ function NavGroup({
       )}
       <div id={id} hidden={!fixed && !open}>
         {items.map((item) => (
-          <Link key={item.to} to={item.to} activeOptions={{ exact: true }}>
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-label={item.label}
+            title={item.label}
+            activeOptions={{ exact: true }}
+          >
             <item.icon aria-hidden="true" />
             <span>{item.label}</span>
           </Link>
@@ -658,7 +681,11 @@ function PageSearch({
           const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>('a')];
           const index = links.indexOf(document.activeElement as HTMLAnchorElement);
           links[
-            (index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length
+            index < 0
+              ? event.key === 'ArrowDown'
+                ? 0
+                : links.length - 1
+              : (index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length
           ]?.focus();
         }
       }}

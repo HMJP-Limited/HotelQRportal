@@ -1140,3 +1140,264 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* Dashboard theme library. Each thumbnail shows its own fixed staff palette. */
+.owner-appearance fieldset {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  margin-block: 1.6rem;
+}
+.owner-appearance legend {
+  color: var(--owner-ink);
+  font-weight: 650;
+  font-size: 1rem;
+}
+.owner-appearance label.owner-theme-choice {
+  position: relative;
+  display: block;
+  padding: 0.8rem;
+  min-width: 0;
+  background: #fff;
+}
+.owner-theme-choice > input {
+  position: absolute;
+  top: 1.15rem;
+  right: 1.15rem;
+  z-index: 1;
+  accent-color: #155e45;
+}
+.owner-theme-choice__body {
+  display: block;
+  min-width: 0;
+}
+.owner-theme-choice__body > strong {
+  margin-top: 0.8rem;
+  font-size: 0.9rem;
+  padding-right: 0.2rem;
+}
+.owner-appearance .owner-theme-choice__body > small {
+  font-size: 0.8rem;
+  color: #53665d;
+}
+.owner-theme-layout {
+  display: block;
+  margin-top: 0.7rem;
+  color: #53665d;
+  font-size: 0.7rem;
+  line-height: 1.6;
+}
+.owner-theme-active {
+  padding: 0.8rem 1rem;
+  border-radius: 0.6rem;
+  background: #edf5ef;
+  color: #244c3b;
+  font-size: 0.875rem;
+}
+.owner-theme-active strong {
+  display: inline;
+}
+.owner-theme-preview {
+  --thumb-bg: #f3f5f9;
+  --thumb-paper: #fff;
+  --thumb-nav: #142139;
+  --thumb-line: #cad5e6;
+  --thumb-mark: #9aabc5;
+  --thumb-nav-mark: #9aabc5;
+  display: grid;
+  grid-template-columns: 22% minmax(0, 1fr);
+  height: 144px;
+  overflow: hidden;
+  border: 1px solid #c9d3ce;
+  border-radius: 0.4rem;
+  background: var(--thumb-bg);
+}
+.owner-theme-preview[data-family='Warm Hospitality'] {
+  --thumb-bg: #f5f2ea;
+  --thumb-paper: #fffdf8;
+  --thumb-nav: #1b3e33;
+  --thumb-line: #d5d8c9;
+  --thumb-mark: #92a38a;
+  --thumb-nav-mark: #bed0c1;
+}
+.owner-theme-preview[data-family='Modern Graphite'],
+.owner-theme-preview--graphite_night {
+  --thumb-bg: #11161e;
+  --thumb-paper: #1a2330;
+  --thumb-nav: #0b1017;
+  --thumb-line: #42546b;
+  --thumb-mark: #91a7c5;
+  --thumb-nav-mark: #a3b5cd;
+}
+.owner-theme-preview--concierge {
+  --thumb-nav: #eeeee4;
+  --thumb-nav-mark: #557860;
+}
+.owner-theme-preview[data-nav='rail'] {
+  grid-template-columns: 11% minmax(0, 1fr);
+}
+.owner-theme-preview__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 7px;
+  background: var(--thumb-nav);
+}
+.owner-theme-preview__nav b {
+  font-size: 7px;
+  color: var(--thumb-nav-mark);
+  margin-bottom: 8px;
+}
+.owner-theme-preview__nav i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--thumb-nav-mark);
+  opacity: 0.65;
+}
+.owner-theme-preview__workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 8px 8px;
+  min-width: 0;
+}
+.owner-theme-preview__header {
+  height: 23px;
+  margin-inline: -8px;
+  background: var(--thumb-paper);
+  border-bottom: 1px solid var(--thumb-line);
+}
+.owner-theme-preview__heading {
+  width: 45%;
+  height: 4px;
+  background: var(--thumb-mark);
+}
+.owner-theme-preview__metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  height: 23px;
+}
+.owner-theme-preview__metrics i {
+  background: var(--thumb-paper);
+  border: 1px solid var(--thumb-line);
+  border-radius: 2px;
+}
+.owner-theme-preview__content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 7px;
+  background: var(--thumb-paper);
+  border: 1px solid var(--thumb-line);
+  border-radius: 3px;
+  min-height: 50px;
+}
+.owner-theme-preview__content i {
+  height: 2px;
+  background: var(--thumb-line);
+}
+.owner-theme-preview[data-layout='board'] .owner-theme-preview__content {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.owner-theme-preview[data-layout='board'] .owner-theme-preview__content i {
+  height: 19px;
+  background: var(--thumb-paper);
+  border: 1px solid var(--thumb-line);
+  border-radius: 2px;
+}
+.owner-theme-preview[data-layout='cards'] .owner-theme-preview__content {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.owner-theme-preview[data-layout='cards'] .owner-theme-preview__content i {
+  height: 14px;
+  border: 1px solid var(--thumb-line);
+  background: var(--thumb-paper);
+  border-radius: 3px;
+}
+.owner-theme-preview--minimal_ledger .owner-theme-preview__metrics i,
+.owner-theme-preview--dispatch .owner-theme-preview__metrics i,
+.owner-theme-preview--heritage_desk .owner-theme-preview__metrics i {
+  border: 0;
+  border-left: 2px solid var(--thumb-mark);
+  background: transparent;
+}
+.owner-theme-preview--concierge .owner-theme-preview__heading {
+  width: 100%;
+  height: 19px;
+  background: #2c604b;
+  border-radius: 3px;
+}
+.owner-theme-preview--courtyard .owner-theme-preview__metrics i:first-child {
+  background: #2c604b;
+}
+.owner-theme-preview--service_workspace .owner-theme-preview__metrics,
+.owner-theme-preview--focus_console .owner-theme-preview__metrics {
+  gap: 0;
+}
+@media (max-width: 1150px) {
+  .owner-appearance fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .owner-appearance fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .owner-theme-preview {
+    height: 160px;
+  }
+}
+
+/* Slate Operations now uses light navigation and a prominent slate service metric. */
+.owner-theme-preview--slate_operations {
+  --thumb-bg: #f4f7fb;
+  --thumb-paper: #ffffff;
+  --thumb-nav: #f9fbfe;
+  --thumb-nav-mark: #64748b;
+  --thumb-line: #d7e1ef;
+  --thumb-mark: #315de2;
+}
+.owner-theme-preview--slate_operations .owner-theme-preview__nav {
+  border-right: 1px solid var(--thumb-line);
+}
+.owner-theme-preview--slate_operations .owner-theme-preview__metrics i:first-child {
+  background: #213554;
+  border-color: #213554;
+}
+.owner-theme-preview--slate_operations .owner-theme-preview__content {
+  margin-right: 20%;
+  box-shadow: 20px 0 0 -5px var(--thumb-paper);
+}
+
+/* Graphite Night: charcoal layers, mint controls and detailed service cards. */
+.owner-theme-preview--graphite_night {
+  --thumb-bg: #101419;
+  --thumb-paper: #1a2129;
+  --thumb-nav: #0c1117;
+  --thumb-line: #435563;
+  --thumb-mark: #a2e5d0;
+  --thumb-nav-mark: #a2e5d0;
+}
+.owner-theme-preview--graphite_night .owner-theme-preview__metrics {
+  gap: 0;
+  border: 1px solid var(--thumb-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.owner-theme-preview--graphite_night .owner-theme-preview__metrics i {
+  border: 0;
+  border-right: 1px solid var(--thumb-line);
+  border-radius: 0;
+}
+.owner-theme-preview--graphite_night .owner-theme-preview__metrics i:first-child {
+  background: #243b35;
+}
+.owner-theme-preview--graphite_night .owner-theme-preview__content i {
+  border-left: 2px solid #a2e5d0;
+}

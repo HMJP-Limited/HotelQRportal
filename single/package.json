@@ -59,7 +59,8 @@
     "test:owner-auth": "pnpm --filter @hotelqr/superadmin build && playwright test --config owner-auth.playwright.config.ts",
     "test:staff-workspaces": "pnpm --filter @hotelqr/staff build && playwright test --config staff-workspaces.playwright.config.ts",
     "test:auth-responsive": "pnpm --filter @hotelqr/staff build && pnpm --filter @hotelqr/superadmin build && playwright test --config auth-responsive.playwright.config.ts",
-    "test:auth-browsers": "pnpm --filter @hotelqr/staff build && pnpm --filter @hotelqr/superadmin build && playwright test --config auth-browsers.playwright.config.ts"
+    "test:auth-browsers": "pnpm --filter @hotelqr/staff build && pnpm --filter @hotelqr/superadmin build && playwright test --config auth-browsers.playwright.config.ts",
+    "test:staff-designs": "pnpm --filter @hotelqr/contracts build && pnpm --filter @hotelqr/staff build && pnpm --filter @hotelqr/superadmin build && playwright test --config staff-designs.playwright.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",

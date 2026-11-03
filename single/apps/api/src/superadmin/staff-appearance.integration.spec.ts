@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { UpdateStaffAppearanceSchema } from '@hotelqr/contracts';
+import { STAFF_PORTAL_THEMES, UpdateStaffAppearanceSchema } from '@hotelqr/contracts';
 import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -115,6 +115,23 @@ describe.sequential(
       );
       expect(created.staffPortalTheme).toBe('graphite_night');
     });
+    it.each(STAFF_PORTAL_THEMES.filter((theme) => theme.family !== 'Original themes'))(
+      'persists $name for the owner and staff without affecting another hotel',
+      async ({ id: theme }) => {
+        const auditsBefore = await setup.auditLog.count({ where: { actorId: owner.id } });
+        await inHotel(() => service.update(owner, { theme }));
+        const staff = { ...owner, roles: [{ role: 'runner', propertyId: ids[1]! }] };
+        expect(await runWithTenantScope([ids[1]!], () => service.read(staff))).toEqual({ theme });
+        const unrelated = await setup.property.findUniqueOrThrow({ where: { id: ids[2] } });
+        expect(unrelated.staffPortalTheme).toBe('slate_operations');
+        expect(await setup.auditLog.count({ where: { actorId: owner.id } })).toBeGreaterThan(
+          auditsBefore,
+        );
+        const auditsAfter = await setup.auditLog.count({ where: { actorId: owner.id } });
+        await inHotel(() => service.update(owner, { theme }));
+        expect(await setup.auditLog.count({ where: { actorId: owner.id } })).toBe(auditsAfter);
+      },
+    );
     it('supports switching back to Slate without overwriting unrelated property settings', async () => {
       await inHotel(() => service.update(owner, { theme: 'slate_operations' }));
       const row = await setup.property.findUniqueOrThrow({ where: { id: ids[0] } });

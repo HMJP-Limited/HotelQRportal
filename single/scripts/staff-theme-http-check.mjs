@@ -94,6 +94,21 @@ try {
     'graphite_night',
   );
   assert.equal((await request('GET', staff, null, 200)).theme, 'graphite_night');
+  for (const theme of [
+    'command_desk',
+    'service_workspace',
+    'minimal_ledger',
+    'courtyard',
+    'concierge',
+    'heritage_desk',
+    'night_shift',
+    'dispatch',
+    'focus_console',
+  ]) {
+    assert.equal((await request('PUT', owner, { theme }, 200)).theme, theme);
+    assert.equal((await request('GET', staff, null, 200)).theme, theme);
+    await request('PUT', staff, { theme }, 403);
+  }
   await request('PUT', owner, { theme: 'slate_operations' }, 200);
   assert.equal((await request('GET', staff, null, 200)).theme, 'slate_operations');
   console.log(
