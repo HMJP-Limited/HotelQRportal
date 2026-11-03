@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 export const WebVitalSchema = z.object({
   id: z.string().max(120),

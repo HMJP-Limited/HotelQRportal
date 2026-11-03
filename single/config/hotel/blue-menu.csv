@@ -1,0 +1,144 @@
+sku,legacy_code,name,category_name,category_code,price_ngn,price_minor,currency,cost_price_minor,legacy_department,source_group,source_name,source_category,source_cost_ngn,source_image,item_kind,review_required,review_note,publish_ready,dayparts,kitchen_station
+TDH-BLUE-001,001,Jollof Rice,Main Courses,tdh-blue-main-courses,5000,500000,NGN,,R,blue,JOLLOF RICE,MAIN COURSE,0,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-002,002,Fried Rice,Main Courses,tdh-blue-main-courses,5000,500000,NGN,,R,blue,FRIED RICE,MAIN COURSE,0,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-003,003,Kpomo in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7000,700000,NGN,,R,blue,SAUCE KPOMO,APPETIZERS,,42220.jpg,food,True,"Confirm how the sauced dish is prepared and whether ""Sauce"" means a specific pepper sauce.",False,all_day,general
+TDH-BLUE-004,004,Isi Ewu,Appetizers & Sauced Dishes,tdh-blue-appetizers,11000,1100000,NGN,,R,blue,ISI EWU,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-005,005,Nkwobi,Appetizers & Sauced Dishes,tdh-blue-appetizers,9000,900000,NGN,,R,blue,NKWOBI,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-006,006,Beef in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7000,700000,NGN,,R,blue,SAUCE BEEF,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-007,007,Chicken in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7000,700000,NGN,,R,blue,SAUCE CHICKEN,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-008,008,Gizzard in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7500,750000,NGN,,R,blue,SAUCE GIZZARD,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-009,009,Basmati Jollof Rice,Main Courses,tdh-blue-main-courses,8500,850000,NGN,,R,blue,BASMATIC JOLLOF RICE,MAIN COURSE,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-010,010,Assorted Beef in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7000,700000,NGN,,R,blue,SAUCE ASSORTED BEEF,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-011,011,Snail in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7500,750000,NGN,,R,blue,SAUCE SNAIL,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-012,012,Dry Fish in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,8000,800000,NGN,,R,blue,SAUCE DRY FISH,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-013,013,Catfish in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7000,700000,NGN,,R,blue,SAUCE CATFISH,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-014,014,Croaker Fish in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7500,750000,NGN,,R,blue,SAUCE CROCKER FISH,APPETIZERS,,42220.jpg,food,True,Croaker spelling corrected from CROCKER; verify fish species with kitchen.,False,all_day,general
+TDH-BLUE-015,015,Cow Tail in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,7500,750000,NGN,,R,blue,SAUCE COWTAIL,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-016,016,Chicken Wings in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,6000,600000,NGN,,R,blue,SAUCE CHICKEN WINGS,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-017,017,Turkey in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,8000,800000,NGN,,R,blue,SAUCE TURKEY,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-018,018,Goat Meat in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,8000,800000,NGN,,R,blue,SAUCE GOATMEAT,APPETIZERS,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-019,019,Sausage,Proteins,tdh-blue-proteins,1000,100000,NGN,,R,blue,SUSAGE,PROTEIN,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-020,020,Dry Fish,Proteins,tdh-blue-proteins,7000,700000,NGN,,R,blue,DRY FISH,PROTEIN,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-021,021,Snail,Proteins,tdh-blue-proteins,6500,650000,NGN,,R,blue,SNAIL,PROTEIN,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-022,022,Chicken Wings,Proteins,tdh-blue-proteins,6500,650000,NGN,,R,blue,CHICKEN WINGS,PROTEIN,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-023,023,Ice Fish,Proteins,tdh-blue-proteins,7500,750000,NGN,,R,blue,ICE FISH,PROTEIN,,42220.jpg,food,True,"""Ice Fish"" species/portion ambiguous; confirm before showing to guests.",False,all_day,general
+TDH-BLUE-024,024,Ice Fish in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,8500,850000,NGN,,R,blue,SAUCE ICE FISH,APPETIZERS,,42220.jpg,food,True,"""Ice Fish"" species and sauce style not identified.",False,all_day,general
+TDH-BLUE-025,025,Chicken,Proteins,tdh-blue-proteins,8000,800000,NGN,,R,blue,CHICKEN,PROTEIN,,42220.jpg,food,False,,True,all_day,general
+TDH-BLUE-026,026,Turkey,Proteins,tdh-blue-proteins,7500,750000,NGN,,R,blue,TURKEY,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-027,027,Goat Meat,Proteins,tdh-blue-proteins,7500,750000,NGN,,R,blue,GOAT MEAT,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-028,028,Gizzard,Proteins,tdh-blue-proteins,8500,850000,NGN,,R,blue,GIZZARD,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-029,029,Croaker Fish,Proteins,tdh-blue-proteins,7000,700000,NGN,,R,blue,CROCKER FISH,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-030,030,Catfish,Proteins,tdh-blue-proteins,6000,600000,NGN,,R,blue,CATFISH,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-031,031,Kpomo,Proteins,tdh-blue-proteins,6000,600000,NGN,,R,blue,KPOMO,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-032,032,Cow Tail,Proteins,tdh-blue-proteins,6500,650000,NGN,,R,blue,COW TAIL,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-033,033,Beef,Proteins,tdh-blue-proteins,6000,600000,NGN,,R,blue,BEEF,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-034,034,Beans Porridge,Main Courses,tdh-blue-main-courses,4000,400000,NGN,,R,blue,BEANS PORRIDGE,MAIN COURSE,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-035,035,Assorted Meat,Proteins,tdh-blue-proteins,6000,600000,NGN,,R,blue,ASSORTED MEAT,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-036,036,Prawns,Proteins,tdh-blue-proteins,7000,700000,NGN,,R,blue,PRAWNS,PROTEIN,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-037,037,Basmati Fried Rice,Main Courses,tdh-blue-main-courses,6500,650000,NGN,,R,blue,BASMATIC FRIED RICE,MAIN COURSE,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-038,038,Asun Rice,Special Meals,tdh-blue-special-meals,16500,1650000,NGN,,R,blue,ASU RCE,SPECIAL MEAL,0,42221.jpg,food,True,"Original reads ""ASU RCE""; likely Asun Rice, but confirm exact dish and ingredients before publication.",False,all_day,general
+TDH-BLUE-040,040,Special Chicken Salad,Salads,tdh-blue-salads,10000,1000000,NGN,,R,blue,SPECIAL CHICKEN SALAD,SALAD,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-041,041,Vegetable Salad,Salads,tdh-blue-salads,6000,600000,NGN,,R,blue,VEGETABLE SALAD,SALAD,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-042,042,African Salad,Salads,tdh-blue-salads,5000,500000,NGN,,R,blue,AFRICAN SALAD,SALAD,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-043,043,Mixed Vegetables,Salads,tdh-blue-salads,3500,350000,NGN,,R,blue,MIXED VEGETABLE,SALAD,,42221.jpg,food,True,Confirm whether mixed vegetables is a salad or cooked side (legacy category SALAD).,False,all_day,general
+TDH-BLUE-044,044,Coleslaw,Salads,tdh-blue-salads,3500,350000,NGN,,R,blue,COLESLAW,SALAD,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-045,045,Ternopil Dew Special Salad,Salads,tdh-blue-salads,10500,1050000,NGN,,R,blue,TERNOPIL DEW SPECIAL SALAD,SALAD,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-047,047,Club Sandwich,Sandwiches,tdh-blue-sandwiches,8500,850000,NGN,,R,blue,CLUB SANDWICH,SANDWICH,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-048,048,Chicken Sandwich,Sandwiches,tdh-blue-sandwiches,10500,1050000,NGN,,R,blue,CHICKEN SANDWICH,SANDWICH,0,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-049,049,Vegetable Sandwich,Sandwiches,tdh-blue-sandwiches,7000,700000,NGN,,R,blue,VEGETABLE SANDWICH,SANDWICH,,42221.jpg,food,False,,True,all_day,general
+TDH-BLUE-050,050,Sachet Milo,Breakfast Drinks,tdh-blue-breakfast-drinks,500,50000,NGN,,R,blue,SACHET MILO,BREAKFAST,,42221.jpg,beverage,False,,True,all_day,general
+TDH-BLUE-051,051,Large Catfish (BBQ),Barbecue & Grilled Fish,tdh-blue-barbecue,24000,2400000,NGN,,R,blue,BIG CATFISH,BARBECUE,,42223.jpg,food,True,"Large catfish under BARBECUE; verify preparation, weight/portion and whether sides are included.",False,all_day,general
+TDH-BLUE-052,052,Special Chicken Shawarma,Shawarma,tdh-blue-shawarma,5000,500000,NGN,,R,blue,SPECIAL CHICKEN SHAWARMA,SHAWARMA,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-053,053,Special Beef Shawarma,Shawarma,tdh-blue-shawarma,5000,500000,NGN,,R,blue,SPECIAL BEEF SHAWARMA,SHAWARMA,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-054,054,Medium Catfish (BBQ),Barbecue & Grilled Fish,tdh-blue-barbecue,20000,2000000,NGN,,R,blue,MEDIUM CATFISH,BARBECUE,,42223.jpg,food,True,Medium catfish under BARBECUE; verify portion and whether sides are included.,False,all_day,general
+TDH-BLUE-055,055,Takeaway Packaging,Service & Packaging Charges,tdh-blue-fees,700,70000,NGN,,R,blue,TAKEAWAY,BARBECUE,,42223.jpg,packaging,True,Legacy takeaway charge. Do not publish as food or automatically add to bills until packaging policy approved.,False,all_day,general
+TDH-BLUE-056,056,Whole Croaker Fish (BBQ),Barbecue & Grilled Fish,tdh-blue-barbecue,25000,2500000,NGN,,R,blue,FULL CROCKER FISH,BARBECUE,,42223.jpg,food,True,"Whole croaker fish under BARBECUE; verify portion, sides and preparation.",False,all_day,general
+TDH-BLUE-057,057,Fried Yam,Main Courses,tdh-blue-main-courses,4000,400000,NGN,,R,blue,FRIED YAM,MAIN COURSE,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-058,058,Boiled Yam,Main Courses,tdh-blue-main-courses,3000,300000,NGN,,R,blue,BOILED YAM,MAIN COURSE,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-059,059,Plantain (Side),Sides & Staples,tdh-blue-sides,2000,200000,NGN,,R,blue,PLANTAIN ONLY,MAIN COURSE,,42223.jpg,food,True,"Preparation of plantain unspecified (fried, boiled or roasted); confirm.",False,all_day,general
+TDH-BLUE-060,060,Boiled Unripe Plantain,Main Courses,tdh-blue-main-courses,4000,400000,NGN,,R,blue,UNRIPE BOILED PLANTAIN,MAIN COURSE,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-061,061,Bread,Breakfast,tdh-blue-breakfast,2000,200000,NGN,,R,blue,BREAD,BREAKFAST,,42223.jpg,food,True,Bread portion/serving unspecified.,False,all_day,general
+TDH-BLUE-062,062,Sachet Milk,Breakfast Drinks,tdh-blue-breakfast-drinks,500,50000,NGN,,R,blue,SACHET MILK,BREAKFAST,,42223.jpg,beverage,True,Milk type/volume unspecified; may be a breakfast add-on rather than a menu drink.,False,all_day,general
+TDH-BLUE-063,063,Tin Milk,Breakfast Drinks,tdh-blue-breakfast-drinks,1500,150000,NGN,,R,blue,TIN MILK,BREAKFAST,,42223.jpg,beverage,True,Tin size/brand unspecified.,False,all_day,general
+TDH-BLUE-064,064,Plain Omelet,Breakfast,tdh-blue-breakfast,2500,250000,NGN,,R,blue,PLAIN OMELET,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-065,065,Sunny-Side-Up Egg,Breakfast,tdh-blue-breakfast,2500,250000,NGN,,R,blue,SUNNIE SIDE EGG,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-066,066,Scrambled Egg,Breakfast,tdh-blue-breakfast,3000,300000,NGN,,R,blue,SCRAMBLE EGG,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-068,068,Boiled Egg,Proteins,tdh-blue-proteins,2000,200000,NGN,,R,blue,BOILED EGG,PROTEIN,,42223.jpg,food,True,"Boiled egg is ₦2,000 whereas extra boiled egg (136) is ₦1,000; confirm portion sizes.",False,all_day,general
+TDH-BLUE-069,069,Toasted Bread,Breakfast,tdh-blue-breakfast,2500,250000,NGN,,R,blue,TOASTED BREAD,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-070,070,Pancake,Breakfast,tdh-blue-breakfast,2500,250000,NGN,,R,blue,PANCAKE,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-071,071,Muffin Cake,Breakfast,tdh-blue-breakfast,2000,200000,NGN,,R,blue,MUFFIN CAKE,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-072,072,French Toast,Breakfast,tdh-blue-breakfast,3500,350000,NGN,,R,blue,FRENCH TOAST,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-073,073,Oatmeal,Breakfast,tdh-blue-breakfast,2000,200000,NGN,,R,blue,OAT MEAL,BREAKFAST,,42223.jpg,food,True,Potential duplicate: Oatmeal appears again at legacy code 121 with same price; do not automatically merge.,False,all_day,general
+TDH-BLUE-074,074,Custard,Breakfast,tdh-blue-breakfast,1500,150000,NGN,,R,blue,CUSTARD,BREAKFAST,,42223.jpg,food,False,,True,all_day,general
+TDH-BLUE-075,075,Lipton,Breakfast Drinks,tdh-blue-breakfast-drinks,500,50000,NGN,,R,blue,LIPTON,BREAKFAST,0,42223.jpg,beverage,False,,True,all_day,general
+TDH-BLUE-076,076,Nescafé,Breakfast Drinks,tdh-blue-breakfast-drinks,500,50000,NGN,,R,blue,NESCAFE,BREAKFAST,,42225.jpg,beverage,False,,True,all_day,general
+TDH-BLUE-077,077,Ternopil Dew Special Gold,Special Meals,tdh-blue-special-meals,75000,7500000,NGN,,R,blue,TERNOPIL DEW SPECIAL GOLD,SPECIAL MEAL,,42225.jpg,food,True,"₦75,000 house-special package; composition/serving size and price require approval.",False,all_day,general
+TDH-BLUE-079,079,Seafood Okra Soup,Traditional Soups,tdh-blue-traditional-soups,13000,1300000,NGN,,R,blue,SEAFOOD OKRA,TRANDITIONAL SOUP,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-080,080,Seafood Fried Rice,Special Meals,tdh-blue-special-meals,17500,1750000,NGN,,R,blue,SEAFOOD FRIED RICE,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-081,081,Chinese Fried Rice,Special Meals,tdh-blue-special-meals,15000,1500000,NGN,,R,blue,CHINESE FRIED RICE,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-082,082,Chef's Special,Special Meals,tdh-blue-special-meals,16500,1650000,NGN,,R,blue,CHEF SPECIAL,SPECIAL MEAL,,42225.jpg,food,True,"""Chef Special"" not descriptive; confirm contents/serving for customer display.",False,all_day,general
+TDH-BLUE-083,083,Pineapple Fried Rice,Special Meals,tdh-blue-special-meals,15000,1500000,NGN,,R,blue,PINEAPPLE FRIED RICE,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-084,084,Singapore Noodles,Special Meals,tdh-blue-special-meals,14000,1400000,NGN,,R,blue,SINGAPORE NOODLES,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-085,085,Chicken Curry Sauce,Special Meals,tdh-blue-special-meals,10000,1000000,NGN,,R,blue,CHICKEN CURRY SAUCE,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-086,086,Seafood Pasta,Special Meals,tdh-blue-special-meals,16500,1650000,NGN,,R,blue,SEAFOOD PASTA,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-087,087,Spaghetti Bolognese,Special Meals,tdh-blue-special-meals,13000,1300000,NGN,,R,blue,SPAGHETTI BOLOGNAISE,SPECIAL MEAL,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-088,088,Vegetable Spaghetti,Pasta & Noodles,tdh-blue-pasta-noodles,5500,550000,NGN,,R,blue,VEGETABLE SPAGHETTI,PASTA,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-089,089,Jollof Spaghetti,Pasta & Noodles,tdh-blue-pasta-noodles,5000,500000,NGN,,R,blue,JOLLOF SPAHETTI,PASTA,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-092,092,French Fries,Sides & Staples,tdh-blue-sides,3000,300000,NGN,,R,blue,FRENCH FRIES,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-093,093,White Rice,Sides & Staples,tdh-blue-sides,2500,250000,NGN,,R,blue,WHITE RICE,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-094,094,Vegetable Sauce,Sides & Staples,tdh-blue-sides,4500,450000,NGN,,R,blue,VEGETABLE SAUCE,MAIN COURSE,,42225.jpg,food,True,Vegetable sauce serving size/ingredients and allergens unspecified.,False,all_day,general
+TDH-BLUE-095,095,Coconut Rice,Main Courses,tdh-blue-main-courses,9000,900000,NGN,,R,blue,COCONUT RICE,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-096,096,Basmati White Rice,Sides & Staples,tdh-blue-sides,4500,450000,NGN,,R,blue,BASMATI WHITE RICE,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-097,097,Stew,Sides & Staples,tdh-blue-sides,3000,300000,NGN,,R,blue,STEW,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-098,098,Egg Sauce,Sides & Staples,tdh-blue-sides,3000,300000,NGN,,R,blue,EGG SAUCE,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-099,099,Oil Rice,Main Courses,tdh-blue-main-courses,9000,900000,NGN,,R,blue,OIL RICE,MAIN COURSE,,42225.jpg,food,False,,True,all_day,general
+TDH-BLUE-100,100,Fried Potatoes,Sides & Staples,tdh-blue-sides,3000,300000,NGN,,R,blue,FRIED POTATOES,MAIN COURSE,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-101,101,Noodles,Pasta & Noodles,tdh-blue-pasta-noodles,3500,350000,NGN,,R,blue,NOODLES,PASTA,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-102,102,White Spaghetti,Pasta & Noodles,tdh-blue-pasta-noodles,3000,300000,NGN,,R,blue,WHITE SPAGHETTI,PASTA,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-103,103,Unripe Plantain Porridge,Main Courses,tdh-blue-main-courses,7000,700000,NGN,,R,blue,UNRIPE PLANTAIN PORRIDGE,MAIN COURSE,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-104,104,Yam Porridge,Main Courses,tdh-blue-main-courses,7000,700000,NGN,,R,blue,PORRIDGE YAM,MAIN COURSE,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-105,105,Vegetable Soup,Traditional Soups,tdh-blue-traditional-soups,4000,400000,NGN,,R,blue,VEGETABLE SOUP,TRANDITIONAL SOUP,0,42233.jpg,food,True,Vegetable soup ingredients and allergens need manual confirmation before dietary labels.,False,all_day,general
+TDH-BLUE-108,108,Boiled Potatoes,Sides & Staples,tdh-blue-sides,3000,300000,NGN,,R,blue,BOILED POTATOES,TRANDITIONAL SOUP,,42233.jpg,food,True,Legacy category TRANDITIONAL SOUP is incorrect for boiled potatoes; reclassified as Sides & Staples.,False,all_day,general
+TDH-BLUE-109,109,Banga Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,BANGA SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-110,110,Oha Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,OHA SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-111,111,Bitterleaf Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,BITTERLEAF SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-112,112,Okra Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,OKRA SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-113,113,Egusi Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,EGUSI,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-114,114,Afang Soup,Traditional Soups,tdh-blue-traditional-soups,4000,400000,NGN,,R,blue,AFANG SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-115,115,Ogbono Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,OGBONO SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-116,116,Nsala Soup,Traditional Soups,tdh-blue-traditional-soups,3500,350000,NGN,,R,blue,NSALA SOUP,TRANDITIONAL SOUP,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-117,117,Eba,Swallows,tdh-blue-swallows,2000,200000,NGN,,R,blue,EBA,MOULDING,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-118,118,Poundo (Pounded Yam Swallow),Swallows,tdh-blue-swallows,2000,200000,NGN,,R,blue,POUNDO,MOULDING,,42233.jpg,food,True,Poundo variant and portion need confirmation before advertising as pounded yam.,False,all_day,general
+TDH-BLUE-119,119,Semovita,Swallows,tdh-blue-swallows,2000,200000,NGN,,R,blue,SEMOVITA,MOULDING,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-120,120,Green Tea,Breakfast Drinks,tdh-blue-breakfast-drinks,700,70000,NGN,,R,blue,GREEN TEA,BREAKFAST,,42233.jpg,beverage,False,,True,all_day,general
+TDH-BLUE-121,121,Oatmeal,Breakfast,tdh-blue-breakfast,2000,200000,NGN,,R,blue,OAT MEAL,MOULDING,,42233.jpg,food,True,Potential duplicate: Oatmeal appears at code 073; code 121 was incorrectly categorised MOULDING.,False,all_day,general
+TDH-BLUE-122,122,Plantain Flour Swallow,Swallows,tdh-blue-swallows,2000,200000,NGN,,R,blue,PLANTAIN FLOUR,MOULDING,,42233.jpg,food,True,"Original item is ""PLANTAIN FLOUR"" under MOULDING; confirm this is prepared swallow, not raw flour.",False,all_day,general
+TDH-BLUE-123,123,Shrimp,Proteins,tdh-blue-proteins,8500,850000,NGN,,R,blue,SHRIMPS,PROTEIN,,42233.jpg,food,False,,True,all_day,general
+TDH-BLUE-124,124,Chicken Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8000,800000,NGN,,R,blue,CHICKEN PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-125,125,Turkey Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8500,850000,NGN,,R,blue,TURKEY PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-126,126,Goat Meat Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8500,850000,NGN,,R,blue,GOATMEAT PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-127,127,Catfish Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8000,800000,NGN,,R,blue,CATFISH PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-128,128,English Breakfast,Breakfast,tdh-blue-breakfast,9500,950000,NGN,,R,blue,ENGLISH BREAKFAST,BREAKFAST,,42232.jpg,food,True,English Breakfast components/portion unspecified.,False,all_day,general
+TDH-BLUE-129,129,Large Whole Catfish Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,24000,2400000,NGN,,R,blue,BIG FULL CATFISH PEPPER SOUP WITH Y...,PEPPER SOUP,,42232.jpg,food,True,"Source label truncated after ""WITH Y...""; verify the missing accompaniment and full customer-facing label.",False,all_day,general
+TDH-BLUE-130,130,Medium Whole Catfish Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,20000,2000000,NGN,,R,blue,MEDIUM FULL CATFISH PEPPERSOUP WIT...,PEPPER SOUP,,42232.jpg,food,True,"Source label truncated after ""WIT...""; verify the missing accompaniment and full customer-facing label.",False,all_day,general
+TDH-BLUE-131,131,Assorted Beef Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8000,800000,NGN,,R,blue,BEEF ASSORTED PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-132,132,Croaker Fish Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8500,850000,NGN,,R,blue,CROCKER FISH PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-133,133,Snail Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8500,850000,NGN,,R,blue,SNAIL PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-134,134,Gizzard Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8000,800000,NGN,,R,blue,GIZZARD PEPPER SOUP,PEPPER SOUP,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-135,135,Fufu,Swallows,tdh-blue-swallows,2000,200000,NGN,,R,blue,FUFU,MOULDING,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-136,136,Extra Boiled Egg,Extras & Add-ons,tdh-blue-add-ons,1000,100000,NGN,,R,blue,EXTRA ONE BOILED EGG,PROTEIN,,42232.jpg,add_on,True,Verify whether extra boiled egg is an add-on only; maintain existing breakfast price differences.,False,all_day,general
+TDH-BLUE-137,137,Complimentary Breakfast,Breakfast,tdh-blue-breakfast,3000,300000,NGN,,R,blue,COMPLIMENTARY BREAKFAST,BREAKFAST,,42232.jpg,food,True,"Priced at ₦3,000 despite name ""COMPLIMENTARY BREAKFAST""; confirm complimentary eligibility and charging policy. Keep unavailable.",False,all_day,general
+TDH-BLUE-138,138,Room Service Charge,Service & Packaging Charges,tdh-blue-fees,1000,100000,NGN,,R,blue,ROOM SERVICE,BREAKFAST,,42232.jpg,fee,True,"Room service charge is a fee, not a food item; avoid automatic application or a duplicate fee.",False,all_day,general
+TDH-BLUE-139,139,Microwave Service,Service & Packaging Charges,tdh-blue-fees,1500,150000,NGN,,R,blue,MACRO WAVE,BARBECUE,,42232.jpg,fee,True,"""MACRO WAVE"" interpreted as Microwave Service; confirm actual meaning and policy.",False,all_day,general
+TDH-BLUE-140,140,Indomie with Fried Egg,Pasta & Noodles,tdh-blue-pasta-noodles,6000,600000,NGN,,R,blue,INDOMIE AND FIRED EGG,PASTA,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-141,141,Indomie with Boiled Egg,Pasta & Noodles,tdh-blue-pasta-noodles,6000,600000,NGN,,R,blue,INDOMIE AND BOILED EGG,PASTA,,42232.jpg,food,False,,True,all_day,general
+TDH-BLUE-142,142,Fisherman's Soup,Traditional Soups,tdh-blue-traditional-soups,13000,1300000,NGN,,R,blue,FISHERMAN SOUP,TRANDITIONAL SOUP,,42238.jpg,food,False,,True,all_day,general
+TDH-BLUE-143,143,Extra Vegetables,Extras & Add-ons,tdh-blue-add-ons,1000,100000,NGN,,R,blue,EXTRA VEGETABLE,TRANDITIONAL SOUP,,42238.jpg,add_on,True,"Extra vegetable side/add-on, confirm eligible dishes, portion and guest-orderability.",False,all_day,general
+TDH-BLUE-144,144,Salad Cup (Packaging),Service & Packaging Charges,tdh-blue-fees,200,20000,NGN,,R,blue,SALAD CUP,BARBECUE,,42238.jpg,packaging,True,₦200 salad cup likely packaging; confirm fee policy and never auto-add without approval.,False,all_day,general
+TDH-BLUE-145,145,Service Charge (Legacy),Service & Packaging Charges,tdh-blue-fees,500,50000,NGN,,R,blue,SERVICE CHARGE,BREAKFAST,,42238.jpg,fee,True,₦500 service charge can duplicate configurable hotel service-charge policies; stage as non-orderable.,False,all_day,general
+TDH-BLUE-146,146,Pap,Breakfast,tdh-blue-breakfast,1500,150000,NGN,,R,blue,PAP,BREAKFAST,,42238.jpg,food,False,,True,all_day,general
+TDH-BLUE-147,147,Whole Chicken in Sauce,Appetizers & Sauced Dishes,tdh-blue-appetizers,28000,2800000,NGN,,R,blue,FULL SAUCE CHICKEN,APPETIZERS,,42238.jpg,food,True,"""FULL SAUCE CHICKEN"" suggests whole chicken; confirm portion/preparation.",False,all_day,general
+TDH-BLUE-148,148,Extra Breakfast Protein,Extras & Add-ons,tdh-blue-add-ons,1000,100000,NGN,,R,blue,EXTRA PROTEIN FOR BREAKFAST,BREAKFAST,,42238.jpg,add_on,True,"""Extra Protein for Breakfast"" type and quantity undefined; establish option selection before use.",False,all_day,general
+TDH-BLUE-149,149,Cow Tail Pepper Soup,Pepper Soups,tdh-blue-pepper-soups,8000,800000,NGN,,R,blue,COWTAIL PEPPERSOUP,PEPPER SOUP,,42238.jpg,food,False,,True,all_day,general
+TDH-BLUE-150,150,Periwinkle,Extras & Add-ons,tdh-blue-add-ons,500,50000,NGN,,R,blue,PERIWINKLE,TRANDITIONAL SOUP,,42238.jpg,add_on,True,Periwinkle ₦500—confirm portion and whether this is a soup add-on.,False,all_day,general
+TDH-BLUE-160,160,Potato Porridge,Main Courses,tdh-blue-main-courses,7000,700000,NGN,,R,blue,PORRIDGE POTATOES,MAIN COURSE,,42238.jpg,food,False,,True,all_day,general

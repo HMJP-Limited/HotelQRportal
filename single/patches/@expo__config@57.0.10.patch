@@ -1,0 +1,13 @@
+diff --git a/build/Config.js b/build/Config.js
+index ba9bf73103ac9e84a75915b72a46c6d4d0914f23..4df4ab5c5461418804bb91d7988031004f5a1560 100644
+--- a/build/Config.js
++++ b/build/Config.js
+@@ -38,7 +38,7 @@ function _requireUtils() {
+   return data;
+ }
+ function _deepmerge() {
+-  const data = _interopRequireDefault(require("deepmerge"));
++  const data = _interopRequireDefault(require("deepmerge")());
+   _deepmerge = function () {
+     return data;
+   };

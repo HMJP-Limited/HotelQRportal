@@ -23,7 +23,25 @@ import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as ManagementBrandRouteImport } from './routes/management.brand'
+import { Route as ManagementDestinationsRouteImport } from './routes/management.destinations'
+import { Route as ManagementDishesRouteImport } from './routes/management.dishes'
+import { Route as ManagementOutletMenuRouteImport } from './routes/management.outlet-menu'
+import { Route as ManagementOutletsRouteImport } from './routes/management.outlets'
+import { Route as ManagementQrCardsRouteImport } from './routes/management.qr-cards'
+import { Route as PaymentsFirsRouteImport } from './routes/payments.firs'
+import { Route as PaymentsProvidersRouteImport } from './routes/payments.providers'
+import { Route as PaymentsRoomChargesRouteImport } from './routes/payments.room-charges'
+import { Route as SettingsAllergensRouteImport } from './routes/settings.allergens'
+import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
+import { Route as SettingsCurrenciesRouteImport } from './routes/settings.currencies'
+import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
+import { Route as SettingsPrintersRouteImport } from './routes/settings.printers'
+import { Route as SettingsRetentionRouteImport } from './routes/settings.retention'
 import { Route as SsoCallbackRouteImport } from './routes/sso.callback'
+import { Route as ManagementCatalogueBlueRouteImport } from './routes/management.catalogue.blue'
+import { Route as ManagementCatalogueOtherRouteImport } from './routes/management.catalogue.other'
+import { Route as ManagementCatalogueRedRouteImport } from './routes/management.catalogue.red'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -95,9 +113,100 @@ const TeamRoute = TeamRouteImport.update({
   path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManagementBrandRoute = ManagementBrandRouteImport.update({
+  id: '/management/brand',
+  path: '/management/brand',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementDestinationsRoute = ManagementDestinationsRouteImport.update({
+  id: '/management/destinations',
+  path: '/management/destinations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementDishesRoute = ManagementDishesRouteImport.update({
+  id: '/management/dishes',
+  path: '/management/dishes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementOutletMenuRoute = ManagementOutletMenuRouteImport.update({
+  id: '/management/outlet-menu',
+  path: '/management/outlet-menu',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementOutletsRoute = ManagementOutletsRouteImport.update({
+  id: '/management/outlets',
+  path: '/management/outlets',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementQrCardsRoute = ManagementQrCardsRouteImport.update({
+  id: '/management/qr-cards',
+  path: '/management/qr-cards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentsFirsRoute = PaymentsFirsRouteImport.update({
+  id: '/payments/firs',
+  path: '/payments/firs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentsProvidersRoute = PaymentsProvidersRouteImport.update({
+  id: '/payments/providers',
+  path: '/payments/providers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentsRoomChargesRoute = PaymentsRoomChargesRouteImport.update({
+  id: '/payments/room-charges',
+  path: '/payments/room-charges',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAllergensRoute = SettingsAllergensRouteImport.update({
+  id: '/settings/allergens',
+  path: '/settings/allergens',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
+  id: '/settings/appearance',
+  path: '/settings/appearance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsCurrenciesRoute = SettingsCurrenciesRouteImport.update({
+  id: '/settings/currencies',
+  path: '/settings/currencies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsGeneralRoute = SettingsGeneralRouteImport.update({
+  id: '/settings/general',
+  path: '/settings/general',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsPrintersRoute = SettingsPrintersRouteImport.update({
+  id: '/settings/printers',
+  path: '/settings/printers',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRetentionRoute = SettingsRetentionRouteImport.update({
+  id: '/settings/retention',
+  path: '/settings/retention',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SsoCallbackRoute = SsoCallbackRouteImport.update({
   id: '/sso/callback',
   path: '/sso/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementCatalogueBlueRoute = ManagementCatalogueBlueRouteImport.update({
+  id: '/management/catalogue/blue',
+  path: '/management/catalogue/blue',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementCatalogueOtherRoute =
+  ManagementCatalogueOtherRouteImport.update({
+    id: '/management/catalogue/other',
+    path: '/management/catalogue/other',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementCatalogueRedRoute = ManagementCatalogueRedRouteImport.update({
+  id: '/management/catalogue/red',
+  path: '/management/catalogue/red',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -116,7 +225,25 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
+  '/management/destinations': typeof ManagementDestinationsRoute
+  '/management/dishes': typeof ManagementDishesRoute
+  '/management/outlet-menu': typeof ManagementOutletMenuRoute
+  '/management/outlets': typeof ManagementOutletsRoute
+  '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/payments/firs': typeof PaymentsFirsRoute
+  '/payments/providers': typeof PaymentsProvidersRoute
+  '/payments/room-charges': typeof PaymentsRoomChargesRoute
+  '/settings/allergens': typeof SettingsAllergensRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/currencies': typeof SettingsCurrenciesRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/printers': typeof SettingsPrintersRoute
+  '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -133,7 +260,25 @@ export interface FileRoutesByTo {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
+  '/management/destinations': typeof ManagementDestinationsRoute
+  '/management/dishes': typeof ManagementDishesRoute
+  '/management/outlet-menu': typeof ManagementOutletMenuRoute
+  '/management/outlets': typeof ManagementOutletsRoute
+  '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/payments/firs': typeof PaymentsFirsRoute
+  '/payments/providers': typeof PaymentsProvidersRoute
+  '/payments/room-charges': typeof PaymentsRoomChargesRoute
+  '/settings/allergens': typeof SettingsAllergensRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/currencies': typeof SettingsCurrenciesRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/printers': typeof SettingsPrintersRoute
+  '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -151,7 +296,25 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/management/brand': typeof ManagementBrandRoute
+  '/management/destinations': typeof ManagementDestinationsRoute
+  '/management/dishes': typeof ManagementDishesRoute
+  '/management/outlet-menu': typeof ManagementOutletMenuRoute
+  '/management/outlets': typeof ManagementOutletsRoute
+  '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/payments/firs': typeof PaymentsFirsRoute
+  '/payments/providers': typeof PaymentsProvidersRoute
+  '/payments/room-charges': typeof PaymentsRoomChargesRoute
+  '/settings/allergens': typeof SettingsAllergensRoute
+  '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/currencies': typeof SettingsCurrenciesRoute
+  '/settings/general': typeof SettingsGeneralRoute
+  '/settings/printers': typeof SettingsPrintersRoute
+  '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -170,7 +333,25 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
+    | '/management/destinations'
+    | '/management/dishes'
+    | '/management/outlet-menu'
+    | '/management/outlets'
+    | '/management/qr-cards'
+    | '/payments/firs'
+    | '/payments/providers'
+    | '/payments/room-charges'
+    | '/settings/allergens'
+    | '/settings/appearance'
+    | '/settings/currencies'
+    | '/settings/general'
+    | '/settings/printers'
+    | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -187,7 +368,25 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
+    | '/management/destinations'
+    | '/management/dishes'
+    | '/management/outlet-menu'
+    | '/management/outlets'
+    | '/management/qr-cards'
+    | '/payments/firs'
+    | '/payments/providers'
+    | '/payments/room-charges'
+    | '/settings/allergens'
+    | '/settings/appearance'
+    | '/settings/currencies'
+    | '/settings/general'
+    | '/settings/printers'
+    | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   id:
     | '__root__'
     | '/'
@@ -204,7 +403,25 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/management/brand'
+    | '/management/destinations'
+    | '/management/dishes'
+    | '/management/outlet-menu'
+    | '/management/outlets'
+    | '/management/qr-cards'
+    | '/payments/firs'
+    | '/payments/providers'
+    | '/payments/room-charges'
+    | '/settings/allergens'
+    | '/settings/appearance'
+    | '/settings/currencies'
+    | '/settings/general'
+    | '/settings/printers'
+    | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -222,7 +439,25 @@ export interface RootRouteChildren {
   SecurityRoute: typeof SecurityRoute
   SetupRoute: typeof SetupRoute
   TeamRoute: typeof TeamRoute
+  ManagementBrandRoute: typeof ManagementBrandRoute
+  ManagementDestinationsRoute: typeof ManagementDestinationsRoute
+  ManagementDishesRoute: typeof ManagementDishesRoute
+  ManagementOutletMenuRoute: typeof ManagementOutletMenuRoute
+  ManagementOutletsRoute: typeof ManagementOutletsRoute
+  ManagementQrCardsRoute: typeof ManagementQrCardsRoute
+  PaymentsFirsRoute: typeof PaymentsFirsRoute
+  PaymentsProvidersRoute: typeof PaymentsProvidersRoute
+  PaymentsRoomChargesRoute: typeof PaymentsRoomChargesRoute
+  SettingsAllergensRoute: typeof SettingsAllergensRoute
+  SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsCurrenciesRoute: typeof SettingsCurrenciesRoute
+  SettingsGeneralRoute: typeof SettingsGeneralRoute
+  SettingsPrintersRoute: typeof SettingsPrintersRoute
+  SettingsRetentionRoute: typeof SettingsRetentionRoute
   SsoCallbackRoute: typeof SsoCallbackRoute
+  ManagementCatalogueBlueRoute: typeof ManagementCatalogueBlueRoute
+  ManagementCatalogueOtherRoute: typeof ManagementCatalogueOtherRoute
+  ManagementCatalogueRedRoute: typeof ManagementCatalogueRedRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -325,11 +560,137 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/brand': {
+      id: '/management/brand'
+      path: '/management/brand'
+      fullPath: '/management/brand'
+      preLoaderRoute: typeof ManagementBrandRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/destinations': {
+      id: '/management/destinations'
+      path: '/management/destinations'
+      fullPath: '/management/destinations'
+      preLoaderRoute: typeof ManagementDestinationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/dishes': {
+      id: '/management/dishes'
+      path: '/management/dishes'
+      fullPath: '/management/dishes'
+      preLoaderRoute: typeof ManagementDishesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/outlet-menu': {
+      id: '/management/outlet-menu'
+      path: '/management/outlet-menu'
+      fullPath: '/management/outlet-menu'
+      preLoaderRoute: typeof ManagementOutletMenuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/outlets': {
+      id: '/management/outlets'
+      path: '/management/outlets'
+      fullPath: '/management/outlets'
+      preLoaderRoute: typeof ManagementOutletsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/qr-cards': {
+      id: '/management/qr-cards'
+      path: '/management/qr-cards'
+      fullPath: '/management/qr-cards'
+      preLoaderRoute: typeof ManagementQrCardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payments/firs': {
+      id: '/payments/firs'
+      path: '/payments/firs'
+      fullPath: '/payments/firs'
+      preLoaderRoute: typeof PaymentsFirsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payments/providers': {
+      id: '/payments/providers'
+      path: '/payments/providers'
+      fullPath: '/payments/providers'
+      preLoaderRoute: typeof PaymentsProvidersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payments/room-charges': {
+      id: '/payments/room-charges'
+      path: '/payments/room-charges'
+      fullPath: '/payments/room-charges'
+      preLoaderRoute: typeof PaymentsRoomChargesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/allergens': {
+      id: '/settings/allergens'
+      path: '/settings/allergens'
+      fullPath: '/settings/allergens'
+      preLoaderRoute: typeof SettingsAllergensRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/appearance': {
+      id: '/settings/appearance'
+      path: '/settings/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/currencies': {
+      id: '/settings/currencies'
+      path: '/settings/currencies'
+      fullPath: '/settings/currencies'
+      preLoaderRoute: typeof SettingsCurrenciesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/general': {
+      id: '/settings/general'
+      path: '/settings/general'
+      fullPath: '/settings/general'
+      preLoaderRoute: typeof SettingsGeneralRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/printers': {
+      id: '/settings/printers'
+      path: '/settings/printers'
+      fullPath: '/settings/printers'
+      preLoaderRoute: typeof SettingsPrintersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/retention': {
+      id: '/settings/retention'
+      path: '/settings/retention'
+      fullPath: '/settings/retention'
+      preLoaderRoute: typeof SettingsRetentionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sso/callback': {
       id: '/sso/callback'
       path: '/sso/callback'
       fullPath: '/sso/callback'
       preLoaderRoute: typeof SsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/catalogue/blue': {
+      id: '/management/catalogue/blue'
+      path: '/management/catalogue/blue'
+      fullPath: '/management/catalogue/blue'
+      preLoaderRoute: typeof ManagementCatalogueBlueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/catalogue/other': {
+      id: '/management/catalogue/other'
+      path: '/management/catalogue/other'
+      fullPath: '/management/catalogue/other'
+      preLoaderRoute: typeof ManagementCatalogueOtherRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/catalogue/red': {
+      id: '/management/catalogue/red'
+      path: '/management/catalogue/red'
+      fullPath: '/management/catalogue/red'
+      preLoaderRoute: typeof ManagementCatalogueRedRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -350,7 +711,25 @@ const rootRouteChildren: RootRouteChildren = {
   SecurityRoute: SecurityRoute,
   SetupRoute: SetupRoute,
   TeamRoute: TeamRoute,
+  ManagementBrandRoute: ManagementBrandRoute,
+  ManagementDestinationsRoute: ManagementDestinationsRoute,
+  ManagementDishesRoute: ManagementDishesRoute,
+  ManagementOutletMenuRoute: ManagementOutletMenuRoute,
+  ManagementOutletsRoute: ManagementOutletsRoute,
+  ManagementQrCardsRoute: ManagementQrCardsRoute,
+  PaymentsFirsRoute: PaymentsFirsRoute,
+  PaymentsProvidersRoute: PaymentsProvidersRoute,
+  PaymentsRoomChargesRoute: PaymentsRoomChargesRoute,
+  SettingsAllergensRoute: SettingsAllergensRoute,
+  SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsCurrenciesRoute: SettingsCurrenciesRoute,
+  SettingsGeneralRoute: SettingsGeneralRoute,
+  SettingsPrintersRoute: SettingsPrintersRoute,
+  SettingsRetentionRoute: SettingsRetentionRoute,
   SsoCallbackRoute: SsoCallbackRoute,
+  ManagementCatalogueBlueRoute: ManagementCatalogueBlueRoute,
+  ManagementCatalogueOtherRoute: ManagementCatalogueOtherRoute,
+  ManagementCatalogueRedRoute: ManagementCatalogueRedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

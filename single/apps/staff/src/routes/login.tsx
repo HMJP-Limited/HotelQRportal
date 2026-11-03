@@ -1,15 +1,29 @@
+import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState, type FormEvent } from 'react';
-import { SsoStatusSchema, StaffSuperAdminSetupStatusSchema } from '@hotelqr/contracts';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  SsoStatusSchema,
+  StaffSuperAdminSetupStatusSchema,
+  StaffAuthThemeSchema,
+  type StaffAuthTheme,
+} from '@hotelqr/contracts';
 import { saveSession } from '../lib/auth.js';
 import type { StaffIdentity } from '../lib/auth.js';
-import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
+import { useStaffI18n } from '../lib/i18n.js';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
+import { AuthenticatorForm } from '../components/authenticator-form.js';
+import {
+  AuthDesignFrame,
+  type AuthMethod,
+  type AuthStep,
+} from '../components/auth-design-frame.js';
+import { isAuthDesign } from '../lib/auth-presentation.js';
+import { ArrowRight, Fingerprint, Mail, ScanLine } from 'lucide-react';
 
 export const Route = createFileRoute('/login')({ component: LoginPage });
 
-const authThemes = ['aura', 'scan', 'prompt', 'workspace'] as const;
-type AuthTheme = (typeof authThemes)[number];
+const authThemes = StaffAuthThemeSchema.options;
+type AuthTheme = StaffAuthTheme;
 
 function isAuthTheme(value: unknown): value is AuthTheme {
   return typeof value === 'string' && authThemes.includes(value as AuthTheme);
@@ -26,18 +40,31 @@ function LoginPage() {
   const navigate = useNavigate();
   const queryTheme = previewTheme();
   const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? 'aura');
+  // Load enabled methods before mounting inputs, including theme previews.
+  const [presentationReady, setPresentationReady] = useState(false);
   const [hotelName, setHotelName] = useState('HotelQR');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoLabel, setSsoLabel] = useState('');
   const [passkeyEnabled, setPasskeyEnabled] = useState(false);
   const [badgeEnabled, setBadgeEnabled] = useState(false);
+  const [method, setMethod] = useState<AuthMethod>('password');
+  const [step, setStep] = useState<AuthStep>('password');
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [enrollment, setEnrollment] = useState<{ secret: string; provisioningUri: string } | null>(
     null,
   );
+  function restartSignIn() {
+    setCredentials(null);
+    setMfaRequired(false);
+    setEnrollment(null);
+    setNotice('');
+    setError('');
+  }
 
   useEffect(() => {
     void fetch('/api/v1/auth/setup/status', { cache: 'no-store' })
@@ -47,39 +74,48 @@ function LoginPage() {
         if (parsed.success && parsed.data.setupAvailable) void navigate({ to: '/setup' });
       })
       .catch(() => undefined);
-    void fetch('/api/v1/auth/sso/status')
+    void fetch('/api/v1/auth/sso/status', { cache: 'no-store' })
       .then((response) => response.json())
       .then((value) => {
         const parsed = SsoStatusSchema.safeParse(value);
         if (!parsed.success) return;
         setSsoEnabled(parsed.data.enabled);
+        setSsoLabel(parsed.data.label ?? '');
         setPasskeyEnabled(parsed.data.passkeyEnabled);
         setBadgeEnabled(parsed.data.badgeEnabled);
         setHotelName(parsed.data.hotelName);
         if (!queryTheme) setTheme(parsed.data.theme);
       })
-      .catch(() => setSsoEnabled(false));
+      .catch(() => setSsoEnabled(false))
+      .finally(() => setPresentationReady(true));
   }, [navigate, queryTheme]);
 
   const signIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError('');
     setNotice('');
     const form = new FormData(event.currentTarget);
     try {
-      const email = String(form.get('email') ?? '');
-      const password = String(form.get('password') ?? '');
-      const mfaCode = String(form.get('mfaCode') ?? '');
+      const email =
+        credentials?.email ??
+        String(form.get('email') ?? '')
+          .trim()
+          .toLowerCase();
+      const password = credentials?.password ?? String(form.get('password') ?? '');
+      const mfaCode = String(form.get('mfaCode') ?? '')
+        .trim()
+        .toUpperCase();
       const endpoint = enrollment ? '/api/v1/auth/mfa/confirm' : '/api/v1/auth/login';
       let response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          password,
-          ...(mfaCode ? { mfaCode, code: mfaCode } : {}),
-        }),
+        body: JSON.stringify(
+          enrollment
+            ? { email, password, code: mfaCode }
+            : { email, password, ...(mfaCode ? { mfaCode } : {}) },
+        ),
       });
       const body = (await response.json()) as {
         accessToken?: string;
@@ -102,22 +138,36 @@ function LoginPage() {
           throw new Error(setup.error?.message ?? t('login.failed'));
         }
         setEnrollment({ secret: setup.secret, provisioningUri: setup.provisioningUri });
+        setCredentials({ email, password });
         setMfaRequired(true);
         setNotice(t('login.mfaEnroll'));
         return;
       }
       if (body.error?.code === 'MFA_REQUIRED') {
+        setCredentials({ email, password });
         setMfaRequired(true);
-        setNotice(t('login.mfaRequired'));
+        if (mfaRequired)
+          setError(
+            body.error.message ??
+              'Code not accepted. Check the account in your authenticator app, or use an unused recovery code.',
+          );
         return;
       }
       if (!response.ok || !body.accessToken || !body.user) {
+        if (body.error?.code === 'INVALID_CREDENTIALS' && mfaRequired) {
+          restartSignIn();
+          throw new Error(
+            'Sign-in could not continue. Start again with your credentials; after repeated failed attempts, wait 15 minutes before retrying.',
+          );
+        }
         throw new Error(body.error?.message ?? t('login.failed'));
       }
       saveSession({
         accessToken: body.accessToken,
         user: body.user,
       });
+      setCredentials(null);
+      setEnrollment(null);
       if (body.recoveryCodes?.length) {
         setRecoveryCodes(body.recoveryCodes);
         return;
@@ -135,6 +185,7 @@ function LoginPage() {
       accessToken?: string;
       user?: StaffIdentity;
       error?: { code?: string; message?: string };
+      recoveryCodes?: string[];
     };
     if (!response.ok || !body.accessToken || !body.user) {
       throw new Error(body.error?.message ?? t('login.failed'));
@@ -143,6 +194,10 @@ function LoginPage() {
       accessToken: body.accessToken,
       user: body.user,
     });
+    if (body.recoveryCodes?.length) {
+      setRecoveryCodes(body.recoveryCodes);
+      return;
+    }
     await navigate({ to: '/' });
   };
 
@@ -188,8 +243,19 @@ function LoginPage() {
       const copy = response.clone();
       const body = (await copy.json().catch(() => null)) as {
         error?: { code?: string; message?: string };
+        enrollment?: { secret: string; provisioningUri: string };
       } | null;
-      if (body?.error?.code === 'MFA_REQUIRED') return 'mfa-required' as const;
+      if (body?.enrollment) {
+        setEnrollment(body.enrollment);
+        return 'mfa-required' as const;
+      }
+      if (body?.error?.code === 'MFA_REQUIRED') {
+        if (mfaCode)
+          setError(
+            'Code not accepted. Check the account in your authenticator app, or use an unused recovery code.',
+          );
+        return 'mfa-required' as const;
+      }
       await saveLoginResponse(response);
       return 'done' as const;
     } catch (reason) {
@@ -207,215 +273,111 @@ function LoginPage() {
       error={error}
       notice={notice}
       ssoEnabled={ssoEnabled}
+      ssoLabel={ssoLabel}
       passkeyEnabled={passkeyEnabled}
       badgeEnabled={badgeEnabled}
       mfaRequired={mfaRequired}
       enrollment={enrollment}
+      account={credentials?.email ?? ''}
+      onBack={restartSignIn}
       onSubmit={signIn}
       onPasskey={signInWithPasskey}
       onBadge={signInWithBadge}
+      method={method}
+      onMethod={setMethod}
+      onStepChange={setStep}
     />
   );
+
+  if (!presentationReady)
+    return (
+      <main className="staff-auth-loading" aria-busy="true">
+        <span className="staff-auth-loading__brand" aria-hidden="true">
+          HQ
+        </span>
+        <h1>Staff sign in</h1>
+        <p role="status">Loading secure sign-in options…</p>
+      </main>
+    );
 
   if (recoveryCodes) {
     return (
       <RecoveryCodesPanel
         hotelName={hotelName}
         codes={recoveryCodes}
+        theme={theme}
         onContinue={() => void navigate({ to: '/' })}
       />
     );
   }
 
+  const verifying = step === 'verify' || mfaRequired;
+  const enrolling = verifying && Boolean(enrollment);
+  const title = enrolling
+    ? 'Set up your authenticator'
+    : verifying
+      ? 'Verify your identity'
+      : step === 'choice'
+        ? 'Choose how to sign in'
+        : step === 'badge'
+          ? 'Start your shift'
+          : step === 'email'
+            ? 'What’s your work email?'
+            : theme === 'quiet_focus' || theme === 'prompt'
+              ? 'Enter your password'
+              : 'Welcome back';
+  const description = enrolling
+    ? 'Add this account to your authenticator app, then verify its code.'
+    : verifying
+      ? 'Use the current authenticator code for your work account.'
+      : step === 'choice'
+        ? 'Choose the method that works best for you and this device.'
+        : step === 'badge'
+          ? 'Scan your badge or enter its code, then enter your PIN.'
+          : step === 'email'
+            ? 'We’ll guide you through the next step.'
+            : 'Sign in with the staff account assigned to you.';
   return (
-    <div className={`staff-auth staff-auth--${theme}`} data-auth-theme={theme}>
-      {theme === 'aura' ? <AuraTheme hotelName={hotelName} form={form} /> : null}
-      {theme === 'scan' ? <ScanTheme hotelName={hotelName} form={form} /> : null}
-      {theme === 'prompt' ? <PromptTheme hotelName={hotelName} form={form} /> : null}
-      {theme === 'workspace' ? <WorkspaceTheme hotelName={hotelName} form={form} /> : null}
+    <AuthDesignFrame
+      theme={theme}
+      hotelName={hotelName}
+      title={title}
+      description={description}
+      kicker={
+        enrolling
+          ? 'Security · Authenticator enrollment'
+          : verifying
+            ? theme === 'quiet_focus' || theme === 'prompt'
+              ? 'Step 3 of 3 · Verify'
+              : 'Step 2 of 2 · Verify'
+            : step === 'choice'
+              ? 'Staff portal · Access options'
+              : step === 'email'
+                ? 'Step 1 of 3 · Work email'
+                : theme === 'quiet_focus' || theme === 'prompt'
+                  ? 'Step 2 of 3 · Password'
+                  : 'Step 1 of 2 · Sign in'
+      }
+      stage={enrolling ? 'enroll' : verifying ? 'verify' : 'signin'}
+      method={method}
+      step={step}
+      badgeEnabled={badgeEnabled}
+      passkeyEnabled={passkeyEnabled}
+      onMethod={
+        theme === 'shift_desk' || theme === 'sage_courtyard'
+          ? (next) => {
+              restartSignIn();
+              setMethod(next);
+            }
+          : setMethod
+      }
+      onPasskey={() => void signInWithPasskey()}
+      busy={busy}
+      preview={Boolean(queryTheme)}
+    >
+      {form}
       <ThemePreview theme={theme} onChange={setTheme} />
-    </div>
-  );
-}
-
-function RecoveryCodesPanel({
-  hotelName,
-  codes,
-  onContinue,
-}: {
-  hotelName: string;
-  codes: string[];
-  onContinue: () => void;
-}) {
-  const content = [`${hotelName} staff recovery codes`, '', ...codes].join('\n');
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'hotelqr-staff-recovery-codes.txt';
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-  return (
-    <main className="staff-recovery-codes">
-      <section>
-        <span className="auth-kicker">MFA is ready</span>
-        <h1>Save your recovery codes</h1>
-        <p>
-          Each code signs you in once if your authenticator is unavailable. They will not be shown
-          again. Store them in a password manager, not on a shared terminal.
-        </p>
-        <div className="staff-recovery-codes__list" aria-label="One-time recovery codes">
-          {codes.map((code) => (
-            <code key={code}>{code}</code>
-          ))}
-        </div>
-        <div className="staff-recovery-codes__actions">
-          <button onClick={() => void navigator.clipboard.writeText(content)}>Copy all</button>
-          <button onClick={download}>Download</button>
-        </div>
-        <button className="staff-auth-submit" onClick={onContinue}>
-          I have stored these safely <span aria-hidden="true">→</span>
-        </button>
-      </section>
-    </main>
-  );
-}
-
-function Brand({ hotelName }: { hotelName: string }) {
-  return (
-    <span className="staff-auth__brand">
-      <span aria-hidden="true">HQ</span>
-      <strong>{hotelName}</strong>
-      <small>Staff</small>
-    </span>
-  );
-}
-
-function UtilityBar({ hotelName }: { hotelName: string }) {
-  return (
-    <header className="staff-auth__utility">
-      <Brand hotelName={hotelName} />
-      <StaffLocaleSelect />
-    </header>
-  );
-}
-
-function AuraTheme({ hotelName, form }: { hotelName: string; form: React.ReactNode }) {
-  return (
-    <main className="auth-aura">
-      <UtilityBar hotelName={hotelName} />
-      <section className="auth-aura__main">
-        <div className="auth-aura__copy">
-          <span className="auth-presence">Secure staff access</span>
-          <h1>
-            Your shift is <span>one sign-in away.</span>
-          </h1>
-          <p>Enter the workspace assigned to your role and property.</p>
-        </div>
-        <div className="auth-aura__dock">{form}</div>
-      </section>
-      <footer className="staff-auth__footer">
-        <span>Device-bound session protection</span>
-        <span>Managers require a second factor</span>
-      </footer>
-    </main>
-  );
-}
-
-function ScanTheme({ hotelName, form }: { hotelName: string; form: React.ReactNode }) {
-  return (
-    <main className="auth-scan">
-      <section className="auth-scan__field" aria-hidden="true">
-        <div className="auth-scan__top">
-          <Brand hotelName={hotelName} />
-          <span className="auth-device-state">Shared terminal ready</span>
-        </div>
-        <div className="auth-scan__target">
-          <span className="auth-scan__corners" />
-          <span className="auth-scan__pulse">HQ</span>
-          <span className="auth-scan__line" />
-        </div>
-        <div className="auth-scan__privacy">Session closes securely when you sign out</div>
-      </section>
-      <section className="auth-scan__panel">
-        <div className="auth-scan__locale">
-          <StaffLocaleSelect />
-        </div>
-        <span className="auth-kicker">Shared-device sign-in</span>
-        <h1>
-          Check in.
-          <br />
-          Start shift.
-        </h1>
-        <p>Use your staff account. This device will not remember your credentials.</p>
-        {form}
-      </section>
-    </main>
-  );
-}
-
-function PromptTheme({ hotelName, form }: { hotelName: string; form: React.ReactNode }) {
-  return (
-    <main className="auth-prompt">
-      <UtilityBar hotelName={hotelName} />
-      <section className="auth-prompt__main">
-        <span className="auth-kicker">01 / Identify</span>
-        <h1>
-          Let’s find your <em>work account.</em>
-        </h1>
-        {form}
-      </section>
-      <footer className="staff-auth__footer">
-        <span>One question at a time</span>
-        <span>Secure access help</span>
-      </footer>
-    </main>
-  );
-}
-
-function WorkspaceTheme({ hotelName, form }: { hotelName: string; form: React.ReactNode }) {
-  return (
-    <main className="auth-workspace">
-      <section className="auth-workspace__access">
-        <UtilityBar hotelName={hotelName} />
-        <div className="auth-workspace__copy">
-          <span className="auth-kicker">Welcome back</span>
-          <h1>Your floor is ready.</h1>
-          <p>Sign in and open the workspace prepared for your role.</p>
-          {form}
-        </div>
-        <footer>Managed access · Role-based workspace</footer>
-      </section>
-      <section className="auth-workspace__preview" aria-hidden="true">
-        <div className="workspace-caption">
-          <span>Opening into</span>
-          <strong>Evening service workspace</strong>
-        </div>
-        <div className="workspace-stack">
-          <div className="workspace-card workspace-card--back" />
-          <div className="workspace-card workspace-card--middle" />
-          <div className="workspace-card workspace-card--front">
-            <header>
-              <span>Live service</span>
-              <time>18:42</time>
-            </header>
-            <h2>Good evening.</h2>
-            <p>Two guest requests need attention.</p>
-            <div className="workspace-request">
-              <b>312</b>
-              <span>Extra towels</span>
-              <small>2 min</small>
-            </div>
-            <div className="workspace-request">
-              <b>507</b>
-              <span>Tray collection</span>
-              <small>5 min</small>
-            </div>
-          </div>
-        </div>
-      </section>
-    </main>
+    </AuthDesignFrame>
   );
 }
 
@@ -425,10 +387,16 @@ interface CredentialFormProps {
   error: string;
   notice: string;
   ssoEnabled: boolean;
+  ssoLabel: string;
   passkeyEnabled: boolean;
   badgeEnabled: boolean;
   mfaRequired: boolean;
   enrollment: { secret: string; provisioningUri: string } | null;
+  account: string;
+  onBack: () => void;
+  method: AuthMethod;
+  onMethod: (method: AuthMethod) => void;
+  onStepChange: (step: AuthStep) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onPasskey: () => Promise<void>;
   onBadge: (
@@ -444,49 +412,212 @@ function CredentialForm({
   error,
   notice,
   ssoEnabled,
+  ssoLabel,
   passkeyEnabled,
   badgeEnabled,
   mfaRequired,
   enrollment,
+  account,
+  onBack,
   onSubmit,
   onPasskey,
   onBadge,
+  method,
+  onMethod,
+  onStepChange,
 }: CredentialFormProps) {
   const { t } = useStaffI18n();
-  const progressive = theme === 'prompt';
+  const modern = isAuthDesign(theme);
+  const progressive = theme === 'prompt' || theme === 'quiet_focus';
   const [identified, setIdentified] = useState(!progressive);
-  const [method, setMethod] = useState<'password' | 'badge'>(
-    theme === 'scan' && badgeEnabled ? 'badge' : 'password',
-  );
+  const [email, setEmail] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const choiceStart = useRef<HTMLButtonElement>(null);
+  const returnToEmail = () => {
+    setIdentified(false);
+    setShowPassword(false);
+    onBack();
+    requestAnimationFrame(() => emailInput.current?.focus());
+  };
 
   useEffect(() => {
     setIdentified(!progressive);
-    setMethod(theme === 'scan' && badgeEnabled ? 'badge' : 'password');
-  }, [badgeEnabled, progressive, theme]);
+    setEmail('');
+    onMethod(
+      theme === 'access_hub' && (badgeEnabled || passkeyEnabled)
+        ? 'choice'
+        : (theme === 'scan' || theme === 'shift_desk') && badgeEnabled
+          ? 'badge'
+          : 'password',
+    );
+  }, [badgeEnabled, passkeyEnabled, progressive, theme, onMethod]);
+  useEffect(() => {
+    onStepChange(
+      mfaRequired
+        ? 'verify'
+        : method === 'choice'
+          ? 'choice'
+          : method === 'badge'
+            ? 'badge'
+            : progressive && !identified
+              ? 'email'
+              : 'password',
+    );
+  }, [mfaRequired, method, progressive, identified, onStepChange]);
 
-  const advance = (event: React.MouseEvent<HTMLButtonElement>) => {
-    const form = event.currentTarget.form;
-    const email = form?.elements.namedItem('email');
-    if (email instanceof HTMLInputElement && email.reportValidity()) setIdentified(true);
-  };
+  useEffect(() => {
+    if (
+      theme === 'shift_desk' ||
+      theme === 'sage_courtyard' ||
+      theme === 'ivory_identity' ||
+      theme === 'access_hub'
+    )
+      setShowPassword(false);
+  }, [method, theme]);
 
-  if (method === 'badge') {
+  useEffect(() => {
+    if (theme !== 'access_hub' || mfaRequired) return;
+    requestAnimationFrame(() => {
+      if (method === 'password') emailInput.current?.focus();
+      else if (method === 'choice') choiceStart.current?.focus();
+    });
+  }, [method, theme, mfaRequired]);
+
+  if (mfaRequired) {
     return (
-      <BadgeLoginForm
+      <AuthenticatorForm
+        account={account}
+        enrollment={enrollment}
         busy={busy}
         error={error}
-        onSubmit={onBadge}
-        usePassword={() => setMethod('password')}
+        onSubmit={onSubmit}
+        onBack={() => {
+          if (theme === 'quiet_focus' || theme === 'prompt') {
+            setIdentified(false);
+            setEmail('');
+            requestAnimationFrame(() => emailInput.current?.focus());
+          }
+          setShowPassword(false);
+          onBack();
+        }}
+        embedded={modern}
       />
     );
   }
 
+  if (method === 'badge') {
+    return (
+      <BadgeLoginForm
+        enrollment={enrollment}
+        busy={busy}
+        error={error}
+        onSubmit={onBadge}
+        usePassword={() => {
+          if (theme === 'access_hub') {
+            onBack();
+            onMethod('choice');
+            return;
+          }
+          if (theme === 'prompt' || theme === 'quiet_focus') returnToEmail();
+          else if (theme === 'ivory_identity') onBack();
+          onMethod('password');
+        }}
+        onRestart={onBack}
+        embedded={modern}
+        terminalMode={theme === 'scan'}
+        deskMode={theme === 'shift_desk'}
+        hubMode={theme === 'access_hub'}
+        onStepChange={onStepChange}
+      />
+    );
+  }
+
+  if (method === 'choice')
+    return (
+      <div
+        className="auth-method-choice"
+        role="group"
+        aria-label="Choose a sign-in method"
+        aria-busy={busy}
+      >
+        <button
+          type="button"
+          className="auth-choice"
+          ref={choiceStart}
+          disabled={busy}
+          onClick={() => {
+            onBack();
+            onMethod('password');
+          }}
+        >
+          <Mail aria-hidden="true" />
+          <span>
+            Work email<small>Your email and account password</small>
+          </span>
+          <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
+        </button>
+        {passkeyEnabled && (
+          <button type="button" className="auth-choice" disabled={busy} onClick={onPasskey}>
+            <Fingerprint aria-hidden="true" />
+            <span>
+              Passkey
+              <small>{busy ? 'Opening device sign-in…' : 'Face, fingerprint or device PIN'}</small>
+            </span>
+            <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
+          </button>
+        )}
+        {badgeEnabled && (
+          <button
+            type="button"
+            className="auth-choice"
+            disabled={busy}
+            onClick={() => {
+              onBack();
+              onMethod('badge');
+            }}
+          >
+            <ScanLine aria-hidden="true" />
+            <span>
+              Staff badge<small>For shared hotel terminals</small>
+            </span>
+            <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
+          </button>
+        )}
+        {error && (
+          <p className="staff-auth-error" role="alert">
+            {error}
+          </p>
+        )}
+        {ssoEnabled && (
+          <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
+            {ssoLabel || t('login.sso')}
+          </a>
+        )}
+      </div>
+    );
+
   return (
-    <form className="staff-login-form" onSubmit={onSubmit} aria-label="Staff sign in">
-      {passkeyEnabled ? (
+    <form
+      className="staff-login-form"
+      onSubmit={(event) => {
+        if (progressive && !identified) {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem('email');
+          if (input instanceof HTMLInputElement && input.reportValidity()) setIdentified(true);
+        } else onSubmit(event);
+      }}
+      aria-label="Staff sign in"
+    >
+      {passkeyEnabled &&
+      !(theme === 'quiet_focus' && !identified) &&
+      theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
+      theme !== 'scan' &&
+      theme !== 'prompt' ? (
         <button className="staff-auth-passkey" type="button" disabled={busy} onClick={onPasskey}>
           <span className="staff-auth-passkey__glyph" aria-hidden="true">
-            ◎
+            {modern ? <Fingerprint aria-hidden="true" /> : '◎'}
           </span>
           <span>
             Continue with passkey<small>Face, fingerprint, or device PIN</small>
@@ -494,60 +625,71 @@ function CredentialForm({
           <span aria-hidden="true">↗</span>
         </button>
       ) : null}
-      {passkeyEnabled ? (
+      {passkeyEnabled &&
+      !(theme === 'quiet_focus' && !identified) &&
+      theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
+      theme !== 'scan' &&
+      theme !== 'prompt' ? (
         <span className="staff-auth-divider">or use your staff account</span>
       ) : null}
-      <label className="staff-auth-field staff-auth-field--email">
-        <span>{t('login.email')}</span>
-        <input
-          name="email"
-          type="email"
-          autoComplete="username"
-          placeholder={progressive ? 'name@hotel.com or staff ID' : 'name@hotel.com'}
-          required
-        />
-      </label>
+      {progressive && identified ? (
+        <>
+          <p className="auth-account-summary">{email}</p>
+          <button
+            type="button"
+            className="auth-change-email"
+            disabled={busy}
+            onClick={returnToEmail}
+          >
+            Change email
+          </button>
+          <input type="hidden" name="email" value={email} />
+        </>
+      ) : (
+        <label className="staff-auth-field staff-auth-field--email">
+          <span>{t('login.email')}</span>
+          <input
+            ref={emailInput}
+            name="email"
+            type="email"
+            autoComplete="username"
+            placeholder="name@hotel.com"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+      )}
 
       {progressive && !identified ? (
-        <button className="staff-auth-next" type="button" onClick={advance}>
+        <button className="staff-auth-next" type="submit">
           Continue <span aria-hidden="true">→</span>
         </button>
       ) : (
         <div className="staff-auth-credentials">
           <label className="staff-auth-field">
             <span>{t('login.password')}</span>
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
-
-          {enrollment ? (
-            <div className="staff-auth-enrollment">
-              <p>{t('login.mfaEnroll')}</p>
-              <code>{enrollment.secret}</code>
-              <a href={enrollment.provisioningUri}>{t('login.mfaOpen')}</a>
-            </div>
-          ) : null}
-
-          {mfaRequired ? (
-            <label className="staff-auth-field">
-              <span>{t('login.mfaCode')}</span>
+            <span className={modern ? 'auth-password-field' : undefined}>
               <input
-                name="mfaCode"
-                inputMode="text"
-                autoComplete="one-time-code"
-                pattern="(?:[0-9]{6}|[A-HJ-NP-Za-hj-np-z2-9]{4}-[A-HJ-NP-Za-hj-np-z2-9]{4}-[A-HJ-NP-Za-hj-np-z2-9]{4})"
-                maxLength={14}
-                placeholder="000000 or recovery code"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder={modern ? 'Enter your password' : undefined}
                 required
+                autoFocus={progressive && identified}
               />
-            </label>
-          ) : null}
-
-          {notice ? <p className="staff-auth-notice">{notice}</p> : null}
-          {error ? (
-            <p className="staff-auth-error" role="alert">
-              {error}
-            </p>
-          ) : null}
+              {modern && (
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              )}
+            </span>
+          </label>
 
           <button className="staff-auth-submit" type="submit" disabled={busy}>
             <span>{busy ? t('login.signingIn') : t('login.signIn')}</span>
@@ -556,17 +698,99 @@ function CredentialForm({
         </div>
       )}
 
-      {ssoEnabled ? (
+      {notice && !enrollment ? <p className="staff-auth-notice">{notice}</p> : null}
+      {error ? (
+        <p className="staff-auth-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {ssoEnabled &&
+      theme !== 'prompt' &&
+      (theme !== 'access_hub' || (!badgeEnabled && !passkeyEnabled)) ? (
         <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
-          {t('login.sso')} <span aria-hidden="true">→</span>
+          {ssoLabel || t('login.sso')} <span aria-hidden="true">→</span>
         </a>
       ) : null}
 
-      {badgeEnabled && theme === 'scan' ? (
-        <button className="staff-auth-method" type="button" onClick={() => setMethod('badge')}>
+      {passkeyEnabled && theme === 'quiet_focus' && !identified && (
+        <button className="staff-auth-method" type="button" disabled={busy} onClick={onPasskey}>
+          <Fingerprint aria-hidden="true" />
+          Use a passkey
+        </button>
+      )}
+      {badgeEnabled &&
+      modern &&
+      theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
+      theme !== 'scan' &&
+      theme !== 'prompt' ? (
+        <button
+          className="staff-auth-method"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (theme === 'quiet_focus') returnToEmail();
+            else if (theme === 'ivory_identity') onBack();
+            onMethod('badge');
+          }}
+        >
           Use staff badge and PIN <span aria-hidden="true">→</span>
         </button>
       ) : null}
+
+      {theme === 'prompt' && !identified && (passkeyEnabled || badgeEnabled || ssoEnabled) && (
+        <div className="prompt-alternatives">
+          <span className="staff-auth-divider">or choose another way</span>
+          {passkeyEnabled && (
+            <button
+              className="staff-auth-passkey"
+              type="button"
+              disabled={busy}
+              onClick={onPasskey}
+            >
+              <span className="staff-auth-passkey__glyph" aria-hidden="true">
+                <Fingerprint />
+              </span>
+              <span>Continue with passkey</span>
+              <span aria-hidden="true">↗</span>
+            </button>
+          )}
+          {badgeEnabled && (
+            <button
+              className="staff-auth-method"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onBack();
+                onMethod('badge');
+              }}
+            >
+              <ScanLine aria-hidden="true" />
+              Use staff badge and PIN
+            </button>
+          )}
+          {ssoEnabled && (
+            <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
+              {ssoLabel || t('login.sso')} <span aria-hidden="true">→</span>
+            </a>
+          )}
+        </div>
+      )}
+
+      {theme === 'access_hub' && (passkeyEnabled || badgeEnabled) && (
+        <button
+          className="staff-auth-method"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            onBack();
+            onMethod('choice');
+          }}
+        >
+          Choose another sign-in method
+        </button>
+      )}
 
       <p className="staff-auth-security">
         <span aria-hidden="true">●</span> Encrypted session · Role-based access
@@ -577,20 +801,41 @@ function CredentialForm({
 
 function BadgeLoginForm({
   busy,
+  enrollment,
   error,
   onSubmit,
   usePassword,
+  onRestart,
+  embedded = false,
+  terminalMode = false,
+  deskMode = false,
+  hubMode = false,
+  onStepChange,
 }: {
   busy: boolean;
+  enrollment?: { secret: string; provisioningUri: string } | null;
   error: string;
   onSubmit: CredentialFormProps['onBadge'];
   usePassword: () => void;
+  onRestart: () => void;
+  embedded?: boolean;
+  terminalMode?: boolean;
+  deskMode?: boolean;
+  hubMode?: boolean;
+  onStepChange?: (step: AuthStep) => void;
 }) {
   const [credential, setCredential] = useState('');
-  const [needsMfa, setNeedsMfa] = useState(false);
+  const [showPin, setShowPin] = useState(false);
+  const [badgeCredentials, setBadgeCredentials] = useState<{
+    credential: string;
+    pin: string;
+  } | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanNotice, setScanNotice] = useState('');
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    onStepChange?.(badgeCredentials ? 'verify' : 'badge');
+  }, [badgeCredentials, onStepChange]);
 
   useEffect(() => {
     if (!scanning || !video) return;
@@ -607,6 +852,13 @@ function BadgeLoginForm({
     if (!Detector) {
       setScanNotice(
         'Camera scanning is not supported here. Use a USB scanner or enter the badge code.',
+      );
+      setScanning(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanNotice(
+        'Camera access is unavailable on this device. Use a USB scanner or enter the badge code.',
       );
       setScanning(false);
       return;
@@ -649,23 +901,53 @@ function BadgeLoginForm({
     };
   }, [scanning, video]);
 
+  if (badgeCredentials) {
+    return (
+      <AuthenticatorForm
+        account="Staff badge"
+        enrollment={enrollment}
+        busy={busy}
+        error={error}
+        embedded={embedded}
+        onBack={() => {
+          setBadgeCredentials(null);
+          setCredential('');
+          setShowPin(false);
+          onRestart();
+        }}
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const code = String(new FormData(event.currentTarget).get('mfaCode') ?? '')
+            .trim()
+            .toUpperCase();
+          await onSubmit(badgeCredentials.credential, badgeCredentials.pin, code);
+        }}
+      />
+    );
+  }
+
   return (
     <form
       className="staff-login-form staff-badge-form"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (busy) return;
         const form = new FormData(event.currentTarget);
-        const result = await onSubmit(
-          credential,
-          String(form.get('pin') ?? ''),
-          String(form.get('mfaCode') ?? '') || undefined,
-        );
-        if (result === 'mfa-required') setNeedsMfa(true);
+        const pin = String(form.get('pin') ?? '');
+        const result = await onSubmit(credential, pin);
+        if (result === 'mfa-required') {
+          setScanning(false);
+          setBadgeCredentials({ credential, pin });
+        }
       }}
     >
       <div className={`staff-badge-capture${scanning ? ' is-scanning' : ''}`}>
+        {embedded && <ScanLine aria-hidden="true" />}
         <video ref={setVideo} muted playsInline aria-label="Staff badge camera preview" />
-        <button type="button" onClick={() => setScanning((value) => !value)}>
+        {terminalMode && (
+          <p className="scan-capture-copy">Use your camera to scan your staff badge.</p>
+        )}
+        <button type="button" disabled={busy} onClick={() => setScanning((value) => !value)}>
           {scanning ? 'Stop camera' : credential ? 'Scan again' : 'Scan staff badge'}
         </button>
       </div>
@@ -675,37 +957,52 @@ function BadgeLoginForm({
           value={credential}
           onChange={(event) => setCredential(event.currentTarget.value.trim())}
           type="password"
+          disabled={busy}
+          autoFocus={deskMode || hubMode}
+          aria-describedby={
+            deskMode ? 'shift-badge-help' : terminalMode ? 'scan-badge-help' : undefined
+          }
           autoComplete="off"
           placeholder="Scan or enter badge code"
           required
         />
       </label>
+      {terminalMode && (
+        <p className="scan-badge-help" id="scan-badge-help">
+          Using a USB scanner? Select this field before scanning.
+        </p>
+      )}
+      {deskMode && (
+        <p className="shift-badge-help" id="shift-badge-help">
+          USB scanner: select Badge code, then scan. You can also type the code.
+        </p>
+      )}
       <label className="staff-auth-field">
         <span>Six-digit staff PIN</span>
-        <input
-          name="pin"
-          inputMode="numeric"
-          autoComplete="off"
-          pattern="[0-9]{6}"
-          maxLength={6}
-          placeholder="000000"
-          required
-        />
-      </label>
-      {needsMfa ? (
-        <label className="staff-auth-field">
-          <span>Authenticator code</span>
+        <span className={embedded ? 'auth-password-field' : undefined}>
           <input
-            name="mfaCode"
-            inputMode="text"
-            autoComplete="one-time-code"
-            pattern="(?:[0-9]{6}|[A-HJ-NP-Za-hj-np-z2-9]{4}-[A-HJ-NP-Za-hj-np-z2-9]{4}-[A-HJ-NP-Za-hj-np-z2-9]{4})"
-            maxLength={14}
-            placeholder="000000 or recovery code"
+            name="pin"
+            type={showPin ? 'text' : 'password'}
+            disabled={busy}
+            inputMode="numeric"
+            autoComplete="off"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            placeholder="000000"
             required
           />
-        </label>
-      ) : null}
+          {embedded && (
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={showPin ? 'Hide staff PIN' : 'Show staff PIN'}
+              onClick={() => setShowPin((value) => !value)}
+            >
+              {showPin ? 'Hide' : 'Show'}
+            </button>
+          )}
+        </span>
+      </label>
       {scanNotice ? <p className="staff-auth-notice">{scanNotice}</p> : null}
       {error ? (
         <p className="staff-auth-error" role="alert">
@@ -716,9 +1013,13 @@ function BadgeLoginForm({
         <span>{busy ? 'Checking badge…' : 'Start shift'}</span>
         <span aria-hidden="true">↗</span>
       </button>
-      <button className="staff-auth-method" type="button" onClick={usePassword}>
-        Use email and password <span aria-hidden="true">→</span>
-      </button>
+      {!terminalMode && (
+        <button className="staff-auth-method" type="button" disabled={busy} onClick={usePassword}>
+          {hubMode ? 'Choose another sign-in method' : 'Use email and password'}{' '}
+          <span aria-hidden="true">→</span>
+        </button>
+      )}
+
       <p className="staff-auth-security">
         <span aria-hidden="true">●</span> Badge access is revocable and PIN protected
       </p>

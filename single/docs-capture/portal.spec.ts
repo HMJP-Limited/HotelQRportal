@@ -97,7 +97,7 @@ test('capture staff workspaces after real MFA enrollment or challenge', async ({
   await signInStaff(page);
   await capture(page, 'staff-dashboard.png', 'Staff dashboard');
   for (const [route, heading, title] of [
-    ['catalog', 'Catalog & QR', 'Catalog, outlets and QR administration'],
+    ['catalog', 'Outlet Management', 'Outlet management workspace'],
     ['kds', 'Live tickets', 'Kitchen display and live order queue'],
     ['runner', 'Delivery queue', 'Runner and service-request workspace'],
     ['manager', 'Service command', 'Manager operations, approvals and analytics'],

@@ -13,11 +13,18 @@ import { MfaService } from './mfa.service.js';
 import { ModernAuthService } from './modern-auth.service.js';
 import { StaffManagementService } from './staff-management.service.js';
 import { StaffSetupService } from './staff-setup.service.js';
+import { StaffAuthThemeService } from './staff-auth-theme.service.js';
+import { StaffAuthThemeController } from './staff-auth-theme.controller.js';
+import { StaffAccessController } from './staff-access.controller.js';
+import { StaffAccessConfigService } from './staff-access-config.service.js';
+import { StaffCardsService } from './staff-cards.service.js';
 
 @Module({
   imports: [AuditModule],
-  controllers: [AuthController, ScimController],
+  controllers: [AuthController, ScimController, StaffAuthThemeController, StaffAccessController],
   providers: [
+    StaffAccessConfigService,
+    StaffCardsService,
     AuthService,
     SsoService,
     ScimService,
@@ -29,6 +36,7 @@ import { StaffSetupService } from './staff-setup.service.js';
     ModernAuthService,
     StaffManagementService,
     StaffSetupService,
+    StaffAuthThemeService,
   ],
   exports: [
     AuthService,

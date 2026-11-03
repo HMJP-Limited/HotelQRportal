@@ -12,11 +12,25 @@ import {
 } from './admin.services.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { AuditModule } from '../audit/audit.module.js';
+import { QrDesignService } from './qr-design.service.js';
+import { CatalogService } from '../catalog/catalog.service.js';
+import { CatalogController, ProductImageController } from '../catalog/catalog.controller.js';
+import { BrandController, BrandAssetController } from './brand.controller.js';
+import { BrandService } from './brand.service.js';
 
 @Module({
   imports: [AuthModule, AuditModule],
-  controllers: [AdminController],
+  controllers: [
+    AdminController,
+    CatalogController,
+    ProductImageController,
+    BrandController,
+    BrandAssetController,
+  ],
   providers: [
+    QrDesignService,
+    BrandService,
+    CatalogService,
     AdminPropertyService,
     AdminOutletService,
     AdminMenuItemService,

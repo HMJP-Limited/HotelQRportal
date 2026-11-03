@@ -186,6 +186,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify owner sign-in and authenticator steps
+        run: pnpm exec playwright test --config owner-auth.playwright.config.ts
+      - name: Verify staff management workspaces
+        run: pnpm exec playwright test --config staff-workspaces.playwright.config.ts
+      - name: Verify responsive authentication themes and steps
+        run: pnpm exec playwright test --config auth-responsive.playwright.config.ts
       - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
       - run: pnpm --filter @hotelqr/api bootstrap:admin
       - name: Create menu performance fixture

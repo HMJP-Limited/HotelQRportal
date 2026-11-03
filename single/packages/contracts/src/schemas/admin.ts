@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, partialWithoutDefaults } from '../zod.js';
 import {
   AllergenTagSchema,
   DaypartSchema,
@@ -11,8 +11,8 @@ import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema } from './money.js';
 import { BrandingConfigSchema } from './property.js';
 
-const I18nTextSchema = z.record(LanguageTagSchema, z.string().min(1));
-const I18nDescriptionSchema = z.record(LanguageTagSchema, z.string());
+const I18nTextSchema = z.partialRecord(LanguageTagSchema, z.string().min(1));
+const I18nDescriptionSchema = z.partialRecord(LanguageTagSchema, z.string());
 const HttpsUrlSchema = z
   .string()
   .url()
@@ -35,14 +35,14 @@ export const CreatePropertySchema = z.object({
   baseCurrency: CurrencyCodeSchema.default('NGN'),
   timeZone: z.string().min(1).default('Africa/Lagos'),
   locale: LanguageTagSchema.default('en-NG'),
-  taxConfig: z.record(z.unknown()).optional(),
-  serviceChargePolicy: z.record(z.unknown()).optional(),
-  gratuityPolicy: z.record(z.unknown()).optional(),
+  taxConfig: z.record(z.string(), z.unknown()).optional(),
+  serviceChargePolicy: z.record(z.string(), z.unknown()).optional(),
+  gratuityPolicy: z.record(z.string(), z.unknown()).optional(),
   branding: BrandingConfigSchema.optional(),
 });
 export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 
-export const UpdatePropertySchema = CreatePropertySchema.partial().strict();
+export const UpdatePropertySchema = partialWithoutDefaults(CreatePropertySchema).strict();
 export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
 
 export const UpdateAllergenPolicySchema = AllergenPolicySchema;
@@ -204,7 +204,9 @@ export const CreateRoomSchema = z.object({
 });
 export type CreateRoom = z.infer<typeof CreateRoomSchema>;
 
-export const UpdateRoomSchema = CreateRoomSchema.omit({ propertyId: true }).partial().strict();
+export const UpdateRoomSchema = partialWithoutDefaults(
+  CreateRoomSchema.omit({ propertyId: true }),
+).strict();
 export type UpdateRoom = z.infer<typeof UpdateRoomSchema>;
 
 export const CreateTableSchema = z.object({
@@ -217,7 +219,9 @@ export const CreateTableSchema = z.object({
 });
 export type CreateTable = z.infer<typeof CreateTableSchema>;
 
-export const UpdateTableSchema = CreateTableSchema.omit({ outletId: true }).partial().strict();
+export const UpdateTableSchema = partialWithoutDefaults(
+  CreateTableSchema.omit({ outletId: true }),
+).strict();
 export type UpdateTable = z.infer<typeof UpdateTableSchema>;
 
 export const CreateMenuItemSchema = z.object({
@@ -225,18 +229,89 @@ export const CreateMenuItemSchema = z.object({
   categoryId: z.string().uuid().nullable().optional(),
   sku: z.string().trim().min(1).max(80),
   baseNameI18n: I18nTextSchema,
-  baseDescI18n: I18nDescriptionSchema.default({}),
+  baseDescI18n: I18nDescriptionSchema.prefault({}),
   allergenTags: z.array(AllergenTagSchema).default([]),
   dietaryTags: z.array(DietaryTagSchema).default([]),
-  imageUrl: z.string().url().optional(),
-  costPriceMinor: z.number().int().nonnegative().optional(),
+  imageUrl: z
+    .string()
+    .url()
+    .refine(
+      (value) => ['http:', 'https:'].includes(new URL(value).protocol),
+      'Menu photos must use HTTP or HTTPS',
+    )
+    .nullable()
+    .optional(),
+  costPriceMinor: z.number().int().nonnegative().max(2147483647).nullable().optional(),
+  brand: z.string().trim().max(120).nullable().optional(),
+  packageSize: z.string().trim().max(120).nullable().optional(),
+  alcoholic: z.boolean().nullable().optional(),
+  reviewRequired: z.boolean().default(false),
+  reviewNote: z.string().trim().max(2000).nullable().optional(),
+  imageSourceUrl: z
+    .string()
+    .url()
+    .max(2000)
+    .refine((value) => /^https?:\/\//i.test(value), 'Use an HTTP or HTTPS source page')
+    .nullable()
+    .optional(),
+  catalogManaged: z.boolean().default(true),
+  catalogOutletId: z.string().uuid().nullable().optional(),
+  basePriceMinor: z.number().int().nonnegative().max(2147483647).nullable().optional(),
+  kitchenStation: KitchenStationSchema.default('general'),
+  stockTracked: z.boolean().default(false),
+  stockUnit: z.string().trim().min(1).max(40).default('unit'),
+  isActive: z.boolean().default(true),
 });
 export type CreateMenuItem = z.infer<typeof CreateMenuItemSchema>;
 
-export const UpdateMenuItemSchema = CreateMenuItemSchema.omit({ propertyId: true })
-  .partial()
+export const UpdateMenuItemSchema = partialWithoutDefaults(
+  CreateMenuItemSchema.omit({ propertyId: true }),
+)
+  .extend({ expectedRevision: z.number().int().nonnegative().optional() })
   .strict();
 export type UpdateMenuItem = z.infer<typeof UpdateMenuItemSchema>;
+
+export const StockAdjustmentSchema = z
+  .object({
+    locationKey: z.union([z.literal('shared'), z.string().uuid()]),
+    kind: z.enum(['receipt', 'adjustment', 'return']),
+    quantity: z
+      .number()
+      .int()
+      .min(-1000000)
+      .max(1000000)
+      .refine((value) => value !== 0),
+    reason: z.string().trim().min(3).max(500),
+    expectedRevision: z.number().int().nonnegative(),
+    idempotencyKey: z.string().uuid(),
+  })
+  .strict();
+export type StockAdjustment = z.infer<typeof StockAdjustmentSchema>;
+
+export const ProductOutletSettingsSchema = z
+  .object({
+    outletId: z.string().uuid(),
+    priceOverrideMinor: z.number().int().nonnegative().max(2147483647).nullable(),
+    stockMode: z.enum(['shared', 'outlet']),
+    expectedRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ProductOutletSettings = z.infer<typeof ProductOutletSettingsSchema>;
+
+export const ProductImageUploadSchema = z
+  .object({
+    data: z.string().min(1).max(950000),
+    sourceUrl: z
+      .string()
+      .url()
+      .max(2000)
+      .refine((value) => /^https?:\/\//i.test(value), 'Use an HTTP or HTTPS source page')
+      .nullable()
+      .optional(),
+    expectedRevision: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ProductImageUpload = z.infer<typeof ProductImageUploadSchema>;
 
 export const CreateMenuItemTranslationSchema = z.object({
   language: LanguageTagSchema,
@@ -284,11 +359,12 @@ export const BindOutletMenuItemSchema = z.object({
 });
 export type BindOutletMenuItem = z.infer<typeof BindOutletMenuItemSchema>;
 
-export const UpdateOutletMenuItemSchema = BindOutletMenuItemSchema.omit({
-  outletId: true,
-  menuItemId: true,
-})
-  .partial()
+export const UpdateOutletMenuItemSchema = partialWithoutDefaults(
+  BindOutletMenuItemSchema.omit({
+    outletId: true,
+    menuItemId: true,
+  }),
+)
   .extend({ isAvailable: z.boolean().optional() })
   .strict();
 export type UpdateOutletMenuItem = z.infer<typeof UpdateOutletMenuItemSchema>;
@@ -353,12 +429,14 @@ export type DaypartOverrideInput = z.infer<typeof DaypartOverrideInputSchema>;
 export const QrPlacementSchema = z.enum(['nightstand', 'desk', 'bathroom', 'table_tent']);
 export type QrPlacement = z.infer<typeof QrPlacementSchema>;
 
-export const GenerateQrBatchSchema = z.object({
-  outletId: z.string().uuid(),
-  type: z.enum(['room', 'table', 'outlet']),
-  placement: QrPlacementSchema,
-  targetIds: z.array(z.string().uuid()).optional(),
-});
+export const GenerateQrBatchSchema = z
+  .object({
+    outletId: z.string().uuid(),
+    type: z.enum(['room', 'table', 'outlet']),
+    placement: QrPlacementSchema,
+    targetIds: z.array(z.string().uuid()).min(1).max(500).optional(),
+  })
+  .strict();
 export type GenerateQrBatch = z.infer<typeof GenerateQrBatchSchema>;
 
 export const RotateQrBatchSchema = z.object({ outletId: z.string().uuid() });
@@ -421,10 +499,17 @@ export const CreateStaffInvitationSchema = z.object({
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
 
-export const UpdateStaffProfileSchema = z
-  .object(StaffProfileFields)
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
+export const UpdateStaffProfileSchema = partialWithoutDefaults(
+  z.object({
+    ...StaffProfileFields,
+    photoDataUrl: z
+      .string()
+      .max(220_000)
+      .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/)
+      .nullable()
+      .optional(),
+  }),
+).refine((value) => Object.keys(value).length > 0, 'At least one profile field is required');
 export type UpdateStaffProfile = z.infer<typeof UpdateStaffProfileSchema>;
 
 export const UpdateStaffStatusSchema = z.object({

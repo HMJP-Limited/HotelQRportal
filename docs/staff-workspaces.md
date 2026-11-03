@@ -1,0 +1,31 @@
+# Staff operational workspaces and QR Admin settings
+
+The former Catalog & QR screen now redirects to Outlet Management. Each area has a dedicated URL and loads only its required data.
+
+| Sidebar group    | Pages                                                                                         |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| Management       | Outlet Management, Destinations, Dish Library, Outlet Menus, Restaurant setup, Print QR Cards |
+| QR Admin → Settings | General Settings, Currency Settings, Allergen Policy, Data Retention, Kitchen Printing, Portal Appearance, QR Card Designs |
+| QR Admin → Payment Settings | Payment Providers, FIRS eInvoicing, Room Charges & PMS |
+
+Operational management pages require a property-admin or hotel-super-admin role. Settings, payment configuration, staff access and audit pages have moved to QR Admin and require the hotel super admin. Operational roles retain their service workspaces. API authorization remains authoritative.
+
+Outlets, rooms/tables, dishes, translations and outlet prices use drawers. Changes stay in the form after rejected requests. Drawers trap focus, return focus to their trigger, and prompt before discarding edits. Confirmations protect destination, menu-item and promotion removals. Lists include search, and outlet/destination/dish lists include pagination. Property/outlet selection is remembered per staff identity for the browser session. Scope changes clear QR results and refresh scoped records.
+
+Payment, PMS and printer screens edit only their own settings. Before writing the API's complete integration document, they reread the current values and preserve settings belonging to the other screens. API response metadata is excluded from writes. FIRS input is checked against the shared contract before submission; credentials remain vault references. These controls do not certify a provider connection or a live settlement.
+
+Run `pnpm test:staff-workspaces` from `single/`. The suite exercises the built UI on desktop and mobile with intercepted fixture APIs: routes/groups, lazy data requests, rejected saves/retry, modal focus and confirmations, existing-record edits, integration preservation, FIRS validation, QR scope changes, access restrictions and automated WCAG checks. It creates no real accounts, destinations, payments or QR cards. CI runs the same suite after its build. Provider acceptance, physical printing and live hotel acceptance remain separate operational checks.
+
+See [Staff access administration](staff-access-administration.md) for card issuance, corporate SSO, permissions and the complete portal ownership map.
+
+## Persistent staff navigation and header
+
+The staff sidebar stays fixed on desktop, with an independently scrolling navigation area and a reachable account-security/language footer. At 900 px and below, navigation opens in a modal drawer with a focus trap, Escape dismissal, and focus restoration. The fixed header keeps the hotel/page context, profile, notifications, page search, refresh and device-connectivity controls available while the page scrolls. It follows property/outlet changes on the overview, management, kitchen, runner, manager and finance pages.
+
+The profile dropdown shows the signed-in name, email and role, links to personal account security, offers QR Admin to hotel owners, and revokes the session on sign-out. Page search supports Ctrl/Cmd+K and lists only pages available to the current role. Both dashboard themes and right-to-left layouts use the same navigation behavior.
+
+Notifications show current operational alerts from existing authorised service APIs: orders waiting for acceptance, orders needing attention, ready deliveries and paused outlets. Manager/property-wide staff share the property live-board query; operational staff use their allowed outlet queues. Alerts refresh every 30 seconds and when the window regains focus. Notification links carry the outlet into the relevant work board. Read markers are stored per staff member and property in the current browser; marking an alert read does not resolve an order or change service status. Loading, offline and refresh-failure states remain visible, and a failed feed does not report an empty inbox.
+
+Verification: `pnpm --filter @hotelqr/staff build`, staff alert/refresh unit tests, `pnpm exec playwright test --config staff-shell.playwright.config.ts`, and the existing staff-workspace browser suite. Set `STAFF_SHELL_ORIGIN` to test a separately served release build. The shell suite covers seven viewport sizes, both dashboard themes, keyboard access, role restrictions, notification read persistence, outage recovery, sign-out, outlet-aware navigation and RTL positioning.
+
+The persistent shell was deployed on 3 November 2026. Live desktop and 320 px checks passed for both dashboard themes; HTML/script/style integrity and protected service API responses were verified. The deployed QR Admin and Caddy configuration checksums were preserved, and the API container was unchanged.

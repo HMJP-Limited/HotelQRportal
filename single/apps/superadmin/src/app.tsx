@@ -1,7 +1,11 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
+import QRCode from 'qrcode';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
+import { StaffAuthThemeSettings } from '@hotelqr/auth-ui';
+import { StaffAppearanceSettings } from './staff-appearance.js';
+import { QrDesignSettings } from '@hotelqr/qr-ui';
 import {
   isHotelSuperAdmin,
   ownerIdentity,
@@ -10,7 +14,48 @@ import {
   type HotelSuperAdminIdentity,
 } from './auth.js';
 
-type Section = 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit';
+import { OwnerNavigation } from './administration/navigation.js';
+import { OwnerAccountSecurity } from './administration/account-security.js';
+import { AdminSettingsWorkspace } from './administration/workspace.js';
+import { TeamPage } from './administration/team.js';
+import { AuditPage } from './administration/audit.js';
+import { PrivacyPage } from './administration/privacy.js';
+import { StaffCardsPage } from './administration/staff-cards.js';
+import { CorporateSsoPage } from './administration/corporate-sso.js';
+
+const GuestOrderingSettings = lazy(() =>
+  import('./guest-ordering-settings.js').then((module) => ({
+    default: module.GuestOrderingSettings,
+  })),
+);
+
+const adminPages = {
+  'settings/general': 'General Settings',
+  'settings/currencies': 'Currency Settings',
+  'settings/allergens': 'Allergen Policy',
+  'settings/retention': 'Data Retention',
+  'settings/printers': 'Kitchen Printing',
+  'settings/appearance': 'Portal Appearance',
+  'settings/guest-ordering': 'Guest Ordering',
+  'settings/qr-designs': 'QR Card Designs',
+  'payments/providers': 'Payment Providers',
+  'payments/firs': 'FIRS eInvoicing',
+  'payments/room-charges': 'Room Charges & PMS',
+  'access/security': 'Account Security',
+  'access/staff': 'Staff Management',
+  'access/cards': 'Badge & PIN · ID Cards',
+  'access/sso': 'Corporate SSO',
+  'access/audit': 'Audit History',
+  'access/privacy': 'Privacy & Data Requests',
+} as const;
+type Section =
+  | keyof typeof adminPages
+  | 'overview'
+  | 'operations'
+  | 'team'
+  | 'finance'
+  | 'configuration'
+  | 'audit';
 
 interface Outlet {
   id: string;
@@ -76,32 +121,6 @@ interface OwnerOverview {
   properties: Property[];
   recentOrders: OrderSummary[];
   recentAudit: AuditEntry[];
-}
-
-interface StaffRecord {
-  id: string;
-  name: string;
-  email: string;
-  employeeNumber: string | null;
-  jobTitle: string | null;
-  department: string | null;
-  employmentType: string;
-  status: 'invited' | 'active' | 'suspended' | 'inactive';
-  lastAuthenticatedAt: string | null;
-  roleAssignments: Array<{
-    id: string;
-    role: string;
-    outletId: string | null;
-    property: { id: string; name: string };
-    outlet: { id: string; nameI18n: Record<string, string> } | null;
-  }>;
-  _count: { passkeys: number; badges: number };
-}
-
-interface StaffDirectory {
-  items: StaffRecord[];
-  nextCursor: string | null;
-  totals: Record<string, number>;
 }
 
 interface LiveBoard {
@@ -384,18 +403,56 @@ function OwnerLogin({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [needsMfa, setNeedsMfa] = useState(false);
+  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
+  const [qrCode, setQrCode] = useState('');
+  const [qrError, setQrError] = useState(false);
   const [enrollment, setEnrollment] = useState<{ secret: string; provisioningUri: string } | null>(
     null,
   );
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
 
+  useEffect(() => {
+    setQrCode('');
+    setQrError(false);
+    if (!enrollment) return;
+    let active = true;
+    void QRCode.toDataURL(enrollment.provisioningUri, {
+      width: 256,
+      margin: 4,
+      errorCorrectionLevel: 'M',
+    }).then(
+      (url) => {
+        if (active) setQrCode(url);
+      },
+      () => {
+        if (active) setQrError(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [enrollment]);
+
+  function restartSignIn() {
+    setCredentials(null);
+    setNeedsMfa(false);
+    setEnrollment(null);
+    setQrCode('');
+    setMessage('');
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMessage('');
     const form = new FormData(event.currentTarget);
-    const email = String(form.get('email') ?? '');
-    const password = String(form.get('password') ?? '');
+    const email =
+      credentials?.email ??
+      String(form.get('email') ?? '')
+        .trim()
+        .toLowerCase();
+    const password = credentials?.password ?? String(form.get('password') ?? '');
     const mfaCode = String(form.get('mfaCode') ?? '');
     try {
       const endpoint = enrollment ? '/api/v1/auth/mfa/confirm' : '/api/v1/auth/login';
@@ -429,17 +486,25 @@ function OwnerLogin({
         if (!response.ok || !setup.secret || !setup.provisioningUri) {
           throw new Error(setup.error?.message ?? 'Authenticator enrollment could not start');
         }
+        setCredentials({ email, password });
         setEnrollment({ secret: setup.secret, provisioningUri: setup.provisioningUri });
         setNeedsMfa(true);
-        setMessage('Add the account to your authenticator, then enter its six-digit code.');
+        setMessage('');
         return;
       }
       if (body.error?.code === 'MFA_REQUIRED') {
+        setCredentials({ email, password });
         setNeedsMfa(true);
-        setMessage('Enter your authenticator or one-time recovery code.');
+        setMessage(needsMfa ? (body.error.message ?? 'Check your code and try again.') : '');
         return;
       }
       if (!response.ok || !body.accessToken || !body.user) {
+        if (body.error?.code === 'INVALID_CREDENTIALS' && needsMfa) {
+          restartSignIn();
+          throw new Error(
+            'Sign-in could not continue. Start again with your credentials; after repeated failed attempts, wait 15 minutes before retrying.',
+          );
+        }
         throw new Error(body.error?.message ?? 'Sign-in failed');
       }
       if (!isHotelSuperAdmin(body.user)) {
@@ -451,6 +516,9 @@ function OwnerLogin({
         });
         throw new Error('This portal requires the Hotel Super Admin account.');
       }
+      setCredentials(null);
+      setEnrollment(null);
+      setQrCode('');
       saveOwnerSession({ accessToken: body.accessToken, user: body.user });
       if (body.recoveryCodes?.length) {
         setRecoveryCodes(body.recoveryCodes);
@@ -469,7 +537,7 @@ function OwnerLogin({
     return (
       <AuthShell
         hotelName={hotelName}
-        kicker="Owner security"
+        kicker="Owner security · Step 3 of 3"
         title="Save your recovery codes"
         description="Each code works once if your authenticator is unavailable. They will not be shown again."
       >
@@ -494,40 +562,95 @@ function OwnerLogin({
   return (
     <AuthShell
       hotelName={hotelName}
-      kicker="Hotel owner sign in"
-      title="Open the command centre"
-      description="Use the protected owner identity created for this hotel. Staff accounts cannot enter this portal."
+      kicker={
+        enrollment
+          ? 'Owner security · Step 2 of 3'
+          : needsMfa
+            ? 'Owner security · Step 2 of 2'
+            : 'Hotel owner sign in · Step 1'
+      }
+      title={
+        enrollment
+          ? 'Set up your authenticator'
+          : needsMfa
+            ? 'Verify your identity'
+            : 'Open the command centre'
+      }
+      description={
+        enrollment
+          ? 'Scan this QR code with your authenticator app, then enter the six-digit code it generates.'
+          : needsMfa
+            ? 'Enter the code from your authenticator app, or use a one-time recovery code.'
+            : 'Use the protected owner identity created for this hotel. Staff accounts cannot enter this portal.'
+      }
     >
-      <form className="owner-form" onSubmit={submit} aria-label="Hotel Super Admin sign in">
-        <label>
-          Owner email
-          <input
-            name="email"
-            type="email"
-            autoComplete="username"
-            defaultValue={initialEmail}
-            required
-          />
-        </label>
-        <PasswordField name="password" label="Password" autoComplete="current-password" />
+      <form
+        className="owner-form"
+        onSubmit={submit}
+        aria-label={needsMfa ? 'Owner authenticator verification' : 'Hotel Super Admin sign in'}
+      >
+        {!needsMfa ? (
+          <>
+            <label>
+              Owner email
+              <input
+                name="email"
+                type="email"
+                autoComplete="username"
+                defaultValue={initialEmail}
+                required
+              />
+            </label>
+            <PasswordField name="password" label="Password" autoComplete="current-password" />
+          </>
+        ) : null}
+        {enrollment ? (
+          <div className="owner-enrollment">
+            {qrCode ? (
+              <img
+                className="owner-enrollment__qr"
+                src={qrCode}
+                width={256}
+                height={256}
+                alt="Scan to add your HotelQR account to your authenticator"
+              />
+            ) : (
+              <p role="status">
+                {qrError
+                  ? 'QR code unavailable. Use the setup key below.'
+                  : 'Preparing your QR code…'}
+              </p>
+            )}
+            <a href={enrollment.provisioningUri}>Open in authenticator on this device</a>
+            <details open={qrError}>
+              <summary>Can’t scan? Enter the setup key manually</summary>
+              <code>{enrollment.secret}</code>
+            </details>
+          </div>
+        ) : null}
         {needsMfa ? (
           <label>
-            Authenticator or recovery code
+            {enrollment ? 'Six-digit authenticator code' : 'Authenticator or recovery code'}
             <input
+              key={enrollment ? 'enroll-code' : 'verify-code'}
               name="mfaCode"
               autoComplete="one-time-code"
+              autoFocus
+              inputMode={enrollment ? 'numeric' : 'text'}
+              pattern={enrollment ? '[0-9]{6}' : undefined}
               minLength={6}
-              maxLength={14}
+              maxLength={enrollment ? 6 : 14}
               required
             />
           </label>
         ) : null}
-        {enrollment ? (
-          <div className="owner-enrollment">
-            <strong>Authenticator setup</strong>
-            <code>{enrollment.secret}</code>
-            <a href={enrollment.provisioningUri}>Open in authenticator</a>
-          </div>
+        {needsMfa ? (
+          <p className="owner-mfa-help">
+            Use the current code for this HotelQR account. Codes change every 30 seconds; check
+            automatic date and time on your phone if a code is rejected. Repeated failures
+            temporarily lock sign-in. An unused recovery code also works for an existing
+            authenticator.
+          </p>
         ) : null}
         {message ? (
           <p className="owner-message" role="alert">
@@ -535,8 +658,19 @@ function OwnerLogin({
           </p>
         ) : null}
         <button type="submit" disabled={busy}>
-          {busy ? 'Verifying…' : enrollment ? 'Confirm authenticator' : 'Continue securely'}
+          {busy
+            ? 'Verifying…'
+            : enrollment
+              ? 'Confirm authenticator'
+              : needsMfa
+                ? 'Verify and sign in'
+                : 'Continue securely'}
         </button>
+        {needsMfa ? (
+          <button className="owner-secondary" type="button" disabled={busy} onClick={restartSignIn}>
+            Back to sign in
+          </button>
+        ) : null}
       </form>
     </AuthShell>
   );
@@ -558,6 +692,7 @@ function PasswordField({
       <span className="owner-password">
         <input
           name={name}
+          aria-label={label}
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
           minLength={autoComplete === 'new-password' ? 10 : 1}
@@ -585,6 +720,7 @@ function HotelCommandCenter({
   onSignOut: () => void;
 }) {
   const [section, setSection] = useState<Section>(() => sectionFromPath());
+  const [navOpen, setNavOpen] = useState(false);
   const overview = useQuery({
     queryKey: ['owner-overview'],
     queryFn: () => ownerApi<OwnerOverview>('/api/v1/superadmin/overview'),
@@ -607,28 +743,29 @@ function HotelCommandCenter({
   }, [overview.data, propertyId]);
 
   function navigate(next: Section) {
+    if (!window.dispatchEvent(new Event('hotelqr:before-admin-navigation', { cancelable: true })))
+      return;
     window.history.pushState({}, '', next === 'overview' ? '/' : `/${next}`);
     setSection(next);
+    setNavOpen(false);
   }
 
   return (
     <div className="owner-shell">
-      <aside className="owner-sidebar">
+      <OwnerNavigation open={navOpen} close={() => setNavOpen(false)}>
         <Brand hotelName={overview.data?.properties[0]?.name ?? 'HotelQR'} />
         <div className="owner-sidebar__scope">
           <span>Control scope</span>
           <strong>Single hotel</strong>
           <small>{overview.data?.scope.properties ?? '—'} properties · no tenant switching</small>
         </div>
-        <nav aria-label="Hotel Super Admin navigation">
+        <nav id="owner-navigation" aria-label="Hotel Super Admin navigation">
           {(
             [
               ['overview', 'Command overview'],
               ['operations', 'Live operations'],
-              ['team', 'Staff & access'],
               ['finance', 'Finance'],
               ['configuration', 'Hotel configuration'],
-              ['audit', 'Audit & security'],
             ] as Array<[Section, string]>
           ).map(([value, label]) => (
             <button
@@ -639,6 +776,26 @@ function HotelCommandCenter({
               <span aria-hidden="true">{navIcon(value)}</span>
               {label}
             </button>
+          ))}
+          {(['Settings', 'Payment Settings', 'Access & Audit'] as const).map((group, index) => (
+            <details
+              className="owner-nav-group"
+              key={group}
+              open={section.startsWith(['settings/', 'payments/', 'access/'][index])}
+            >
+              <summary>{group}</summary>
+              {Object.entries(adminPages)
+                .filter(([path]) => path.startsWith(['settings/', 'payments/', 'access/'][index]))
+                .map(([path, label]) => (
+                  <button
+                    key={path}
+                    className={section === path ? 'is-active' : ''}
+                    onClick={() => navigate(path as Section)}
+                  >
+                    {label}
+                  </button>
+                ))}
+            </details>
           ))}
         </nav>
         <div className="owner-sidebar__account">
@@ -655,7 +812,7 @@ function HotelCommandCenter({
             Sign out
           </button>
         </div>
-      </aside>
+      </OwnerNavigation>
       <main className="owner-main">
         <header className="owner-topbar">
           <div>
@@ -663,6 +820,16 @@ function HotelCommandCenter({
             <strong>{titleFor(section)}</strong>
           </div>
           <div className="owner-topbar__actions">
+            <button
+              type="button"
+              className="owner-menu-toggle"
+              aria-haspopup="dialog"
+              aria-expanded={navOpen}
+              aria-controls="owner-navigation"
+              onClick={() => setNavOpen(true)}
+            >
+              Menu
+            </button>
             {overview.data?.navigation.staffPortalOrigin ? (
               <a href={overview.data.navigation.staffPortalOrigin}>Open Staff Portal</a>
             ) : null}
@@ -670,7 +837,14 @@ function HotelCommandCenter({
               <select
                 aria-label="Selected property"
                 value={propertyId}
-                onChange={(event) => setPropertyId(event.target.value)}
+                onChange={(event) => {
+                  if (
+                    window.dispatchEvent(
+                      new Event('hotelqr:before-admin-navigation', { cancelable: true }),
+                    )
+                  )
+                    setPropertyId(event.target.value);
+                }}
               >
                 {overview.data.properties.map((property) => (
                   <option key={property.id} value={property.id}>
@@ -692,14 +866,84 @@ function HotelCommandCenter({
             {section === 'operations' ? (
               <OperationsPanel data={overview.data} propertyId={propertyId} />
             ) : null}
-            {section === 'team' ? (
-              <TeamPanel properties={overview.data.properties} propertyId={propertyId} />
-            ) : null}
+            {section === 'team' ? <TeamPage /> : null}
             {section === 'finance' ? <FinancePanel propertyId={propertyId} /> : null}
             {section === 'configuration' ? (
               <ConfigurationPanel data={overview.data} propertyId={propertyId} />
             ) : null}
-            {section === 'audit' ? <AuditPanel propertyId={propertyId} /> : null}
+            {section === 'audit' || section === 'access/audit' ? <AuditPage /> : null}
+            {section === 'access/security' ? <OwnerAccountSecurity /> : null}
+            {section === 'settings/qr-designs' ? (
+              <div className="owner-page">
+                <QrDesignSettings propertyId={propertyId} request={ownerApi} />
+              </div>
+            ) : null}
+            {section === 'access/staff' ? <TeamPage /> : null}
+            {section === 'access/cards' ? (
+              <StaffCardsPage key={propertyId} propertyId={propertyId} />
+            ) : null}
+            {section === 'access/sso' ? (
+              <CorporateSsoPage key={propertyId} propertyId={propertyId} />
+            ) : null}
+            {section === 'access/privacy' ? <PrivacyPage /> : null}
+            {section === 'settings/guest-ordering' ? (
+              <div className="owner-page">
+                <PageHeader
+                  eyebrow="Settings"
+                  title="Guest Ordering"
+                  body="Choose the guest ordering design and presentation for your hotel and outlets."
+                />
+                <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
+                  <GuestOrderingSettings key={propertyId} propertyId={propertyId} />
+                </Suspense>
+              </div>
+            ) : null}
+            {section === 'settings/appearance' ? (
+              <div className="owner-page">
+                <PageHeader
+                  eyebrow="Settings"
+                  title="Portal Appearance"
+                  body="Choose the staff dashboard and authentication designs."
+                />
+                <StaffAppearanceSettings />
+                <StaffAuthThemeSettings
+                  request={ownerApi}
+                  staffOrigin={overview.data.navigation.staffPortalOrigin}
+                  scopeKey="owner"
+                />
+              </div>
+            ) : null}
+            {(
+              [
+                'settings/general',
+                'settings/currencies',
+                'settings/allergens',
+                'settings/retention',
+                'settings/printers',
+                'payments/providers',
+                'payments/firs',
+                'payments/room-charges',
+              ] as Section[]
+            ).includes(section) ? (
+              <AdminSettingsWorkspace
+                key={`${section}-${propertyId}`}
+                propertyId={propertyId}
+                page={
+                  (
+                    {
+                      'settings/general': 'general',
+                      'settings/currencies': 'currencies',
+                      'settings/allergens': 'allergens',
+                      'settings/retention': 'retention',
+                      'settings/printers': 'printers',
+                      'payments/providers': 'providers',
+                      'payments/firs': 'firs',
+                      'payments/room-charges': 'pms',
+                    } as const
+                  )[section as 'settings/general']
+                }
+              />
+            ) : null}
           </>
         ) : null}
       </main>
@@ -893,207 +1137,6 @@ function OperationsPanel({ data, propertyId }: { data: OwnerOverview; propertyId
   );
 }
 
-function TeamPanel({ properties, propertyId }: { properties: Property[]; propertyId: string }) {
-  const queryClient = useQueryClient();
-  const [disclosure, setDisclosure] = useState('');
-  const directory = useQuery({
-    queryKey: ['owner-team', propertyId],
-    queryFn: () =>
-      ownerApi<StaffDirectory>(`/api/v1/admin/staff?propertyId=${propertyId}&limit=100`),
-    enabled: Boolean(propertyId),
-  });
-  const mutation = useMutation({
-    mutationFn: ({
-      path,
-      method = 'POST',
-      body,
-    }: {
-      path: string;
-      method?: string;
-      body: unknown;
-    }) => ownerApi<{ activationUrl?: string }>(path, { method, body: JSON.stringify(body) }),
-    onSuccess: async (result) => {
-      if (result?.activationUrl) setDisclosure(result.activationUrl);
-      await queryClient.invalidateQueries({ queryKey: ['owner-team', propertyId] });
-      await queryClient.invalidateQueries({ queryKey: ['owner-overview'] });
-    },
-  });
-  const property = properties.find((item) => item.id === propertyId);
-
-  function invite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setDisclosure('');
-    const data = new FormData(event.currentTarget);
-    const outletId = String(data.get('outletId') ?? '');
-    mutation.mutate({
-      path: '/api/v1/admin/staff/invitations',
-      body: {
-        propertyId,
-        name: String(data.get('name') ?? ''),
-        email: String(data.get('email') ?? ''),
-        role: String(data.get('role') ?? 'waiter'),
-        outletId: outletId || null,
-        employmentType: String(data.get('employmentType') ?? 'employee'),
-        employeeNumber: null,
-        jobTitle: null,
-        department: null,
-        expiresInHours: 48,
-      },
-    });
-  }
-
-  function changeStatus(person: StaffRecord) {
-    const status = person.status === 'active' ? 'suspended' : 'active';
-    const reason = window.prompt(
-      `Reason to ${status === 'active' ? 'reactivate' : 'suspend'} ${person.name}?`,
-    );
-    if (reason && reason.trim().length >= 8)
-      mutation.mutate({
-        path: `/api/v1/admin/staff/${person.id}/status`,
-        method: 'PATCH',
-        body: { status, reason: reason.trim() },
-      });
-  }
-
-  return (
-    <div className="owner-page">
-      <PageHeader
-        eyebrow="Staff & access"
-        title="You decide who can do what."
-        body="Create staff identities, assign the smallest operational scope and end access immediately when required."
-      />
-      <div className="owner-grid owner-grid--team">
-        <Panel title="Invite staff" meta={property?.name ?? ''}>
-          <form className="owner-compact-form" onSubmit={invite}>
-            <label>
-              Full name
-              <input name="name" minLength={2} maxLength={160} required />
-            </label>
-            <label>
-              Work email
-              <input name="email" type="email" required />
-            </label>
-            <label>
-              Role
-              <select name="role" defaultValue="waiter">
-                {staffRoles.map((role) => (
-                  <option key={role} value={role}>
-                    {roleLabel(role)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Outlet scope
-              <select name="outletId" defaultValue="">
-                <option value="">Whole property</option>
-                {property?.outlets.map((outlet) => (
-                  <option key={outlet.id} value={outlet.id}>
-                    {localName(outlet.nameI18n)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Employment
-              <select name="employmentType">
-                <option value="employee">Employee</option>
-                <option value="contractor">Contractor</option>
-                <option value="temporary">Temporary</option>
-                <option value="agency">Agency</option>
-              </select>
-            </label>
-            <button disabled={mutation.isPending}>
-              {mutation.isPending ? 'Creating access…' : 'Create staff invitation'}
-            </button>
-          </form>
-          {mutation.isError ? (
-            <p className="owner-message" role="alert">
-              {mutation.error.message}
-            </p>
-          ) : null}
-          {disclosure ? (
-            <div className="owner-disclosure">
-              <strong>Transfer this activation link once</strong>
-              <code>{disclosure}</code>
-              <button onClick={() => void navigator.clipboard.writeText(disclosure)}>
-                Copy secure link
-              </button>
-            </div>
-          ) : null}
-        </Panel>
-        <Panel title="Access posture" meta={`${directory.data?.items.length ?? 0} identities`}>
-          <div className="owner-posture">
-            {['active', 'invited', 'suspended', 'inactive'].map((status) => (
-              <div key={status}>
-                <strong>{directory.data?.totals[status] ?? 0}</strong>
-                <span>{status}</span>
-              </div>
-            ))}
-          </div>
-          <p className="owner-note">
-            Hotel Super Admin is the only role that can grant another Hotel Super Admin assignment.
-          </p>
-        </Panel>
-      </div>
-      <Panel title="Staff directory" meta="Hotel-owned identities">
-        {directory.isLoading ? <PageState>Loading staff identities…</PageState> : null}
-        {directory.data?.items.length ? (
-          <div className="owner-table-wrap">
-            <table className="owner-table">
-              <thead>
-                <tr>
-                  <th>Person</th>
-                  <th>Access</th>
-                  <th>Status</th>
-                  <th>Security</th>
-                  <th>Control</th>
-                </tr>
-              </thead>
-              <tbody>
-                {directory.data.items.map((person) => (
-                  <tr key={person.id}>
-                    <td>
-                      <strong>{person.name}</strong>
-                      <small>{person.email}</small>
-                    </td>
-                    <td>
-                      {person.roleAssignments.map((role) => (
-                        <span className="owner-chip" key={role.id}>
-                          {roleLabel(role.role)}
-                        </span>
-                      ))}
-                    </td>
-                    <td>
-                      <Status value={person.status} />
-                    </td>
-                    <td>
-                      <small>
-                        {person._count.passkeys} passkeys · {person._count.badges} badges
-                      </small>
-                    </td>
-                    <td>
-                      {person.status !== 'invited' ? (
-                        <button className="owner-table-action" onClick={() => changeStatus(person)}>
-                          {person.status === 'active' ? 'Suspend' : 'Reactivate'}
-                        </button>
-                      ) : (
-                        <span>Awaiting acceptance</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : directory.isSuccess ? (
-          <Empty>No staff records in this property.</Empty>
-        ) : null}
-      </Panel>
-    </div>
-  );
-}
-
 function FinancePanel({ propertyId }: { propertyId: string }) {
   const from = dateDaysAgo(30);
   const to = dateDaysAgo(0);
@@ -1186,102 +1229,25 @@ function FinancePanel({ propertyId }: { propertyId: string }) {
 }
 
 function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propertyId: string }) {
-  const queryClient = useQueryClient();
-  const property = data.properties.find((item) => item.id === propertyId);
-  const integrations = useQuery({
-    queryKey: ['owner-integrations', propertyId],
-    queryFn: () =>
-      ownerApi<Record<string, unknown>>(`/api/v1/admin/properties/${propertyId}/integrations`),
-    enabled: Boolean(propertyId),
-  });
-  const update = useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      ownerApi(`/api/v1/admin/properties/${propertyId}`, {
-        method: 'PUT',
-        body: JSON.stringify(body),
-      }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['owner-overview'] }),
-  });
-  if (!property) return <PageState>Select a property.</PageState>;
+  const property = data.properties.find((p) => p.id === propertyId);
   return (
-    <div className="owner-page">
+    <div className="owner-page admin-workspace">
       <PageHeader
         eyebrow="Hotel configuration"
-        title="The operating model behind the service."
-        body="Control property identity and inspect every outlet and integration in this single-hotel deployment."
+        title="Hotel administration"
+        body="Open a dedicated workspace for settings, payments or staff access."
       />
-      <div className="owner-grid owner-grid--wide">
-        <Panel title="Property profile" meta={property.status}>
-          <form
-            className="owner-compact-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              update.mutate({
-                name: String(form.get('name')),
-                locale: String(form.get('locale')),
-                timeZone: String(form.get('timeZone')),
-              });
-            }}
-          >
-            <label>
-              Hotel/property name
-              <input name="name" defaultValue={property.name} required />
-            </label>
-            <label>
-              Locale
-              <input name="locale" defaultValue={property.locale} required />
-            </label>
-            <label>
-              Time zone
-              <input name="timeZone" defaultValue={property.timeZone} required />
-            </label>
-            <label>
-              Base currency
-              <input value={property.baseCurrency} readOnly />
-            </label>
-            <button disabled={update.isPending}>Save property profile</button>
-          </form>
-          {update.isError ? <p className="owner-message">{update.error.message}</p> : null}
-        </Panel>
-        <Panel title="Integration posture" meta="Property scoped">
-          {integrations.isLoading ? <PageState>Checking integrations…</PageState> : null}
-          {integrations.data ? <KeyValue value={integrations.data} /> : null}
-          <p className="owner-note">
-            Credentials are never returned to this browser. Configure provider secrets only through
-            the protected integration workflow.
-          </p>
-        </Panel>
-      </div>
-      <Panel title="Outlet inventory" meta={`${property.outlets.length} outlets`}>
-        <PropertyMap properties={[property]} />
-      </Panel>
-    </div>
-  );
-}
-
-function AuditPanel({ propertyId }: { propertyId: string }) {
-  const audit = useQuery({
-    queryKey: ['owner-audit', propertyId],
-    queryFn: () =>
-      ownerApi<AuditEntry[]>(`/api/v1/admin/audit?propertyId=${propertyId}&limit=200&offset=0`),
-    enabled: Boolean(propertyId),
-  });
-  return (
-    <div className="owner-page">
-      <PageHeader
-        eyebrow="Audit & security"
-        title="Full control remains fully accountable."
-        body="Every sensitive configuration, finance, staff and operating action is retained in the hotel audit trail."
-      />
-      <Panel title="Audit trail" meta="Newest 200 events">
-        {audit.isLoading ? <PageState>Loading audit history…</PageState> : null}
-        {audit.data?.length ? (
-          <ActivityList entries={audit.data} />
-        ) : audit.isSuccess ? (
-          <Empty>No audit events for this property.</Empty>
-        ) : null}
-      </Panel>
+      <section className="staff-panel">
+        <h2>{property?.name ?? 'Hotel settings'}</h2>
+        <div className="admin-hub">
+          {Object.entries(adminPages).map(([path, label]) => (
+            <a key={path} href={`/${path}`}>
+              {label}
+              <span aria-hidden="true"> →</span>
+            </a>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -1438,22 +1404,6 @@ function Status({ value }: { value: string }) {
   return <span className={`owner-status status-${value}`}>{humanize(value)}</span>;
 }
 
-function KeyValue({ value }: { value: Record<string, unknown> }) {
-  const entries = Object.entries(value).filter(
-    ([, item]) => typeof item !== 'object' || item === null,
-  );
-  return (
-    <dl className="owner-key-value">
-      {entries.map(([key, item]) => (
-        <div key={key}>
-          <dt>{humanize(key)}</dt>
-          <dd>{item === null || item === '' ? 'Not configured' : String(item)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) {
   return <div className={`owner-page-state ${tone ? 'is-error' : ''}`}>{children}</div>;
 }
@@ -1463,13 +1413,16 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 function sectionFromPath(): Section {
-  const value = window.location.pathname.split('/').filter(Boolean)[0];
+  const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path in adminPages) return path as keyof typeof adminPages;
+  const value = path.split('/')[0];
   return ['operations', 'team', 'finance', 'configuration', 'audit'].includes(value ?? '')
     ? (value as Section)
     : 'overview';
 }
 
 function titleFor(section: Section) {
+  if (section in adminPages) return adminPages[section as keyof typeof adminPages];
   return {
     overview: 'Command overview',
     operations: 'Live operations',
@@ -1477,10 +1430,11 @@ function titleFor(section: Section) {
     finance: 'Finance',
     configuration: 'Hotel configuration',
     audit: 'Audit & security',
-  }[section];
+  }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
 }
 
 function navIcon(section: Section) {
+  if (section in adminPages) return '◇';
   return {
     overview: '◫',
     operations: '◉',
@@ -1488,16 +1442,11 @@ function navIcon(section: Section) {
     finance: '₦',
     configuration: '⌘',
     audit: '✓',
-  }[section];
+  }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
 }
 
 function localName(value: Record<string, string>) {
   return value.en ?? value['en-NG'] ?? Object.values(value)[0] ?? 'Outlet';
-}
-
-function roleLabel(value: string) {
-  if (value === 'group_admin') return 'Hotel Super Admin';
-  return humanize(value);
 }
 
 function humanize(value: string) {
@@ -1535,14 +1484,3 @@ function relativeTime(value: string) {
 function dateDaysAgo(days: number) {
   return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }
-
-const staffRoles = [
-  'property_admin',
-  'manager',
-  'front_desk',
-  'waiter',
-  'kitchen',
-  'bar',
-  'runner',
-  'group_admin',
-];

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 /** FIRS e-invoicing — `12` §3.2.12 Domain FE, `14` §1.1. */
 export const FirsInvoiceTypeSchema = z.enum(['b2c', 'b2b', 'b2g']);

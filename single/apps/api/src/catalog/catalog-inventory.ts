@@ -1,0 +1,279 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import type { MenuItem, OutletMenuItem, Prisma, StockBalance } from '@prisma/client';
+
+export function canSellProduct(
+  item: Pick<MenuItem, 'isActive' | 'reviewRequired' | 'catalogManaged' | 'catalogOutletId'>,
+  outletId: string,
+) {
+  return (
+    item.isActive &&
+    !item.reviewRequired &&
+    (!item.catalogManaged || !item.catalogOutletId || item.catalogOutletId === outletId)
+  );
+}
+
+export function availableStock(
+  item: Pick<MenuItem, 'stockTracked'> & { stockBalances: StockBalance[] },
+  binding: Pick<OutletMenuItem, 'outletId' | 'stockMode'>,
+): number | null {
+  if (!item.stockTracked) return null;
+  const balance = item.stockBalances.find(
+    (entry) => entry.locationKey === (binding.stockMode === 'outlet' ? binding.outletId : 'shared'),
+  );
+  return balance ? balance.onHand - balance.reserved : 0;
+}
+
+/** Copy the default only into inheriting outlets. Explicit price overrides survive edits. */
+export async function syncProductOutlets(tx: Prisma.TransactionClient, item: MenuItem) {
+  if (!item.catalogManaged) return;
+  if (item.basePriceMinor === null)
+    throw new BadRequestException('Enter a shared selling price for this product');
+  const property = await tx.property.findUniqueOrThrow({ where: { id: item.propertyId } });
+  if (item.catalogOutletId) {
+    const target = await tx.outlet.findFirst({
+      where: { id: item.catalogOutletId, propertyId: item.propertyId, status: 'active' },
+    });
+    if (!target)
+      throw new BadRequestException('The selected outlet must be active and belong to this hotel');
+  }
+  const outlets = await tx.outlet.findMany({
+    where: { propertyId: item.propertyId, status: 'active' },
+  });
+  const allowed = outlets.filter(
+    (outlet) => !item.catalogOutletId || item.catalogOutletId === outlet.id,
+  );
+  await tx.outletMenuItem.updateMany({
+    where: { menuItemId: item.id, outletId: { notIn: allowed.map((outlet) => outlet.id) } },
+    data: { isAvailable: false, revision: { increment: 1 } },
+  });
+  for (const outlet of allowed) {
+    await tx.outletMenuItem.upsert({
+      where: { outletId_menuItemId: { outletId: outlet.id, menuItemId: item.id } },
+      create: {
+        outletId: outlet.id,
+        menuItemId: item.id,
+        priceMinor: item.basePriceMinor,
+        currency: property.baseCurrency,
+        kitchenStation: item.kitchenStation,
+        availabilityWindows: ['all_day'],
+        isAvailable: item.isActive && !item.reviewRequired,
+      },
+      update: {
+        isAvailable: item.isActive && !item.reviewRequired,
+        kitchenStation: item.kitchenStation,
+        currency: property.baseCurrency,
+        revision: { increment: 1 },
+      },
+    });
+  }
+  await tx.outletMenuItem.updateMany({
+    where: { menuItemId: item.id, priceOverrideMinor: null },
+    data: { priceMinor: item.basePriceMinor },
+  });
+}
+
+/** Reserve in the checkout transaction; serializable retries cannot oversell the shared pool. */
+export async function reserveOrderStock(tx: Prisma.TransactionClient, orderId: string) {
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { items: { include: { outletMenuItem: { include: { menuItem: true } } } } },
+  });
+  if (order.isSynthetic) return;
+  for (const line of [...order.items].sort((a, b) =>
+    a.outletMenuItem.menuItemId.localeCompare(b.outletMenuItem.menuItemId),
+  )) {
+    await reserveStockLine(tx, order, line.outletMenuItemId, line.id, line.quantity);
+  }
+}
+
+export async function reserveStockLine(
+  tx: Prisma.TransactionClient,
+  order: { id: string; propertyId: string; outletId: string; number: string },
+  bindingId: string,
+  reservationKey: string,
+  quantity: number,
+) {
+  const binding = await tx.outletMenuItem.findFirst({
+    where: { id: bindingId, outletId: order.outletId, outlet: { propertyId: order.propertyId } },
+    include: { menuItem: true },
+  });
+  if (!binding || !binding.isAvailable || !canSellProduct(binding.menuItem, order.outletId))
+    throw new ConflictException('This product is no longer available in this outlet');
+  if (!binding.menuItem.stockTracked) return;
+  const existing = await tx.stockReservation.findUnique({ where: { orderItemId: reservationKey } });
+  if (existing) return;
+  const balance = await tx.stockBalance.findUnique({
+    where: {
+      menuItemId_locationKey: {
+        menuItemId: binding.menuItemId,
+        locationKey: binding.stockMode === 'outlet' ? order.outletId : 'shared',
+      },
+    },
+  });
+  if (!balance || balance.onHand - balance.reserved < quantity)
+    throw new ConflictException({
+      error: {
+        code: 'INSUFFICIENT_STOCK',
+        message: 'A product has insufficient stock. Refresh your cart.',
+        details: { menuItemId: binding.menuItemId },
+      },
+    });
+  const changed = await tx.stockBalance.updateMany({
+    where: { id: balance.id, revision: balance.revision },
+    data: { reserved: { increment: quantity }, revision: { increment: 1 } },
+  });
+  if (changed.count !== 1) throw new ConflictException('Stock changed; refresh and retry');
+  await tx.stockReservation.create({
+    data: {
+      propertyId: order.propertyId,
+      orderId: order.id,
+      orderItemId: reservationKey,
+      balanceId: balance.id,
+      quantity,
+    },
+  });
+  await tx.stockMovement.create({
+    data: {
+      propertyId: order.propertyId,
+      balanceId: balance.id,
+      kind: 'reserve',
+      quantity: 0,
+      reservedDelta: quantity,
+      reason: `Order ${order.number}`,
+      eventKey: `reserve:${reservationKey}`,
+    },
+  });
+}
+
+/** Use the original reservation's location even if an admin changes the outlet's mode. */
+export async function settleOrderStock(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  mode: 'release' | 'fulfill',
+  actorId?: string,
+) {
+  const reservations = await tx.stockReservation.findMany({
+    where: { orderId, status: 'reserved' },
+    orderBy: { balanceId: 'asc' },
+  });
+  for (const reservation of reservations) {
+    await settleStockReservation(tx, reservation.orderItemId, mode, actorId);
+  }
+}
+
+export async function settleStockReservation(
+  tx: Prisma.TransactionClient,
+  orderItemId: string,
+  mode: 'release' | 'fulfill',
+  actorId?: string,
+  reason?: string,
+) {
+  const reservation = await tx.stockReservation.findUnique({ where: { orderItemId } });
+  if (!reservation || reservation.status !== 'reserved') return;
+  const claimed = await tx.stockReservation.updateMany({
+    where: { id: reservation.id, status: 'reserved' },
+    data: { status: mode === 'fulfill' ? 'fulfilled' : 'released' },
+  });
+  if (claimed.count !== 1) return;
+  const changed = await tx.stockBalance.updateMany({
+    where: {
+      id: reservation.balanceId,
+      reserved: { gte: reservation.quantity },
+      ...(mode === 'fulfill' ? { onHand: { gte: reservation.quantity } } : {}),
+    },
+    data: {
+      reserved: { decrement: reservation.quantity },
+      ...(mode === 'fulfill' ? { onHand: { decrement: reservation.quantity } } : {}),
+      revision: { increment: 1 },
+    },
+  });
+  if (changed.count !== 1)
+    throw new ConflictException('Stock reservation is inconsistent; contact an administrator');
+  await tx.stockMovement.create({
+    data: {
+      propertyId: reservation.propertyId,
+      balanceId: reservation.balanceId,
+      kind: mode,
+      quantity: mode === 'fulfill' ? -reservation.quantity : 0,
+      reservedDelta: -reservation.quantity,
+      reason:
+        reason ?? `${mode === 'fulfill' ? 'Fulfilled' : 'Cancelled'} order ${reservation.orderId}`,
+      actorId,
+      eventKey: `${mode}:${orderItemId}`,
+    },
+  });
+}
+
+/** Abandoned, unfunded checkouts release stock; an unresolved PSP payment always keeps its hold. */
+export async function expireUnpaidStock(
+  prisma: import('@prisma/client').PrismaClient,
+  holdMinutes = 30,
+) {
+  const cutoff = new Date(Date.now() - holdMinutes * 60000);
+  const candidates = await prisma.stockReservation.findMany({
+    where: {
+      status: 'reserved',
+      createdAt: { lt: cutoff },
+      order: {
+        status: 'cart_pending',
+        placedAt: { lt: cutoff },
+        payments: { none: { status: { notIn: ['failed', 'voided'] } } },
+      },
+    },
+    select: { orderId: true },
+    distinct: ['orderId'],
+    take: 100,
+  });
+  let expired = 0;
+  for (const candidate of candidates) {
+    const changed = await prisma.$transaction(async (tx) => {
+      // The payment-intent writer uses this same lock before creating a PSP attempt.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${candidate.orderId}))`;
+      const order = await tx.order.findUnique({
+        where: { id: candidate.orderId },
+        include: { payments: true },
+      });
+      if (
+        !order ||
+        order.status !== 'cart_pending' ||
+        order.placedAt >= cutoff ||
+        order.payments.some((payment) => !['failed', 'voided'].includes(payment.status))
+      )
+        return false;
+      const updated = await tx.order.updateMany({
+        where: { id: order.id, status: 'cart_pending', revision: order.revision },
+        data: {
+          status: 'cancelled',
+          cancelledAt: new Date(),
+          cancelReason: 'Unpaid stock hold expired',
+          revision: { increment: 1 },
+        },
+      });
+      if (updated.count !== 1) return false;
+      await settleOrderStock(tx, order.id, 'release');
+      await tx.orderEvent.create({
+        data: {
+          orderId: order.id,
+          fromStatus: 'cart_pending',
+          toStatus: 'cancelled',
+          actorType: 'system',
+          note: 'Unpaid stock hold expired; no unresolved or successful payment',
+          revision: order.revision + 1,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          propertyId: order.propertyId,
+          actorType: 'system',
+          action: 'catalog.unpaid_hold.expired',
+          targetType: 'order',
+          targetId: order.id,
+          reason: 'Unpaid stock hold expired; no unresolved or successful payment',
+        },
+      });
+      return true;
+    });
+    if (changed) expired++;
+  }
+  return expired;
+}

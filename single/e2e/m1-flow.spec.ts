@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { signInStaff } from './support/staff-auth.js';
-import { gotoNamedPage } from './support/navigation.js';
+import { gotoNamedPage, openStaffWorkspace } from './support/navigation.js';
 
 const prisma = new PrismaClient({
   datasources: {
@@ -61,7 +61,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
 
 test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
   await signInStaff(page);
-  await page.getByRole('link', { name: 'Manager' }).click();
+  await openStaffWorkspace(page, 'Manager');
   const locale = page.locator('.staff-locale-select select');
   await locale.selectOption('fr');
   await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
@@ -72,9 +72,9 @@ test('V1 operational route copy switches between French and Pidgin', async ({ pa
 test('M-1 guest scans, filters, switches language, and opens item detail', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+  await expect(page.locator('.guest-menu-hero h1')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
   await page.getByText('Filters', { exact: true }).click();
   const veganFilter = page.locator('form').getByLabel('Vegan');
@@ -101,7 +101,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await page.evaluate(async () => {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers are unavailable');
@@ -124,7 +124,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
   try {
     await context.setOffline(true);
     await page.reload();
-    await expect(page.getByRole('heading', { level: 1, name: 'Menu' })).toBeVisible();
+    await expect(page.locator('.guest-menu-hero h1')).toBeVisible();
     await expect(page.getByRole('status')).toContainText('Offline');
     const cachedUrls = await page.evaluate(async () => {
       const urls: string[] = [];
@@ -153,9 +153,9 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
   await signInStaff(page);
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
-  await page.getByRole('link', { name: 'Catalog & QR' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Catalog & QR' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await openStaffWorkspace(page, 'Outlet Management');
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlet Management' })).toBeVisible();
   const property = page.getByRole('combobox', { name: 'Property', exact: true });
   await expect(property).toContainText('Hotel');
   await expect(property.locator('option')).toHaveCount(1);
@@ -167,7 +167,7 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
   let outletId = '';
   try {
     await signInStaff(page);
-    await page.getByRole('link', { name: 'Kitchen' }).click();
+    await openStaffWorkspace(page, 'Kitchen');
     await expect(page.getByRole('heading', { name: 'Live tickets' })).toBeVisible();
     await expect(page.getByLabel('Outlet')).not.toHaveValue('');
     outletId = await page.getByLabel('Outlet').inputValue();
@@ -201,7 +201,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
   if (!email) throw new Error('Bootstrap email is required');
   try {
     await signInStaff(page);
-    await page.getByRole('link', { name: 'Manager' }).click();
+    await openStaffWorkspace(page, 'Manager');
     await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
     const dashboardLocale = page.locator('.staff-locale-select select');
     await dashboardLocale.selectOption('fr');
@@ -248,7 +248,7 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
 }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })

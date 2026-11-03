@@ -20,7 +20,12 @@ export default defineConfig({
       'Content-Security-Policy':
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: ws: wss:; worker-src 'self' blob:; manifest-src 'self'",
     },
-    proxy: { '/api': { target: 'http://hotelqrportal-api:3001', changeOrigin: true } },
+    proxy: {
+      '/api': {
+        target: process.env.API_URL ?? 'http://hotelqrportal-api:3001',
+        changeOrigin: true,
+      },
+    },
   },
   build: { outDir: 'dist', sourcemap: true },
 });

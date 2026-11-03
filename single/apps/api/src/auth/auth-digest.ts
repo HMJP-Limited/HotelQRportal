@@ -6,7 +6,8 @@ import { createHmac } from 'node:crypto';
  * database from being used to build an offline lookup table.
  */
 export function authLookupDigest(value: string) {
-  const secret = process.env.SESSION_SIGNING_SECRET ?? process.env.JWT_SECRET;
+  const secret =
+    process.env.AUTH_LOOKUP_SECRET ?? process.env.SESSION_SIGNING_SECRET ?? process.env.JWT_SECRET;
   if (!secret && process.env.NODE_ENV === 'production') {
     throw new Error('SESSION_SIGNING_SECRET must be configured in production');
   }

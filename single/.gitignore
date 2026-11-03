@@ -37,9 +37,13 @@ pnpm-debug.log*
 
 # turbo cache
 .turbo/
+.tanstack/
 
 # prisma generated client (committed only when prisma generate is part of CI)
 apps/api/prisma/generated/
 
 # metronic — third-party theme assets, do NOT commit licensed source
 apps/staff/metronic/
+
+# Uploaded hotel brand assets are runtime data
+config/hotel/brand-assets/

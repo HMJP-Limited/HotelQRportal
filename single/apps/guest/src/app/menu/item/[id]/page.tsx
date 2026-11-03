@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MenuPhotoCredits } from '../../photo-credits';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { LanguageTag, MenuItemDetail } from '@hotelqr/contracts';
@@ -10,6 +11,7 @@ import {
 } from '@hotelqr/contracts';
 import { guestApi, GuestApiError } from '../../../lib/api';
 import { guestCopy } from '../../../lib/guest-copy';
+import { GuestImage } from '../../../components/guest-image';
 import { AddToCartForm } from './add-to-cart-form';
 import { displayMoney, rateDisclosure } from '../../../lib/display-money';
 
@@ -47,9 +49,13 @@ export default async function ItemPage({
       <Link className="back-link" href={`/menu?lang=${language}`}>
         {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
       </Link>
-      {item.imageUrl ? (
-        <img className="item-hero" src={item.imageUrl} alt="" width="720" height="480" />
-      ) : null}
+      <GuestImage
+        className="item-hero"
+        src={item.imageUrl}
+        alt={item.name}
+        unavailable={copy.photoUnavailable}
+        loading="eager"
+      />
       <article className="item-detail">
         <div className="menu-card__heading">
           <h1>{item.name}</h1>
@@ -97,6 +103,7 @@ export default async function ItemPage({
           </section>
         ) : null}
       </article>
+      {item.imageUrl ? <MenuPhotoCredits language={language} /> : null}
     </main>
   );
 }

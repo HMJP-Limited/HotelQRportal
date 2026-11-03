@@ -43,12 +43,17 @@ export class RolesGuard implements CanActivate {
     const scope = await this.resolveScope(request);
     let hasRole = user.roles.some((assignment) => {
       if (!requiredRoles.includes(assignment.role)) return false;
+      if (requiredRoles.length === 1 && requiredRoles[0] === 'group_admin' && assignment.outletId)
+        return false;
       if (!scope) return true;
       if (assignment.propertyId !== scope.propertyId) return false;
       if (!assignment.outletId) return true;
       return Boolean(scope.outletId && assignment.outletId === scope.outletId);
     });
-    if (!hasRole && user.roles.some((assignment) => assignment.role === 'group_admin')) {
+    if (
+      !hasRole &&
+      user.roles.some((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
+    ) {
       hasRole = scope ? await this.hasGroupScope(user, scope.propertyId) : true;
     }
     if (!hasRole) {
@@ -89,6 +94,11 @@ export class RolesGuard implements CanActivate {
     const query = request.query ?? {};
     const body = request.body ?? {};
 
+    // Path resources take precedence over caller-supplied filters.
+    if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
+      return { propertyId: String(params.id) };
+    }
+
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
@@ -112,10 +122,6 @@ export class RolesGuard implements CanActivate {
         select: { propertyId: true },
       });
       return room;
-    }
-
-    if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
-      return { propertyId: String(params.id) };
     }
 
     const explicitOutletId = query.outletId ?? body.outletId;

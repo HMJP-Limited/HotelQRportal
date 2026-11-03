@@ -13,6 +13,7 @@ import {
   resolveCorrelationId,
 } from './telemetry/correlation.js';
 import { tenantContextMiddleware } from './prisma/tenant-context.js';
+import { configureBrandUploadLimit } from './admin/brand-upload.js';
 
 export async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -29,6 +30,7 @@ export async function bootstrap() {
   app.useLogger(app.get(Logger));
   await app.register(cookie);
   const fastify = app.getHttpAdapter().getInstance();
+  configureBrandUploadLimit(fastify);
   fastify.addHook('onRequest', (request, reply, done) =>
     correlationMiddleware(request.raw, reply.raw, () =>
       tenantContextMiddleware(request.raw, reply.raw, done),

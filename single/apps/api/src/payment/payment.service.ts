@@ -159,6 +159,11 @@ export class PaymentService {
         await tx.$executeRaw(Prisma.sql`
           SELECT pg_advisory_xact_lock(hashtext(${order.id}))
         `);
+        const payableOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+        if (['cancelled', 'voided'].includes(payableOrder.status))
+          throw new ConflictException({
+            error: { code: 'ORDER_NOT_PAYABLE', message: 'The order can no longer be paid' },
+          });
         const [freshLedger, sameRequest] = await Promise.all([
           tx.payment.findMany({ where: { orderId: order.id } }),
           tx.idempotencyRecord.findUnique({

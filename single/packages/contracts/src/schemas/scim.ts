@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 
 export const ScimUserInputSchema = z.object({
   schemas: z.array(z.string()).optional(),

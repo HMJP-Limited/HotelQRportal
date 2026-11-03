@@ -4,6 +4,28 @@ import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { routeTree } from './routeTree.gen.js';
 import './styles.css';
+import './themes.css';
+import '@fontsource-variable/inter/wght.css';
+import './theme-fidelity.css';
+import './staff-shell.css';
+import './dashboard-designs.css';
+import './slate-operations.css';
+import './graphite-night.css';
+import './auth-responsive.css';
+import './auth-designs.css';
+import './aura-auth.css';
+import './scan-auth.css';
+import './prompt-auth.css';
+import './workspace-auth.css';
+import './slate-auth.css';
+import './sand-auth.css';
+import './graphite-auth.css';
+import './quiet-auth.css';
+import './shift-auth.css';
+import './sage-auth.css';
+import './ivory-auth.css';
+import './hub-auth.css';
+import { initializeStaffAppearance } from './lib/appearance.js';
 import { StaffI18nProvider } from './lib/i18n.js';
 
 const queryClient = new QueryClient({
@@ -11,6 +33,8 @@ const queryClient = new QueryClient({
     queries: { staleTime: 30_000, refetchOnWindowFocus: false },
   },
 });
+
+initializeStaffAppearance();
 
 const router = createRouter({
   routeTree,

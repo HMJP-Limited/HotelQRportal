@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 
 export const HostedPaymentChannelSchema = z.enum(['card', 'bank', 'ussd', 'bank_transfer']);

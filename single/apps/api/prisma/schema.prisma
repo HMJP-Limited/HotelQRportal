@@ -22,6 +22,11 @@ model Property {
   serviceChargePolicy Json?
   gratuityPolicy      Json?
   branding            Json?
+  brandRevision       Int       @default(0)
+  staffPortalTheme    String    @default("slate_operations")
+  staffAuthTheme      String?
+  qrCardDesign        QrCardDesign @default(signature_evergreen)
+  qrCardDesignRevision Int       @default(0)
   currencyDisplay     Json?
   retentionPolicy     Json?
   allergenStandard    String   @default("eu14")
@@ -39,6 +44,7 @@ model Property {
   serviceRequests      ServiceRequest[]
   firsProviderConfig   FirsProviderConfig?
   integrationConfig    PropertyIntegrationConfig?
+  staffAccessConfig    StaffAccessConfig?
   staffShifts          StaffShift[]
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
@@ -53,8 +59,27 @@ model Property {
   recurringExpenses    RecurringExpense[]
   budgets              Budget[]
   businessDays         BusinessDay[]
+  brandAssets          BrandAsset[]
 
   @@map("properties")
+}
+
+enum QrCardDesign {
+  signature_evergreen
+  ivory_editorial
+  midnight_brass
+  sage_retreat
+  poolside_azure
+  champagne_deco
+  terracotta_courtyard
+  gallery_minimal
+  burgundy_reserve
+  asaba_mosaic
+  cobalt_atelier
+  dew_afterglow
+  rose_quartz
+  monochrome_studio
+  palm_pavilion
 }
 
 model ReservationHandoff {
@@ -262,6 +287,7 @@ model User {
   jobTitle            String?
   department          String?
   employmentType      String    @default("employee")
+  photoDataUrl        String?
   passwordHash        String?
   ssoSubject          String?
   ssoIssuer           String?
@@ -379,6 +405,11 @@ model StaffBadge {
   lastUsedAt DateTime?
   createdBy  String
   createdAt  DateTime  @default(now())
+  credentialEncrypted String?
+  design String @default("signature_evergreen")
+  orientation String @default("portrait")
+  revokedReason String?
+  pinChangedAt DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -441,11 +472,36 @@ model SsoLoginAttempt {
   usedAt           DateTime?
   mfaSatisfiedAt   DateTime?
   createdAt        DateTime  @default(now())
+  nonceHash        String?
+  browserHash      String?
+  providerVersion String?
+  claimedAt        DateTime?
+  ssoPropertyId    String?
+  userAuthVersion  Int?
 
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@map("sso_login_attempts")
+}
+
+model StaffAccessConfig {
+  propertyId String @id
+  badgeEnabled Boolean?
+  ssoEnabled Boolean @default(false)
+  provider String @default("entra")
+  label String @default("Corporate SSO")
+  issuer String?
+  clientId String?
+  clientSecretEncrypted String?
+  allowedEmailDomains String[] @default([])
+  autoProvision Boolean @default(false)
+  defaultRole String @default("front_desk")
+  revision Int @default(0)
+  testedAt DateTime?
+  updatedAt DateTime @updatedAt
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  @@map("staff_access_configs")
 }
 
 model RoleAssignment {
@@ -502,6 +558,20 @@ model MenuItem {
   dietaryTags    String[]
   imageUrl       String?
   costPriceMinor Int?
+  brand          String?
+  packageSize    String?
+  alcoholic      Boolean?
+  reviewRequired Boolean  @default(false)
+  reviewNote     String?
+  sourceData     Json?
+  imageSourceUrl String?
+  catalogManaged Boolean @default(false)
+  catalogOutletId String?
+  basePriceMinor Int?
+  kitchenStation String @default("general")
+  stockTracked   Boolean @default(false)
+  stockUnit      String @default("unit")
+  revision       Int @default(0)
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
 
@@ -510,6 +580,8 @@ model MenuItem {
   translations    MenuItemTranslation[]
   modifierGroups  ModifierGroup[]
   outletMenuItems OutletMenuItem[]
+  stockBalances  StockBalance[]
+  productImage   ProductImage?
 
   @@unique([propertyId, sku])
   @@index([propertyId, categoryId, isActive])
@@ -593,6 +665,9 @@ model OutletMenuItem {
   sortOrder           Int     @default(0)
   featured            Boolean @default(false)
   kitchenStation      String  @default("general")
+  priceOverrideMinor  Int?
+  stockMode           String @default("shared")
+  revision            Int @default(0)
 
   outlet                Outlet               @relation(fields: [outletId], references: [id])
   menuItem              MenuItem             @relation(fields: [menuItemId], references: [id])
@@ -606,6 +681,88 @@ model OutletMenuItem {
 
   @@unique([outletId, menuItemId])
   @@map("outlet_menu_items")
+}
+
+model StockBalance {
+  id          String @id @default(uuid())
+  propertyId  String
+  menuItemId  String
+  locationKey String @default("shared")
+  onHand      Int @default(0)
+  reserved    Int @default(0)
+  revision    Int @default(0)
+  updatedAt   DateTime @updatedAt
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Restrict)
+  movements   StockMovement[]
+  reservations StockReservation[]
+
+  @@unique([menuItemId, locationKey])
+  @@index([propertyId])
+  @@map("stock_balances")
+}
+
+model StockMovement {
+  id          String @id @default(uuid())
+  propertyId  String
+  balanceId   String
+  kind        String
+  quantity    Int
+  reservedDelta Int @default(0)
+  reason      String
+  actorId     String?
+  eventKey    String @unique
+  createdAt   DateTime @default(now())
+  balance     StockBalance @relation(fields: [balanceId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, balanceId, createdAt])
+  @@map("stock_movements")
+}
+
+model StockReservation {
+  id          String @id @default(uuid())
+  propertyId  String
+  orderId     String
+  orderItemId String @unique
+  balanceId   String
+  quantity    Int
+  status      String @default("reserved")
+  createdAt   DateTime @default(now())
+  balance     StockBalance @relation(fields: [balanceId], references: [id], onDelete: Restrict)
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, orderId])
+  @@map("stock_reservations")
+}
+
+model ProductImage {
+  id          String @id @default(uuid())
+  propertyId  String
+  menuItemId  String @unique
+  sha256      String
+  data        Bytes
+  createdAt   DateTime @default(now())
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("product_images")
+}
+
+model BrandAsset {
+  id          String @id @default(uuid())
+  propertyId  String
+  kind        String
+  sha256      String
+  contentType String
+  data        Bytes
+  width       Int
+  height      Int
+  fileName    String
+  sizeBytes   Int
+  updatedAt   DateTime @updatedAt
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, kind])
+  @@map("brand_assets")
 }
 
 model Promotion {
@@ -811,6 +968,7 @@ model Order {
   @@index([outletId, status])
   @@index([outletId, releaseAt])
   @@map("orders")
+  stockReservations StockReservation[]
 }
 
 model OrderLocationEvent {

@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { signInStaff } from './support/staff-auth.js';
-import { gotoNamedPage } from './support/navigation.js';
+import { gotoNamedPage, openStaffWorkspace } from './support/navigation.js';
 
 const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 async function expectNoWcagViolations(page: Page) {
@@ -17,7 +17,7 @@ async function expectNoWcagViolations(page: Page) {
 test('guest menu and staff login have no automated WCAG A/AA violations', async ({ page }) => {
   const menuUrl = process.env.E2E_MENU_URL;
   if (!menuUrl) throw new Error('E2E_MENU_URL is required');
-  await gotoNamedPage(page, menuUrl, page.getByRole('heading', { level: 1, name: 'Menu' }));
+  await gotoNamedPage(page, menuUrl, page.locator('.guest-menu-hero h1'));
   await expect(page).toHaveURL(/\/menu(?:\?|$)/);
   await expectNoWcagViolations(page);
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
@@ -44,7 +44,7 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
   test.setTimeout(90_000);
   await signInStaff(page);
   for (const workspace of [
-    { link: 'Catalog & QR', heading: 'Catalog & QR' },
+    { link: 'Outlet Management', heading: 'Outlet Management' },
     { link: 'Restaurant setup', heading: 'Menu structure & floor plan' },
     { link: 'Finance', heading: 'Finance & closeout' },
     { link: 'Kitchen', heading: 'Live tickets' },
@@ -54,7 +54,7 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
     { link: 'Staff team', heading: 'Staff team' },
     { link: 'Security', heading: 'Security' },
   ]) {
-    await page.getByRole('link', { name: workspace.link, exact: true }).click();
+    await openStaffWorkspace(page, workspace.link);
     await expect(page.getByRole('heading', { name: workspace.heading })).toBeVisible();
     await expectNoWcagViolations(page);
   }

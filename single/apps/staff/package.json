@@ -14,17 +14,23 @@
     "clean": "rimraf dist coverage"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
     "@hotelqr/contracts": "workspace:*",
+    "@hotelqr/qr-ui": "workspace:^",
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "^5.59.0",
     "@tanstack/react-router": "^1.78.0",
+    "lucide-react": "^1.50.0",
+    "qrcode": "^1.5.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "socket.io-client": "^4.8.3",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7",
+    "@hotelqr/auth-ui": "workspace:*"
   },
   "devDependencies": {
     "@tanstack/router-plugin": "^1.78.0",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "^4.3.0",

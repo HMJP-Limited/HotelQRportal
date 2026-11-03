@@ -1,0 +1,500 @@
+/* Graphite Security owns its dark palette independently of dashboard appearance. */
+.staff-auth-design[data-design='graphite'] {
+  --hq-bg: #121518;
+  --hq-surface: #1d2228;
+  --hq-text: #edf1f6;
+  --hq-muted: #b1bbc8;
+  --hq-line: #4b5664;
+  --hq-accent: #b5cff7;
+  --hq-on-accent: #182638;
+  --hq-soft: #293440;
+  --hq-radius: 9px;
+  --hq-control: 48px;
+  --staff-danger: #ffbdc5;
+  --staff-danger-bg: #3b252d;
+  --staff-danger-line: #965563;
+  position: relative;
+  isolation: isolate;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 40px !important;
+  color-scheme: dark;
+  color: var(--hq-text);
+  background: var(--hq-bg);
+}
+.graphite-auth::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 620px 520px at 50% 42%, #35455d24, transparent 80%),
+    linear-gradient(
+      90deg,
+      transparent calc(50% - 310px),
+      #a3bfe309 calc(50% - 310px),
+      #a3bfe309 calc(50% - 309px),
+      transparent calc(50% - 309px),
+      transparent calc(50% + 309px),
+      #a3bfe309 calc(50% + 309px),
+      #a3bfe309 calc(50% + 310px),
+      transparent calc(50% + 310px)
+    );
+}
+.graphite-auth .graphite-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: 24px 0;
+  border-bottom: 1px solid #2a3038;
+}
+.graphite-auth .graphite-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 600px;
+}
+.graphite-auth .graphite-monogram {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  background: #282f38;
+  border: 1px solid #465260;
+  border-radius: 11px;
+  color: #e0e9f6;
+  font-size: 13px;
+  font-weight: 600;
+}
+.graphite-auth .graphite-brand strong {
+  display: block;
+  color: #e7edf5;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.graphite-auth .graphite-brand > div > span {
+  display: block;
+  color: #a5afbd;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.graphite-auth .graphite-header__tools {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  color: #a5afbd;
+  font-size: 12px;
+  flex: none;
+}
+.graphite-auth .staff-locale-select {
+  flex: none;
+}
+.graphite-auth .staff-locale-select select {
+  min-height: 44px;
+  width: 112px;
+  padding: 8px 12px;
+  color: #dfe7f2;
+  background: #20262d;
+  border: 1px solid #46515f;
+  border-radius: 9px;
+  font-size: 13px;
+  opacity: 1;
+}
+.graphite-auth .graphite-access {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: 100%;
+  padding: 32px 0;
+}
+.graphite-auth .hq-content.graphite-card {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  margin: 0;
+  padding: 28px;
+  background: #1d2228;
+  border: 1px solid #46505d;
+  border-radius: 18px;
+  box-shadow:
+    0 20px 60px #00000030,
+    0 1px 2px #00000020;
+}
+.graphite-auth .graphite-card::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 24%;
+  right: 24%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #b5cff7b0, transparent);
+  pointer-events: none;
+}
+.graphite-auth .graphite-card__heading {
+  margin-bottom: 24px;
+}
+.graphite-auth .graphite-card__kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.graphite-auth .graphite-seal {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background: #293543;
+  border: 1px solid #4b5c72;
+  border-radius: 9px;
+  color: #b5cff7;
+}
+.graphite-auth .graphite-seal svg {
+  width: 15px;
+  height: 15px;
+}
+.graphite-auth .hq-kicker {
+  color: #b2c6e3;
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 1.3px;
+}
+.graphite-auth .graphite-card__heading h1 {
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 550;
+  letter-spacing: -0.9px;
+  margin: 16px 0 10px;
+}
+.graphite-auth .graphite-card__heading .hq-intro {
+  font-size: 14px;
+  line-height: 1.65;
+  margin-bottom: 0 !important;
+}
+.graphite-auth .staff-login-form,
+.graphite-auth .staff-auth-credentials {
+  gap: 14px;
+}
+.graphite-auth .staff-auth-field {
+  color: #c5ceda;
+  font-size: 13px;
+  font-weight: 500;
+}
+.graphite-auth .staff-auth-field input,
+.graphite-auth .staff-activation__card input {
+  min-height: 48px;
+  background: #171c22;
+  border-color: #556171;
+  color: #edf1f6;
+  font-size: 16px;
+}
+.graphite-auth input::placeholder {
+  color: #a3afc0;
+}
+.graphite-auth .staff-auth-field input:hover,
+.graphite-auth .staff-activation__card input:hover {
+  border-color: #8a9bb1;
+}
+.graphite-auth .staff-auth-submit,
+.graphite-auth .staff-activation__primary {
+  color: #182638;
+  background: #b5cff7;
+  border-color: #b5cff7;
+  min-height: 48px;
+}
+.graphite-auth .staff-auth-submit:hover:not(:disabled),
+.graphite-auth .staff-activation__primary:hover:not(:disabled) {
+  background: #c9ddfa;
+  border-color: #c9ddfa;
+}
+.graphite-auth .staff-auth-passkey {
+  min-height: 48px;
+  background: #28323e;
+  border-color: #506076;
+  color: #e0eafa;
+}
+.graphite-auth .staff-auth-passkey > span:nth-child(2) {
+  font-size: 14px;
+  font-weight: 500;
+}
+.graphite-auth .staff-auth-passkey:hover:not(:disabled) {
+  background: #303e50;
+}
+.graphite-auth .staff-auth-passkey__glyph {
+  color: #b5cff7;
+}
+.graphite-auth .staff-auth-divider {
+  color: #a8b4c5;
+  font-size: 12px;
+}
+.graphite-auth .staff-auth-divider::before,
+.graphite-auth .staff-auth-divider::after {
+  background: #414c5b;
+}
+.graphite-auth .staff-auth-method,
+.graphite-auth .staff-auth-sso {
+  color: #bed3f1;
+  font-size: 13px;
+  opacity: 1;
+}
+.graphite-auth .staff-auth-sso {
+  background: #222a34;
+  border-color: #506076;
+}
+.graphite-auth .staff-auth-sso:hover {
+  background: #303e50;
+}
+.graphite-auth .auth-password-field button {
+  color: #c3d9f7;
+}
+.graphite-auth .staff-auth-error,
+.graphite-auth .form-error,
+.graphite-auth .auth-card .form-error,
+.graphite-auth .staff-activation__card .form-error {
+  color: #ffbdc5;
+  background: #3b252d;
+}
+.graphite-auth .staff-auth-notice {
+  color: #d5e3f4;
+  background: #2a394a;
+}
+.graphite-auth .graphite-card__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #3a434f;
+  color: #aab7c9;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.graphite-auth .graphite-card__security svg {
+  width: 14px;
+  height: 14px;
+}
+.graphite-auth .graphite-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: 10px 0 24px;
+  color: #a2afc1;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.graphite-auth .graphite-footer > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.graphite-auth .graphite-footer svg {
+  width: 15px;
+  height: 15px;
+}
+.graphite-auth .staff-badge-capture {
+  background: #222c38;
+  border-color: #667c98;
+}
+.graphite-auth .staff-badge-capture button {
+  position: static;
+  z-index: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: #dce8f9;
+  background: #293645;
+  border: 1px solid #5e738e;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.graphite-auth .staff-mfa-account {
+  padding: 10px 12px;
+  background: #2a3440;
+  color: #c8d6e9;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.graphite-auth .staff-auth-enrollment {
+  padding: 12px;
+  background: #171d25;
+  border-color: #4e5d70;
+}
+.graphite-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+  background: #fff;
+}
+.graphite-auth .staff-auth-enrollment a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  color: #bcd6fa;
+  font-size: 12px;
+}
+.graphite-auth .staff-mfa-help {
+  color: #b2bed0;
+  font-size: 12px;
+}
+.graphite-auth .staff-setup-closed {
+  padding: 16px;
+  background: #252e3a;
+  color: var(--hq-text);
+  border: 1px solid #4c5d73;
+  border-radius: 10px;
+}
+.graphite-auth .staff-setup-closed p {
+  color: #bdcadd;
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.graphite-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #182638;
+  background: #b5cff7;
+  border-radius: 9px;
+  text-decoration: none;
+}
+.graphite-auth .staff-activation__complete > span:first-child {
+  color: #c4e6d7;
+  background: #29463c;
+}
+.graphite-auth .auth-recovery-confirm {
+  min-height: 44px;
+  margin-block: 4px;
+  color: #d2dce9;
+}
+.graphite-auth .staff-recovery-codes__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0;
+  background: #171d25;
+  border-color: #4e5d70;
+}
+.graphite-auth .staff-recovery-codes__actions button {
+  color: #d8e6fa;
+  background: #293645;
+  border-color: #5e738e;
+}
+.graphite-auth .staff-recovery-codes__actions {
+  margin-bottom: 0;
+}
+.graphite-auth[data-screen='recovery'] .graphite-card h1 {
+  margin: 0;
+}
+.graphite-auth .hq-preview-notice {
+  color: #c1cfe2;
+  background: #293645;
+  border: 1px solid #4b607d;
+  font-size: 11px;
+}
+.graphite-auth .hq-preview-notice a {
+  color: #c2daff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.graphite-auth .graphite-card > div[aria-live] > a,
+.graphite-auth .staff-activation__invalid a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #bed7fa;
+}
+@media (max-width: 900px) {
+  .staff-auth-design[data-design='graphite'] {
+    padding-inline: 24px !important;
+  }
+  .graphite-auth .hq-content.graphite-card {
+    margin: 0;
+    padding: 28px !important;
+    background: #1d2228 !important;
+    border: 1px solid #46505d !important;
+  }
+  .graphite-auth .graphite-header__tools > span {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .graphite-auth .graphite-footer {
+    justify-content: center;
+    text-align: center;
+  }
+  .graphite-auth .graphite-footer > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='graphite'] {
+    padding-inline: 16px !important;
+  }
+  .graphite-auth .graphite-header {
+    gap: 16px;
+    padding-block: 16px;
+  }
+  .graphite-auth .graphite-brand {
+    gap: 9px;
+  }
+  .graphite-auth .graphite-monogram {
+    width: 36px;
+    height: 36px;
+    font-size: 11px;
+  }
+  .graphite-auth .graphite-brand strong {
+    font-size: 12px;
+  }
+  .graphite-auth .graphite-brand > div > span {
+    font-size: 10px;
+  }
+  .graphite-auth .staff-locale-select select {
+    width: 88px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .graphite-auth .graphite-access {
+    padding-block: 24px;
+  }
+  .graphite-auth .hq-content.graphite-card {
+    padding: 24px 20px !important;
+  }
+  .graphite-auth .graphite-card__heading h1 {
+    font-size: 28px;
+  }
+  .graphite-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .graphite-auth .graphite-footer {
+    padding-block: 10px 22px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .graphite-auth .graphite-header {
+    gap: 10px;
+  }
+  .graphite-auth .graphite-brand {
+    gap: 7px;
+  }
+  .graphite-auth .hq-content.graphite-card {
+    padding: 22px 16px !important;
+  }
+  .graphite-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}

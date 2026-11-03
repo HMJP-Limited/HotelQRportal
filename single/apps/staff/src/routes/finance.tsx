@@ -1,3 +1,4 @@
+import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
@@ -97,6 +98,12 @@ function FinancePage() {
     if (!outletId || !outlets.data?.some((item) => item.id === outletId))
       setOutletId(outlets.data?.[0]?.id ?? '');
   }, [outletId, outlets.data]);
+  useWorkspaceScope({
+    propertyId,
+    propertyName: property?.name,
+    outletId: outletId || undefined,
+    outletName: outlets.data?.find((outlet) => outlet.id === outletId)?.nameI18n.en,
+  });
   const categories = useQuery({
     queryKey: ['finance-categories', propertyId],
     enabled: !!propertyId,

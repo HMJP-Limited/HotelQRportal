@@ -1,0 +1,739 @@
+import { Link, useRouterState } from '@tanstack/react-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  Bell,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  ExternalLink,
+  LogOut,
+  Globe,
+  Menu,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { revokeSession, type StaffIdentity } from '../lib/auth.js';
+import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
+import { StaffAppearanceSync } from '../lib/appearance.js';
+import { api } from '../lib/api.js';
+import {
+  isHotelOwner,
+  hasStaffRole,
+  staffNavigation,
+  staffRoleLabel,
+  type StaffNavItem,
+} from '../lib/staff-navigation.js';
+import { useStaffAlerts } from '../lib/use-staff-alerts.js';
+import type { AlertOutlet } from '../lib/staff-alerts.js';
+import type { WorkspaceScope } from '../lib/workspace-scope.js';
+
+type Panel = 'profile' | 'notifications';
+export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
+  const { t } = useStaffI18n();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const client = useQueryClient();
+  const items = staffNavigation(user),
+    owner = isHotelOwner(user),
+    role = staffRoleLabel(user);
+  const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
+  const [drawerOpen, setDrawerOpen] = useState(false),
+    [searchOpen, setSearchOpen] = useState(false),
+    [panel, setPanel] = useState<Panel | null>(null);
+  const [refreshing, setRefreshing] = useState(false),
+    [signingOut, setSigningOut] = useState(false),
+    [online, setOnline] = useState(navigator.onLine);
+  const [scope, setScope] = useState<WorkspaceScope | null>(null);
+  const drawer = useRef<HTMLDialogElement>(null),
+    mobileTrigger = useRef<HTMLButtonElement>(null),
+    panelElement = useRef<HTMLDivElement>(null);
+  const profileTrigger = useRef<HTMLButtonElement>(null),
+    notificationsTrigger = useRef<HTMLButtonElement>(null);
+  const profileId = useId(),
+    notificationsId = useId();
+  const outlets = useQuery({
+    queryKey: ['staff-outlets'],
+    queryFn: () => api<AlertOutlet[]>('/api/v1/staff/outlets'),
+    retry: 1,
+  });
+  const properties = useQuery({
+    queryKey: ['properties'],
+    queryFn: () => api<Array<{ id: string; name: string }>>('/api/v1/admin/properties'),
+    enabled: hasStaffRole(user, 'property_admin'),
+    retry: 1,
+  });
+  const capabilities = useQuery({
+    queryKey: ['staff-public-capabilities'],
+    queryFn: async () => {
+      const r = await fetch('/api/v1/auth/sso/status');
+      if (!r.ok) throw Error('Portal details unavailable');
+      return r.json() as Promise<{ hotelName?: string; adminOrigin?: string | null }>;
+    },
+    staleTime: 300_000,
+    retry: 1,
+  });
+  const visibleScope = scope?.pathname === pathname ? scope : null;
+  const defaultPropertyId =
+    properties.data?.[0]?.id ?? outlets.data?.[0]?.propertyId ?? user.roles[0]?.propertyId ?? '';
+  const propertyId = visibleScope?.propertyId || defaultPropertyId;
+  const propertyName =
+    visibleScope?.propertyName ||
+    properties.data?.find((p) => p.id === propertyId)?.name ||
+    capabilities.data?.hotelName ||
+    'Hotel workspace';
+  const propertyOutlets = (outlets.data ?? []).filter(
+    (o) =>
+      o.propertyId === propertyId && (!visibleScope?.outletId || o.id === visibleScope.outletId),
+  );
+  const alerts = useStaffAlerts(user, propertyId, propertyOutlets);
+  const name = user.name || t('account.fallback');
+  const parts = name.trim().split(/\s+/);
+  const initials = (parts[0]?.[0] ?? 'S') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '');
+  let adminOrigin: string | undefined;
+  try {
+    const url = new URL(capabilities.data?.adminOrigin ?? '');
+    if (url.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(url.hostname))
+      adminOrigin = url.origin;
+  } catch {
+    /* A missing portal address is shown as unavailable. */
+  }
+  useEffect(() => {
+    const update = (event: Event) => setScope((event as CustomEvent<WorkspaceScope>).detail);
+    window.addEventListener('hotelqr:workspace-scope', update);
+    return () => window.removeEventListener('hotelqr:workspace-scope', update);
+  }, []);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  useEffect(() => {
+    setPanel(null);
+    setDrawerOpen(false);
+    setSearchOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        if (document.querySelector('dialog[open]:not(.staff-page-search)')) return;
+        setDrawerOpen(false);
+        setPanel(null);
+        setSearchOpen((value) => !value);
+      }
+    };
+    window.addEventListener('keydown', open);
+    return () => window.removeEventListener('keydown', open);
+  }, []);
+  useEffect(() => {
+    const el = drawer.current;
+    if (!el) return;
+    if (drawerOpen) {
+      el.showModal();
+      const overflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        el.close();
+        document.body.style.overflow = overflow;
+      };
+    }
+  }, [drawerOpen]);
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 901px)');
+    const resize = () => {
+      if (media.matches) {
+        setDrawerOpen(false);
+        if (drawer.current?.open) {
+          drawer.current.close();
+          document.getElementById('staff-page-content')?.focus();
+        }
+      }
+    };
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (!panel) return;
+    const trigger = panel === 'profile' ? profileTrigger : notificationsTrigger;
+    const outside = (event: Event) => {
+      const target = event.target as Node;
+      if (!panelElement.current?.contains(target) && !trigger.current?.contains(target))
+        setPanel(null);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPanel(null);
+        trigger.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', key);
+    panelElement.current?.querySelector<HTMLElement>('a,button')?.focus();
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', key);
+    };
+  }, [panel]);
+  const closePanel = () => {
+    const last = panel;
+    setPanel(null);
+    (last === 'profile' ? profileTrigger : notificationsTrigger).current?.focus();
+  };
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      await client.refetchQueries({ type: 'active' });
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const navigation = (mobile = false) => (
+    <>
+      <div className="staff-sidebar__brand">
+        <Link className="staff-brand" to="/" onClick={() => setDrawerOpen(false)}>
+          <span>HQ</span>
+          <span className="staff-brand__text">
+            <strong>HotelQR</strong>
+            <small>Staff workspace</small>
+          </span>
+        </Link>
+        {mobile && (
+          <button
+            className="staff-shell-icon staff-sidebar__close"
+            aria-label="Close navigation"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <X aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      <nav
+        id={mobile ? 'staff-mobile-navigation' : 'staff-desktop-navigation'}
+        className="staff-navigation"
+        aria-label={t('nav.label')}
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
+        }}
+      >
+        <NavGroup title="Operations" items={items.filter((i) => i.group === 'Operations')} fixed />
+        {items.some((i) => i.group === 'Management') && (
+          <NavGroup title="Management" items={items.filter((i) => i.group === 'Management')} />
+        )}
+        {items.some((i) => i.group === 'Product Catalogue') && (
+          <NavGroup
+            title="Product Catalogue"
+            items={items.filter((i) => i.group === 'Product Catalogue')}
+          />
+        )}
+      </nav>
+      <div className="staff-sidebar__footer">
+        <Link
+          to="/security"
+          className="staff-sidebar__security"
+          aria-label="My account security"
+          title="My account security"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <ShieldCheck aria-hidden="true" />
+          <span>My account security</span>
+        </Link>
+        <div className="staff-sidebar-locale">
+          <Globe className="staff-sidebar-locale__icon" aria-hidden="true" />
+          <StaffLocaleSelect />
+        </div>
+        <p>
+          <span className="staff-sidebar__dot" aria-hidden="true" />
+          {role}
+        </p>
+      </div>
+    </>
+  );
+  return (
+    <div className="staff-shell staff-shell--fixed">
+      <a href="#staff-page-content" className="staff-skip-link">
+        Skip to page content
+      </a>
+      <aside className="staff-sidebar">{navigation()}</aside>
+      <dialog
+        className="staff-nav-drawer"
+        ref={drawer}
+        aria-label="Staff navigation"
+        onCancel={() => setDrawerOpen(false)}
+        onClose={() => setDrawerOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            const r = event.currentTarget.getBoundingClientRect();
+            if (
+              event.clientX < r.left ||
+              event.clientX > r.right ||
+              event.clientY < r.top ||
+              event.clientY > r.bottom
+            )
+              setDrawerOpen(false);
+          }
+        }}
+      >
+        {navigation(true)}
+      </dialog>
+      <section className="staff-content">
+        <header className="staff-topbar">
+          <div className="staff-topbar__leading">
+            <button
+              type="button"
+              className="staff-shell-icon staff-menu-toggle"
+              ref={mobileTrigger}
+              aria-label="Menu"
+              aria-haspopup="dialog"
+              aria-expanded={drawerOpen}
+              aria-controls="staff-mobile-navigation"
+              onClick={() => {
+                setPanel(null);
+                setDrawerOpen(true);
+              }}
+            >
+              <Menu aria-hidden="true" />
+            </button>
+            <div className="staff-topbar__context">
+              <div className="staff-topbar__property">
+                <Building2 aria-hidden="true" />
+                <span title={propertyName}>{propertyName}</span>
+              </div>
+              <div className="staff-topbar__breadcrumb">
+                <span>{visibleScope?.outletName || 'Staff portal'}</span>
+                <ChevronRight aria-hidden="true" />
+                <strong>{currentPage}</strong>
+              </div>
+            </div>
+          </div>
+          <div className="staff-topbar__actions">
+            <span
+              className={online ? 'staff-connection' : 'staff-connection is-offline'}
+              aria-live="polite"
+              aria-atomic="true"
+              title={
+                online
+                  ? 'Your device is online'
+                  : 'Your device is offline; updates will resume when connected'
+              }
+            >
+              {online ? <span aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+              {online ? 'Online' : 'Offline'}
+            </span>
+            <button
+              className="staff-shell-search"
+              aria-label="Search pages"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setPanel(null);
+                setSearchOpen(true);
+              }}
+            >
+              <Search aria-hidden="true" />
+              <span>Search pages</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <button
+              className="staff-shell-icon staff-header-refresh"
+              aria-label="Refresh workspace"
+              title="Refresh workspace"
+              disabled={refreshing || !online}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw className={refreshing ? 'is-spinning' : ''} aria-hidden="true" />
+            </button>
+            <button
+              ref={notificationsTrigger}
+              className="staff-shell-icon staff-notifications-trigger"
+              aria-label={`Notifications${alerts.unread ? `, ${alerts.unread} unread` : ''}`}
+              title="Notifications"
+              aria-haspopup="dialog"
+              aria-expanded={panel === 'notifications'}
+              aria-controls={notificationsId}
+              onClick={() =>
+                setPanel((value) => (value === 'notifications' ? null : 'notifications'))
+              }
+            >
+              <Bell aria-hidden="true" />
+              {alerts.unread > 0 && (
+                <span className="staff-notification-count" aria-hidden="true">
+                  {alerts.unread > 99 ? '99+' : alerts.unread}
+                </span>
+              )}
+            </button>
+            <div className="staff-header-divider" />
+            <button
+              ref={profileTrigger}
+              className="staff-profile-trigger"
+              aria-label={`Open profile for ${name}`}
+              aria-haspopup="dialog"
+              aria-expanded={panel === 'profile'}
+              aria-controls={profileId}
+              onClick={() => setPanel((value) => (value === 'profile' ? null : 'profile'))}
+            >
+              <span className="staff-avatar" aria-hidden="true">
+                {initials.toUpperCase()}
+              </span>
+              <span className="staff-profile-trigger__text">
+                <strong>{name}</strong>
+                <small>{role}</small>
+              </span>
+              <ChevronDown aria-hidden="true" />
+            </button>
+          </div>
+          {panel && (
+            <div
+              ref={panelElement}
+              id={panel === 'profile' ? profileId : notificationsId}
+              role="dialog"
+              aria-label={panel === 'profile' ? 'Your profile' : 'Notifications'}
+              className={`staff-header-panel staff-header-panel--${panel}`}
+            >
+              <div className="staff-header-panel__heading">
+                <div>
+                  <h2>{panel === 'profile' ? 'Your profile' : 'Notifications'}</h2>
+                  {panel === 'notifications' && <p>Current service alerts</p>}
+                </div>
+                <button
+                  className="staff-shell-icon"
+                  aria-label={panel === 'profile' ? 'Close profile' : 'Close notifications'}
+                  onClick={closePanel}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </div>
+              {panel === 'profile' ? (
+                <>
+                  <div className="staff-profile-identity">
+                    <span className="staff-avatar" aria-hidden="true">
+                      {initials.toUpperCase()}
+                    </span>
+                    <div>
+                      <strong>{name}</strong>
+                      <span>{user.email}</span>
+                      <small>{role}</small>
+                    </div>
+                  </div>
+                  <div className="staff-profile-locale">
+                    <StaffLocaleSelect />
+                  </div>
+                  <div className="staff-profile-links">
+                    <Link to="/security" onClick={() => setPanel(null)}>
+                      <ShieldCheck aria-hidden="true" />
+                      <span>
+                        My account security<small>Password, passkeys, PIN & sessions</small>
+                      </span>
+                      <ChevronRight aria-hidden="true" />
+                    </Link>
+                    {owner && adminOrigin && (
+                      <a href={adminOrigin}>
+                        <ExternalLink aria-hidden="true" />
+                        <span>
+                          Open QR Admin<small>Hotel settings, staff & access</small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </a>
+                    )}
+                    {owner && capabilities.isError && (
+                      <p role="status">
+                        QR Admin link is unavailable.{' '}
+                        <button onClick={() => void capabilities.refetch()}>Retry</button>
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    className="staff-profile-signout"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      await revokeSession();
+                      client.clear();
+                      window.location.assign('/login');
+                    }}
+                  >
+                    <LogOut aria-hidden="true" />
+                    {signingOut ? 'Signing out…' : t('account.signOut')}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="staff-alert-toolbar">
+                    <span>{alerts.unread} unread</span>
+                    <button
+                      disabled={!alerts.unread}
+                      onClick={() => alerts.markRead(alerts.alerts.map((a) => a.id))}
+                    >
+                      Mark all as read
+                    </button>
+                    <button
+                      className="staff-shell-icon"
+                      aria-label="Refresh notifications"
+                      disabled={alerts.isFetching || !online}
+                      onClick={() => {
+                        void alerts.refresh();
+                        void outlets.refetch();
+                      }}
+                    >
+                      <RefreshCw
+                        aria-hidden="true"
+                        className={alerts.isFetching ? 'is-spinning' : ''}
+                      />
+                    </button>
+                  </div>
+                  {!online && (
+                    <p className="staff-alert-notice" role="status">
+                      Offline. Showing the last available updates.
+                    </p>
+                  )}
+                  {(alerts.isError || outlets.isError) && (
+                    <p className="staff-alert-notice" role="status">
+                      Some updates are unavailable.{' '}
+                      <button
+                        onClick={() => {
+                          void alerts.refresh();
+                          void outlets.refetch();
+                        }}
+                      >
+                        Retry updates
+                      </button>
+                    </p>
+                  )}
+                  {(alerts.isLoading || outlets.isPending) && !alerts.alerts.length ? (
+                    <p className="staff-alert-empty" role="status">
+                      Checking service updates…
+                    </p>
+                  ) : !alerts.alerts.length && !alerts.isError && !outlets.isError ? (
+                    <div className="staff-alert-empty">
+                      <CircleCheck aria-hidden="true" />
+                      <strong>No current service alerts</strong>
+                      <p>Updates from your assigned workspace appear here.</p>
+                    </div>
+                  ) : (
+                    <ul className="staff-alert-list">
+                      {alerts.alerts.map((alert) => (
+                        <li key={alert.id}>
+                          <Link
+                            to={alert.to}
+                            search={
+                              alert.outletId && alert.to !== '/'
+                                ? { outletId: alert.outletId }
+                                : undefined
+                            }
+                            className={alerts.isRead(alert.id) ? 'is-read' : ''}
+                            onClick={() => {
+                              alerts.markRead([alert.id]);
+                              setPanel(null);
+                            }}
+                          >
+                            <span
+                              className={`staff-alert-symbol staff-alert-symbol--${alert.priority}`}
+                            >
+                              {alert.priority === 'urgent' ? (
+                                <CircleAlert aria-hidden="true" />
+                              ) : alert.priority === 'ready' ? (
+                                <CircleCheck aria-hidden="true" />
+                              ) : (
+                                <Building2 aria-hidden="true" />
+                              )}
+                            </span>
+                            <span>
+                              <strong>{alert.title}</strong>
+                              <small>{alert.detail}</small>
+                            </span>
+                            {!alerts.isRead(alert.id) && (
+                              <span className="staff-alert-unread" aria-label="Unread" />
+                            )}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <footer className="staff-alert-footer">
+                    {alerts.updatedAt
+                      ? `Updated ${new Date(alerts.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })} · `
+                      : ''}
+                    Refreshes every 30 seconds
+                  </footer>
+                </>
+              )}
+            </div>
+          )}
+        </header>
+        <div className="staff-route-content" id="staff-page-content" tabIndex={-1}>
+          <StaffAppearanceSync />
+          {children}
+        </div>
+      </section>
+      <PageSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={items} />
+    </div>
+  );
+}
+function NavGroup({
+  title,
+  items,
+  fixed = false,
+}: {
+  title: string;
+  items: StaffNavItem[];
+  fixed?: boolean;
+}) {
+  const id = useId();
+  const [open, setOpen] = useState(true);
+  const path = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => {
+    if (items.some((item) => item.to === path)) setOpen(true);
+  }, [path]);
+  return (
+    <section className={`staff-nav-group${fixed ? ' staff-nav-group--fixed' : ''}`}>
+      {fixed ? (
+        <h2 className="staff-nav-title">{title}</h2>
+      ) : (
+        <button
+          className="staff-nav-group__toggle"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span>{title}</span>
+          <ChevronDown aria-hidden="true" />
+        </button>
+      )}
+      <div id={id} hidden={!fixed && !open}>
+        {items.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-label={item.label}
+            title={item.label}
+            activeOptions={{ exact: true }}
+          >
+            <item.icon aria-hidden="true" />
+            <span>{item.label}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+function PageSearch({
+  open,
+  onClose,
+  items,
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: StaffNavItem[];
+}) {
+  const ref = useRef<HTMLDialogElement>(null),
+    [search, setSearch] = useState('');
+  const filtered = items.filter((item) =>
+    `${item.label} ${item.description} ${item.group}`
+      .toLowerCase()
+      .includes(search.toLowerCase().trim()),
+  );
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (open) {
+      setSearch('');
+      el.showModal();
+      const overflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        el.close();
+        document.body.style.overflow = overflow;
+      };
+    }
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="staff-page-search"
+      aria-label="Search pages"
+      onCancel={onClose}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          const r = event.currentTarget.getBoundingClientRect();
+          if (
+            event.clientX < r.left ||
+            event.clientX > r.right ||
+            event.clientY < r.top ||
+            event.clientY > r.bottom
+          )
+            onClose();
+        }
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>('a')];
+          const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+          links[
+            index < 0
+              ? event.key === 'ArrowDown'
+                ? 0
+                : links.length - 1
+              : (index + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length
+          ]?.focus();
+        }
+      }}
+    >
+      <div className="staff-page-search__input">
+        <Search aria-hidden="true" />
+        <input
+          aria-label="Find a page"
+          type="search"
+          placeholder="Where would you like to go?"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              ref.current?.querySelector<HTMLAnchorElement>('a')?.click();
+            }
+          }}
+          autoFocus
+        />
+        <button className="staff-shell-icon" aria-label="Close page search" onClick={onClose}>
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <div className="staff-page-search__results">
+        {filtered.length ? (
+          <ul>
+            {filtered.map((item) => (
+              <li key={item.to}>
+                <Link to={item.to} onClick={onClose}>
+                  <item.icon aria-hidden="true" />
+                  <span>
+                    <strong>{item.label}</strong>
+                    <small>{item.description}</small>
+                  </span>
+                  <span className="staff-search-group">{item.group}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p role="status">No pages match “{search}”. Try another name.</p>
+        )}
+      </div>
+      <footer>
+        Search the pages available to your role.
+        <span>↑ ↓ to move · Enter to open · Esc to close</span>
+      </footer>
+    </dialog>
+  );
+}

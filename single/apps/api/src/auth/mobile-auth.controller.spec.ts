@@ -20,7 +20,15 @@ function controller() {
   };
   return {
     auth,
-    subject: new AuthController(auth as any, {} as any, {} as any, {} as any, {} as any, {} as any),
+    subject: new AuthController(
+      auth as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    ),
   };
 }
 

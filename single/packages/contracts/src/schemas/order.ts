@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
 import { FirsBlockSchema } from './firs.js';
@@ -77,6 +77,8 @@ export type PlaceOrderInput = z.infer<typeof PlaceOrderInputSchema>;
 export const OrderItemSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
+  imageUrl: z.string().url().nullable().optional(),
+  notes: z.string().nullable().optional(),
   quantity: z.number().int().min(1),
   lineMinor: MoneyMinorSchema,
 });

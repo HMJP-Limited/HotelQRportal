@@ -1,0 +1,474 @@
+/* Access Hub: a clear method chooser followed by a focused account form. */
+.staff-auth-design[data-design='hub'] {
+  --hq-bg: #f1f5fb;
+  --hq-surface: #fff;
+  --hq-text: #26374c;
+  --hq-muted: #53677d;
+  --hq-line: #cfdce9;
+  --hq-accent: #2b5d97;
+  --hq-on-accent: #fff;
+  --hq-soft: #eaf1fa;
+  --hq-radius: 9px;
+  --hq-control: 48px;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 40px !important;
+  color-scheme: light;
+  color: var(--hq-text);
+  background: var(--hq-bg);
+}
+.hub-auth .hub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding: 24px 0;
+}
+.hub-auth .hub-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 650px;
+}
+.hub-auth .hub-monogram {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  color: #fff;
+  background: #244a75;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hub-auth .hub-brand strong {
+  display: block;
+  color: #304966;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hub-auth .hub-brand > div > span {
+  display: block;
+  margin-top: 3px;
+  color: #5c728c;
+  font-size: 12px;
+}
+.hub-auth .staff-locale-select {
+  flex: none;
+}
+.hub-auth .staff-locale-select select {
+  min-height: 44px;
+  width: 112px;
+  padding: 8px 12px;
+  color: var(--hq-text);
+  background: #fff;
+  border: 1px solid var(--hq-line);
+  border-radius: 9px;
+  font-size: 13px;
+  opacity: 1;
+}
+.hub-auth .hub-access {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: 100%;
+  padding: 24px 0 32px;
+}
+.hub-auth .hq-content.hub-card {
+  width: 100%;
+  max-width: 480px;
+  margin: 0;
+  padding: 30px;
+  background: #fff;
+  border: 1px solid #d9e4f0;
+  border-radius: 20px;
+  box-shadow: 0 12px 40px #294e7d0a;
+}
+.hub-auth[data-choice='true'] .hq-content.hub-card {
+  max-width: 960px;
+  padding: 34px;
+}
+.hub-auth[data-choice='false'] .hq-content.hub-card {
+  max-width: 480px;
+}
+.hub-auth .hub-card__heading {
+  margin-bottom: 24px;
+}
+.hub-auth .hq-kicker {
+  color: #526f91;
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 1.3px;
+}
+.hub-auth .hub-card__heading h1 {
+  margin: 12px 0 10px;
+  font-size: 30px;
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.8px;
+}
+.hub-auth[data-choice='true'] .hub-card__heading h1 {
+  font-size: 32px;
+}
+.hub-auth .hub-card__heading .hq-intro {
+  margin-bottom: 0 !important;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.hub-auth .auth-method-choice {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.hub-auth .auth-method-choice:not(:has(> .auth-choice:nth-child(3))) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.hub-auth .auth-method-choice .auth-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 20px;
+  min-height: 184px;
+  padding: 24px 20px;
+  background: #fff;
+  color: #304f73;
+  border: 1px solid #bed1e6;
+  border-radius: 14px;
+  text-align: start;
+}
+.hub-auth .auth-method-choice .auth-choice:hover:not(:disabled) {
+  background: #f5f9ff;
+  border-color: #82a6d0;
+}
+.hub-auth .auth-choice > svg:first-child {
+  width: 44px;
+  height: 44px;
+  padding: 10px;
+  background: #eaf1fb;
+  color: #456f9f;
+  border: 1px solid #d5e2f2;
+  border-radius: 12px;
+}
+.hub-auth .auth-choice > span {
+  display: block;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+.hub-auth .auth-method-choice .auth-choice small {
+  display: block;
+  margin-top: 5px;
+  color: #566f8d;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+.hub-auth .auth-choice .hub-choice-arrow {
+  position: absolute;
+  top: 26px;
+  inset-inline-end: 20px;
+  width: 17px;
+  height: 17px;
+  color: #6883a6;
+}
+.hub-auth:dir(rtl) .hub-choice-arrow {
+  transform: scaleX(-1);
+}
+.hub-auth .staff-login-form,
+.hub-auth .staff-auth-credentials {
+  gap: 14px;
+}
+.hub-auth .staff-auth-field {
+  color: #435e7d;
+  font-size: 13px;
+  font-weight: 500;
+}
+.hub-auth .staff-auth-field input,
+.hub-auth .staff-activation__card input {
+  min-height: 48px;
+  font-size: 16px;
+  background: #fff;
+  border-color: #b9cfe4;
+}
+.hub-auth .staff-auth-field input:hover {
+  border-color: #82a6ca;
+}
+.hub-auth .staff-auth-submit {
+  min-height: 48px;
+  font-weight: 600;
+}
+.hub-auth .staff-auth-submit:hover:not(:disabled) {
+  background: #214c7d;
+  border-color: #214c7d;
+}
+.hub-auth .staff-auth-method,
+.hub-auth .staff-auth-sso {
+  color: #3f648f;
+  font-size: 13px;
+  opacity: 1;
+}
+.hub-auth .staff-auth-sso {
+  background: #f6f9fe;
+  border-color: #cfdef0;
+}
+.hub-auth .hub-card__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #e1eaf5;
+  color: #506681;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.hub-auth .hub-card__security svg {
+  width: 14px;
+  height: 14px;
+}
+.hub-auth .hub-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 1240px;
+  margin-inline: auto;
+  padding: 12px 0 24px;
+  color: #506681;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.hub-auth .staff-badge-capture {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: #edf4fc;
+  border: 1px solid #c2d6ed;
+}
+.hub-auth .staff-badge-capture > svg {
+  width: 28px;
+  height: 28px;
+  margin-inline: 4px;
+}
+.hub-auth .staff-badge-capture.is-scanning {
+  flex-wrap: wrap;
+}
+.hub-auth .staff-badge-capture.is-scanning video {
+  width: 100%;
+}
+.hub-auth .staff-badge-capture button {
+  position: static;
+  z-index: auto;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: #fff;
+  color: #3d628e;
+  border: 1px solid #b9d0e9;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.hub-auth .staff-mfa-account {
+  padding: 10px 12px;
+  background: #edf3fb;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.hub-auth .staff-auth-enrollment {
+  padding: 12px;
+  background: #f7faff;
+}
+.hub-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+}
+.hub-auth .staff-auth-enrollment a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 12px;
+}
+.hub-auth .staff-mfa-help {
+  color: var(--hq-muted);
+  font-size: 12px;
+}
+.hub-auth .staff-setup-closed {
+  padding: 16px;
+  background: #f1f6fd;
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+}
+.hub-auth .staff-setup-closed p {
+  color: var(--hq-muted);
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.hub-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #fff;
+  background: var(--hq-accent);
+  border-radius: 9px;
+  text-decoration: none;
+}
+.hub-auth .auth-card .form-error,
+.hub-auth .staff-activation__card .form-error {
+  color: #9d2630;
+}
+.hub-auth .auth-recovery-confirm {
+  min-height: 44px;
+  margin-block: 4px;
+}
+.hub-auth .staff-recovery-codes__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0;
+  background: #f7faff;
+}
+.hub-auth .staff-recovery-codes__actions {
+  margin-bottom: 0;
+}
+.hub-auth[data-screen='recovery'] .hub-card h1 {
+  margin: 0;
+}
+.hub-auth .hq-preview-notice {
+  color: #4f6d90;
+  background: #f0f5fc;
+  border: 1px solid #d7e4f5;
+  font-size: 11px;
+}
+.hub-auth .hq-preview-notice a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hub-auth .hub-card > div[aria-live] > a,
+.hub-auth .staff-activation__invalid a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #3f648f;
+}
+@media (max-width: 900px) {
+  .staff-auth-design[data-design='hub'] {
+    padding-inline: 24px !important;
+  }
+  .hub-auth .hq-content.hub-card {
+    padding: 30px !important;
+    margin: 0;
+    background: #fff !important;
+    border: 1px solid #d9e4f0 !important;
+  }
+  .hub-auth[data-choice='true'] .hq-content.hub-card {
+    max-width: 560px;
+  }
+  .hub-auth .auth-method-choice,
+  .hub-auth .auth-method-choice:not(:has(> .auth-choice:nth-child(3))) {
+    grid-template-columns: 1fr;
+  }
+  .hub-auth .auth-method-choice .auth-choice {
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    min-height: 88px;
+    padding: 16px;
+  }
+  .hub-auth .auth-choice .hub-choice-arrow {
+    position: static;
+    margin-inline-start: auto;
+  }
+}
+@media (max-width: 600px) {
+  .hub-auth .hub-footer {
+    justify-content: center;
+    text-align: center;
+  }
+  .hub-auth .hub-footer > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='hub'] {
+    padding-inline: 16px !important;
+  }
+  .hub-auth .hub-header {
+    padding-block: 16px 24px;
+    gap: 16px;
+  }
+  .hub-auth .hub-brand {
+    gap: 9px;
+  }
+  .hub-auth .hub-monogram {
+    width: 36px;
+    height: 36px;
+    font-size: 11px;
+  }
+  .hub-auth .hub-brand strong {
+    font-size: 12px;
+  }
+  .hub-auth .hub-brand > div > span {
+    font-size: 10px;
+  }
+  .hub-auth .staff-locale-select select {
+    width: 88px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .hub-auth .hub-access {
+    padding-block: 12px 24px;
+  }
+  .hub-auth .hq-content.hub-card {
+    padding: 26px 20px !important;
+  }
+  .hub-auth .hub-card__heading h1,
+  .hub-auth[data-choice='true'] .hub-card__heading h1 {
+    font-size: 28px;
+  }
+  .hub-auth .auth-choice > span {
+    font-size: 14px;
+  }
+  .hub-auth .auth-method-choice .auth-choice small {
+    font-size: 11px;
+  }
+  .hub-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .hub-auth .hub-footer {
+    padding-block: 10px 22px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .hub-auth .hub-header {
+    gap: 10px;
+  }
+  .hub-auth .hub-brand {
+    gap: 7px;
+  }
+  .hub-auth .hq-content.hub-card {
+    padding: 24px 16px !important;
+  }
+  .hub-auth .auth-method-choice .auth-choice {
+    gap: 10px;
+    padding: 14px 12px;
+  }
+  .hub-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}

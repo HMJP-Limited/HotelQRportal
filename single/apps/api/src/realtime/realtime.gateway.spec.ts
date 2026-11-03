@@ -45,3 +45,86 @@ describe('RealtimeGateway correlation propagation', () => {
     });
   });
 });
+
+describe('RealtimeGateway staff access revocation', () => {
+  it('disconnects only the revoked user locally; PostgreSQL fans out to other API instances', () => {
+    let notice: ((id?: string) => void) | undefined;
+    const unwatch = vi.fn(),
+      emit = vi.fn(),
+      disconnectSockets = vi.fn(),
+      room = vi.fn(() => ({ emit, disconnectSockets }));
+    const service = {
+      watch: vi.fn((handler) => {
+        notice = handler;
+        return unwatch;
+      }),
+      isReady: () => true,
+    };
+    const realtime = new RealtimeGateway(
+      {} as never,
+      {} as never,
+      new ConfigService({}),
+      service as never,
+    );
+    realtime.afterInit({ local: { in: room } } as never);
+    notice!('user-1');
+    expect(room).toHaveBeenCalledWith('staff-auth:user:user-1');
+    expect(emit).toHaveBeenCalledWith('auth.revoked', expect.any(Object));
+    expect(disconnectSockets).toHaveBeenCalledWith(true);
+    emit.mockClear();
+    notice!();
+    expect(room).toHaveBeenLastCalledWith('staff-auth:all');
+    expect(emit).not.toHaveBeenCalled();
+    realtime.onModuleDestroy();
+    expect(unwatch).toHaveBeenCalledOnce();
+  });
+  it('prevents clients from leaving the mandatory revocation rooms', () => {
+    const realtime = gateway();
+    const socket = {
+      data: { auth: { kind: 'staff' } },
+      handshake: { auth: {}, headers: {} },
+      leave: vi.fn(),
+    } as never;
+    expect(() => realtime.handleLeave(socket, { room: 'staff-auth:user:user-1' })).toThrow(
+      'cannot be left',
+    );
+  });
+  it('rejects a previously issued access JWT after a security reset', async () => {
+    const join = vi.fn(async () => {}),
+      emit = vi.fn(),
+      disconnect = vi.fn();
+    const realtime = new RealtimeGateway(
+      {
+        user: {
+          findUnique: async () => ({
+            id: 'user-1',
+            status: 'active',
+            authVersion: 2,
+            roleAssignments: [],
+          }),
+        },
+      } as never,
+      {
+        verifyJwt: () => ({
+          sub: 'user-1',
+          type: 'access',
+          av: 1,
+          exp: Math.floor(Date.now() / 1000) + 600,
+        }),
+      } as never,
+      new ConfigService({}),
+    );
+    const socket = {
+      connected: true,
+      data: {},
+      handshake: { auth: { token: 'fixture' }, headers: {} },
+      join,
+      emit,
+      disconnect,
+    } as never;
+    await realtime.handleConnection(socket);
+    expect(disconnect).toHaveBeenCalledWith(true);
+    expect(emit).toHaveBeenCalledWith('auth.revoked', expect.any(Object));
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+});

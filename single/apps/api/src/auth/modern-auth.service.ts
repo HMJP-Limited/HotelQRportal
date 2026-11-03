@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -22,6 +23,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuthService, MFA_ROLES } from './auth.service.js';
 import { hashPassword, verifyPassword } from './password.js';
 import QRCode from 'qrcode';
+import { StaffAccessConfigService } from './staff-access-config.service.js';
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const BADGE_PREFIX = 'hqr_badge_v1';
@@ -33,6 +35,7 @@ export class ModernAuthService {
     private readonly config: ConfigService,
     private readonly auth: AuthService,
     private readonly audit: AuditService,
+    @Optional() private readonly accessSettings?: StaffAccessConfigService,
   ) {}
 
   capabilities() {
@@ -197,6 +200,58 @@ export class ModernAuthService {
     });
   }
 
+  listOwnBadges(userId: string) {
+    return this.prisma.staffBadge.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        label: true,
+        expiresAt: true,
+        revokedAt: true,
+        lastUsedAt: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async changeOwnBadgePin(userId: string, id: string, currentPin: string, newPin: string) {
+    const badge = await this.prisma.staffBadge.findFirst({
+      where: { id, userId, revokedAt: null },
+      include: { user: true },
+    });
+    const key = `badge:${id}`;
+    if (
+      !badge ||
+      badge.user.status !== 'active' ||
+      (badge.expiresAt && badge.expiresAt <= new Date()) ||
+      (await this.auth.isCredentialLocked(key)) ||
+      !(await verifyPassword(currentPin, badge.pinHash))
+    ) {
+      if (badge) await this.auth.recordCredentialFailure(key);
+      throw new BadRequestException('The card or current PIN could not be verified');
+    }
+    const pinHash = await hashPassword(newPin);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.staffBadge.update({ where: { id }, data: { pinHash, pinChangedAt: new Date() } });
+      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+    await this.auth.clearCredentialFailures(key);
+    await this.audit.log({
+      actorId: userId,
+      actorType: 'staff',
+      propertyId: badge.user.propertyId ?? undefined,
+      action: 'staff.card.pin_changed',
+      targetType: 'staff_badge',
+      targetId: id,
+    });
+    return { updated: true, sessionsRevoked: true };
+  }
+
   async removePasskey(userId: string, id: string) {
     const removed = await this.prisma.staffPasskey.deleteMany({ where: { id, userId } });
     if (!removed.count) throw new NotFoundException('Passkey was not found');
@@ -217,7 +272,7 @@ export class ModernAuthService {
     pin: string,
     expiresAt?: string,
   ) {
-    this.requireBadges();
+    await this.requireBadges();
     const target = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { roleAssignments: true },
@@ -315,7 +370,7 @@ export class ModernAuthService {
   }
 
   async loginWithBadge(credential: string, pin: string, mfaCode?: string) {
-    this.requireBadges();
+    await this.requireBadges();
     const match = credential.match(/^hqr_badge_v1_([0-9a-f-]{36})_([A-Za-z0-9_-]{43})$/i);
     if (!match) return this.invalidBadge();
     const badge = await this.prisma.staffBadge.findUnique({
@@ -329,6 +384,7 @@ export class ModernAuthService {
       badge.revokedAt ||
       (badge.expiresAt && badge.expiresAt <= new Date()) ||
       badge.user.status !== 'active' ||
+      (this.accessSettings && !(await this.accessSettings.badgeEnabled(badge.user.propertyId))) ||
       !safeDigestEqual(badge.tokenHash, digest(match[2])) ||
       !(await verifyPassword(pin, badge.pinHash))
     ) {
@@ -338,11 +394,34 @@ export class ModernAuthService {
     const privileged = badge.user.roleAssignments.some((assignment) =>
       MFA_ROLES.has(assignment.role),
     );
+    if (privileged && !badge.user.mfaSecret) {
+      if (!mfaCode) return { enrollment: await this.auth.beginMfaForVerifiedUser(badge.userId) };
+      try {
+        await this.auth.validateMfaEnrollment(badge.userId, mfaCode);
+      } catch (error) {
+        await this.auth.recordCredentialFailure(throttleKey!);
+        throw error;
+      }
+      const result = await this.auth.completeMfaForVerifiedUser(badge.userId, mfaCode);
+      await this.auth.clearCredentialFailures(throttleKey!);
+      await this.prisma.staffBadge.update({
+        where: { id: badge.id },
+        data: { lastUsedAt: new Date() },
+      });
+      await this.audit.log({
+        actorId: badge.userId,
+        actorType: 'staff_badge',
+        propertyId: badge.user.propertyId ?? undefined,
+        action: 'auth.badge.mfa_enrolled',
+        targetType: 'staff_badge',
+        targetId: badge.id,
+      });
+      return result;
+    }
     if (privileged) {
       if (
-        !badge.user.mfaSecret ||
         !mfaCode ||
-        !(await this.auth.verifyMfaCode(badge.userId, badge.user.mfaSecret, mfaCode))
+        !(await this.auth.verifyMfaCode(badge.userId, badge.user.mfaSecret!, mfaCode))
       ) {
         if (mfaCode) await this.auth.recordCredentialFailure(throttleKey!);
         throw new UnauthorizedException({
@@ -427,8 +506,12 @@ export class ModernAuthService {
     return value;
   }
 
-  private requireBadges() {
-    if (!(this.config.get<boolean>('staff.badgeAuthEnabled') ?? false)) {
+  private async requireBadges() {
+    if (
+      !(this.accessSettings
+        ? await this.accessSettings.badgeEnabled()
+        : (this.config.get<boolean>('staff.badgeAuthEnabled') ?? false))
+    ) {
       throw new ServiceUnavailableException('Staff badge authentication is not enabled');
     }
   }
@@ -436,11 +519,14 @@ export class ModernAuthService {
   private async assertCanManage(actor: StaffUserData, propertyIds: string[]) {
     const allowed = new Set(
       actor.roles
-        .filter((role) => role.role === 'property_admin' || role.role === 'group_admin')
+        .filter(
+          (role) =>
+            !role.outletId && (role.role === 'property_admin' || role.role === 'group_admin'),
+        )
         .map((role) => role.propertyId),
     );
     const groupAnchors = actor.roles
-      .filter((role) => role.role === 'group_admin')
+      .filter((role) => role.role === 'group_admin' && !role.outletId)
       .map((role) => role.propertyId);
     if (groupAnchors.length) {
       const anchors = await this.prisma.property.findMany({

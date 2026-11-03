@@ -1,11 +1,11 @@
 'use client';
 
 import type { CartResponse, GuestPropertyContext } from '@hotelqr/contracts';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import { guestClient } from '../lib/guest-client';
 import { displayMoney } from '../lib/display-money';
+import { GuestImage } from '../components/guest-image';
 
 export function CartActions({
   cart,
@@ -16,6 +16,7 @@ export function CartActions({
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [refreshing, startTransition] = useTransition();
   const [error, setError] = useState('');
 
   async function update(itemId: string, body?: { quantity: number }) {
@@ -26,7 +27,7 @@ export function CartActions({
         method: body ? 'PATCH' : 'DELETE',
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
-      router.refresh();
+      startTransition(() => router.refresh());
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Cart could not be updated.');
     } finally {
@@ -39,40 +40,52 @@ export function CartActions({
       <div className="cart-lines">
         {cart.items.map((item) => (
           <article className="cart-line" key={item.id}>
-            <div>
-              <h2>{item.name}</h2>
+            <GuestImage src={item.imageUrl} alt={item.name} className="commerce-item-photo" />
+            <div className="cart-line__body">
+              <div className="cart-line__heading">
+                <h2>{item.name}</h2>
+                <strong>{displayMoney(item.linePriceMinor, context)}</strong>
+              </div>
               {item.notes ? <p>{item.notes}</p> : null}
               {item.allergenConflictWarnings.length > 0 ? (
                 <p className="warning-copy">
                   Acknowledged: {item.allergenConflictWarnings.join(', ')}
                 </p>
               ) : null}
+              <div className="cart-line__controls">
+                <div
+                  className="quantity-stepper"
+                  role="group"
+                  aria-label={`Quantity for ${item.name}`}
+                >
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${item.name}`}
+                    disabled={busyId !== null || refreshing || item.quantity <= 1}
+                    onClick={() => void update(item.id, { quantity: item.quantity - 1 })}
+                  >
+                    −
+                  </button>
+                  <output aria-label={`Quantity for ${item.name}`}>{item.quantity}</output>
+                  <button
+                    type="button"
+                    aria-label={`Increase ${item.name}`}
+                    disabled={busyId !== null || refreshing || item.quantity >= 99}
+                    onClick={() => void update(item.id, { quantity: item.quantity + 1 })}
+                  >
+                    +
+                  </button>
+                </div>
+                <button
+                  className="text-button"
+                  type="button"
+                  disabled={busyId !== null || refreshing}
+                  onClick={() => void update(item.id)}
+                >
+                  Remove
+                </button>
+              </div>
             </div>
-            <strong>{displayMoney(item.linePriceMinor, context)}</strong>
-            <label>
-              <span className="sr-only">Quantity for {item.name}</span>
-              <select
-                value={item.quantity}
-                disabled={busyId === item.id}
-                onChange={(event) =>
-                  void update(item.id, { quantity: Number(event.currentTarget.value) })
-                }
-              >
-                {Array.from({ length: 10 }, (_, index) => index + 1).map((quantity) => (
-                  <option key={quantity} value={quantity}>
-                    {quantity}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              className="text-button"
-              type="button"
-              disabled={busyId === item.id}
-              onClick={() => void update(item.id)}
-            >
-              Remove
-            </button>
           </article>
         ))}
       </div>
@@ -81,15 +94,6 @@ export function CartActions({
           {error}
         </p>
       ) : null}
-      {cart.items.length > 0 ? (
-        <Link className="primary-link" href="/checkout">
-          Continue to checkout
-        </Link>
-      ) : (
-        <Link className="primary-link" href="/menu">
-          Browse the menu
-        </Link>
-      )}
     </>
   );
 }

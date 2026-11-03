@@ -1,5 +1,7 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { CurrencyCodeSchema } from './money.js';
+import { BrandIdentitySchema } from './brand-identity.js';
+import { GuestExperienceConfigSchema, GuestPresentationSchema } from './guest-presentation.js';
 
 const HexColourSchema = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 const AssetUrlSchema = z
@@ -32,6 +34,10 @@ export const BrandingConfigSchema = z
   .object({
     logoUrl: AssetUrlSchema.nullable().default(null),
     heroImageUrl: AssetUrlSchema.nullable().default(null),
+    logoDarkUrl: AssetUrlSchema.nullable().optional(),
+    iconUrl: AssetUrlSchema.nullable().optional(),
+    brandKit: BrandIdentitySchema.optional(),
+    guestExperience: GuestExperienceConfigSchema.optional(),
     primaryColor: HexColourSchema.default('#155e45'),
     primaryForegroundColor: HexColourSchema.default('#ffffff'),
     accentColor: HexColourSchema.default('#b8832f'),
@@ -57,7 +63,7 @@ export type BrandingConfig = z.infer<typeof BrandingConfigSchema>;
 
 export const CurrencyDisplayInputSchema = z.object({
   rates: z
-    .record(CurrencyCodeSchema, z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/))
+    .partialRecord(CurrencyCodeSchema, z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/))
     .refine((rates) => Object.values(rates).every((rate) => Number(rate) > 0), {
       message: 'Every display rate must be positive',
     }),
@@ -80,5 +86,9 @@ export const GuestPropertyContextSchema = z.object({
   displayCurrencies: z.array(CurrencyCodeSchema),
   reservationHandoffAvailable: z.boolean(),
   branding: BrandingConfigSchema,
+  presentation: GuestPresentationSchema.optional(),
+  location: z
+    .object({ type: z.enum(['room', 'table', 'outlet']), label: z.string().min(1) })
+    .optional(),
 });
 export type GuestPropertyContext = z.infer<typeof GuestPropertyContextSchema>;

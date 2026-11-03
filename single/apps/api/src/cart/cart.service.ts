@@ -1,3 +1,4 @@
+import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
   ConflictException,
@@ -164,7 +165,11 @@ export class CartService {
 
     for (const item of cart.items) {
       const menuItem = await this.findMenuItem(cart.outletId, item.outletMenuItemId, at);
-      if (!menuItem || !menuItem.isAvailable) {
+      if (
+        !menuItem ||
+        !menuItem.isAvailable ||
+        !canSellProduct(menuItem.menuItem, menuItem.outletId)
+      ) {
         errors.push({
           code: 'ITEM_UNAVAILABLE',
           message: 'Item is no longer available',
@@ -172,10 +177,24 @@ export class CartService {
         });
         continue;
       }
+      if (availableStock(menuItem.menuItem, menuItem) === 0)
+        throw new BadRequestException({
+          error: { code: 'INSUFFICIENT_STOCK', message: 'This product is sold out' },
+        });
       if (menuItem.availability86s.length > 0) {
         errors.push({ code: 'ITEM_86D', message: 'Item is sold out', itemId: item.id });
         continue;
       }
+      const available = availableStock(menuItem.menuItem, menuItem);
+      const quantityInCart = cart.items
+        .filter((line) => line.outletMenuItemId === item.outletMenuItemId)
+        .reduce((sum, line) => sum + line.quantity, 0);
+      if (available !== null && quantityInCart > available)
+        errors.push({
+          code: 'INSUFFICIENT_STOCK',
+          message: 'Not enough stock for this quantity',
+          itemId: item.id,
+        });
       const windows = parseItemDayparts(menuItem.availabilityWindows);
       if (!windows.includes('all_day') && !windows.includes(activeDaypart)) {
         errors.push({
@@ -305,6 +324,7 @@ export class CartService {
       currency: cart.outlet.property.baseCurrency,
       items: cart.items.map((item) => ({
         id: item.id,
+        imageUrl: item.outletMenuItem.menuItem.imageUrl,
         name:
           translatedName(
             item.outletMenuItem.menuItem.translations,
@@ -345,7 +365,9 @@ export class CartService {
       where: { id: outletMenuItemId, outletId },
       include: {
         outlet: { include: { property: true } },
-        menuItem: { include: { modifierGroups: { include: { options: true } } } },
+        menuItem: {
+          include: { stockBalances: true, modifierGroups: { include: { options: true } } },
+        },
         availability86s: {
           where: { OR: [{ expiresAt: null }, { expiresAt: { gt: at } }] },
         },
@@ -355,11 +377,19 @@ export class CartService {
   }
 
   private assertAvailable(menuItem: Awaited<ReturnType<CartService['findMenuItem']>>) {
-    if (!menuItem || !menuItem.isAvailable) {
+    if (
+      !menuItem ||
+      !menuItem.isAvailable ||
+      !canSellProduct(menuItem.menuItem, menuItem.outletId)
+    ) {
       throw new NotFoundException({
         error: { code: 'ITEM_NOT_AVAILABLE', message: 'Item is not available' },
       });
     }
+    if (availableStock(menuItem.menuItem, menuItem) === 0)
+      throw new BadRequestException({
+        error: { code: 'INSUFFICIENT_STOCK', message: 'This product is sold out' },
+      });
     if (menuItem.availability86s.length > 0) {
       throw new BadRequestException({
         error: { code: 'ITEM_86D', message: 'Item is currently sold out' },

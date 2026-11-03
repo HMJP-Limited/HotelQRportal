@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
+import { privateLogPaths, privateRequestSerializer } from './common/private-logging.js';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -55,14 +56,9 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
         customProps(request) {
           return { correlationId: request.id };
         },
+        serializers: { req: privateRequestSerializer },
         redact: {
-          paths: [
-            'req.headers.authorization',
-            'req.headers.cookie',
-            'req.headers["x-step-up-token"]',
-            'req.headers["x-guest-session"]',
-            'res.headers["set-cookie"]',
-          ],
+          paths: privateLogPaths,
           censor: '[Redacted]',
         },
         ...(process.env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),

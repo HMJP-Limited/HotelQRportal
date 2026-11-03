@@ -10,7 +10,9 @@ const userKey = 'hotelqr.owner.user';
 const sessionHintKey = 'hotelqr.owner.session';
 
 export function isHotelSuperAdmin(identity: HotelSuperAdminIdentity) {
-  return identity.roles.some((assignment) => assignment.role === 'group_admin');
+  return identity.roles.some(
+    (assignment) => assignment.role === 'group_admin' && !assignment.outletId,
+  );
 }
 
 export function saveOwnerSession(session: { accessToken: string; user: HotelSuperAdminIdentity }) {

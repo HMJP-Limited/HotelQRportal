@@ -1,0 +1,620 @@
+/* Aura: a quiet lavender identity, with the same accessible form palette in every state. */
+.staff-auth-design[data-design='aura'] {
+  --hq-bg: #f8f9fc;
+  --hq-surface: #fff;
+  --hq-text: #24263b;
+  --hq-muted: #596076;
+  --hq-line: #d8dce8;
+  --hq-accent: #53519b;
+  --hq-on-accent: #fff;
+  --hq-soft: #efeffa;
+  --hq-radius: 12px;
+  --hq-control: 48px;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 24px 36px 18px !important;
+  color-scheme: light;
+  background: var(--hq-bg);
+  color: var(--hq-text);
+}
+.aura-auth .aura-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 0 24px;
+}
+.aura-auth .aura-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.aura-auth .aura-monogram {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #e1dff0;
+  border-radius: 13px;
+  background: #ecebf6;
+  color: #484784;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.aura-auth .aura-brand strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.aura-auth .aura-brand > div > span {
+  display: block;
+  color: var(--hq-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.aura-auth .staff-locale-select {
+  flex: none;
+}
+.aura-auth .staff-locale-select select {
+  width: 112px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--hq-text);
+  background: var(--hq-surface);
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+  opacity: 1;
+}
+.aura-auth .aura-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  flex: 1;
+  gap: clamp(24px, 4vw, 64px);
+}
+.aura-auth .aura-story {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 32px;
+  padding: clamp(28px, 4vw, 60px);
+  min-height: 620px;
+  overflow: clip;
+  border: 1px solid #e0e3ef;
+  border-radius: 28px;
+  background:
+    radial-gradient(ellipse at 7% 4%, #e6e8fc 0, transparent 55%),
+    radial-gradient(ellipse at 88% 70%, #d9f1e8 0, transparent 65%),
+    linear-gradient(150deg, #f4f0fa, #f0f3fc 60%, #e8f3ee);
+}
+.aura-auth .aura-story::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 440px;
+  height: 440px;
+  right: -250px;
+  top: -200px;
+  border: 1px solid #d2d8e9;
+  border-radius: 50%;
+  opacity: 0.7;
+}
+.aura-auth .aura-story__copy {
+  width: 100%;
+  max-width: 460px;
+  margin: auto;
+}
+.aura-auth .aura-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid #d6dce7;
+  border-radius: 99px;
+  color: #515a70;
+  background: #ffffff87;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.aura-auth .aura-presence > span {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #337c65;
+}
+.aura-auth .aura-story h2 {
+  font-size: clamp(36px, 3.6vw, 54px);
+  font-weight: 550;
+  letter-spacing: -2px;
+  line-height: 1.13;
+  margin: 28px 0 20px;
+  color: #282b43;
+}
+.aura-auth .aura-story h2 > span {
+  color: #585499;
+}
+.aura-auth .aura-story__copy > p {
+  color: #515c72;
+  font-size: 15px;
+  line-height: 1.8;
+  max-width: 38ch;
+}
+.aura-auth .aura-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 176px;
+  margin: 22px 0;
+}
+.aura-auth .aura-emblem__ring {
+  position: absolute;
+  width: 190px;
+  height: 132px;
+  border: 1px solid #b7c9d480;
+  border-radius: 40px;
+  transform: rotate(-13deg);
+}
+.aura-auth .aura-emblem__ring:nth-child(2) {
+  width: 150px;
+  height: 150px;
+  transform: rotate(18deg);
+  border-color: #bbc0df90;
+}
+.aura-auth .aura-emblem__tile {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border: 1px solid #fff;
+  border-radius: 26px;
+  background: linear-gradient(145deg, #ffffffd9, #e8eaf9e6);
+  box-shadow:
+    0 10px 24px #595b8120,
+    inset 0 1px 0 #fff;
+  color: #5d5aa0;
+  transform: translateY(-12px);
+}
+.aura-auth .aura-emblem__tile svg {
+  width: 42px;
+  height: 42px;
+  stroke-width: 1.4;
+}
+.aura-auth .aura-emblem__caption {
+  position: absolute;
+  bottom: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 13px;
+  color: #485b60;
+  background: #ffffffde;
+  border: 1px solid #dde6e6;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px #31544b09;
+  font-size: 12px;
+}
+.aura-auth .aura-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.aura-auth .aura-progress li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  color: #5e667c;
+  font-size: 12px;
+  font-weight: 450;
+}
+.aura-auth .aura-progress li > span {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: #637184;
+  border: 1px solid #cdd7df;
+  border-radius: 10px;
+  background: #ffffff65;
+}
+.aura-auth .aura-progress li[aria-current='step'] {
+  color: #45437c;
+  font-weight: 650;
+}
+.aura-auth .aura-progress li[aria-current='step'] > span {
+  border-color: #8b89ba;
+  background: #f5f3ff;
+  color: #53519b;
+}
+.aura-auth .aura-story__note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #536376;
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 460px;
+  width: 100%;
+  margin: 0 auto;
+}
+.aura-auth .aura-access {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 28px 12px;
+  min-width: 0;
+}
+.aura-auth .hq-content.aura-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 32px;
+  margin: 0;
+  border: 1px solid #e0e3ed;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow:
+    0 8px 32px #27305007,
+    0 1px 2px #27305003;
+}
+.aura-auth .aura-card__heading {
+  margin-bottom: 24px;
+}
+.aura-auth .aura-card__heading h1 {
+  font-size: 30px;
+  letter-spacing: -1px;
+  font-weight: 600;
+  margin: 10px 0;
+  line-height: 1.2;
+}
+.aura-auth .hq-kicker {
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  color: #626485;
+}
+.aura-auth .aura-card__heading .hq-intro {
+  margin-bottom: 0 !important;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.aura-auth .staff-login-form {
+  gap: 16px;
+}
+.aura-auth .staff-auth-passkey {
+  min-height: 52px;
+  background: #f7f7fc;
+  border-color: #dbddec;
+  color: #45447f;
+}
+.aura-auth .staff-auth-passkey > span:nth-child(2) {
+  font-size: 14px;
+  font-weight: 550;
+}
+.aura-auth .staff-auth-passkey__glyph {
+  color: #6260a5;
+}
+.aura-auth .staff-auth-divider {
+  color: #62697d;
+  font-size: 12px;
+}
+.aura-auth .staff-auth-field {
+  color: #42485d;
+  font-size: 13px;
+  font-weight: 550;
+}
+.aura-auth .staff-auth-field input {
+  font-size: 16px;
+  background: #fff;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.aura-auth .staff-auth-field input:hover {
+  border-color: #aaaec6;
+}
+.aura-auth .staff-auth-field input:focus {
+  border-color: #7370b1;
+  box-shadow: 0 0 0 3px #6861a510;
+}
+.aura-auth .staff-auth-submit {
+  min-height: 48px;
+  font-weight: 600;
+  box-shadow: 0 2px 3px #53519b10;
+}
+.aura-auth .staff-auth-submit:hover:not(:disabled) {
+  background: #454380;
+  border-color: #454380;
+}
+.aura-auth .staff-auth-method {
+  color: #555487;
+  font-size: 13px;
+  padding: 8px 0;
+}
+.aura-auth .staff-auth-sso {
+  opacity: 1;
+  font-size: 13px;
+  color: #4c5268;
+}
+.aura-auth .aura-card__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-top: 1px solid #e9eaf2;
+  padding-top: 20px;
+  margin: 20px 0 0;
+  color: #656b7d;
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.6;
+}
+.aura-auth .aura-card__security svg {
+  width: 15px;
+  height: 15px;
+  color: #6b7590;
+}
+.aura-auth .aura-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-top: 22px;
+  color: #636b80;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.aura-auth[data-screen='enroll'] .aura-card {
+  max-width: 460px;
+  padding: 28px;
+}
+.aura-auth .staff-auth-enrollment {
+  padding: 12px;
+  border-color: #e2e3ee;
+  background: #f9f9fd;
+}
+.aura-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+}
+.aura-auth .staff-auth-enrollment a {
+  font-size: 12px;
+}
+.aura-auth .staff-auth-enrollment summary {
+  cursor: pointer;
+}
+.aura-auth .staff-mfa-help {
+  color: #62697d;
+  font-size: 12px;
+}
+.aura-auth .staff-mfa-account {
+  display: flex;
+  padding: 9px 12px;
+  background: #f5f5fa;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.aura-auth .staff-activation__card h1,
+.aura-auth .auth-card h1 {
+  font-family: inherit;
+  font-size: 27px;
+  line-height: 1.25;
+}
+.aura-auth .staff-activation__card label {
+  font-size: 13px;
+  font-weight: 550;
+}
+.aura-auth .staff-activation__card form {
+  gap: 16px;
+}
+.aura-auth .staff-activation__card input {
+  font-size: 16px;
+}
+.aura-auth .staff-setup-closed {
+  background: #f5f5fa;
+  color: var(--hq-text);
+  border: 1px solid var(--hq-line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.aura-auth .staff-setup-closed p {
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.aura-auth .staff-setup-closed a {
+  color: var(--hq-accent);
+}
+.aura-auth .auth-recovery-confirm {
+  margin-block: 4px;
+}
+.aura-auth .staff-recovery-codes__list {
+  background: #f9f9fd;
+}
+.aura-auth .staff-recovery-codes__actions button {
+  min-height: 44px;
+}
+.aura-auth .hq-preview-notice {
+  background: #f2f1fa;
+  border: 1px solid #e7e5f2;
+  font-size: 11px;
+}
+@media (min-width: 1600px) {
+  .aura-auth .aura-layout {
+    gap: 80px;
+  }
+}
+@media (max-width: 1050px) {
+  .staff-auth-design[data-design='aura'] {
+    padding: 20px 24px 16px !important;
+  }
+  .aura-auth .aura-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 20px;
+  }
+  .aura-auth .aura-story {
+    padding: 28px;
+  }
+  .aura-auth .aura-story h2 {
+    font-size: 39px;
+    letter-spacing: -1.5px;
+  }
+  .aura-auth .aura-presence {
+    font-size: 11px;
+  }
+  .aura-auth .aura-progress {
+    gap: 8px;
+  }
+  .aura-auth .aura-progress li {
+    font-size: 11px;
+  }
+  .aura-auth .aura-access {
+    padding: 16px 0;
+  }
+  .aura-auth .hq-content.aura-card {
+    padding: 28px;
+  }
+}
+@media (max-width: 850px) {
+  .staff-auth-design[data-design='aura'] {
+    padding: 20px !important;
+    background:
+      radial-gradient(ellipse at 5% 0%, #e9e8fa 0, transparent 50%),
+      radial-gradient(ellipse at 100% 80%, #e4f2ed 0, transparent 55%), #f8f9fc;
+  }
+  .aura-auth .aura-layout {
+    display: flex;
+    justify-content: center;
+    flex: 1;
+  }
+  .aura-auth .aura-story {
+    display: none;
+  }
+  .aura-auth .aura-access {
+    padding: 20px 0;
+    width: 100%;
+  }
+  .aura-auth .hq-content.aura-card {
+    margin: auto;
+    padding: 28px !important;
+    background: #fff !important;
+    border: 1px solid #e0e3ed !important;
+  }
+  .aura-auth .aura-header {
+    padding-bottom: 8px;
+  }
+  .aura-auth .aura-footer {
+    justify-content: center;
+    text-align: center;
+    padding-top: 8px;
+  }
+  .aura-auth .aura-footer > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='aura'] {
+    padding: 16px !important;
+  }
+  .aura-auth .aura-header {
+    gap: 16px;
+    align-items: flex-start;
+    padding-bottom: 12px;
+  }
+  .aura-auth .aura-monogram {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    font-size: 12px;
+  }
+  .aura-auth .aura-brand {
+    gap: 9px;
+  }
+  .aura-auth .aura-brand strong {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .aura-auth .aura-brand > div > span {
+    font-size: 11px;
+  }
+  .aura-auth .staff-locale-select select {
+    width: 88px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .aura-auth .aura-access {
+    padding: 12px 0 20px;
+    align-items: flex-start;
+  }
+  .aura-auth .hq-content.aura-card {
+    padding: 24px 20px !important;
+    border-radius: 18px;
+  }
+  .aura-auth .aura-card__heading h1 {
+    font-size: 27px;
+    letter-spacing: -0.8px;
+  }
+  .aura-auth .aura-card__heading .hq-intro {
+    font-size: 13px;
+  }
+  .aura-auth .staff-auth-passkey > span:nth-child(2) {
+    font-size: 13px;
+  }
+  .aura-auth .staff-auth-enrollment {
+    padding: 10px;
+  }
+  .aura-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .aura-auth .staff-auth-enrollment a {
+    font-size: 11px;
+  }
+  .aura-auth .staff-auth-enrollment summary {
+    font-size: 11px;
+  }
+  .aura-auth .aura-footer {
+    font-size: 11px;
+  }
+  .aura-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aura-auth .staff-auth-field input {
+    transition: none;
+  }
+}
+.aura-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: var(--hq-on-accent);
+  background: var(--hq-accent);
+  border: 1px solid var(--hq-accent);
+  border-radius: 10px;
+  text-decoration: none;
+}
+.aura-auth .staff-setup-closed a:hover {
+  background: #454380;
+  border-color: #454380;
+}

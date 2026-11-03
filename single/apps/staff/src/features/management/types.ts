@@ -1,0 +1,149 @@
+import type { AllergenStandard, AllergenTag, RetentionPolicy } from '@hotelqr/contracts';
+
+export interface Property {
+  id: string;
+  mobileCode: string | null;
+  reservationUrl: string | null;
+  name: string;
+  baseCurrency: string;
+  timeZone: string;
+  locale: string;
+  branding: {
+    logoUrl?: string | null;
+    heroImageUrl?: string | null;
+    primaryColor?: string;
+    primaryForegroundColor?: string;
+    accentColor?: string;
+    surfaceColor?: string;
+  } | null;
+  currencyDisplay: {
+    rates?: Record<string, string>;
+    updatedAt?: string;
+  } | null;
+  allergenStandard: AllergenStandard;
+  allergenTags: AllergenTag[];
+  retentionPolicy: RetentionPolicy | null;
+}
+export interface FinancialArchive {
+  id: string;
+  calendarYear: number;
+  sha256: string;
+  sizeBytes: number;
+  recordCount: number;
+  retainedUntil: string;
+}
+export interface Outlet {
+  id: string;
+  propertyId: string;
+  nameI18n: Record<string, string>;
+  type: string;
+  status: string;
+  leadTimeMinutes: number;
+  minOrderAmount: number | null;
+  maxOrderAmount: number | null;
+  _count: { outletMenuItems: number; tables: number };
+}
+export interface MenuItem {
+  id: string;
+  propertyId: string;
+  sku: string;
+  sourceData?: unknown;
+  baseNameI18n: Record<string, string>;
+  baseDescI18n: Record<string, string>;
+  isActive: boolean;
+  allergenTags: string[];
+  dietaryTags: string[];
+  categoryId?: string | null;
+  category?: { id: string; nameI18n: Record<string, string> } | null;
+  costPriceMinor?: number | null;
+  brand?: string | null;
+  packageSize?: string | null;
+  alcoholic?: boolean | null;
+  reviewRequired?: boolean;
+  reviewNote?: string | null;
+  imageUrl?: string | null;
+  imageSourceUrl?: string | null;
+  catalogManaged?: boolean;
+  catalogOutletId?: string | null;
+  basePriceMinor?: number | null;
+  kitchenStation?: string;
+  stockTracked?: boolean;
+  stockUnit?: string;
+  revision?: number;
+  stockBalances?: StockBalance[];
+  outletMenuItems?: Array<{
+    id: string;
+    outletId: string;
+    priceMinor: number;
+    priceOverrideMinor: number | null;
+    stockMode: 'shared' | 'outlet';
+    revision: number;
+  }>;
+  translations: Array<{ language: string; version: number; status: string }>;
+}
+export interface MenuCategory {
+  id: string;
+  nameI18n: Record<string, string>;
+  isActive: boolean;
+}
+export interface OutletMenuItem {
+  id: string;
+  menuItemId: string;
+  priceMinor: number;
+  currency: string;
+  isAvailable: boolean;
+  availabilityWindows: string[];
+  featured: boolean;
+  kitchenStation: 'general' | 'hot' | 'cold' | 'bar' | 'pastry';
+  menuItem: MenuItem;
+  promotions: Array<{
+    id: string;
+    nameI18n: Record<string, string>;
+    priceMinor: number;
+    daysOfWeek: number[];
+    dailyStart: string | null;
+    dailyEnd: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    isActive: boolean;
+  }>;
+  recommendationsFrom: Array<{
+    id: string;
+    type: 'upsell' | 'cross_sell';
+    target: { id: string; menuItem: MenuItem };
+  }>;
+}
+export interface Room {
+  id: string;
+  number: string;
+  floor?: string;
+  wing?: string;
+  section?: string;
+  directions?: string;
+  mapUrl?: string;
+}
+export interface Table {
+  id: string;
+  label: string;
+  seats?: number;
+  section?: string;
+  directions?: string;
+  mapUrl?: string;
+}
+
+export interface StockBalance {
+  id: string;
+  locationKey: string;
+  onHand: number;
+  reserved: number;
+  revision: number;
+  movements?: Array<{
+    id: string;
+    kind: string;
+    quantity: number;
+    reservedDelta: number;
+    reason: string;
+    createdAt: string;
+  }>;
+  reservations?: Array<{ orderId: string; quantity: number; createdAt: string }>;
+}

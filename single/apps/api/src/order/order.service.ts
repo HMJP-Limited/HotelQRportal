@@ -13,6 +13,11 @@ import type {
   PlaceOrderInput,
   SelectedModifier,
 } from '@hotelqr/contracts';
+import {
+  canSellProduct,
+  reserveOrderStock,
+  settleOrderStock,
+} from '../catalog/catalog-inventory.js';
 import { buildReceiptPdf } from './receipt-pdf.js';
 import { createHash } from 'node:crypto';
 import { CartService } from '../cart/cart.service.js';
@@ -232,8 +237,12 @@ export class OrderService {
             revision: newRevision,
           },
         });
-        if (newStatus === 'delivered') await this.loyalty?.awardOrder(tx, orderId);
+        if (newStatus === 'delivered') {
+          await settleOrderStock(tx, orderId, 'fulfill', actorId);
+          await this.loyalty?.awardOrder(tx, orderId);
+        }
         if (newStatus === 'cancelled') {
+          await settleOrderStock(tx, orderId, 'release', actorId);
           await this.loyalty?.reverseOrderRedemption(
             tx,
             orderId,
@@ -573,7 +582,12 @@ export class OrderService {
           promotions: true,
         },
       });
-      if (!menuItem || !menuItem.isAvailable || menuItem.availability86s.length > 0) {
+      if (
+        !menuItem ||
+        !menuItem.isAvailable ||
+        !canSellProduct(menuItem.menuItem, cart.outletId) ||
+        menuItem.availability86s.length > 0
+      ) {
         this.cartConflict('ITEM_UNAVAILABLE', 'An item is no longer available', cartItem.id);
       }
       const windows = parseItemDayparts(menuItem.availabilityWindows);
@@ -629,6 +643,7 @@ export class OrderService {
         outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
+          imageUrl: menuItem.menuItem.imageUrl,
           allergenTags: menuItem.menuItem.allergenTags,
           dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
@@ -717,6 +732,7 @@ export class OrderService {
       },
       include: { items: true },
     });
+    await reserveOrderStock(tx, order.id);
     if (redemption) {
       await this.loyalty!.recordRedemption(
         tx,
@@ -895,6 +911,8 @@ export class OrderService {
         items: (order.items || []).map((item: any) => ({
           id: item.id,
           name: item.menuItemSnapshot?.name ?? 'Unknown',
+          imageUrl: item.menuItemSnapshot?.imageUrl ?? null,
+          notes: item.menuItemSnapshot?.notes ?? null,
           quantity: item.quantity,
           lineMinor: String(item.linePriceMinor),
           status: item.status,

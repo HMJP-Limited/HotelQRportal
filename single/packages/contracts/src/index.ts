@@ -14,9 +14,13 @@
 export * from './schemas/money.js';
 export * from './schemas/language.js';
 export * from './schemas/property.js';
+export * from './schemas/brand.js';
+export * from './schemas/brand-identity.js';
+export * from './schemas/guest-presentation.js';
 export * from './schemas/auth.js';
 export * from './schemas/scim.js';
 export * from './schemas/qr-session.js';
+export * from './schemas/qr-design.js';
 export * from './schemas/menu.js';
 export * from './schemas/cart.js';
 export * from './schemas/order.js';
@@ -32,5 +36,10 @@ export * from './schemas/warehouse.js';
 export * from './schemas/reservation.js';
 export * from './schemas/restaurant.js';
 export * from './direction.js';
+export * from './schemas/staff-appearance.js';
+export * from './schemas/staff-auth-theme.js';
 
 export { registry, openApiDocument } from './openapi.js';
+export * from './schemas/staff-access.js';
+
+export * from './schemas/guest-presentation.js';

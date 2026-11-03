@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { StaffSuperAdminSetupStatusSchema } from '@hotelqr/contracts';
 import { useEffect, useState } from 'react';
+import { useAuthPresentation, isAuthDesign } from '../lib/auth-presentation.js';
+import { AuthDesignFrame } from '../components/auth-design-frame.js';
 
 export const Route = createFileRoute('/setup')({ component: StaffSetupHandoffPage });
 
@@ -15,6 +17,7 @@ type State =
     };
 
 function StaffSetupHandoffPage() {
+  const presentation = useAuthPresentation();
   const [state, setState] = useState<State>({ kind: 'loading' });
 
   useEffect(() => {
@@ -39,6 +42,43 @@ function StaffSetupHandoffPage() {
   }, []);
 
   const hotelName = state.kind === 'ready' ? state.hotelName : 'HotelQR';
+  if (isAuthDesign(presentation.theme))
+    return (
+      <AuthDesignFrame
+        theme={presentation.theme}
+        hotelName={hotelName}
+        title="Staff access starts with the hotel owner"
+        description="The hotel super admin creates the first owner identity, then invites the staff team."
+        kicker="Ownership boundary"
+        stage="setup"
+      >
+        <div className="staff-setup-closed">
+          {state.kind === 'loading' && <p role="status">Checking hotel setup…</p>}
+          {state.kind === 'error' && (
+            <p className="staff-auth-error" role="alert">
+              {state.message}
+            </p>
+          )}
+          {state.kind === 'ready' &&
+            (state.setupAvailable ? (
+              <>
+                <p>Opening Hotel Super Admin setup…</p>
+                <a href={`${state.superAdminOrigin.replace(/\/$/, '')}/setup`}>
+                  Continue to owner setup →
+                </a>
+              </>
+            ) : (
+              <>
+                <p>
+                  Hotel ownership is initialized. Use an invited staff identity, or ask the hotel
+                  super admin to create access.
+                </p>
+                <Link to="/login">Continue to staff sign in →</Link>
+              </>
+            ))}
+        </div>
+      </AuthDesignFrame>
+    );
   return (
     <main className="staff-setup-shell">
       <section className="staff-setup-story">

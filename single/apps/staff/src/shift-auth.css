@@ -1,0 +1,562 @@
+/* Shift Desk: shared-terminal access with a compact method rail and large controls. */
+.staff-auth-design[data-design='shift'] {
+  --hq-bg: #f2f6f3;
+  --hq-surface: #fff;
+  --hq-text: #233d33;
+  --hq-muted: #52685e;
+  --hq-line: #cddbd2;
+  --hq-accent: #235e4d;
+  --hq-on-accent: #fff;
+  --hq-soft: #eaf3ed;
+  --hq-radius: 9px;
+  --hq-control: 52px;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 40px !important;
+  color-scheme: light;
+  color: var(--hq-text);
+  background: var(--hq-bg);
+}
+.shift-auth .shift-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  max-width: 1200px;
+  padding: 24px 0;
+  margin-inline: auto;
+}
+.shift-auth .shift-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 600px;
+}
+.shift-auth .shift-monogram {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  color: #fff;
+  background: #235e4d;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.shift-auth .shift-brand strong {
+  display: block;
+  color: #294538;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.shift-auth .shift-brand > div > span {
+  display: block;
+  color: #5c7065;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.shift-auth .shift-header__tools {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex: none;
+}
+.shift-auth .shift-header__tools > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #536e60;
+  font-size: 12px;
+}
+.shift-auth .shift-header__tools svg {
+  width: 15px;
+  height: 15px;
+}
+.shift-auth .staff-locale-select {
+  flex: none;
+}
+.shift-auth .staff-locale-select select {
+  min-height: 44px;
+  width: 112px;
+  padding: 8px 12px;
+  color: var(--hq-text);
+  background: #fff;
+  border: 1px solid var(--hq-line);
+  border-radius: 9px;
+  font-size: 13px;
+  opacity: 1;
+}
+.shift-auth .shift-layout {
+  display: grid;
+  grid-template-columns: 292px minmax(0, 1fr);
+  width: 100%;
+  max-width: 900px;
+  margin: auto;
+  border: 1px solid #d3dfd6;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 10px 36px #233d330a;
+  overflow: clip;
+}
+.shift-auth .shift-rail {
+  display: flex;
+  flex-direction: column;
+  padding: 32px 26px;
+  background: #e4eee6;
+  border-inline-end: 1px solid #d0ded2;
+}
+.shift-auth .shift-eyebrow {
+  color: #506a57;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+}
+.shift-auth .shift-rail h2 {
+  margin: 20px 0 16px;
+  color: #2b4938;
+  font-size: 29px;
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.8px;
+}
+.shift-auth .shift-rail__copy > p {
+  color: #506854;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.shift-auth .shift-methods {
+  display: grid;
+  gap: 10px;
+  margin-top: 28px;
+}
+.shift-auth .shift-methods button {
+  display: flex;
+  width: 100%;
+  min-height: 68px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 13px;
+  text-align: start;
+  background: #f7faf6;
+  border: 1px solid #b9ccbe;
+  border-radius: 10px;
+  color: #365b44;
+}
+.shift-auth .shift-methods button > svg {
+  width: 20px;
+  height: 20px;
+}
+.shift-auth .shift-methods button > span {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+.shift-auth .shift-methods small {
+  display: block;
+  color: #58725e;
+  font-size: 10px;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.shift-auth .shift-methods button[aria-pressed='true'] {
+  background: #235e4d;
+  border-color: #235e4d;
+  color: #fff;
+}
+.shift-auth .shift-methods button[aria-pressed='true'] small {
+  color: #daebdf;
+}
+.shift-auth .shift-methods button:hover:not(:disabled):not([aria-pressed='true']) {
+  background: #edf5eb;
+  border-color: #799b81;
+}
+.shift-auth .shift-rail__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: auto;
+  padding-top: 28px;
+  color: #526e59;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.shift-auth .shift-rail__note svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.shift-auth .shift-access {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 32px 40px;
+}
+.shift-auth .hq-content.shift-card {
+  width: 100%;
+  max-width: 430px;
+  margin: 0;
+  padding: 0;
+}
+.shift-auth .shift-card__heading {
+  margin-bottom: 24px;
+}
+.shift-auth .hq-kicker {
+  color: #516c5c;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+.shift-auth .shift-card__heading h1 {
+  margin: 12px 0 10px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.8px;
+}
+.shift-auth .shift-card__heading .hq-intro {
+  margin-bottom: 0 !important;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.shift-auth .staff-login-form,
+.shift-auth .staff-auth-credentials {
+  gap: 14px;
+}
+.shift-auth .staff-auth-field {
+  color: #3f5b4b;
+  font-size: 13px;
+  font-weight: 550;
+}
+.shift-auth .staff-auth-field input,
+.shift-auth .staff-activation__card input {
+  min-height: 52px;
+  font-size: 16px;
+  background: #fff;
+  border-color: #afc7b8;
+}
+.shift-auth .staff-auth-field input:hover {
+  border-color: #6d9981;
+}
+.shift-auth .staff-auth-field input[name='pin'] {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 3px;
+}
+.shift-auth .auth-password-field button {
+  top: 4px;
+  min-height: 44px;
+}
+.shift-auth .staff-auth-submit {
+  min-height: 52px;
+  font-weight: 600;
+}
+.shift-auth .staff-auth-submit:hover:not(:disabled) {
+  background: #184c3d;
+  border-color: #184c3d;
+}
+.shift-auth .staff-auth-sso {
+  color: #3c634e;
+  font-size: 13px;
+  opacity: 1;
+}
+.shift-auth[data-screen='signin'] .staff-auth-passkey,
+.shift-auth[data-screen='signin'] .staff-auth-divider,
+.shift-auth[data-screen='signin'] .staff-login-form > .staff-auth-method {
+  display: none;
+}
+.shift-auth .staff-badge-capture {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  background: #eef6f0;
+  border: 1px solid #c5dacb;
+}
+.shift-auth .staff-badge-capture > svg {
+  width: 28px;
+  height: 28px;
+  margin-inline: 4px;
+}
+.shift-auth .staff-badge-capture.is-scanning {
+  flex-wrap: wrap;
+}
+.shift-auth .staff-badge-capture.is-scanning video {
+  width: 100%;
+}
+.shift-auth .staff-badge-capture button {
+  position: static;
+  z-index: auto;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #adcab7;
+  border-radius: 8px;
+  background: #fff;
+  color: #365b44;
+  font-size: 13px;
+}
+.shift-auth .shift-badge-help {
+  margin-top: -6px;
+  color: #577160;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.shift-auth .shift-card__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 20px;
+  padding-top: 18px;
+  color: #5a7263;
+  border-top: 1px solid #deebe1;
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.6;
+}
+.shift-auth .shift-card__security svg {
+  width: 14px;
+  height: 14px;
+}
+.shift-auth .shift-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding: 24px 0;
+  color: #5a7263;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.shift-auth .staff-mfa-account {
+  padding: 10px 12px;
+  background: #edf5ef;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.shift-auth .staff-auth-enrollment {
+  padding: 12px;
+  background: #f7fbf8;
+}
+.shift-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+}
+.shift-auth .staff-auth-enrollment a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 12px;
+}
+.shift-auth .staff-mfa-help {
+  color: var(--hq-muted);
+  font-size: 12px;
+}
+.shift-auth .staff-setup-closed {
+  padding: 16px;
+  background: #f0f7f2;
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+}
+.shift-auth .staff-setup-closed p {
+  color: var(--hq-muted);
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.shift-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #fff;
+  background: var(--hq-accent);
+  border-radius: 9px;
+  text-decoration: none;
+}
+.shift-auth .auth-card .form-error,
+.shift-auth .staff-activation__card .form-error {
+  color: #9d2630;
+}
+.shift-auth .auth-recovery-confirm {
+  min-height: 44px;
+  margin-block: 4px;
+}
+.shift-auth .staff-recovery-codes__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0;
+  background: #f7fbf8;
+}
+.shift-auth .staff-recovery-codes__actions {
+  margin-bottom: 0;
+}
+.shift-auth[data-screen='recovery'] .shift-card h1 {
+  margin: 0;
+}
+.shift-auth .hq-preview-notice {
+  color: #4e6e5c;
+  background: #eef6f0;
+  border: 1px solid #d1e4d6;
+  font-size: 11px;
+}
+.shift-auth .hq-preview-notice a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shift-auth .shift-card > div[aria-live] > a,
+.shift-auth .staff-activation__invalid a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #335e45;
+}
+@media (max-width: 1000px) {
+  .shift-auth .shift-access {
+    padding: 30px;
+  }
+  .shift-auth .shift-layout {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+}
+@media (max-width: 800px) {
+  .staff-auth-design[data-design='shift'] {
+    padding-inline: 24px !important;
+  }
+  .shift-auth .shift-header__tools > span {
+    display: none;
+  }
+  .shift-auth .shift-layout {
+    display: flex;
+    flex-direction: column;
+    max-width: 500px;
+  }
+  .shift-auth .shift-rail {
+    padding: 16px;
+    border-inline-end: 0;
+    border-bottom: 1px solid #d0ded2;
+  }
+  .shift-auth .shift-rail__copy,
+  .shift-auth .shift-rail__note {
+    display: none;
+  }
+  .shift-auth .shift-methods {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 9px;
+    margin: 0;
+  }
+  .shift-auth .shift-methods button {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 82px;
+    padding: 12px 6px;
+    text-align: center;
+  }
+  .shift-auth .shift-methods button > span {
+    font-size: 11px;
+  }
+  .shift-auth .shift-methods small {
+    display: none;
+  }
+  .shift-auth .shift-rail:has(.shift-methods) {
+    display: block;
+  }
+  .shift-auth .shift-rail:not(:has(.shift-methods)) {
+    display: none;
+  }
+  .shift-auth .shift-access {
+    padding: 28px;
+  }
+  .shift-auth .hq-content.shift-card {
+    padding: 0 !important;
+    margin: 0;
+    background: transparent !important;
+    border: 0 !important;
+  }
+  .shift-auth .shift-footer {
+    justify-content: center;
+    text-align: center;
+  }
+  .shift-auth .shift-footer > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='shift'] {
+    padding-inline: 16px !important;
+  }
+  .shift-auth .shift-header {
+    padding-block: 16px 24px;
+    gap: 16px;
+  }
+  .shift-auth .shift-brand {
+    gap: 9px;
+  }
+  .shift-auth .shift-monogram {
+    width: 36px;
+    height: 36px;
+    font-size: 11px;
+  }
+  .shift-auth .shift-brand strong {
+    font-size: 12px;
+  }
+  .shift-auth .shift-brand > div > span {
+    font-size: 10px;
+  }
+  .shift-auth .staff-locale-select select {
+    width: 88px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .shift-auth .shift-rail {
+    padding: 12px;
+  }
+  .shift-auth .shift-access {
+    padding: 26px 20px;
+  }
+  .shift-auth .shift-card__heading h1 {
+    font-size: 28px;
+  }
+  .shift-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .shift-auth .shift-footer {
+    padding-block: 20px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .shift-auth .shift-header {
+    gap: 10px;
+  }
+  .shift-auth .shift-brand {
+    gap: 7px;
+  }
+  .shift-auth .shift-access {
+    padding: 24px 16px;
+  }
+  .shift-auth .shift-methods {
+    gap: 7px;
+  }
+  .shift-auth .shift-methods button > span {
+    font-size: 10px;
+  }
+  .shift-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}

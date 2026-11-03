@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, partialWithoutDefaults } from '../zod.js';
 
 const CalendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const CurrencySchema = z.string().regex(/^[A-Z]{3}$/);
@@ -15,15 +15,16 @@ export const CreateMenuCategorySchema = z.object({
     .max(60)
     .regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/),
   nameI18n: z
-    .record(z.string().trim().min(1).max(120))
+    .record(z.string(), z.string().trim().min(1).max(120))
     .refine((value) => Object.keys(value).length > 0),
-  descriptionI18n: z.record(z.string().trim().max(500)).nullable().optional(),
+  descriptionI18n: z.record(z.string(), z.string().trim().max(500)).nullable().optional(),
   sortOrder: z.number().int().min(-10_000).max(10_000).default(0),
 });
 export type CreateMenuCategory = z.infer<typeof CreateMenuCategorySchema>;
 
-export const UpdateMenuCategorySchema = CreateMenuCategorySchema.omit({ propertyId: true })
-  .partial()
+export const UpdateMenuCategorySchema = partialWithoutDefaults(
+  CreateMenuCategorySchema.omit({ propertyId: true }),
+)
   .extend({ isActive: z.boolean().optional() })
   .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateMenuCategory = z.infer<typeof UpdateMenuCategorySchema>;
@@ -64,8 +65,9 @@ export const CreateExpenseCategorySchema = z.object({
 });
 export type CreateExpenseCategory = z.infer<typeof CreateExpenseCategorySchema>;
 
-export const UpdateExpenseCategorySchema = CreateExpenseCategorySchema.omit({ propertyId: true })
-  .partial()
+export const UpdateExpenseCategorySchema = partialWithoutDefaults(
+  CreateExpenseCategorySchema.omit({ propertyId: true }),
+)
   .extend({ isActive: z.boolean().optional() })
   .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateExpenseCategory = z.infer<typeof UpdateExpenseCategorySchema>;
@@ -79,8 +81,9 @@ export const CreateSupplierSchema = z.object({
 });
 export type CreateSupplier = z.infer<typeof CreateSupplierSchema>;
 
-export const UpdateSupplierSchema = CreateSupplierSchema.omit({ propertyId: true })
-  .partial()
+export const UpdateSupplierSchema = partialWithoutDefaults(
+  CreateSupplierSchema.omit({ propertyId: true }),
+)
   .extend({ status: z.enum(['active', 'inactive']).optional() })
   .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateSupplier = z.infer<typeof UpdateSupplierSchema>;
@@ -104,9 +107,9 @@ export const CreateExpenseSchema = z.object({
 });
 export type CreateExpense = z.infer<typeof CreateExpenseSchema>;
 
-export const UpdateExpenseSchema = CreateExpenseSchema.omit({ propertyId: true })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
+export const UpdateExpenseSchema = partialWithoutDefaults(
+  z.object(CreateExpenseSchema.shape).omit({ propertyId: true }),
+).refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateExpense = z.infer<typeof UpdateExpenseSchema>;
 
 export const DecideExpenseSchema = z.object({
@@ -153,9 +156,9 @@ export const CreateRecurringExpenseSchema = z
   });
 export type CreateRecurringExpense = z.infer<typeof CreateRecurringExpenseSchema>;
 
-export const UpdateRecurringExpenseSchema = CreateRecurringExpenseSchema.innerType()
-  .omit({ propertyId: true })
-  .partial()
+export const UpdateRecurringExpenseSchema = partialWithoutDefaults(
+  z.object(CreateRecurringExpenseSchema.shape).omit({ propertyId: true }),
+)
   .extend({ isActive: z.boolean().optional() })
   .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateRecurringExpense = z.infer<typeof UpdateRecurringExpenseSchema>;
@@ -177,10 +180,9 @@ export const CreateBudgetSchema = z
   });
 export type CreateBudget = z.infer<typeof CreateBudgetSchema>;
 
-export const UpdateBudgetSchema = CreateBudgetSchema.innerType()
-  .omit({ propertyId: true })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, 'At least one field is required');
+export const UpdateBudgetSchema = partialWithoutDefaults(
+  z.object(CreateBudgetSchema.shape).omit({ propertyId: true }),
+).refine((value) => Object.keys(value).length > 0, 'At least one field is required');
 export type UpdateBudget = z.infer<typeof UpdateBudgetSchema>;
 
 export const OpenBusinessDaySchema = z.object({

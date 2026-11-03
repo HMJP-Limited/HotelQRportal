@@ -1,0 +1,94 @@
+sku,legacy_code,name,category_code,category_name,price_ngn,price_minor,currency,cost_price_minor,legacy_department,source_group,source_name,source_category,source_cost_ngn,alcoholic,review_required,review_note,publish_ready,kitchen_station
+TDH-RED-001,001,Malta Guinness,tdh-red-malt,Non-Alcoholic Malt Drinks,1000,100000,NGN,,B,red,GUINESS MALT,SOFT DRINKS,0.0,False,False,,True,bar
+TDH-RED-002,002,Bottled Water,tdh-red-water,Water,1000,100000,NGN,,B,red,WATER,SOFT DRINKS,,False,True,Bottle size/brand unspecified in screenshot,False,bar
+TDH-RED-003,003,Fanta,tdh-red-soft-drinks,Soft Drinks,1000,100000,NGN,,B,red,FANTA,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-004,004,Coca-Cola,tdh-red-soft-drinks,Soft Drinks,1000,100000,NGN,,B,red,COKE,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-005,005,Sprite,tdh-red-soft-drinks,Soft Drinks,1000,100000,NGN,,B,red,SPRITE,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-006,006,Amstel Malta,tdh-red-malt,Non-Alcoholic Malt Drinks,1000,100000,NGN,,B,red,AMSTEL MALT,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-007,007,Life Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,LIFE,BEER,,True,False,,True,bar
+TDH-RED-008,008,Hero Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,HERO,BEER,,True,False,,True,bar
+TDH-RED-009,009,Trophy Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,TROPHY BEER,BEER,,True,False,,True,bar
+TDH-RED-010,010,Trophy Stout,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,TROPHY STOUT,BEER,,True,False,,True,bar
+TDH-RED-011,011,33 Export,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,33 EXPORT,BEER,,True,False,,True,bar
+TDH-RED-012,012,Smirnoff Ice,tdh-red-rtd-alcohol,Alcoholic Ready-to-Drink,1500,150000,NGN,,B,red,SMINORF ICE,BEER,,True,False,,True,bar
+TDH-RED-013,013,Desperados,tdh-red-beer,Beer & Stout,1800,180000,NGN,,B,red,DESPERADO,BEER,,True,False,,True,bar
+TDH-RED-014,014,Flying Fish,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,FLYING FISH,BEER,,True,False,,True,bar
+TDH-RED-015,015,Star Radler,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,STAR RADLER,BEER,,True,False,,True,bar
+TDH-RED-016,016,Gulder,tdh-red-beer,Beer & Stout,1800,180000,NGN,,B,red,GULDER,BEER,,True,False,,True,bar
+TDH-RED-017,017,Star Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,STAR,BEER,,True,False,,True,bar
+TDH-RED-018,018,Legend Stout (Medium),tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,MEDIUM LEGEND,BEER,,True,True,Confirm medium package size and specific Legend variant,False,bar
+TDH-RED-019,019,Stout (Large),tdh-red-beer,Beer & Stout,2500,250000,NGN,,B,red,BIG STOUT,BEER,,True,True,The screenshot says only BIG STOUT; confirm brand and size (do not assume Guinness),False,bar
+TDH-RED-020,020,Stout (Small),tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,SMALL STOUT,BEER,,True,True,The screenshot says only SMALL STOUT; confirm brand and size,False,bar
+TDH-RED-021,021,Stout (Medium),tdh-red-beer,Beer & Stout,2000,200000,NGN,,B,red,MEDIUM STOUT,BEER,,True,True,The screenshot says only MEDIUM STOUT; confirm brand and size,False,bar
+TDH-RED-022,022,Budweiser,tdh-red-beer,Beer & Stout,1800,180000,NGN,,B,red,BUDWEISER,BEER,,True,False,,True,bar
+TDH-RED-023,023,Heineken (Large),tdh-red-beer,Beer & Stout,2000,200000,NGN,,B,red,BIG HEINKEN,BEER,,True,True,Confirm large bottle/can volume,False,bar
+TDH-RED-024,024,Heineken (Medium),tdh-red-beer,Beer & Stout,1800,180000,NGN,,B,red,MEDIUM HEINKEN,BEER,,True,True,Confirm medium bottle/can volume,False,bar
+TDH-RED-025,025,Fayrouz,tdh-red-soft-drinks,Soft Drinks,1000,100000,NGN,,B,red,FAYROUZ,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-026,026,Hollandia Yoghurt,tdh-red-dairy-soy,Dairy & Soy Drinks,3500,350000,NGN,,B,red,HOLLANDIA,JUICE,,False,True,The screenshot only says HOLLANDIA; confirm product is yoghurt and specify flavour/volume,False,bar
+TDH-RED-027,027,Chivita Exotic,tdh-red-fruit-juice,Fruit Juices,3000,300000,NGN,,B,red,EXOTIC,JUICE,,False,False,,True,bar
+TDH-RED-028,028,V-Smartic,tdh-red-fruit-juice,Fruit Juices,3500,350000,NGN,,B,red,V-SMARTIC,JUICE,,False,True,Confirm V-Smartic pack size and beverage subtype,False,bar
+TDH-RED-029,029,Chivita Active,tdh-red-fruit-juice,Fruit Juices,3000,300000,NGN,,B,red,ACTIVE,JUICE,,False,False,,True,bar
+TDH-RED-030,030,5 Alive Orange,tdh-red-fruit-juice,Fruit Juices,2500,250000,NGN,,B,red,5 ALIVE ORANGE,JUICE,,False,True,Confirm 5 Alive orange variant (Pulpy Orange or other),False,bar
+TDH-RED-031,031,5 Alive Berry Blast,tdh-red-fruit-juice,Fruit Juices,2500,250000,NGN,,B,red,5 ALIVE BERRYBLAST,JUICE,,False,True,Confirm 5 Alive Berry Blast variant and pack size,False,bar
+TDH-RED-032,032,Vitamilk,tdh-red-dairy-soy,Dairy & Soy Drinks,3000,300000,NGN,,B,red,VITA- MILK,JUICE,,False,False,,True,bar
+TDH-RED-033,033,Predator Energy Drink,tdh-red-energy-drinks,Energy Drinks,2000,200000,NGN,,B,red,PREDATOR,ENERGY DRINK,,False,False,,True,bar
+TDH-RED-034,034,Fearless Energy Drink,tdh-red-energy-drinks,Energy Drinks,2000,200000,NGN,,B,red,FEARLESS,ENERGY DRINK,,False,False,,True,bar
+TDH-RED-035,035,Monster Energy,tdh-red-energy-drinks,Energy Drinks,2500,250000,NGN,,B,red,MONSTER,ENERGY DRINK,,False,False,,True,bar
+TDH-RED-036,036,Bullet Black Vodka Mixed Drink,tdh-red-rtd-alcohol,Alcoholic Ready-to-Drink,3000,300000,NGN,,B,red,BLACK BULLET,VODKA,,True,False,,True,bar
+TDH-RED-037,037,Bullet Blue Energy Drink,tdh-red-energy-drinks,Energy Drinks,2500,250000,NGN,,B,red,BULLET BULLET,VODKA,,False,True,Source says BULLET BULLET; likely Bullet Blue energy drink; confirm before publishing,False,bar
+TDH-RED-038,038,Effect Energy Drink,tdh-red-energy-drinks,Energy Drinks,2500,250000,NGN,,B,red,EFFECT,ENERGY DRINK,,False,False,,True,bar
+TDH-RED-039,039,Smirnoff Ice Double Black (Medium),tdh-red-rtd-alcohol,Alcoholic Ready-to-Drink,2000,200000,NGN,,B,red,MEDIUM DOUBLE BLACK,VODKA,,True,True,Confirm that medium Double Black is Smirnoff Ice Double Black and check size,False,bar
+TDH-RED-040,040,Smirnoff Ice Double Black (Large),tdh-red-rtd-alcohol,Alcoholic Ready-to-Drink,3000,300000,NGN,,B,red,BIG DOUBLE BLACK,VODKA,,True,True,Confirm that big Double Black is Smirnoff Ice Double Black and check size,False,bar
+TDH-RED-041,041,Heritage,tdh-red-bitters,Bitters & Herbal Spirits,1500,150000,NGN,,B,red,HERITAGE,ROOT,,,True,Identify exact Heritage bitters/spirit product,False,bar
+TDH-RED-042,042,Odogwu Bitters,tdh-red-bitters,Bitters & Herbal Spirits,2000,200000,NGN,,B,red,ODOGWU BITTER,ROOT,,True,False,,True,bar
+TDH-RED-043,043,Orijin Bitters,tdh-red-bitters,Bitters & Herbal Spirits,2500,250000,NGN,,B,red,ORIGIN BITTER,ROOT,,True,False,,True,bar
+TDH-RED-044,044,Officer's Choice Whisky,tdh-red-whisky,Whisky,1500,150000,NGN,,B,red,OFFICERS CHOICE,WHISKY,,True,False,,True,bar
+TDH-RED-045,045,Four Cousins Wine,tdh-red-wine,Wine,20000,2000000,NGN,,B,red,FOUR COUSINS,WINE,,True,True,Four Cousins wine variant/colour not specified,False,bar
+TDH-RED-046,046,4th Street Wine,tdh-red-wine,Wine,15000,1500000,NGN,,B,red,4TH STREET,WINE,,True,True,4th Street wine variant/colour not specified,False,bar
+TDH-RED-047,047,Carlo Rossi Wine,tdh-red-wine,Wine,20000,2000000,NGN,,B,red,CARLO ROSSI,WINE,,True,True,Carlo Rossi wine variant/colour not specified,False,bar
+TDH-RED-048,048,Empero Wine,tdh-red-wine,Wine,18000,1800000,NGN,,B,red,EMPERO,WINE,,True,True,Confirm exact Empero brand/product,False,bar
+TDH-RED-049,049,8PM Whisky,tdh-red-whisky,Whisky,18000,1800000,NGN,,B,red,8PM,WINE,,True,False,,True,bar
+TDH-RED-050,050,André Rosé,tdh-red-wine,Wine,25000,2500000,NGN,,B,red,ANDRE ROSE,WINE,,True,True,Confirm André Rosé product (sparkling wine) from bottle/stock,False,bar
+TDH-RED-051,051,Best Cream (Small),tdh-red-cream-liqueur,Cream Liqueurs,2500,250000,NGN,,B,red,SMALL BEST CREAM,CREAM,,True,True,Confirm Best Cream brand and bottle size,False,bar
+TDH-RED-052,052,Jameson (Green),tdh-red-whisky,Whisky,40000,4000000,NGN,,B,red,JAMESON GREEN,WHISKY,,True,False,,True,bar
+TDH-RED-053,053,Jameson Black,tdh-red-whisky,Whisky,60000,6000000,NGN,,B,red,JAMESON BLACK,WHISKY,,True,True,Source says JAMESON BLACK; check if Black Barrel,False,bar
+TDH-RED-054,054,Glenfiddich 18 Years,tdh-red-whisky,Whisky,170000,17000000,NGN,,B,red,GLENFFIDICH 18YRS,WHISKY,,True,False,,True,bar
+TDH-RED-055,055,Glenfiddich 12 Years,tdh-red-whisky,Whisky,85000,8500000,NGN,,B,red,GLENFFIDICH 12YRS,WHISKY,,True,False,,True,bar
+TDH-RED-056,056,Chamdor Sparkling Grape Drink,tdh-red-nonalcohol-sparkling,Non-Alcoholic Sparkling Drinks,12000,1200000,NGN,,R,red,CHAMDOR,WINE,,False,True,Confirm Chamdor variant/colour; corrected to non-alcoholic sparkling product,False,bar
+TDH-RED-057,057,Amarula Cream Liqueur,tdh-red-cream-liqueur,Cream Liqueurs,20000,2000000,NGN,,R,red,AMARULA,CREAM,,True,False,,True,bar
+TDH-RED-058,058,Hennessy VSOP,tdh-red-brandy-cognac,Cognac & Brandy,160000,16000000,NGN,,B,red,HENNESSY VSOP,BRANDY,,True,False,,True,bar
+TDH-RED-059,059,Hennessy VS,tdh-red-brandy-cognac,Cognac & Brandy,120000,12000000,NGN,,B,red,HENNESSY VS,BRANDY,,True,False,,True,bar
+TDH-RED-060,060,Rémy Martin,tdh-red-brandy-cognac,Cognac & Brandy,120000,12000000,NGN,,B,red,REMY MARTINS,BRANDY,,True,True,Rémy Martin expression (VS/VSOP/etc) not specified,False,bar
+TDH-RED-061,061,Martell Blue Swift,tdh-red-brandy-cognac,Cognac & Brandy,120000,12000000,NGN,,B,red,MARTEL BLUE SWIFT,BRANDY,,True,False,,True,bar
+TDH-RED-062,062,Martell VS,tdh-red-brandy-cognac,Cognac & Brandy,85000,8500000,NGN,,B,red,MARTEL VS,BRANDY,,True,False,,True,bar
+TDH-RED-063,063,Campari (Large),tdh-red-aperitif,Aperitifs & Liqueurs,35000,3500000,NGN,,B,red,BIG CAMPARI,WHISKY,,True,False,,True,bar
+TDH-RED-064,064,Campari (Medium),tdh-red-aperitif,Aperitifs & Liqueurs,28000,2800000,NGN,,B,red,MEDIUM CAMPARI,WHISKY,,True,False,,True,bar
+TDH-RED-065,065,Campari (Small),tdh-red-aperitif,Aperitifs & Liqueurs,10000,1000000,NGN,,B,red,SMALL CAMPARI,WHISKY,,True,False,,True,bar
+TDH-RED-066,066,Maurri Wine,tdh-red-wine,Wine,20000,2000000,NGN,,B,red,MAURRI,WINE,,True,True,MAURRI brand could not be verified; preserve original spelling pending confirmation,False,bar
+TDH-RED-067,067,Martini Rosé,tdh-red-wine,Wine,25000,2500000,NGN,,B,red,MARTIN ROSE,WINE,,True,True,Source says MARTIN ROSE; confirm it is Martini Rosé,False,bar
+TDH-RED-068,068,Jack Daniel's,tdh-red-whisky,Whisky,40000,4000000,NGN,,B,red,JACK DANIELS,WHISKY,,True,False,,True,bar
+TDH-RED-069,069,Johnnie Walker Red Label,tdh-red-whisky,Whisky,30000,3000000,NGN,,B,red,RED LABEL,WHISKY,,True,False,,True,bar
+TDH-RED-070,070,Johnnie Walker Black Label,tdh-red-whisky,Whisky,50000,5000000,NGN,,B,red,BLACK LABEL,WHISKY,,True,False,,True,bar
+TDH-RED-071,071,Johnnie Walker Double Black,tdh-red-whisky,Whisky,55000,5500000,NGN,,B,red,DOUBLE BLACK,WHISKY,,True,False,,True,bar
+TDH-RED-072,072,The Singleton,tdh-red-whisky,Whisky,80000,8000000,NGN,,B,red,SINGLETON,WHISKY,,True,True,The Singleton expression/age not stated,False,bar
+TDH-RED-073,073,Monkey Shoulder,tdh-red-whisky,Whisky,70000,7000000,NGN,,B,red,MONKEY SHOULDER,WHISKY,,True,False,,True,bar
+TDH-RED-074,074,American Honey,tdh-red-whisky-liqueur,Whisky Liqueurs,30000,3000000,NGN,,R,red,AMERICAN HONEY,WHISKY,,True,True,Confirm American Honey whisky-liqueur brand and expression,False,bar
+TDH-RED-075,075,Gordon's Gin (Large),tdh-red-gin,Gin,12000,1200000,NGN,,B,red,BIG GORDONS,GIN,,True,True,Confirm Gordon's large bottle volume,False,bar
+TDH-RED-076,076,Elegamor Wine,tdh-red-wine,Wine,12000,1200000,NGN,,B,red,ELEGAMOR,WINE,,True,True,Confirm ELEGAMOR wine brand and variant,False,bar
+TDH-RED-077,077,Gordon's Gin (Small),tdh-red-gin,Gin,3000,300000,NGN,,B,red,SMALL GORDONS,GIN,,True,True,Confirm Gordon's small bottle volume,False,bar
+TDH-RED-078,078,Soursop Health Drink,tdh-red-soft-drinks,Soft Drinks,2000,200000,NGN,,B,red,HEALTH DRINK SOURSOP,SOFT DRINKS,,,True,"Confirm soursop health drink identity, size, and product type",False,bar
+TDH-RED-079,079,Shisha,tdh-red-shisha-service,Shisha Service,7000,700000,NGN,,R,red,SHISHA,VODKA,,,False,,True,general
+TDH-RED-080,080,Veleta Sparkling Grape Drink,tdh-red-nonalcohol-sparkling,Non-Alcoholic Sparkling Drinks,6000,600000,NGN,,R,red,veleta,WINE,,False,True,Confirm Veleta grape variant/colour; corrected to non-alcoholic,False,bar
+TDH-RED-081,081,Tequila (1 Shot),tdh-red-tequila-shots,Tequila & Shots,3000,300000,NGN,,R,red,tequila tot 1 shot,VODKA,,True,False,,True,bar
+TDH-RED-082,082,Legend Twist Stout,tdh-red-beer,Beer & Stout,1500,150000,NGN,,B,red,LEGEND TWIST,BEER,,True,True,Legend Twist stout flavour not specified (ginger/lemon/pineapple),False,bar
+TDH-RED-083,083,9 Mile,tdh-red-vodka,Vodka,30000,3000000,NGN,,R,red,9 MILE,VODKA,,,True,Confirm product identity for 9 MILE (legacy VODKA category unverified),False,bar
+TDH-RED-084,084,Legend Stout (Large),tdh-red-beer,Beer & Stout,2000,200000,NGN,,R,red,BIG LEGEND,BEER,,True,True,Confirm large Legend bottle size/variant,False,bar
+TDH-RED-085,085,Tiger Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,R,red,TIGER,BEER,,True,False,,True,bar
+TDH-RED-086,086,Maltina,tdh-red-malt,Non-Alcoholic Malt Drinks,1000,100000,NGN,,R,red,MALTINA,SOFT DRINKS,,False,False,,True,bar
+TDH-RED-087,087,Lacoco,tdh-red-other-spirits,Other Spirits,1500,150000,NGN,,R,red,LACOCO,SPIRIT,0.0,,True,Identify exact LACOCO spirit product; category inherited provisionally,False,bar
+TDH-RED-088,088,Agor Wine,tdh-red-wine,Wine,18000,1800000,NGN,,R,red,AGOR WINE,WINE,,True,True,Confirm AGOR wine product and grape variant,False,bar
+TDH-RED-089,089,Turbo King,tdh-red-beer,Beer & Stout,1500,150000,NGN,,R,red,TURBO KING,BEER,,True,False,,True,bar
+TDH-RED-090,090,Ace Roots Bitters,tdh-red-bitters,Bitters & Herbal Spirits,1500,150000,NGN,,R,red,ACE BITTER,ROOT,,True,True,Screenshot calls it ACE BITTER; confirm that the actual product is Ace Roots,False,bar
+TDH-RED-091,091,Climax Energy Drink,tdh-red-energy-drinks,Energy Drinks,1500,150000,NGN,,R,red,CLIMAX,ENERGY DRINK,,False,False,,True,bar
+TDH-RED-092,092,Goldberg Black,tdh-red-beer,Beer & Stout,1500,150000,NGN,,R,red,GOLDBERG BLACK,BEER,,True,True,Confirm Goldberg Black packaging/variety,False,bar
+TDH-RED-093,093,Goldberg Lager,tdh-red-beer,Beer & Stout,1500,150000,NGN,,R,red,GOLDBERG BEER,BEER,,True,False,,True,bar

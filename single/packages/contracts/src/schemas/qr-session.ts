@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { LanguageTagSchema } from './language.js';
 import { AllergenTagSchema, DietaryTagSchema } from './menu.js';
 import { CurrencyCodeSchema } from './money.js';

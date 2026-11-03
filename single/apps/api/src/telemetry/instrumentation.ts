@@ -41,7 +41,9 @@ export function startTelemetry(): NodeSDK | undefined {
         '@opentelemetry/instrumentation-fs': { enabled: false },
         '@opentelemetry/instrumentation-http': {
           ignoreIncomingRequestHook: (request) =>
-            request.url === '/health' || request.url === '/health/live',
+            ['/health', '/health/live', '/api/v1/auth/sso/callback'].includes(
+              request.url?.split('?')[0] ?? '',
+            ),
         },
       }),
     ],

@@ -18,6 +18,8 @@ import type {
 import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import sharp from 'sharp';
+import { authLookupDigest } from './auth-digest.js';
 import { hashPassword, verifyPassword } from './password.js';
 
 type CredentialPurpose = 'invite' | 'reset';
@@ -85,6 +87,8 @@ export class StaffManagementService {
           jobTitle: true,
           department: true,
           employmentType: true,
+          photoDataUrl: true,
+          ssoIssuer: true,
           status: true,
           invitedAt: true,
           activatedAt: true,
@@ -123,6 +127,8 @@ export class StaffManagementService {
   async invite(actor: StaffUserData, input: CreateStaffInvitation) {
     await this.assertPropertyScope(actor, input.propertyId);
     this.assertRoleGrant(actor, input.role);
+    if (input.role === 'group_admin' && input.outletId)
+      throw new BadRequestException('Hotel super admin access must cover the property');
     await this.assertOutlet(input.propertyId, input.outletId ?? null);
     const email = input.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
@@ -252,7 +258,9 @@ export class StaffManagementService {
         data: { revokedAt: now },
       });
       await tx.staffAuthThrottle.deleteMany({
-        where: { principalHash: digest(`password:${credential.user.email.toLowerCase()}`) },
+        where: {
+          principalHash: authLookupDigest(`password:${credential.user.email.toLowerCase()}`),
+        },
       });
       await tx.user.update({
         where: { id: credential.userId },
@@ -286,6 +294,19 @@ export class StaffManagementService {
 
   async updateProfile(actor: StaffUserData, userId: string, input: UpdateStaffProfile) {
     const current = await this.assertCanAdministerUser(actor, userId);
+    if (input.photoDataUrl) {
+      try {
+        const encoded = input.photoDataUrl.split(',')[1]!;
+        const photo = await sharp(Buffer.from(encoded, 'base64'), { limitInputPixels: 12_000_000 })
+          .rotate()
+          .resize(480, 600, { fit: 'cover' })
+          .jpeg({ quality: 82 })
+          .toBuffer();
+        input = { ...input, photoDataUrl: `data:image/jpeg;base64,${photo.toString('base64')}` };
+      } catch {
+        throw new BadRequestException('Upload a valid JPEG or PNG staff portrait');
+      }
+    }
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -325,14 +346,44 @@ export class StaffManagementService {
     return updated;
   }
 
+  async unlinkSso(actor: StaffUserData, userId: string, reason: string) {
+    const target = await this.assertCanAdministerUser(actor, userId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { ssoIssuer: null, ssoSubject: null, authVersion: { increment: 1 } },
+      });
+      await tx.ssoLoginAttempt.deleteMany({ where: { userId } });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId: target.propertyId,
+          action: 'staff.sso.identity_unlinked',
+          targetType: 'user',
+          targetId: userId,
+          reason,
+          before: { issuer: target.ssoIssuer },
+        },
+      });
+    });
+    return { unlinked: true, sessionsRevoked: true };
+  }
+
   async updateStatus(actor: StaffUserData, userId: string, input: UpdateStaffStatus) {
     if (actor.id === userId && input.status !== 'active') {
       throw new ForbiddenException('You cannot suspend or deactivate your own account');
     }
     const target = await this.assertCanAdministerUser(actor, userId);
-    if (input.status !== 'active') await this.assertAdminContinuity(target.id);
+
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      if (input.status !== 'active') await this.assertAdminContinuity(target.id, tx);
       await tx.user.update({
         where: { id: userId },
         data: {
@@ -352,7 +403,7 @@ export class StaffManagementService {
       }
       if (input.status === 'active') {
         await tx.staffAuthThrottle.deleteMany({
-          where: { principalHash: digest(`password:${target.email.toLowerCase()}`) },
+          where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
         });
       }
       if (input.status === 'inactive') {
@@ -521,7 +572,7 @@ export class StaffManagementService {
       this.prisma.mfaEnrollment.deleteMany({ where: { userId } }),
       this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId } }),
       this.prisma.staffAuthThrottle.deleteMany({
-        where: { principalHash: digest(`password:${target.email.toLowerCase()}`) },
+        where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
       }),
       this.prisma.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },
@@ -645,7 +696,7 @@ export class StaffManagementService {
     }
   }
 
-  private async assertCanAdministerUser(actor: StaffUserData, userId: string) {
+  async assertCanAdministerUser(actor: StaffUserData, userId: string) {
     const target = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { roleAssignments: true },
@@ -668,20 +719,24 @@ export class StaffManagementService {
     return target;
   }
 
-  private async assertAdminContinuity(userId: string) {
-    const roles = await this.prisma.roleAssignment.findMany({
+  private async assertAdminContinuity(userId: string, db: Prisma.TransactionClient = this.prisma) {
+    const roles = await db.roleAssignment.findMany({
       where: { userId, role: { in: ['property_admin', 'group_admin'] } },
-      select: { propertyId: true },
+      select: { propertyId: true, role: true },
     });
     for (const role of roles) {
-      const replacement = await this.prisma.user.count({
+      const replacement = await db.user.count({
         where: {
           id: { not: userId },
           status: 'active',
           roleAssignments: {
             some: {
               propertyId: role.propertyId,
-              role: { in: ['property_admin', 'group_admin'] },
+              role: {
+                in:
+                  role.role === 'group_admin' ? ['group_admin'] : ['property_admin', 'group_admin'],
+              },
+              outletId: null,
             },
           },
         },
@@ -694,10 +749,12 @@ export class StaffManagementService {
 
   private async visiblePropertyIds(actor: StaffUserData) {
     const direct = actor.roles
-      .filter((role) => role.role === 'property_admin' || role.role === 'group_admin')
+      .filter(
+        (role) => !role.outletId && (role.role === 'property_admin' || role.role === 'group_admin'),
+      )
       .map((role) => role.propertyId);
     const anchors = actor.roles
-      .filter((role) => role.role === 'group_admin')
+      .filter((role) => role.role === 'group_admin' && !role.outletId)
       .map((role) => role.propertyId);
     if (!anchors.length) return [...new Set(direct)];
     const anchorProperties = await this.prisma.property.findMany({

@@ -4,6 +4,7 @@ import {
   ownerAccessToken,
   updateOwnerAccessToken,
 } from './auth.js';
+import { requestOwnerStepUp } from './step-up.js';
 
 export class OwnerApiError extends Error {
   constructor(
@@ -36,7 +37,7 @@ async function refreshOwnerSession() {
   return refreshInFlight;
 }
 
-export async function ownerApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function ownerResponse(path: string, init: RequestInit = {}): Promise<Response> {
   let response = await request(path, init, ownerAccessToken());
   if (response.status === 401 && hasOwnerSessionHint()) {
     const accessToken = await refreshOwnerSession();
@@ -49,7 +50,7 @@ export async function ownerApi<T>(path: string, init: RequestInit = {}): Promise
       .json()
       .catch(() => null)) as { error?: { code?: string } } | null;
     if (denied?.error?.code === 'STEP_UP_REQUIRED') {
-      const code = window.prompt('Enter your authenticator or one-time recovery code');
+      const code = await requestOwnerStepUp();
       if (code?.trim()) {
         const verified = await request(
           '/api/v1/auth/mfa/step-up',
@@ -81,7 +82,7 @@ export async function ownerApi<T>(path: string, init: RequestInit = {}): Promise
       body?.error?.message ?? body?.message ?? `Request failed (${response.status})`,
     );
   }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+  return response;
 }
 
 function request(path: string, init: RequestInit, token: string | null) {
@@ -89,4 +90,12 @@ function request(path: string, init: RequestInit, token: string | null) {
   if (token) headers.set('authorization', `Bearer ${token}`);
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
   return fetch(path, { ...init, headers, credentials: 'same-origin' });
+}
+
+export async function ownerApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await ownerResponse(path, init);
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+export async function ownerBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  return (await ownerResponse(path, init)).blob();
 }
