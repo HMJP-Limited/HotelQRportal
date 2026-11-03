@@ -95,6 +95,15 @@ describe('SCIM staff lifecycle', () => {
     });
   });
 
+  it('rejects malformed and oversized userName filters without regex backtracking', async () => {
+    await expect(service.list(`userName eq "${'!@'.repeat(5_000)}"`)).rejects.toMatchObject({
+      status: 400,
+    });
+    await expect(service.list('userName eq "manager@@example.com"')).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   afterAll(async () => {
     if (userId) {
       await prisma.roleAssignment.deleteMany({ where: { userId } });
