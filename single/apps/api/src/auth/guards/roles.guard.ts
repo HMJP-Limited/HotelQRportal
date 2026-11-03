@@ -43,12 +43,17 @@ export class RolesGuard implements CanActivate {
     const scope = await this.resolveScope(request);
     let hasRole = user.roles.some((assignment) => {
       if (!requiredRoles.includes(assignment.role)) return false;
+      if (requiredRoles.length === 1 && requiredRoles[0] === 'group_admin' && assignment.outletId)
+        return false;
       if (!scope) return true;
       if (assignment.propertyId !== scope.propertyId) return false;
       if (!assignment.outletId) return true;
       return Boolean(scope.outletId && assignment.outletId === scope.outletId);
     });
-    if (!hasRole && user.roles.some((assignment) => assignment.role === 'group_admin')) {
+    if (
+      !hasRole &&
+      user.roles.some((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
+    ) {
       hasRole = scope ? await this.hasGroupScope(user, scope.propertyId) : true;
     }
     if (!hasRole) {

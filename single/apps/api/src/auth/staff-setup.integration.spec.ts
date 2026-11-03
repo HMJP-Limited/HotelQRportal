@@ -21,6 +21,9 @@ describe('One-time hotel super-admin setup', () => {
     await controlPrisma.$connect();
     await controlPrisma.$executeRawUnsafe(`CREATE SCHEMA "${schemaName}"`);
     schemaCreated = true;
+    await controlPrisma.$executeRawUnsafe(
+      `CREATE TYPE "${schemaName}"."QrCardDesign" AS ENUM ('signature_evergreen','ivory_editorial','midnight_brass','sage_retreat','poolside_azure','champagne_deco','terracotta_courtyard','gallery_minimal','burgundy_reserve','asaba_mosaic','cobalt_atelier','dew_afterglow','rose_quartz','monochrome_studio','palm_pavilion')`,
+    );
     await controlPrisma.$executeRawUnsafe(`
       CREATE TABLE "${schemaName}"."properties" (
         "id" TEXT PRIMARY KEY,
@@ -35,6 +38,10 @@ describe('One-time hotel super-admin setup', () => {
         "serviceChargePolicy" JSONB,
         "gratuityPolicy" JSONB,
         "branding" JSONB,
+        "staffPortalTheme" TEXT NOT NULL DEFAULT 'slate_operations',
+        "staffAuthTheme" TEXT,
+        "qrCardDesign" "${schemaName}"."QrCardDesign" NOT NULL DEFAULT 'signature_evergreen',
+        "qrCardDesignRevision" INTEGER NOT NULL DEFAULT 0,
         "currencyDisplay" JSONB,
         "retentionPolicy" JSONB,
         "allergenStandard" TEXT NOT NULL DEFAULT 'eu14',
@@ -54,6 +61,7 @@ describe('One-time hotel super-admin setup', () => {
         "jobTitle" TEXT,
         "department" TEXT,
         "employmentType" TEXT NOT NULL DEFAULT 'employee',
+        "photoDataUrl" TEXT,
         "passwordHash" TEXT,
         "ssoSubject" TEXT,
         "ssoIssuer" TEXT,

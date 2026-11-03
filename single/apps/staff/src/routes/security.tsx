@@ -1,9 +1,9 @@
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { api } from '../lib/api.js';
-import { clearSession, currentUser, isAuthenticated } from '../lib/auth.js';
+import { clearSession, isAuthenticated } from '../lib/auth.js';
 
 export const Route = createFileRoute('/security')({
   beforeLoad: () => {
@@ -26,31 +26,6 @@ interface PasskeyRecord {
   lastUsedAt: string | null;
 }
 
-interface AdminUser {
-  id: string;
-  name: string;
-  email: string;
-  status: string;
-}
-
-interface BadgeRecord {
-  id: string;
-  label: string;
-  expiresAt: string | null;
-  revokedAt: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-}
-
-interface IssuedBadge {
-  id: string;
-  userId: string;
-  label: string;
-  expiresAt: string | null;
-  credential: string;
-  qrCodeDataUrl: string;
-}
-
 interface ActiveSession {
   id: string;
   familyId: string;
@@ -61,15 +36,8 @@ interface ActiveSession {
 
 function SecurityPage() {
   const client = useQueryClient();
-  const user = currentUser();
-  const canManageBadges = Boolean(
-    user?.roles.some((role) => role.role === 'group_admin' || role.role === 'property_admin'),
-  );
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [selectedUserId, setSelectedUserId] = useState('');
-  const [issuedBadge, setIssuedBadge] = useState<IssuedBadge | null>(null);
-
   const capabilities = useQuery({
     queryKey: ['auth-capabilities'],
     queryFn: () => api<AuthCapabilities>('/api/v1/auth/sso/status'),
@@ -83,21 +51,23 @@ function SecurityPage() {
     queryKey: ['staff-sessions'],
     queryFn: () => api<ActiveSession[]>('/api/v1/auth/sessions'),
   });
-  const users = useQuery({
-    queryKey: ['admin-users-for-badges'],
-    queryFn: async () => (await api<{ items: AdminUser[] }>('/api/v1/admin/staff?limit=100')).items,
-    enabled: canManageBadges && capabilities.data?.badgeEnabled === true,
+  const ownBadges = useQuery({
+    queryKey: ['own-staff-badges'],
+    queryFn: () =>
+      api<Array<{ id: string; label: string; expiresAt: string | null; revokedAt: string | null }>>(
+        '/api/v1/auth/badges',
+      ),
   });
-  const badges = useQuery({
-    queryKey: ['staff-badges', selectedUserId],
-    queryFn: () => api<BadgeRecord[]>(`/api/v1/admin/users/${selectedUserId}/badges`),
-    enabled: Boolean(selectedUserId && canManageBadges && capabilities.data?.badgeEnabled),
+  const pinChange = useMutation({
+    mutationFn: (input: { id: string; currentPin: string; newPin: string }) =>
+      api(`/api/v1/auth/badges/${input.id}/pin`, {
+        method: 'POST',
+        body: JSON.stringify({ currentPin: input.currentPin, newPin: input.newPin }),
+      }),
+    onSuccess: () => finishSecuritySignOut(),
+    onError: (reason) =>
+      setError(reason instanceof Error ? reason.message : 'Could not change the card PIN.'),
   });
-
-  useEffect(() => {
-    if (!selectedUserId && users.data?.[0]) setSelectedUserId(users.data[0].id);
-  }, [selectedUserId, users.data]);
-
   const registerPasskey = useMutation({
     mutationFn: async (name: string) => {
       if (!browserSupportsWebAuthn()) throw new Error('This browser does not support passkeys.');
@@ -131,36 +101,6 @@ function SecurityPage() {
       setError(reason instanceof Error ? reason.message : 'Could not remove passkey.'),
   });
 
-  const issueBadge = useMutation({
-    mutationFn: (input: { userId: string; label: string; pin: string; expiresAt?: string }) =>
-      api<IssuedBadge>(`/api/v1/admin/users/${input.userId}/badges`, {
-        method: 'POST',
-        body: JSON.stringify({
-          label: input.label,
-          pin: input.pin,
-          ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
-        }),
-      }),
-    onSuccess: async (badge) => {
-      setError('');
-      setNotice('Badge issued. Print or save it now; its credential is shown only once.');
-      setIssuedBadge(badge);
-      await client.invalidateQueries({ queryKey: ['staff-badges', badge.userId] });
-    },
-    onError: (reason) =>
-      setError(reason instanceof Error ? reason.message : 'Badge issuance failed.'),
-  });
-
-  const revokeBadge = useMutation({
-    mutationFn: (id: string) => api(`/api/v1/admin/badges/${id}`, { method: 'DELETE' }),
-    onSuccess: async () => {
-      setNotice('Badge revoked immediately.');
-      await client.invalidateQueries({ queryKey: ['staff-badges', selectedUserId] });
-    },
-    onError: (reason) =>
-      setError(reason instanceof Error ? reason.message : 'Could not revoke badge.'),
-  });
-
   const changePassword = useMutation({
     mutationFn: (input: { currentPassword: string; newPassword: string }) =>
       api('/api/v1/auth/password/change', {
@@ -190,7 +130,7 @@ function SecurityPage() {
         <div>
           <span className="staff-eyebrow">Identity & access</span>
           <h1>Security</h1>
-          <p>Manage passkeys and revocable credentials for shared staff terminals.</p>
+          <p>Manage your password, personal passkeys and active sessions.</p>
         </div>
       </header>
       {notice ? (
@@ -301,6 +241,88 @@ function SecurityPage() {
           </button>
         </section>
 
+        <section className="staff-panel">
+          <h2>My staff cards</h2>
+          <p>
+            Your hotel administrator issues and replaces staff cards. Change a card PIN here using
+            its current PIN.
+          </p>
+          {ownBadges.isError ? (
+            <p role="alert">{ownBadges.error.message}</p>
+          ) : ownBadges.isLoading ? (
+            <p role="status">Loading your staff cards…</p>
+          ) : ownBadges.data?.filter(
+              (b) => !b.revokedAt && (!b.expiresAt || new Date(b.expiresAt) > new Date()),
+            ).length ? (
+            <form
+              className="compact-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const f = new FormData(event.currentTarget);
+                if (f.get('newPin') !== f.get('confirmPin')) {
+                  setError('PINs must match.');
+                  return;
+                }
+                pinChange.mutate({
+                  id: String(f.get('badgeId')),
+                  currentPin: String(f.get('currentPin')),
+                  newPin: String(f.get('newPin')),
+                });
+              }}
+            >
+              <label>
+                Staff card
+                <select name="badgeId">
+                  {ownBadges.data
+                    .filter(
+                      (b) => !b.revokedAt && (!b.expiresAt || new Date(b.expiresAt) > new Date()),
+                    )
+                    .map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label} · {b.id.slice(0, 8).toUpperCase()}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Current PIN
+                <input
+                  type="password"
+                  name="currentPin"
+                  autoComplete="off"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  required
+                />
+              </label>
+              <label>
+                New PIN
+                <input
+                  type="password"
+                  name="newPin"
+                  autoComplete="new-password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  required
+                />
+              </label>
+              <label>
+                Confirm new PIN
+                <input
+                  type="password"
+                  name="confirmPin"
+                  autoComplete="new-password"
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  required
+                />
+              </label>
+              <button disabled={pinChange.isPending}>Change PIN and sign out</button>
+            </form>
+          ) : (
+            <p>No active staff cards. Ask your hotel administrator if you need badge access.</p>
+          )}
+        </section>
         <section className="staff-panel security-passkeys">
           <div className="panel-heading">
             <div>
@@ -356,131 +378,7 @@ function SecurityPage() {
             </p>
           )}
         </section>
-
-        {canManageBadges ? (
-          <section className="staff-panel security-badges">
-            <div className="panel-heading">
-              <div>
-                <h2>Shared-terminal badges</h2>
-                <p>Issue a QR badge protected by a separate six-digit PIN.</p>
-              </div>
-            </div>
-            {capabilities.data?.badgeEnabled ? (
-              <>
-                <form
-                  className="compact-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const form = new FormData(event.currentTarget);
-                    const expires = String(form.get('expiresAt') ?? '');
-                    issueBadge.mutate({
-                      userId: String(form.get('userId') ?? ''),
-                      label: String(form.get('label') ?? ''),
-                      pin: String(form.get('pin') ?? ''),
-                      ...(expires ? { expiresAt: new Date(expires).toISOString() } : {}),
-                    });
-                  }}
-                >
-                  <label>
-                    Staff member
-                    <select
-                      name="userId"
-                      value={selectedUserId}
-                      onChange={(event) => setSelectedUserId(event.currentTarget.value)}
-                      required
-                    >
-                      {(users.data ?? []).map((entry) => (
-                        <option key={entry.id} value={entry.id}>
-                          {entry.name} · {entry.email}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Badge label
-                    <input name="label" placeholder="Lobby tablet badge" maxLength={80} required />
-                  </label>
-                  <label>
-                    Six-digit PIN
-                    <input
-                      name="pin"
-                      type="password"
-                      inputMode="numeric"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      autoComplete="new-password"
-                      required
-                    />
-                  </label>
-                  <label>
-                    Expires (optional)
-                    <input name="expiresAt" type="datetime-local" />
-                  </label>
-                  <button disabled={issueBadge.isPending || !selectedUserId}>Issue badge</button>
-                </form>
-                <ul className="security-credential-list">
-                  {(badges.data ?? []).map((badge) => (
-                    <li key={badge.id}>
-                      <div>
-                        <strong>{badge.label}</strong>
-                        <span>
-                          {badge.revokedAt
-                            ? 'Revoked'
-                            : badge.expiresAt
-                              ? `Expires ${formatDate(badge.expiresAt)}`
-                              : 'No expiry'}
-                          {badge.lastUsedAt ? ` · Last used ${formatDate(badge.lastUsedAt)}` : ''}
-                        </span>
-                      </div>
-                      {!badge.revokedAt ? (
-                        <button
-                          className="danger-link"
-                          onClick={() => revokeBadge.mutate(badge.id)}
-                        >
-                          Revoke
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <p className="panel-empty">
-                Badge authentication is disabled. Set <code>STAFF_BADGE_AUTH_ENABLED=true</code>{' '}
-                after reviewing the shared-device policy.
-              </p>
-            )}
-          </section>
-        ) : null}
       </div>
-
-      {issuedBadge ? (
-        <section className="staff-panel issued-badge" aria-label="Newly issued staff badge">
-          <div>
-            <span className="staff-eyebrow">Shown once</span>
-            <h2>{issuedBadge.label}</h2>
-            <p>
-              Print this QR code and deliver the PIN separately. Do not place the PIN on the badge.
-            </p>
-            <code>{issuedBadge.credential}</code>
-            <div className="issued-badge__actions">
-              <button onClick={() => void navigator.clipboard.writeText(issuedBadge.credential)}>
-                Copy credential
-              </button>
-              <button onClick={() => window.print()}>Print badge</button>
-              <button className="danger-link" onClick={() => setIssuedBadge(null)}>
-                Hide
-              </button>
-            </div>
-          </div>
-          <img
-            src={issuedBadge.qrCodeDataUrl}
-            width="240"
-            height="240"
-            alt={`QR credential for ${issuedBadge.label}`}
-          />
-        </section>
-      ) : null}
     </main>
   );
 }

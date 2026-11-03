@@ -1,3 +1,4 @@
+import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -13,6 +14,7 @@ export const Route = createFileRoute('/runner')({
 });
 
 interface Outlet {
+  propertyId: string;
   id: string;
   nameI18n: Record<string, string>;
 }
@@ -94,6 +96,12 @@ function RunnerPage() {
   useEffect(() => {
     if (!outletId && outlets.data?.[0]) setOutletId(outlets.data[0].id);
   }, [outletId, outlets.data]);
+  const scopeOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
+  useWorkspaceScope({
+    propertyId: scopeOutlet?.propertyId,
+    outletId: scopeOutlet?.id,
+    outletName: scopeOutlet?.nameI18n.en,
+  });
   const queue = useQuery({
     queryKey: ['runner', outletId],
     queryFn: () => api<RunnerTicket[]>(`/api/v1/staff/outlet/${outletId}/ready-queue`),

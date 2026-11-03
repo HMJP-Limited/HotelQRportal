@@ -1652,3 +1652,10 @@ input {
   text-align: center;
   font-weight: 700;
 }
+
+/* Keep product packshots fully visible at every card width. */
+.menu-card__image[src*='/api/v1/catalog/images/'] {
+  object-fit: contain;
+  background: #fff;
+  padding: 12px;
+}

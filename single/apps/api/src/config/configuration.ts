@@ -1,3 +1,5 @@
+import { StaffAuthThemeSchema } from '@hotelqr/contracts';
+
 export default () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   deploymentMode: process.env.DEPLOYMENT_MODE ?? 'single',
@@ -112,10 +114,9 @@ export default () => ({
   },
 
   staff: {
+    authPropertyId: process.env.STAFF_AUTH_PROPERTY_ID ?? '',
     setupToken: process.env.SUPERADMIN_SETUP_TOKEN ?? '',
-    authTheme: ['aura', 'scan', 'prompt', 'workspace'].includes(process.env.STAFF_AUTH_THEME ?? '')
-      ? process.env.STAFF_AUTH_THEME
-      : 'aura',
+    authTheme: StaffAuthThemeSchema.catch('aura').parse(process.env.STAFF_AUTH_THEME),
     publicOrigin: process.env.STAFF_PUBLIC_ORIGIN ?? '',
     cookieDomain: process.env.STAFF_COOKIE_DOMAIN ?? '',
     webauthnRpId: process.env.STAFF_WEBAUTHN_RP_ID ?? '',

@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -31,6 +32,8 @@ import type {
   CreateTable,
   CurrencyDisplayInput,
   GenerateQrBatch,
+  QrExportFormat,
+  QrPaperSize,
   QrCard,
   UpdateMenuItem,
   UpdateOutlet,
@@ -44,6 +47,11 @@ import type {
 import { buildQrPdf } from './qr-pdf.js';
 import { AuditService } from '../audit/audit.service.js';
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { streamQrArchive } from './qr-archive.js';
+import { QrCardDesignSchema, QrExportFormatSchema, QrPaperSizeSchema } from '@hotelqr/contracts';
+import { artworkBrand, buildQrSvg, renderQrImage } from './qr-artwork.js';
+import { syncProductOutlets } from '../catalog/catalog-inventory.js';
 
 @Injectable()
 export class AdminPropertyService {
@@ -99,7 +107,20 @@ export class AdminPropertyService {
 
   async create(data: CreateProperty, actor?: StaffUserData) {
     if (actor) await this.assertGroupCreationScope(data.groupId, actor);
-    return this.prisma.property.create({ data: data as any });
+    const sibling = data.groupId
+      ? await this.prisma.property.findFirst({
+          where: { groupId: data.groupId },
+          select: { staffPortalTheme: true, staffAuthTheme: true },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        })
+      : null;
+    return this.prisma.property.create({
+      data: {
+        ...data,
+        staffPortalTheme: sibling?.staffPortalTheme ?? 'slate_operations',
+        staffAuthTheme: sibling?.staffAuthTheme ?? null,
+      } as any,
+    });
   }
 
   private async assertGroupCreationScope(groupId: string | undefined, actor: StaffUserData) {
@@ -128,7 +149,13 @@ export class AdminPropertyService {
         );
       }
     }
-    const updated = await this.prisma.property.update({ where: { id }, data: data as any });
+    const update = data.branding
+      ? {
+          ...data,
+          branding: { ...(before.branding as Record<string, unknown> | null), ...data.branding },
+        }
+      : data;
+    const updated = await this.prisma.property.update({ where: { id }, data: update as any });
     await this.audit?.log({
       actorId,
       actorType: 'staff',
@@ -260,7 +287,14 @@ export class AdminOutletService {
         error: { code: 'NOT_FOUND', message: 'Property not found' },
       });
     }
-    return this.prisma.outlet.create({ data: data as any });
+    return this.prisma.$transaction(async (tx) => {
+      const outlet = await tx.outlet.create({ data: data as any });
+      const products = await tx.menuItem.findMany({
+        where: { propertyId: data.propertyId, catalogManaged: true, catalogOutletId: null },
+      });
+      for (const product of products) await syncProductOutlets(tx, product);
+      return outlet;
+    });
   }
 
   async update(id: string, data: UpdateOutlet) {
@@ -356,6 +390,8 @@ export class AdminMenuItemService {
       where: { propertyId },
       include: {
         category: true,
+        stockBalances: true,
+        outletMenuItems: true,
         translations: true,
         modifierGroups: { include: { options: true } },
       },
@@ -371,6 +407,7 @@ export class AdminMenuItemService {
         category: true,
         modifierGroups: { include: { options: true } },
         outletMenuItems: true,
+        stockBalances: true,
       },
     });
     if (!item) {
@@ -381,7 +418,7 @@ export class AdminMenuItemService {
     return item;
   }
 
-  async create(data: CreateMenuItem) {
+  async create(data: CreateMenuItem, actorId?: string) {
     const property = await this.prisma.property.findUnique({ where: { id: data.propertyId } });
     if (!property) {
       throw new NotFoundException({
@@ -390,10 +427,37 @@ export class AdminMenuItemService {
     }
     await this.assertCategory(data.propertyId, data.categoryId ?? null);
     this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
-    return this.prisma.menuItem.create({ data: data as any });
+    if (data.reviewRequired && data.isActive)
+      throw new BadRequestException('Complete the product review before publishing');
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.menuItem.create({ data: data as any });
+      await syncProductOutlets(tx, item);
+      if (item.stockTracked)
+        await tx.stockBalance.upsert({
+          where: { menuItemId_locationKey: { menuItemId: item.id, locationKey: 'shared' } },
+          create: { propertyId: item.propertyId, menuItemId: item.id },
+          update: {},
+        });
+      await tx.auditLog.create({
+        data: {
+          propertyId: item.propertyId,
+          actorId,
+          actorType: 'staff',
+          action: 'catalog.product.created',
+          targetType: 'menu_item',
+          targetId: item.id,
+          after: {
+            sku: item.sku,
+            catalogManaged: item.catalogManaged,
+            catalogOutletId: item.catalogOutletId,
+          },
+        },
+      });
+      return item;
+    });
   }
 
-  async update(id: string, data: UpdateMenuItem) {
+  async update(id: string, data: UpdateMenuItem, actorId?: string) {
     const item = await this.getById(id);
     if (data.categoryId !== undefined) {
       await this.assertCategory(item.propertyId, data.categoryId ?? null);
@@ -405,12 +469,64 @@ export class AdminMenuItemService {
       });
       this.assertAllowedAllergens(data.allergenTags, property.allergenTags);
     }
-    return this.prisma.menuItem.update({ where: { id }, data: data as any });
+    const { expectedRevision, ...changes } = data;
+    if ((data.reviewRequired ?? item.reviewRequired) && (data.isActive ?? item.isActive))
+      throw new BadRequestException('Complete the product review before publishing');
+    return this.prisma.$transaction(async (tx) => {
+      if (
+        changes.stockTracked === false &&
+        (await tx.stockReservation.count({
+          where: { propertyId: item.propertyId, status: 'reserved', balance: { menuItemId: id } },
+        }))
+      )
+        throw new ConflictException(
+          'Fulfill or cancel open stock reservations before disabling tracking',
+        );
+      const updated = await tx.menuItem.updateMany({
+        where: { id, revision: expectedRevision ?? item.revision },
+        data: { ...changes, revision: { increment: 1 } } as any,
+      });
+      if (updated.count !== 1)
+        throw new ConflictException('This product changed. Refresh before saving.');
+      const result = await tx.menuItem.findUniqueOrThrow({ where: { id } });
+      await syncProductOutlets(tx, result);
+      if (changes.imageUrl === null)
+        await tx.productImage.deleteMany({ where: { menuItemId: id } });
+      if (result.stockTracked)
+        await tx.stockBalance.upsert({
+          where: { menuItemId_locationKey: { menuItemId: id, locationKey: 'shared' } },
+          create: { propertyId: item.propertyId, menuItemId: id },
+          update: {},
+        });
+      await tx.auditLog.create({
+        data: {
+          propertyId: item.propertyId,
+          actorId,
+          actorType: 'staff',
+          action: 'catalog.product.updated',
+          targetType: 'menu_item',
+          targetId: id,
+          before: {
+            revision: item.revision,
+            costPriceMinor: item.costPriceMinor,
+            basePriceMinor: item.basePriceMinor,
+            catalogOutletId: item.catalogOutletId,
+          },
+          after: {
+            revision: result.revision,
+            changedFields: Object.keys(changes),
+            costPriceMinor: result.costPriceMinor,
+            basePriceMinor: result.basePriceMinor,
+            catalogOutletId: result.catalogOutletId,
+          },
+        },
+      });
+      return result;
+    });
   }
 
-  async deactivate(id: string) {
-    await this.getById(id);
-    return this.prisma.menuItem.update({ where: { id }, data: { isActive: false } });
+  async deactivate(id: string, actorId?: string) {
+    return this.update(id, { isActive: false }, actorId);
   }
 
   async addTranslation(menuItemId: string, data: CreateMenuItemTranslation, actorId: string) {
@@ -526,8 +642,17 @@ export class AdminOutletMenuService {
         },
       });
     }
+    if (
+      menuItem.catalogManaged &&
+      menuItem.catalogOutletId &&
+      menuItem.catalogOutletId !== outlet.id
+    )
+      throw new BadRequestException('This product is restricted to another outlet');
     return this.prisma.outletMenuItem.create({
       data: {
+        ...(menuItem.catalogManaged && data.priceMinor !== menuItem.basePriceMinor
+          ? { priceOverrideMinor: data.priceMinor }
+          : {}),
         outletId: data.outletId,
         menuItemId: data.menuItemId,
         priceMinor: data.priceMinor,
@@ -547,7 +672,26 @@ export class AdminOutletMenuService {
         error: { code: 'NOT_FOUND', message: 'Outlet menu item not found' },
       });
     }
-    return this.prisma.outletMenuItem.update({ where: { id }, data: data as any });
+    const product = await this.prisma.menuItem.findUniqueOrThrow({
+      where: { id: existing.menuItemId },
+    });
+    if (
+      data.isAvailable &&
+      product.catalogManaged &&
+      product.catalogOutletId &&
+      product.catalogOutletId !== existing.outletId
+    )
+      throw new BadRequestException('This product is restricted to another outlet');
+    return this.prisma.outletMenuItem.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(product.catalogManaged && data.priceMinor !== undefined
+          ? { priceOverrideMinor: data.priceMinor }
+          : {}),
+        revision: { increment: 1 },
+      } as any,
+    });
   }
 
   async remove(id: string) {
@@ -771,6 +915,8 @@ export class AdminUserService {
   }
 
   async assignRole(userId: string, data: AssignRole, actor: StaffUserData) {
+    if (data.role === 'group_admin' && data.outletId)
+      throw new BadRequestException('Hotel super admin access must cover the property');
     await this.assertCanAdministerUser(actor, userId);
     const visiblePropertyIds = await this.visiblePropertyIds(actor);
     if (!visiblePropertyIds.includes(data.propertyId)) {
@@ -799,8 +945,14 @@ export class AdminUserService {
       },
     });
     if (existing) return existing;
-    const assignment = await this.prisma.roleAssignment.create({
-      data: { userId, ...data },
+    const assignment = await this.prisma.$transaction(async (tx) => {
+      const role = await tx.roleAssignment.create({ data: { userId, ...data } });
+      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return role;
     });
     await this.audit?.log({
       actorId: actor.id,
@@ -827,26 +979,44 @@ export class AdminUserService {
     if (existing.role === 'group_admin' && !this.isGroupAdmin(actor)) {
       throw new ForbiddenException('Only a group administrator can remove group administration');
     }
-    if (existing.role === 'property_admin' || existing.role === 'group_admin') {
-      const replacement = await this.prisma.user.count({
-        where: {
-          id: { not: existing.userId },
-          status: 'active',
-          roleAssignments: {
-            some: {
-              propertyId: existing.propertyId,
-              role: { in: ['property_admin', 'group_admin'] },
+    const removed = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      if (existing.role === 'property_admin' || existing.role === 'group_admin') {
+        const replacement = await tx.user.count({
+          where: {
+            id: { not: existing.userId },
+            status: 'active',
+            roleAssignments: {
+              some: {
+                propertyId: existing.propertyId,
+                role: {
+                  in:
+                    existing.role === 'group_admin'
+                      ? ['group_admin']
+                      : ['property_admin', 'group_admin'],
+                },
+                outletId: null,
+              },
             },
           },
-        },
-      });
-      if (!replacement) {
-        throw new ConflictException(
-          'Assign another active administrator before removing this role',
-        );
+        });
+        if (!replacement) {
+          throw new ConflictException(
+            'Assign another active administrator before removing this role',
+          );
+        }
       }
-    }
-    const removed = await this.prisma.roleAssignment.delete({ where: { id: roleAssignmentId } });
+      const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { authVersion: { increment: 1 } },
+      });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId: existing.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return role;
+    });
     await this.audit?.log({
       actorId: actor.id,
       actorType: 'staff',
@@ -925,6 +1095,7 @@ export class AdminUserService {
 
 @Injectable()
 export class AdminQrService {
+  private activeExports = 0;
   private readonly signingSecret: string;
   private readonly guestOrigin: string;
 
@@ -1036,14 +1207,42 @@ export class AdminQrService {
     return response;
   }
 
-  async renderPdf(outletId: string, tokenIds: string[]) {
-    if (tokenIds.length === 0 || tokenIds.length > 500) {
+  async renderPdf(outletId: string, tokenIds: string[], paperSize: QrPaperSize = 'a4') {
+    return this.renderExport(outletId, tokenIds, 'pdf', paperSize);
+  }
+
+  async renderExport(
+    outletId: string,
+    tokenIds: string[],
+    format: QrExportFormat,
+    paperSize: QrPaperSize = 'a4',
+  ) {
+    const { stream, ...metadata } = await this.streamExport(outletId, tokenIds, format, paperSize);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream)
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    return { ...metadata, bytes: chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks) };
+  }
+
+  async streamExport(
+    outletId: string,
+    tokenIds: string[],
+    format: QrExportFormat,
+    paperSize: QrPaperSize = 'a4',
+  ) {
+    QrExportFormatSchema.parse(format);
+    QrPaperSizeSchema.parse(paperSize);
+    if (
+      tokenIds.length === 0 ||
+      tokenIds.length > 500 ||
+      new Set(tokenIds).size !== tokenIds.length
+    ) {
       throw new BadRequestException({
         error: { code: 'INVALID_BATCH', message: 'Select between 1 and 500 QR cards' },
       });
     }
     const records = await this.prisma.qrToken.findMany({
-      where: { id: { in: tokenIds }, outletId, status: 'active' },
+      where: { id: { in: tokenIds }, outletId, status: 'active', revokedAt: null },
       include: { outlet: { include: { property: true } }, room: true, table: true },
     });
     if (records.length !== new Set(tokenIds).size) {
@@ -1054,19 +1253,64 @@ export class AdminQrService {
 
     const first = records[0];
     if (!first) throw new ConflictException('QR batch is empty');
-    const cards = records.map((record) => ({
-      label: record.room
-        ? `Room ${record.room.number}`
-        : record.table
-          ? `Table ${record.table.label}`
-          : this.localisedName(record.outlet.nameI18n),
-      outletName: this.localisedName(record.outlet.nameI18n),
-      placement: record.placement as GenerateQrBatch['placement'],
-      url: this.signedUrl(record.publicRef),
-    }));
+    if (this.activeExports >= 1)
+      throw new ServiceUnavailableException('QR exports are busy. Please try again shortly.');
+    const design = QrCardDesignSchema.parse(first.outlet.property.qrCardDesign);
+    const brand = artworkBrand(first.outlet.property);
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const cards = tokenIds
+      .map((id) => byId.get(id)!)
+      .map((record) => ({
+        label: record.room
+          ? `Room ${record.room.number}`
+          : record.table
+            ? `Table ${record.table.label}`
+            : this.localisedName(record.outlet.nameI18n),
+        outletName: this.localisedName(record.outlet.nameI18n),
+        placement: record.placement as GenerateQrBatch['placement'],
+        url: this.signedUrl(record.publicRef),
+        type: record.roomId
+          ? ('room' as const)
+          : record.tableId
+            ? ('table' as const)
+            : ('outlet' as const),
+      }));
+    this.activeExports++;
+    let started = false,
+      released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        this.activeExports--;
+      }
+    };
+    const produce = async function* () {
+      started = true;
+      try {
+        if (format === 'pdf') {
+          const data = await buildQrPdf(cards, brand, design, paperSize);
+          yield Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+        } else {
+          yield* streamQrArchive(cards, format, async (card) => {
+            const svg = await buildQrSvg(card, brand, design);
+            return format === 'svg' ? Buffer.from(svg) : renderQrImage(svg, format);
+          });
+        }
+      } finally {
+        release();
+      }
+    };
+    const stream = Readable.from(produce(), { objectMode: false, highWaterMark: 64 * 1024 });
+    // A disconnected client may destroy the stream before the generator starts.
+    stream.once('close', () => {
+      if (!started) release();
+    });
+    const fileBase = `hotelqr-${outletId.slice(0, 8)}-${design}-${cards.length}-cards`;
     return {
-      bytes: await buildQrPdf(cards, first.outlet.property.name),
-      fileName: `hotelqr-${outletId.slice(0, 8)}-${records.length}-cards.pdf`,
+      stream,
+      fileName: format === 'pdf' ? `${fileBase}-${paperSize}.pdf` : `${fileBase}-${format}.zip`,
+      design,
+      contentType: format === 'pdf' ? 'application/pdf' : 'application/zip',
     };
   }
 

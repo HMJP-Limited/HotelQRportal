@@ -193,9 +193,13 @@
         "single/apps/api/prisma/migrations/20260905180000_property_integration_config/migration.sql",
         "single/apps/api/src/audit/audit.integration.spec.ts",
         "single/apps/staff/src/routes/setup.tsx",
-        "single/apps/staff/src/routes/team.tsx",
+        "single/apps/superadmin/src/administration/team.tsx",
         "single/apps/staff/src/routes/catalog.tsx",
-        "single/apps/staff/src/routes/audit.tsx"
+        "single/apps/superadmin/src/administration/audit.tsx",
+        "single/apps/api/src/auth/staff-access.controller.ts",
+        "single/apps/api/src/auth/staff-cards.integration.spec.ts",
+        "single/owner-auth-e2e/administration.spec.ts",
+        "docs/staff-access-administration.md"
       ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
     },
@@ -219,7 +223,11 @@
     {
       "key": "fr-sc-verified_local",
       "status": "verified_local",
-      "requirements": ["FR-SC-001", "FR-SC-002", "FR-SC-003"],
+      "requirements": [
+        "FR-SC-001",
+        "FR-SC-002",
+        "FR-SC-003"
+      ],
       "paths": [
         "single/apps/api/src/service/service.integration.spec.ts",
         "single/apps/guest/src/app/orders/[id]/live-order-tracker.tsx"
@@ -266,21 +274,37 @@
         "NFR-PERF-008",
         "NFR-PERF-009"
       ],
-      "paths": ["single/load", "single/lighthouserc.cjs"],
+      "paths": [
+        "single/load",
+        "single/lighthouserc.cjs"
+      ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
     },
     {
       "key": "nfr-perf-not_applicable",
       "status": "not_applicable",
-      "requirements": ["NFR-PERF-005", "NFR-PERF-006"],
-      "paths": ["single/load", "single/lighthouserc.cjs"],
+      "requirements": [
+        "NFR-PERF-005",
+        "NFR-PERF-006"
+      ],
+      "paths": [
+        "single/load",
+        "single/lighthouserc.cjs"
+      ],
       "note": "The SRS row explicitly moves this human-bounded measure to Annex A."
     },
     {
       "key": "nfr-rel-pending_external",
       "status": "pending_external",
-      "requirements": ["NFR-REL-001", "NFR-REL-005", "NFR-REL-006"],
-      "paths": ["single/config/backup", "single/apps/api/src/workers"],
+      "requirements": [
+        "NFR-REL-001",
+        "NFR-REL-005",
+        "NFR-REL-006"
+      ],
+      "paths": [
+        "single/config/backup",
+        "single/apps/api/src/workers"
+      ],
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {
@@ -293,7 +317,10 @@
         "NFR-REL-007",
         "NFR-REL-008"
       ],
-      "paths": ["single/config/backup", "single/apps/api/src/workers"],
+      "paths": [
+        "single/config/backup",
+        "single/apps/api/src/workers"
+      ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
     },
     {
@@ -323,8 +350,15 @@
     {
       "key": "nfr-sec-pending_external",
       "status": "pending_external",
-      "requirements": ["NFR-SEC-010", "NFR-SEC-011", "NFR-SEC-012"],
-      "paths": ["single/config/security", "single/apps/api/src/auth"],
+      "requirements": [
+        "NFR-SEC-010",
+        "NFR-SEC-011",
+        "NFR-SEC-012"
+      ],
+      "paths": [
+        "single/config/security",
+        "single/apps/api/src/auth"
+      ],
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {
@@ -384,14 +418,22 @@
         "NFR-USE-004",
         "NFR-USE-005"
       ],
-      "paths": ["single/e2e", "single/apps/guest/src"],
+      "paths": [
+        "single/e2e",
+        "single/apps/guest/src"
+      ],
       "note": "Implementation and local automated or configuration evidence exist; live/provider claims are separate."
     },
     {
       "key": "nfr-use-not_applicable",
       "status": "not_applicable",
-      "requirements": ["NFR-USE-002"],
-      "paths": ["single/e2e", "single/apps/guest/src"],
+      "requirements": [
+        "NFR-USE-002"
+      ],
+      "paths": [
+        "single/e2e",
+        "single/apps/guest/src"
+      ],
       "note": "The SRS row explicitly moves this human-bounded measure to Annex A."
     },
     {
@@ -437,8 +479,14 @@
     {
       "key": "nfr-maint-pending_external",
       "status": "pending_external",
-      "requirements": ["NFR-MAINT-005", "NFR-MAINT-007"],
-      "paths": ["single/apps/api/src/telemetry", "single/config/fleet"],
+      "requirements": [
+        "NFR-MAINT-005",
+        "NFR-MAINT-007"
+      ],
+      "paths": [
+        "single/apps/api/src/telemetry",
+        "single/config/fleet"
+      ],
       "note": "Implementation/configuration may exist, but the required live, provider, human-review, or operational evidence is unavailable."
     },
     {

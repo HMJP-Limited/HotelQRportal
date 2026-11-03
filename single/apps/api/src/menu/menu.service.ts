@@ -1,3 +1,4 @@
+import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -44,6 +45,7 @@ export class MenuService {
         menuItem: {
           include: {
             category: true,
+            stockBalances: true,
             translations: {
               where: { language: { in: languageFallbacks }, status: 'approved' },
               orderBy: { version: 'desc' },
@@ -60,6 +62,7 @@ export class MenuService {
     });
 
     const items = outletMenuItems
+      .filter((item) => canSellProduct(item.menuItem, item.outletId))
       .filter((item) => item.availability86s.length === 0)
       .filter((item) => {
         const windows = parseItemDayparts(item.availabilityWindows);
@@ -123,6 +126,7 @@ export class MenuService {
         menuItem: {
           include: {
             category: true,
+            stockBalances: true,
             translations: {
               where: {
                 language: { in: this.languageFallbacks(resolvedLanguage) },
@@ -145,6 +149,7 @@ export class MenuService {
               include: {
                 menuItem: {
                   include: {
+                    stockBalances: true,
                     translations: {
                       where: {
                         language: { in: this.languageFallbacks(resolvedLanguage) },
@@ -165,7 +170,7 @@ export class MenuService {
       },
     });
 
-    if (!item) {
+    if (!item || !canSellProduct(item.menuItem, session.outletId)) {
       throw new NotFoundException({
         error: { code: 'ITEM_NOT_FOUND', message: 'Menu item not found' },
       });
@@ -178,6 +183,8 @@ export class MenuService {
         const targetWindows = parseItemDayparts(recommendation.target.availabilityWindows);
         return (
           recommendation.target.isAvailable &&
+          canSellProduct(recommendation.target.menuItem, session.outletId) &&
+          availableStock(recommendation.target.menuItem, recommendation.target) !== 0 &&
           recommendation.target.availability86s.length === 0 &&
           (targetWindows.includes('all_day') || targetWindows.includes(daypart))
         );
@@ -195,6 +202,7 @@ export class MenuService {
       recommendations,
       available:
         item.isAvailable &&
+        availableStock(item.menuItem, item) !== 0 &&
         item.availability86s.length === 0 &&
         (windows.includes('all_day') || windows.includes(daypart)),
       is86d: item.availability86s.length > 0,
@@ -206,12 +214,18 @@ export class MenuService {
   private formatItem(item: any, language: LanguageTag, timeZone: string) {
     const translation = this.translation(item.menuItem.translations, language);
     const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    const description =
+      translation?.description ?? this.localised(item.menuItem.baseDescI18n, language, null);
+    const packageSize = item.menuItem.packageSize?.trim();
+    const guestDescription =
+      packageSize && !description?.toLowerCase().includes(packageSize.toLowerCase())
+        ? [description, packageSize].filter(Boolean).join(' · ')
+        : description;
     return {
       id: item.id,
       menuItemId: item.menuItem.id,
       name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),
-      description:
-        translation?.description ?? this.localised(item.menuItem.baseDescI18n, language, null),
+      description: guestDescription,
       allergenDisclosure: translation?.allergenDisclosure ?? null,
       priceMinor: String(promotion?.priceMinor ?? item.priceMinor),
       regularPriceMinor: String(item.priceMinor),
@@ -240,7 +254,7 @@ export class MenuService {
         : null,
       featured: item.featured,
       kitchenStation: item.kitchenStation,
-      available: true,
+      available: availableStock(item.menuItem, item) !== 0,
       daypart: parseItemDayparts(item.availabilityWindows),
       modifierGroups: item.menuItem.modifierGroups.map((group: any) => ({
         id: group.id,

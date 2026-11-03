@@ -7,7 +7,9 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional, type OnModuleDestroy } from '@nestjs/common';
+import type { OnGatewayInit } from '@nestjs/websockets';
+import { StaffRevocationService } from './staff-revocation.service.js';
 import { WsException } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { PrismaClient } from '@prisma/client';
@@ -35,21 +37,37 @@ import { resolveStaffTenantScope, runWithTenantScope } from '../prisma/tenant-co
  * Reconnecting clients re-sync via the API using revision protocol.
  */
 @WebSocketGateway({ namespace: '/realtime', cors: false })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RealtimeGateway
+  implements OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, OnModuleDestroy
+{
   @WebSocketServer()
   server!: Server;
 
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly sessionSigningSecret: string;
+  private unwatchRevocations?: () => void;
 
   constructor(
     private readonly prisma: PrismaClient,
     private readonly jwt: JwtAuthGuard,
     config: ConfigService,
+    @Optional() private readonly revocations?: StaffRevocationService,
   ) {
     this.sessionSigningSecret =
       config.get<string>('session.signingSecret') ??
       'hotelqr-development-session-secret-change-before-production';
+  }
+
+  afterInit(server: Server) {
+    this.server = server;
+    this.unwatchRevocations = this.revocations?.watch((userId) => {
+      const sockets = this.server.local.in(userId ? `staff-auth:user:${userId}` : 'staff-auth:all');
+      if (userId) sockets.emit('auth.revoked', { reason: 'Staff access changed. Sign in again.' });
+      sockets.disconnectSockets(true);
+    });
+  }
+  onModuleDestroy() {
+    this.unwatchRevocations?.();
   }
 
   async handleConnection(client: Socket) {
@@ -64,13 +82,26 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       ).replace(/^Bearer\s+/i, '');
 
       if (bearer) {
+        if (this.revocations && !this.revocations.isReady())
+          throw new Error('Staff live access is temporarily unavailable');
         const payload = this.jwt.verifyJwt(bearer);
         if (payload.type !== 'access') throw new Error('Access token required');
+        await client.join([`staff-auth:user:${payload.sub}`, 'staff-auth:all']);
+        client.data.staffTokenExpiry = setTimeout(
+          () => {
+            client.emit('auth.refresh');
+            client.disconnect(true);
+          },
+          Math.max(0, payload.exp * 1000 - Date.now()),
+        );
+        client.data.staffTokenExpiry.unref?.();
         const user = await this.prisma.user.findUnique({
           where: { id: payload.sub },
           include: { roleAssignments: true },
         });
         if (!user || user.status !== 'active') throw new Error('Inactive user');
+        if (!Number.isInteger(payload.av) || payload.av !== user.authVersion)
+          throw new Error('Staff session was revoked');
         const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
         client.data.tenantPropertyIds = [...tenantScope.propertyIds];
         await runWithTenantScope(tenantScope.propertyIds, async () => {
@@ -82,7 +113,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
           };
           const authorizedRooms = new Set<string>();
           for (const assignment of user.roleAssignments) {
-            if (['manager', 'property_admin', 'group_admin'].includes(assignment.role)) {
+            if (
+              !assignment.outletId &&
+              ['manager', 'property_admin', 'group_admin'].includes(assignment.role)
+            ) {
               authorizedRooms.add(`manager:${assignment.propertyId}`);
             }
             if (assignment.outletId && assignment.role === 'kitchen') {
@@ -104,7 +138,9 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
               }
             }
           }
-          if (user.roleAssignments.some(({ role }) => role === 'group_admin')) {
+          if (
+            user.roleAssignments.some(({ role, outletId }) => role === 'group_admin' && !outletId)
+          ) {
             const properties = [...tenantScope.propertyIds];
             for (const propertyId of properties) authorizedRooms.add(`manager:${propertyId}`);
             const outlets = await this.prisma.outlet.findMany({
@@ -116,6 +152,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
               authorizedRooms.add(`runner:${outlet.id}`);
             }
           }
+          if (!client.connected) return;
           client.data.auth.rooms = [...authorizedRooms];
           await client.join([...authorizedRooms]);
         });
@@ -144,6 +181,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         await client.join(`guest-outlet:${session.outletId}`);
       }
 
+      if (!client.connected) return;
       this.logger.log({
         event: 'realtime.connected',
         socketId: client.id,
@@ -156,11 +194,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         reason: (error as Error).message,
         correlationId: currentCorrelationId(),
       });
+      if (client.data.staffTokenExpiry) clearTimeout(client.data.staffTokenExpiry);
+      if ((error as Error).message === 'Token expired') client.emit('auth.refresh');
+      else if (['Staff session was revoked', 'Inactive user'].includes((error as Error).message))
+        client.emit('auth.revoked', { reason: 'Staff access changed. Sign in again.' });
       client.disconnect(true);
     }
   }
 
   handleDisconnect(client: Socket) {
+    if (client.data.staffTokenExpiry) clearTimeout(client.data.staffTokenExpiry);
     return runWithCorrelation(this.socketCorrelation(client), () =>
       this.logger.log({
         event: 'realtime.disconnected',
@@ -196,6 +239,8 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   handleLeave(@ConnectedSocket() client: Socket, @MessageBody() data: { room: string }) {
     return runWithCorrelation(this.socketCorrelation(client), () => {
       if (data.room) {
+        if (data.room.startsWith('staff-auth:'))
+          throw new WsException('Staff session rooms cannot be left');
         void client.leave(data.room);
         return { event: 'left', data: correlatedPayload({ room: data.room }) };
       }

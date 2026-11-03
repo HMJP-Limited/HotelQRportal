@@ -1,11 +1,54 @@
 import { io, type Socket } from 'socket.io-client';
-import { accessToken } from './auth.js';
-
+import { accessToken, clearSession } from './auth.js';
+import { refreshStaffAccessToken } from './api.js';
 export function connectStaffRealtime(): Socket {
-  return io('/realtime', {
-    auth: { token: accessToken() },
+  const socket = io('/realtime', {
+    auth: (callback) => callback({ token: accessToken() }),
     transports: ['websocket'],
     reconnection: true,
-    reconnectionDelayMax: 5_000,
+    reconnectionDelayMax: 5000,
   });
+  let retry: ReturnType<typeof setTimeout> | undefined,
+    needsRefresh = false,
+    closed = false;
+  const disconnect = socket.disconnect.bind(socket);
+  socket.disconnect = () => {
+    closed = true;
+    if (retry) clearTimeout(retry);
+    return disconnect();
+  };
+  const again = () => {
+    if (closed || !accessToken()) return;
+    retry = setTimeout(async () => {
+      if (closed || !socket.disconnected || !accessToken()) return;
+      try {
+        if (needsRefresh) {
+          const token = await refreshStaffAccessToken();
+          if (!token) {
+            clearSession();
+            socket.disconnect();
+            window.location.assign('/login');
+            return;
+          }
+          needsRefresh = false;
+        }
+        if (!closed && accessToken()) socket.connect();
+      } catch {
+        again();
+      }
+    }, 2000);
+  };
+  socket.on('auth.refresh', () => {
+    needsRefresh = true;
+  });
+  socket.on('auth.revoked', () => {
+    clearSession();
+    socket.disconnect();
+    window.location.assign('/login');
+  });
+  socket.on('disconnect', (reason) => {
+    if (retry) clearTimeout(retry);
+    if (reason === 'io server disconnect') again();
+  });
+  return socket;
 }

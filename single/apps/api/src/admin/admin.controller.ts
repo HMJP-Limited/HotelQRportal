@@ -12,6 +12,8 @@ import {
   Query,
   Res,
   UseGuards,
+  ParseUUIDPipe,
+  HttpCode,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
 import {
@@ -97,6 +99,15 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { Throttle } from '@nestjs/throttler';
+import {
+  QrDesignPreviewQuerySchema,
+  QrExportQuerySchema,
+  QrPdfQuerySchema,
+  UpdateQrDesignSchema,
+} from '@hotelqr/contracts';
+import type { QrDesignPreviewQuery, QrExportQuery, UpdateQrDesign } from '@hotelqr/contracts';
+import { QrDesignService } from './qr-design.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
@@ -115,6 +126,7 @@ export class AdminController {
     private readonly outletMenuService: AdminOutletMenuService,
     private readonly userService: AdminUserService,
     private readonly qrService: AdminQrService,
+    private readonly qrDesignService: QrDesignService,
     private readonly adminPrivacyService: AdminPrivacyService,
     private readonly locationService: AdminLocationService,
     private readonly auditService: AuditService,
@@ -142,13 +154,13 @@ export class AdminController {
   }
 
   @Get('properties/:id')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   getProperty(@Param('id') id: string) {
     return this.propertyService.getById(id);
   }
 
   @Put('properties/:id')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateProperty(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -158,7 +170,7 @@ export class AdminController {
   }
 
   @Put('properties/:id/currency-display')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateCurrencyDisplay(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -168,7 +180,7 @@ export class AdminController {
   }
 
   @Put('properties/:id/allergen-policy')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateAllergenPolicy(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -178,13 +190,13 @@ export class AdminController {
   }
 
   @Get('properties/:id/retention-policy')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   getRetentionPolicy(@Param('id') id: string) {
     return this.retentionPolicy.get(id);
   }
 
   @Put('properties/:id/retention-policy')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateRetentionPolicy(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -194,13 +206,13 @@ export class AdminController {
   }
 
   @Get('properties/:id/financial-archives')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   listFinancialArchives(@Param('id') id: string) {
     return this.financialArchives.list(id);
   }
 
   @Post('properties/:id/financial-archives/:year')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   createFinancialArchive(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -313,8 +325,11 @@ export class AdminController {
 
   @Post('menu-items')
   @Roles('group_admin', 'property_admin')
-  createMenuItem(@Body(new ZodValidationPipe(CreateMenuItemSchema)) body: CreateMenuItem) {
-    return this.menuItemService.create(body);
+  createMenuItem(
+    @Body(new ZodValidationPipe(CreateMenuItemSchema)) body: CreateMenuItem,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.menuItemService.create(body, user.id);
   }
 
   @Put('menu-items/:id')
@@ -322,8 +337,9 @@ export class AdminController {
   updateMenuItem(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(UpdateMenuItemSchema)) body: UpdateMenuItem,
+    @CurrentUser() user: StaffUserData,
   ) {
-    return this.menuItemService.update(id, body);
+    return this.menuItemService.update(id, body, user.id);
   }
 
   @Delete('menu-items/:id')
@@ -420,55 +436,120 @@ export class AdminController {
   }
 
   // ─── QR Generation ───
+  @Get('properties/:id/qr-design')
+  @Roles('group_admin', 'property_admin')
+  readQrDesign(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: StaffUserData,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    reply.header('Cache-Control', 'private, no-store');
+    return this.qrDesignService.read(id, user);
+  }
+
+  @Post('properties/:id/qr-design')
+  @Roles('group_admin', 'property_admin')
+  @HttpCode(200)
+  updateQrDesign(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: StaffUserData,
+    @Body(new ZodValidationPipe(UpdateQrDesignSchema)) body: UpdateQrDesign,
+  ) {
+    return this.qrDesignService.update(id, body, user);
+  }
+
+  @Get('properties/:id/qr-design/preview')
+  @Roles('group_admin', 'property_admin')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  previewQrDesign(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(QrDesignPreviewQuerySchema)) query: QrDesignPreviewQuery,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    reply.header('Cache-Control', 'private, no-store');
+    return this.qrDesignService.preview(id, query, user);
+  }
+
   @Post('qr/generate')
   @Roles('group_admin', 'property_admin')
-  generateQr(
+  async generateQr(
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(GenerateQrBatchSchema)) body: GenerateQrBatch,
   ) {
+    await this.qrDesignService.authorizeOutlet(body.outletId, user);
     return this.qrService.generateBatch(body, user.id);
   }
 
   @Get('qr/pdf')
   @Roles('group_admin', 'property_admin')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async downloadQrPdf(
-    @Query('outletId') outletId: string,
-    @Query('tokenIds') tokenIds: string,
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(QrPdfQuerySchema)) query: QrExportQuery,
     @Res() reply: FastifyReply,
   ) {
-    const ids = [...new Set((tokenIds ?? '').split(',').filter(Boolean))];
-    const pdf = await this.qrService.renderPdf(outletId, ids);
+    await this.qrDesignService.authorizeOutlet(query.outletId, user);
+    const pdf = await this.qrService.renderPdf(query.outletId, query.tokenIds, query.paperSize);
     reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
-      .send(Buffer.from(pdf.bytes));
+      .header('X-QR-Design', pdf.design)
+      .header('X-QR-Paper-Size', query.paperSize.toUpperCase())
+      .send(Buffer.from(pdf.bytes.buffer, pdf.bytes.byteOffset, pdf.bytes.byteLength));
+  }
+
+  @Get('qr/export')
+  @Roles('group_admin', 'property_admin')
+  @Throttle({ default: { limit: 12, ttl: 60_000 } })
+  async exportQr(
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(QrExportQuerySchema)) query: QrExportQuery,
+    @Res() reply: FastifyReply,
+  ) {
+    await this.qrDesignService.authorizeOutlet(query.outletId, user);
+    const result = await this.qrService.streamExport(
+      query.outletId,
+      query.tokenIds,
+      query.format,
+      query.paperSize,
+    );
+    if (query.format === 'pdf') reply.header('X-QR-Paper-Size', query.paperSize.toUpperCase());
+    return reply
+      .type(result.contentType)
+      .header('Content-Disposition', `attachment; filename="${result.fileName}"`)
+      .header('Cache-Control', 'private, no-store')
+      .header('X-QR-Design', result.design)
+      .send(result.stream);
   }
 
   @Post('qr/rotate')
   @Roles('group_admin', 'property_admin')
-  rotateQr(
+  async rotateQr(
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(RotateQrBatchSchema)) body: RotateQrBatch,
   ) {
+    await this.qrDesignService.authorizeOutlet(body.outletId, user);
     return this.qrService.rotateOutletTokens(body.outletId, user.id);
   }
 
   @Delete('qr/:id')
   @Roles('group_admin', 'property_admin')
-  revokeQr(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
+  async revokeQr(@CurrentUser() user: StaffUserData, @Param('id', new ParseUUIDPipe()) id: string) {
+    await this.qrDesignService.authorizeToken(id, user);
     return this.qrService.revoke(id, user.id);
   }
 
   // ─── Users & Roles ───
   @Get('users')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   listUsers(@CurrentUser() user: StaffUserData) {
     return this.userService.list(user);
   }
 
   @Post('users')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   createUser(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -479,13 +560,13 @@ export class AdminController {
   }
 
   @Get('users/:id/roles')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   getUserRoles(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
     return this.userService.getRoles(id, user);
   }
 
   @Post('users/:id/roles')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   assignRole(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -497,7 +578,7 @@ export class AdminController {
   }
 
   @Delete('users/:id/roles/:roleId')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   removeRole(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -508,7 +589,7 @@ export class AdminController {
   }
 
   @Get('staff')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   staffDirectory(
     @CurrentUser() user: StaffUserData,
     @Query(new ZodValidationPipe(StaffDirectoryQuerySchema)) query: StaffDirectoryQuery,
@@ -517,7 +598,7 @@ export class AdminController {
   }
 
   @Post('staff/invitations')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   createStaffInvitation(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -528,7 +609,7 @@ export class AdminController {
   }
 
   @Patch('staff/:id/profile')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateStaffProfile(
     @CurrentUser() user: StaffUserData,
     @Param('id') id: string,
@@ -538,7 +619,7 @@ export class AdminController {
   }
 
   @Patch('staff/:id/status')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   updateStaffStatus(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -550,7 +631,7 @@ export class AdminController {
   }
 
   @Post('staff/:id/password-reset')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   issueStaffPasswordReset(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -562,7 +643,7 @@ export class AdminController {
   }
 
   @Post('staff/:id/mfa-reset')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   resetStaffMfa(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -574,13 +655,13 @@ export class AdminController {
   }
 
   @Get('staff/:id/sessions')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   listStaffSessions(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
     return this.staffManagement.listSessions(user, id);
   }
 
   @Delete('staff/:id/sessions')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   revokeStaffSessions(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -592,13 +673,13 @@ export class AdminController {
   }
 
   @Get('users/:id/badges')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   listStaffBadges(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
     return this.modernAuth.listBadges(user, id);
   }
 
   @Post('users/:id/badges')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   createStaffBadge(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -610,7 +691,7 @@ export class AdminController {
   }
 
   @Delete('badges/:id')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   revokeStaffBadge(
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
@@ -622,14 +703,14 @@ export class AdminController {
 
   // ─── Immutable audit history ───
   @Get('audit')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   queryAudit(@Query(new ZodValidationPipe(AuditQuerySchema)) query: AuditQuery) {
     return this.auditService.query(query);
   }
 
   // ─── Privacy & data-subject requests ───
   @Get('privacy/consents')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   listConsents(
     @Query('propertyId') propertyId: string,
     @Query('limit') limit?: string,
@@ -639,13 +720,13 @@ export class AdminController {
   }
 
   @Post('privacy/dsar/export')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   exportDsar(@CurrentUser() user: StaffUserData, @Body() body: { userId: string }) {
     return this.adminPrivacyService.exportDsar(body.userId, user);
   }
 
   @Post('privacy/dsar/erase')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   eraseDsar(@CurrentUser() user: StaffUserData, @Body() body: { userId: string; reason: string }) {
     return this.adminPrivacyService.eraseDsar(body.userId, body.reason, user);
   }

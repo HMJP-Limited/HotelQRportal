@@ -1,3 +1,4 @@
+import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
   ConflictException,
@@ -240,22 +241,42 @@ export class ManagerService {
   }
 
   async getLiveBoard(propertyId: string) {
-    const activeOrders = await this.prisma.order.findMany({
-      where: {
-        propertyId,
-        status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] },
-        isSynthetic: false,
-      },
-      include: {
-        outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
-        items: true,
-      },
-      orderBy: { placedAt: 'asc' },
+    const property = await this.prisma.property.findUnique({
+      where: { id: propertyId },
+      select: { timeZone: true },
     });
+    if (!property) throw new NotFoundException('Property not found');
+    const today = this.dateInZone(new Date(), property.timeZone);
+    const { start, end } = this.dayRange(today, property.timeZone);
+    const [activeOrders, completedToday] = await Promise.all([
+      this.prisma.order.findMany({
+        where: {
+          propertyId,
+          status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] },
+          isSynthetic: false,
+        },
+        include: {
+          outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
+          room: { select: { number: true } },
+          table: { select: { label: true } },
+          items: true,
+        },
+        orderBy: { placedAt: 'asc' },
+      }),
+      this.prisma.order.count({
+        where: {
+          propertyId,
+          status: 'delivered',
+          isSynthetic: false,
+          deliveredAt: { gte: start, lt: end },
+        },
+      }),
+    ]);
     const now = Date.now();
     return {
       propertyId,
       totalInFlight: activeOrders.length,
+      completedToday,
       activeOrders: activeOrders.map((order) => {
         const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
         const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
@@ -866,6 +887,13 @@ export class ManagerService {
       const postDelivery = ['delivered', 'completed', 'completed_with_comp'].includes(order.status);
       const newStatus = postDelivery ? 'completed_with_comp' : full ? 'voided' : 'partial_void';
       const completed = await this.prisma.$transaction(async (tx) => {
+        if (newStatus === 'voided')
+          await settleOrderStock(
+            tx,
+            order.id,
+            'release',
+            request.approvedBy ?? request.requestedBy,
+          );
         const updated = await tx.order.updateMany({
           where: { id: order.id, revision: order.revision },
           data: {

@@ -142,6 +142,14 @@ export class AuthService {
 
   async startMfaEnrollment(email: string, password: string) {
     const user = await this.requirePassword(email, password);
+    return this.beginMfaForVerifiedUser(user.id);
+  }
+
+  // Internal first-factor adapters call this only after verifying a password or signed OIDC identity.
+  async beginMfaForVerifiedUser(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== 'active')
+      throw new UnauthorizedException('Staff account is inactive');
     if (user.mfaSecret) throw new BadRequestException('MFA is already enrolled');
     const enrollment = this.mfa.generate(user.email);
     await this.prisma.mfaEnrollment.upsert({
@@ -162,6 +170,28 @@ export class AuthService {
 
   async confirmMfaEnrollment(email: string, password: string, code: string) {
     const user = await this.requirePassword(email, password);
+    return this.completeMfaForVerifiedUser(user.id, code);
+  }
+
+  async validateMfaEnrollment(userId: string, code: string) {
+    const enrollment = await this.prisma.mfaEnrollment.findFirst({
+      where: { userId, expiresAt: { gt: new Date() } },
+    });
+    if (!enrollment || !this.mfa.verify(this.mfa.decrypt(enrollment.secretEnvelope), code)) {
+      await this.recordCredentialFailure(`sso:${userId}`);
+      throw new UnauthorizedException({
+        error: {
+          code: 'INVALID_MFA',
+          message: 'Authenticator code is invalid or enrollment expired',
+        },
+      });
+    }
+  }
+
+  async completeMfaForVerifiedUser(userId: string, code: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== 'active' || user.mfaSecret)
+      throw new UnauthorizedException('Authenticator enrollment is unavailable');
     const enrollment = await this.prisma.mfaEnrollment.findFirst({
       where: { userId: user.id, expiresAt: { gt: new Date() } },
     });

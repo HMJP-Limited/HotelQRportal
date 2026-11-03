@@ -1,3 +1,4 @@
+import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
@@ -150,6 +151,11 @@ function ManagerPage() {
   }, [outletId, outlets.data]);
   const selectedOutlet = outlets.data?.find((outlet) => outlet.id === outletId);
   const propertyId = selectedOutlet?.propertyId ?? outlets.data?.[0]?.propertyId ?? '';
+  useWorkspaceScope({
+    propertyId,
+    outletId: selectedOutlet?.id,
+    outletName: selectedOutlet?.nameI18n.en,
+  });
 
   const board = useQuery({
     queryKey: ['manager-live', propertyId],

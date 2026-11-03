@@ -1,4 +1,13 @@
 import {
+  StaffIdIssueSchema,
+  StaffIdExportSchema,
+  StaffBadgePinSchema,
+  StaffBadgePolicySchema,
+  CorporateSsoConfigSchema,
+  ChangeOwnBadgePinSchema,
+} from './schemas/staff-access.js';
+import { UpdateStaffAuthAppearanceSchema } from './schemas/staff-auth-theme.js';
+import {
   extendZodWithOpenApi,
   OpenAPIRegistry,
   OpenApiGeneratorV3,
@@ -10,6 +19,15 @@ import {
   UpdateSessionLanguageSchema,
 } from './schemas/qr-session.js';
 import { GuestPropertyContextSchema, CurrencyDisplayInputSchema } from './schemas/property.js';
+import { UpdateStaffAppearanceSchema } from './schemas/staff-appearance.js';
+import {
+  QrDesignSettingsSchema,
+  UpdateQrDesignSchema,
+  QrDesignPreviewQuerySchema,
+  QrDesignPreviewSchema,
+  QrExportQuerySchema,
+  QrPdfQuerySchema,
+} from './schemas/qr-design.js';
 import {
   MfaConfirmationSchema,
   MfaEnrollmentSchema,
@@ -186,6 +204,76 @@ const LoyaltyAccountResponseSchema = z.object({
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
 });
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/staff/appearance',
+  tags: ['staff'],
+  summary: 'Read the saved staff portal theme for the authenticated hotel scope',
+  security: adminSecurity,
+  responses: {
+    200: {
+      description: 'Saved theme',
+      content: { 'application/json': { schema: UpdateStaffAppearanceSchema } },
+    },
+    401: { description: 'Authentication required' },
+    403: { description: 'Hotel assignment required' },
+  },
+});
+registry.registerPath({
+  method: 'put',
+  path: '/api/v1/staff/appearance',
+  tags: ['superadmin'],
+  summary: 'Save and audit the active staff theme across the hotel super admin scope',
+  security: adminSecurity,
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateStaffAppearanceSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Theme saved',
+      content: { 'application/json': { schema: UpdateStaffAppearanceSchema } },
+    },
+    400: { description: 'Unsupported theme or unexpected input' },
+    401: { description: 'Authentication required' },
+    403: { description: 'Hotel super admin role required' },
+  },
+});
+
+for (const method of ['get', 'put'] as const) {
+  registry.registerPath({
+    method,
+    path: '/api/v1/staff/auth-appearance',
+    tags: ['superadmin'],
+    summary:
+      method === 'get'
+        ? 'Read the active staff authentication theme'
+        : 'Save and audit the staff authentication theme across the owner hotel scope',
+    security: adminSecurity,
+    ...(method === 'put'
+      ? {
+          request: {
+            body: {
+              required: true,
+              content: { 'application/json': { schema: UpdateStaffAuthAppearanceSchema } },
+            },
+          },
+        }
+      : {}),
+    responses: {
+      200: {
+        description: 'Authentication appearance',
+        content: { 'application/json': { schema: UpdateStaffAuthAppearanceSchema } },
+      },
+      400: { description: 'Unsupported theme or unexpected input' },
+      401: { description: 'Authentication required' },
+      403: { description: 'Hotel super admin role required' },
+    },
+  });
+}
 
 registry.registerPath({
   method: 'get',
@@ -1307,6 +1395,69 @@ registry.registerPath({
   },
 });
 
+for (const method of ['get', 'post'] as const)
+  registry.registerPath({
+    method,
+    path: '/api/v1/admin/properties/{id}/qr-design',
+    tags: ['admin'],
+    security: adminSecurity,
+    summary:
+      method === 'get'
+        ? 'Read the active property QR card design'
+        : 'Change the active property QR card design with optimistic concurrency and audit',
+    request: {
+      params: idParams,
+      ...(method === 'post'
+        ? { body: { content: { 'application/json': { schema: UpdateQrDesignSchema } } } }
+        : {}),
+    },
+    responses: {
+      200: {
+        description: 'Active design and revision',
+        content: { 'application/json': { schema: QrDesignSettingsSchema } },
+      },
+      403: { description: 'Outside administrator scope' },
+      409: { description: 'A newer design choice must be reviewed first' },
+    },
+  });
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/properties/{id}/qr-design/preview',
+  tags: ['admin'],
+  security: adminSecurity,
+  summary: 'Preview a bundled QR design without issuing guest QR tokens',
+  request: { params: idParams, query: QrDesignPreviewQuerySchema },
+  responses: {
+    200: {
+      description: 'Outlined SVG artwork for a clearly marked sample location',
+      content: { 'application/json': { schema: QrDesignPreviewSchema } },
+    },
+  },
+});
+for (const path of ['/api/v1/admin/qr/pdf', '/api/v1/admin/qr/export'])
+  registry.registerPath({
+    method: 'get',
+    path,
+    tags: ['admin'],
+    security: adminSecurity,
+    summary: 'Export scoped active QR cards using the current property design',
+    request: { query: path.endsWith('/pdf') ? QrPdfQuerySchema : QrExportQuerySchema },
+    responses: {
+      200: {
+        description:
+          'A4/A5/A6 PDF (one location per sheet) or 4961 × 6993 px PNG/JPEG or scalable SVG ZIP; private, no-store; X-QR-Design identifies the design and X-QR-Paper-Size the PDF paper',
+        content: {
+          'application/pdf': { schema: z.string().openapi({ format: 'binary' }) },
+          'application/zip': { schema: z.string().openapi({ format: 'binary' }) },
+        },
+      },
+      400: { description: 'Invalid, duplicate or oversized card selection' },
+      403: { description: 'Outside administrator scope' },
+      404: { description: 'A card is missing, revoked or outside the selected outlet' },
+      503: { description: 'The bounded export pool is busy; retry shortly' },
+    },
+  });
+
 registry.registerPath({
   method: 'post',
   path: '/api/v1/staff/orders/{id}/print/retry',
@@ -2177,6 +2328,121 @@ financeOperation(
 
 /** A thin wrapper for callers: an Order response may include a `firs` block — FR-FE-006. */
 registry.register('FirsBlock', FirsBlockSchema);
+
+// QR Admin is the owner-only home of workforce access and configuration.
+function staffAccessOperation(
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+  path: string,
+  summary: string,
+  body?: z.ZodTypeAny,
+  stepUp = false,
+) {
+  registry.registerPath({
+    method,
+    path,
+    tags: ['staff-access'],
+    summary,
+    security: adminSecurity,
+    request: {
+      ...(path.includes('{id}') ? { params: idParams } : {}),
+      ...(stepUp ? { headers: z.object({ 'x-step-up-token': z.string().min(1) }) } : {}),
+      ...(body ? { body: { content: { 'application/json': { schema: body } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Operation completed' },
+      201: { description: 'Resource created or protected file exported' },
+      400: { description: 'Invalid request' },
+      401: { description: 'Authentication required' },
+      403: { description: 'Hotel owner scope or fresh step-up required' },
+    },
+  });
+}
+const accessBase = '/api/v1/superadmin/staff-access';
+staffAccessOperation(
+  'get',
+  `${accessBase}/properties/{id}`,
+  'Read owner-only badge and corporate SSO settings; no client secrets',
+);
+staffAccessOperation(
+  'put',
+  `${accessBase}/properties/{id}/sso`,
+  'Configure Entra ID, Google Workspace, Okta or custom OIDC',
+  CorporateSsoConfigSchema,
+  true,
+);
+staffAccessOperation(
+  'post',
+  `${accessBase}/properties/{id}/sso/test`,
+  'Test saved discovery and signing keys; client verification requires a sign-in',
+);
+staffAccessOperation(
+  'put',
+  `${accessBase}/properties/{id}/badges`,
+  'Enable or disable badge/PIN access',
+  StaffBadgePolicySchema,
+  true,
+);
+staffAccessOperation(
+  'get',
+  `${accessBase}/properties/{id}/cards`,
+  'Page and search issued staff ID cards without credential material',
+);
+staffAccessOperation(
+  'get',
+  `${accessBase}/staff/{id}/cards`,
+  'List a staff member’s ID cards without credential material',
+);
+staffAccessOperation(
+  'post',
+  `${accessBase}/staff/{id}/cards`,
+  'Issue or atomically replace an expiring staff ID card',
+  StaffIdIssueSchema,
+  true,
+);
+staffAccessOperation(
+  'delete',
+  `${accessBase}/staff/{id}/sso`,
+  'Unlink a corporate identity and revoke sessions',
+  z.object({ reason: z.string().min(8).max(500) }),
+  true,
+);
+staffAccessOperation(
+  'patch',
+  `${accessBase}/cards/{id}/pin`,
+  'Reset a staff PIN and revoke sessions',
+  StaffBadgePinSchema,
+  true,
+);
+staffAccessOperation(
+  'delete',
+  `${accessBase}/cards/{id}`,
+  'Revoke a lost card and all staff sessions',
+  z.object({ reason: z.string().min(8).max(500) }),
+  true,
+);
+staffAccessOperation(
+  'get',
+  `${accessBase}/cards/preview`,
+  'Preview a non-credential sample card as SVG',
+);
+staffAccessOperation(
+  'post',
+  `${accessBase}/cards/export`,
+  'Export protected CR80/A4 PDF, 300-dpi PNG, vector SVG or ZIP ID cards',
+  StaffIdExportSchema,
+  true,
+);
+staffAccessOperation(
+  'get',
+  '/api/v1/auth/badges',
+  'List only the signed-in staff member’s card metadata',
+);
+staffAccessOperation(
+  'post',
+  '/api/v1/auth/badges/{id}/pin',
+  'Change an own-card PIN using its current PIN; revoke sessions',
+  ChangeOwnBadgePinSchema,
+);
 
 export const openApiDocument = new OpenApiGeneratorV3(registry.definitions).generateDocument({
   openapi: '3.0.3',

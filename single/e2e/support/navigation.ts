@@ -24,3 +24,24 @@ export async function gotoNamedPage(page: Page, url: string, ready?: Locator) {
   }
   throw lastError;
 }
+
+export async function openStaffWorkspace(page: Page, name: string) {
+  const menu = page.getByRole('button', { name: /^Menu [−+]/ });
+  if ((await menu.isVisible()) && (await menu.getAttribute('aria-expanded')) === 'false')
+    await menu.click();
+  const group = [
+    'Outlet Management',
+    'Destinations',
+    'Dish Library',
+    'Outlet Menus',
+    'Restaurant setup',
+    'Print QR Cards',
+  ].includes(name)
+    ? 'Management'
+    : ['Security', 'Staff team', 'Audit', 'Privacy'].includes(name)
+      ? 'Access & accountability'
+      : 'Operations';
+  const button = page.getByRole('button', { name: group, exact: true });
+  if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+  await page.getByRole('link', { name, exact: true }).click();
+}

@@ -1,0 +1,178 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { PropertyIntegrationConfig, FirsProviderConfigInput } from '@hotelqr/contracts';
+import { ownerApi as api } from '../api.js';
+import { WorkspaceContext, type MutationInput } from './context.js';
+import { SettingsPage } from './settings.js';
+import { integrationValues } from './integration-values.js';
+import type { Property, FinancialArchive } from './types.js';
+export const managementPages = {
+  general: [
+    'Settings',
+    'General Settings',
+    'Hotel identity, guest branding and reservation links.',
+  ],
+  currencies: [
+    'Settings',
+    'Currency Settings',
+    'Activate supported display currencies and maintain rates.',
+  ],
+  allergens: ['Settings', 'Allergen Policy', 'Maintain the allergen standard used by every dish.'],
+  retention: ['Settings', 'Data Retention', 'Manage retention periods and financial archives.'],
+  printers: ['Settings', 'Kitchen Printing', 'Configure the kitchen printer connection.'],
+  providers: ['Payment Settings', 'Payment Providers', 'Manage the hotel payment provider.'],
+  firs: [
+    'Payment Settings',
+    'FIRS eInvoicing',
+    'Configure invoicing, merchant details and transmission.',
+  ],
+  pms: [
+    'Payment Settings',
+    'Room Charges & PMS',
+    'Configure room-charge and property-management connections.',
+  ],
+} as const;
+export type ManagementPage = keyof typeof managementPages;
+export function AdminSettingsWorkspace({
+  page,
+  propertyId,
+}: {
+  page: ManagementPage;
+  propertyId: string;
+}) {
+  const client = useQueryClient();
+  const [savedVersion, setSavedVersion] = useState(0),
+    [dirty, setDirty] = useState(false),
+    [notice, setNotice] = useState('');
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handler);
+    const navigation = (e: Event) => {
+      if (dirty && !window.confirm('Discard unsaved settings?')) e.preventDefault();
+    };
+    window.addEventListener('hotelqr:before-admin-navigation', navigation);
+    return () => {
+      window.removeEventListener('beforeunload', handler);
+      window.removeEventListener('hotelqr:before-admin-navigation', navigation);
+    };
+  }, [dirty]);
+  const property = useQuery({
+    queryKey: ['admin-property', propertyId],
+    queryFn: () => api<Property>(`/api/v1/admin/properties/${propertyId}`),
+    enabled: !!propertyId,
+  });
+  const needsIntegration = ['providers', 'pms', 'printers'].includes(page);
+  const integrationConfig = useQuery({
+    queryKey: ['admin-integration', propertyId],
+    queryFn: () =>
+      api<PropertyIntegrationConfig>(`/api/v1/admin/properties/${propertyId}/integrations`),
+    enabled: !!propertyId && needsIntegration,
+  });
+  const firsConfig = useQuery({
+    queryKey: ['admin-firs-config', propertyId],
+    queryFn: () =>
+      api<FirsProviderConfigInput>(`/api/v1/admin/properties/${propertyId}/integrations/firs`),
+    enabled: !!propertyId && page === 'firs',
+  });
+  const financialArchives = useQuery({
+    queryKey: ['admin-financial-archives', propertyId],
+    queryFn: () =>
+      api<FinancialArchive[]>(`/api/v1/admin/properties/${propertyId}/financial-archives`),
+    enabled: !!propertyId && page === 'retention',
+  });
+  const mutate = useMutation<unknown, Error, MutationInput>({
+    mutationFn: async ({ path, body, method = 'POST', mergeIntegration }) =>
+      api(path, {
+        method,
+        body: JSON.stringify(
+          mergeIntegration
+            ? {
+                ...integrationValues(await api<PropertyIntegrationConfig>(path)),
+                ...(body as object),
+              }
+            : body,
+        ),
+      }),
+    onSuccess: async () => {
+      setDirty(false);
+      setNotice('Changes saved.');
+      setSavedVersion((v) => v + 1);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['admin-property', propertyId] }),
+        client.invalidateQueries({ queryKey: ['admin-integration', propertyId] }),
+        client.invalidateQueries({ queryKey: ['admin-firs-config', propertyId] }),
+        client.invalidateQueries({ queryKey: ['admin-financial-archives', propertyId] }),
+        client.invalidateQueries({ queryKey: ['owner-overview'] }),
+      ]);
+    },
+  });
+  const queries = [
+      property,
+      ...(needsIntegration ? [integrationConfig] : []),
+      ...(page === 'firs' ? [firsConfig] : []),
+      ...(page === 'retention' ? [financialArchives] : []),
+    ],
+    failed = queries.find((q) => q.isError),
+    loading = queries.some((q) => q.isFetching && q.data === undefined),
+    metadata = managementPages[page];
+  return (
+    <div className="owner-page admin-workspace">
+      <header className="staff-page__header">
+        <span className="staff-eyebrow">{metadata[0]}</span>
+        <h1>{metadata[1]}</h1>
+        <p>{metadata[2]}</p>
+      </header>
+      {notice && (
+        <p className="form-success" role="status">
+          {notice}
+        </p>
+      )}
+      {mutate.error && (
+        <p className="form-error" role="alert">
+          {mutate.error.message}
+        </p>
+      )}
+      {failed ? (
+        <section role="alert">
+          <p>{failed.error?.message ?? 'Unable to load settings'}</p>
+          <button onClick={() => void failed.refetch()}>Retry loading</button>
+        </section>
+      ) : loading ? (
+        <p role="status">Loading settings…</p>
+      ) : property.data ? (
+        <WorkspaceContext.Provider
+          value={{
+            propertyId,
+            currentProperty: property.data,
+            integrationConfig,
+            firsConfig,
+            financialArchives,
+            mutate,
+            savedVersion,
+            submit: (handler) => (event) => {
+              event.preventDefault();
+              if (!mutate.isPending) handler(new FormData(event.currentTarget));
+            },
+          }}
+        >
+          <div
+            onChangeCapture={(e) => {
+              if ((e.target as HTMLElement).closest('form')) setDirty(true);
+            }}
+          >
+            <fieldset className="management-editor-fields" disabled={mutate.isPending}>
+              <SettingsPage key={`${page}-${propertyId}`} page={page} />
+            </fieldset>
+          </div>
+        </WorkspaceContext.Provider>
+      ) : (
+        <p>No property is available.</p>
+      )}
+    </div>
+  );
+}

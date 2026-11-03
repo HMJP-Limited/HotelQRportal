@@ -1,3 +1,4 @@
+import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -20,6 +21,7 @@ export const Route = createFileRoute('/kds')({
 });
 
 interface Outlet {
+  propertyId: string;
   id: string;
   nameI18n: Record<string, string>;
   isAcceptingOrders: boolean;
@@ -156,6 +158,11 @@ function KdsPage() {
     },
   });
   const selected = outlets.data?.find((outlet) => outlet.id === outletId);
+  useWorkspaceScope({
+    propertyId: selected?.propertyId,
+    outletId: selected?.id,
+    outletName: selected?.nameI18n.en,
+  });
   const canPause = currentUser()?.roles.some((role) =>
     ['manager', 'property_admin', 'group_admin'].includes(role.role),
   );

@@ -6,6 +6,7 @@ import {
   Post,
   Body,
   Get,
+  Header,
   HttpCode,
   Query,
   Req,
@@ -30,6 +31,7 @@ import {
   MobileStaffLoginSchema,
   MobileStaffRefreshSchema,
   StaffSuperAdminSetupSchema,
+  ChangeOwnBadgePinSchema,
 } from '@hotelqr/contracts';
 import type {
   MfaConfirmation,
@@ -59,6 +61,7 @@ import { ModernAuthService } from './modern-auth.service.js';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { StaffManagementService } from './staff-management.service.js';
 import { StaffSetupService } from './staff-setup.service.js';
+import { StaffAuthThemeService } from './staff-auth-theme.service.js';
 
 @Controller('api/v1/auth')
 export class AuthController {
@@ -69,6 +72,7 @@ export class AuthController {
     private readonly staffManagement: StaffManagementService,
     private readonly staffSetup: StaffSetupService,
     private readonly config: ConfigService,
+    private readonly authThemes: StaffAuthThemeService,
   ) {}
 
   @Public()
@@ -213,8 +217,9 @@ export class AuthController {
 
   @Public()
   @Get('sso/status')
-  ssoStatus() {
-    return this.ssoService.status();
+  @Header('Cache-Control', 'no-store')
+  async ssoStatus() {
+    return { ...(await this.ssoService.status()), theme: await this.authThemes.publicTheme() };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -283,10 +288,9 @@ export class AuthController {
     @Body(new ZodValidationPipe(BadgeLoginSchema)) body: BadgeLogin,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return this.attachRefreshCookie(
-      await this.modernAuth.loginWithBadge(body.credential, body.pin, body.mfaCode),
-      reply,
-    );
+    const session = await this.modernAuth.loginWithBadge(body.credential, body.pin, body.mfaCode);
+    if ('enrollment' in session) return session;
+    return this.attachRefreshCookie(session, reply);
   }
 
   @Public()
@@ -346,7 +350,32 @@ export class AuthController {
   @Public()
   @Get('sso/start')
   async startSso(@Res() reply: FastifyReply) {
-    return reply.redirect(await this.ssoService.start());
+    const start = await this.ssoService.start();
+    reply.setCookie('hqr_sso_browser', start.browser, {
+      path: '/api/v1/auth/sso',
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      maxAge: 600,
+    });
+    return reply.redirect(start.url);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('badges')
+  ownBadges(@CurrentUser() user: StaffUserData) {
+    return this.modernAuth.listOwnBadges(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('badges/:id/pin')
+  ownBadgePin(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(ChangeOwnBadgePinSchema))
+    body: { currentPin: string; newPin: string },
+  ) {
+    return this.modernAuth.changeOwnBadgePin(user.id, id, body.currentPin, body.newPin);
   }
 
   @Public()
@@ -355,12 +384,21 @@ export class AuthController {
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
     @Query('error') providerError: string | undefined,
+    @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
     if (providerError)
       return reply.redirect(`/sso/callback?error=${encodeURIComponent(providerError)}`);
-    const exchangeCode = await this.ssoService.callback(code, state);
-    return reply.redirect(`/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
+    try {
+      const exchangeCode = await this.ssoService.callback(
+        code,
+        state,
+        request.cookies.hqr_sso_browser,
+      );
+      return reply.redirect(`/sso/callback?code=${encodeURIComponent(exchangeCode)}`);
+    } catch {
+      return reply.redirect('/sso/callback?error=verification_failed');
+    }
   }
 
   @Public()
@@ -368,9 +406,22 @@ export class AuthController {
   @HttpCode(200)
   async exchangeSso(
     @Body(new ZodValidationPipe(SsoExchangeSchema)) body: SsoExchange,
+    @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return this.attachRefreshCookie(await this.ssoService.exchange(body.code), reply);
+    const session = await this.ssoService.exchange(
+      body.code,
+      request.cookies.hqr_sso_browser,
+      body.mfaCode,
+    );
+    if ('enrollment' in session) return session;
+    reply.clearCookie('hqr_sso_browser', {
+      path: '/api/v1/auth/sso',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'lax',
+    });
+    return this.attachRefreshCookie(session, reply);
   }
 
   private attachRefreshCookie<T extends { refreshToken: string }>(

@@ -14,7 +14,7 @@ import { IntegrationConfigService } from './integration-config.service.js';
 
 @Controller('api/v1/admin/properties/:id/integrations')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('group_admin', 'property_admin')
+@Roles('group_admin')
 export class IntegrationConfigController {
   constructor(private readonly integrations: IntegrationConfigService) {}
 

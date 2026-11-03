@@ -1,0 +1,662 @@
+/* Workspace: a focused access panel beside a truthful, static overview of the staff portal. */
+.staff-auth-design[data-design='workspace'] {
+  --hq-bg: #f5f7fb;
+  --hq-surface: #fff;
+  --hq-text: #24364b;
+  --hq-muted: #56677a;
+  --hq-line: #d3dfeb;
+  --hq-accent: #285c9e;
+  --hq-on-accent: #fff;
+  --hq-soft: #edf3fb;
+  --hq-radius: 10px;
+  --hq-control: 48px;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 24px 32px 18px !important;
+  background: var(--hq-bg);
+  color: var(--hq-text);
+  color-scheme: light;
+}
+.workspace-auth .workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding-bottom: 24px;
+}
+.workspace-auth .workspace-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.workspace-auth .workspace-monogram {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border: 1px solid #d5e1ef;
+  border-radius: 11px;
+  background: #e8eff8;
+  color: #315d92;
+  font-size: 13px;
+  font-weight: 700;
+}
+.workspace-auth .workspace-brand strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.workspace-auth .workspace-brand > div > span {
+  display: block;
+  color: var(--hq-muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.workspace-auth .staff-locale-select {
+  flex: none;
+}
+.workspace-auth .staff-locale-select select {
+  width: 112px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+  color: var(--hq-text);
+  font-size: 13px;
+  opacity: 1;
+}
+.workspace-auth .workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 1;
+  border: 1px solid #dce4ef;
+  border-radius: 24px;
+  overflow: clip;
+  background: #fff;
+  box-shadow: 0 8px 32px #23395104;
+}
+.workspace-auth .workspace-access {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 36px 40px;
+}
+.workspace-auth .hq-content.workspace-form {
+  width: 100%;
+  max-width: 410px;
+  padding: 0;
+  margin: 0;
+}
+.workspace-auth .workspace-form__heading {
+  margin-bottom: 24px;
+}
+.workspace-auth .workspace-form__heading h1 {
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  font-weight: 600;
+  margin: 10px 0;
+}
+.workspace-auth .hq-kicker {
+  font-size: 10px;
+  color: #547296;
+  letter-spacing: 1.3px;
+  font-weight: 600;
+}
+.workspace-auth .workspace-form__heading .hq-intro {
+  font-size: 14px;
+  line-height: 1.65;
+  margin-bottom: 0 !important;
+}
+.workspace-auth .workspace-story {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 26px;
+  min-width: 0;
+  min-height: 650px;
+  padding: 40px 36px;
+  background:
+    radial-gradient(ellipse at 95% 2%, #dae8fc, transparent 65%),
+    linear-gradient(145deg, #edf4fc, #edf3f9 62%, #e5eff8);
+  border-left: 1px solid #dce4ef;
+  overflow: clip;
+}
+.workspace-auth .workspace-story::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  border: 1px solid #bfd0e760;
+  right: -240px;
+  bottom: -190px;
+}
+.workspace-auth .workspace-story__copy {
+  max-width: 410px;
+  width: 100%;
+}
+.workspace-auth .workspace-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: #4f6a87;
+}
+.workspace-auth .workspace-story h2 {
+  color: #223f60;
+  font-size: clamp(32px, 3vw, 40px);
+  line-height: 1.17;
+  letter-spacing: -1.35px;
+  font-weight: 550;
+  margin: 20px 0 18px;
+}
+.workspace-auth .workspace-story h2 > span {
+  color: #4775a9;
+}
+.workspace-auth .workspace-story__copy > p {
+  color: #526b85;
+  font-size: 14px;
+  line-height: 1.8;
+  max-width: 42ch;
+}
+.workspace-auth .workspace-illustration {
+  position: relative;
+  width: 100%;
+  max-width: 410px;
+  padding: 10px 12px 28px 0;
+}
+.workspace-auth .workspace-illustration__window {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #b8cde3;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow:
+    0 14px 32px #446e9820,
+    0 2px 4px #446e9809;
+}
+.workspace-auth .workspace-illustration__window::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 12px -12px -12px 12px;
+  border: 1px solid #c0d4e8;
+  border-radius: 15px;
+  background: #e1ecf8;
+}
+.workspace-auth .workspace-illustration__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2eaf3;
+  border-radius: 15px 15px 0 0;
+  background: #f9fbfe;
+}
+.workspace-auth .workspace-illustration__toolbar > span {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: #c3d1e2;
+}
+.workspace-auth .workspace-illustration__toolbar small {
+  color: #7488a0;
+  font-size: 8px;
+  letter-spacing: 0.7px;
+  margin-left: auto;
+}
+.workspace-auth .workspace-illustration__body {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+}
+.workspace-auth .workspace-illustration__rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 19px;
+  padding: 16px 8px;
+  border-right: 1px solid #e2eaf3;
+  background: #f9fbfe;
+  border-radius: 0 0 0 15px;
+  color: #7c95af;
+}
+.workspace-auth .workspace-illustration__rail > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: #deebf8;
+  color: #355f8e;
+  font-size: 9px;
+  font-weight: 700;
+}
+.workspace-auth .workspace-illustration__rail > svg {
+  width: 14px;
+  height: 14px;
+}
+.workspace-auth .workspace-illustration__content {
+  padding: 20px 16px 16px;
+  background: #fff;
+  border-radius: 0 0 15px 0;
+}
+.workspace-auth .workspace-illustration__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #355273;
+}
+.workspace-auth .workspace-illustration__heading svg {
+  width: 16px;
+  height: 16px;
+  color: #7792af;
+}
+.workspace-auth .workspace-illustration__content > p {
+  color: #8091a5;
+  font-size: 10px;
+  margin-top: 5px;
+}
+.workspace-auth .workspace-illustration__tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0;
+}
+.workspace-auth .workspace-illustration__tiles > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 11px;
+  border: 1px solid #dce7f3;
+  border-radius: 9px;
+  background: #f1f6fc;
+  padding: 11px 8px;
+  min-height: 76px;
+}
+.workspace-auth .workspace-illustration__tiles > div:nth-child(2) {
+  background: #f1f7f4;
+  border-color: #dce9e2;
+}
+.workspace-auth .workspace-illustration__tiles > div:nth-child(3) {
+  background: #faf6ee;
+  border-color: #ece3d1;
+}
+.workspace-auth .workspace-illustration__tiles svg {
+  width: 16px;
+  height: 16px;
+  color: #6281a1;
+}
+.workspace-auth .workspace-illustration__tiles span {
+  color: #627a94;
+  font-size: 9px;
+  line-height: 1.4;
+}
+.workspace-auth .workspace-illustration__rows {
+  display: grid;
+  gap: 8px;
+}
+.workspace-auth .workspace-illustration__rows > i {
+  display: block;
+  height: 6px;
+  background: #edf1f7;
+  border-radius: 3px;
+}
+.workspace-auth .workspace-illustration__rows > i:nth-child(2) {
+  width: 88%;
+}
+.workspace-auth .workspace-illustration__rows > i:nth-child(3) {
+  width: 65%;
+}
+.workspace-auth .workspace-illustration__privacy {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 20px;
+  color: #7490aa;
+  font-size: 8px;
+  letter-spacing: 0.7px;
+}
+.workspace-auth .workspace-illustration__privacy svg {
+  width: 12px;
+  height: 12px;
+}
+.workspace-auth .workspace-illustration__identity {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  bottom: 5px;
+  right: 0;
+  min-height: 40px;
+  padding: 10px 14px;
+  border: 1px solid #c6d8ea;
+  border-radius: 10px;
+  background: #fff;
+  color: #54749a;
+  font-size: 12px;
+  box-shadow: 0 6px 16px #446e9810;
+}
+.workspace-auth .workspace-illustration__identity svg {
+  width: 16px;
+  height: 16px;
+}
+.workspace-auth .workspace-story__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 410px;
+  width: 100%;
+  color: #506a85;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.workspace-auth .workspace-story__note > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+}
+.workspace-auth .staff-login-form {
+  gap: 16px;
+}
+.workspace-auth .staff-auth-field {
+  color: #405971;
+  font-size: 13px;
+  font-weight: 550;
+}
+.workspace-auth .staff-auth-field input {
+  font-size: 16px;
+  min-height: 48px;
+  background: #fff;
+}
+.workspace-auth .staff-auth-field input:hover {
+  border-color: #9bb4ce;
+}
+.workspace-auth .staff-auth-submit {
+  min-height: 48px;
+  font-weight: 600;
+}
+.workspace-auth .staff-auth-submit:hover:not(:disabled) {
+  background: #204d85;
+  border-color: #204d85;
+}
+.workspace-auth .staff-auth-passkey {
+  min-height: 48px;
+  background: #f4f8fd;
+  border-color: #d4e1f0;
+  color: #345e91;
+}
+.workspace-auth .staff-auth-passkey > span:nth-child(2) {
+  font-size: 14px;
+  font-weight: 550;
+}
+.workspace-auth .staff-auth-passkey__glyph {
+  color: #527ba8;
+}
+.workspace-auth .staff-auth-divider {
+  color: #5c718b;
+  font-size: 12px;
+}
+.workspace-auth .staff-auth-method {
+  color: #3e699d;
+  font-size: 13px;
+}
+.workspace-auth .staff-auth-sso {
+  color: #476589;
+  font-size: 13px;
+  opacity: 1;
+}
+.workspace-auth .workspace-form__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #e5ebf3;
+  color: #5c718b;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.workspace-auth .workspace-form__security svg {
+  width: 14px;
+  height: 14px;
+}
+.workspace-auth .workspace-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: 1360px;
+  width: 100%;
+  margin: 0 auto;
+  padding-top: 20px;
+  color: #5c718b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.workspace-auth .staff-badge-capture {
+  background: #f4f8fd;
+  border-color: #c3d6ea;
+}
+.workspace-auth .staff-badge-capture button {
+  position: static;
+  z-index: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: #fff;
+  border: 1px solid var(--hq-line);
+  border-radius: 9px;
+  color: #426d9e;
+  font-size: 13px;
+}
+.workspace-auth .staff-mfa-account {
+  padding: 10px 12px;
+  background: #f0f5fb;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.workspace-auth .staff-auth-enrollment {
+  padding: 12px;
+  background: #f7faff;
+}
+.workspace-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+}
+.workspace-auth .staff-auth-enrollment a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 12px;
+}
+.workspace-auth .staff-mfa-help {
+  color: #61758d;
+  font-size: 12px;
+}
+.workspace-auth .staff-setup-closed {
+  padding: 16px;
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+  background: #f3f7fc;
+  color: var(--hq-text);
+}
+.workspace-auth .staff-setup-closed p {
+  color: var(--hq-muted);
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.workspace-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--hq-accent);
+  color: #fff;
+  border-radius: 9px;
+  text-decoration: none;
+}
+.workspace-auth .auth-card p[role='alert'] {
+  color: #9d2630;
+}
+.workspace-auth .auth-recovery-confirm {
+  min-height: 44px;
+  margin-block: 4px;
+}
+.workspace-auth .staff-recovery-codes__list {
+  background: #f7faff;
+}
+.workspace-auth .hq-preview-notice {
+  background: #f0f5fc;
+  border: 1px solid #e0e9f6;
+  font-size: 11px;
+}
+@media (max-width: 1100px) {
+  .workspace-auth .workspace-access {
+    padding: 32px;
+  }
+  .workspace-auth .workspace-story {
+    padding: 32px 28px;
+  }
+  .workspace-auth .workspace-story h2 {
+    font-size: 34px;
+  }
+  .workspace-auth .workspace-story__copy > p {
+    font-size: 13px;
+  }
+  .workspace-auth .workspace-illustration__content {
+    padding: 16px 12px;
+  }
+  .workspace-auth .workspace-illustration__tiles {
+    gap: 6px;
+  }
+  .workspace-auth .workspace-illustration__tiles > div {
+    padding: 10px 6px;
+  }
+}
+@media (max-width: 1000px) {
+  .staff-auth-design[data-design='workspace'] {
+    padding: 24px !important;
+  }
+  .workspace-auth .workspace-layout {
+    display: block;
+    max-width: 520px;
+    flex: none;
+    margin-block: auto;
+    border-radius: 20px;
+  }
+  .workspace-auth .workspace-story {
+    display: none;
+  }
+  .workspace-auth .workspace-access {
+    padding: 32px;
+  }
+  .workspace-auth .hq-content.workspace-form {
+    padding: 0 !important;
+    margin: 0;
+    background: transparent !important;
+    border: 0 !important;
+    max-width: 410px;
+  }
+  .workspace-auth .workspace-footer {
+    justify-content: center;
+    text-align: center;
+    padding-top: 24px;
+  }
+  .workspace-auth .workspace-footer > span:first-child {
+    display: none;
+  }
+  .workspace-auth .workspace-header {
+    padding-bottom: 24px;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='workspace'] {
+    padding: 16px !important;
+  }
+  .workspace-auth .workspace-header {
+    gap: 16px;
+    align-items: flex-start;
+    padding-bottom: 20px;
+  }
+  .workspace-auth .workspace-brand {
+    gap: 9px;
+  }
+  .workspace-auth .workspace-brand strong {
+    font-size: 12px;
+  }
+  .workspace-auth .workspace-brand > div > span {
+    font-size: 11px;
+  }
+  .workspace-auth .workspace-monogram {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    font-size: 12px;
+  }
+  .workspace-auth .staff-locale-select select {
+    width: 88px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .workspace-auth .workspace-layout {
+    margin-block: 0 auto;
+    border-radius: 16px;
+  }
+  .workspace-auth .workspace-access {
+    padding: 24px 20px;
+  }
+  .workspace-auth .workspace-form__heading h1 {
+    font-size: 28px;
+  }
+  .workspace-auth .workspace-form__heading .hq-intro {
+    font-size: 13px;
+  }
+  .workspace-auth .workspace-form__security {
+    font-size: 11px;
+  }
+  .workspace-auth .staff-auth-passkey > span:nth-child(2) {
+    font-size: 13px;
+  }
+  .workspace-auth .workspace-footer {
+    font-size: 11px;
+    padding-top: 20px;
+  }
+  .workspace-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .workspace-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.workspace-auth .hq-preview-notice a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

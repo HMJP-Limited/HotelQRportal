@@ -1,3 +1,4 @@
+import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { DeliveryExceptionInput } from '@hotelqr/contracts';
@@ -852,6 +853,21 @@ export class StaffService {
       exception = await this.prisma.$transaction(async (tx) => {
         const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
         const adjustment = input.type === 'missing' ? this.missingAdjustment(fresh, item) : null;
+        await settleStockReservation(
+          tx,
+          item.id,
+          'fulfill',
+          actorId,
+          `Delivery ${input.type}: ${input.reason}. Record a physical return separately if recovered.`,
+        );
+        if (input.type === 'substituted')
+          await reserveStockLine(
+            tx,
+            fresh,
+            input.substituteOutletMenuItemId!,
+            `${item.id}:substitute`,
+            item.quantity,
+          );
         const created = await tx.deliveryException.create({
           data: {
             orderId,

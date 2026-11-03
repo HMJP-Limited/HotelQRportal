@@ -2,7 +2,7 @@
   "name": "hotelqr-platform",
   "version": "0.0.1",
   "private": true,
-  "description": "Hotel QR Code Ordering Platform — single-tenant per-hotel (Nigeria launch market). See ../docs-single/README.md.",
+  "description": "Hotel QR Code Ordering Platform \u2014 single-tenant per-hotel (Nigeria launch market). See ../docs-single/README.md.",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=22.13.0 <23"
@@ -10,7 +10,7 @@
   "pnpm": {
     "overrides": {
       "ajv@8.12.0": "8.20.0",
-      "fastify": "^5.12.1",
+      "fastify": "5.12.6",
       "fast-xml-parser": "^5.5.6",
       "glob@10.4.5": "10.5.0",
       "picomatch@4.0.1": "4.0.7",
@@ -20,7 +20,24 @@
       "tmp@0.0.33": "0.2.7",
       "tmp@0.1.0": "0.2.7",
       "webpack@5.97.1": "5.104.1",
-      "uuid": "^14.0.0"
+      "uuid": "^14.0.0",
+      "fflate": "0.8.3",
+      "fast-uri@3": "3.1.9",
+      "fast-uri@4": "4.2.3",
+      "js-yaml@5": "5.4.1",
+      "brace-expansion@2": "2.1.7",
+      "engine.io": "6.6.10",
+      "@nestjs/platform-fastify": "11.2.4",
+      "@grpc/grpc-js@1": "1.14.5",
+      "source-map-js": "1.2.2",
+      "compression": "1.8.2",
+      "fast-copy@4": "4.1.0",
+      "sharp": "0.35.5",
+      "shell-quote": "1.11.0",
+      "postcss-selector-parser@6": "6.1.5",
+      "seroval": "1.6.11",
+      "systeminformation": "5.33.16",
+      "brace-expansion@5": "5.0.12"
     }
   },
   "scripts": {
@@ -38,7 +55,10 @@
     "license:check": "license-checker --production --excludePrivatePackages --failOn 'GPL-2.0;GPL-3.0;AGPL-3.0;AGPL-3.0-only;AGPL-3.0-or-later;SSPL-1.0;RSALv2;BUSL-1.1'",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
-    "clean": "turbo run clean && rimraf node_modules"
+    "clean": "turbo run clean && rimraf node_modules",
+    "test:owner-auth": "pnpm --filter @hotelqr/superadmin build && playwright test --config owner-auth.playwright.config.ts",
+    "test:staff-workspaces": "pnpm --filter @hotelqr/staff build && playwright test --config staff-workspaces.playwright.config.ts",
+    "test:auth-responsive": "pnpm --filter @hotelqr/staff build && pnpm --filter @hotelqr/superadmin build && playwright test --config auth-responsive.playwright.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",

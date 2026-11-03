@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
 import { readFile } from 'node:fs/promises';
 import { signInStaff } from './support/staff-auth.js';
-import { gotoNamedPage } from './support/navigation.js';
+import { gotoNamedPage, openStaffWorkspace } from './support/navigation.js';
 
 const prisma = new PrismaClient({
   datasources: {
@@ -61,7 +61,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
 
 test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
   await signInStaff(page);
-  await page.getByRole('link', { name: 'Manager' }).click();
+  await openStaffWorkspace(page, 'Manager');
   const locale = page.locator('.staff-locale-select select');
   await locale.selectOption('fr');
   await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
@@ -153,9 +153,9 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
 
 test('M-1 staff can authenticate and open the catalog workspace', async ({ page }) => {
   await signInStaff(page);
-  await expect(page.getByRole('heading', { name: /Welcome/ })).toBeVisible();
-  await page.getByRole('link', { name: 'Catalog & QR' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Catalog & QR' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
+  await openStaffWorkspace(page, 'Outlet Management');
+  await expect(page.getByRole('heading', { level: 1, name: 'Outlet Management' })).toBeVisible();
   const property = page.getByRole('combobox', { name: 'Property', exact: true });
   await expect(property).toContainText('Hotel');
   await expect(property.locator('option')).toHaveCount(1);
@@ -167,7 +167,7 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
   let outletId = '';
   try {
     await signInStaff(page);
-    await page.getByRole('link', { name: 'Kitchen' }).click();
+    await openStaffWorkspace(page, 'Kitchen');
     await expect(page.getByRole('heading', { name: 'Live tickets' })).toBeVisible();
     await expect(page.getByLabel('Outlet')).not.toHaveValue('');
     outletId = await page.getByLabel('Outlet').inputValue();
@@ -201,7 +201,7 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
   if (!email) throw new Error('Bootstrap email is required');
   try {
     await signInStaff(page);
-    await page.getByRole('link', { name: 'Manager' }).click();
+    await openStaffWorkspace(page, 'Manager');
     await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
     const dashboardLocale = page.locator('.staff-locale-select select');
     await dashboardLocale.selectOption('fr');

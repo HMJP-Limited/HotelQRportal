@@ -1,0 +1,413 @@
+/* Ivory Identity: the hotel identity belongs to a single warm, focused account card. */
+.staff-auth-design[data-design='ivory'] {
+  --hq-bg: #f6f3eb;
+  --hq-surface: #fffefb;
+  --hq-text: #353e35;
+  --hq-muted: #61695c;
+  --hq-line: #d6dbce;
+  --hq-accent: #3d4d40;
+  --hq-on-accent: #fff;
+  --hq-soft: #f0f2e9;
+  --hq-radius: 9px;
+  --hq-control: 48px;
+  display: flex !important;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 40px !important;
+  color-scheme: light;
+  color: var(--hq-text);
+  background: radial-gradient(ellipse at 50% 16%, #ebe4d666, transparent 58%), var(--hq-bg);
+}
+.ivory-auth .ivory-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 24px 0;
+}
+.ivory-auth .ivory-topbar > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #626c5d;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ivory-auth .ivory-topbar > span svg {
+  width: 18px;
+  height: 18px;
+  color: #667455;
+}
+.ivory-auth .staff-locale-select {
+  flex: none;
+}
+.ivory-auth .staff-locale-select select {
+  min-height: 44px;
+  width: 112px;
+  padding: 8px 12px;
+  color: var(--hq-text);
+  background: #fffefb;
+  border: 1px solid var(--hq-line);
+  border-radius: 9px;
+  font-size: 13px;
+  opacity: 1;
+}
+.ivory-auth .ivory-access {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  width: 100%;
+  padding: 20px 0 32px;
+}
+.ivory-auth .ivory-card {
+  width: 100%;
+  max-width: 480px;
+  background: #fffefb;
+  border: 1px solid #dcdccf;
+  border-radius: 20px;
+  box-shadow: 0 10px 36px #514e3b0c;
+}
+.ivory-auth .ivory-identity {
+  padding: 24px 30px;
+  border-bottom: 1px solid #d9d8c5;
+  border-radius: 19px 19px 0 0;
+  background: #eee9dd;
+}
+.ivory-auth .ivory-brand {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+}
+.ivory-auth .ivory-monogram {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 54px;
+  flex: none;
+  border: 1px solid #bfbda6;
+  border-radius: 17px 17px 10px 10px;
+  color: #4e5b43;
+  background: #fffdf5;
+  font-size: 13px;
+  font-weight: 650;
+}
+.ivory-auth .ivory-brand__label {
+  display: block;
+  margin-bottom: 6px;
+  color: #606149;
+  font-size: 9px;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+}
+.ivory-auth .ivory-brand strong {
+  display: block;
+  color: #3e4938;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ivory-auth .ivory-brand__portal {
+  display: block;
+  margin-top: 3px;
+  color: #59634f;
+  font-size: 12px;
+}
+.ivory-auth .hq-content.ivory-content {
+  width: 100%;
+  max-width: none;
+  padding: 28px 30px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ivory-auth .ivory-card__heading {
+  margin-bottom: 24px;
+}
+.ivory-auth .hq-kicker {
+  color: #606f52;
+  font-size: 10px;
+  font-weight: 550;
+  letter-spacing: 1.2px;
+}
+.ivory-auth .ivory-card__heading h1 {
+  margin: 12px 0 10px;
+  font-size: 30px;
+  font-weight: 550;
+  line-height: 1.2;
+  letter-spacing: -0.8px;
+}
+.ivory-auth .ivory-card__heading .hq-intro {
+  margin-bottom: 0 !important;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.ivory-auth .staff-login-form,
+.ivory-auth .staff-auth-credentials {
+  gap: 14px;
+}
+.ivory-auth .staff-auth-field {
+  color: #4b5c46;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ivory-auth .staff-auth-field input,
+.ivory-auth .staff-activation__card input {
+  min-height: 48px;
+  font-size: 16px;
+  background: #fffefb;
+  border-color: #bdcbb5;
+}
+.ivory-auth .staff-auth-field input:hover {
+  border-color: #829775;
+}
+.ivory-auth .staff-auth-submit {
+  min-height: 48px;
+  font-weight: 600;
+}
+.ivory-auth .staff-auth-submit:hover:not(:disabled) {
+  background: #2d3e31;
+  border-color: #2d3e31;
+}
+.ivory-auth .staff-auth-passkey {
+  min-height: 48px;
+  color: #475d40;
+  background: #f2f4eb;
+  border-color: #d2ddc6;
+}
+.ivory-auth .staff-auth-passkey > span:nth-child(2) {
+  font-size: 14px;
+  font-weight: 500;
+}
+.ivory-auth .staff-auth-passkey__glyph {
+  color: #637c52;
+}
+.ivory-auth .staff-auth-divider {
+  color: #67735e;
+  font-size: 12px;
+}
+.ivory-auth .staff-auth-method,
+.ivory-auth .staff-auth-sso {
+  color: #526b44;
+  font-size: 13px;
+  opacity: 1;
+}
+.ivory-auth .ivory-card__security {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e3e7d9;
+  color: #64745a;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.ivory-auth .ivory-card__security svg {
+  width: 14px;
+  height: 14px;
+}
+.ivory-auth .ivory-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+  padding: 12px 0 24px;
+  color: #6a715e;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.ivory-auth .staff-badge-capture {
+  background: #f2f5e9;
+  border-color: #c2d0af;
+}
+.ivory-auth .staff-badge-capture button {
+  position: static;
+  z-index: auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  background: #fffefb;
+  color: #4c6540;
+  border: 1px solid #bbcda9;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.ivory-auth .staff-mfa-account {
+  padding: 10px 12px;
+  background: #f0f4e7;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.ivory-auth .staff-auth-enrollment {
+  padding: 12px;
+  background: #f7f9f0;
+}
+.ivory-auth .staff-auth-enrollment img {
+  width: min(100%, 208px);
+}
+.ivory-auth .staff-auth-enrollment a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 12px;
+}
+.ivory-auth .staff-mfa-help {
+  color: var(--hq-muted);
+  font-size: 12px;
+}
+.ivory-auth .staff-setup-closed {
+  padding: 16px;
+  background: #f5f4e9;
+  border: 1px solid var(--hq-line);
+  border-radius: 10px;
+}
+.ivory-auth .staff-setup-closed p {
+  color: var(--hq-muted);
+  font-size: 14px;
+  margin-bottom: 14px;
+}
+.ivory-auth .staff-setup-closed a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+  color: #fff;
+  background: var(--hq-accent);
+  border-radius: 9px;
+  text-decoration: none;
+}
+.ivory-auth .auth-card .form-error,
+.ivory-auth .staff-activation__card .form-error {
+  color: #9d2630;
+}
+.ivory-auth .auth-recovery-confirm {
+  min-height: 44px;
+  margin-block: 4px;
+}
+.ivory-auth .staff-recovery-codes__list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 4px 0;
+  background: #f7f9f0;
+}
+.ivory-auth .staff-recovery-codes__actions {
+  margin-bottom: 0;
+}
+.ivory-auth[data-screen='recovery'] .ivory-content h1 {
+  margin: 0;
+}
+.ivory-auth .hq-preview-notice {
+  color: #596e4a;
+  background: #f1f5e8;
+  border: 1px solid #dbe5cc;
+  font-size: 11px;
+}
+.ivory-auth .hq-preview-notice a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ivory-auth .ivory-content > div[aria-live] > a,
+.ivory-auth .staff-activation__invalid a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #4c653e;
+}
+@media (max-width: 900px) {
+  .staff-auth-design[data-design='ivory'] {
+    padding-inline: 24px !important;
+  }
+  .ivory-auth .hq-content.ivory-content {
+    padding: 28px 30px !important;
+    margin: 0;
+    background: transparent !important;
+    border: 0 !important;
+  }
+}
+@media (max-width: 600px) {
+  .ivory-auth .ivory-footer {
+    justify-content: center;
+    text-align: center;
+  }
+  .ivory-auth .ivory-footer > span:first-child {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .staff-auth-design[data-design='ivory'] {
+    padding-inline: 16px !important;
+  }
+  .ivory-auth .ivory-topbar {
+    padding-block: 16px;
+    gap: 16px;
+  }
+  .ivory-auth .ivory-topbar > span {
+    font-size: 11px;
+    gap: 7px;
+  }
+  .ivory-auth .staff-locale-select select {
+    width: 88px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .ivory-auth .ivory-access {
+    padding-block: 12px 24px;
+  }
+  .ivory-auth .ivory-identity {
+    padding: 22px 20px;
+  }
+  .ivory-auth .ivory-brand {
+    gap: 12px;
+  }
+  .ivory-auth .ivory-brand strong {
+    font-size: 14px;
+  }
+  .ivory-auth .ivory-monogram {
+    width: 40px;
+    height: 48px;
+    font-size: 12px;
+  }
+  .ivory-auth .hq-content.ivory-content {
+    padding: 26px 20px !important;
+  }
+  .ivory-auth .ivory-card__heading h1 {
+    font-size: 28px;
+  }
+  .ivory-auth .staff-auth-enrollment img {
+    width: min(100%, 192px);
+  }
+  .ivory-auth .ivory-footer {
+    padding-block: 10px 22px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  .ivory-auth .ivory-topbar {
+    gap: 10px;
+  }
+  .ivory-auth .ivory-identity {
+    padding-inline: 16px;
+  }
+  .ivory-auth .hq-content.ivory-content {
+    padding: 24px 16px !important;
+  }
+  .ivory-auth .ivory-brand__label {
+    font-size: 8px;
+    letter-spacing: 1px;
+  }
+  .ivory-auth .staff-recovery-codes__list {
+    grid-template-columns: 1fr;
+  }
+}

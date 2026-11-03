@@ -1,0 +1,149 @@
+.owner-auth {
+  font-family: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  color-scheme: light;
+  min-height: 100dvh;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+}
+.owner-auth :is(section, div, form, label) {
+  min-width: 0;
+}
+.owner-auth :is(h1, h2, p, a, code, summary) {
+  overflow-wrap: anywhere;
+}
+.owner-auth__story {
+  gap: 40px;
+  padding: clamp(24px, 4vw, 64px);
+}
+.owner-auth__story h2 {
+  max-width: 14ch;
+  font-size: clamp(36px, 4vw, 56px);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+}
+.owner-auth__workspace {
+  padding: clamp(24px, 4vw, 64px);
+}
+.owner-auth__panel {
+  max-width: 520px;
+}
+.owner-auth__panel h1 {
+  font-size: clamp(26px, 2.5vw, 36px);
+  line-height: 1.2;
+}
+.owner-auth__panel > p {
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+.owner-auth .owner-brand > span {
+  flex: none;
+}
+.owner-auth .owner-form input,
+.owner-auth .owner-form select {
+  min-width: 0;
+  font-size: 16px;
+}
+.owner-auth .owner-form label {
+  font-size: 13px;
+}
+.owner-auth button {
+  max-width: 100%;
+  min-height: 44px;
+}
+.owner-auth .owner-password button {
+  min-height: 40px;
+}
+.owner-enrollment {
+  min-width: 0;
+}
+.owner-enrollment__qr {
+  max-width: 100%;
+  height: auto;
+}
+.owner-enrollment a {
+  font-size: 14px;
+}
+.owner-enrollment summary {
+  line-height: 1.5;
+}
+.owner-recovery {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.owner-recovery code {
+  min-width: 0;
+  font-size: 13px;
+}
+.owner-auth-state {
+  flex-wrap: wrap;
+}
+.owner-auth-state > span {
+  flex: none;
+}
+.owner-auth-state p {
+  min-width: 120px;
+}
+.owner-mfa-help {
+  margin: 0;
+  color: #52665b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+@media (max-width: 1000px) {
+  .owner-auth {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .owner-auth__story {
+    min-height: 0;
+    padding: 20px 24px;
+  }
+  .owner-auth__story > div:not(.owner-brand) {
+    display: none;
+  }
+  .owner-auth__workspace {
+    padding: 32px 24px;
+  }
+}
+@media (max-width: 480px) {
+  .owner-auth__story {
+    padding: 16px;
+  }
+  .owner-auth__workspace {
+    padding: 24px 16px;
+    align-items: start;
+  }
+  .owner-auth__panel h1 {
+    margin-block: 12px;
+    font-size: 26px;
+  }
+  .owner-auth__panel > p {
+    margin-bottom: 20px;
+  }
+  .owner-auth__panel .owner-form__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .owner-recovery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .owner-enrollment {
+    padding: 12px;
+  }
+  .owner-auth .owner-primary {
+    width: 100%;
+  }
+}
+@media (max-height: 600px) and (max-width: 1100px) {
+  .owner-auth {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .owner-auth__story {
+    min-height: 0;
+    padding: 16px 24px;
+  }
+  .owner-auth__story > div:not(.owner-brand) {
+    display: none;
+  }
+  .owner-auth__workspace {
+    padding: 24px;
+  }
+}

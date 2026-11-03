@@ -1,0 +1,830 @@
+{
+  "checkedOn": "2026-11-03",
+  "images": [
+    {
+      "sku": "TDH-RED-001",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/malta-guinness-can-33-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spbvot2036.png?v=1689111913",
+      "referenceTitle": "Malta Guinness Can 33 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "2d96a4a1d672a93c61adc284a642e45a723418af3150fe33cd841d614c3d6431",
+      "sizeBytes": 17282,
+      "width": 216,
+      "height": 351
+    },
+    {
+      "sku": "TDH-RED-002",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-003",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/fanta-orange-can-33-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/sprnw1541.jpg?v=1689112894",
+      "referenceTitle": "Fanta Orange Can 33 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "d5c115e01967e057b92f4f32055a572988891e8b569a2da35f323ba824a549f1",
+      "sizeBytes": 9382,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-004",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/coca-cola-coke-can-33-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spbvcd1450_coca-cola-can-33ml.jpg?v=1689111588",
+      "referenceTitle": "Coca Cola Coke Can 33 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "844069c9b2d2ce6688dd4ab5c0f19a6f5f9baa0b6c03b971de9e58e4f4dd6451",
+      "sizeBytes": 13742,
+      "width": 164,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-005",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/sprite-pet-bottle-35-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spar2140x.jpg?v=1778141758",
+      "referenceTitle": "Sprite Pet Bottle 35 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "477c42fda8a598670180ff4b3188ad4184520c517031c5ae1b58ef622ab15c63",
+      "sizeBytes": 5308,
+      "width": 500,
+      "height": 500
+    },
+    {
+      "sku": "TDH-RED-006",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/amstel-malta/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2024/12/New-Amstel-Malta.png",
+      "referenceTitle": "Amstel Malta",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "12ceb2c2f8a81e60328befa8fdf4227bf83e2a3c042830bab4fb397183fe5422",
+      "sizeBytes": 149794,
+      "width": 960,
+      "height": 961
+    },
+    {
+      "sku": "TDH-RED-007",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/life/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2025/05/life-ber-min.png",
+      "referenceTitle": "Life Lager",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "e2132107dd3ae53e050f76a594ef32b5d01a0b04aba6d983705769672cd21e4b",
+      "sizeBytes": 76824,
+      "width": 542,
+      "height": 545
+    },
+    {
+      "sku": "TDH-RED-008",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/hero-premium-lager-can-33-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1488472096391_spxtyabc240_hero_premium_lager_can_33_cl.jpg?v=1688693004",
+      "referenceTitle": "Hero Premium Lager Can 33 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "dfc2125526c23b69c7f483a9fe36224a64ad6e9605631c2506b10bb93c4279aa",
+      "sizeBytes": 6186,
+      "width": 140,
+      "height": 200
+    },
+    {
+      "sku": "TDH-RED-009",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/trophy-premium-lager-beer-can-50-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/HUBMA2428.jpg?v=1780923434",
+      "referenceTitle": "Trophy Premium Lager Beer Can 50 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "335cd0c01c1f8d3ba471972c4056dca969f731ec100ea0000a6a4cb4ecaac1ed",
+      "sizeBytes": 11786,
+      "width": 500,
+      "height": 500
+    },
+    {
+      "sku": "TDH-RED-010",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/trophy-extra-special-stout-60-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/products/spmt3276.jpg?v=1688378253",
+      "referenceTitle": "Trophy Extra Special Stout 60 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "d2a467744f339890f2dfe0a7a5ca56e38114471ed54785a1077aa95437ad1a6d",
+      "sizeBytes": 7732,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-011",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/33-export/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2026/03/33-Export-Lager-New-Bottle.jpg.png",
+      "referenceTitle": "33 Export",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "889de8a3cbaf01b2890063d742f60b6f43b8e1755437c36c1dce19e111da2650",
+      "sizeBytes": 62334,
+      "width": 542,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-012",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/smirnoff-ice-bottle-60-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1516094784486_rxpspy1088_smirnoff_ice_bottle_60_cl.jpg?v=1688679201",
+      "referenceTitle": "Smirnoff Ice Bottle 60 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "f2c332ebe6461e652791835003c75f34a19e42e888d51076403692acd4e91979",
+      "sizeBytes": 5484,
+      "width": 132,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-013",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/desperados/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2024/04/desperados-pack-1.png",
+      "referenceTitle": "Desperados",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "4f73f63f8f572394213a1950d53a3e9db87d6db3d7db252717559c3e4edb8cff",
+      "sizeBytes": 72270,
+      "width": 543,
+      "height": 542
+    },
+    {
+      "sku": "TDH-RED-014",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-015",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/star-radler/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/12/radler-citruc-min.png",
+      "referenceTitle": "Star Radler citrus product reference",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "5301d18eff3fa288b509d52db531a7a64efaaa5c841428252d46b5001b8f2891",
+      "sizeBytes": 55608,
+      "width": 542,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-016",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/gulder/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/10/gul-min.png",
+      "referenceTitle": "Gulder",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "57d0c83d036c281a1fb22792362ada3d46e8dc797305d779780c500a6024ea8f",
+      "sizeBytes": 44082,
+      "width": 542,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-017",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/star/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/11/ST-min-removebg-min-1.png",
+      "referenceTitle": "Star Lager",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "b7e75c83b1e5e914c46e486f52ff2643d2143ecb20091c3bdab8e6d4c9f4a458",
+      "sizeBytes": 61124,
+      "width": 543,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-018",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-019",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-020",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-021",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-022",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/budweiser-lager-beer-can-33-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/stbspr506.jpg?v=1688693020",
+      "referenceTitle": "Budweiser Lager Beer Can 33 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "e7f6a733c89c8c20ea8bef129001abf317cab2e34a7fe662a8b29bdea791897d",
+      "sizeBytes": 16590,
+      "width": 168,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-023",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-024",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-025",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/fayrouz/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/10/Fayrouz-Glass_Pineapple-RGB_Barley_827x1299px.jpg",
+      "referenceTitle": "Fayrouz",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "3d04035b84b8db28d6d36b86c2f25373023dc509f79aa6ad3082c21930742b05",
+      "sizeBytes": 119978,
+      "width": 764,
+      "height": 1200
+    },
+    {
+      "sku": "TDH-RED-026",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-027",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-028",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-029",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/chivita-active-citrus-mixed-fruit-juice-100-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spbvju1617.png?v=1688837586",
+      "referenceTitle": "Chivita Active Citrus Mixed Fruit Juice 100 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "532cc90eb5b177108a8c66bf7b20233a9f42660f0e251a700a36adf3fb3063b3",
+      "sizeBytes": 17400,
+      "width": 269,
+      "height": 527
+    },
+    {
+      "sku": "TDH-RED-030",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-031",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-032",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/vitamilk-soy-milk-bottle-30-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/sprnw1318.jpg?v=1689067288",
+      "referenceTitle": "Vitamilk Soy Milk Bottle 30 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "288cf838a74d254c295febb36d6766622fe3481d0dcfa60a73778dcab39d2534",
+      "sizeBytes": 6302,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-033",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/predator-energy-drink-mean-green-40-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spmex3186.jpg?v=1688820950",
+      "referenceTitle": "Predator Energy Drink Mean Green 40 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "f69dcc9e62f43156c12c1fd045c80ec0d7f9667a24b6c0a900c90d94d46e662e",
+      "sizeBytes": 8318,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-034",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/fearless-energy-drink-classic-50-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spasho1492_4e750339-33ca-49f4-9646-97ca5ef2ead6.jpg?v=1738325178",
+      "referenceTitle": "Fearless Energy Drink Classic 50 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "993bdee2c7f4a0e9f9ae454e621e4c0601d382cf1fc3bd2d30a61aec024958e3",
+      "sizeBytes": 10294,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-035",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/monster-energy-can-drink-40-cl-green",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1487248472097_spar3479_monster_energy_can_drink_44_cl__green__300x300_69efe69c-12c6-4269-801e-f30dfe4fd5af.jpg?v=1688820941",
+      "referenceTitle": "Monster Energy Can Drink 40 cl (Green)",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "613486f93751bcd69ea57e49af03dbbb54126fb9ed07a714f502ca00e4f24ae4",
+      "sizeBytes": 7162,
+      "width": 100,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-036",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-037",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-038",
+      "status": "ready",
+      "sourceUrl": "https://www.effect-energy.com/",
+      "sourceName": "effect Energy",
+      "originalImageUrl": "https://www.effect-energy.com/wp-content/uploads/2020/10/effect_can-025l_CLASSIC_RGB.png",
+      "referenceTitle": "effect Classic Energy product reference",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "26430031120a754e1c57f882ea8f9a698220926b655b6f1da8dddffac3498414",
+      "sizeBytes": 42996,
+      "width": 248,
+      "height": 645
+    },
+    {
+      "sku": "TDH-RED-039",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-040",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-041",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-042",
+      "status": "pending",
+      "reason": "ConnectionError"
+    },
+    {
+      "sku": "TDH-RED-043",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/orijin-bitters-spirit-drink-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/sparb2006_orijin_bitters_spirit__drink_70_cl_2_68beb3e1-93f9-4a88-928f-386222df6fb0.jpg?v=1689929835",
+      "referenceTitle": "Orijin Bitters Spirit Drink 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "903a66affae26a40084f43f0f71fb59036850fb7c5b3b1660b9f6a00f569975b",
+      "sizeBytes": 6192,
+      "width": 130,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-044",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-045",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-046",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-047",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-048",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-049",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/8pm-rare-blend-of-indian-whisky-scotch-75-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/products/8pm-Rare-Blend-Of-Indian-Whisky-Scotch-75-cl-Supermart-ng-2868.jpg?v=1690449446",
+      "referenceTitle": "8pm Rare Blend Of Indian Whisky & Scotch 75 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "863c240f68f4b923c51b260eb042f29fb9458236c2901f9a06f166ecbdf02ad4",
+      "sizeBytes": 7744,
+      "width": 121,
+      "height": 200
+    },
+    {
+      "sku": "TDH-RED-050",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-051",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-052",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/jameson-irish-whisky-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spspwh423.jpg?v=1689900136",
+      "referenceTitle": "Jameson Irish Whisky 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "982fbc01fb1670e0fca155bb3d9f0b5dd259fed1aa422f52ea948abfe4d24342",
+      "sizeBytes": 9442,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-053",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-054",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/glenfiddich-single-malt-scotch-whisky-aged-18-years-75-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spspwh387_glenfiddich-18year-malt-whisky.jpg?v=1688720199",
+      "referenceTitle": "Glenfiddich Single Malt Scotch Whisky Aged 18 Years 75 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "e1d99fbaf41645b858ddc98da1afc740fb6508eb242abebcc01224abefc77f35",
+      "sizeBytes": 5704,
+      "width": 112,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-055",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/glenfiddich-single-malt-scotch-whisky-aged-12-years-75-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spspwh384_glenfiddich-12year-malt-whisky.jpg?v=1688719485",
+      "referenceTitle": "Glenfiddich Single Malt Scotch Whisky Aged 12 Years 75 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "94a6fd1b52b4f6037a0ac34c82282ca2ec7d2d02db7994f44005534a4c398635",
+      "sizeBytes": 5688,
+      "width": 112,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-056",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-057",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/amarula-fruit-cream-75-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/products/Amarula-Fruit-Cream-75-cl-Supermart-ng-9555.jpg?v=1690799090",
+      "referenceTitle": "Amarula Fruit & Cream 75 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "98db130cd0e987bd348c066c143f8584d90fae23f079e2bc5489edaf3520c2bf",
+      "sizeBytes": 3628,
+      "width": 250,
+      "height": 250
+    },
+    {
+      "sku": "TDH-RED-058",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/hennessy-vsop-cognac-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spspbc596.png?v=1688719281",
+      "referenceTitle": "Hennessy VSOP Cognac 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "4f46efe3371ed7d523109b803d758f7ec334e63ac9f9bddf59344c53a427fd61",
+      "sizeBytes": 26690,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-059",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/hennessy-vs-cognac-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spspbc595_hennessy_vs_cognac_gift_pack_70_cl.jpg?v=1688719388",
+      "referenceTitle": "Hennessy VS Cognac 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "b5202222fcb54ddd4e18b42f97debd6e2eaf27982a5d0920c33b076e74efe295",
+      "sizeBytes": 19994,
+      "width": 300,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-060",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-061",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/martell-blue-swift-cognac-vsop-75-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1516643459631_spx258_martell_blue_swift_cognac_vsop_75_cl.png?v=1688719393",
+      "referenceTitle": "Martell Blue Swift Cognac VSOP 75 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "46ab308d11230c5294ddc77c5f2458a61bee141104ba340512ef65af5a2eec6c",
+      "sizeBytes": 11498,
+      "width": 123,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-062",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/martell-vs-fine-cognac-box-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1479985155064_spspbc604_martell_vs_fine_cognac_box_70_cl.jpg?v=1688719379",
+      "referenceTitle": "Martell VS Fine Cognac Box 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "dec919d08f26295e81c0be2b4c327e0c3d4a3850b645d77a47c72bb92631bb9a",
+      "sizeBytes": 10864,
+      "width": 251,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-063",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/campari-bitter-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spmt3287_928e3923-125a-46d0-a5c5-11e5c32dacc3.jpg?v=1689179802",
+      "referenceTitle": "Campari brand packshot; local serving volume remains unconfirmed",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "f76ce232e2a25ed1e76498124511de9dcee97a3a748e1f33de71c10756fe3fc4",
+      "sizeBytes": 7574,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-064",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/campari-bitter-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spmt3287_928e3923-125a-46d0-a5c5-11e5c32dacc3.jpg?v=1689179802",
+      "referenceTitle": "Campari brand packshot; local serving volume remains unconfirmed",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "f76ce232e2a25ed1e76498124511de9dcee97a3a748e1f33de71c10756fe3fc4",
+      "sizeBytes": 7574,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-065",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/campari-bitter-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spmt3287_928e3923-125a-46d0-a5c5-11e5c32dacc3.jpg?v=1689179802",
+      "referenceTitle": "Campari brand packshot; local serving volume remains unconfirmed",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "f76ce232e2a25ed1e76498124511de9dcee97a3a748e1f33de71c10756fe3fc4",
+      "sizeBytes": 7574,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-066",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-067",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-068",
+      "status": "ready",
+      "sourceUrl": "https://www.jackdaniels.com/en-us/whiskey/old-no-7",
+      "sourceName": "Jack Daniel\u2019s",
+      "originalImageUrl": "https://cms.jackdaniels.com/sites/default/files/2026-04/Old%20No.%207%20DOM.png",
+      "referenceTitle": "Jack Daniel\u2019s Old No. 7 Tennessee Whiskey",
+      "note": "Product reference image; does not confirm local pack size.",
+      "sha256": "0243978b83ca105b928ddfeaa0afb6975acc3dfc6e4618fb2943d3109dcc6ec6",
+      "sizeBytes": 55422,
+      "width": 600,
+      "height": 813
+    },
+    {
+      "sku": "TDH-RED-069",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/johnnie-walker-red-label-scotch-whisky-20-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/spmt3292_afc7a581-fe6d-4f00-b1a8-68aa1d07ebcb.jpg?v=1689179936",
+      "referenceTitle": "Johnnie Walker Red Label Scotch Whisky 20 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "de9f2e576feb052f19b4fe98647ae387dfc088d061e746bd89283bbfb4c37f66",
+      "sizeBytes": 12364,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-070",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/johnnie-walker-black-label-scotch-whisky-aged-12-years-20-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/dbk1044.jpg?v=1688720013",
+      "referenceTitle": "Johnnie Walker Black Label Scotch Whisky Aged 12 Years 20 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "6bd8101411107fb47a19cad0b7a5a763e07eba810f90486d124a2480125486d6",
+      "sizeBytes": 9708,
+      "width": 400,
+      "height": 400
+    },
+    {
+      "sku": "TDH-RED-071",
+      "status": "pending",
+      "reason": "ConnectionError"
+    },
+    {
+      "sku": "TDH-RED-072",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-073",
+      "status": "ready",
+      "sourceUrl": "https://www.supermart.ng/products/monkey-shoulder-blended-malt-scotch-whisky-70-cl",
+      "sourceName": "Supermart",
+      "originalImageUrl": "https://cdn.shopify.com/s/files/1/0773/4037/7385/files/1479314055618_spxspz543_monkey_shoulder_blended_malt_scotch_whisky_70_cl.jpg?v=1688720221",
+      "referenceTitle": "Monkey Shoulder Blended Malt Scotch Whisky 70 cl",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "236f69d13114092c878a510524090365fe7ef402a3673c9d410370145b64f7b6",
+      "sizeBytes": 10282,
+      "width": 157,
+      "height": 300
+    },
+    {
+      "sku": "TDH-RED-074",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-075",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-076",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-077",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-078",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-079",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-080",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-081",
+      "status": "pending",
+      "reason": "Exact product photo still required."
+    },
+    {
+      "sku": "TDH-RED-082",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-083",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-084",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-085",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/tiger/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2026/07/tiger-updtd.png",
+      "referenceTitle": "Tiger Lager",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "a72f12beed69b9d5a9fccd60efb96fb7baff679baee096ef1b18c04355b57e73",
+      "sizeBytes": 70240,
+      "width": 543,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-086",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/maltina/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2026/10/maltina-new.png",
+      "referenceTitle": "Maltina",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "1c090bae53a65dd2aa9aad4b1815db50bd07841391d2db66c963afc5a7ed990a",
+      "sizeBytes": 41938,
+      "width": 542,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-087",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-088",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-089",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/turbo-king/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/10/turboking-bottle-min.png",
+      "referenceTitle": "Turbo King",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "4eefeffda125976335cf577ce0a0c1781e09372d6c1d93c4856af48da5c13560",
+      "sizeBytes": 55338,
+      "width": 543,
+      "height": 543
+    },
+    {
+      "sku": "TDH-RED-090",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-091",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/climax/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/10/climax-blue-bottle-new-min.png",
+      "referenceTitle": "Climax Energy Drink",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "7cd42be4a345d0ab6911453bd235eae15aad5a5c5499780f85893c8595900711",
+      "sizeBytes": 65378,
+      "width": 543,
+      "height": 550
+    },
+    {
+      "sku": "TDH-RED-092",
+      "status": "pending",
+      "reason": "Confirm product identity / variant and source an exact image."
+    },
+    {
+      "sku": "TDH-RED-093",
+      "status": "ready",
+      "sourceUrl": "https://www.nbplc.com/our-brands/goldberg/",
+      "sourceName": "Nigerian Breweries",
+      "originalImageUrl": "https://www.nbplc.com/storage/2021/10/goldberg-bottle-new2-min.png",
+      "referenceTitle": "Goldberg Lager",
+      "note": "Product reference image; does not confirm local pack size or stock variant.",
+      "sha256": "96fa05901ed5463bcdc48152bf824227cd9430a79cca2e660e2610d58c637946",
+      "sizeBytes": 52390,
+      "width": 543,
+      "height": 543
+    }
+  ]
+}

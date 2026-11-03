@@ -20,6 +20,16 @@ for (const origin of origins) {
   for (const [path, status, options] of [
     ['/api/v1/auth/setup/status', 200],
     ['/api/v1/superadmin/overview', 401],
+    ['/api/v1/staff/appearance', 401],
+    [
+      '/api/v1/staff/appearance',
+      401,
+      {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ theme: 'graphite_night' }),
+      },
+    ],
     ['/api/v1/__route_smoke_missing__', 404],
     [
       '/api/v1/auth/login',

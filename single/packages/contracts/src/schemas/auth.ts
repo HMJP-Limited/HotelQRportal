@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { StaffAuthThemeSchema } from './staff-auth-theme.js';
 
 const EmailSchema = z
   .string()
@@ -77,9 +78,11 @@ export const MobileStaffRefreshSchema = z.object({
 export type MobileStaffRefresh = z.infer<typeof MobileStaffRefreshSchema>;
 
 export const SsoStatusSchema = z.object({
+  label: z.string().max(80).optional(),
+  adminOrigin: z.string().url().nullable().optional(),
   enabled: z.boolean(),
   issuer: z.string().nullable(),
-  theme: z.enum(['aura', 'scan', 'prompt', 'workspace']),
+  theme: StaffAuthThemeSchema,
   hotelName: z.string().min(1).max(120),
   passkeyEnabled: z.boolean(),
   badgeEnabled: z.boolean(),
@@ -117,5 +120,6 @@ export type CreateStaffBadge = z.infer<typeof CreateStaffBadgeSchema>;
 
 export const SsoExchangeSchema = z.object({
   code: z.string().min(32).max(512),
+  mfaCode: z.string().trim().min(6).max(40).optional(),
 });
 export type SsoExchange = z.infer<typeof SsoExchangeSchema>;

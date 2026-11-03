@@ -3,6 +3,8 @@
 > **Doc control** — Status: Implemented · Owner: Security lead / Product design · Last reviewed:
 > 2026-09-06 · Variant: single-tenant per-hotel.
 
+> November 2026 update: administrative staff, badge/ID card, SSO, settings and audit tools now live in QR Admin. See [Staff access administration](../docs/staff-access-administration.md) for current workflows, formats and provider setup.
+
 ## 1. Theme selection
 
 All four staff sign-in themes are production components around the same authentication service.

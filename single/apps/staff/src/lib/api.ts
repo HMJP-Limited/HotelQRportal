@@ -9,20 +9,48 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let response = await request(path, init, accessToken());
-  if (response.status === 401 && hasSessionHint()) {
-    const refreshed = await fetch('/api/v1/auth/refresh', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-      credentials: 'same-origin',
-    });
-    if (refreshed.ok) {
-      const body = (await refreshed.json()) as { accessToken: string };
+let refreshInFlight: Promise<string | null> | null = null;
+export function refreshStaffAccessToken(): Promise<string | null> {
+  if (!refreshInFlight) {
+    const refresh = async () => {
+      const response = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+        credentials: 'same-origin',
+      });
+      if (response.status === 401 || response.status === 403) return null;
+      if (!response.ok)
+        throw new ApiError(
+          response.status,
+          'Session refresh is temporarily unavailable. Please try again.',
+        );
+      const body = (await response.json()) as { accessToken?: string };
+      if (typeof body.accessToken !== 'string' || !body.accessToken || !hasSessionHint())
+        return null;
       updateAccessToken(body.accessToken);
-      response = await request(path, init, body.accessToken);
-    }
+      return body.accessToken;
+    };
+    refreshInFlight = (async () =>
+      typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request('hotelqr.staff.refresh', refresh)
+        : await refresh())().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight!;
+}
+
+async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+  const initialToken = accessToken();
+  let response = await request(path, init, initialToken);
+  if (response.status === 401 && hasSessionHint()) {
+    const currentToken = accessToken();
+    const refreshed =
+      currentToken && currentToken !== initialToken
+        ? currentToken
+        : await refreshStaffAccessToken();
+    if (refreshed) response = await request(path, init, refreshed);
   }
 
   if (response.status === 403) {
@@ -71,8 +99,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(response.status, message);
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return response;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await apiResponse(path, init);
+  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
 }
 
 function promptForStepUpCode(): Promise<string | null> {
@@ -140,9 +172,13 @@ function promptForStepUpCode(): Promise<string | null> {
 }
 
 export async function download(path: string) {
-  const response = await request(path, {}, accessToken());
-  if (!response.ok) throw new ApiError(response.status, 'Download failed');
-  const blob = await response.blob();
+  const response = await apiResponse(path);
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch {
+    throw new Error('Download was interrupted. Please retry the export.');
+  }
   const disposition = response.headers.get('content-disposition') ?? '';
   const fileName = disposition.match(/filename="([^"]+)"/)?.[1] ?? 'hotelqr-cards.pdf';
   const url = URL.createObjectURL(blob);

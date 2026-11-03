@@ -1,0 +1,113 @@
+.qr-design-panel {
+  padding: 24px;
+  border: 1px solid var(--staff-line, #cbd5d1);
+  border-radius: 12px;
+  background: var(--staff-paper, transparent);
+  color: inherit;
+  margin-block: 20px;
+}
+.qr-design-panel header h2 {
+  font-size: 1.3rem;
+  margin: 0 0 8px;
+}
+.qr-design-panel header p {
+  margin: 0 0 24px;
+  max-width: 72ch;
+  line-height: 1.6;
+}
+.qr-design-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 340px);
+  gap: 32px;
+}
+.qr-design-panel fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 20px;
+  min-width: 0;
+}
+.qr-design-panel legend {
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.qr-design-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 8px;
+  border-bottom: 1px solid var(--staff-line, #cbd5d1);
+  cursor: pointer;
+}
+.qr-design-choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.qr-design-choice strong,
+.qr-design-choice small {
+  display: block;
+}
+.qr-design-choice small {
+  margin-top: 5px;
+  line-height: 1.5;
+}
+.qr-design-choice em {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 0.85rem;
+  font-style: normal;
+  font-weight: 600;
+}
+.qr-design-swatch {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 1px solid #8c9b92;
+  border-radius: 50%;
+}
+.qr-design-preview {
+  margin: 0;
+  min-width: 0;
+  position: sticky;
+  top: 96px;
+  align-self: start;
+}
+.qr-design-preview label {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.qr-design-preview img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.qr-design-preview figcaption {
+  margin-top: 12px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+.qr-design-panel button {
+  margin-top: 12px;
+}
+.qr-design-panel [role='alert'] {
+  color: var(--staff-danger, #a12222);
+}
+.qr-design-panel [role='status'] {
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .qr-design-layout {
+    grid-template-columns: 1fr;
+  }
+  .qr-design-preview {
+    max-width: 340px;
+    position: static;
+  }
+  .qr-design-panel {
+    padding: 18px;
+  }
+  .qr-design-choice {
+    padding-inline: 0;
+  }
+}
