@@ -13,6 +13,8 @@ A guest scans a room, table or outlet QR, browses a contextual menu, orders and 
 
 [Setup](docs/getting-started.md) · [Architecture](docs/architecture.md) · [Service walkthroughs](docs/service-walkthroughs.md) · [API inventory](docs/api-route-inventory.md) · [Operations](docs/operations.md) · [Testing](docs/testing-and-evidence.md) · [Contributing](CONTRIBUTING.md)
 
+Customer ordering now has [ten configurable designs](docs/guest-ordering-designs.md), with item photos across the ordering flow and hotel/outlet settings in the admin portals.
+
 ## How it works
 
 ![Current deployment architecture](docs/images/architecture.svg)

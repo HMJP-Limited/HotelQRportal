@@ -33,6 +33,10 @@ TOTP enrollment/challenge, encrypted authenticator secrets, fresh finance step-u
 
 The [capture manifest](docs-evidence/screenshot-manifest.json) records exact revision, workflow, route and image checksums. Rewards images are labelled React Native web previews, not Android/iOS acceptance. API images are real JSON responses; headless components have configuration/test evidence instead of invented dashboards.
 
+## Customer ordering presentation
+
+Ten configurable guest designs are implemented in source with hotel defaults, optional outlet overrides, catalog photo controls and an audited admin endpoint. The shared editor is available in Hotel Super Admin configuration and the Staff Portal catalog. Photos and notes continue through cart, checkout and immutable order snapshots. Allergen rules, API pricing, real payment verification, scoped authorization and order transitions remain authoritative. See the [configuration and test guide](docs/guest-ordering-designs.md). Local verification is recorded in the [3 November validation report](docs-evidence/guest-designs-20261103.md). The guest application was patched to Next.js 15.5.28. The follow-up security patch clears both full and production dependency audits without exclusions and updates the Caddy/Coraza runtime dependencies. See the [security and live-release report](docs-evidence/guest-designs-security-20261103.md) for current validation and deployment evidence. Provider certification remains a separate external gate.
+
 ## Verified local baseline
 
 - Frozen pnpm install, formatting, ESLint, TypeScript, all nine production builds, OpenAPI

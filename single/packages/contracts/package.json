@@ -16,8 +16,8 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "openapi": "tsc -p tsconfig.build.json && node dist/generate-openapi.js",
+    "build": "tsc -b tsconfig.build.json --force",
+    "openapi": "tsc -b tsconfig.build.json --force && node dist/generate-openapi.js",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
@@ -25,8 +25,8 @@
     "clean": "rimraf dist coverage"
   },
   "dependencies": {
-    "zod": "^3.23.8",
-    "@asteasolutions/zod-to-openapi": "^7.2.0",
+    "zod": "^4.6.7",
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
     "openapi3-ts": "^4.3.2"
   },
   "devDependencies": {

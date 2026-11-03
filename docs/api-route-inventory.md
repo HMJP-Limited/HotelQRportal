@@ -8,6 +8,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/admin/properties` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:id` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:id` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:id/guest-experience` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:id/currency-display` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:id/allergen-policy` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:id/retention-policy` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |

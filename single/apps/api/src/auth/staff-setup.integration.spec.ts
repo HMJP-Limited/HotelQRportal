@@ -38,6 +38,7 @@ describe('One-time hotel super-admin setup', () => {
         "serviceChargePolicy" JSONB,
         "gratuityPolicy" JSONB,
         "branding" JSONB,
+        "brandRevision" INTEGER NOT NULL DEFAULT 0,
         "staffPortalTheme" TEXT NOT NULL DEFAULT 'slate_operations',
         "staffAuthTheme" TEXT,
         "qrCardDesign" "${schemaName}"."QrCardDesign" NOT NULL DEFAULT 'signature_evergreen',

@@ -4,6 +4,8 @@
 
 Captures use running code and disposable PostgreSQL/Valkey data. A rendered screen is not proof of every control, provider or production requirement.
 
+The [customer design guide](guest-ordering-designs.md) covers the ten designs, photo controls and hotel/outlet administration added after the historical captures below.
+
 ## Guest web
 
 Scan a signed QR, select language/preferences, browse the contextual menu, open an item, set quantity/modifiers/notes, review the cart and submit checkout. The capture places a real local cash order without a payment provider, then opens its tracker and receipt. Invalid QR recovery is also shown.

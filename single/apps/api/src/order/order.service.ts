@@ -643,6 +643,7 @@ export class OrderService {
         outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
+          imageUrl: menuItem.menuItem.imageUrl,
           allergenTags: menuItem.menuItem.allergenTags,
           dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
@@ -910,6 +911,8 @@ export class OrderService {
         items: (order.items || []).map((item: any) => ({
           id: item.id,
           name: item.menuItemSnapshot?.name ?? 'Unknown',
+          imageUrl: item.menuItemSnapshot?.imageUrl ?? null,
+          notes: item.menuItemSnapshot?.notes ?? null,
           quantity: item.quantity,
           lineMinor: String(item.linePriceMinor),
           status: item.status,

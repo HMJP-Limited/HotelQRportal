@@ -99,15 +99,33 @@ export class SessionService {
   async getContext(sessionId: string) {
     const session = await this.prisma.guestSession.findUnique({
       where: { id: sessionId },
-      include: { outlet: { include: { property: true } } },
+      include: { outlet: { include: { property: true } }, room: true, table: true },
     });
     if (!session) throw new NotFoundException('Guest session not found');
-    return resolvePropertyContext(
-      session.outlet.property,
-      session.displayCurrency,
-      undefined,
-      session.outletId,
-    );
+    if (
+      (session.room && session.room.propertyId !== session.outlet.propertyId) ||
+      (session.table && session.table.outletId !== session.outletId)
+    ) {
+      throw new NotFoundException('Guest location not found');
+    }
+    const language = this.resolveLanguage(session.deviceLanguage);
+    return {
+      ...resolvePropertyContext(
+        session.outlet.property,
+        session.displayCurrency,
+        undefined,
+        session.outletId,
+      ),
+      locale: language,
+      location: session.room
+        ? { type: 'room' as const, label: session.room.number }
+        : session.table
+          ? { type: 'table' as const, label: session.table.label }
+          : {
+              type: 'outlet' as const,
+              label: this.localisedName(session.outlet.nameI18n, language),
+            },
+    };
   }
 
   async updateCurrency(sessionId: string, currency: CurrencyCode) {

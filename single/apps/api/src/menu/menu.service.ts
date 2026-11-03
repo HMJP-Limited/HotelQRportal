@@ -107,7 +107,7 @@ export class MenuService {
         outlet.property,
         session.displayCurrency,
         undefined,
-        session.outletId,
+        outlet.id,
       ),
       items,
     };
@@ -216,7 +216,7 @@ export class MenuService {
         item.outlet.property,
         session.displayCurrency,
         undefined,
-        session.outletId,
+        item.outletId,
       ),
     };
   }

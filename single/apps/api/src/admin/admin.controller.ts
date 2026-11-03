@@ -39,6 +39,7 @@ import {
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
   UpdatePropertySchema,
+  UpdateGuestExperienceSchema,
   UpdatePromotionSchema,
   UpdateRoomSchema,
   UpdateTableSchema,
@@ -73,6 +74,7 @@ import type {
   UpdateOutlet,
   UpdateOutletMenuItem,
   UpdateProperty,
+  UpdateGuestExperience,
   UpdatePromotion,
   UpdateRoom,
   UpdateTable,
@@ -167,6 +169,16 @@ export class AdminController {
     @Body(new ZodValidationPipe(UpdatePropertySchema)) body: UpdateProperty,
   ) {
     return this.propertyService.update(id, body, user.id);
+  }
+
+  @Put('properties/:id/guest-experience')
+  @Roles('group_admin', 'property_admin')
+  updateGuestExperience(
+    @CurrentUser() user: StaffUserData,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateGuestExperienceSchema)) body: UpdateGuestExperience,
+  ) {
+    return this.propertyService.updateGuestExperience(id, body, user.id);
   }
 
   @Put('properties/:id/currency-display')

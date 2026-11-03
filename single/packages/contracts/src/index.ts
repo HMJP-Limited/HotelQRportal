@@ -16,6 +16,7 @@ export * from './schemas/language.js';
 export * from './schemas/property.js';
 export * from './schemas/brand.js';
 export * from './schemas/brand-identity.js';
+export * from './schemas/guest-presentation.js';
 export * from './schemas/auth.js';
 export * from './schemas/scim.js';
 export * from './schemas/qr-session.js';

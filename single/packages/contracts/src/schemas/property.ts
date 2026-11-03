@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../zod.js';
 import { CurrencyCodeSchema } from './money.js';
 import { BrandIdentitySchema } from './brand-identity.js';
 import { GuestExperienceConfigSchema, GuestPresentationSchema } from './guest-presentation.js';
@@ -63,7 +63,7 @@ export type BrandingConfig = z.infer<typeof BrandingConfigSchema>;
 
 export const CurrencyDisplayInputSchema = z.object({
   rates: z
-    .record(CurrencyCodeSchema, z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/))
+    .partialRecord(CurrencyCodeSchema, z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,8})?$/))
     .refine((rates) => Object.values(rates).every((rate) => Number(rate) > 0), {
       message: 'Every display rate must be positive',
     }),

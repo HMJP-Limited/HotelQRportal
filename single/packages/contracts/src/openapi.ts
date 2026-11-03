@@ -71,7 +71,8 @@ import {
   FirsClearanceOverrideSchema,
   FirsRecordQuerySchema,
 } from './schemas/firs.js';
-import { z } from 'zod';
+import { z } from './zod.js';
+import { UpdateGuestExperienceSchema } from './schemas/guest-presentation.js';
 import {
   BindOutletMenuItemSchema,
   AuditQuerySchema,
@@ -324,9 +325,9 @@ registry.registerPath({
               failedPrintJobs: z.number().int(),
               blockedInvoices: z.number().int(),
             }),
-            properties: z.array(z.record(z.unknown())),
-            recentOrders: z.array(z.record(z.unknown())),
-            recentAudit: z.array(z.record(z.unknown())),
+            properties: z.array(z.record(z.string(), z.unknown())),
+            recentOrders: z.array(z.record(z.string(), z.unknown())),
+            recentAudit: z.array(z.record(z.string(), z.unknown())),
           }),
         },
       },
@@ -1371,6 +1372,12 @@ for (const definition of [
   },
   {
     method: 'put' as const,
+    path: '/api/v1/admin/properties/{id}/guest-experience',
+    schema: UpdateGuestExperienceSchema,
+    summary: 'Configure an audited guest design default or an owned outlet override',
+  },
+  {
+    method: 'put' as const,
     path: '/api/v1/admin/properties/{id}/currency-display',
     schema: CurrencyDisplayInputSchema,
     summary: 'Configure audited manual guest display-currency rates',
@@ -1854,7 +1861,7 @@ const staffOperation = (
   method: 'get' | 'post' | 'patch' | 'delete',
   path: string,
   summary: string,
-  params: z.AnyZodObject,
+  params: z.ZodObject<z.ZodRawShape>,
   body?: z.ZodTypeAny,
 ) =>
   registry.registerPath({

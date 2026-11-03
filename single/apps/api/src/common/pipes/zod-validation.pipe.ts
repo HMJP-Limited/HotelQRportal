@@ -9,8 +9,8 @@ export class ZodValidationPipe implements PipeTransform {
   constructor(private schema: ZodSchema) {}
 
   transform(value: unknown) {
-    // Bound work before entering Zod 3, which accumulates an issue for every bad
-    // collection item even when the schema has .max(). Avoid recursive traversal.
+    // Bound request work before schema validation, including unconstrained records.
+    // Keep the traversal iterative so hostile nesting cannot exhaust the stack.
     const pending: Array<{ value: unknown; depth: number }> = [{ value, depth: 0 }];
     let nodes = 0;
     while (pending.length) {
@@ -35,7 +35,7 @@ export class ZodValidationPipe implements PipeTransform {
           error: {
             code: 'VALIDATION_ERROR',
             message: 'Request validation failed',
-            details: err.errors.slice(0, 20).map((e) => ({
+            details: err.issues.slice(0, 20).map((e) => ({
               path: e.path.join('.'),
               message: e.message,
             })),

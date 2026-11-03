@@ -25,7 +25,7 @@
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "socket.io-client": "^4.8.3",
-    "zod": "^3.23.8",
+    "zod": "^4.6.7",
     "@hotelqr/auth-ui": "workspace:*"
   },
   "devDependencies": {

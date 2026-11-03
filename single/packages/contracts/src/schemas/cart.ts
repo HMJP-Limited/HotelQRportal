@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, partialWithoutDefaults } from '../zod.js';
 import { MoneyMinorSchema } from './money.js';
 import { AllergenTagSchema } from './menu.js';
 
@@ -18,9 +18,9 @@ export const CartItemInputSchema = z.object({
 });
 export type CartItemInput = z.infer<typeof CartItemInputSchema>;
 
-export const UpdateCartItemInputSchema = CartItemInputSchema.omit({ outletMenuItemId: true })
-  .partial()
-  .refine((value) => Object.keys(value).length > 0, 'At least one cart item field is required');
+export const UpdateCartItemInputSchema = partialWithoutDefaults(
+  CartItemInputSchema.omit({ outletMenuItemId: true }),
+).refine((value) => Object.keys(value).length > 0, 'At least one cart item field is required');
 export type UpdateCartItemInput = z.infer<typeof UpdateCartItemInputSchema>;
 
 export const CartItemSchema = CartItemInputSchema.extend({
