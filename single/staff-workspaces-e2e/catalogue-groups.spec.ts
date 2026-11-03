@@ -1,0 +1,176 @@
+import { readFileSync } from 'node:fs';
+import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { fixture, propertyId } from './fixtures.js';
+
+async function groupedFixture(page: Page, role = 'group_admin') {
+  await fixture(page, role);
+  const writes: Array<Record<string, unknown>> = [];
+  let counter = 0;
+  const products = ['red', 'blue'].flatMap((group) => {
+    const source = JSON.parse(readFileSync(`config/hotel/${group}-menu.json`, 'utf8'));
+    return source.items.map(
+      (row: {
+        sku: string;
+        name: string;
+        price_minor: number;
+        review_required: boolean;
+        review_note: string;
+        category_name: string;
+      }) => ({
+        id: `a0000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`,
+        propertyId,
+        sku: row.sku,
+        sourceData: { datasetId: source.dataset_id, ...row },
+        baseNameI18n: { en: row.name },
+        baseDescI18n: {},
+        category: { nameI18n: { en: row.category_name } },
+        categoryId: null,
+        basePriceMinor: row.price_minor,
+        costPriceMinor: null,
+        reviewRequired: row.review_required,
+        reviewNote: row.review_note,
+        isActive: false,
+        catalogManaged: true,
+        catalogOutletId: null,
+        allergenTags: [],
+        dietaryTags: [],
+        translations: [],
+        stockBalances: [],
+        outletMenuItems: [],
+        stockTracked: false,
+        stockUnit: 'unit',
+        revision: 0,
+      }),
+    );
+  });
+  for (const [index, sku] of ['PERF-JOLLOF', 'PERF-SUYA', 'PERF-ZOBO'].entries())
+    products.push({
+      ...products[0],
+      id: `b0000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+      sku,
+      sourceData: null,
+      baseNameI18n: { en: `Existing product ${index + 1}` },
+      reviewRequired: false,
+    });
+  await page.route(
+    (url) =>
+      url.pathname === '/api/v1/admin/menu-items' ||
+      url.pathname.startsWith('/api/v1/admin/menu-items/'),
+    async (route) => {
+      const request = route.request(),
+        url = new URL(request.url());
+      if (request.method() === 'GET')
+        return route.fulfill({
+          json: url.searchParams.get('propertyId') === propertyId ? products : [],
+        });
+      const id = url.pathname.split('/').at(-1),
+        product = products.find((row) => row.id === id);
+      const body = request.postDataJSON();
+      expect(product).toBeTruthy();
+      expect(body.expectedRevision).toBe(product.revision);
+      writes.push(body);
+      Object.assign(product, body, { revision: product.revision + 1 });
+      return route.fulfill({ json: product });
+    },
+  );
+  return { products, writes };
+}
+
+test('menu pages reconcile 93 red, 143 blue and 3 other products', async ({ page }, info) => {
+  await groupedFixture(page);
+  for (const [path, title, count, review] of [
+    ['/management/dishes', 'All Products', 239, 77],
+    ['/management/catalogue/red', 'Red Menu', 93, 40],
+    ['/management/catalogue/blue', 'Blue Menu', 143, 37],
+    ['/management/catalogue/other', 'Other Products', 3, 0],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+    const summary = page.locator('.catalogue-summary');
+    await expect(summary.locator('span').nth(0)).toContainText(`${count} products`);
+    await expect(summary.locator('span').nth(1)).toContainText(`${review} need review`);
+    const groups = page.getByRole('navigation', { name: 'Catalogue groups' });
+    for (const [name, total] of [
+      ['All Products', 239],
+      ['Red Menu', 93],
+      ['Blue Menu', 143],
+      ['Other Products', 3],
+    ] as const)
+      await expect(groups.getByRole('link', { name: new RegExp(name) })).toContainText(
+        String(total),
+      );
+    await expect(groups.getByRole('link', { name: new RegExp(title) })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    if (process.env.STAFF_CATALOGUE_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.STAFF_CATALOGUE_SCREENSHOTS}/${path.split('/').at(-1)}-${info.project.name}.png`,
+      });
+  }
+  if (info.project.name === 'desktop')
+    expect(
+      (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
+    ).toEqual([]);
+});
+
+test('group-specific search, review filters and pagination never mix menus', async ({ page }) => {
+  await groupedFixture(page);
+  await page.goto('/management/catalogue/blue');
+  const records = page.locator('.catalogue-records > li');
+  await expect(records).toHaveCount(20);
+  await expect(page.locator('.catalogue-records')).not.toContainText('TDH-RED-');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByText('143 products · Page 2 of 8')).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('Oatmeal');
+  await expect(records).toHaveCount(2);
+  await expect(page.locator('.catalogue-records')).toContainText('TDH-BLUE-073');
+  await expect(page.locator('.catalogue-records')).toContainText('TDH-BLUE-121');
+  await page.getByRole('combobox', { name: 'Filter products' }).selectOption('review');
+  await expect(records).toHaveCount(2);
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('Potato Porridge');
+  await expect(records).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Filter products' }).selectOption('all');
+  await expect(records).toHaveCount(1);
+  await expect(records).toContainText('TDH-BLUE-160');
+});
+
+test('editing a product SKU and cost preserves its imported menu membership', async ({ page }) => {
+  const f = await groupedFixture(page);
+  await page.goto('/management/catalogue/red');
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('TDH-RED-002');
+  await page.getByRole('button', { name: 'Edit product', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('SKU', { exact: true }).fill('HOTEL-WATER');
+  await dialog.getByLabel('Cost price (NGN)', { exact: true }).fill('650.25');
+  await dialog.getByRole('button', { name: 'Save product', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(f.writes[0]).toMatchObject({ sku: 'HOTEL-WATER', costPriceMinor: 65025 });
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('HOTEL-WATER');
+  await expect(page.locator('.catalogue-records > li')).toHaveCount(1);
+  await expect(page.locator('.catalogue-summary span').first()).toContainText('93 products');
+  await page.reload();
+  await expect(page.locator('.catalogue-summary span').first()).toContainText('93 products');
+});
+
+test('property changes keep menu groups scoped', async ({ page }) => {
+  await groupedFixture(page);
+  await page.goto('/management/catalogue/blue');
+  await expect(page.locator('.catalogue-summary span').first()).toContainText('143 products');
+  await page
+    .getByRole('combobox', { name: 'Property', exact: true })
+    .selectOption('44444444-4444-4444-8444-444444444444');
+  await expect(page.locator('.catalogue-summary span').first()).toContainText('0 products');
+  await expect(page.locator('.catalogue-records > li')).toHaveCount(0);
+});
+
+test('non-admin staff cannot access catalogue group pages', async ({ page }) => {
+  await groupedFixture(page, 'waiter');
+  await page.goto('/management/catalogue/red');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('button', { name: 'Product Catalogue', exact: true })).toHaveCount(0);
+});

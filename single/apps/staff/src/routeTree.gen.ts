@@ -38,6 +38,9 @@ import { Route as SettingsGeneralRouteImport } from './routes/settings.general'
 import { Route as SettingsPrintersRouteImport } from './routes/settings.printers'
 import { Route as SettingsRetentionRouteImport } from './routes/settings.retention'
 import { Route as SsoCallbackRouteImport } from './routes/sso.callback'
+import { Route as ManagementCatalogueBlueRouteImport } from './routes/management.catalogue.blue'
+import { Route as ManagementCatalogueOtherRouteImport } from './routes/management.catalogue.other'
+import { Route as ManagementCatalogueRedRouteImport } from './routes/management.catalogue.red'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -184,6 +187,22 @@ const SsoCallbackRoute = SsoCallbackRouteImport.update({
   path: '/sso/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManagementCatalogueBlueRoute = ManagementCatalogueBlueRouteImport.update({
+  id: '/management/catalogue/blue',
+  path: '/management/catalogue/blue',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementCatalogueOtherRoute =
+  ManagementCatalogueOtherRouteImport.update({
+    id: '/management/catalogue/other',
+    path: '/management/catalogue/other',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementCatalogueRedRoute = ManagementCatalogueRedRouteImport.update({
+  id: '/management/catalogue/red',
+  path: '/management/catalogue/red',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -215,6 +234,9 @@ export interface FileRoutesByFullPath {
   '/settings/printers': typeof SettingsPrintersRoute
   '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -246,6 +268,9 @@ export interface FileRoutesByTo {
   '/settings/printers': typeof SettingsPrintersRoute
   '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -278,6 +303,9 @@ export interface FileRoutesById {
   '/settings/printers': typeof SettingsPrintersRoute
   '/settings/retention': typeof SettingsRetentionRoute
   '/sso/callback': typeof SsoCallbackRoute
+  '/management/catalogue/blue': typeof ManagementCatalogueBlueRoute
+  '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
+  '/management/catalogue/red': typeof ManagementCatalogueRedRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -311,6 +339,9 @@ export interface FileRouteTypes {
     | '/settings/printers'
     | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -342,6 +373,9 @@ export interface FileRouteTypes {
     | '/settings/printers'
     | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   id:
     | '__root__'
     | '/'
@@ -373,6 +407,9 @@ export interface FileRouteTypes {
     | '/settings/printers'
     | '/settings/retention'
     | '/sso/callback'
+    | '/management/catalogue/blue'
+    | '/management/catalogue/other'
+    | '/management/catalogue/red'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -405,6 +442,9 @@ export interface RootRouteChildren {
   SettingsPrintersRoute: typeof SettingsPrintersRoute
   SettingsRetentionRoute: typeof SettingsRetentionRoute
   SsoCallbackRoute: typeof SsoCallbackRoute
+  ManagementCatalogueBlueRoute: typeof ManagementCatalogueBlueRoute
+  ManagementCatalogueOtherRoute: typeof ManagementCatalogueOtherRoute
+  ManagementCatalogueRedRoute: typeof ManagementCatalogueRedRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -612,6 +652,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SsoCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/catalogue/blue': {
+      id: '/management/catalogue/blue'
+      path: '/management/catalogue/blue'
+      fullPath: '/management/catalogue/blue'
+      preLoaderRoute: typeof ManagementCatalogueBlueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/catalogue/other': {
+      id: '/management/catalogue/other'
+      path: '/management/catalogue/other'
+      fullPath: '/management/catalogue/other'
+      preLoaderRoute: typeof ManagementCatalogueOtherRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/catalogue/red': {
+      id: '/management/catalogue/red'
+      path: '/management/catalogue/red'
+      fullPath: '/management/catalogue/red'
+      preLoaderRoute: typeof ManagementCatalogueRedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -645,6 +706,9 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsPrintersRoute: SettingsPrintersRoute,
   SettingsRetentionRoute: SettingsRetentionRoute,
   SsoCallbackRoute: SsoCallbackRoute,
+  ManagementCatalogueBlueRoute: ManagementCatalogueBlueRoute,
+  ManagementCatalogueOtherRoute: ManagementCatalogueOtherRoute,
+  ManagementCatalogueRedRoute: ManagementCatalogueRedRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

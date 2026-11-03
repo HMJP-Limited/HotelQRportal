@@ -21,6 +21,7 @@ import { OutletsPage, DestinationsPage, DishesPage } from './records.js';
 import { OutletMenuPage } from './outlet-menu.js';
 import { integrationValues } from './integration-values.js';
 import { QrCardsPage } from './qr-cards.js';
+import { catalogueGroups, type CatalogueGroup } from './catalogue-groups.js';
 
 export const managementPages = {
   general: [
@@ -86,7 +87,13 @@ function readScope(key: string) {
   }
 }
 
-export function ManagementWorkspace({ page }: { page: ManagementPage }) {
+export function ManagementWorkspace({
+  page,
+  catalogueGroup = 'all',
+}: {
+  page: ManagementPage;
+  catalogueGroup?: CatalogueGroup;
+}) {
   const client = useQueryClient();
   const scopeKey = `hotelqr.management.${currentUser()?.id ?? 'staff'}`;
   const [selectedProperty, setSelectedProperty] = useState(() => readScope(scopeKey + '.property'));
@@ -217,7 +224,14 @@ export function ManagementWorkspace({ page }: { page: ManagementPage }) {
   ];
   const failed = queries.find((query) => query.isError);
   const loading = queries.some((query) => query.isFetching && query.data === undefined);
-  const metadata = managementPages[page];
+  const metadata =
+    page === 'dishes'
+      ? [
+          'Product Catalogue',
+          catalogueGroups[catalogueGroup].title,
+          catalogueGroups[catalogueGroup].description,
+        ]
+      : managementPages[page];
   function changeScope(kind: 'property' | 'outlet', value: string) {
     if (settingsDirty && !window.confirm('Discard unsaved settings?')) return;
     setSettingsDirty(false);
@@ -342,7 +356,7 @@ export function ManagementWorkspace({ page }: { page: ManagementPage }) {
               ) : page === 'destinations' ? (
                 <DestinationsPage />
               ) : page === 'dishes' ? (
-                <DishesPage />
+                <DishesPage group={catalogueGroup} />
               ) : page === 'menu' ? (
                 <OutletMenuPage />
               ) : page === 'qr' ? (

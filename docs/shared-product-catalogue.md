@@ -1,10 +1,17 @@
 # Shared product catalogue and stock
 
-The Staff Portal’s **Management → Product Catalogue** (`/management/dishes`) maintains one
+The Staff Portal’s **Product Catalogue → All Products** (`/management/dishes`) maintains one
 product record per property/SKU. Admins can update the name, description, category, brand,
 pack/serving size, alcohol classification, cost price, default selling price, preparation station,
 stock unit, review notes, publication state and image. A blank cost stays unknown; zero is an
 explicit zero cost. Money is validated and stored in integer minor units.
+
+The **Product Catalogue** navigation group also provides separate **Red Menu**, **Blue Menu**
+and **Other Products** pages, with group counts, search, filters and pagination. The Red and Blue
+pages use immutable import provenance, so changing a SKU or category preserves menu membership.
+Manual products remain accessible on All Products and Other Products. Every page edits the same
+shared records. The [source reconciliation](menu-catalogue-reconciliation.md) confirms 93 Red +
+143 Blue + 3 pre-existing products = 239 recorded products, with no missing or duplicated source SKUs.
 
 ## Outlet access and overrides
 
@@ -127,6 +134,8 @@ fetched from arbitrary URLs by the running API.
   unpaid holds, guest visibility, image handling and ledger immutability.
 - `apps/api/scripts/catalog-http-acceptance.mjs`: real JWT and role/property checks, product edits,
   stock replay protection and public normalized images against an isolated test database.
+- `staff-workspaces-e2e/catalogue-groups.spec.ts`: source counts, separate pages, group filters,
+  pagination, renamed-SKU membership, property isolation, admin access and accessibility.
 - `staff-workspaces-e2e/catalogue.spec.ts`: desktop/mobile edits, incomplete-information filters,
   review/publication, outlet settings, stock controls and accessibility.
 - `scripts/import-hotel-menu.test.mjs`: preview rollback, combined Red/Blue imports, shared

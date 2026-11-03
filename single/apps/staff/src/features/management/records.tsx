@@ -1,4 +1,5 @@
 import { ProductCatalogue } from './catalogue.js';
+import type { CatalogueGroup } from './catalogue-groups.js';
 import { useState } from 'react';
 import { LanguageTagSchema } from '@hotelqr/contracts';
 import { useWorkspace } from './context.js';
@@ -324,8 +325,14 @@ function DestinationForm({ kind, item }: { kind: 'room' | 'table'; item?: Room |
     </form>
   );
 }
-export function DishesPage() {
-  return <ProductCatalogue renderTranslation={(item) => <TranslationForm item={item} />} />;
+export function DishesPage({ group = 'all' }: { group?: CatalogueGroup }) {
+  return (
+    <ProductCatalogue
+      key={group}
+      group={group}
+      renderTranslation={(item) => <TranslationForm item={item} />}
+    />
+  );
 }
 function TranslationForm({ item }: { item: MenuItem }) {
   const { mutate, submit } = useWorkspace();

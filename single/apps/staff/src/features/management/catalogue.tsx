@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DietaryTagSchema } from '@hotelqr/contracts';
+import { Link } from '@tanstack/react-router';
 import { api } from '../../lib/api.js';
 import { useWorkspace } from './context.js';
 import { Drawer, Empty, Panel, Search, formatMoney } from './ui.js';
 import type { MenuItem, StockBalance } from './types.js';
+import { catalogueGroups, productCatalogueGroup, type CatalogueGroup } from './catalogue-groups.js';
+import './catalogue.css';
 
 function productImageUrl(value: string) {
   try {
@@ -17,14 +20,19 @@ function productImageUrl(value: string) {
 
 export function ProductCatalogue({
   renderTranslation,
+  group = 'all',
 }: {
   renderTranslation: (item: MenuItem) => ReactNode;
+  group?: CatalogueGroup;
 }) {
   const { menuItems, outlets, currentProperty } = useWorkspace();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(0);
-  const items = menuItems.data ?? [];
+  const allItems = menuItems.data ?? [];
+  const items = allItems.filter((item) => group === 'all' || productCatalogueGroup(item) === group);
+  const counts = { all: allItems.length, red: 0, blue: 0, other: 0 };
+  for (const item of allItems) counts[productCatalogueGroup(item)]++;
   const filtered = items
     .filter((item) =>
       `${item.sku} ${Object.values(item.baseNameI18n).join(' ')} ${item.brand ?? ''} ${item.category?.nameI18n.en ?? ''}`
@@ -44,9 +52,22 @@ export function ProductCatalogue({
     current = Math.min(page, last);
   return (
     <Panel
-      title="Product catalogue"
+      title={group === 'all' ? 'Product catalogue' : `${catalogueGroups[group].title} products`}
       subtitle="Edit a product once. All assigned outlets share its details, image and defaults."
     >
+      <nav className="catalogue-group-nav" aria-label="Catalogue groups">
+        {(Object.keys(catalogueGroups) as CatalogueGroup[]).map((key) => (
+          <Link
+            key={key}
+            to={catalogueGroups[key].to}
+            aria-current={key === group ? 'page' : undefined}
+          >
+            <span>{catalogueGroups[key].title}</span>
+            <strong>{counts[key]}</strong>
+            <small>products</small>
+          </Link>
+        ))}
+      </nav>
       <div className="catalogue-summary" aria-label="Catalogue summary">
         <span>
           <strong>{items.length}</strong> products
@@ -89,9 +110,11 @@ export function ProductCatalogue({
             <option value="draft">Hidden products</option>
           </select>
         </label>
-        <Drawer title="Create product">
-          <ProductForm />
-        </Drawer>
+        {(group === 'all' || group === 'other') && (
+          <Drawer title="Create product">
+            <ProductForm />
+          </Drawer>
+        )}
       </div>
       <ul className="record-list management-records catalogue-records">
         {filtered.slice(current * 20, current * 20 + 20).map((item) => {

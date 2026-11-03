@@ -160,8 +160,13 @@ For local development, ports default to guest `3000`, API `3001`, and staff
 
 ## Product catalogue
 
-The supplied 93-item Red menu and 143-item Blue menu are kept in `red-menu.json` and
-`blue-menu.json`. Reviewed Red-menu image sources and local WebP packshots are kept in
+The supplied 93-item Red menu and 143-item Blue menu are kept as matching CSV/JSON pairs in
+`red-menu.csv` / `red-menu.json` and `blue-menu.csv` / `blue-menu.json`. The
+[reconciliation report](../../../docs/menu-catalogue-reconciliation.md) accounts for all 236
+imported products and the three additional existing products. Staff can manage them through
+**Product Catalogue → All Products / Red Menu / Blue Menu / Other Products**. Run
+`python3 scripts/reconcile-hotel-menu.py` from `single/` to compare the supplied formats again.
+Reviewed Red-menu image sources and local WebP packshots are kept in
 `product-image-sources.json` and `product-images/`. The shared reference library covers all 239
 existing products, including the Blue menu, with source/author/licence metadata and original
 illustrations in `product-image-vectors/` for packaging and undefined house specials. See

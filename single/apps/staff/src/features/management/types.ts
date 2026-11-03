@@ -47,6 +47,7 @@ export interface MenuItem {
   id: string;
   propertyId: string;
   sku: string;
+  sourceData?: unknown;
   baseNameI18n: Record<string, string>;
   baseDescI18n: Record<string, string>;
   isActive: boolean;

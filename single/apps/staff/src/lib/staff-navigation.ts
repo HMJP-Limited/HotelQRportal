@@ -24,6 +24,9 @@ export type StaffPage =
   | '/management/outlets'
   | '/management/destinations'
   | '/management/dishes'
+  | '/management/catalogue/red'
+  | '/management/catalogue/blue'
+  | '/management/catalogue/other'
   | '/management/outlet-menu'
   | '/restaurant'
   | '/management/qr-cards'
@@ -33,7 +36,7 @@ export interface StaffNavItem {
   label: string;
   description: string;
   icon: LucideIcon;
-  group: 'Operations' | 'Management' | 'Account';
+  group: 'Operations' | 'Management' | 'Product Catalogue' | 'Account';
 }
 export const isHotelOwner = (user: StaffIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
@@ -100,10 +103,31 @@ export function staffNavigation(user: StaffIdentity): StaffNavItem[] {
       },
       {
         to: '/management/dishes',
-        label: 'Product Catalogue',
-        description: 'Products, images and stock',
+        label: 'All Products',
+        description: 'Every product, image and stock setting',
         icon: UtensilsCrossed,
-        group: 'Management',
+        group: 'Product Catalogue',
+      },
+      {
+        to: '/management/catalogue/red',
+        label: 'Red Menu',
+        description: 'Red Menu products, prices and stock',
+        icon: BookOpen,
+        group: 'Product Catalogue',
+      },
+      {
+        to: '/management/catalogue/blue',
+        label: 'Blue Menu',
+        description: 'Blue Menu products, prices and stock',
+        icon: BookOpen,
+        group: 'Product Catalogue',
+      },
+      {
+        to: '/management/catalogue/other',
+        label: 'Other Products',
+        description: 'Products outside the imported menus',
+        icon: UtensilsCrossed,
+        group: 'Product Catalogue',
       },
       {
         to: '/management/outlet-menu',

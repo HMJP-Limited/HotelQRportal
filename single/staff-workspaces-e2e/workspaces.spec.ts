@@ -62,7 +62,7 @@ test('destinations require confirmation and dish edits use the existing record',
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(f.writes).toHaveLength(0);
   await page.keyboard.press('Escape');
-  await navigate(page, 'Management', 'Product Catalogue');
+  await navigate(page, 'Product Catalogue', 'All Products');
   await page.getByRole('button', { name: 'Edit product', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Product name')).toHaveValue('Jollof rice');

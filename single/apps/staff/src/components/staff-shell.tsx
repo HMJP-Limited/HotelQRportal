@@ -226,6 +226,12 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
         {items.some((i) => i.group === 'Management') && (
           <NavGroup title="Management" items={items.filter((i) => i.group === 'Management')} />
         )}
+        {items.some((i) => i.group === 'Product Catalogue') && (
+          <NavGroup
+            title="Product Catalogue"
+            items={items.filter((i) => i.group === 'Product Catalogue')}
+          />
+        )}
       </nav>
       <div className="staff-sidebar__footer">
         <Link
