@@ -69,6 +69,7 @@ for (const { id: theme } of [
         'shift_desk',
         'sage_courtyard',
         'ivory_identity',
+        'access_hub',
       ].includes(theme) &&
       info.project.name === 'desktop'
     ) {

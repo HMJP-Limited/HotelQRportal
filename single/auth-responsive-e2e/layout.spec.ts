@@ -11,7 +11,7 @@ const user = {
   email: 'owner@example.test',
   roles: [{ role: 'group_admin', propertyId: 'hotel' }],
 };
-const ownerOrigin = 'http://127.0.0.1:3303';
+const ownerOrigin = process.env.AUTH_OWNER_ORIGIN ?? 'http://127.0.0.1:3303';
 
 for (const theme of ['aura', 'scan', 'prompt', 'workspace']) {
   test(`${theme}: credentials, enrollment, error and recovery fit`, async ({ page }, info) => {
@@ -269,7 +269,9 @@ test('owner setup and unavailable state fit', async ({ page }) => {
   await page.route('**/api/v1/auth/setup/status', (route) =>
     route.fulfill({ json: { setupAvailable: true, setupConfigured: false, hotelName } }),
   );
-  await page.reload();
+  await page.goto(`${ownerOrigin}/setup?configuration=unavailable`, {
+    waitUntil: 'domcontentloaded',
+  });
   await expect(
     page.getByRole('heading', { name: 'Owner setup needs configuration' }),
   ).toBeVisible();
@@ -278,7 +280,8 @@ test('owner setup and unavailable state fit', async ({ page }) => {
 
 test('layouts remain intact on both sides of responsive breakpoints', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'One sweep covers the intermediate widths.');
-  test.setTimeout(60_000);
+  // This batch navigates through fifty pages, including the owner portal.
+  test.setTimeout(120_000);
   await staffFixture(page);
   for (const width of [360, 480, 620, 704, 900, 901, 1000, 1001, 1280, 1920]) {
     await page.setViewportSize({ width, height: 800 });

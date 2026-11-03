@@ -3,6 +3,15 @@ import { test, expect } from '@playwright/test';
 test('super admin configuration saves the hotel staff theme and retains failed selections', async ({
   page,
 }) => {
+  // This batch saves and reloads the complete authentication theme gallery.
+  test.setTimeout(120_000);
+  let documentLoad = 0;
+  const reloadSettings = async () => {
+    // Verify persistence in a fresh document rather than relying on cached reload events.
+    const url = new URL(page.url());
+    url.searchParams.set('documentLoad', String(++documentLoad));
+    await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
+  };
   let theme = 'slate_operations';
   let authTheme = 'aura';
   let authFail = true;
@@ -98,7 +107,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
     'Staff portal theme saved',
   );
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(page.getByRole('radio', { name: /Graphite Night/ })).toBeChecked();
   await page.goto('/settings/qr-designs');
   await expect(page.getByRole('radio', { name: /1. Signature Evergreen/ })).toBeChecked();
@@ -108,7 +117,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
     'Active QR design saved',
   );
   expect(qrDesign).toBe('midnight_brass');
-  await page.reload();
+  await reloadSettings();
   await expect(page.getByRole('radio', { name: /3. Midnight Brass/ })).toBeChecked();
   await page.goto('/settings/appearance');
   const auth = page.locator('.auth-theme-settings');
@@ -128,7 +137,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('access_hub');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /10. Access Hub/ })).toBeChecked();
   await expect(auth.getByRole('link', { name: 'Preview Prompt in a new tab' })).toHaveAttribute(
     'href',
@@ -140,7 +149,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('prompt');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /Prompt/ })).toBeChecked();
   await expect(auth.getByRole('link', { name: 'Preview Workspace in a new tab' })).toHaveAttribute(
     'href',
@@ -152,7 +161,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('workspace');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^Workspace/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Slate Access in a new tab' }),
@@ -163,7 +172,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('slate_access');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^1\. Slate Access/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Hospitality Sand in a new tab' }),
@@ -174,7 +183,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('hospitality_sand');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^2\. Hospitality Sand/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Graphite Security in a new tab' }),
@@ -185,7 +194,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('graphite_security');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^3\. Graphite Security/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Quiet Focus in a new tab' }),
@@ -196,7 +205,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('quiet_focus');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^4\. Quiet Focus/ })).toBeChecked();
   await expect(auth.getByRole('link', { name: 'Preview Shift Desk in a new tab' })).toHaveAttribute(
     'href',
@@ -208,7 +217,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('shift_desk');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^5\. Shift Desk/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Sage Courtyard in a new tab' }),
@@ -219,7 +228,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('sage_courtyard');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^7\. Sage Courtyard/ })).toBeChecked();
   await expect(
     auth.getByRole('link', { name: 'Preview Ivory Identity in a new tab' }),
@@ -230,8 +239,16 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
   expect(authTheme).toBe('ivory_identity');
   expect(theme).toBe('graphite_night');
-  await page.reload();
+  await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^8\. Ivory Identity/ })).toBeChecked();
+  await auth.getByRole('radio', { name: /^10\. Access Hub/ }).check();
+  expect(authTheme).toBe('ivory_identity');
+  await auth.getByRole('button', { name: 'Save authentication theme' }).click();
+  await expect(auth.getByText('Authentication theme saved.', { exact: false })).toBeVisible();
+  expect(authTheme).toBe('access_hub');
+  expect(theme).toBe('graphite_night');
+  await reloadSettings();
+  await expect(auth.getByRole('radio', { name: /^10\. Access Hub/ })).toBeChecked();
   await page.goto('/settings/qr-designs');
   await expect(page.locator('.qr-design-choice input[type="radio"]')).toHaveCount(15);
   await page.getByRole('radio', { name: /15. Palm Pavilion/ }).check();
@@ -239,6 +256,6 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(page.locator('.qr-design-panel [role="status"]')).toContainText(
     'Active QR design saved',
   );
-  await page.reload();
+  await reloadSettings();
   await expect(page.getByRole('radio', { name: /15. Palm Pavilion/ })).toBeChecked();
 });

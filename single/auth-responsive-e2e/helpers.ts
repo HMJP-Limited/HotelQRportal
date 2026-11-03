@@ -8,7 +8,7 @@ const user = {
   email: 'owner@example.test',
   roles: [{ role: 'group_admin', propertyId: 'hotel' }],
 };
-const ownerOrigin = 'http://127.0.0.1:3303';
+const ownerOrigin = process.env.AUTH_OWNER_ORIGIN ?? 'http://127.0.0.1:3303';
 
 export async function layout(page: Page, state: string) {
   await page.evaluate(() => document.fonts.ready);
@@ -27,7 +27,13 @@ export async function layout(page: Page, state: string) {
         problems.push(
           `${name}: outside viewport ${Math.round(rect.left)}..${Math.round(rect.right)}`,
         );
-      if (!['INPUT', 'SELECT'].includes(node.tagName) && node.scrollWidth > node.clientWidth + 2)
+      // Firefox reports zero clientWidth for ordinary inline links. Their viewport bounds
+      // are checked above; compare scroll extents only when a client box exists.
+      if (
+        node.clientWidth > 0 &&
+        !['INPUT', 'SELECT'].includes(node.tagName) &&
+        node.scrollWidth > node.clientWidth + 2
+      )
         problems.push(`${name}: text clipped ${node.scrollWidth} > ${node.clientWidth}`);
       if (node.tagName === 'INPUT' && parseFloat(getComputedStyle(node).fontSize) < 16)
         problems.push(`${name}: input text below 16px`);

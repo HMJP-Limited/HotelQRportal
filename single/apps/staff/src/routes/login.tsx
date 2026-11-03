@@ -18,7 +18,7 @@ import {
   type AuthStep,
 } from '../components/auth-design-frame.js';
 import { isAuthDesign } from '../lib/auth-presentation.js';
-import { Fingerprint, Mail, ScanLine } from 'lucide-react';
+import { ArrowRight, Fingerprint, Mail, ScanLine } from 'lucide-react';
 
 export const Route = createFileRoute('/login')({ component: LoginPage });
 
@@ -40,7 +40,8 @@ function LoginPage() {
   const navigate = useNavigate();
   const queryTheme = previewTheme();
   const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? 'aura');
-  const [presentationReady, setPresentationReady] = useState(Boolean(queryTheme));
+  // Load enabled methods before mounting inputs, including theme previews.
+  const [presentationReady, setPresentationReady] = useState(false);
   const [hotelName, setHotelName] = useState('HotelQR');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -432,6 +433,7 @@ function CredentialForm({
   const [email, setEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const emailInput = useRef<HTMLInputElement>(null);
+  const choiceStart = useRef<HTMLButtonElement>(null);
   const returnToEmail = () => {
     setIdentified(false);
     setShowPassword(false);
@@ -465,9 +467,22 @@ function CredentialForm({
   }, [mfaRequired, method, progressive, identified, onStepChange]);
 
   useEffect(() => {
-    if (theme === 'shift_desk' || theme === 'sage_courtyard' || theme === 'ivory_identity')
+    if (
+      theme === 'shift_desk' ||
+      theme === 'sage_courtyard' ||
+      theme === 'ivory_identity' ||
+      theme === 'access_hub'
+    )
       setShowPassword(false);
   }, [method, theme]);
+
+  useEffect(() => {
+    if (theme !== 'access_hub' || mfaRequired) return;
+    requestAnimationFrame(() => {
+      if (method === 'password') emailInput.current?.focus();
+      else if (method === 'choice') choiceStart.current?.focus();
+    });
+  }, [method, theme, mfaRequired]);
 
   if (mfaRequired) {
     return (
@@ -499,6 +514,11 @@ function CredentialForm({
         error={error}
         onSubmit={onBadge}
         usePassword={() => {
+          if (theme === 'access_hub') {
+            onBack();
+            onMethod('choice');
+            return;
+          }
           if (theme === 'prompt' || theme === 'quiet_focus') returnToEmail();
           else if (theme === 'ivory_identity') onBack();
           onMethod('password');
@@ -507,6 +527,7 @@ function CredentialForm({
         embedded={modern}
         terminalMode={theme === 'scan'}
         deskMode={theme === 'shift_desk'}
+        hubMode={theme === 'access_hub'}
         onStepChange={onStepChange}
       />
     );
@@ -514,24 +535,36 @@ function CredentialForm({
 
   if (method === 'choice')
     return (
-      <div className="auth-method-choice" role="group" aria-label="Choose a sign-in method">
+      <div
+        className="auth-method-choice"
+        role="group"
+        aria-label="Choose a sign-in method"
+        aria-busy={busy}
+      >
         <button
           type="button"
           className="auth-choice"
+          ref={choiceStart}
           disabled={busy}
-          onClick={() => onMethod('password')}
+          onClick={() => {
+            onBack();
+            onMethod('password');
+          }}
         >
           <Mail aria-hidden="true" />
           <span>
             Work email<small>Your email and account password</small>
           </span>
+          <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
         </button>
         {passkeyEnabled && (
           <button type="button" className="auth-choice" disabled={busy} onClick={onPasskey}>
             <Fingerprint aria-hidden="true" />
             <span>
-              Passkey<small>Face, fingerprint or device PIN</small>
+              Passkey
+              <small>{busy ? 'Opening device sign-in…' : 'Face, fingerprint or device PIN'}</small>
             </span>
+            <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
           </button>
         )}
         {badgeEnabled && (
@@ -539,12 +572,16 @@ function CredentialForm({
             type="button"
             className="auth-choice"
             disabled={busy}
-            onClick={() => onMethod('badge')}
+            onClick={() => {
+              onBack();
+              onMethod('badge');
+            }}
           >
             <ScanLine aria-hidden="true" />
             <span>
               Staff badge<small>For shared hotel terminals</small>
             </span>
+            <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
           </button>
         )}
         {error && (
@@ -575,6 +612,7 @@ function CredentialForm({
       {passkeyEnabled &&
       !(theme === 'quiet_focus' && !identified) &&
       theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
       theme !== 'scan' &&
       theme !== 'prompt' ? (
         <button className="staff-auth-passkey" type="button" disabled={busy} onClick={onPasskey}>
@@ -590,6 +628,7 @@ function CredentialForm({
       {passkeyEnabled &&
       !(theme === 'quiet_focus' && !identified) &&
       theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
       theme !== 'scan' &&
       theme !== 'prompt' ? (
         <span className="staff-auth-divider">or use your staff account</span>
@@ -666,7 +705,9 @@ function CredentialForm({
         </p>
       ) : null}
 
-      {ssoEnabled && theme !== 'prompt' ? (
+      {ssoEnabled &&
+      theme !== 'prompt' &&
+      (theme !== 'access_hub' || (!badgeEnabled && !passkeyEnabled)) ? (
         <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
           {ssoLabel || t('login.sso')} <span aria-hidden="true">→</span>
         </a>
@@ -681,6 +722,7 @@ function CredentialForm({
       {badgeEnabled &&
       modern &&
       theme !== 'sage_courtyard' &&
+      theme !== 'access_hub' &&
       theme !== 'scan' &&
       theme !== 'prompt' ? (
         <button
@@ -741,7 +783,10 @@ function CredentialForm({
           className="staff-auth-method"
           type="button"
           disabled={busy}
-          onClick={() => onMethod('choice')}
+          onClick={() => {
+            onBack();
+            onMethod('choice');
+          }}
         >
           Choose another sign-in method
         </button>
@@ -764,6 +809,7 @@ function BadgeLoginForm({
   embedded = false,
   terminalMode = false,
   deskMode = false,
+  hubMode = false,
   onStepChange,
 }: {
   busy: boolean;
@@ -775,6 +821,7 @@ function BadgeLoginForm({
   embedded?: boolean;
   terminalMode?: boolean;
   deskMode?: boolean;
+  hubMode?: boolean;
   onStepChange?: (step: AuthStep) => void;
 }) {
   const [credential, setCredential] = useState('');
@@ -911,7 +958,7 @@ function BadgeLoginForm({
           onChange={(event) => setCredential(event.currentTarget.value.trim())}
           type="password"
           disabled={busy}
-          autoFocus={deskMode}
+          autoFocus={deskMode || hubMode}
           aria-describedby={
             deskMode ? 'shift-badge-help' : terminalMode ? 'scan-badge-help' : undefined
           }
@@ -968,7 +1015,8 @@ function BadgeLoginForm({
       </button>
       {!terminalMode && (
         <button className="staff-auth-method" type="button" disabled={busy} onClick={usePassword}>
-          Use email and password <span aria-hidden="true">→</span>
+          {hubMode ? 'Choose another sign-in method' : 'Use email and password'}{' '}
+          <span aria-hidden="true">→</span>
         </button>
       )}
 

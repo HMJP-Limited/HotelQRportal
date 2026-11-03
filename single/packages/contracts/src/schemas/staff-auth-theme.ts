@@ -71,7 +71,8 @@ export const STAFF_AUTH_THEMES = [
   {
     id: 'access_hub',
     name: 'Access Hub',
-    description: 'A method chooser for email, passkey and staff badge access.',
+    description:
+      'Clear blue entry cards for email, passkey and staff badge, followed by a focused sign-in form.',
     previewNumber: 10,
   },
 ] as const;

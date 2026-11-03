@@ -98,7 +98,9 @@ for (const failure of ['unsupported', 'permission', 'missing_api'])
 
 test('Shift Desk camera capture releases the stream before PIN verification', async ({ page }) => {
   await staffFixture(page, 'shift_desk');
-  await page.addInitScript(() => {
+  await page.goto('/login');
+  // Install camera mocks after WebKit has initialized its media interfaces.
+  await page.evaluate(() => {
     const state = window as typeof window & { __scanStopped?: boolean };
     Object.defineProperty(window, 'BarcodeDetector', {
       configurable: true,
@@ -108,17 +110,19 @@ test('Shift Desk camera capture releases the stream before PIN verification', as
         }
       },
     });
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+    Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: async () => ({
-        getTracks: () => [
-          {
-            stop: () => {
-              state.__scanStopped = true;
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [
+            {
+              stop: () => {
+                state.__scanStopped = true;
+              },
             },
-          },
-        ],
-      }),
+          ],
+        }),
+      },
     });
     Object.defineProperty(HTMLVideoElement.prototype, 'srcObject', {
       configurable: true,
@@ -129,7 +133,6 @@ test('Shift Desk camera capture releases the stream before PIN verification', as
     });
     HTMLVideoElement.prototype.play = async () => {};
   });
-  await page.goto('/login');
   await page.getByRole('button', { name: 'Scan staff badge', exact: true }).click();
   await expect(page.getByLabel('Badge code')).toHaveValue('hqr_badge_v1_fixture_camera');
   await expect(page.locator('.staff-auth-notice')).toHaveText(
@@ -169,7 +172,9 @@ test('Shift Desk cancels pending camera access when the sign-in method changes',
   page,
 }) => {
   await staffFixture(page, 'shift_desk');
-  await page.addInitScript(() => {
+  await page.goto('/login');
+  // Install camera mocks after WebKit has initialized its media interfaces.
+  await page.evaluate(() => {
     const state = window as typeof window & {
       __scanRequested?: boolean;
       __scanStopped?: boolean;
@@ -183,25 +188,26 @@ test('Shift Desk cancels pending camera access when the sign-in method changes',
         }
       },
     });
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+    Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
-      value: () =>
-        new Promise((resolve) => {
-          state.__scanRequested = true;
-          state.__resolveCamera = () =>
-            resolve({
-              getTracks: () => [
-                {
-                  stop: () => {
-                    state.__scanStopped = true;
+      value: {
+        getUserMedia: () =>
+          new Promise((resolve) => {
+            state.__scanRequested = true;
+            state.__resolveCamera = () =>
+              resolve({
+                getTracks: () => [
+                  {
+                    stop: () => {
+                      state.__scanStopped = true;
+                    },
                   },
-                },
-              ],
-            });
-        }),
+                ],
+              });
+          }),
+      },
     });
   });
-  await page.goto('/login');
   await page.getByRole('button', { name: 'Scan staff badge', exact: true }).click();
   await expect
     .poll(() =>

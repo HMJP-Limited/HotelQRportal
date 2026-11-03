@@ -338,23 +338,23 @@
   background: #eee9dd;
 }
 [data-auth-mini='access_hub'] {
-  background: #f0f4f8;
+  background: #f1f5fb;
   display: flex;
   justify-content: center;
-  --mini-accent: #244f7a;
+  --mini-accent: #2b5d97;
 }
 [data-auth-mini='access_hub'] .auth-theme-mini-story {
   display: none;
 }
 [data-auth-mini='access_hub'] .auth-theme-mini-form {
-  padding: 18px 12px;
+  padding: 14px 10px;
   background: #fff;
-  width: 82%;
+  width: 88%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
-  border: 1px solid #d5dce3;
-  border-radius: 6px;
+  border: 1px solid #d9e4f0;
+  border-radius: 10px;
 }
 [data-auth-mini='access_hub'] .auth-theme-mini-form b {
   grid-column: 1/-1;
@@ -362,7 +362,13 @@
 }
 [data-auth-mini='access_hub'] .auth-theme-mini-form i,
 [data-auth-mini='access_hub'] .auth-theme-mini-form em {
-  height: 35px;
+  height: 44px;
+  background: #f5f9ff;
+  border: 1px solid #bed1e6;
+  border-radius: 6px;
+}
+[data-auth-mini='access_hub'] .auth-theme-mini-form em {
+  background: #eaf1fb;
 }
 .auth-theme-legacy {
   margin-top: 24px;

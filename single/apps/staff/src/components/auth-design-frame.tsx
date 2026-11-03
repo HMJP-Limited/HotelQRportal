@@ -1,3 +1,4 @@
+import { HubAuthFrame } from './hub-auth-frame.js';
 import { IvoryAuthFrame } from './ivory-auth-frame.js';
 import { SageAuthFrame } from './sage-auth-frame.js';
 import type { ReactNode } from 'react';
@@ -10,8 +11,6 @@ import { WorkspaceAuthFrame } from './workspace-auth-frame.js';
 import { PromptAuthFrame } from './prompt-auth-frame.js';
 import { ScanAuthFrame } from './scan-auth-frame.js';
 import { AuraAuthFrame } from './aura-auth-frame.js';
-import { LockKeyhole, PanelTop, ShieldCheck, UserRound } from 'lucide-react';
-import { StaffLocaleSelect } from '../lib/i18n.js';
 import type { AuthDesign } from '../lib/auth-presentation.js';
 
 export type AuthMethod = 'password' | 'badge' | 'choice';
@@ -297,81 +296,18 @@ export function AuthDesignFrame({
         {children}
       </IvoryAuthFrame>
     );
-  const design = AUTH_DESIGN_COPY[theme];
-  const brand = (
-    <div className="hq-brand">
-      <span className="hq-monogram" aria-hidden="true">
-        HQ
-      </span>
-      <div>
-        {hotelName}
-        <small>HotelQR · Staff portal</small>
-      </div>
-    </div>
-  );
   return (
-    <main
-      className="staff-auth-design hq-auth"
-      data-auth-theme={theme}
-      data-design={design.key}
-      data-screen={stage}
-      data-choice={method === 'choice' && stage === 'signin'}
+    <HubAuthFrame
+      hotelName={hotelName}
+      title={title}
+      description={description}
+      kicker={kicker}
+      stage={stage}
+      method={method}
+      preview={preview}
+      contentOwnsHeading={contentOwnsHeading}
     >
-      <aside className="hq-story" aria-label="Staff access">
-        {brand}
-        <div className="hq-story-copy">
-          <span className="hq-kicker">Hotel staff access</span>
-          <h2>{design.title}</h2>
-          <p>{design.story}</p>
-          <div className="hq-journey">
-            <div className={stage === 'signin' ? 'is-current' : ''}>
-              <UserRound aria-hidden="true" />
-              Identify your account
-            </div>
-            <div className={stage === 'verify' || stage === 'enroll' ? 'is-current' : ''}>
-              <ShieldCheck aria-hidden="true" />
-              Verify it’s you
-            </div>
-            <div className={stage === 'recovery' ? 'is-current' : ''}>
-              <PanelTop aria-hidden="true" />
-              Open your workspace
-            </div>
-          </div>
-        </div>
-        <footer>
-          <ShieldCheck aria-hidden="true" />
-          Private access · Your role, your workspace
-        </footer>
-      </aside>
-      <section className="hq-access">
-        <header className="hq-access-top">
-          <div className="hq-top-brand">{brand}</div>
-          <span>Staff portal</span>
-          <StaffLocaleSelect />
-        </header>
-        <div className="hq-content">
-          {preview && (
-            <p className="hq-preview-notice" role="status">
-              Theme preview · <a href="/login">Use active theme</a>
-            </p>
-          )}
-          {!contentOwnsHeading && (
-            <>
-              <span className="hq-kicker">{kicker}</span>
-              <h1>{title}</h1>
-              <p className="hq-intro">{description}</p>
-            </>
-          )}
-          {children}
-        </div>
-        <footer className="hq-bottom">
-          <span className="hq-footnote">
-            <LockKeyhole aria-hidden="true" />
-            Secure, role-based staff access
-          </span>
-          <span>HotelQR</span>
-        </footer>
-      </section>
-    </main>
+      {children}
+    </HubAuthFrame>
   );
 }

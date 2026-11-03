@@ -12,7 +12,7 @@ Selecting an option does not activate it until Save succeeds. Failed saves retai
 
 Both themes cover the staff application shell, forms, tables, kitchen and runner surfaces, finance, staff management, settings, drawers, validation messages, and security confirmation dialogs. Authentication screens retain their independent visual designs.
 
-The four staff authentication themes (Aura, Scan, Prompt and Workspace) have independent light form palettes and responsive layouts. On narrow screens, decorative panels give way to the form; headings, long hotel names, inputs and recovery codes remain within the available width. The owner portal uses a compact brand header below 1000px, with the authenticator QR code scaling within its panel. Inputs remain at least 16px to avoid mobile browser focus zoom.
+The twelve staff authentication themes have independent form palettes and responsive layouts. Graphite Security uses a dark palette; the other eleven use light form surfaces. On narrow screens, decorative panels give way to the form; headings, long hotel names, inputs and recovery codes remain within the available width. The owner portal uses a compact brand header below 1000px, with the authenticator QR code scaling within its panel. Inputs remain at least 16px to avoid mobile browser focus zoom.
 
 Staff password and badge sign-in transition to a separate authenticator form for the second factor. The email/password or badge/PIN fields are removed from the page; credentials are retained only in component memory for verification and cleared on Back or successful sign-in. Enrollment provides a locally generated QR code and a manual-key fallback. Existing authenticators accept six-digit TOTP or unused recovery codes. Invalid-code responses stay on the verification form with an error; a rejected sign-in session returns to the credentials form. Five failed credential/MFA attempts lock the account for 15 minutes. Users should check the correct HotelQR entry and automatic phone time, or use an unused recovery code once the cooldown ends.
 
@@ -133,3 +133,30 @@ Enabled methods follow the server configuration. Switching methods clears stale 
 Ivory Identity retains the `ivory_identity` identifier and preview number 8. A warm hotel identity band heads a single centered account card, with ivory surfaces, olive controls and restrained typography. The hotel name appears once rather than repeating across the page. Phone, tablet and desktop layouts share 16px input text, 48px primary controls, visible keyboard focus and a light palette independent of dashboard appearance.
 
 Enabled passkey, badge/PIN and company sign-in methods retain their server-controlled availability. Method changes clear stale errors and entered fields, and restore masked password entry. MFA, QR enrollment, recovery-code acknowledgment/download, invitation/reset, setup and company sign-in use the same branded card. The admin gallery preview reflects the identity band and retains the saved hotel-wide choice. Deploy staff and owner web bundles together; no migration, API restart or active-theme write is required.
+
+## Access Hub refresh
+
+Access Hub retains the `access_hub` identifier and preview number 10. Clear blue entry cards present work email, enabled passkeys and enabled staff badges, with consistent icons and directional cues. Cards form a horizontal row on desktop and a vertical list on smaller screens. Selecting email or badge opens a compact account card; only the relevant fields and a return-to-chooser action remain. The hotel identity appears once, inputs use 16px text, primary actions are 48px high and keyboard focus remains visible independently of dashboard appearance.
+
+Choosing email or badge does not submit authentication. Returning to the chooser removes password/PIN fields, clears method errors and restores masked entry. Passkey requests disable the chooser and show progress text. Disabled methods are omitted; an email-only configuration bypasses the chooser and retains company sign-in when enabled. MFA, QR enrollment, recovery codes, invitations/reset, setup and company callbacks share the layout. Admin preview and saved-choice behavior remain supported. This web-only refresh requires no migration, API restart or active-theme write.
+
+
+## Authentication production browser audit
+
+The authentication regression suite covers all twelve staff designs and the owner sign-in/setup pages at 320×568, 390×844, 768×1024, 1024×768, 1440×900 and 844×390. It exercises independent form palettes, password and badge/PIN methods, separate MFA challenges, QR enrollment/manual-key fallback, retry and Back behavior, recovery download/acknowledgment, invitations, password resets, expired links, setup and company callbacks. Credential and settings writes use isolated fixtures, without submitting production sign-ins.
+
+The additional `single/auth-responsive-e2e/production-audit.spec.ts` checks 25 intermediate widths from 360 to 1920 pixels, touch controls, French/Arabic/Pidgin/English layout, reduced-motion and dark-OS preferences, font-face loading, icon/label collisions, and the CSS viewport equivalent of 200% browser zoom. Reset, expired-link, callback and recovery surfaces receive WCAG 2 AA automated checks. Screenshot review complements geometry and accessibility assertions. Browser coverage in this audit uses Chromium, including a mobile touch context; this does not replace physical-device or other-engine testing.
+
+The audit corrected Access Hub's absolute arrow placement to use the inline end of each entry card and mirror in right-to-left layouts. This prevents arrows from overlapping method icons in Arabic direction. Theme identifiers, active hotel setting and authentication API behavior are unchanged.
+
+## Firefox and Safari/WebKit compatibility
+
+`single/auth-browsers.playwright.config.ts` runs the core theme/page matrix at six viewport sizes in either Firefox or WebKit, with deeper phone checks for camera fallbacks, keyboard entry, MFA, recovery, password resets, language direction and accessibility. Desktop checks cover the intermediate widths and recovery surfaces. Owner authentication and the complete admin theme gallery run on desktop and phones. WebKit phone/tablet/landscape projects enable mobile and touch emulation; Firefox uses mobile viewports and touch because Playwright does not support its `isMobile` option.
+
+Install the browser runtimes with `pnpm exec playwright install --with-deps firefox webkit`. Run `AUTH_BROWSER=webkit pnpm test:auth-browsers` and `AUTH_BROWSER=firefox pnpm test:auth-browsers` from `single/`. The script builds both portal bundles first. Existing preview servers can be supplied through `STAFF_AUTH_BASE_URL` and `OWNER_AUTH_BASE_URL`; the owner fixture origin follows the latter.
+
+The compatibility audit found that a theme preview could mount an editable email field before the enabled-method response arrived, then clear that field when the response initialized the form. Previews now wait for sign-in options, using the same readiness boundary as the active theme. Delayed-response regression coverage includes password, progressive-email, badge-first and method-chooser designs, plus a password fallback when the options endpoint is unavailable.
+
+The camera fixtures replace the complete media-device facade after page initialization, ensuring WebKit exercises simulated capture and stream cancellation instead of invoking a native permission prompt. Inline link bounds remain checked, while scroll-width comparisons require a client box because Firefox reports zero `clientWidth` for ordinary inline elements.
+
+Automated engine coverage uses WebKit 26.0 and Firefox 141.0 on Linux. WebKit/mobile emulation does not constitute a physical iPhone or native Safari run; Firefox mobile viewports do not constitute a physical Android run.
