@@ -1241,12 +1241,12 @@ export class AdminQrService {
     return response;
   }
 
-  async renderPdf(outletId: string, tokenIds: string[], paperSize: QrPaperSize = 'a4') {
+  async renderPdf(outletId: unknown, tokenIds: string[], paperSize: QrPaperSize = 'a4') {
     return this.renderExport(outletId, tokenIds, 'pdf', paperSize);
   }
 
   async renderExport(
-    outletId: string,
+    outletId: unknown,
     tokenIds: string[],
     format: QrExportFormat,
     paperSize: QrPaperSize = 'a4',
@@ -1259,11 +1259,19 @@ export class AdminQrService {
   }
 
   async streamExport(
-    outletId: string,
+    outletId: unknown,
     tokenIds: string[],
     format: QrExportFormat,
     paperSize: QrPaperSize = 'a4',
   ) {
+    if (
+      typeof outletId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(outletId)
+    ) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_OUTLET', message: 'A valid outlet ID is required' },
+      });
+    }
     QrExportFormatSchema.parse(format);
     QrPaperSizeSchema.parse(paperSize);
     if (

@@ -263,10 +263,29 @@ export class ScimService {
   }
 
   private email(value: unknown) {
-    if (typeof value !== 'string' || !/^\S+@\S+\.\S+$/.test(value.trim())) {
+    if (typeof value !== 'string') {
       throw new BadRequestException('SCIM userName must be an email address');
     }
-    return value.trim().toLowerCase();
+    const normalized = value.trim().toLowerCase();
+    const at = normalized.indexOf('@');
+    const domain = at >= 0 ? normalized.slice(at + 1) : '';
+    const dot = domain.lastIndexOf('.');
+    const hasWhitespaceOrControl = Array.from(normalized).some(
+      (character) => character.trim() === '' || character.charCodeAt(0) < 33,
+    );
+    if (
+      normalized.length < 5 ||
+      normalized.length > 254 ||
+      hasWhitespaceOrControl ||
+      at < 1 ||
+      at !== normalized.lastIndexOf('@') ||
+      at > 64 ||
+      dot < 1 ||
+      dot === domain.length - 1
+    ) {
+      throw new BadRequestException('SCIM userName must be an email address');
+    }
+    return normalized;
   }
 
   private name(value: unknown) {

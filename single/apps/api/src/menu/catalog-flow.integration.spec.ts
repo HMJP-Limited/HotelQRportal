@@ -329,6 +329,9 @@ describe('M-1 catalog → QR → signed session → menu acceptance', () => {
     const activeBefore = await prisma.qrToken.findFirstOrThrow({
       where: { outletId: outletA, status: 'active' },
     });
+    await expect(qrService.renderPdf([outletA], [activeBefore.id])).rejects.toMatchObject({
+      status: 400,
+    });
     const pdf = await qrService.renderPdf(outletA, [activeBefore.id]);
     expect(Buffer.from(pdf.bytes).subarray(0, 5).toString()).toBe('%PDF-');
 
