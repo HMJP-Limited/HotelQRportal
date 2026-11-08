@@ -52,6 +52,27 @@ for (const enrollment of [true, false]) {
               recoveryCodes: ['fixture-code-1', 'fixture-code-2'],
             };
           }
+        } else if (path.endsWith('/superadmin/overview')) {
+          body = {
+            generatedAt: new Date().toISOString(),
+            scope: { mode: 'single_hotel', properties: 0 },
+            navigation: { staffPortalOrigin: 'https://staff.example.test' },
+            metrics: {
+              activeOrders: 0,
+              atRiskOrders: 0,
+              completedOrders24h: 0,
+              revenue24h: [],
+              openServiceRequests: 0,
+              activeStaff: 1,
+              pendingManagerActions: 0,
+              openBusinessDays: 0,
+              failedPrintJobs: 0,
+              blockedInvoices: 0,
+            },
+            properties: [],
+            recentOrders: [],
+            recentAudit: [],
+          };
         } else {
           throw new Error(`Unexpected fixture API request: ${path}`);
         }
@@ -107,6 +128,9 @@ for (const enrollment of [true, false]) {
       expect(
         await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
       ).not.toContain(credentials.password);
+      await page.getByRole('button', { name: 'I have stored these safely' }).click();
+      await expect(page.locator('.owner-shell')).toBeVisible();
+      await expect(page).toHaveURL(new URL('/', page.url()).href);
     },
   );
 }

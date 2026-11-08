@@ -550,7 +550,10 @@ function OwnerLogin({
           className="owner-primary"
           onClick={() => {
             const identity = ownerIdentity();
-            if (identity) onAuthenticated(identity);
+            if (identity) {
+              window.history.replaceState({}, '', '/');
+              onAuthenticated(identity);
+            }
           }}
         >
           I have stored these safely
