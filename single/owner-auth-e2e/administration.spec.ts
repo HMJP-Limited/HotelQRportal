@@ -30,14 +30,14 @@ test('QR Admin owns settings, payments, staff management and audit workspaces', 
   await page.goto('/settings/general');
   await page.getByLabel('Property name', { exact: true }).fill('Updated Test Hotel');
   await page.getByRole('button', { name: 'Save general settings' }).click();
-  await expect(page.getByRole('status')).toContainText('Changes saved');
+  await expect(page.locator('.form-success[role=status]')).toContainText('Changes saved');
   expect(f.writes.at(-1)?.body.name).toBe('Updated Test Hotel');
   await page.goto('/payments/providers');
   await page
     .getByRole('combobox', { name: 'Payment provider', exact: true })
     .selectOption('flutterwave');
   await page.getByRole('button', { name: 'Save payment provider' }).click();
-  await expect(page.getByRole('status')).toContainText('Changes saved');
+  await expect(page.locator('.form-success[role=status]')).toContainText('Changes saved');
   expect(f.writes.at(-1)?.body).toMatchObject({
     pspProvider: 'flutterwave',
     pmsProvider: 'local_ledger',
@@ -153,7 +153,9 @@ for (const [provider, label, issuer] of [
     await page.getByLabel('Allowed company email domains').fill('hotel.com');
     await page.getByRole('button', { name: 'Save corporate SSO' }).click();
     await approve(page);
-    await expect(page.getByRole('status')).toContainText('Corporate SSO settings saved');
+    await expect(page.locator('.form-success[role=status]')).toContainText(
+      'Corporate SSO settings saved',
+    );
     expect(f.writes.find((w) => w.path.endsWith('/sso'))?.body).toMatchObject({
       provider,
       issuer,
@@ -167,7 +169,9 @@ for (const [provider, label, issuer] of [
     await expect(page.getByLabel('Client secret', { exact: false })).toHaveValue('');
     f.proof(false);
     await page.getByRole('button', { name: 'Test saved connection' }).click();
-    await expect(page.getByRole('status')).toContainText('Discovery and signing keys');
+    await expect(page.locator('.form-success[role=status]')).toContainText(
+      'Discovery and signing keys',
+    );
     await fits(page);
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())

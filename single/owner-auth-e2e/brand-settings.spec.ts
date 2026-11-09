@@ -245,7 +245,7 @@ test('dark logo and favicon uploads update the portal identity', async ({ page }
     await expect(dialog).toHaveCount(0);
   }
   expect(f.state.assets.map((a) => a.kind)).toEqual(['logo_dark', 'favicon']);
-  await expect(page.locator('.owner-brand .hotel-logo img')).toHaveAttribute(
+  await expect(page.locator('.owner-sidebar__brand .hotel-logo img')).toHaveAttribute(
     'src',
     /\/logo_dark\//,
   );

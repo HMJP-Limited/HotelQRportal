@@ -69,6 +69,9 @@
   background: #17211b;
   color: #fff;
 }
+.brand-asset-preview.is-dark p {
+  color: #e2eee6;
+}
 .brand-asset-preview img {
   max-height: 160px;
   max-width: 100%;

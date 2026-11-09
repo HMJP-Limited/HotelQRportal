@@ -103,7 +103,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(page.getByRole('alert')).toContainText('Your selection has been kept');
   expect(theme).toBe('slate_operations');
   await page.getByRole('button', { name: 'Save staff portal theme' }).click();
-  await expect(page.locator('.owner-appearance [role=status]')).toContainText(
+  await expect(page.locator('.owner-appearance .owner-message[role=status]')).toContainText(
     'Staff portal theme saved',
   );
   expect(theme).toBe('graphite_night');
