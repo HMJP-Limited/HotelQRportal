@@ -14,13 +14,14 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",
+    "@hotelqr/auth-ui": "workspace:*",
     "@hotelqr/contracts": "workspace:^",
     "@hotelqr/qr-ui": "workspace:^",
     "@tanstack/react-query": "^5.59.0",
+    "lucide-react": "^1.50.0",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "@hotelqr/auth-ui": "workspace:*"
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.5",

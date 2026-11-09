@@ -16,7 +16,8 @@ import {
   type HotelSuperAdminIdentity,
 } from './auth.js';
 
-import { OwnerNavigation } from './administration/navigation.js';
+import { OwnerSidebar } from './administration/sidebar.js';
+import { adminPages, type OwnerSection as Section } from './administration/navigation-data.js';
 import { OwnerAccountSecurity } from './administration/account-security.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
 import { TeamPage } from './administration/team.js';
@@ -30,35 +31,6 @@ const GuestOrderingSettings = lazy(() =>
     default: module.GuestOrderingSettings,
   })),
 );
-
-const adminPages = {
-  'settings/general': 'General Settings',
-  'settings/brand': 'Logos & Brand Kit',
-  'settings/currencies': 'Currency Settings',
-  'settings/allergens': 'Allergen Policy',
-  'settings/retention': 'Data Retention',
-  'settings/printers': 'Kitchen Printing',
-  'settings/appearance': 'Portal Appearance',
-  'settings/guest-ordering': 'Guest Ordering',
-  'settings/qr-designs': 'QR Card Designs',
-  'payments/providers': 'Payment Providers',
-  'payments/firs': 'FIRS eInvoicing',
-  'payments/room-charges': 'Room Charges & PMS',
-  'access/security': 'Account Security',
-  'access/staff': 'Staff Management',
-  'access/cards': 'Badge & PIN · ID Cards',
-  'access/sso': 'Corporate SSO',
-  'access/audit': 'Audit History',
-  'access/privacy': 'Privacy & Data Requests',
-} as const;
-type Section =
-  | keyof typeof adminPages
-  | 'overview'
-  | 'operations'
-  | 'team'
-  | 'finance'
-  | 'configuration'
-  | 'audit';
 
 interface Outlet {
   id: string;
@@ -735,7 +707,10 @@ function HotelCommandCenter({
   const [propertyId, setPropertyId] = useState(identity.roles[0]?.propertyId ?? '');
 
   useEffect(() => {
-    const handler = () => setSection(sectionFromPath());
+    const handler = () => {
+      setSection(sectionFromPath());
+      setNavOpen(false);
+    };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
   }, []);
@@ -758,68 +733,28 @@ function HotelCommandCenter({
 
   return (
     <div className="owner-shell">
-      <OwnerNavigation open={navOpen} close={() => setNavOpen(false)}>
-        <Brand hotelName={overview.data?.properties[0]?.name ?? 'HotelQR'} />
-        <div className="owner-sidebar__scope">
-          <span>Control scope</span>
-          <strong>Single hotel</strong>
-          <small>{overview.data?.scope.properties ?? '—'} properties · no tenant switching</small>
-        </div>
-        <nav id="owner-navigation" aria-label="Hotel Super Admin navigation">
-          {(
-            [
-              ['overview', 'Command overview'],
-              ['operations', 'Live operations'],
-              ['finance', 'Finance'],
-              ['configuration', 'Hotel configuration'],
-            ] as Array<[Section, string]>
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              className={section === value ? 'is-active' : ''}
-              onClick={() => navigate(value)}
-            >
-              <span aria-hidden="true">{navIcon(value)}</span>
-              {label}
-            </button>
-          ))}
-          {(['Settings', 'Payment Settings', 'Access & Audit'] as const).map((group, index) => (
-            <details
-              className="owner-nav-group"
-              key={group}
-              open={section.startsWith(['settings/', 'payments/', 'access/'][index])}
-            >
-              <summary>{group}</summary>
-              {Object.entries(adminPages)
-                .filter(([path]) => path.startsWith(['settings/', 'payments/', 'access/'][index]))
-                .map(([path, label]) => (
-                  <button
-                    key={path}
-                    className={section === path ? 'is-active' : ''}
-                    onClick={() => navigate(path as Section)}
-                  >
-                    {label}
-                  </button>
-                ))}
-            </details>
-          ))}
-        </nav>
-        <div className="owner-sidebar__account">
-          <span>Hotel Super Admin</span>
-          <strong>{identity.name}</strong>
-          <small>{identity.email}</small>
-          <button
-            onClick={async () => {
-              await revokeOwnerSession();
-              window.history.replaceState({}, '', '/login');
-              onSignOut();
-            }}
-          >
-            Sign out
-          </button>
-        </div>
-      </OwnerNavigation>
-      <main className="owner-main">
+      <a className="owner-skip-link" href="#owner-main-content">
+        Skip to main content
+      </a>
+      <OwnerSidebar
+        section={section}
+        hotelName={
+          overview.data?.properties.find((property) => property.id === propertyId)?.name ??
+          'HotelQR'
+        }
+        identity={identity}
+        open={navOpen}
+        onOpen={() => setNavOpen(true)}
+        close={() => setNavOpen(false)}
+        navigate={navigate}
+        staffOrigin={overview.data?.navigation.staffPortalOrigin}
+        signOut={async () => {
+          await revokeOwnerSession();
+          window.history.replaceState({}, '', '/login');
+          onSignOut();
+        }}
+      />
+      <main className="owner-main" id="owner-main-content" tabIndex={-1}>
         <header className="owner-topbar">
           <div>
             <span className="owner-presence">Live hotel control</span>
@@ -1446,18 +1381,6 @@ function titleFor(section: Section) {
     finance: 'Finance',
     configuration: 'Hotel configuration',
     audit: 'Audit & security',
-  }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
-}
-
-function navIcon(section: Section) {
-  if (section in adminPages) return '◇';
-  return {
-    overview: '◫',
-    operations: '◉',
-    team: '◇',
-    finance: '₦',
-    configuration: '⌘',
-    audit: '✓',
   }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
 }
 

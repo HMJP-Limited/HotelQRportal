@@ -2,11 +2,11 @@
 
 The former Catalog & QR screen now redirects to Outlet Management. Each area has a dedicated URL and loads only its required data.
 
-| Sidebar group    | Pages                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------- |
-| Management       | Outlet Management, Destinations, Dish Library, Outlet Menus, Restaurant setup, Print QR Cards |
-| QR Admin → Settings | General Settings, Currency Settings, Allergen Policy, Data Retention, Kitchen Printing, Portal Appearance, QR Card Designs |
-| QR Admin → Payment Settings | Payment Providers, FIRS eInvoicing, Room Charges & PMS |
+| Sidebar group               | Pages                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Management                  | Outlet Management, Destinations, Dish Library, Outlet Menus, Restaurant setup, Print QR Cards                              |
+| QR Admin → Settings         | General Settings, Currency Settings, Allergen Policy, Data Retention, Kitchen Printing, Portal Appearance, QR Card Designs |
+| QR Admin → Payment Settings | Payment Providers, FIRS eInvoicing, Room Charges & PMS                                                                     |
 
 Operational management pages require a property-admin or hotel-super-admin role. Settings, payment configuration, staff access and audit pages have moved to QR Admin and require the hotel super admin. Operational roles retain their service workspaces. API authorization remains authoritative.
 
@@ -17,6 +17,14 @@ Payment, PMS and printer screens edit only their own settings. Before writing th
 Run `pnpm test:staff-workspaces` from `single/`. The suite exercises the built UI on desktop and mobile with intercepted fixture APIs: routes/groups, lazy data requests, rejected saves/retry, modal focus and confirmations, existing-record edits, integration preservation, FIRS validation, QR scope changes, access restrictions and automated WCAG checks. It creates no real accounts, destinations, payments or QR cards. CI runs the same suite after its build. Provider acceptance, physical printing and live hotel acceptance remain separate operational checks.
 
 See [Staff access administration](staff-access-administration.md) for card issuance, corporate SSO, permissions and the complete portal ownership map.
+
+## QR Admin navigation
+
+The QR Admin sidebar stays fixed to the desktop viewport above 1000 px. The hotel identity, page search and account controls stay visible while the menu scrolls independently. Settings, Payment Settings and Access & Audit use collapsible groups with saved browser preferences; a deep link expands its group and reveals the current page. Search accepts page names and common terms such as “Okta”, “theme” and “tax”. Ctrl/Cmd+K focuses search and opens the drawer when needed.
+
+At 1000 px and below, the same navigation opens in a modal drawer. It locks background scrolling, keeps keyboard focus inside, and restores focus on Escape, close or backdrop dismissal. Native page links support new tabs and browser history, and normal navigation respects unsaved-form guards. Account security, sign-out and the staff portal link remain available in the pinned footer.
+
+Verification: `pnpm exec playwright test --config owner-auth.playwright.config.ts sidebar.spec.ts` covers search, history, group persistence, deep links, viewport changes from 320 to 1920 px, short landscape screens, keyboard/focus behavior, accessibility, unsaved navigation and sign-out. Browser fixtures supply test identities and API responses without modifying production data.
 
 ## Persistent staff navigation and header
 
