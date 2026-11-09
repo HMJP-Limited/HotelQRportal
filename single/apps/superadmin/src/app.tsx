@@ -855,6 +855,7 @@ function HotelCommandCenter({
             ) : null}
             {section === 'settings/brand' ? (
               <BrandSettingsPage
+                navigate={navigate}
                 key={propertyId}
                 propertyId={propertyId}
                 staffOrigin={overview.data.navigation.staffPortalOrigin}

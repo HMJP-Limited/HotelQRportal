@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useState,
+  useRef,
   type ChangeEvent,
   type ReactNode,
 } from 'react';
@@ -16,13 +17,18 @@ import {
 import type { BrandAssetKind, BrandSettings } from '@hotelqr/contracts';
 import { ownerApi as api, ownerBlob, OwnerApiError } from '../api.js';
 import { AdminDialog } from './dialog.js';
-import { Panel } from './ui.js';
+import { Check, Pencil, Upload, RefreshCw } from 'lucide-react';
+import { BrandOverview } from './brand-overview.js';
+import type { OwnerSection } from './navigation-data.js';
 import './brand-settings.css';
 
 type BrandMutationInput = { path: string; method?: string; body: unknown };
 type BrandWorkspace = {
   propertyId: string;
   staffOrigin?: string;
+  navigate?: (section: OwnerSection) => void;
+  preparing: boolean;
+  setPreparing: (value: boolean) => void;
   mutate: ReturnType<typeof useMutation<BrandSettings, Error, BrandMutationInput>>;
 };
 const BrandContext = createContext<BrandWorkspace | null>(null);
@@ -35,11 +41,14 @@ function useWorkspace() {
 export function BrandSettingsPage({
   propertyId,
   staffOrigin,
+  navigate,
 }: {
   propertyId: string;
   staffOrigin?: string;
+  navigate?: (section: OwnerSection) => void;
 }) {
   const client = useQueryClient();
+  const [preparing, setPreparing] = useState(false);
   const mutate = useMutation<BrandSettings, Error, BrandMutationInput>({
     mutationFn: ({ path, method = 'POST', body }) =>
       api<BrandSettings>(path, { method, body: JSON.stringify(body) }),
@@ -52,59 +61,103 @@ export function BrandSettingsPage({
   });
   if (!propertyId) return <p role="status">Select a hotel to manage its brand kit.</p>;
   return (
-    <BrandContext.Provider value={{ propertyId, staffOrigin, mutate }}>
-      <div className="owner-page">
+    <BrandContext.Provider
+      value={{ propertyId, staffOrigin, navigate, mutate, preparing, setPreparing }}
+    >
+      <div className="owner-page brand-workspace">
         <header className="owner-page-header">
           <span className="owner-kicker">Settings</span>
           <h1>Logos &amp; Brand Kit</h1>
           <p>Manage one hotel identity across sign-in, guest pages and printed QR cards.</p>
         </header>
-        {mutate.isSuccess && <p role="status">Brand kit saved.</p>}
+        {mutate.isSuccess && (
+          <p className="brand-saved-notice" role="status">
+            <Check aria-hidden="true" />
+            Brand kit saved.
+          </p>
+        )}
         <BrandSettingsContent key={propertyId} />
       </div>
     </BrandContext.Provider>
   );
 }
-function Drawer({ title, children }: { title: string; children: ReactNode }) {
-  const { mutate, propertyId } = useWorkspace();
+function Drawer({
+  title,
+  label,
+  children,
+}: {
+  title: string;
+  label?: string;
+  children: ReactNode;
+}) {
+  const { mutate, propertyId, preparing } = useWorkspace();
   const client = useQueryClient();
-  const [open, setOpen] = useState(false);
+  // Capture the editor when opened. A background refresh must not replace an active draft.
+  const [content, setContent] = useState<ReactNode>(null);
+  const [reloading, setReloading] = useState(false);
+  const [reloadError, setReloadError] = useState('');
+  const busy = mutate.isPending || preparing || reloading;
   useEffect(() => {
-    if (mutate.isSuccess) setOpen(false);
+    if (mutate.isSuccess) setContent(null);
   }, [mutate.isSuccess]);
+  async function reload() {
+    setReloading(true);
+    setReloadError('');
+    try {
+      await client.fetchQuery({
+        queryKey: ['brand-settings', propertyId],
+        queryFn: () => api<BrandSettings>(`/api/v1/admin/properties/${propertyId}/brand`),
+        staleTime: 0,
+      });
+      mutate.reset();
+      setContent(null);
+    } catch {
+      setReloadError('The latest brand kit could not load. Your draft is still open. Try again.');
+    } finally {
+      setReloading(false);
+    }
+  }
+  const Icon = title.startsWith('Edit') ? Pencil : Upload;
   return (
     <>
       <button
         type="button"
-        className="secondary"
-        disabled={mutate.isPending}
+        className="brand-edit-button"
+        disabled={busy}
         onClick={() => {
           mutate.reset();
-          setOpen(true);
+          setReloadError('');
+          setContent(children);
         }}
       >
-        {title}
+        <Icon aria-hidden="true" />
+        {label ?? title}
       </button>
-      {open && (
-        <AdminDialog title={title} drawer busy={mutate.isPending} close={() => setOpen(false)}>
-          {mutate.error && (
-            <div role="alert">
-              <p>{mutate.error.message}</p>
-              {mutate.error instanceof OwnerApiError && mutate.error.status === 409 && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await client.invalidateQueries({ queryKey: ['brand-settings', propertyId] });
-                    mutate.reset();
-                    setOpen(false);
-                  }}
-                >
-                  Reload latest brand kit
-                </button>
-              )}
-            </div>
-          )}
-          {children}
+      {content && (
+        <AdminDialog title={title} drawer busy={busy} close={() => setContent(null)}>
+          <div className="brand-dialog-scroll">
+            {mutate.error && (
+              <div className="brand-panel-error" role="alert">
+                <p>{mutate.error.message}</p>
+                {mutate.error instanceof OwnerApiError && mutate.error.status === 409 && (
+                  <>
+                    <p>
+                      Reload the saved brand kit to start again. Your current draft stays open until
+                      the reload succeeds.
+                    </p>
+                    <button type="button" disabled={busy} onClick={() => void reload()}>
+                      <RefreshCw aria-hidden="true" />
+                      {reloading ? 'Reloading…' : 'Reload latest brand kit'}
+                    </button>
+                  </>
+                )}
+                {reloadError && <p>{reloadError}</p>}
+              </div>
+            )}
+            <fieldset className="brand-dialog-fields" disabled={busy}>
+              {content}
+            </fieldset>
+          </div>
         </AdminDialog>
       )}
     </>
@@ -117,7 +170,7 @@ function imagePath(url: string) {
 }
 
 function BrandSettingsContent() {
-  const { propertyId, mutate, staffOrigin } = useWorkspace();
+  const { propertyId, mutate, staffOrigin, navigate, preparing } = useWorkspace();
   const [downloadError, setDownloadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const settings = useQuery({
@@ -144,210 +197,47 @@ function BrandSettingsContent() {
     }
   }
   if (settings.isPending) return <p role="status">Loading brand settings…</p>;
-  if (settings.isError)
+  if (settings.isError && !settings.data)
     return (
       <div role="alert">
         <p>{settings.error.message}</p>
         <button onClick={() => void settings.refetch()}>Retry loading brand settings</button>
       </div>
     );
-  const brand = settings.data;
+  const brand = settings.data!;
   return (
-    <div className="brand-settings" key={propertyId}>
-      <Panel
-        title="Your brand kit"
-        subtitle="Your saved brand kit is shared by authentication pages, guest pages and QR artwork."
-      >
-        <div className="brand-kit-actions">
-          <Drawer title="Edit brand identity & colours">
-            <BrandIdentityForm key={brand.revision} brand={brand} />
-          </Drawer>
-          <button
-            type="button"
-            onClick={() => void downloadKit()}
-            disabled={downloading || mutate.isPending}
-          >
-            {downloading ? 'Preparing brand kit…' : 'Download brand kit (ZIP)'}
-          </button>
-          {staffOrigin && (
-            <a href={`${staffOrigin.replace(/\/$/, '')}/management/qr-cards`}>Print QR cards</a>
-          )}
-        </div>
-        {downloadError && (
-          <p role="alert" className="form-error">
-            {downloadError}
-          </p>
-        )}
-        <div className="brand-identity-summary">
-          <h2>{brand.identity.displayName}</h2>
-          <p>
-            {brand.identity.tagline || 'Add a brand tagline from Edit brand identity & colours.'}
-          </p>
-          <p>
-            {brand.identity.websiteUrl ?? 'Website not set'} ·{' '}
-            {brand.identity.email ?? 'Email not set'}
-          </p>
-          <p>
-            {brand.identity.phone || 'Phone not set'}
-            <br />
-            {brand.identity.address || 'Address not set'}
-          </p>
-          <p>
-            Headings: {BRAND_FONTS[brand.identity.headingFont]} · Body:{' '}
-            {BRAND_FONTS[brand.identity.bodyFont]}
-          </p>
-          <p>Authentication logo width: {brand.identity.authLogoWidth ?? 156} px</p>
-          <ul className="brand-swatches" aria-label="Saved brand colours">
-            {Object.entries(brand.palette).map(([key, value]) => (
-              <li key={key}>
-                <span style={{ backgroundColor: value }} />
-                <strong>{key.replace(/([A-Z])/g, ' $1')}</strong>
-                <code>{value}</code>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p>
-          The ZIP includes uploaded assets, your identity and colour settings, CSS colour variables,
-          font files with licences, and an offline brand guide. Keep the original design masters
-          separately.
-        </p>
-      </Panel>
-      <Panel
-        title="Logos & imagery"
-        subtitle="Manage the logos for light and dark backgrounds, the app icon, favicon and cover image. New QR downloads use the latest saved branding; printed QR links stay valid."
-      >
-        {brand.legacyLogoUrl && (
-          <p className="form-guidance">
-            A linked logo exists in hotel settings. Upload the same logo below to embed it in print
-            exports. QR rendering never downloads external image URLs.
-          </p>
-        )}
-        {!brand.assets.some((asset) => asset.kind === 'logo') && (
-          <p className="form-guidance">
-            Upload a primary logo to brand your sign-in pages and QR cards. Until then, cards show
-            the hotel name.
-          </p>
-        )}
-        <div className="brand-asset-grid">
-          {(Object.keys(BRAND_ASSET_GUIDE) as BrandAssetKind[]).map((kind) => {
-            const guide = BRAND_ASSET_GUIDE[kind],
-              asset = brand.assets.find((value) => value.kind === kind);
-            return (
-              <article key={kind} className="brand-asset-card">
-                <h3>
-                  {kind === 'logo'
-                    ? 'Logo for light backgrounds'
-                    : kind === 'logo_dark'
-                      ? 'Logo for dark backgrounds'
-                      : guide.title}
-                </h3>
-                <div className={`brand-asset-preview ${kind === 'logo_dark' ? 'is-dark' : ''}`}>
-                  {asset ? (
-                    <img src={imagePath(asset.url)} alt={`Saved ${guide.title.toLowerCase()}`} />
-                  ) : (
-                    <p>No image uploaded</p>
-                  )}
-                </div>
-                <p>
-                  <strong>Recommended: {guide.size}</strong>
-                </p>
-                <p>{guide.advice}</p>
-                {asset && (
-                  <p>
-                    {asset.width} × {asset.height} px · {(asset.sizeBytes / 1024).toFixed(0)} KiB
-                    <br />
-                    <span>{asset.fileName}</span>
-                  </p>
-                )}
-                {asset &&
-                  (kind === 'logo' || kind === 'logo_dark') &&
-                  Math.max(asset.width, asset.height) < 1000 && (
-                    <p className="form-guidance">
-                      This logo is small for print. Upload a larger original for a sharper A4 card;
-                      a larger QR download cannot restore missing logo detail.
-                    </p>
-                  )}
-                <Drawer title={`${asset ? 'Replace' : 'Upload'} ${guide.title.toLowerCase()}`}>
-                  <BrandAssetForm key={`${brand.revision}-${kind}`} brand={brand} kind={kind} />
-                </Drawer>
-              </article>
-            );
-          })}
-        </div>
-      </Panel>
-      <Panel
-        title="How to prepare and use your branding"
-        subtitle="Upload checklist and print instructions for the hotel team."
-      >
-        <ol className="brand-instructions">
-          <li>
-            <strong>Prepare the logo.</strong> Use a transparent PNG, ideally 3000 × 1000 pixels for
-            a wide wordmark. A tightly framed square logo also works: it is fitted without cropping
-            or stretching. For a clear A4 print, aim for at least 1200 pixels wide. Export SVG, AI,
-            EPS or PDF masters to PNG before uploading.
-          </li>
-          <li>
-            <strong>Choose the correct variation.</strong> Upload a dark/coloured primary logo for
-            light designs and a white/light logo for dark designs. If a light logo is missing, the
-            primary logo is placed on a white backing. A light logo is used only when a primary logo
-            is present.
-          </li>
-          <li>
-            <strong>Use supported files.</strong> PNG, JPEG and WebP are accepted, up to 5 MiB per
-            file and 25 megapixels. Animated images and SVG uploads are not accepted. Logos and
-            icons are stored as lossless PNG; cover photos use optimized WebP. Metadata is removed.
-            Images are never enlarged, so a larger download cannot restore detail missing from the
-            upload.
-          </li>
-          <li>
-            <strong>Add the rest of the kit.</strong> Use a square 1024 × 1024 icon and a landscape
-            2400 × 1600 cover photo. Add the display name, tagline, website, business contacts,
-            colours and heading/body fonts. Text contrast is checked when saving colours. The guest
-            menu uses the saved palette and cover image; QR cards retain the selected design's
-            colour palette.
-          </li>
-          <li>
-            <strong>Preview, then save.</strong> Choose Upload or Replace, inspect the image on the
-            light/dark preview and select Save image. A file selection is only a preview until
-            saved. Use the Remove image control to clear an asset. Identity and colours are saved
-            separately. A concurrent admin update requires reloading before another save.
-          </li>
-          <li>
-            <strong>Check the final card.</strong> Use the previews below, then open Print QR Cards
-            and select the active design. Changing a logo does not change the active design or
-            signed location links. Download fresh artwork after a branding change; already
-            downloaded or printed artwork cannot update itself.
-          </li>
-          <li>
-            <strong>Print correctly.</strong> Choose A4 or A5. Each sheet contains one full-page
-            upright design and one location QR code, including table-tent placements. Print at
-            actual size / 100%; borderless printing reaches the paper edge. PNG/JPEG exports are
-            4961 × 6993 pixels at 600 dpi. Preserve the QR's white quiet zone and scan a printed
-            sample before distributing the cards.
-          </li>
-          <li>
-            <strong>Share the kit.</strong> Download the ZIP for your designer or printer. Keep the
-            logo proportions, allow clear space of at least a quarter of its height, and avoid
-            recolouring or placing the logo over busy photography.
-          </li>
-        </ol>
-      </Panel>
-      <Panel
-        title="Saved logo on QR designs"
-        subtitle="These samples use saved branding. Choose the active layout on Print QR Cards."
-      >
-        <div className="brand-qr-previews">
-          {(['signature_evergreen', 'ivory_editorial'] as const).map((design) => (
-            <BrandQrPreview
-              key={`${brand.revision}-${design}`}
-              propertyId={propertyId}
-              design={design}
-            />
-          ))}
-        </div>
-      </Panel>
-    </div>
+    <BrandOverview
+      brand={brand}
+      propertyId={propertyId}
+      staffOrigin={staffOrigin}
+      navigate={navigate}
+      busy={mutate.isPending || preparing}
+      refreshing={settings.isFetching}
+      stale={settings.isError}
+      refresh={() => void settings.refetch()}
+      downloading={downloading}
+      downloadError={downloadError}
+      download={() => void downloadKit()}
+      editor={(section, label) => (
+        <Drawer title="Edit brand identity & colours" label={label}>
+          <BrandIdentityForm brand={brand} initialSection={section} />
+        </Drawer>
+      )}
+      assetEditor={(kind) => (
+        <Drawer
+          title={`${brand.assets.some((a) => a.kind === kind) ? 'Replace' : 'Upload'} ${BRAND_ASSET_GUIDE[kind].title.toLowerCase()}`}
+        >
+          <BrandAssetForm brand={brand} kind={kind} />
+        </Drawer>
+      )}
+      qrPreview={(design) => (
+        <BrandQrPreview
+          key={`${brand.revision}-${design}`}
+          propertyId={propertyId}
+          design={design}
+        />
+      )}
+    />
   );
 }
 
@@ -358,16 +248,32 @@ const colourLabels: Record<string, string> = {
   surfaceColor: 'Page surface colour',
 };
 
-function BrandIdentityForm({ brand }: { brand: BrandSettings }) {
+function BrandIdentityForm({
+  brand,
+  initialSection = 'identity',
+}: {
+  brand: BrandSettings;
+  initialSection?: 'identity' | 'palette' | 'typography';
+}) {
   const { propertyId, mutate } = useWorkspace();
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (initialSection === 'identity') return;
+    const frame = requestAnimationFrame(() =>
+      document.getElementById(`brand-editor-${initialSection}`)?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [initialSection]);
   const [identity, setIdentity] = useState(brand.identity),
     [palette, setPalette] = useState(brand.palette),
     [error, setError] = useState('');
   return (
     <form
-      className="catalog-form settings-form"
+      className="brand-identity-form"
+      noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (mutate.isPending) return;
         const result = UpdateBrandSettingsSchema.safeParse({
           expectedRevision: brand.revision,
           identity,
@@ -375,6 +281,7 @@ function BrandIdentityForm({ brand }: { brand: BrandSettings }) {
         });
         if (!result.success) {
           setError(result.error.issues.map((issue) => issue.message).join(' '));
+          requestAnimationFrame(() => errorRef.current?.focus());
           return;
         }
         setError('');
@@ -385,115 +292,152 @@ function BrandIdentityForm({ brand }: { brand: BrandSettings }) {
         });
       }}
     >
-      {(
-        [
-          ['displayName', 'Brand display name'],
-          ['tagline', 'Tagline'],
-          ['websiteUrl', 'Website (HTTPS)'],
-          ['email', 'Business email'],
-          ['phone', 'Business phone'],
-          ['address', 'Business address'],
-        ] as const
-      ).map(([key, label]) => (
-        <label key={key}>
-          {label}
-          <input
-            name={key}
-            type={key === 'email' ? 'email' : key === 'websiteUrl' ? 'url' : 'text'}
-            value={identity[key] ?? ''}
-            required={key === 'displayName'}
-            maxLength={
-              key === 'address'
-                ? 500
-                : key === 'email'
-                  ? 254
-                  : key === 'phone'
-                    ? 80
-                    : key === 'websiteUrl'
-                      ? 2048
-                      : 160
-            }
-            onChange={(event) =>
-              setIdentity({
-                ...identity,
-                [key]: event.target.value || (key === 'websiteUrl' || key === 'email' ? null : ''),
-              })
-            }
-          />
-        </label>
-      ))}
-      <label className="span-2">
-        Authentication logo width (px)
-        <input
-          name="authLogoWidth"
-          type="number"
-          min={64}
-          max={400}
-          step={1}
-          required
-          value={Number.isNaN(identity.authLogoWidth) ? '' : identity.authLogoWidth}
-          onChange={(event) =>
-            setIdentity({ ...identity, authLogoWidth: event.target.valueAsNumber })
-          }
-          aria-describedby="auth-logo-width-help"
-        />
-        <small id="auth-logo-width-help">
-          64–400 px. Applies to all staff and super admin authentication designs. The logo keeps its
-          proportions and fits smaller screens automatically.
-        </small>
-      </label>
-      {(['headingFont', 'bodyFont'] as const).map((key) => (
-        <label key={key}>
-          {key === 'headingFont' ? 'Heading font' : 'Body font'}
-          <select
-            value={identity[key]}
-            onChange={(event) =>
-              setIdentity({ ...identity, [key]: event.target.value as typeof identity.headingFont })
-            }
-          >
-            {Object.entries(BRAND_FONTS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
-      {Object.entries(palette).map(([key, value]) => (
-        <label key={key}>
-          {
-            {
-              primaryColor: 'Primary colour',
-              primaryForegroundColor: 'Primary text colour',
-              accentColor: 'Accent colour',
-              surfaceColor: 'Page surface colour',
-            }[key]
-          }
-          <input
-            type="color"
-            aria-label={colourLabels[key]}
-            value={value}
-            onChange={(event) => setPalette({ ...palette, [key]: event.target.value })}
-          />
-          <code>{value}</code>
-        </label>
-      ))}
-      <p className="span-2 form-guidance">
-        Primary text must contrast with the primary colour at 4.5:1 or better. The page surface must
-        contrast with dark body text at 4.5:1. QR template colours stay with the selected design.
-      </p>
+      <section className="brand-editor-section">
+        <h3>Hotel identity & contacts</h3>
+        <p>Use the identity guests and your team recognize.</p>
+        <div className="brand-editor-grid">
+          {(
+            [
+              ['displayName', 'Brand display name'],
+              ['tagline', 'Tagline'],
+              ['websiteUrl', 'Website (HTTPS)'],
+              ['email', 'Business email'],
+              ['phone', 'Business phone'],
+              ['address', 'Business address'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input
+                name={key}
+                type={key === 'email' ? 'email' : key === 'websiteUrl' ? 'url' : 'text'}
+                value={identity[key] ?? ''}
+                required={key === 'displayName'}
+                maxLength={
+                  key === 'address'
+                    ? 500
+                    : key === 'email'
+                      ? 254
+                      : key === 'phone'
+                        ? 80
+                        : key === 'websiteUrl'
+                          ? 2048
+                          : 160
+                }
+                onChange={(event) =>
+                  setIdentity({
+                    ...identity,
+                    [key]:
+                      event.target.value || (key === 'websiteUrl' || key === 'email' ? null : ''),
+                  })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="brand-editor-section">
+        <h3 id="brand-editor-typography" tabIndex={-1}>
+          Typography & logo display
+        </h3>
+        <p>Choose the kit’s fonts and the sign-in logo size.</p>
+        <div className="brand-editor-grid">
+          <label className="span-2">
+            Authentication logo width (px)
+            <input
+              name="authLogoWidth"
+              type="number"
+              min={64}
+              max={400}
+              step={1}
+              required
+              value={Number.isNaN(identity.authLogoWidth) ? '' : identity.authLogoWidth}
+              onChange={(event) =>
+                setIdentity({ ...identity, authLogoWidth: event.target.valueAsNumber })
+              }
+              aria-describedby="auth-logo-width-help"
+            />
+            <small id="auth-logo-width-help">
+              64–400 px. Applies to all staff and super admin authentication designs. The logo keeps
+              its proportions and fits smaller screens automatically.
+            </small>
+          </label>
+          {(['headingFont', 'bodyFont'] as const).map((key) => (
+            <label key={key}>
+              {key === 'headingFont' ? 'Heading font' : 'Body font'}
+              <select
+                value={identity[key]}
+                onChange={(event) =>
+                  setIdentity({
+                    ...identity,
+                    [key]: event.target.value as typeof identity.headingFont,
+                  })
+                }
+              >
+                {Object.entries(BRAND_FONTS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="brand-editor-section">
+        <h3 id="brand-editor-palette" tabIndex={-1}>
+          Brand colours
+        </h3>
+        <p>Use the picker or enter a six-digit hex value.</p>
+        <div className="brand-editor-grid">
+          {Object.entries(palette).map(([key, value]) => (
+            <div className="brand-colour-field" key={key}>
+              <label htmlFor={`brand-hex-${key}`}>{colourLabels[key]}</label>
+              <div>
+                <input
+                  type="color"
+                  aria-label={colourLabels[key]}
+                  value={
+                    /^#[0-9a-f]{6}$/i.test(value)
+                      ? value
+                      : brand.palette[key as keyof typeof palette]
+                  }
+                  onChange={(event) => setPalette({ ...palette, [key]: event.target.value })}
+                />
+                <input
+                  id={`brand-hex-${key}`}
+                  aria-label={`${colourLabels[key]} hex`}
+                  value={value}
+                  maxLength={7}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setPalette({ ...palette, [key]: event.target.value })}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="span-2 form-guidance">
+          Primary text must contrast with the primary colour at 4.5:1 or better. The page surface
+          must contrast with dark body text at 4.5:1. QR template colours stay with the selected
+          design.
+        </p>
+      </section>
       {error && (
-        <p role="alert" className="form-error span-2">
+        <p ref={errorRef} tabIndex={-1} role="alert" className="form-error brand-form-error">
           {error}
         </p>
       )}
-      <button disabled={mutate.isPending}>Save brand settings</button>
+      <div className="brand-editor-save">
+        <p>Changes apply after saving. Existing printed artwork stays as it was downloaded.</p>
+        <button disabled={mutate.isPending}>Save brand settings</button>
+      </div>
     </form>
   );
 }
 
 function BrandAssetForm({ brand, kind }: { brand: BrandSettings; kind: BrandAssetKind }) {
-  const { propertyId, mutate } = useWorkspace();
+  const { propertyId, mutate, setPreparing } = useWorkspace();
   const [file, setFile] = useState<File | null>(null),
     [preview, setPreview] = useState(''),
     [error, setError] = useState(''),
@@ -524,8 +468,9 @@ function BrandAssetForm({ brand, kind }: { brand: BrandSettings; kind: BrandAsse
     setFile(next);
   }
   async function save() {
-    if (!file || reading) return;
+    if (!file || reading || mutate.isPending) return;
     setReading(true);
+    setPreparing(true);
     setError('');
     try {
       const data = await new Promise<string>((resolve, reject) => {
@@ -543,6 +488,7 @@ function BrandAssetForm({ brand, kind }: { brand: BrandSettings; kind: BrandAsse
       setError(failure instanceof Error ? failure.message : 'Unable to read the file.');
     } finally {
       setReading(false);
+      setPreparing(false);
     }
   }
   return (
@@ -621,7 +567,7 @@ function BrandQrPreview({
       ),
   });
   return (
-    <figure>
+    <figure aria-busy={preview.isFetching}>
       {preview.isPending ? (
         <p role="status">Loading QR preview…</p>
       ) : preview.isError ? (
