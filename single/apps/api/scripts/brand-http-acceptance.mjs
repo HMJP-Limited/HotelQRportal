@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { unzipSync } from 'fflate';
 import { BrandController, BrandAssetController } from '../dist/admin/brand.controller.js';
 import { BrandService } from '../dist/admin/brand.service.js';
+import { AuthBrandingService } from '../dist/auth/auth-branding.service.js';
 import { QrDesignService } from '../dist/admin/qr-design.service.js';
 import { configureBrandUploadLimit } from '../dist/admin/brand-upload.js';
 import { JwtAuthGuard } from '../dist/auth/guards/jwt-auth.guard.js';
@@ -147,6 +148,45 @@ try {
     payload: { filler: 'x'.repeat(2 * 1024 * 1024) },
   });
   assert.equal(result.statusCode, 413, 'Ordinary API bodies must retain their default limit');
+  const beforeFavicon = (await server.inject({ method: 'GET', url: root, headers: admin })).json();
+  result = await server.inject({
+    method: 'POST',
+    url: root + '/assets/favicon',
+    headers: admin,
+    payload: {
+      expectedRevision: beforeFavicon.revision,
+      fileName: 'favicon.png',
+      data: data.toString('base64'),
+    },
+  });
+  assert.equal(result.statusCode, 201, result.body);
+  const favicon = result.json().assets.find((asset) => asset.kind === 'favicon');
+  assert.equal(favicon.width, 512);
+  assert.equal(favicon.height, 512);
+  assert.equal(
+    (await server.inject({ method: 'GET', url: new URL(favicon.url).pathname })).statusCode,
+    200,
+  );
+  const savedKit = result.json();
+  const settings = {
+    expectedRevision: savedKit.revision,
+    identity: { ...savedKit.identity, authLogoWidth: 401 },
+    palette: savedKit.palette,
+  };
+  result = await server.inject({ method: 'PUT', url: root, headers: admin, payload: settings });
+  assert.equal(result.statusCode, 400, 'Oversized authentication logos must be rejected');
+  settings.identity.authLogoWidth = 240;
+  result = await server.inject({ method: 'PUT', url: root, headers: admin, payload: settings });
+  assert.equal(result.statusCode, 200, result.body);
+  assert.equal(result.json().identity.authLogoWidth, 240);
+  const publicBrand = await new AuthBrandingService(
+    prisma,
+    new ConfigService({ deploymentMode: 'shared', staff: { authPropertyId: property.id } }),
+  ).read();
+  assert.equal(publicBrand.faviconUrl, new URL(favicon.url).pathname);
+  assert.equal(publicBrand.logoUrl.startsWith('/api/v1/brand-assets/'), true);
+  assert.equal(Object.keys(publicBrand).length, 7);
+  assert.equal(publicBrand.authLogoWidth, 240);
   console.log(
     'Brand HTTP acceptance passed: real JWT/tenant scope, property-wide admin permissions, upload above 1 MiB, immutable public raster, stale/invalid rejection, kit ZIP and bounded ordinary API requests.',
   );

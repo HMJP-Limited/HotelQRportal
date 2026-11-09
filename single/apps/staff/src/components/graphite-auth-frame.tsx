@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { KeyRound, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -38,13 +39,7 @@ export function GraphiteAuthFrame({
     >
       <header className="graphite-header">
         <div className="graphite-brand">
-          <span className="graphite-monogram" aria-hidden="true">
-            HQ
-          </span>
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
+          <HotelLogo hotelName={hotelName} surface="dark" />
         </div>
         <div className="graphite-header__tools">
           <span>Staff account access</span>

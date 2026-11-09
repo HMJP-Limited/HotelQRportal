@@ -116,3 +116,28 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.brand-settings {
+  --staff-surface: #f6f8f5;
+  --staff-line: #d4dfd7;
+}
+.brand-settings .admin-dialog .catalog-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.brand-settings .admin-dialog .catalog-form label,
+.brand-asset-form label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.brand-settings .admin-dialog .catalog-form input,
+.brand-settings .admin-dialog .catalog-form select {
+  width: 100%;
+}
+@media (max-width: 650px) {
+  .brand-settings .admin-dialog .catalog-form {
+    grid-template-columns: 1fr;
+  }
+}

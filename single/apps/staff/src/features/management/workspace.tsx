@@ -22,14 +22,8 @@ import { OutletMenuPage } from './outlet-menu.js';
 import { integrationValues } from './integration-values.js';
 import { QrCardsPage } from './qr-cards.js';
 import { catalogueGroups, type CatalogueGroup } from './catalogue-groups.js';
-import { BrandSettingsPage } from './brand-settings.js';
 
 export const managementPages = {
-  brand: [
-    'Management',
-    'Brand Settings',
-    'Manage your hotel identity, logos, colours and complete branding kit.',
-  ],
   general: [
     'Settings',
     'General Settings',
@@ -359,9 +353,7 @@ export function ManagementWorkspace({
             aria-busy={mutate.isPending}
           >
             <fieldset className="management-editor-fields" disabled={mutate.isPending}>
-              {page === 'brand' ? (
-                <BrandSettingsPage />
-              ) : page === 'outlets' ? (
+              {page === 'outlets' ? (
                 <OutletsPage />
               ) : page === 'destinations' ? (
                 <DestinationsPage />

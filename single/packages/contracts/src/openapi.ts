@@ -8,6 +8,7 @@ import {
 } from './schemas/staff-access.js';
 import { UpdateStaffAuthAppearanceSchema } from './schemas/staff-auth-theme.js';
 import {
+  PublicAuthBrandingSchema,
   BrandAssetKindSchema,
   BrandAssetUploadSchema,
   BrandRevisionSchema,
@@ -210,6 +211,19 @@ const LoyaltyAccountResponseSchema = z.object({
   status: z.string(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/branding',
+  tags: ['Auth'],
+  summary: 'Public hotel logos and browser identity for authentication pages',
+  responses: {
+    200: {
+      description: 'Only the configured hotel public brand assets',
+      content: { 'application/json': { schema: PublicAuthBrandingSchema } },
+    },
+  },
 });
 
 registry.registerPath({

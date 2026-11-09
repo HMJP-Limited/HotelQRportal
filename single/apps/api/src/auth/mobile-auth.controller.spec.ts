@@ -28,6 +28,7 @@ function controller() {
       {} as any,
       {} as any,
       {} as any,
+      {} as any,
     ),
   };
 }

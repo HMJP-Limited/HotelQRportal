@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/staff-auth-theme-settings.tsx"
+    ".": "./src/staff-auth-theme-settings.tsx",
+    "./brand": "./src/hotel-brand.tsx"
   },
   "dependencies": {
     "@hotelqr/contracts": "workspace:*"

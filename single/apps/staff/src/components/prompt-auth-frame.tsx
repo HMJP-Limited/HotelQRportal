@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Check, KeyRound, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -54,13 +55,7 @@ export function PromptAuthFrame({
     >
       <header className="prompt-header">
         <div className="prompt-brand">
-          <span className="prompt-monogram" aria-hidden="true">
-            HQ
-          </span>
-          <div>
-            <strong>{hotelName}</strong>
-            <span>Staff portal</span>
-          </div>
+          <HotelLogo hotelName={hotelName} surface="light" />
         </div>
         <StaffLocaleSelect />
       </header>

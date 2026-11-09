@@ -159,6 +159,7 @@ export class AdminPropertyService {
         logo: 'logoUrl',
         logo_dark: 'logoDarkUrl',
         icon: 'iconUrl',
+        favicon: 'faviconUrl',
         hero: 'heroImageUrl',
       } as const;
       const managed = await this.prisma.brandAsset.findMany({

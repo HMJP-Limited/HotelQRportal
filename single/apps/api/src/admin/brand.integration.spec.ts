@@ -105,6 +105,7 @@ describe.sequential('property brand kit, uploaded QR logos and image validation'
       expectedRevision: 0,
       identity: BrandIdentitySchema.parse({
         displayName: 'Our Hotel',
+        authLogoWidth: 240,
         tagline: '<script>not markup</script>',
         websiteUrl: 'https://our.example.invalid',
       }),
@@ -113,6 +114,7 @@ describe.sequential('property brand kit, uploaded QR logos and image validation'
     const result = await service.update(propertyId, input, actor);
     expect(result.revision).toBe(1);
     expect(result.identity.displayName).toBe('Our Hotel');
+    expect((await service.read(propertyId, actor)).identity.authLogoWidth).toBe(240);
     const property = await prisma.property.findUniqueOrThrow({ where: { id: propertyId } });
     expect(property.branding).toMatchObject({
       customMetadata: { preserve: true },
@@ -252,5 +254,47 @@ describe.sequential('property brand kit, uploaded QR logos and image validation'
     expect(
       await prisma.auditLog.count({ where: { propertyId, action: 'admin.brand.asset.replaced' } }),
     ).toBe(4);
+  });
+  it('validates, serves and removes a dedicated favicon with revision protection', async () => {
+    await expect(
+      service.upload(
+        propertyId,
+        'favicon',
+        {
+          expectedRevision: (await current()).revision,
+          fileName: 'wide.png',
+          data: png.toString('base64'),
+        },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    const square = await sharp({
+      create: { width: 800, height: 800, channels: 4, background: '#e400d4' },
+    })
+      .png()
+      .toBuffer();
+    const result = await service.upload(
+      propertyId,
+      'favicon',
+      {
+        expectedRevision: (await current()).revision,
+        fileName: 'favicon.png',
+        data: square.toString('base64'),
+      },
+      actor,
+    );
+    const icon = result.assets.find((asset) => asset.kind === 'favicon')!;
+    expect(icon).toMatchObject({ width: 512, height: 512 });
+    const filename = new URL(icon.url).pathname.split('/').at(-1)!;
+    expect((await service.image(propertyId, 'favicon', filename)).contentType).toBe('image/png');
+    await expect(
+      new AdminPropertyService(prisma).update(propertyId, {
+        branding: (await import('@hotelqr/contracts')).BrandingConfigSchema.parse(palette),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    const files = unzipSync(await service.kit(propertyId, actor));
+    expect(files['assets/favicon.png']?.byteLength).toBeGreaterThan(0);
+    await service.remove(propertyId, 'favicon', { expectedRevision: result.revision }, actor);
+    expect((await current()).assets.some((asset) => asset.kind === 'favicon')).toBe(false);
   });
 });

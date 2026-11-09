@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { KeyRound, LayoutDashboard, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -49,13 +50,7 @@ export function SlateAuthFrame({
       <header className="slate-header">
         <div className="slate-header__identity">
           <div className="slate-brand">
-            <span className="slate-monogram" aria-hidden="true">
-              HQ
-            </span>
-            <div>
-              <strong>{hotelName}</strong>
-              <span>HotelQR · Staff portal</span>
-            </div>
+            <HotelLogo hotelName={hotelName} surface="light" />
           </div>
         </div>
         <div className="slate-header__tools">

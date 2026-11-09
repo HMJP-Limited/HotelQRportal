@@ -1,3 +1,4 @@
+import { useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { HubAuthFrame } from './hub-auth-frame.js';
 import { IvoryAuthFrame } from './ivory-auth-frame.js';
 import { SageAuthFrame } from './sage-auth-frame.js';
@@ -115,10 +116,11 @@ export function AuthDesignFrame({
   preview,
   contentOwnsHeading = false,
 }: AuthDesignFrameProps) {
+  const brandName = useHotelBrand()?.hotelName ?? hotelName;
   if (theme === 'aura')
     return (
       <AuraAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -132,7 +134,7 @@ export function AuthDesignFrame({
   if (theme === 'scan')
     return (
       <ScanAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -152,7 +154,7 @@ export function AuthDesignFrame({
   if (theme === 'prompt')
     return (
       <PromptAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -168,7 +170,7 @@ export function AuthDesignFrame({
   if (theme === 'workspace')
     return (
       <WorkspaceAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -183,7 +185,7 @@ export function AuthDesignFrame({
   if (theme === 'slate_access')
     return (
       <SlateAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -198,7 +200,7 @@ export function AuthDesignFrame({
   if (theme === 'hospitality_sand')
     return (
       <SandAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -213,7 +215,7 @@ export function AuthDesignFrame({
   if (theme === 'graphite_security')
     return (
       <GraphiteAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -228,7 +230,7 @@ export function AuthDesignFrame({
   if (theme === 'quiet_focus')
     return (
       <QuietAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -244,7 +246,7 @@ export function AuthDesignFrame({
   if (theme === 'shift_desk')
     return (
       <ShiftAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -264,7 +266,7 @@ export function AuthDesignFrame({
   if (theme === 'sage_courtyard')
     return (
       <SageAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -284,7 +286,7 @@ export function AuthDesignFrame({
   if (theme === 'ivory_identity')
     return (
       <IvoryAuthFrame
-        hotelName={hotelName}
+        hotelName={brandName}
         title={title}
         description={description}
         kicker={kicker}
@@ -298,7 +300,7 @@ export function AuthDesignFrame({
     );
   return (
     <HubAuthFrame
-      hotelName={hotelName}
+      hotelName={brandName}
       title={title}
       description={description}
       kicker={kicker}

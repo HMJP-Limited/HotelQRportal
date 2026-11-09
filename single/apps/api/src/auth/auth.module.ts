@@ -18,11 +18,13 @@ import { StaffAuthThemeController } from './staff-auth-theme.controller.js';
 import { StaffAccessController } from './staff-access.controller.js';
 import { StaffAccessConfigService } from './staff-access-config.service.js';
 import { StaffCardsService } from './staff-cards.service.js';
+import { AuthBrandingService } from './auth-branding.service.js';
 
 @Module({
   imports: [AuditModule],
   controllers: [AuthController, ScimController, StaffAuthThemeController, StaffAccessController],
   providers: [
+    AuthBrandingService,
     StaffAccessConfigService,
     StaffCardsService,
     AuthService,

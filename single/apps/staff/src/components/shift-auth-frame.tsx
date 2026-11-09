@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Fingerprint, IdCard, LockKeyhole, Mail, Monitor, ShieldCheck } from 'lucide-react';
 import type { AuthDesignFrameProps, AuthMethod } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -34,13 +35,7 @@ export function ShiftAuthFrame({
     >
       <header className="shift-header">
         <div className="shift-brand">
-          <span className="shift-monogram" aria-hidden="true">
-            HQ
-          </span>
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
+          <HotelLogo hotelName={hotelName} surface="light" />
         </div>
         <div className="shift-header__tools">
           <span>

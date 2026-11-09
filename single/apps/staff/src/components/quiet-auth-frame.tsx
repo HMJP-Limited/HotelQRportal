@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Check, LockKeyhole } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -50,13 +51,7 @@ export function QuietAuthFrame({
     >
       <header className="quiet-header">
         <div className="quiet-brand">
-          <span className="quiet-monogram" aria-hidden="true">
-            HQ
-          </span>
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
+          <HotelLogo hotelName={hotelName} surface="light" />
         </div>
         <StaffLocaleSelect />
       </header>

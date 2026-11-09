@@ -1,9 +1,11 @@
+import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
 import QRCode from 'qrcode';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 import { StaffAuthThemeSettings } from '@hotelqr/auth-ui';
+import { BrandSettingsPage } from './administration/brand-settings.js';
 import { StaffAppearanceSettings } from './staff-appearance.js';
 import { QrDesignSettings } from '@hotelqr/qr-ui';
 import {
@@ -31,6 +33,7 @@ const GuestOrderingSettings = lazy(() =>
 
 const adminPages = {
   'settings/general': 'General Settings',
+  'settings/brand': 'Logos & Brand Kit',
   'settings/currencies': 'Currency Settings',
   'settings/allergens': 'Allergen Policy',
   'settings/retention': 'Data Retention',
@@ -239,7 +242,7 @@ function AuthShell({
   return (
     <main className="owner-auth">
       <section className="owner-auth__story">
-        <Brand hotelName={hotelName} />
+        <Brand hotelName={hotelName} logoOnly />
         <div>
           <span className="owner-presence">Private hotel command network</span>
           <h2>Every service. One accountable view.</h2>
@@ -889,6 +892,13 @@ function HotelCommandCenter({
               <CorporateSsoPage key={propertyId} propertyId={propertyId} />
             ) : null}
             {section === 'access/privacy' ? <PrivacyPage /> : null}
+            {section === 'settings/brand' ? (
+              <BrandSettingsPage
+                key={propertyId}
+                propertyId={propertyId}
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+              />
+            ) : null}
             {section === 'settings/guest-ordering' ? (
               <div className="owner-page">
                 <PageHeader
@@ -1255,14 +1265,17 @@ function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propert
   );
 }
 
-function Brand({ hotelName }: { hotelName: string }) {
+function Brand({ hotelName, logoOnly = false }: { hotelName: string; logoOnly?: boolean }) {
+  const name = useHotelBrand()?.hotelName ?? hotelName;
   return (
     <div className="owner-brand">
-      <span aria-hidden="true">HQ</span>
-      <div>
-        <strong>{hotelName}</strong>
-        <small>Super Admin</small>
-      </div>
+      <HotelLogo hotelName={name} surface="dark" />
+      {!logoOnly && (
+        <div>
+          <strong>{name}</strong>
+          <small>Super Admin</small>
+        </div>
+      )}
     </div>
   );
 }

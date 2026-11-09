@@ -20,8 +20,8 @@ export function SettingsPage({ page }: { page: ManagementPage }) {
   if (page === 'general')
     return (
       <Panel
-        title="Hotel identity & branding"
-        subtitle="Appearance and contact points for the guest experience."
+        title="General hotel settings"
+        subtitle="Property details, locale and reservation links."
       >
         <div key={currentProperty.id}>
           <form
@@ -38,14 +38,6 @@ export function SettingsPage({ page }: { page: ManagementPage }) {
                   timeZone: form.get('timeZone'),
                   mobileCode: form.get('mobileCode') || undefined,
                   reservationUrl: form.get('reservationUrl') || null,
-                  branding: {
-                    logoUrl: form.get('logoUrl') || null,
-                    heroImageUrl: form.get('heroImageUrl') || null,
-                    primaryColor: form.get('primaryColor'),
-                    primaryForegroundColor: form.get('primaryForegroundColor'),
-                    accentColor: form.get('accentColor'),
-                    surfaceColor: form.get('surfaceColor'),
-                  },
                 },
               });
             }}
@@ -90,39 +82,10 @@ export function SettingsPage({ page }: { page: ManagementPage }) {
                 placeholder="https://book.hotel.example"
               />
             </label>
-            <label>
-              Logo URL
-              <input
-                name="logoUrl"
-                type="url"
-                defaultValue={currentProperty.branding?.logoUrl ?? ''}
-              />
-            </label>
-            <label>
-              Hero image URL
-              <input
-                name="heroImageUrl"
-                type="url"
-                defaultValue={currentProperty.branding?.heroImageUrl ?? ''}
-              />
-            </label>
-            {(
-              [
-                ['primaryColor', 'Primary', '#155e45'],
-                ['primaryForegroundColor', 'Primary text', '#ffffff'],
-                ['accentColor', 'Accent', '#b8832f'],
-                ['surfaceColor', 'Page surface', '#f3f1e9'],
-              ] as const
-            ).map(([name, label, fallback]) => (
-              <label key={name}>
-                {label}
-                <input
-                  name={name}
-                  type="color"
-                  defaultValue={currentProperty.branding?.[name] ?? fallback}
-                />
-              </label>
-            ))}
+            <p className="span-2">
+              Manage uploaded logos, favicon, colours and typography in{' '}
+              <a href="/settings/brand">Logos &amp; Brand Kit</a>.
+            </p>
             <button disabled={mutate.isPending}>Save general settings</button>
           </form>
         </div>

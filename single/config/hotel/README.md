@@ -179,7 +179,7 @@ photos or changing review/publication, costs, prices or stock. The dashboard off
 
 ## Admin brand kit
 
-Use **Management → Brand Settings** to upload property logos, an icon and a cover image,
+Use **QR Admin → Settings → Logos & Brand Kit** to upload property logos, an icon and a cover image,
 edit business identity/colours/typography, and download the complete kit. All fifteen QR
 designs use the uploaded logo. See the [brand kit guide](../../../docs/brand-settings.md)
 for image specifications and the full workflow. Profile provisioning preserves saved

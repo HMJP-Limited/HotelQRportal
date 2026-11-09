@@ -62,6 +62,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import { StaffManagementService } from './staff-management.service.js';
 import { StaffSetupService } from './staff-setup.service.js';
 import { StaffAuthThemeService } from './staff-auth-theme.service.js';
+import { AuthBrandingService } from './auth-branding.service.js';
 
 @Controller('api/v1/auth')
 export class AuthController {
@@ -73,6 +74,7 @@ export class AuthController {
     private readonly staffSetup: StaffSetupService,
     private readonly config: ConfigService,
     private readonly authThemes: StaffAuthThemeService,
+    private readonly authBranding: AuthBrandingService,
   ) {}
 
   @Public()
@@ -220,6 +222,13 @@ export class AuthController {
   @Header('Cache-Control', 'no-store')
   async ssoStatus() {
     return { ...(await this.ssoService.status()), theme: await this.authThemes.publicTheme() };
+  }
+
+  @Public()
+  @Get('branding')
+  @Header('Cache-Control', 'no-store')
+  publicBranding() {
+    return this.authBranding.read();
   }
 
   @UseGuards(JwtAuthGuard)
