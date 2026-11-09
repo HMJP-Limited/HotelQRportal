@@ -167,13 +167,6 @@ export function OwnerSidebar({
     items: group.items.filter((item) => matchesNavigation(item, query)),
   }));
   const count = workspaces.length + groups.reduce((sum, group) => sum + group.items.length, 0);
-  const initials =
-    identity.name
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((word) => Array.from(word)[0])
-      .join('') || 'HQ';
   return (
     <OwnerNavigation open={open} close={close}>
       <div className="owner-sidebar__header">
@@ -185,18 +178,6 @@ export function OwnerSidebar({
         >
           <HotelLogo hotelName={name} surface="dark" />
         </a>
-        <div className="owner-sidebar__edition">
-          <span>QR ADMIN</span>
-          <span>
-            <ShieldCheck size={12} aria-hidden="true" /> Owner workspace
-          </span>
-        </div>
-        <div className="owner-sidebar__property">
-          <strong>{name}</strong>
-          <span>
-            <i aria-hidden="true" /> Single hotel
-          </span>
-        </div>
       </div>
       <div className="owner-sidebar__search">
         <Search size={17} aria-hidden="true" />
@@ -238,10 +219,7 @@ export function OwnerSidebar({
       <div className="owner-sidebar__scroll" ref={scroll}>
         <nav id="owner-navigation" aria-label="Hotel Super Admin navigation">
           {workspaces.length > 0 && (
-            <div className="owner-sidebar__workspace">
-              <p className="owner-nav-eyebrow">Workspace</p>
-              {workspaces.map(itemLink)}
-            </div>
+            <div className="owner-sidebar__workspace">{workspaces.map(itemLink)}</div>
           )}
           {groups
             .filter((group) => group.items.length > 0)
@@ -260,6 +238,7 @@ export function OwnerSidebar({
                     type="button"
                     aria-expanded={isOpen}
                     aria-controls={`owner-group-${group.id}`}
+                    data-current={isActive || undefined}
                     onClick={() => toggle(group.id)}
                   >
                     <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -302,12 +281,10 @@ export function OwnerSidebar({
             aria-label={`Account security for ${identity.name}`}
             onClick={(event) => follow(event, 'access/security')}
           >
-            <span className="owner-sidebar__avatar" aria-hidden="true">
-              {initials}
-            </span>
+            <ShieldCheck size={18} aria-hidden="true" />
             <span>
-              <strong title={identity.name}>{identity.name}</strong>
-              <small title={identity.email}>{identity.email}</small>
+              <strong>Account security</strong>
+              <small>Manage your sign-in</small>
             </span>
           </a>
           <button

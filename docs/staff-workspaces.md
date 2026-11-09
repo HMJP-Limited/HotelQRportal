@@ -22,9 +22,11 @@ See [Staff access administration](staff-access-administration.md) for card issua
 
 The QR Admin sidebar stays fixed to the desktop viewport above 1000 px. The hotel identity, page search and account controls stay visible while the menu scrolls independently. Settings, Payment Settings and Access & Audit use collapsible groups with saved browser preferences; a deep link expands its group and reveals the current page. Search accepts page names and common terms such as “Okta”, “theme” and “tax”. Ctrl/Cmd+K focuses search and opens the drawer when needed.
 
+The sidebar uses a logo-only header. The sticky page header carries hotel context and breadcrumbs, with an account dropdown, recent audit activity and refresh controls. For a single property it displays the hotel name; owners with multiple properties retain the guarded property selector. Recent activity comes from the existing audit feed and is filtered to the selected property. Refresh reloads active page queries, respects unsaved-form guards, and reports pending/failure/retry status. Compact page headings leave more room for daily work.
+
 At 1000 px and below, the same navigation opens in a modal drawer. It locks background scrolling, keeps keyboard focus inside, and restores focus on Escape, close or backdrop dismissal. Native page links support new tabs and browser history, and normal navigation respects unsaved-form guards. Account security, sign-out and the staff portal link remain available in the pinned footer.
 
-Verification: `pnpm exec playwright test --config owner-auth.playwright.config.ts sidebar.spec.ts` covers search, history, group persistence, deep links, viewport changes from 320 to 1920 px, short landscape screens, keyboard/focus behavior, accessibility, unsaved navigation and sign-out. Browser fixtures supply test identities and API responses without modifying production data.
+Verification: `pnpm exec playwright test --config owner-auth.playwright.config.ts sidebar.spec.ts header.spec.ts` covers search, history, group persistence, deep links, viewport changes from 320 to 1920 px, short landscape screens, keyboard/focus behavior, accessibility, unsaved navigation and sign-out. Browser fixtures supply test identities and API responses without modifying production data.
 
 ## Persistent staff navigation and header
 

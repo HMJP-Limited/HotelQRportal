@@ -111,9 +111,10 @@ test('fixed sidebar keeps identity and account controls available across screen 
   ]) {
     await page.setViewportSize({ width, height });
     const nav = await sidebar(page);
-    await expect(nav.locator('.owner-sidebar__property strong')).toHaveText(
-      'Ternopil Dew Hotel & Suite',
-    );
+    await expect(nav.getByRole('img', { name: 'Ternopil Dew Hotel & Suite logo' })).toBeVisible();
+    await expect(nav.getByText('QR ADMIN', { exact: true })).toHaveCount(0);
+    await expect(nav.getByText('Owner workspace', { exact: true })).toHaveCount(0);
+    await expect(nav.getByText('Workspace', { exact: true })).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
