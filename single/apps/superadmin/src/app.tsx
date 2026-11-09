@@ -1,8 +1,9 @@
+import { LiveOperationsPage } from './administration/live-operations.js';
 import type { OverviewPeriod, SystemOverview } from '@hotelqr/contracts';
 import { SystemOverviewPanel } from './administration/system-overview.js';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
 import QRCode from 'qrcode';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
@@ -100,18 +101,6 @@ interface OwnerOverview {
   properties: Property[];
   recentOrders: OrderSummary[];
   recentAudit: AuditEntry[];
-}
-
-interface LiveBoard {
-  propertyId: string;
-  totalInFlight: number;
-  activeOrders: Array<
-    OrderSummary & {
-      ageSeconds: number;
-      sla: 'on_track' | 'at_risk' | 'breached';
-      items: Array<{ id: string; quantity: number; menuItemSnapshot: Record<string, unknown> }>;
-    }
-  >;
 }
 
 interface FinanceReport {
@@ -823,7 +812,17 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'operations' ? (
-              <OperationsPanel data={overview.data} propertyId={propertyId} />
+              <LiveOperationsPage
+                key={propertyId}
+                propertyId={propertyId}
+                propertyName={
+                  overview.data.properties.find((p) => p.id === propertyId)?.name ?? 'Hotel'
+                }
+                timeZone={
+                  overview.data.properties.find((p) => p.id === propertyId)?.timeZone ?? 'UTC'
+                }
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+              />
             ) : null}
             {section === 'team' ? <TeamPage /> : null}
             {section === 'finance' ? <FinancePanel propertyId={propertyId} /> : null}
@@ -913,111 +912,6 @@ function HotelCommandCenter({
           </>
         ) : null}
       </main>
-    </div>
-  );
-}
-
-function OperationsPanel({ data, propertyId }: { data: OwnerOverview; propertyId: string }) {
-  const queryClient = useQueryClient();
-  const live = useQuery({
-    queryKey: ['owner-live', propertyId],
-    queryFn: () => ownerApi<LiveBoard>(`/api/v1/manager/property/${propertyId}/live`),
-    enabled: Boolean(propertyId),
-    refetchInterval: 5_000,
-  });
-  const mutation = useMutation({
-    mutationFn: ({
-      path,
-      method = 'POST',
-      body,
-    }: {
-      path: string;
-      method?: string;
-      body?: unknown;
-    }) => ownerApi(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['owner-overview'] }),
-        queryClient.invalidateQueries({ queryKey: ['owner-live', propertyId] }),
-      ]);
-    },
-  });
-  const property = data.properties.find((item) => item.id === propertyId);
-
-  function toggleOutlet(outlet: Outlet) {
-    if (outlet.isAcceptingOrders) {
-      const reason = window.prompt(`Why should ordering pause at ${localName(outlet.nameI18n)}?`);
-      if (reason?.trim())
-        mutation.mutate({
-          path: `/api/v1/staff/outlet/${outlet.id}/pause`,
-          body: { reason: reason.trim() },
-        });
-    } else {
-      mutation.mutate({ path: `/api/v1/staff/outlet/${outlet.id}/pause`, method: 'DELETE' });
-    }
-  }
-
-  return (
-    <div className="owner-page">
-      <PageHeader
-        eyebrow="Live operations"
-        title="Intervene without losing context."
-        body="Monitor service load, protect SLAs and control outlet availability from the owner view."
-      />
-      <Panel title="Outlet controls" meta={property?.name ?? ''}>
-        <div className="owner-outlets">
-          {property?.outlets.map((outlet) => (
-            <article key={outlet.id}>
-              <div>
-                <span className={`owner-dot ${outlet.isAcceptingOrders ? 'good' : 'danger'}`} />
-                <strong>{localName(outlet.nameI18n)}</strong>
-              </div>
-              <small>
-                {outlet.type.replaceAll('_', ' ')} · {outlet.leadTimeMinutes} min target
-              </small>
-              {outlet.pausedReason ? <p>{outlet.pausedReason}</p> : null}
-              <button
-                className={outlet.isAcceptingOrders ? 'danger' : ''}
-                onClick={() => toggleOutlet(outlet)}
-                disabled={mutation.isPending}
-              >
-                {outlet.isAcceptingOrders ? 'Pause ordering' : 'Resume ordering'}
-              </button>
-            </article>
-          ))}
-        </div>
-      </Panel>
-      <Panel title="Orders in flight" meta={`${live.data?.totalInFlight ?? 0} active`}>
-        {live.isLoading ? <PageState>Loading live orders…</PageState> : null}
-        {live.data?.activeOrders.length ? (
-          <div className="owner-live-orders">
-            {live.data.activeOrders.map((order) => (
-              <article key={order.id} className={`sla-${order.sla}`}>
-                <div className="owner-live-orders__head">
-                  <div>
-                    <strong>#{order.number}</strong>
-                    <span>{localName(order.outlet.nameI18n)}</span>
-                  </div>
-                  <Status value={order.status} />
-                </div>
-                <p>
-                  {order.items
-                    .map(
-                      (item) => `${item.quantity}× ${String(item.menuItemSnapshot.name ?? 'Item')}`,
-                    )
-                    .join(' · ')}
-                </p>
-                <footer>
-                  <span>{Math.floor(order.ageSeconds / 60)} min elapsed</span>
-                  <strong>{order.sla.replace('_', ' ')}</strong>
-                </footer>
-              </article>
-            ))}
-          </div>
-        ) : live.isSuccess ? (
-          <Empty>No active orders for this property.</Empty>
-        ) : null}
-      </Panel>
     </div>
   );
 }
@@ -1194,10 +1088,6 @@ function Metric({
   );
 }
 
-function Status({ value }: { value: string }) {
-  return <span className={`owner-status status-${value}`}>{humanize(value)}</span>;
-}
-
 function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) {
   return <div className={`owner-page-state ${tone ? 'is-error' : ''}`}>{children}</div>;
 }
@@ -1225,17 +1115,6 @@ function titleFor(section: Section) {
     configuration: 'Hotel configuration',
     audit: 'Audit & security',
   }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
-}
-
-function localName(value: Record<string, string>) {
-  return value.en ?? value['en-NG'] ?? Object.values(value)[0] ?? 'Outlet';
-}
-
-function humanize(value: string) {
-  return value
-    .replaceAll('.', ' · ')
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function money(value: number, currency: string) {

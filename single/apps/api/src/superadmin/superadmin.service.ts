@@ -1,7 +1,12 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { collectOperationsBoard } from './operations-board.js';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { OverviewPeriodSchema, type OverviewPeriod } from '@hotelqr/contracts';
+import {
+  OverviewPeriodSchema,
+  type OperationsQuery,
+  type OverviewPeriod,
+} from '@hotelqr/contracts';
 import { collectSystemOverview, COMPLETED, money } from './system-overview.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
@@ -109,6 +114,19 @@ export class SuperAdminService {
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 },
+    );
+  }
+
+  async operations(actor: StaffUserData, query: OperationsQuery) {
+    const properties = await this.scopedProperties(actor);
+    const property = properties.find((p) => p.id === query.propertyId);
+    if (!property) throw new NotFoundException('Property not found');
+    return this.prisma.$transaction(
+      (db) => collectOperationsBoard(db, property, query, new Date()),
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        timeout: 15_000,
+      },
     );
   }
 

@@ -1,4 +1,9 @@
-import { OverviewPeriodSchema, type OverviewPeriod } from '@hotelqr/contracts';
+import {
+  OperationsQuerySchema,
+  type OperationsQuery,
+  OverviewPeriodSchema,
+  type OverviewPeriod,
+} from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -20,5 +25,12 @@ export class SuperAdminController {
     period: OverviewPeriod,
   ) {
     return this.superAdmin.overview(user, period);
+  }
+  @Get('operations')
+  operations(
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(OperationsQuerySchema)) query: OperationsQuery,
+  ) {
+    return this.superAdmin.operations(user, query);
   }
 }
