@@ -1,0 +1,903 @@
+.configuration-hub {
+  --config-ink: #173c33;
+  --config-muted: #52675c;
+  --config-line: #dfe7e1;
+}
+.configuration-hub :is(button, a, input):focus-visible {
+  outline: 3px solid #599b7d;
+  outline-offset: 3px;
+}
+.config-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 370px;
+}
+.config-heading-actions button,
+.config-heading-actions .config-primary-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: white;
+  border: 1px solid #d5e0d5;
+  color: #315e48;
+  border-radius: 7px;
+  padding: 10px 12px;
+  min-height: 40px;
+  font-size: 11px;
+  text-decoration: none;
+}
+.config-heading-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.config-heading-actions .config-primary-link {
+  background: #23583e;
+  color: white;
+  border-color: #23583e;
+}
+.config-heading-actions svg {
+  width: 15px;
+  height: 15px;
+}
+.config-property {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid var(--config-line);
+  border-radius: 12px;
+}
+.config-property-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #edf4e9;
+  color: #507852;
+}
+.config-property-icon svg {
+  width: 25px;
+  height: 25px;
+}
+.config-property-name {
+  flex: 1;
+  min-width: 0;
+}
+.config-property-name > span {
+  display: block;
+  color: #5d7964;
+  font-size: 9px;
+  letter-spacing: 1.2px;
+  font-weight: 600;
+}
+.config-property-name h2 {
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.3px;
+  overflow-wrap: anywhere;
+  margin: 5px 0;
+}
+.config-property-name p {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #52675c;
+}
+.config-property-name p > svg {
+  width: 13px;
+  height: 13px;
+}
+.config-property-name p > i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #a1b49e;
+}
+.config-property-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  font-size: 10px;
+  background: #f3f1e7;
+  color: #806738;
+  border-radius: 5px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+.config-property-status i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.config-property-status.is-active {
+  color: #39744d;
+  background: #edf6e8;
+}
+.config-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.config-stats article {
+  display: flex;
+  gap: 13px;
+  align-items: start;
+  min-width: 0;
+  padding: 20px;
+  background: #fafcf8;
+  border: 1px solid #dfe7da;
+  border-radius: 11px;
+}
+.config-stat-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  padding: 8px;
+  background: #ecf3e6;
+  color: #648663;
+  border-radius: 8px;
+}
+.config-stat-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.config-stats article > div {
+  min-width: 0;
+}
+.config-stats article > div > span {
+  display: block;
+  font-size: 10px;
+  color: #52675c;
+  line-height: 1.6;
+}
+.config-stats strong {
+  display: block;
+  font-size: 27px;
+  letter-spacing: -0.7px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 6px 0;
+}
+.config-stats small {
+  display: block;
+  font-size: 9px;
+  color: #52675c;
+  line-height: 1.6;
+}
+.config-quick {
+  background: #fff;
+  border: 1px solid var(--config-line);
+  border-radius: 12px;
+  padding: 19px 21px;
+}
+.config-quick h2 {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.config-quick p {
+  color: #52675c;
+  font-size: 10px;
+  margin-top: 5px;
+  line-height: 1.6;
+}
+.config-quick > div:last-child {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+  margin-top: 15px;
+}
+.config-quick a,
+.config-quick span[aria-disabled] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #2e6041;
+  text-decoration: none;
+  border: 1px solid #dce7d4;
+  background: #f9fcf5;
+  border-radius: 7px;
+  min-height: 47px;
+  padding: 11px;
+  font-size: 11px;
+}
+.config-quick a > span {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.5;
+}
+.config-quick a > svg:first-child {
+  width: 16px;
+  height: 16px;
+  color: #66865b;
+}
+.config-quick a > svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: #829b76;
+}
+.config-quick a:hover {
+  background: #edf5e6;
+  border-color: #b9d0b2;
+}
+.config-discovery {
+  display: grid;
+  gap: 16px;
+}
+.config-search-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.config-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid #d4dfd1;
+  background: #fff;
+  border-radius: 8px;
+  padding: 0 13px;
+  max-width: 530px;
+  width: 100%;
+  min-height: 44px;
+}
+.config-search > svg {
+  width: 16px;
+  height: 16px;
+  color: #6f8969;
+}
+.config-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #284e36;
+  font-size: 12px;
+}
+.config-search input::placeholder {
+  color: #62785f;
+}
+.config-search button {
+  background: transparent;
+  border: 0;
+  color: #5b7558;
+  padding: 5px;
+  display: grid;
+  place-items: center;
+}
+.config-search button svg {
+  width: 15px;
+  height: 15px;
+}
+.config-search-row > span {
+  font-size: 11px;
+  color: #52675c;
+  white-space: nowrap;
+}
+.config-area-tabs {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+  padding: 3px 3px 7px;
+}
+.config-area-tabs button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 9px 12px;
+  min-height: 36px;
+  border-radius: 6px;
+  border: 1px solid #dbe5d6;
+  background: #f9fbf7;
+  color: #506c50;
+  font-size: 10px;
+}
+.config-area-tabs button[aria-pressed='true'] {
+  color: #fff;
+  border-color: #285e40;
+  background: #285e40;
+}
+.config-area-tabs button:hover:not([aria-pressed='true']) {
+  background: #eaf3e2;
+}
+.config-feature-groups {
+  columns: 2;
+  column-gap: 20px;
+}
+.config-group {
+  display: inline-block;
+  vertical-align: top;
+  break-inside: avoid;
+  width: 100%;
+  background: #fff;
+  border: 1px solid var(--config-line);
+  border-radius: 12px;
+  margin: 0 0 20px;
+  overflow: hidden;
+}
+.config-group > header {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  padding: 21px 20px 17px;
+  background: #fbfdf9;
+  border-bottom: 1px solid #e8eee4;
+}
+.config-group-icon {
+  padding: 9px;
+  display: grid;
+  place-items: center;
+  background: #edf4e7;
+  color: #68875f;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.config-group-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.config-group > header > div {
+  flex: 1;
+  min-width: 0;
+}
+.config-group h2 {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.15px;
+  line-height: 1.5;
+}
+.config-group > header p {
+  font-size: 10px;
+  line-height: 1.7;
+  color: #52675c;
+  margin-top: 5px;
+}
+.config-group > header > span:last-child {
+  background: #eef4e8;
+  color: #5d7852;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 10px;
+  margin-top: 3px;
+}
+.config-group-links {
+  padding: 0 18px;
+}
+.config-group-links > a,
+.config-group-links > span[aria-disabled] {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 17px 2px;
+  text-decoration: none;
+  color: #244c35;
+  min-width: 0;
+  min-height: 80px;
+  border-bottom: 1px solid #eaf0e6;
+}
+.config-group-links > :last-child {
+  border-bottom: 0;
+}
+.config-group-links > a:hover {
+  background: #f7fbf2;
+}
+.config-feature-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 25px;
+  color: #76906c;
+}
+.config-feature-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.config-feature-copy {
+  flex: 1;
+  min-width: 0;
+}
+.config-feature-copy > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.config-feature-copy strong {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+.config-feature-copy > span:last-child {
+  display: block;
+  font-size: 10px;
+  color: #52675c;
+  line-height: 1.7;
+  margin-top: 5px;
+}
+.config-scope-tag {
+  font-size: 8px;
+  line-height: 1.6;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #f0f4eb;
+  color: #59704e;
+  white-space: nowrap;
+}
+.config-group-links > a > svg {
+  color: #7f9874;
+  width: 13px;
+  height: 13px;
+}
+.config-group-links span[aria-disabled] {
+  opacity: 0.65;
+}
+.config-no-results {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 45px 25px;
+  border: 1px solid var(--config-line);
+  background: #fff;
+  border-radius: 12px;
+}
+.config-no-results > svg {
+  width: 35px;
+  height: 35px;
+  padding: 7px;
+  background: #f0f6ea;
+  border-radius: 9px;
+  color: #77956a;
+}
+.config-no-results h2 {
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 550;
+}
+.config-no-results p {
+  font-size: 12px;
+  line-height: 1.8;
+  max-width: 430px;
+  color: #52675c;
+}
+.config-no-results button {
+  background: #285d3f;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 12px 15px;
+  font-size: 11px;
+}
+.config-support-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.config-essentials,
+.config-connections {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.config-essentials li,
+.config-connections li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 0;
+  border-bottom: 1px solid #e8eee3;
+}
+.config-essentials li:first-child,
+.config-connections li:first-child {
+  padding-top: 0;
+}
+.config-essentials li:last-child,
+.config-connections li:last-child {
+  border: 0;
+  padding-bottom: 0;
+}
+.config-essential-mark {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  background: #f4f0e4;
+  color: #8d7541;
+}
+.config-essential-mark.is-recorded {
+  color: #52814f;
+  background: #edf5e7;
+}
+.config-essential-mark svg {
+  width: 15px;
+  height: 15px;
+}
+.config-essentials li > div,
+.config-connections li > div {
+  flex: 1;
+  min-width: 0;
+}
+.config-essentials strong,
+.config-connections strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.config-essentials li > div > span {
+  display: block;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #52675c;
+  margin-top: 4px;
+}
+.config-essentials small {
+  display: block;
+  font-size: 9px;
+  color: #55734d;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+.config-essentials a,
+.config-connections a {
+  display: grid;
+  place-items: center;
+  color: #608252;
+  padding: 8px;
+  min-width: 34px;
+  min-height: 34px;
+}
+.config-essentials a:hover,
+.config-connections a:hover {
+  background: #eff6e8;
+  border-radius: 6px;
+}
+.config-essentials a svg,
+.config-connections a svg {
+  width: 13px;
+  height: 13px;
+}
+.config-connections li > svg {
+  width: 17px;
+  height: 17px;
+  color: #79916f;
+}
+.config-connections li > div > span {
+  display: block;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #52675c;
+  margin-top: 5px;
+  text-transform: capitalize;
+}
+.configuration-hub .config-connection-note {
+  margin-top: 20px;
+}
+.config-footer {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 22px;
+  padding-bottom: 15px;
+}
+.config-footer > span {
+  color: #52675c;
+  font-size: 10px;
+  line-height: 1.8;
+  flex-shrink: 0;
+}
+.config-footer p {
+  font-size: 10px;
+  color: #52675c;
+  line-height: 1.9;
+  max-width: 740px;
+}
+.config-guide {
+  display: grid;
+  gap: 25px;
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+}
+.config-guide p {
+  font-size: 12px;
+  color: #52675c;
+  line-height: 1.9;
+  margin: 0;
+}
+.config-guide h3 {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+  margin: 0 0 7px;
+}
+.config-guide ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 22px;
+}
+.config-guide li {
+  display: flex;
+  gap: 13px;
+  align-items: start;
+}
+.config-guide li > span {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: #eff5e8;
+  color: #5d8050;
+  border-radius: 8px;
+  width: 29px;
+  height: 29px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.config-guide li > div {
+  flex: 1;
+  min-width: 0;
+}
+.config-guide li a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  padding: 7px 0;
+  margin-top: 5px;
+  color: #236744;
+  text-decoration: none;
+}
+.config-guide li a svg {
+  width: 13px;
+  height: 13px;
+}
+.admin-dialog:has(.config-guide) {
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  max-width: min(520px, 100vw);
+  padding: 24px;
+}
+.admin-dialog:has(.config-guide) h2 {
+  font-family: inherit;
+  font-size: 19px;
+  line-height: 1.5;
+}
+@media (max-width: 1250px) {
+  .config-heading-actions {
+    max-width: 240px;
+  }
+  .config-stats article {
+    padding: 16px;
+    gap: 10px;
+  }
+  .config-stat-icon {
+    padding: 7px;
+  }
+  .config-quick > div:last-child {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .config-feature-groups {
+    columns: 2;
+    column-gap: 16px;
+  }
+  .config-group > header {
+    padding: 18px 15px;
+    gap: 10px;
+  }
+  .config-group-links {
+    padding: 0 14px;
+  }
+  .config-feature-copy strong {
+    font-size: 11px;
+  }
+}
+@media (max-width: 1100px) and (min-width: 1001px) {
+  .configuration-hub .sys-heading {
+    align-items: start;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .config-heading-actions {
+    max-width: none;
+    justify-content: start;
+  }
+  .config-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .config-feature-groups {
+    columns: 1;
+  }
+  .config-support-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .configuration-hub .sys-heading {
+    align-items: start;
+  }
+  .configuration-hub .config-heading-actions {
+    max-width: none;
+    justify-content: start;
+  }
+  .config-property {
+    padding: 18px;
+    gap: 12px;
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .config-property-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 9px;
+  }
+  .config-property-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+  .config-property-name {
+    min-width: calc(100% - 60px);
+  }
+  .config-property-name h2 {
+    font-size: 17px;
+  }
+  .config-property-status {
+    margin-left: 54px;
+  }
+  .config-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .config-stats article {
+    padding: 15px;
+  }
+  .config-stats strong {
+    font-size: 25px;
+  }
+  .config-quick {
+    padding: 18px;
+  }
+  .config-feature-groups {
+    columns: 1;
+  }
+  .config-group {
+    margin-bottom: 16px;
+  }
+  .config-group-links > a {
+    min-height: 80px;
+    padding: 17px 2px;
+  }
+  .config-feature-copy strong {
+    font-size: 12px;
+  }
+  .config-support-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .config-search-row {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .config-search {
+    max-width: none;
+  }
+  .config-search-row > span {
+    font-size: 10px;
+  }
+  .config-area-tabs {
+    gap: 6px;
+  }
+  .config-footer {
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+@media (max-width: 540px) {
+  .config-heading-actions button,
+  .config-heading-actions .config-primary-link {
+    padding: 9px 10px;
+    font-size: 10px;
+  }
+  .config-stats article {
+    gap: 9px;
+    padding: 14px 12px;
+  }
+  .config-stat-icon {
+    padding: 6px;
+  }
+  .config-stat-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+  .config-stats strong {
+    font-size: 23px;
+  }
+  .config-stats article > div > span {
+    font-size: 10px;
+  }
+  .config-stats small {
+    font-size: 9px;
+  }
+  .config-quick a {
+    font-size: 10px;
+    gap: 7px;
+    padding: 10px;
+  }
+  .config-quick a > svg:first-child {
+    width: 14px;
+    height: 14px;
+  }
+  .config-quick > div:last-child {
+    gap: 9px;
+  }
+  .config-search input {
+    font-size: 11px;
+  }
+  .config-group > header {
+    padding: 18px 15px;
+  }
+  .config-group-icon {
+    padding: 8px;
+  }
+  .config-group h2 {
+    font-size: 13px;
+  }
+  .config-group-links {
+    padding: 0 13px;
+  }
+  .config-feature-copy strong {
+    font-size: 11px;
+  }
+  .config-feature-copy > span:last-child {
+    font-size: 10px;
+  }
+  .config-feature-icon {
+    width: 22px;
+  }
+  .config-scope-tag {
+    font-size: 8px;
+  }
+  .config-property-name p {
+    gap: 7px;
+    font-size: 9px;
+  }
+  .config-property-name > span {
+    font-size: 8px;
+  }
+}
+@media print {
+  .config-heading-actions,
+  .config-discovery {
+    display: none !important;
+  }
+  .config-feature-groups {
+    columns: 2;
+  }
+  .config-group {
+    break-inside: avoid;
+  }
+}

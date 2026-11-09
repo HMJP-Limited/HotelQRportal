@@ -25,8 +25,8 @@ interface AuditEntry {
 
 const PAGE_SIZE = 50;
 
-export function AuditPage() {
-  const [propertyId, setPropertyId] = useState('');
+export function AuditPage({ initialPropertyId = '' }: { initialPropertyId?: string } = {}) {
+  const [propertyId, setPropertyId] = useState(initialPropertyId);
   const [action, setAction] = useState('');
   const [actorId, setActorId] = useState('');
   const [targetType, setTargetType] = useState('');

@@ -1,0 +1,229 @@
+import {
+  BookOpen,
+  Building2,
+  LayoutTemplate,
+  MapPin,
+  Palette,
+  QrCode,
+  ShieldCheck,
+  SlidersHorizontal,
+  Utensils,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
+import { adminPages, navigationGroups, type OwnerSection } from './navigation-data.js';
+
+export interface ConfigurationFeature {
+  id: string;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  keywords: string;
+  scope: 'Property' | 'Hotel-wide' | 'Your account' | 'Staff Portal' | 'System report';
+  section?: OwnerSection;
+  staffPath?: string;
+}
+function setting(
+  section: keyof typeof adminPages,
+  description: string,
+  keywords = '',
+  scope: ConfigurationFeature['scope'] = 'Property',
+): ConfigurationFeature {
+  const item = navigationGroups
+    .flatMap((group) => group.items)
+    .find((item) => item.section === section)!;
+  return {
+    id: section,
+    label: adminPages[section],
+    description,
+    icon: item.icon,
+    keywords: `${item.keywords} ${keywords}`,
+    scope,
+    section,
+  };
+}
+function staff(
+  id: string,
+  label: string,
+  description: string,
+  icon: LucideIcon,
+  path: string,
+  keywords: string,
+): ConfigurationFeature {
+  return { id, label, description, icon, staffPath: path, keywords, scope: 'Staff Portal' };
+}
+export const configurationGroups = [
+  {
+    id: 'hotel',
+    title: 'Hotel & guest experience',
+    description: 'The essentials guests see and use.',
+    icon: Building2,
+    items: [
+      setting(
+        'settings/general',
+        'Set hotel details, guest language and reservation links.',
+        'identity locale booking',
+      ),
+      setting('settings/brand', 'Manage logos, brand colours and reusable identity assets.'),
+      setting('settings/currencies', 'Choose supported currencies and maintain display rates.'),
+      setting(
+        'settings/guest-ordering',
+        'Shape the guest ordering journey and outlet presentation.',
+      ),
+    ],
+  },
+  {
+    id: 'service',
+    title: 'Service & catalog',
+    description: 'Build the places, products and tools behind daily service.',
+    icon: Utensils,
+    items: [
+      staff(
+        'outlets',
+        'Outlet Management',
+        'Create outlets and define their service settings.',
+        Building2,
+        '/management/outlets',
+        'restaurant bar opening lead time',
+      ),
+      staff(
+        'destinations',
+        'Destinations',
+        'Maintain rooms, tables, sections and directions.',
+        MapPin,
+        '/management/destinations',
+        'delivery location room table floor seating',
+      ),
+      staff(
+        'dishes',
+        'Dish Library',
+        'Manage shared products, photos, stock and translations.',
+        BookOpen,
+        '/management/dishes',
+        'food menu catalogue catalog inventory',
+      ),
+      staff(
+        'menus',
+        'Outlet Menus',
+        'Assign dishes, prices, availability and promotions.',
+        Utensils,
+        '/management/outlet-menu',
+        'catalog price recommendations upsell',
+      ),
+      staff(
+        'restaurant',
+        'Restaurant Setup',
+        'Configure restaurant categories, tables and service tools.',
+        SlidersHorizontal,
+        '/restaurant',
+        'dining setup seating category',
+      ),
+      setting('settings/printers', 'Set up kitchen printing and check printer connections.'),
+      staff(
+        'print-qr',
+        'Print QR Cards',
+        'Generate guest QR cards in the required print format.',
+        QrCode,
+        '/management/qr-cards',
+        'print download PDF tent table A6',
+      ),
+    ],
+  },
+  {
+    id: 'appearance',
+    title: 'Appearance & card designs',
+    description: 'Keep your portals and printed materials consistent.',
+    icon: Palette,
+    items: [
+      setting(
+        'settings/appearance',
+        'Choose staff dashboard and sign-in themes.',
+        'login authentication fonts design',
+        'Hotel-wide',
+      ),
+      setting(
+        'settings/qr-designs',
+        'Choose the design used for this property’s QR cards.',
+        'print paper templates',
+      ),
+    ],
+  },
+  {
+    id: 'payments',
+    title: 'Payments & financial setup',
+    description: 'Manage payment connections and financial reporting.',
+    icon: Wallet,
+    items: [
+      setting('payments/providers', 'Choose and configure the hotel payment provider.'),
+      setting(
+        'payments/room-charges',
+        'Configure room-charge and property-management connections.',
+      ),
+      setting('payments/firs', 'Manage invoice mode, merchant details and transmission.'),
+      {
+        id: 'finance',
+        section: 'finance' as const,
+        label: 'Finance Overview',
+        description: 'Review system-wide payments, expenses, budgets and cash.',
+        icon: Wallet,
+        keywords: 'revenue refunds reconciliation money report',
+        scope: 'System report' as const,
+      },
+    ],
+  },
+  {
+    id: 'people',
+    title: 'People & secure access',
+    description: 'Give staff the right access and protect owner sign-in.',
+    icon: ShieldCheck,
+    items: [
+      setting(
+        'access/staff',
+        'Invite staff, assign roles and maintain employee profiles.',
+        'team employees directory',
+      ),
+      setting('access/cards', 'Issue staff ID cards and manage badge and PIN access.'),
+      setting('access/sso', 'Connect Microsoft Entra ID, Google Workspace or Okta.'),
+      setting(
+        'access/security',
+        'Manage your authenticator, passkeys and account protection.',
+        'MFA 2FA recovery password',
+        'Your account',
+      ),
+    ],
+  },
+  {
+    id: 'policies',
+    title: 'Policies & accountability',
+    description: 'Maintain operating policies and review recorded activity.',
+    icon: LayoutTemplate,
+    items: [
+      setting('settings/allergens', 'Maintain the allergen standard used by the property.'),
+      setting('settings/retention', 'Set retention periods and review financial archives.'),
+      setting('access/audit', 'Search recorded changes, actors and administrative activity.'),
+      setting('access/privacy', 'Review consent and handle personal-data requests.'),
+    ],
+  },
+];
+export const configurationFeatures = configurationGroups.flatMap((group) => group.items);
+export function matchesConfiguration(
+  feature: ConfigurationFeature,
+  groupTitle: string,
+  query: string,
+) {
+  const text =
+    `${groupTitle} ${feature.label} ${feature.description} ${feature.keywords}`.toLocaleLowerCase();
+  return query
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
+export function staffConfigurationOrigin(value: string) {
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
