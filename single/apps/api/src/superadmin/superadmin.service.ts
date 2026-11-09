@@ -1,10 +1,9 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { OverviewPeriodSchema, type OverviewPeriod } from '@hotelqr/contracts';
+import { collectSystemOverview, COMPLETED, money } from './system-overview.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-
-const ACTIVE_ORDER_STATUSES = ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'];
-const COMPLETED_ORDER_STATUSES = ['delivered', 'completed', 'completed_with_comp'];
 
 @Injectable()
 export class SuperAdminService {
@@ -13,140 +12,104 @@ export class SuperAdminService {
     private readonly config: ConfigService,
   ) {}
 
-  async overview(actor: StaffUserData) {
+  async overview(actor: StaffUserData, requestedPeriod: OverviewPeriod = '24h') {
+    const period = OverviewPeriodSchema.parse(requestedPeriod);
     const properties = await this.scopedProperties(actor);
     const propertyIds = properties.map((property) => property.id);
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-    const [
-      activeOrders,
-      completedOrders,
-      openServiceRequests,
-      activeStaff,
-      pendingManagerActions,
-      openBusinessDays,
-      recentOrders,
-      recentAudit,
-      failedPrintJobs,
-      blockedInvoices,
-    ] = await Promise.all([
-      this.prisma.order.findMany({
-        where: {
-          propertyId: { in: propertyIds },
-          status: { in: ACTIVE_ORDER_STATUSES },
-          isSynthetic: false,
-        },
-        select: {
-          id: true,
-          placedAt: true,
-          outlet: { select: { leadTimeMinutes: true } },
-        },
-      }),
-      this.prisma.order.findMany({
-        where: {
-          propertyId: { in: propertyIds },
-          status: { in: COMPLETED_ORDER_STATUSES },
-          isSynthetic: false,
-          deliveredAt: { gte: since },
-        },
-        select: { totalMinor: true, currency: true },
-      }),
-      this.prisma.serviceRequest.count({
-        where: { propertyId: { in: propertyIds }, status: { in: ['open', 'claimed'] } },
-      }),
-      this.prisma.user.findMany({
-        where: {
-          status: 'active',
-          roleAssignments: { some: { propertyId: { in: propertyIds } } },
-        },
-        select: { id: true },
-        distinct: ['id'],
-      }),
-      this.prisma.managerActionRequest.count({
-        where: { propertyId: { in: propertyIds }, status: 'pending' },
-      }),
-      this.prisma.businessDay.count({
-        where: { propertyId: { in: propertyIds }, status: 'open' },
-      }),
-      this.prisma.order.findMany({
-        where: { propertyId: { in: propertyIds }, isSynthetic: false },
-        select: {
-          id: true,
-          number: true,
-          status: true,
-          totalMinor: true,
-          currency: true,
-          paymentMethod: true,
-          placedAt: true,
-          outlet: { select: { id: true, nameI18n: true } },
-          room: { select: { number: true } },
-          table: { select: { label: true } },
-        },
-        orderBy: { placedAt: 'desc' },
-        take: 20,
-      }),
-      this.prisma.auditLog.findMany({
-        where: { propertyId: { in: propertyIds } },
-        select: {
-          id: true,
-          action: true,
-          actorType: true,
-          targetType: true,
-          targetId: true,
-          reason: true,
-          propertyId: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-      this.prisma.printJob.count({
-        where: { propertyId: { in: propertyIds }, status: { in: ['failed', 'dead_letter'] } },
-      }),
-      this.prisma.firsInvoiceRecord.count({
-        where: {
-          order: { propertyId: { in: propertyIds } },
-          status: { in: ['blocked', 'failed', 'dead_letter'] },
-        },
-      }),
-    ]);
-
-    const now = Date.now();
-    const atRiskOrders = activeOrders.filter((order) => {
-      const age = now - order.placedAt.getTime();
-      return age >= Math.max(60_000, order.outlet.leadTimeMinutes * 60_000) * 0.8;
-    }).length;
-    const revenueByCurrency = Object.entries(
-      completedOrders.reduce<Record<string, number>>((totals, order) => {
-        totals[order.currency] = (totals[order.currency] ?? 0) + order.totalMinor;
-        return totals;
-      }, {}),
-    ).map(([currency, amountMinor]) => ({ currency, amountMinor }));
-
-    return {
-      generatedAt: new Date(),
-      scope: { mode: 'single_hotel' as const, properties: properties.length },
-      navigation: {
-        staffPortalOrigin:
-          this.config.get<string>('staff.publicOrigin')?.trim() ||
-          'http://hotelqrportal-staff:3002',
+    const now = new Date();
+    return this.prisma.$transaction(
+      async (db) => {
+        const scope = { propertyId: { in: propertyIds } };
+        const [system, pendingManagerActions, recentOrders, recentAudit, completed24h] =
+          await Promise.all([
+            collectSystemOverview(db, properties, period, now),
+            db.managerActionRequest.count({ where: { ...scope, status: 'pending' } }),
+            db.order.findMany({
+              where: { ...scope, isSynthetic: false },
+              select: {
+                id: true,
+                number: true,
+                status: true,
+                totalMinor: true,
+                currency: true,
+                paymentMethod: true,
+                placedAt: true,
+                outlet: { select: { id: true, nameI18n: true } },
+                room: { select: { number: true } },
+                table: { select: { label: true } },
+              },
+              orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
+              take: 20,
+            }),
+            db.auditLog.findMany({
+              where: scope,
+              select: {
+                id: true,
+                action: true,
+                actorType: true,
+                targetType: true,
+                targetId: true,
+                reason: true,
+                propertyId: true,
+                createdAt: true,
+              },
+              orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+              take: 20,
+            }),
+            period === '24h'
+              ? Promise.resolve(null)
+              : db.order.groupBy({
+                  by: ['currency'],
+                  where: {
+                    ...scope,
+                    isSynthetic: false,
+                    status: { in: COMPLETED },
+                    deliveredAt: { gte: new Date(now.getTime() - 86_400_000), lte: now },
+                  },
+                  _count: { _all: true },
+                  _sum: { totalMinor: true },
+                }),
+          ]);
+        return {
+          generatedAt: now,
+          scope: { mode: 'single_hotel' as const, properties: properties.length },
+          navigation: {
+            staffPortalOrigin:
+              this.config.get<string>('staff.publicOrigin')?.trim() ||
+              'http://hotelqrportal-staff:3002',
+          },
+          metrics: {
+            activeOrders: system.orders.currentOpen + system.orders.olderOpen,
+            atRiskOrders: system.orders.atRiskCurrent,
+            completedOrders24h: completed24h
+              ? completed24h.reduce((n, r) => n + r._count._all, 0)
+              : system.orders.completed,
+            revenue24h: completed24h
+              ? completed24h.map((r) => ({
+                  currency: r.currency,
+                  amountMinor: Number(money(r._sum.totalMinor)),
+                }))
+              : system.finance.currencies
+                  .filter((r) => r.completedOrderValueMinor !== '0')
+                  .map((r) => ({
+                    currency: r.currency,
+                    amountMinor: Number(r.completedOrderValueMinor),
+                  })),
+            openServiceRequests: system.service.open + system.service.claimed,
+            activeStaff: system.people.active,
+            pendingManagerActions,
+            openBusinessDays: system.finance.openCashDays,
+            failedPrintJobs: system.queues.printing.failed,
+            blockedInvoices: system.queues.invoices.failed,
+          },
+          system,
+          properties,
+          recentOrders,
+          recentAudit,
+        };
       },
-      metrics: {
-        activeOrders: activeOrders.length,
-        atRiskOrders,
-        completedOrders24h: completedOrders.length,
-        revenue24h: revenueByCurrency,
-        openServiceRequests,
-        activeStaff: activeStaff.length,
-        pendingManagerActions,
-        openBusinessDays,
-        failedPrintJobs,
-        blockedInvoices,
-      },
-      properties,
-      recentOrders,
-      recentAudit,
-    };
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 },
+    );
   }
 
   private async scopedProperties(actor: StaffUserData) {
@@ -182,6 +145,7 @@ export class SuperAdminService {
             id: true,
             nameI18n: true,
             type: true,
+            status: true,
             isAcceptingOrders: true,
             pausedReason: true,
             leadTimeMinutes: true,

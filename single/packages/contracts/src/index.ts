@@ -43,3 +43,4 @@ export { registry, openApiDocument } from './openapi.js';
 export * from './schemas/staff-access.js';
 
 export * from './schemas/guest-presentation.js';
+export * from './schemas/system-overview.js';
