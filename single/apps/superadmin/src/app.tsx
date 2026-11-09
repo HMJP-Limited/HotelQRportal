@@ -1,3 +1,5 @@
+import { HotelConfigurationPage } from './administration/configuration.js';
+import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
 import { SystemFinancePage } from './administration/system-finance.js';
 import { LiveOperationsPage } from './administration/live-operations.js';
 import type { OverviewPeriod, SystemOverview } from '@hotelqr/contracts';
@@ -682,7 +684,14 @@ function HotelCommandCenter({
       ),
     refetchInterval: 30_000,
   });
-  const [propertyId, setPropertyId] = useState(identity.roles[0]?.propertyId ?? '');
+  const [requestedPropertyId, setPropertyId] = useState(() =>
+    readOwnerPropertyHint(identity.id, identity.roles[0]?.propertyId ?? ''),
+  );
+  const propertyId = overview.data
+    ? (overview.data.properties.find((p) => p.id === requestedPropertyId)?.id ??
+      overview.data.properties[0]?.id ??
+      '')
+    : requestedPropertyId;
 
   useEffect(() => {
     const handler = () => {
@@ -693,13 +702,10 @@ function HotelCommandCenter({
     return () => window.removeEventListener('popstate', handler);
   }, []);
   useEffect(() => {
-    if (
-      overview.data?.properties.length &&
-      !overview.data.properties.some((p) => p.id === propertyId)
-    ) {
-      setPropertyId(overview.data.properties[0]!.id);
-    }
-  }, [overview.data, propertyId]);
+    if (!overview.data?.properties.some((property) => property.id === propertyId)) return;
+    if (requestedPropertyId !== propertyId) setPropertyId(propertyId);
+    rememberOwnerProperty(identity.id, propertyId);
+  }, [overview.data, propertyId, requestedPropertyId, identity.id]);
 
   function navigate(next: Section) {
     if (!window.dispatchEvent(new Event('hotelqr:before-admin-navigation', { cancelable: true })))
@@ -803,7 +809,9 @@ function HotelCommandCenter({
                 staffOrigin={overview.data.navigation.staffPortalOrigin}
               />
             ) : null}
-            {section === 'team' ? <TeamPage /> : null}
+            {section === 'team' ? (
+              <TeamPage key={propertyId} initialPropertyId={propertyId} />
+            ) : null}
             {section === 'finance' ? (
               <SystemFinancePage
                 properties={overview.data.properties}
@@ -811,23 +819,40 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'configuration' ? (
-              <ConfigurationPanel data={overview.data} propertyId={propertyId} />
+              <HotelConfigurationPage
+                key={propertyId}
+                properties={overview.data.properties}
+                propertyId={propertyId}
+                integrations={overview.data.system?.integrations}
+                generatedAt={overview.data.generatedAt}
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+                navigate={navigate}
+                refresh={() => void overview.refetch()}
+                refreshing={overview.isFetching}
+                stale={overview.isError}
+              />
             ) : null}
-            {section === 'audit' || section === 'access/audit' ? <AuditPage /> : null}
+            {section === 'audit' || section === 'access/audit' ? (
+              <AuditPage key={propertyId} initialPropertyId={propertyId} />
+            ) : null}
             {section === 'access/security' ? <OwnerAccountSecurity /> : null}
             {section === 'settings/qr-designs' ? (
               <div className="owner-page">
                 <QrDesignSettings propertyId={propertyId} request={ownerApi} />
               </div>
             ) : null}
-            {section === 'access/staff' ? <TeamPage /> : null}
+            {section === 'access/staff' ? (
+              <TeamPage key={propertyId} initialPropertyId={propertyId} />
+            ) : null}
             {section === 'access/cards' ? (
               <StaffCardsPage key={propertyId} propertyId={propertyId} />
             ) : null}
             {section === 'access/sso' ? (
               <CorporateSsoPage key={propertyId} propertyId={propertyId} />
             ) : null}
-            {section === 'access/privacy' ? <PrivacyPage /> : null}
+            {section === 'access/privacy' ? (
+              <PrivacyPage key={propertyId} initialPropertyId={propertyId} />
+            ) : null}
             {section === 'settings/brand' ? (
               <BrandSettingsPage
                 key={propertyId}
@@ -896,30 +921,6 @@ function HotelCommandCenter({
           </>
         ) : null}
       </main>
-    </div>
-  );
-}
-
-function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propertyId: string }) {
-  const property = data.properties.find((p) => p.id === propertyId);
-  return (
-    <div className="owner-page admin-workspace">
-      <PageHeader
-        eyebrow="Hotel configuration"
-        title="Hotel administration"
-        body="Open a dedicated workspace for settings, payments or staff access."
-      />
-      <section className="staff-panel">
-        <h2>{property?.name ?? 'Hotel settings'}</h2>
-        <div className="admin-hub">
-          {Object.entries(adminPages).map(([path, label]) => (
-            <a key={path} href={`/${path}`}>
-              {label}
-              <span aria-hidden="true"> →</span>
-            </a>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

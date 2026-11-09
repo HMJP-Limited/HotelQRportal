@@ -25,9 +25,9 @@ interface Consent {
   withdrawnAt: string | null;
 }
 
-export function PrivacyPage() {
+export function PrivacyPage({ initialPropertyId = '' }: { initialPropertyId?: string } = {}) {
   const client = useQueryClient();
-  const [propertyId, setPropertyId] = useState('');
+  const [propertyId, setPropertyId] = useState(initialPropertyId);
   const [selectedUserId, setSelectedUserId] = useState('');
   const [notice, setNotice] = useState('');
   const properties = useQuery({

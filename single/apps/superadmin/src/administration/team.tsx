@@ -75,12 +75,12 @@ interface StaffSession {
   mfaAt: string | null;
 }
 
-export function TeamPage() {
+export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: string } = {}) {
   const client = useQueryClient();
   const signedIn = currentUser();
   const canGrantGroup = signedIn?.roles.some((role) => role.role === 'group_admin') ?? false;
-  const [propertyId, setPropertyId] = useState('');
-  const [rolePropertyId, setRolePropertyId] = useState('');
+  const [propertyId, setPropertyId] = useState(initialPropertyId);
+  const [rolePropertyId, setRolePropertyId] = useState(initialPropertyId);
   const [status, setStatus] = useState('');
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
