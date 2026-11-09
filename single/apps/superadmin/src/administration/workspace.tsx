@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PropertyIntegrationConfig, FirsProviderConfigInput } from '@hotelqr/contracts';
 import { ownerApi as api } from '../api.js';
 import { WorkspaceContext, type MutationInput } from './context.js';
+import type { OwnerSection } from './navigation-data.js';
+import './general-settings.css';
 import { SettingsPage } from './settings.js';
 import { integrationValues } from './integration-values.js';
 import type { Property, FinancialArchive } from './types.js';
@@ -10,7 +12,7 @@ export const managementPages = {
   general: [
     'Settings',
     'General Settings',
-    'Hotel identity, guest branding and reservation links.',
+    'Manage hotel identity, regional preferences and reservation links.',
   ],
   currencies: [
     'Settings',
@@ -36,31 +38,16 @@ export type ManagementPage = keyof typeof managementPages;
 export function AdminSettingsWorkspace({
   page,
   propertyId,
+  navigate,
 }: {
   page: ManagementPage;
   propertyId: string;
+  navigate?: (section: OwnerSection) => void;
 }) {
   const client = useQueryClient();
   const [savedVersion, setSavedVersion] = useState(0),
     [dirty, setDirty] = useState(false),
     [notice, setNotice] = useState('');
-  useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      if (dirty) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', handler);
-    const navigation = (e: Event) => {
-      if (dirty && !window.confirm('Discard unsaved settings?')) e.preventDefault();
-    };
-    window.addEventListener('hotelqr:before-admin-navigation', navigation);
-    return () => {
-      window.removeEventListener('beforeunload', handler);
-      window.removeEventListener('hotelqr:before-admin-navigation', navigation);
-    };
-  }, [dirty]);
   const property = useQuery({
     queryKey: ['admin-property', propertyId],
     queryFn: () => api<Property>(`/api/v1/admin/properties/${propertyId}`),
@@ -108,9 +95,33 @@ export function AdminSettingsWorkspace({
         client.invalidateQueries({ queryKey: ['admin-firs-config', propertyId] }),
         client.invalidateQueries({ queryKey: ['admin-financial-archives', propertyId] }),
         client.invalidateQueries({ queryKey: ['owner-overview'] }),
+        ...(page === 'general'
+          ? [client.invalidateQueries({ queryKey: ['public-hotel-brand'] })]
+          : []),
       ]);
     },
   });
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      if (dirty || (page === 'general' && mutate.isPending)) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handler);
+    const navigation = (e: Event) => {
+      if (page === 'general' && mutate.isPending) {
+        e.preventDefault();
+        return;
+      }
+      if (dirty && !window.confirm('Discard unsaved settings?')) e.preventDefault();
+    };
+    window.addEventListener('hotelqr:before-admin-navigation', navigation);
+    return () => {
+      window.removeEventListener('beforeunload', handler);
+      window.removeEventListener('hotelqr:before-admin-navigation', navigation);
+    };
+  }, [dirty, page, mutate.isPending]);
   const queries = [
       property,
       ...(needsIntegration ? [integrationConfig] : []),
@@ -121,29 +132,33 @@ export function AdminSettingsWorkspace({
     loading = queries.some((q) => q.isFetching && q.data === undefined),
     metadata = managementPages[page];
   return (
-    <div className="owner-page admin-workspace">
+    <div
+      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : ''}`}
+    >
       <header className="staff-page__header">
         <span className="staff-eyebrow">{metadata[0]}</span>
         <h1>{metadata[1]}</h1>
         <p>{metadata[2]}</p>
       </header>
-      {notice && (
+      {notice && page !== 'general' && (
         <p className="form-success" role="status">
           {notice}
         </p>
       )}
-      {mutate.error && (
+      {mutate.error && page !== 'general' && (
         <p className="form-error" role="alert">
           {mutate.error.message}
         </p>
       )}
-      {failed ? (
-        <section role="alert">
+      {failed && (page !== 'general' || !property.data) ? (
+        <section className="general-availability" role="alert">
           <p>{failed.error?.message ?? 'Unable to load settings'}</p>
           <button onClick={() => void failed.refetch()}>Retry loading</button>
         </section>
       ) : loading ? (
-        <p role="status">Loading settings…</p>
+        <p className="general-availability" role="status">
+          Loading settings…
+        </p>
       ) : property.data ? (
         <WorkspaceContext.Provider
           value={{
@@ -154,6 +169,7 @@ export function AdminSettingsWorkspace({
             financialArchives,
             mutate,
             savedVersion,
+            setDirty,
             submit: (handler) => (event) => {
               event.preventDefault();
               if (!mutate.isPending) handler(new FormData(event.currentTarget));
@@ -162,11 +178,17 @@ export function AdminSettingsWorkspace({
         >
           <div
             onChangeCapture={(e) => {
-              if ((e.target as HTMLElement).closest('form')) setDirty(true);
+              if (page !== 'general' && (e.target as HTMLElement).closest('form')) setDirty(true);
             }}
           >
             <fieldset className="management-editor-fields" disabled={mutate.isPending}>
-              <SettingsPage key={`${page}-${propertyId}`} page={page} />
+              {page === 'general' && failed && (
+                <p className="general-refresh-warning" role="alert">
+                  Saved settings could not refresh. Your form is still available; retry the page
+                  refresh when you are ready.
+                </p>
+              )}
+              <SettingsPage key={`${page}-${propertyId}`} page={page} navigate={navigate} />
             </fieldset>
           </div>
         </WorkspaceContext.Provider>
