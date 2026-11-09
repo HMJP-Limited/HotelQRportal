@@ -1,3 +1,4 @@
+import { SystemFinancePage } from './administration/system-finance.js';
 import { LiveOperationsPage } from './administration/live-operations.js';
 import type { OverviewPeriod, SystemOverview } from '@hotelqr/contracts';
 import { SystemOverviewPanel } from './administration/system-overview.js';
@@ -101,28 +102,6 @@ interface OwnerOverview {
   properties: Property[];
   recentOrders: OrderSummary[];
   recentAudit: AuditEntry[];
-}
-
-interface FinanceReport {
-  propertyId: string;
-  currency: string;
-  from: string;
-  to: string;
-  revenueMinor: number;
-  costOfGoodsMinor: number;
-  grossProfitMinor: number;
-  operatingExpenseMinor: number;
-  operatingContributionMinor: number;
-  missingCostLines: number;
-  expenseCount: number;
-  byCategory: Array<{ categoryId: string; name: string; amountMinor: number; count: number }>;
-  budgets: Array<{
-    id: string;
-    amountMinor: number;
-    spentMinor: number;
-    remainingMinor: number;
-    utilization: number;
-  }>;
 }
 
 export function App() {
@@ -825,7 +804,12 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'team' ? <TeamPage /> : null}
-            {section === 'finance' ? <FinancePanel propertyId={propertyId} /> : null}
+            {section === 'finance' ? (
+              <SystemFinancePage
+                properties={overview.data.properties}
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+              />
+            ) : null}
             {section === 'configuration' ? (
               <ConfigurationPanel data={overview.data} propertyId={propertyId} />
             ) : null}
@@ -916,97 +900,6 @@ function HotelCommandCenter({
   );
 }
 
-function FinancePanel({ propertyId }: { propertyId: string }) {
-  const from = dateDaysAgo(30);
-  const to = dateDaysAgo(0);
-  const report = useQuery({
-    queryKey: ['owner-finance', propertyId, from, to],
-    queryFn: () =>
-      ownerApi<FinanceReport>(
-        `/api/v1/admin/finance/report?propertyId=${propertyId}&from=${from}&to=${to}`,
-      ),
-    enabled: Boolean(propertyId),
-  });
-  if (report.isLoading) return <PageState>Building the financial view…</PageState>;
-  if (report.isError || !report.data)
-    return <PageState tone="error">The financial view could not load.</PageState>;
-  const data = report.data;
-  return (
-    <div className="owner-page">
-      <PageHeader
-        eyebrow="Finance · last 30 days"
-        title="Revenue and cost in one accountable view."
-        body="Operational reporting from completed orders and approved expenses in the selected property."
-      />
-      <section className="owner-metrics">
-        <Metric
-          label="Revenue"
-          value={money(data.revenueMinor, data.currency)}
-          detail={`${data.from} — ${data.to}`}
-        />
-        <Metric
-          label="Cost of goods"
-          value={money(data.costOfGoodsMinor, data.currency)}
-          detail={`${data.missingCostLines} lines missing cost`}
-          tone={data.missingCostLines ? 'warning' : 'good'}
-        />
-        <Metric
-          label="Gross profit"
-          value={money(data.grossProfitMinor, data.currency)}
-          detail="Before operating expenses"
-        />
-        <Metric
-          label="Operating expenses"
-          value={money(data.operatingExpenseMinor, data.currency)}
-          detail={`${data.expenseCount} approved expenses`}
-        />
-        <Metric
-          label="Contribution"
-          value={money(data.operatingContributionMinor, data.currency)}
-          detail="Revenue − COGS − expenses"
-          tone={data.operatingContributionMinor < 0 ? 'danger' : 'good'}
-        />
-      </section>
-      <div className="owner-grid owner-grid--wide">
-        <Panel title="Expense categories" meta="Approved spend">
-          {data.byCategory.length ? (
-            <div className="owner-ranked">
-              {data.byCategory.map((category) => (
-                <div key={category.categoryId}>
-                  <span>
-                    {category.name}
-                    <small>{category.count} entries</small>
-                  </span>
-                  <strong>{money(category.amountMinor, data.currency)}</strong>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty>No approved expenses in this period.</Empty>
-          )}
-        </Panel>
-        <Panel title="Budget position" meta={`${data.budgets.length} budgets`}>
-          {data.budgets.length ? (
-            <div className="owner-ranked">
-              {data.budgets.map((budget) => (
-                <div key={budget.id}>
-                  <span>
-                    {Math.round(budget.utilization * 100)}% used
-                    <small>{money(budget.remainingMinor, data.currency)} remaining</small>
-                  </span>
-                  <strong>{money(budget.spentMinor, data.currency)}</strong>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty>No overlapping budgets configured.</Empty>
-          )}
-        </Panel>
-      </div>
-    </div>
-  );
-}
-
 function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propertyId: string }) {
   const property = data.properties.find((p) => p.id === propertyId);
   return (
@@ -1056,44 +949,8 @@ function PageHeader({ eyebrow, title, body }: { eyebrow: string; title: string; 
   );
 }
 
-function Panel({ title, meta, children }: { title: string; meta?: string; children: ReactNode }) {
-  return (
-    <section className="owner-panel">
-      <header>
-        <h2>{title}</h2>
-        {meta ? <span>{meta}</span> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  detail,
-  tone,
-}: {
-  label: string;
-  value: string | number;
-  detail: string;
-  tone?: string;
-}) {
-  return (
-    <article className={`owner-metric ${tone ? `is-${tone}` : ''}`}>
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small>{detail}</small>
-    </article>
-  );
-}
-
 function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) {
   return <div className={`owner-page-state ${tone ? 'is-error' : ''}`}>{children}</div>;
-}
-
-function Empty({ children }: { children: ReactNode }) {
-  return <p className="owner-empty">{children}</p>;
 }
 
 function sectionFromPath(): Section {
@@ -1115,16 +972,4 @@ function titleFor(section: Section) {
     configuration: 'Hotel configuration',
     audit: 'Audit & security',
   }[section as 'overview' | 'operations' | 'team' | 'finance' | 'configuration' | 'audit'];
-}
-
-function money(value: number, currency: string) {
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency,
-    maximumFractionDigits: 2,
-  }).format(value / 100);
-}
-
-function dateDaysAgo(days: number) {
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 }

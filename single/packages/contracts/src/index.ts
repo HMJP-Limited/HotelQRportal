@@ -46,3 +46,5 @@ export * from './schemas/guest-presentation.js';
 export * from './schemas/system-overview.js';
 
 export * from './schemas/operations-board.js';
+
+export * from './schemas/system-finance.js';
