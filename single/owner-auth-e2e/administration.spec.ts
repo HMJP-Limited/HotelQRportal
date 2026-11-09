@@ -225,10 +225,10 @@ test('navigation exposes all administration groups at every screen size', async 
   const scope = mobile
     ? page.getByRole('dialog', { name: 'QR Admin menu' })
     : page.locator('.owner-sidebar');
-  await expect(scope.getByRole('button', { name: 'General Settings', exact: true })).toBeVisible();
-  await scope.locator('summary').filter({ hasText: 'Access & Audit' }).click();
-  await expect(scope.getByRole('button', { name: 'Staff Management', exact: true })).toBeVisible();
-  await scope.getByRole('button', { name: 'Corporate SSO', exact: true }).click();
+  await expect(scope.getByRole('link', { name: 'General Settings', exact: true })).toBeVisible();
+  await scope.getByRole('button', { name: 'Access & Audit', exact: true }).click();
+  await expect(scope.getByRole('link', { name: 'Staff Management', exact: true })).toBeVisible();
+  await scope.getByRole('link', { name: 'Corporate SSO', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Corporate SSO', exact: true })).toBeVisible();
   if (mobile) {
     await expect(page.getByRole('dialog', { name: 'QR Admin menu' })).not.toBeVisible();

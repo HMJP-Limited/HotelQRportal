@@ -1,0 +1,140 @@
+import {
+  Activity,
+  Archive,
+  BadgeCheck,
+  BookOpen,
+  Building2,
+  CircleDollarSign,
+  CreditCard,
+  FileClock,
+  FileText,
+  Fingerprint,
+  KeyRound,
+  LayoutDashboard,
+  MapPin,
+  Palette,
+  Printer,
+  QrCode,
+  Settings2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Users,
+  Wallet,
+  Wheat,
+  type LucideIcon,
+} from 'lucide-react';
+
+export const adminPages = {
+  'settings/general': 'General Settings',
+  'settings/brand': 'Logos & Brand Kit',
+  'settings/currencies': 'Currency Settings',
+  'settings/allergens': 'Allergen Policy',
+  'settings/retention': 'Data Retention',
+  'settings/printers': 'Kitchen Printing',
+  'settings/appearance': 'Portal Appearance',
+  'settings/guest-ordering': 'Guest Ordering',
+  'settings/qr-designs': 'QR Card Designs',
+  'payments/providers': 'Payment Providers',
+  'payments/firs': 'FIRS eInvoicing',
+  'payments/room-charges': 'Room Charges & PMS',
+  'access/security': 'Account Security',
+  'access/staff': 'Staff Management',
+  'access/cards': 'Badge & PIN · ID Cards',
+  'access/sso': 'Corporate SSO',
+  'access/audit': 'Audit History',
+  'access/privacy': 'Privacy & Data Requests',
+} as const;
+
+export type OwnerSection =
+  | keyof typeof adminPages
+  | 'overview'
+  | 'operations'
+  | 'team'
+  | 'finance'
+  | 'configuration'
+  | 'audit';
+export interface OwnerNavItem {
+  section: OwnerSection;
+  label: string;
+  icon: LucideIcon;
+  keywords: string;
+}
+export const workspaceItems: OwnerNavItem[] = [
+  {
+    section: 'overview',
+    label: 'Command overview',
+    icon: LayoutDashboard,
+    keywords: 'dashboard home',
+  },
+  {
+    section: 'operations',
+    label: 'Live operations',
+    icon: Activity,
+    keywords: 'orders service outlets',
+  },
+  { section: 'finance', label: 'Finance', icon: Wallet, keywords: 'revenue transactions money' },
+  {
+    section: 'configuration',
+    label: 'Hotel configuration',
+    icon: Building2,
+    keywords: 'property setup',
+  },
+];
+const icons: Record<keyof typeof adminPages, LucideIcon> = {
+  'settings/general': SlidersHorizontal,
+  'settings/brand': Palette,
+  'settings/currencies': CircleDollarSign,
+  'settings/allergens': Wheat,
+  'settings/retention': Archive,
+  'settings/printers': Printer,
+  'settings/appearance': Sparkles,
+  'settings/guest-ordering': BookOpen,
+  'settings/qr-designs': QrCode,
+  'payments/providers': CreditCard,
+  'payments/firs': FileText,
+  'payments/room-charges': MapPin,
+  'access/security': ShieldCheck,
+  'access/staff': Users,
+  'access/cards': BadgeCheck,
+  'access/sso': KeyRound,
+  'access/audit': FileClock,
+  'access/privacy': Fingerprint,
+};
+const keywords: Partial<Record<keyof typeof adminPages, string>> = {
+  'settings/brand': 'logo identity colours colors branding',
+  'settings/currencies': 'exchange rates NGN USD EUR GBP',
+  'settings/appearance': 'theme dashboard design authentication',
+  'settings/guest-ordering': 'menu customer design',
+  'payments/providers': 'paystack flutterwave stripe gateway',
+  'payments/firs': 'tax invoices e-invoicing',
+  'payments/room-charges': 'reservation opera pms',
+  'access/cards': 'badge PIN staff employee ID card issuance',
+  'access/sso': 'Microsoft Entra Google Workspace Okta sign in',
+  'access/privacy': 'data requests GDPR',
+};
+export const navigationGroups = [
+  { id: 'settings', label: 'Settings', icon: Settings2 },
+  { id: 'payments', label: 'Payment Settings', icon: CreditCard },
+  { id: 'access', label: 'Access & Audit', icon: ShieldCheck },
+].map((group) => ({
+  ...group,
+  items: Object.entries(adminPages)
+    .filter(([section]) => section.startsWith(`${group.id}/`))
+    .map(([section, label]) => ({
+      section: section as keyof typeof adminPages,
+      label,
+      icon: icons[section as keyof typeof adminPages],
+      keywords: keywords[section as keyof typeof adminPages] ?? '',
+    })),
+}));
+
+export function matchesNavigation(item: OwnerNavItem, query: string) {
+  const text =
+    `${item.label} ${item.section.replace('/', ' ')} ${item.keywords}`.toLocaleLowerCase();
+  return query
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}
