@@ -1,3 +1,4 @@
+import { collectSystemFinance } from './system-finance.js';
 import { collectOperationsBoard } from './operations-board.js';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -5,6 +6,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import {
   OverviewPeriodSchema,
   type OperationsQuery,
+  type SystemFinanceQuery,
   type OverviewPeriod,
 } from '@hotelqr/contracts';
 import { collectSystemOverview, COMPLETED, money } from './system-overview.js';
@@ -126,6 +128,17 @@ export class SuperAdminService {
       {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
         timeout: 15_000,
+      },
+    );
+  }
+
+  async finance(actor: StaffUserData, query: SystemFinanceQuery) {
+    const properties = await this.scopedProperties(actor);
+    return this.prisma.$transaction(
+      (db) => collectSystemFinance(db, properties, query, new Date()),
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        timeout: 20_000,
       },
     );
   }

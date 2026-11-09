@@ -650,6 +650,7 @@ export class OrderService {
           allergenAcknowledgements: cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
           costPriceMinor: menuItem.menuItem.costPriceMinor,
+          costCurrency: cart.outlet.property.baseCurrency,
           notes: cartItem.notes,
         },
         quantity: cartItem.quantity,

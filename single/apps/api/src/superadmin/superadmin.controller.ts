@@ -1,4 +1,6 @@
 import {
+  SystemFinanceQuerySchema,
+  type SystemFinanceQuery,
   OperationsQuerySchema,
   type OperationsQuery,
   OverviewPeriodSchema,
@@ -32,5 +34,12 @@ export class SuperAdminController {
     @Query(new ZodValidationPipe(OperationsQuerySchema)) query: OperationsQuery,
   ) {
     return this.superAdmin.operations(user, query);
+  }
+  @Get('finance')
+  finance(
+    @CurrentUser() user: StaffUserData,
+    @Query(new ZodValidationPipe(SystemFinanceQuerySchema)) query: SystemFinanceQuery,
+  ) {
+    return this.superAdmin.finance(user, query);
   }
 }

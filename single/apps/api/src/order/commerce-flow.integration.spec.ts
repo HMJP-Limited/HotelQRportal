@@ -335,6 +335,7 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(storedOrder.items).toHaveLength(1);
     expect(storedOrder.items[0]!.menuItemSnapshot).toMatchObject({
       name: 'Reviewed groundnut stew',
+      costCurrency: 'NGN',
       imageUrl: 'https://photos.integration.invalid/groundnut-stew.jpg',
       notes: 'No garnish',
       price: 1_300_000,

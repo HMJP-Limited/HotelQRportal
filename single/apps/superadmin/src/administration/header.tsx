@@ -172,7 +172,7 @@ export function OwnerHeader({
       <div className="owner-header__context">
         <div className="owner-header__property">
           <Building2 size={16} aria-hidden="true" />
-          {section === 'overview' && properties.length > 1 ? (
+          {(section === 'overview' || section === 'finance') && properties.length > 1 ? (
             <span>All {properties.length} hotel properties</span>
           ) : properties.length > 1 ? (
             <select
