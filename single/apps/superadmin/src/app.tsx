@@ -17,6 +17,7 @@ import {
 } from './auth.js';
 
 import { OwnerSidebar } from './administration/sidebar.js';
+import { OwnerHeader } from './administration/header.js';
 import { adminPages, type OwnerSection as Section } from './administration/navigation-data.js';
 import { OwnerAccountSecurity } from './administration/account-security.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
@@ -697,6 +698,7 @@ function HotelCommandCenter({
   identity: HotelSuperAdminIdentity;
   onSignOut: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>(() => sectionFromPath());
   const [navOpen, setNavOpen] = useState(false);
   const overview = useQuery({
@@ -755,48 +757,43 @@ function HotelCommandCenter({
         }}
       />
       <main className="owner-main" id="owner-main-content" tabIndex={-1}>
-        <header className="owner-topbar">
-          <div>
-            <span className="owner-presence">Live hotel control</span>
-            <strong>{titleFor(section)}</strong>
-          </div>
-          <div className="owner-topbar__actions">
-            <button
-              type="button"
-              className="owner-menu-toggle"
-              aria-haspopup="dialog"
-              aria-expanded={navOpen}
-              aria-controls="owner-navigation"
-              onClick={() => setNavOpen(true)}
-            >
-              Menu
-            </button>
-            {overview.data?.navigation.staffPortalOrigin ? (
-              <a href={overview.data.navigation.staffPortalOrigin}>Open Staff Portal</a>
-            ) : null}
-            {overview.data?.properties.length ? (
-              <select
-                aria-label="Selected property"
-                value={propertyId}
-                onChange={(event) => {
-                  if (
-                    window.dispatchEvent(
-                      new Event('hotelqr:before-admin-navigation', { cancelable: true }),
-                    )
-                  )
-                    setPropertyId(event.target.value);
-                }}
-              >
-                {overview.data.properties.map((property) => (
-                  <option key={property.id} value={property.id}>
-                    {property.name}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <button onClick={() => void overview.refetch()}>Refresh</button>
-          </div>
-        </header>
+        <OwnerHeader
+          section={section}
+          title={titleFor(section)}
+          identity={identity}
+          properties={overview.data?.properties ?? []}
+          propertyId={propertyId}
+          onPropertyChange={(id) => {
+            if (
+              window.dispatchEvent(
+                new Event('hotelqr:before-admin-navigation', { cancelable: true }),
+              )
+            )
+              setPropertyId(id);
+          }}
+          navigate={navigate}
+          navOpen={navOpen}
+          openNavigation={() => setNavOpen(true)}
+          staffOrigin={overview.data?.navigation.staffPortalOrigin}
+          onRefresh={async () => {
+            if (
+              window.dispatchEvent(
+                new Event('hotelqr:before-admin-navigation', { cancelable: true }),
+              )
+            )
+              await queryClient.invalidateQueries(
+                { refetchType: 'active' },
+                { throwOnError: true },
+              );
+          }}
+          updatedAt={overview.dataUpdatedAt}
+          activity={overview.data?.recentAudit ?? []}
+          signOut={async () => {
+            await revokeOwnerSession();
+            window.history.replaceState({}, '', '/login');
+            onSignOut();
+          }}
+        />
         {overview.isLoading ? <PageState>Loading the hotel command view…</PageState> : null}
         {overview.isError ? (
           <PageState tone="error">The hotel command view could not load.</PageState>
