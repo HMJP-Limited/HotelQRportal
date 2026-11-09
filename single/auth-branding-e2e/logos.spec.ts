@@ -105,7 +105,8 @@ for (const theme of themes)
         asset('icon'),
       );
     }
-    await page.goto(`/login?theme=${theme}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`/login?theme=${theme}`, { waitUntil: 'commit' });
+    await page.locator(`main[data-auth-theme=${theme}]`).waitFor();
     await logo();
     if (!(await page.locator('input[name=email]').isVisible()))
       await page
@@ -127,7 +128,7 @@ for (const theme of themes)
     await logo();
     for (const path of ['/activate', '/setup', '/sso/callback?error=access_denied']) {
       await page.goto(path + (path.includes('?') ? '&' : '?') + 'theme=' + theme, {
-        waitUntil: 'domcontentloaded',
+        waitUntil: 'commit',
       });
       await page.locator(`main[data-auth-theme=${theme}]`).waitFor();
       await logo();
@@ -178,7 +179,7 @@ test('dark surfaces back the primary logo and recover from missing images', asyn
   await page.goto('/login');
   await expect(page.locator('.hotel-logo')).toHaveAttribute('data-backing', 'true');
   broken = true;
-  await page.reload();
+  await page.reload({ waitUntil: 'commit' });
   await expect(page.locator('.hotel-logo')).toHaveAttribute('data-image', 'false');
   await expect(page.locator('.hotel-logo')).toHaveText('TH');
   await expect(page.locator('input[name=email]')).toBeVisible();
