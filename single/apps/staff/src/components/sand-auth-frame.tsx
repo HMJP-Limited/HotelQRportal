@@ -69,10 +69,6 @@ export function SandAuthFrame({
       <header className="sand-header">
         <div className="sand-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
         </div>
         <StaffLocaleSelect />
       </header>

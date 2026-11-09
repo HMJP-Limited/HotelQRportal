@@ -9,6 +9,7 @@ const initial = () => ({
   revision: 0,
   identity: {
     displayName: 'Ternopil Test Hotel',
+    authLogoWidth: 156,
     tagline: 'A considered stay.',
     websiteUrl: 'https://example.invalid',
     email: 'team@example.invalid',
@@ -56,6 +57,7 @@ async function brandFixture(page: Page, role = 'group_admin') {
           json: {
             hotelName: state.identity.displayName,
             revision: state.revision,
+            authLogoWidth: state.identity.authLogoWidth,
             logoUrl:
               state.assets
                 .find((a) => a.kind === 'logo')
@@ -151,6 +153,7 @@ test('identity and typography edits persist while unsafe colour combinations sta
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Brand display name').fill('Updated Hotel');
   await dialog.getByLabel('Heading font').selectOption('inter');
+  await dialog.getByLabel('Authentication logo width (px)').fill('240');
   await dialog.getByLabel('Primary text colour', { exact: true }).fill('#155e45');
   await dialog.getByRole('button', { name: 'Save brand settings' }).click();
   await expect(dialog.getByRole('alert')).toContainText('contrast');
@@ -161,7 +164,15 @@ test('identity and typography edits persist while unsafe colour combinations sta
   expect(f.writes[0]?.body.identity).toMatchObject({
     displayName: 'Updated Hotel',
     headingFont: 'inter',
+    authLogoWidth: 240,
   });
+  await page.getByRole('button', { name: 'Edit brand identity & colours', exact: true }).click();
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('240');
+  await dialog.getByLabel('Authentication logo width (px)').fill('401');
+  await dialog.getByRole('button', { name: 'Save brand settings' }).click();
+  expect(f.writes).toHaveLength(1);
+  await dialog.getByLabel('Authentication logo width (px)').fill('240');
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Updated Hotel', exact: true })).toBeVisible();
 });
 test('admin previews, saves and replaces the uploaded logo from the dashboard', async ({
@@ -268,4 +279,57 @@ test('switching the selected property clears the previous brand editor', async (
     .selectOption('44444444-4444-4444-8444-444444444444');
   await expect(page.getByRole('heading', { name: 'Second Hotel', exact: true })).toBeVisible();
   await expect(page.locator('.brand-asset-card img')).toHaveCount(0);
+});
+
+test('owner authentication keeps only the logo at the configured responsive width', async ({
+  page,
+}) => {
+  const logo = readFileSync('config/hotel/brand-assets/primary-logo.png');
+  const url = `/api/v1/brand-assets/${propertyId}/logo_dark/${'a'.repeat(64)}.png`;
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith('/api/v1/brand-assets/'))
+      return route.fulfill({ body: logo, contentType: 'image/png' });
+    if (path.endsWith('/auth/branding'))
+      return route.fulfill({
+        json: {
+          hotelName: 'Logo Only Hotel',
+          revision: 1,
+          authLogoWidth: 400,
+          logoUrl: null,
+          logoDarkUrl: url,
+          iconUrl: null,
+          faviconUrl: null,
+        },
+      });
+    if (path.endsWith('/setup/status'))
+      return route.fulfill({
+        json: { setupAvailable: false, setupConfigured: true, hotelName: 'Logo Only Hotel' },
+      });
+    if (path.endsWith('/login'))
+      return route.fulfill({ status: 401, json: { error: { code: 'MFA_REQUIRED' } } });
+    return route.fulfill({ json: {} });
+  });
+  async function assertBrand() {
+    const image = page.locator('.owner-auth .hotel-logo img');
+    await expect(image).toHaveAttribute('alt', 'Logo Only Hotel logo');
+    await expect(page.locator('.owner-auth .owner-brand')).toHaveText('');
+    await expect(page.getByText('Logo Only Hotel', { exact: true })).toHaveCount(0);
+    await expect
+      .poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+    const bounds = (await image.boundingBox())!;
+    expect(bounds.width).toBeLessThanOrEqual(Math.min(400, page.viewportSize()!.width - 160) + 1);
+    if (page.viewportSize()!.width >= 1000) expect(bounds.width).toBeCloseTo(400, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  }
+  await page.goto('/login');
+  await assertBrand();
+  await page.getByLabel('Owner email').fill('owner@example.test');
+  await page.locator('input[name=password]').fill('Fixture-only-password1!');
+  await page.getByRole('button', { name: 'Continue securely' }).click();
+  await expect(page.getByRole('heading', { name: 'Verify your identity' })).toBeVisible();
+  await assertBrand();
 });

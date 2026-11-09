@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PublicAuthBrandingSchema, type PublicAuthBranding } from '@hotelqr/contracts';
 import './hotel-brand.css';
@@ -90,8 +97,9 @@ export function HotelLogo({
   return (
     <span
       className="hotel-logo"
+      style={{ '--auth-logo-width': `${brand?.authLogoWidth ?? 156}px` } as CSSProperties}
       data-image={Boolean(src)}
-      data-variant={variant}
+      data-variant={variant === 'icon' || (src && src === brand?.iconUrl) ? 'icon' : 'logo'}
       data-surface={surface}
       data-backing={backing || undefined}
     >

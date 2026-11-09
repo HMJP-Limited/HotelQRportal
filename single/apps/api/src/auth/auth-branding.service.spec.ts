@@ -19,6 +19,7 @@ describe('anonymous hotel authentication branding', () => {
     expect(await service.read()).toEqual({
       hotelName: 'Gateway',
       revision: 0,
+      authLogoWidth: 156,
       logoUrl: null,
       logoDarkUrl: null,
       iconUrl: null,
@@ -35,7 +36,13 @@ describe('anonymous hotel authentication branding', () => {
         id,
         name: 'Hotel',
         brandRevision: 4,
-        branding: { brandKit: { displayName: 'Hotel Identity', email: 'private@example.invalid' } },
+        branding: {
+          brandKit: {
+            displayName: 'Hotel Identity',
+            authLogoWidth: 240,
+            email: 'private@example.invalid',
+          },
+        },
         brandAssets: ['logo', 'logo_dark', 'icon', 'favicon'].map((kind) => ({
           kind,
           sha256,
@@ -47,6 +54,7 @@ describe('anonymous hotel authentication branding', () => {
     expect(result).toEqual({
       hotelName: 'Hotel Identity',
       revision: 4,
+      authLogoWidth: 240,
       logoUrl: `/api/v1/brand-assets/${id}/logo/${sha256}.png`,
       logoDarkUrl: `/api/v1/brand-assets/${id}/logo_dark/${sha256}.png`,
       iconUrl: `/api/v1/brand-assets/${id}/icon/${sha256}.png`,
@@ -59,6 +67,22 @@ describe('anonymous hotel authentication branding', () => {
       user: { status: 'active' },
     });
   });
+  it.each([null, -1, 401, '240', 156.5])(
+    'uses a safe default for invalid stored width %s',
+    async (authLogoWidth) => {
+      const { service } = fixture(
+        { deploymentMode: 'single' },
+        {
+          id: 'hotel',
+          name: 'Hotel',
+          brandRevision: 0,
+          branding: { brandKit: { authLogoWidth } },
+          brandAssets: [],
+        },
+      );
+      expect((await service.read()).authLogoWidth).toBe(156);
+    },
+  );
   it('honours an explicitly configured active property on shared deployments', async () => {
     const { service, findFirst } = fixture({
       deploymentMode: 'shared',

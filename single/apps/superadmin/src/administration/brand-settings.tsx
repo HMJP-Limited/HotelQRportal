@@ -196,6 +196,7 @@ function BrandSettingsContent() {
             Headings: {BRAND_FONTS[brand.identity.headingFont]} · Body:{' '}
             {BRAND_FONTS[brand.identity.bodyFont]}
           </p>
+          <p>Authentication logo width: {brand.identity.authLogoWidth ?? 156} px</p>
           <ul className="brand-swatches" aria-label="Saved brand colours">
             {Object.entries(brand.palette).map(([key, value]) => (
               <li key={key}>
@@ -421,6 +422,26 @@ function BrandIdentityForm({ brand }: { brand: BrandSettings }) {
           />
         </label>
       ))}
+      <label className="span-2">
+        Authentication logo width (px)
+        <input
+          name="authLogoWidth"
+          type="number"
+          min={64}
+          max={400}
+          step={1}
+          required
+          value={Number.isNaN(identity.authLogoWidth) ? '' : identity.authLogoWidth}
+          onChange={(event) =>
+            setIdentity({ ...identity, authLogoWidth: event.target.valueAsNumber })
+          }
+          aria-describedby="auth-logo-width-help"
+        />
+        <small id="auth-logo-width-help">
+          64–400 px. Applies to all staff and super admin authentication designs. The logo keeps its
+          proportions and fits smaller screens automatically.
+        </small>
+      </label>
       {(['headingFont', 'bodyFont'] as const).map((key) => (
         <label key={key}>
           {key === 'headingFont' ? 'Heading font' : 'Body font'}

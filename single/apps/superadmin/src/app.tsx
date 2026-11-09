@@ -242,7 +242,7 @@ function AuthShell({
   return (
     <main className="owner-auth">
       <section className="owner-auth__story">
-        <Brand hotelName={hotelName} />
+        <Brand hotelName={hotelName} logoOnly />
         <div>
           <span className="owner-presence">Private hotel command network</span>
           <h2>Every service. One accountable view.</h2>
@@ -1265,15 +1265,17 @@ function ConfigurationPanel({ data, propertyId }: { data: OwnerOverview; propert
   );
 }
 
-function Brand({ hotelName }: { hotelName: string }) {
+function Brand({ hotelName, logoOnly = false }: { hotelName: string; logoOnly?: boolean }) {
   const name = useHotelBrand()?.hotelName ?? hotelName;
   return (
     <div className="owner-brand">
       <HotelLogo hotelName={name} surface="dark" />
-      <div>
-        <strong>{name}</strong>
-        <small>Super Admin</small>
-      </div>
+      {!logoOnly && (
+        <div>
+          <strong>{name}</strong>
+          <small>Super Admin</small>
+        </div>
+      )}
     </div>
   );
 }

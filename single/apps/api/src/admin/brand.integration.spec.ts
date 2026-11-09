@@ -105,6 +105,7 @@ describe.sequential('property brand kit, uploaded QR logos and image validation'
       expectedRevision: 0,
       identity: BrandIdentitySchema.parse({
         displayName: 'Our Hotel',
+        authLogoWidth: 240,
         tagline: '<script>not markup</script>',
         websiteUrl: 'https://our.example.invalid',
       }),
@@ -113,6 +114,7 @@ describe.sequential('property brand kit, uploaded QR logos and image validation'
     const result = await service.update(propertyId, input, actor);
     expect(result.revision).toBe(1);
     expect(result.identity.displayName).toBe('Our Hotel');
+    expect((await service.read(propertyId, actor)).identity.authLogoWidth).toBe(240);
     const property = await prisma.property.findUniqueOrThrow({ where: { id: propertyId } });
     expect(property.branding).toMatchObject({
       customMetadata: { preserve: true },

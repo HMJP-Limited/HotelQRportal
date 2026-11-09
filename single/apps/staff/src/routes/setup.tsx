@@ -84,7 +84,6 @@ function StaffSetupHandoffPage() {
     <main className="staff-setup-shell">
       <section className="staff-setup-story">
         <HotelLogo hotelName={hotelName} surface="dark" />
-        <p className="staff-setup-kicker">{hotelName} · staff access</p>
         <h1>Staff access begins with the hotel owner.</h1>
         <p>
           The Hotel Super Admin is created in the separate owner portal, then invites and scopes

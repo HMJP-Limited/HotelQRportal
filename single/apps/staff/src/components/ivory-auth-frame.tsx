@@ -47,11 +47,6 @@ export function IvoryAuthFrame({
           <header className="ivory-identity">
             <div className="ivory-brand">
               <HotelLogo hotelName={hotelName} surface="light" />
-              <div>
-                <span className="ivory-brand__label">Your hotel workspace</span>
-                <strong>{hotelName}</strong>
-                <span className="ivory-brand__portal">Staff portal</span>
-              </div>
             </div>
           </header>
           <div className="hq-content ivory-content">

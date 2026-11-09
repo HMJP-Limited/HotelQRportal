@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import type { PublicAuthBranding } from '@hotelqr/contracts';
+import { AuthLogoWidthSchema, type PublicAuthBranding } from '@hotelqr/contracts';
 
 @Injectable()
 export class AuthBrandingService {
@@ -14,6 +14,7 @@ export class AuthBrandingService {
     const fallback: PublicAuthBranding = {
       hotelName: this.config.get<string>('hotel.brandName')?.trim() || 'HotelQR',
       revision: 0,
+      authLogoWidth: AuthLogoWidthSchema.parse(undefined),
       logoUrl: null,
       logoDarkUrl: null,
       iconUrl: null,
@@ -42,7 +43,9 @@ export class AuthBrandingService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     if (!property) return fallback;
-    const raw = property.branding as { brandKit?: { displayName?: unknown } } | null;
+    const raw = property.branding as {
+      brandKit?: { displayName?: unknown; authLogoWidth?: unknown };
+    } | null;
     const url = (kind: string) => {
       const asset = property.brandAssets.find((item) => item.kind === kind);
       return asset
@@ -55,6 +58,7 @@ export class AuthBrandingService {
           ? raw.brandKit.displayName.trim()
           : property.name,
       revision: property.brandRevision,
+      authLogoWidth: AuthLogoWidthSchema.catch(156).parse(raw?.brandKit?.authLogoWidth),
       logoUrl: url('logo'),
       logoDarkUrl: url('logo_dark'),
       iconUrl: url('icon'),

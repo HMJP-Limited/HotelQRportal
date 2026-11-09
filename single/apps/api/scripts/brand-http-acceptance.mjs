@@ -167,13 +167,26 @@ try {
     (await server.inject({ method: 'GET', url: new URL(favicon.url).pathname })).statusCode,
     200,
   );
+  const savedKit = result.json();
+  const settings = {
+    expectedRevision: savedKit.revision,
+    identity: { ...savedKit.identity, authLogoWidth: 401 },
+    palette: savedKit.palette,
+  };
+  result = await server.inject({ method: 'PUT', url: root, headers: admin, payload: settings });
+  assert.equal(result.statusCode, 400, 'Oversized authentication logos must be rejected');
+  settings.identity.authLogoWidth = 240;
+  result = await server.inject({ method: 'PUT', url: root, headers: admin, payload: settings });
+  assert.equal(result.statusCode, 200, result.body);
+  assert.equal(result.json().identity.authLogoWidth, 240);
   const publicBrand = await new AuthBrandingService(
     prisma,
     new ConfigService({ deploymentMode: 'shared', staff: { authPropertyId: property.id } }),
   ).read();
   assert.equal(publicBrand.faviconUrl, new URL(favicon.url).pathname);
   assert.equal(publicBrand.logoUrl.startsWith('/api/v1/brand-assets/'), true);
-  assert.equal(Object.keys(publicBrand).length, 6);
+  assert.equal(Object.keys(publicBrand).length, 7);
+  assert.equal(publicBrand.authLogoWidth, 240);
   console.log(
     'Brand HTTP acceptance passed: real JWT/tenant scope, property-wide admin permissions, upload above 1 MiB, immutable public raster, stale/invalid rejection, kit ZIP and bounded ordinary API requests.',
   );

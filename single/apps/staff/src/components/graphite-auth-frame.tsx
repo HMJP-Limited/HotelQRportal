@@ -40,10 +40,6 @@ export function GraphiteAuthFrame({
       <header className="graphite-header">
         <div className="graphite-brand">
           <HotelLogo hotelName={hotelName} surface="dark" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
         </div>
         <div className="graphite-header__tools">
           <span>Staff account access</span>

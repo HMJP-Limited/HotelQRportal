@@ -44,10 +44,6 @@ export function AuraAuthFrame({
       <header className="aura-header">
         <div className="aura-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>Staff portal</span>
-          </div>
         </div>
         <StaffLocaleSelect />
       </header>

@@ -1,3 +1,4 @@
+import { AuthLogoWidthSchema } from './brand-identity.js';
 import { z } from 'zod';
 import { BrandingConfigSchema } from './property.js';
 import { BrandIdentitySchema } from './brand-identity.js';
@@ -91,6 +92,7 @@ export interface BrandSettings {
 }
 
 export const PublicAuthBrandingSchema = z.object({
+  authLogoWidth: AuthLogoWidthSchema,
   hotelName: z.string().min(1),
   revision: z.number().int().nonnegative(),
   logoUrl: z.string().nullable(),

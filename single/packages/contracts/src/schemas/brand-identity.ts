@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const AuthLogoWidthSchema = z.number().int().min(64).max(400).default(156);
+
 export const BrandFontSchema = z.enum(['inter', 'cormorant_garamond']);
 export const BRAND_FONTS = {
   inter: 'Inter',
@@ -15,6 +17,7 @@ const optionalHttps = z
 export const BrandIdentitySchema = z
   .object({
     displayName: z.string().trim().min(1).max(160),
+    authLogoWidth: AuthLogoWidthSchema,
     tagline: z.string().trim().max(160).default(''),
     websiteUrl: optionalHttps.default(null),
     email: z.string().trim().email().max(254).nullable().default(null),

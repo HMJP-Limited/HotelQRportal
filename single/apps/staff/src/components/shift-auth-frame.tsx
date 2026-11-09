@@ -36,10 +36,6 @@ export function ShiftAuthFrame({
       <header className="shift-header">
         <div className="shift-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
         </div>
         <div className="shift-header__tools">
           <span>

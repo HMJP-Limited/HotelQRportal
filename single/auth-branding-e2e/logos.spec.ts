@@ -28,6 +28,7 @@ for (const theme of themes)
           json: {
             hotelName: 'Branded Test Hotel',
             revision: 3,
+            authLogoWidth: 400,
             logoUrl: asset('logo'),
             logoDarkUrl: asset('logo_dark'),
             iconUrl: asset('icon'),
@@ -83,8 +84,15 @@ for (const theme of themes)
     const expected = theme === 'graphite_security' ? asset('logo_dark') : asset('logo');
     async function logo() {
       const image = page.locator('.hotel-logo img').first();
-      await expect(page.getByText('Branded Test Hotel', { exact: true }).first()).toBeVisible();
+      await expect(image).toHaveAttribute('alt', 'Branded Test Hotel logo');
+      await expect(image.locator('..').locator('..')).toHaveText('');
+      await expect(page.getByText('Branded Test Hotel', { exact: true })).toHaveCount(0);
       await expect(image).toHaveAttribute('src', expected);
+      const bounds = await image.boundingBox();
+      const viewport = page.viewportSize()!;
+      expect(bounds!.width).toBeGreaterThan(60);
+      expect(bounds!.width).toBeLessThanOrEqual(Math.min(400, viewport.width - 160) + 1);
+      if (viewport.width >= 1000) expect(bounds!.width).toBeCloseTo(400, 0);
       await expect
         .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
         .toBe(true);

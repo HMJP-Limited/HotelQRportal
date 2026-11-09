@@ -42,10 +42,6 @@ export function ScanAuthFrame({
       <header className="scan-header">
         <div className="scan-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>Staff portal</span>
-          </div>
         </div>
         <div className="scan-header__tools">
           <span>

@@ -56,10 +56,6 @@ export function PromptAuthFrame({
       <header className="prompt-header">
         <div className="prompt-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>Staff portal</span>
-          </div>
         </div>
         <StaffLocaleSelect />
       </header>

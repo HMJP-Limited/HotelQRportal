@@ -48,10 +48,6 @@ export function WorkspaceAuthFrame({
       <header className="workspace-header">
         <div className="workspace-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>Staff portal</span>
-          </div>
         </div>
         <StaffLocaleSelect />
       </header>

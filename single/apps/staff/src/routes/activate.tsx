@@ -189,8 +189,6 @@ function ActivatePage() {
       <header>
         <span className="staff-auth__brand">
           <HotelLogo hotelName={presentation.hotelName} />
-          <strong>{context?.hotelName ?? presentation.hotelName}</strong>
-          <small>Staff access</small>
         </span>
       </header>
       {card}

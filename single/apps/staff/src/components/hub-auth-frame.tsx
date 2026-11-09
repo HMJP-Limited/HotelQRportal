@@ -47,10 +47,6 @@ export function HubAuthFrame({
       <header className="hub-header">
         <div className="hub-brand">
           <HotelLogo hotelName={hotelName} surface="light" />
-          <div>
-            <strong>{hotelName}</strong>
-            <span>HotelQR · Staff portal</span>
-          </div>
         </div>
         <StaffLocaleSelect />
       </header>

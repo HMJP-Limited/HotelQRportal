@@ -51,10 +51,6 @@ export function SlateAuthFrame({
         <div className="slate-header__identity">
           <div className="slate-brand">
             <HotelLogo hotelName={hotelName} surface="light" />
-            <div>
-              <strong>{hotelName}</strong>
-              <span>HotelQR · Staff portal</span>
-            </div>
           </div>
         </div>
         <div className="slate-header__tools">
