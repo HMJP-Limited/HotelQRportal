@@ -1,0 +1,614 @@
+.general-settings-page {
+  --general-ink: #173c33;
+  --general-muted: #52675c;
+  --general-line: #dbe5df;
+  font-family: 'Inter Variable', Inter, sans-serif;
+  max-width: 1512px;
+  margin: 0 auto;
+}
+.general-settings-page > .staff-page__header {
+  margin-bottom: 0;
+}
+.general-settings-page > .staff-page__header h1 {
+  color: var(--general-ink);
+  font-size: clamp(26px, 2.4vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -1px;
+}
+.general-settings-page > .staff-page__header p {
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.general-settings {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.general-settings :is(a, button, input, select):focus-visible {
+  outline: 3px solid #76a68e;
+  outline-offset: 3px;
+}
+.general-scope {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: #4c6b5c;
+  font-size: 12px;
+  padding: 0 2px;
+}
+.general-scope > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.general-scope > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+.general-scope strong {
+  color: #244f3d;
+  font-weight: 600;
+}
+.general-scope > a {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 7px;
+  color: #376b50;
+  text-decoration: none;
+  flex-shrink: 0;
+  min-height: 32px;
+}
+.general-scope > a svg {
+  width: 14px;
+  height: 14px;
+}
+.general-scope > a:hover {
+  text-decoration: underline;
+}
+.general-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
+}
+.general-sections,
+.general-aside {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+.general-aside {
+  position: sticky;
+  top: 102px;
+}
+.general-card,
+.general-profile,
+.general-related {
+  background: #fff;
+  border: 1px solid var(--general-line);
+  border-radius: 13px;
+  min-width: 0;
+}
+.general-card > header {
+  display: flex;
+  align-items: start;
+  gap: 13px;
+  padding: 23px 24px 21px;
+  border-bottom: 1px solid #e8eee9;
+}
+.general-section-icon {
+  display: grid;
+  place-items: center;
+  background: #edf4e9;
+  border-radius: 9px;
+  color: #59805f;
+  padding: 9px;
+  flex-shrink: 0;
+}
+.general-section-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.general-settings h2 {
+  color: var(--general-ink);
+  font-family: inherit;
+  letter-spacing: -0.25px;
+  font-weight: 650;
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 0;
+}
+.general-card > header p {
+  color: var(--general-muted);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 4px 0 0;
+}
+.general-card-fields {
+  display: grid;
+  gap: 23px;
+  padding: 23px 24px 25px;
+}
+.general-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.general-settings .general-field > label,
+.general-settings .general-label-row > label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #274d3c;
+}
+.general-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.general-label-row > span {
+  font-size: 10px;
+  color: #66796c;
+  font-weight: 450;
+  white-space: nowrap;
+}
+.general-settings-page .general-field :is(input, select) {
+  font-size: 14px;
+  scroll-margin-block: 120px 180px;
+  min-height: 46px;
+  border-color: #cbd9ce;
+  border-radius: 7px;
+  color: #244335;
+  padding: 11px 12px;
+  min-width: 0;
+  width: 100%;
+  box-shadow: 0 1px 2px #173c3304;
+}
+.general-field input::placeholder {
+  color: #738577;
+}
+.general-settings-page .general-field [aria-invalid='true'] {
+  border-color: #be5448;
+  background: #fffaf8;
+}
+.general-settings .general-field > p {
+  margin: 0;
+  color: #5c6f62;
+  font-size: 11px;
+  line-height: 1.75;
+}
+.general-field-error {
+  color: #a6372b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.general-regional-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.general-region-note {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  border: 1px solid #e3eadc;
+  border-radius: 7px;
+  background: #f6f9f1;
+  padding: 12px;
+}
+.general-region-note > svg {
+  width: 15px;
+  height: 15px;
+  color: #648464;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.general-settings .general-region-note p {
+  margin: 0;
+  color: #526b51;
+  font-size: 11px;
+  line-height: 1.75;
+}
+.general-booking-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #286244;
+  font-size: 12px;
+  text-underline-offset: 3px;
+  width: fit-content;
+  padding: 4px 0;
+}
+.general-booking-link svg {
+  width: 14px;
+  height: 14px;
+}
+.general-profile {
+  background: #fbfdf9;
+  padding: 23px;
+}
+.general-card-eyebrow {
+  color: #5d765f;
+  letter-spacing: 1.2px;
+  font-size: 9px;
+  font-weight: 650;
+}
+.general-profile-icon {
+  display: grid;
+  place-items: center;
+  width: 47px;
+  height: 47px;
+  border: 1px solid #dbe7d5;
+  background: #edf4e7;
+  border-radius: 11px;
+  color: #658361;
+  margin: 20px 0 14px;
+}
+.general-profile-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.general-profile h2 {
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+.general-settings .general-profile > p {
+  color: #5c7060;
+  font-size: 11px;
+  line-height: 1.75;
+  margin: 6px 0 0;
+}
+.general-profile dl {
+  display: grid;
+  gap: 15px;
+  margin: 23px 0 0;
+}
+.general-profile dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  border-bottom: 1px solid #e5ece0;
+  padding-bottom: 14px;
+}
+.general-profile dt {
+  font-size: 11px;
+  color: #627568;
+  line-height: 1.6;
+}
+.general-profile dd {
+  font-size: 11px;
+  color: #2c513b;
+  line-height: 1.6;
+  font-weight: 550;
+  text-align: end;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  margin: 0;
+  max-width: 60%;
+}
+.general-settings .general-profile .general-profile-note {
+  margin-top: 18px;
+  font-size: 10px;
+}
+.general-related {
+  padding: 21px 22px 6px;
+}
+.general-related h2 {
+  font-size: 14px;
+}
+.general-settings .general-related > p {
+  color: #627568;
+  font-size: 11px;
+  line-height: 1.75;
+  margin: 5px 0 9px;
+}
+.general-related a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: #315b42;
+  min-height: 74px;
+  padding: 15px 0;
+  border-top: 1px solid #e7ede4;
+}
+.general-related a > svg:first-child {
+  width: 17px;
+  height: 17px;
+  color: #77916e;
+  flex-shrink: 0;
+}
+.general-related a > svg:last-child {
+  width: 12px;
+  height: 12px;
+  color: #7e9475;
+  flex-shrink: 0;
+}
+.general-related a > span {
+  flex: 1;
+  min-width: 0;
+}
+.general-related a strong {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.5;
+  display: block;
+}
+.general-related a small {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 400;
+  color: #61715f;
+  line-height: 1.7;
+}
+.general-related a:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.general-save-area {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  background: #fffffffa;
+  border: 1px solid #d1dfd3;
+  border-radius: 11px;
+  box-shadow: 0 8px 28px #133d2720;
+  backdrop-filter: blur(12px);
+  margin-top: 2px;
+}
+.general-save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 15px 19px;
+}
+.general-save-bar > div:first-child {
+  min-width: 0;
+}
+.general-settings .general-save-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: #3c614a;
+  line-height: 1.5;
+}
+.general-save-status svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.general-dirty-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b78535;
+}
+.general-settings .general-save-bar p {
+  font-size: 10px;
+  color: #627568;
+  line-height: 1.7;
+  margin: 4px 0 0 24px;
+  overflow-wrap: anywhere;
+}
+.general-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+.general-settings .general-save-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  font-size: 11px;
+  border-radius: 7px;
+  font-weight: 550;
+  background: #285f43;
+  border-color: #285f43;
+  padding: 10px 13px;
+}
+.general-save-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+.general-settings .general-save-actions .general-discard {
+  background: #fff;
+  color: #45614d;
+  border-color: #d0dccf;
+}
+.general-validation {
+  display: flex;
+  gap: 12px;
+  background: #fff6f2;
+  border: 1px solid #e9c1b4;
+  color: #853c2d;
+  border-radius: 9px;
+  padding: 17px;
+  font-size: 13px;
+  outline-offset: 3px;
+}
+.general-validation > svg {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+.general-validation ul {
+  padding-inline-start: 16px;
+  margin: 7px 0 0;
+}
+.general-settings .general-validation button {
+  min-height: auto;
+  border: 0;
+  background: transparent;
+  border-radius: 2px;
+  text-align: start;
+  padding: 3px 0;
+  font-size: 12px;
+  font-weight: 450;
+  color: #853c2d;
+  text-decoration: underline;
+  line-height: 1.6;
+}
+.general-save-error {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  color: #963c2d;
+  background: #fff4ef;
+  padding: 13px 19px;
+  border-bottom: 1px solid #edd0c2;
+  border-radius: 10px 10px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.general-save-error span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.general-save-error svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.general-settings-page .general-availability,
+.general-refresh-warning {
+  border: 1px solid #dbe4dc;
+  border-radius: 11px;
+  background: #fff;
+  padding: 24px;
+  font-size: 13px;
+  color: #4e6558;
+  line-height: 1.8;
+}
+.general-availability button {
+  margin-top: 13px;
+}
+.general-refresh-warning {
+  margin-bottom: 18px;
+  border-color: #e7c898;
+  background: #fffbf2;
+}
+@media (max-width: 1250px) {
+  .general-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .general-aside {
+    position: static;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .general-profile-icon {
+    margin: 16px 0 12px;
+  }
+}
+@media (max-width: 760px) {
+  .general-settings-page > .staff-page__header {
+    margin-bottom: 0;
+  }
+  .general-settings-page > .staff-page__header h1 {
+    font-size: 27px;
+  }
+  .general-settings-page > .staff-page__header p {
+    font-size: 12px;
+  }
+  .general-settings {
+    gap: 19px;
+  }
+  .general-scope {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .general-scope > span {
+    flex-basis: calc(100% - 25px);
+  }
+  .general-scope > a {
+    margin-left: 24px;
+  }
+  .general-card > header {
+    padding: 19px 17px;
+    gap: 11px;
+  }
+  .general-settings h2 {
+    font-size: 15px;
+  }
+  .general-card > header p {
+    font-size: 11px;
+  }
+  .general-card-fields {
+    padding: 20px 17px;
+  }
+  .general-regional-grid,
+  .general-aside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .general-settings-page .general-field :is(input, select) {
+    font-size: 16px;
+  }
+  .general-save-bar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+  }
+  .general-save-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 8px;
+  }
+  .general-settings .general-save-actions button {
+    font-size: 11px;
+    padding: 10px 8px;
+    gap: 6px;
+    line-height: 1.6;
+  }
+  .general-save-actions button svg {
+    width: 14px;
+    height: 14px;
+  }
+  .general-save-area {
+    bottom: 8px;
+  }
+  .general-profile,
+  .general-related {
+    padding: 20px;
+  }
+  .general-settings .general-profile h2 {
+    font-size: 19px;
+  }
+}
+@media (max-height: 650px) {
+  .general-save-area {
+    position: static;
+  }
+}
+@media print {
+  .general-save-area,
+  .general-related,
+  .general-scope > a {
+    display: none;
+  }
+  .general-aside {
+    position: static;
+  }
+}

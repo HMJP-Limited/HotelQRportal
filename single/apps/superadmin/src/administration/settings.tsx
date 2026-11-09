@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import {
   DEFAULT_RETENTION_POLICY,
-  LanguageTagSchema,
   FirsProviderConfigInputSchema,
   PropertyIntegrationConfigSchema,
 } from '@hotelqr/contracts';
 import type { PropertyIntegrationConfig } from '@hotelqr/contracts';
+import { GeneralSettingsPage } from './general-settings.js';
+import type { OwnerSection } from './navigation-data.js';
 import { CurrencySettings } from './currency-settings.js';
 import { integrationValues } from './integration-values.js';
 import { useWorkspace } from './context.js';
@@ -13,84 +14,17 @@ import { Panel, ConfirmButton } from './ui.js';
 import { AllergenPolicyForm, RetentionPolicyForm, FirsConfigForm } from './settings-forms.js';
 import type { ManagementPage } from './workspace.js';
 
-export function SettingsPage({ page }: { page: ManagementPage }) {
+export function SettingsPage({
+  page,
+  navigate,
+}: {
+  page: ManagementPage;
+  navigate?: (section: OwnerSection) => void;
+}) {
   const { currentProperty, propertyId, mutate, financialArchives, integrationConfig, firsConfig } =
     useWorkspace();
   const [validationError, setValidationError] = useState('');
-  if (page === 'general')
-    return (
-      <Panel
-        title="General hotel settings"
-        subtitle="Property details, locale and reservation links."
-      >
-        <div key={currentProperty.id}>
-          <form
-            className="catalog-form settings-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              mutate.mutate({
-                path: `/api/v1/admin/properties/${currentProperty.id}`,
-                method: 'PUT',
-                body: {
-                  name: form.get('name'),
-                  locale: form.get('locale'),
-                  timeZone: form.get('timeZone'),
-                  mobileCode: form.get('mobileCode') || undefined,
-                  reservationUrl: form.get('reservationUrl') || null,
-                },
-              });
-            }}
-          >
-            <label>
-              Property name
-              <input name="name" defaultValue={currentProperty.name} required />
-            </label>
-            <label>
-              Guest locale
-              <select name="locale" defaultValue={currentProperty.locale}>
-                {LanguageTagSchema.options.map((language) => (
-                  <option key={language} value={language}>
-                    {language}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Time zone
-              <input name="timeZone" defaultValue={currentProperty.timeZone} required />
-            </label>
-            <label>
-              Mobile hotel code
-              <input
-                name="mobileCode"
-                defaultValue={currentProperty.mobileCode ?? ''}
-                minLength={3}
-                maxLength={24}
-                pattern="[A-Za-z0-9-]+"
-                placeholder="EKO-HOTEL"
-              />
-            </label>
-            <label>
-              PMS reservation URL
-              <input
-                name="reservationUrl"
-                type="url"
-                inputMode="url"
-                defaultValue={currentProperty.reservationUrl ?? ''}
-                pattern="https://.*"
-                placeholder="https://book.hotel.example"
-              />
-            </label>
-            <p className="span-2">
-              Manage uploaded logos, favicon, colours and typography in{' '}
-              <a href="/settings/brand">Logos &amp; Brand Kit</a>.
-            </p>
-            <button disabled={mutate.isPending}>Save general settings</button>
-          </form>
-        </div>
-      </Panel>
-    );
+  if (page === 'general') return <GeneralSettingsPage navigate={navigate} />;
   if (page === 'currencies')
     return (
       <Panel title="Supported currencies">

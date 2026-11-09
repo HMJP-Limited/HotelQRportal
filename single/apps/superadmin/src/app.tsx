@@ -900,6 +900,7 @@ function HotelCommandCenter({
               ] as Section[]
             ).includes(section) ? (
               <AdminSettingsWorkspace
+                navigate={navigate}
                 key={`${section}-${propertyId}`}
                 propertyId={propertyId}
                 page={
