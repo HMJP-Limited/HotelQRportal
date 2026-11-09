@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Building2, LockKeyhole } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -45,9 +46,7 @@ export function IvoryAuthFrame({
         <div className="ivory-card">
           <header className="ivory-identity">
             <div className="ivory-brand">
-              <span className="ivory-monogram" aria-hidden="true">
-                HQ
-              </span>
+              <HotelLogo hotelName={hotelName} surface="light" />
               <div>
                 <span className="ivory-brand__label">Your hotel workspace</span>
                 <strong>{hotelName}</strong>

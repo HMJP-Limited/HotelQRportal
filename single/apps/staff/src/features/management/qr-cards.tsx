@@ -38,7 +38,7 @@ export function QrCardsPage() {
     <>
       <p className="form-guidance">
         Cards use your saved logo.{' '}
-        <Link to="/management/brand">Upload or replace logos in Brand Settings</Link>. Download
+        <Link to="/management/brand">Open QR Admin to upload or replace logos</Link>. Download
         fresh artwork after updating the brand kit.
       </p>
       <QrDesignSettings propertyId={propertyId} request={api} />

@@ -1,3 +1,4 @@
+import { HotelBrandProvider } from '@hotelqr/auth-ui/brand';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
@@ -51,9 +52,11 @@ declare module '@tanstack/react-router' {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <StaffI18nProvider>
-        <RouterProvider router={router} />
-      </StaffI18nProvider>
+      <HotelBrandProvider portal="Staff">
+        <StaffI18nProvider>
+          <RouterProvider router={router} />
+        </StaffI18nProvider>
+      </HotelBrandProvider>
     </QueryClientProvider>
   </React.StrictMode>,
 );

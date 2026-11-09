@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { createFileRoute, Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuthPresentation, isAuthDesign } from '../lib/auth-presentation.js';
@@ -187,7 +188,7 @@ function ActivatePage() {
     <main className="staff-activation">
       <header>
         <span className="staff-auth__brand">
-          <span aria-hidden="true">HQ</span>
+          <HotelLogo hotelName={presentation.hotelName} />
           <strong>{context?.hotelName ?? presentation.hotelName}</strong>
           <small>Staff access</small>
         </span>

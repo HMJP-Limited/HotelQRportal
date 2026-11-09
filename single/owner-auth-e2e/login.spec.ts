@@ -21,7 +21,16 @@ for (const enrollment of [true, false]) {
         const path = new URL(route.request().url()).pathname;
         let status = 200;
         let body: unknown;
-        if (path.endsWith('/setup/status')) {
+        if (path.endsWith('/auth/branding')) {
+          body = {
+            hotelName: 'Fixture Hotel',
+            revision: 0,
+            logoUrl: null,
+            logoDarkUrl: null,
+            iconUrl: null,
+            faviconUrl: null,
+          };
+        } else if (path.endsWith('/setup/status')) {
           body = { setupAvailable: false, setupConfigured: true, hotelName: 'Fixture Hotel' };
         } else if (path.endsWith('/mfa/enroll')) {
           expect(route.request().postDataJSON()).toEqual(credentials);

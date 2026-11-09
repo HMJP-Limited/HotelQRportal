@@ -21,7 +21,7 @@
 			SecRule REQUEST_METHOD "@streq PATCH" "t:none,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.photoDataUrl"
 			# Brand uploads alone carry up to 5 MiB of raster bytes as JSON/base64.
 			# The API validates the binary field; identity and revision fields stay inspected.
-			SecRule REQUEST_URI "@rx ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(?:logo|logo_dark|icon|hero)$" "id:100016,phase:1,pass,nolog,t:none,chain"
+			SecRule REQUEST_URI "@rx ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(?:logo|logo_dark|icon|favicon|hero)$" "id:100016,phase:1,pass,nolog,t:none,chain"
 			SecRule REQUEST_METHOD "@streq POST" "t:none,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:json.data"
 			Include @owasp_crs/*.conf
 			SecRuleEngine On
@@ -36,12 +36,12 @@
 (edge_security) {
 	@brand_upload {
 		method POST
-		path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|hero)$
+		path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|favicon|hero)$
 	}
 	@ordinary_request {
 		not {
 			method POST
-			path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|hero)$
+			path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|favicon|hero)$
 		}
 	}
 	import hotel_waf @brand_upload 7340032

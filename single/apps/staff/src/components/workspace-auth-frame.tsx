@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import {
   BellRing,
   Blocks,
@@ -46,9 +47,7 @@ export function WorkspaceAuthFrame({
     >
       <header className="workspace-header">
         <div className="workspace-brand">
-          <span className="workspace-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>Staff portal</span>
@@ -120,7 +119,7 @@ export function WorkspaceAuthFrame({
               </div>
               <div className="workspace-illustration__body">
                 <div className="workspace-illustration__rail">
-                  <span>HQ</span>
+                  <HotelLogo hotelName={hotelName} variant="icon" />
                   <LayoutDashboard />
                   <BellRing />
                   <UtensilsCrossed />

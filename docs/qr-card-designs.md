@@ -295,7 +295,7 @@ printouts continue to resolve regardless of which design is active.
 
 ## Admin branding
 
-All layouts use the primary/light logos saved in **Management → Brand Settings**.
+All layouts use the primary/light logos saved in **QR Admin → Settings → Logos & Brand Kit**.
 The [brand kit guide](brand-settings.md) covers file sizes, typography, colours, uploads and
 ZIP downloads. Uploading a logo updates new previews and exports without changing signed
 QR links, the active design or the one-full-page-design PDF layout.

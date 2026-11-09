@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { StaffSuperAdminSetupStatusSchema } from '@hotelqr/contracts';
 import { useEffect, useState } from 'react';
@@ -82,7 +83,7 @@ function StaffSetupHandoffPage() {
   return (
     <main className="staff-setup-shell">
       <section className="staff-setup-story">
-        <span className="staff-setup-brand">HQ</span>
+        <HotelLogo hotelName={hotelName} surface="dark" />
         <p className="staff-setup-kicker">{hotelName} · staff access</p>
         <h1>Staff access begins with the hotel owner.</h1>
         <p>

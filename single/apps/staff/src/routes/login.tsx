@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -292,9 +293,7 @@ function LoginPage() {
   if (!presentationReady)
     return (
       <main className="staff-auth-loading" aria-busy="true">
-        <span className="staff-auth-loading__brand" aria-hidden="true">
-          HQ
-        </span>
+        <HotelLogo hotelName={hotelName} />
         <h1>Staff sign in</h1>
         <p role="status">Loading secure sign-in options…</p>
       </main>

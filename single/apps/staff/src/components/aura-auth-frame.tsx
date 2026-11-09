@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Fingerprint, Grid2X2, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -42,9 +43,7 @@ export function AuraAuthFrame({
     >
       <header className="aura-header">
         <div className="aura-brand">
-          <span className="aura-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>Staff portal</span>

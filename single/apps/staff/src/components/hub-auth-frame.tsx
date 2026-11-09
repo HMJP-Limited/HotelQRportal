@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { LockKeyhole } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -45,9 +46,7 @@ export function HubAuthFrame({
     >
       <header className="hub-header">
         <div className="hub-brand">
-          <span className="hub-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>HotelQR · Staff portal</span>

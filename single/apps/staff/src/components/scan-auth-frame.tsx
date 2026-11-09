@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import {
   Fingerprint,
   IdCard,
@@ -40,9 +41,7 @@ export function ScanAuthFrame({
     >
       <header className="scan-header">
         <div className="scan-brand">
-          <span className="scan-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>Staff portal</span>

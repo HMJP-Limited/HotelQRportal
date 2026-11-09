@@ -3,7 +3,7 @@ import { BrandingConfigSchema } from './property.js';
 import { BrandIdentitySchema } from './brand-identity.js';
 import type { BrandIdentity } from './brand-identity.js';
 
-export const BrandAssetKindSchema = z.enum(['logo', 'logo_dark', 'icon', 'hero']);
+export const BrandAssetKindSchema = z.enum(['logo', 'logo_dark', 'icon', 'favicon', 'hero']);
 export type BrandAssetKind = z.infer<typeof BrandAssetKindSchema>;
 export const BRAND_ASSET_GUIDE = {
   logo: {
@@ -22,6 +22,12 @@ export const BRAND_ASSET_GUIDE = {
     title: 'Brand icon',
     size: '1024 × 1024 px',
     advice: 'Use a square symbol without small text. Leave a little clear space around the mark.',
+  },
+  favicon: {
+    title: 'Favicon',
+    size: '512 × 512 px',
+    advice:
+      'Use a square, simple symbol that stays clear in a browser tab. If omitted, the brand icon is used.',
   },
   hero: {
     title: 'Cover image',
@@ -83,3 +89,13 @@ export interface BrandSettings {
   }>;
   legacyLogoUrl: string | null;
 }
+
+export const PublicAuthBrandingSchema = z.object({
+  hotelName: z.string().min(1),
+  revision: z.number().int().nonnegative(),
+  logoUrl: z.string().nullable(),
+  logoDarkUrl: z.string().nullable(),
+  iconUrl: z.string().nullable(),
+  faviconUrl: z.string().nullable(),
+});
+export type PublicAuthBranding = z.infer<typeof PublicAuthBrandingSchema>;

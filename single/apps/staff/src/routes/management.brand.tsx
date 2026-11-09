@@ -1,8 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { ManagementWorkspace } from '../features/management/workspace.js';
 import { requireManagementAccess } from '../features/management/access.js';
-
+import { MovedToQrAdmin } from '../components/moved-to-qr-admin.js';
 export const Route = createFileRoute('/management/brand')({
   beforeLoad: requireManagementAccess,
-  component: () => <ManagementWorkspace page="brand" />,
+  component: () => <MovedToQrAdmin path="/settings/brand" />,
 });

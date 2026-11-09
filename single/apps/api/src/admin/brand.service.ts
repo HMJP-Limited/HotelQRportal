@@ -33,6 +33,7 @@ const assetField = {
   logo: 'logoUrl',
   logo_dark: 'logoDarkUrl',
   icon: 'iconUrl',
+  favicon: 'faviconUrl',
   hero: 'heroImageUrl',
 } as const;
 const stale = () =>
@@ -165,10 +166,11 @@ export class BrandService {
         meta.height < 32
       )
         throw new Error('Invalid image');
-      if (kind === 'icon' && meta.width !== meta.height) throw new Error('Icon must be square');
+      if ((kind === 'icon' || kind === 'favicon') && meta.width !== meta.height)
+        throw new Error('Icon must be square');
       const resized = image.rotate().resize({
-        width: kind === 'icon' ? 1024 : kind === 'hero' ? 2400 : 3000,
-        height: kind === 'icon' ? 1024 : kind === 'hero' ? 1600 : 1500,
+        width: kind === 'favicon' ? 512 : kind === 'icon' ? 1024 : kind === 'hero' ? 2400 : 3000,
+        height: kind === 'favicon' ? 512 : kind === 'icon' ? 1024 : kind === 'hero' ? 1600 : 1500,
         fit: 'inside',
         withoutEnlargement: true,
       });
@@ -178,7 +180,7 @@ export class BrandService {
       if (normalized.data.length > BRAND_UPLOAD_MAX_BYTES) throw new Error('Image too large');
     } catch {
       throw new BadRequestException(
-        kind === 'icon'
+        kind === 'icon' || kind === 'favicon'
           ? 'Choose a square, still PNG, JPEG or WebP icon up to 25 megapixels and 5 MiB'
           : 'Choose a still PNG, JPEG or WebP image up to 25 megapixels and 5 MiB. SVG and animated images are not accepted.',
       );

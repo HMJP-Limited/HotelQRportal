@@ -1,20 +1,20 @@
 # Hotel brand settings
 
-Hotel administrators use **Management → Brand Settings** (`/management/brand`) to maintain
-one brand kit for the property. Property-wide `property_admin` and `group_admin` assignments
-are supported, including an owner's other properties in the same group. Ordinary staff,
+Hotel super administrators use **QR Admin → Settings → Logos & Brand Kit** (`/settings/brand`) to maintain
+one brand kit for the property. The page requires a Hotel Super Admin account. The brand API
+continues to support property-wide `property_admin` and `group_admin` assignments, including an owner's other properties in the same group. Ordinary staff,
 foreign-property admins and outlet-only admins cannot read or change this kit.
 
 ## Included in the kit
 
-- Primary logo, optional light logo for dark backgrounds, square icon and cover photo.
+- Logo for light backgrounds, light/white logo for dark backgrounds, square app icon, dedicated favicon and cover photo.
 - Display name, tagline, HTTPS website, business email, phone and address.
 - Primary, primary text, accent and surface colours, with contrast validation.
 - Inter and Cormorant Garamond choices for headings and body text.
 - Downloadable ZIP: normalized assets, `brand.json`, CSS tokens and font declarations,
   both bundled font weights and licences, README and an offline HTML brand guide.
 
-The staff page contains preparation, upload, replacement and print instructions. Files are
+The QR Admin page contains preparation, upload, replacement and print instructions. Files are
 previews until **Save image** is selected. Identity/colours have a separate save action.
 The primary and light QR previews show saved assets. Use **Print QR Cards** to choose
 the active layout and export the actual room/table locations.
@@ -24,6 +24,7 @@ the active layout and export the actual room/table locations.
 | Primary logo | 3000 × 1000        | Transparent PNG with dark lettering on light backgrounds; tightly frame the mark. |
 | Light logo   | 3000 × 1000        | Transparent PNG with white/light lettering on dark backgrounds.                   |
 | Icon         | 1024 × 1024        | Square mark without tiny lettering.                                               |
+| Favicon      | 512 × 512          | Simple square symbol for staff/admin browser tabs; the app icon is the fallback.  |
 | Cover        | 2400 × 1600        | Landscape hotel photograph with important subjects near the centre.               |
 
 PNG, JPEG and WebP uploads are limited to 5 MiB and 25 megapixels. Animation, SVG and
@@ -86,3 +87,26 @@ Validation is covered by `brand.integration.spec.ts`, `qr-branding.spec.ts`, the
 QR artwork/PDF regression suite, `scripts/brand-http-acceptance.mjs` and desktop/mobile
 `brand-settings.spec.ts`. Run HTTP/database acceptance against an isolated database
 whose name ends in `_test` or `_tests`; never point acceptance tests at production.
+
+## Authentication branding and staff handoff
+
+All 12 staff authentication themes, MFA enrollment/challenge/recovery, activation/reset,
+setup handoff and SSO callback use the shared managed-logo renderer. Graphite and the
+owner's dark identity panels select the light logo; light surfaces select the primary logo.
+A primary logo gets a white backing when a dark variation is missing. Missing/broken
+images fall back to a saved icon and then hotel initials, without blocking authentication.
+Staff and QR Admin browser favicons use the dedicated favicon or the square brand icon;
+Apple touch icons use the square icon. Managed logo URLs stay on the portal's own origin.
+
+`GET /api/v1/auth/branding` returns only display name, revision and managed asset paths.
+It uses the same explicit-property/single-hotel owner boundary as public auth-theme selection;
+a shared deployment without a bound property never selects an arbitrary hotel's assets.
+The full brand kit, private identity contacts, edits and ZIP download remain authenticated.
+
+The staff navigation no longer contains Brand Settings. Existing `/management/brand`
+bookmarks display the QR Admin handoff, and staff QR printing links to that handoff.
+General Settings links to Logos & Brand Kit instead of exposing duplicate image URL/colour
+editors. The managed kit is maintained only in QR Admin.
+
+Migration `20261109060000_auth_brand_favicon` expands the existing brand asset kind
+constraint for `favicon`; it does not replace or remove existing artwork or settings.

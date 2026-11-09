@@ -36,6 +36,7 @@ export const BrandingConfigSchema = z
     heroImageUrl: AssetUrlSchema.nullable().default(null),
     logoDarkUrl: AssetUrlSchema.nullable().optional(),
     iconUrl: AssetUrlSchema.nullable().optional(),
+    faviconUrl: AssetUrlSchema.nullable().optional(),
     brandKit: BrandIdentitySchema.optional(),
     guestExperience: GuestExperienceConfigSchema.optional(),
     primaryColor: HexColourSchema.default('#155e45'),

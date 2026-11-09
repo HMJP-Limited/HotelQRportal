@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { KeyRound, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react';
 import type { AuthDesignFrameProps } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -67,9 +68,7 @@ export function SandAuthFrame({
     >
       <header className="sand-header">
         <div className="sand-brand">
-          <span className="sand-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>HotelQR · Staff portal</span>

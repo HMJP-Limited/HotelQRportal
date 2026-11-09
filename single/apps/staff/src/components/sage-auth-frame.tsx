@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { Fingerprint, IdCard, Leaf, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 import type { AuthDesignFrameProps, AuthMethod } from './auth-design-frame.js';
 import { StaffLocaleSelect } from '../lib/i18n.js';
@@ -91,9 +92,7 @@ export function SageAuthFrame({
     >
       <header className="sage-header">
         <div className="sage-brand">
-          <span className="sage-monogram" aria-hidden="true">
-            HQ
-          </span>
+          <HotelLogo hotelName={hotelName} surface="light" />
           <div>
             <strong>{hotelName}</strong>
             <span>HotelQR · Staff portal</span>
