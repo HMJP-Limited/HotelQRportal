@@ -1,3 +1,5 @@
+import type { OverviewPeriod, SystemOverview } from '@hotelqr/contracts';
+import { SystemOverviewPanel } from './administration/system-overview.js';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -79,6 +81,7 @@ interface AuditEntry {
 }
 
 interface OwnerOverview {
+  system?: SystemOverview;
   generatedAt: string;
   scope: { mode: 'single_hotel'; properties: number };
   navigation: { staffPortalOrigin: string };
@@ -701,10 +704,15 @@ function HotelCommandCenter({
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>(() => sectionFromPath());
   const [navOpen, setNavOpen] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState<OverviewPeriod>('24h');
   const overview = useQuery({
-    queryKey: ['owner-overview'],
-    queryFn: () => ownerApi<OwnerOverview>('/api/v1/superadmin/overview'),
-    refetchInterval: 10_000,
+    queryKey: ['owner-overview', reportPeriod],
+    placeholderData: (previous) => previous,
+    queryFn: () =>
+      ownerApi<OwnerOverview>(
+        `/api/v1/superadmin/overview${reportPeriod === '24h' ? '' : `?period=${reportPeriod}`}`,
+      ),
+    refetchInterval: 30_000,
   });
   const [propertyId, setPropertyId] = useState(identity.roles[0]?.propertyId ?? '');
 
@@ -796,11 +804,24 @@ function HotelCommandCenter({
         />
         {overview.isLoading ? <PageState>Loading the hotel command view…</PageState> : null}
         {overview.isError ? (
-          <PageState tone="error">The hotel command view could not load.</PageState>
+          <PageState tone="error">
+            The hotel command view could not load. Any displayed snapshot may be out of date.{' '}
+            <button type="button" onClick={() => void overview.refetch()}>
+              Try again
+            </button>
+          </PageState>
         ) : null}
         {overview.data ? (
           <>
-            {section === 'overview' ? <OverviewPanel data={overview.data} /> : null}
+            {section === 'overview' ? (
+              <SystemOverviewPanel
+                data={overview.data}
+                period={reportPeriod}
+                onPeriodChange={setReportPeriod}
+                navigate={navigate}
+                refreshing={overview.isFetching}
+              />
+            ) : null}
             {section === 'operations' ? (
               <OperationsPanel data={overview.data} propertyId={propertyId} />
             ) : null}
@@ -892,87 +913,6 @@ function HotelCommandCenter({
           </>
         ) : null}
       </main>
-    </div>
-  );
-}
-
-function OverviewPanel({ data }: { data: OwnerOverview }) {
-  const alerts =
-    data.metrics.atRiskOrders + data.metrics.failedPrintJobs + data.metrics.blockedInvoices;
-  return (
-    <div className="owner-page">
-      <PageHeader
-        eyebrow="God view · single hotel"
-        title="The whole operation, as it is now."
-        body="One owner view across guest demand, service delivery, staff, money and system exceptions."
-      />
-      <section className="owner-metrics" aria-label="Hotel operating metrics">
-        <Metric
-          label="Orders in flight"
-          value={data.metrics.activeOrders}
-          detail={`${data.metrics.atRiskOrders} need attention`}
-          tone={data.metrics.atRiskOrders ? 'warning' : 'good'}
-        />
-        <Metric
-          label="Completed · 24h"
-          value={data.metrics.completedOrders24h}
-          detail={revenueText(data.metrics.revenue24h)}
-        />
-        <Metric
-          label="Guest requests"
-          value={data.metrics.openServiceRequests}
-          detail="Open or claimed"
-          tone={data.metrics.openServiceRequests ? 'warning' : 'good'}
-        />
-        <Metric
-          label="Active staff"
-          value={data.metrics.activeStaff}
-          detail={`${data.metrics.pendingManagerActions} approvals waiting`}
-        />
-        <Metric
-          label="Open cash days"
-          value={data.metrics.openBusinessDays}
-          detail="Across all outlets"
-        />
-        <Metric
-          label="System alerts"
-          value={alerts}
-          detail={`${data.metrics.failedPrintJobs} print · ${data.metrics.blockedInvoices} invoice`}
-          tone={alerts ? 'danger' : 'good'}
-        />
-      </section>
-      <div className="owner-grid owner-grid--wide">
-        <Panel title="Live and recent orders" meta="Newest first">
-          <OrderTable orders={data.recentOrders.slice(0, 10)} />
-        </Panel>
-        <Panel title="Accountable activity" meta="Immutable audit trail">
-          <ActivityList entries={data.recentAudit.slice(0, 10)} />
-        </Panel>
-      </div>
-      <Panel title="Hotel operating map" meta="Every property and outlet">
-        <PropertyMap properties={data.properties} />
-      </Panel>
-      <Panel title="Detailed control surfaces" meta="Same Hotel Super Admin identity">
-        <div className="owner-control-links">
-          {[
-            ['Catalog & menus', '/catalog'],
-            ['Restaurant setup', '/restaurant'],
-            ['Kitchen display', '/kds'],
-            ['Manager workspace', '/manager'],
-            ['Identity security', '/security'],
-            ['Privacy & consent', '/privacy'],
-          ].map(([label, path]) => (
-            <a key={path} href={`${data.navigation.staffPortalOrigin.replace(/\/$/, '')}${path}`}>
-              <span>{label}</span>
-              <strong aria-hidden="true">↗</strong>
-            </a>
-          ))}
-        </div>
-        <p className="owner-note">
-          Detailed workforce screens live in the Staff Portal. The Hotel Super Admin retains full
-          access there; no second owner or tenant identity is created.
-        </p>
-      </Panel>
     </div>
   );
 }
@@ -1254,100 +1194,6 @@ function Metric({
   );
 }
 
-function OrderTable({ orders }: { orders: OrderSummary[] }) {
-  if (!orders.length) return <Empty>No hotel orders yet.</Empty>;
-  return (
-    <div className="owner-table-wrap">
-      <table className="owner-table">
-        <thead>
-          <tr>
-            <th>Order</th>
-            <th>Location</th>
-            <th>Status</th>
-            <th>Value</th>
-            <th>Placed</th>
-          </tr>
-        </thead>
-        <tbody>
-          {orders.map((order) => (
-            <tr key={order.id}>
-              <td>
-                <strong>#{order.number}</strong>
-                <small>{localName(order.outlet.nameI18n)}</small>
-              </td>
-              <td>
-                {order.room
-                  ? `Room ${order.room.number}`
-                  : order.table
-                    ? `Table ${order.table.label}`
-                    : 'Outlet'}
-              </td>
-              <td>
-                <Status value={order.status} />
-              </td>
-              <td>{money(order.totalMinor, order.currency)}</td>
-              <td>{relativeTime(order.placedAt)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ActivityList({ entries }: { entries: AuditEntry[] }) {
-  return (
-    <div className="owner-activity">
-      {entries.map((entry) => (
-        <article key={entry.id}>
-          <span className="owner-activity__mark" aria-hidden="true" />
-          <div>
-            <strong>{humanize(entry.action)}</strong>
-            <small>
-              {entry.actorType} · {relativeTime(entry.createdAt)}
-            </small>
-            {entry.reason ? <p>{entry.reason}</p> : null}
-          </div>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-function PropertyMap({ properties }: { properties: Property[] }) {
-  return (
-    <div className="owner-property-map">
-      {properties.map((property) => (
-        <article key={property.id}>
-          <header>
-            <div>
-              <strong>{property.name}</strong>
-              <small>
-                {property.timeZone} · {property.baseCurrency}
-              </small>
-            </div>
-            <Status value={property.status} />
-          </header>
-          <div className="owner-property-stats">
-            <span>{property._count.rooms} rooms</span>
-            <span>{property._count.menuItems} menu items</span>
-            <span>{property._count.users} staff records</span>
-          </div>
-          <div className="owner-property-outlets">
-            {property.outlets.map((outlet) => (
-              <span key={outlet.id}>
-                <i className={`owner-dot ${outlet.isAcceptingOrders ? 'good' : 'danger'}`} />
-                {localName(outlet.nameI18n)}
-                <small>{outlet._count.tables} tables</small>
-              </span>
-            ))}
-          </div>
-        </article>
-      ))}
-    </div>
-  );
-}
-
 function Status({ value }: { value: string }) {
   return <span className={`owner-status status-${value}`}>{humanize(value)}</span>;
 }
@@ -1398,23 +1244,6 @@ function money(value: number, currency: string) {
     currency,
     maximumFractionDigits: 2,
   }).format(value / 100);
-}
-
-function revenueText(values: Array<{ currency: string; amountMinor: number }>) {
-  return values.length
-    ? values.map((value) => money(value.amountMinor, value.currency)).join(' · ')
-    : 'No completed revenue';
-}
-
-function relativeTime(value: string) {
-  const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-  if (Math.abs(seconds) < 60) return formatter.format(seconds, 'second');
-  const minutes = Math.round(seconds / 60);
-  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute');
-  const hours = Math.round(minutes / 60);
-  if (Math.abs(hours) < 24) return formatter.format(hours, 'hour');
-  return formatter.format(Math.round(hours / 24), 'day');
 }
 
 function dateDaysAgo(days: number) {

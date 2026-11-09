@@ -1,94 +1,35 @@
 import { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
+import { OverviewPeriodSchema } from '@hotelqr/contracts';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { SuperAdminService } from './superadmin.service.js';
+import { money } from './system-overview.js';
 
-const actor = {
-  id: 'owner-1',
-  email: 'owner@example.invalid',
-  roles: [{ role: 'group_admin', propertyId: 'property-1', outletId: null }],
-};
-
-function prismaMock() {
-  const property = {
-    id: 'property-1',
-    name: 'Owner Hotel',
-    groupId: 'group-1',
-    baseCurrency: 'NGN',
-    timeZone: 'Africa/Lagos',
-    locale: 'en-NG',
-    status: 'active',
-    _count: { rooms: 20, menuItems: 8, users: 5 },
-    outlets: [],
-  };
-  return {
-    property: {
-      findMany: vi
-        .fn()
-        .mockResolvedValueOnce([{ groupId: 'group-1' }])
-        .mockResolvedValueOnce([property]),
-    },
-    order: {
-      findMany: vi
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            id: 'order-1',
-            placedAt: new Date(Date.now() - 30 * 60_000),
-            outlet: { leadTimeMinutes: 30 },
-          },
-        ])
-        .mockResolvedValueOnce([{ totalMinor: 125_000, currency: 'NGN' }])
-        .mockResolvedValueOnce([]),
-    },
-    serviceRequest: { count: vi.fn().mockResolvedValue(2) },
-    user: { findMany: vi.fn().mockResolvedValue([{ id: 'staff-1' }, { id: 'staff-2' }]) },
-    managerActionRequest: { count: vi.fn().mockResolvedValue(1) },
-    businessDay: { count: vi.fn().mockResolvedValue(1) },
-    auditLog: { findMany: vi.fn().mockResolvedValue([]) },
-    printJob: { count: vi.fn().mockResolvedValue(1) },
-    firsInvoiceRecord: { count: vi.fn().mockResolvedValue(0) },
-  };
-}
-
-describe('SuperAdminService', () => {
-  it('builds one hotel-wide owner view without a tenant selector', async () => {
-    const prisma = prismaMock();
-    const service = new SuperAdminService(
-      prisma as never,
-      new ConfigService({ staff: { publicOrigin: 'https://staff.example.invalid' } }),
-    );
-
-    const result = await service.overview(actor as never);
-
-    expect(result.scope).toEqual({ mode: 'single_hotel', properties: 1 });
-    expect(result.navigation).toEqual({ staffPortalOrigin: 'https://staff.example.invalid' });
-    expect(result.metrics).toMatchObject({
-      activeOrders: 1,
-      atRiskOrders: 1,
-      completedOrders24h: 1,
-      revenue24h: [{ currency: 'NGN', amountMinor: 125_000 }],
-      openServiceRequests: 2,
-      activeStaff: 2,
-      pendingManagerActions: 1,
-      failedPrintJobs: 1,
-    });
-    expect(prisma.property.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: { OR: [{ id: { in: ['property-1'] } }, { groupId: { in: ['group-1'] } }] },
-      }),
-    );
-  });
-
-  it('refuses a normal staff identity before reading hotel properties', async () => {
-    const prisma = prismaMock();
-    const service = new SuperAdminService(prisma as never, new ConfigService({}));
-
-    await expect(
-      service.overview({
-        ...actor,
-        roles: [{ role: 'manager', propertyId: 'property-1', outletId: null }],
-      } as never),
-    ).rejects.toMatchObject({ status: 403 });
+describe('system overview input and authorization', () => {
+  it('refuses ordinary staff and outlet-scoped owners before querying properties', async () => {
+    const prisma = { property: { findMany: vi.fn() } };
+    const service = new SuperAdminService(prisma as never, new ConfigService());
+    for (const assignment of [
+      { role: 'manager', propertyId: 'one' },
+      { role: 'group_admin', propertyId: 'one', outletId: 'outlet' },
+    ]) {
+      await expect(
+        service.overview({ id: 'actor', roles: [assignment] } as never),
+      ).rejects.toMatchObject({ status: 403 });
+    }
     expect(prisma.property.findMany).not.toHaveBeenCalled();
+  });
+  it('defaults the reporting period and rejects unbounded and repeated query values', () => {
+    const pipe = new ZodValidationPipe(OverviewPeriodSchema.default('24h'));
+    expect(pipe.transform(undefined)).toBe('24h');
+    for (const period of ['24h', '7d', '30d']) expect(pipe.transform(period)).toBe(period);
+    for (const period of ['365d', '', ['24h', '7d'], { key: '24h' }])
+      expect(() => pipe.transform(period)).toThrow();
+  });
+  it('refuses inexact or negative financial aggregates', () => {
+    expect(money(null)).toBe('0');
+    expect(money(99999999)).toBe('99999999');
+    for (const amount of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1])
+      expect(() => money(amount)).toThrow();
   });
 });

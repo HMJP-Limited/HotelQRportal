@@ -172,7 +172,9 @@ export function OwnerHeader({
       <div className="owner-header__context">
         <div className="owner-header__property">
           <Building2 size={16} aria-hidden="true" />
-          {properties.length > 1 ? (
+          {section === 'overview' && properties.length > 1 ? (
+            <span>All {properties.length} hotel properties</span>
+          ) : properties.length > 1 ? (
             <select
               aria-label="Selected property"
               value={propertyId}
