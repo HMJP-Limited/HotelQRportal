@@ -1,0 +1,546 @@
+import { test, expect, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { fixture, propertyId, outletId } from '../staff-workspaces-e2e/fixtures.js';
+import { STAFF_PORTAL_THEMES } from '../packages/contracts/src/schemas/staff-appearance.js';
+test.setTimeout(60_000);
+const secondOutlet = '55555555-5555-4555-8555-555555555555';
+const item = (id: string, station = 'hot') => ({
+  id,
+  outletMenuItemId: `menu-${id}`,
+  quantity: 2,
+  status: 'pending',
+  menuItemSnapshot: {
+    name: id === 'rice' ? 'Jollof rice' : 'Fresh juice',
+    notes: id === 'rice' ? 'No added salt' : null,
+    allergenTags: id === 'rice' ? ['milk'] : [],
+    allergenAcknowledgements: id === 'rice' ? ['peanuts'] : [],
+  },
+  outletMenuItem: {
+    kitchenStation: station,
+    availability86s: [] as Array<{ id: string; reason: string }>,
+  },
+});
+function initialTickets() {
+  return [
+    {
+      id: 'new',
+      number: 'K-101',
+      status: 'placed',
+      revision: 1,
+      placedAt: new Date(Date.now() - 70 * 86400_000 - 7200_000).toISOString(),
+      scheduledFor: null,
+      notes: 'Guest allergy noted',
+      printJob: {
+        status: 'failed',
+        attempts: 2,
+        lastError: 'Printer disconnected',
+        printedAt: null,
+      },
+      items: [item('rice'), item('juice', 'bar')],
+    },
+    {
+      id: 'accepted',
+      number: 'K-102',
+      status: 'accepted',
+      revision: 2,
+      placedAt: new Date(Date.now() - 1200_000).toISOString(),
+      scheduledFor: new Date(Date.now() + 3600_000).toISOString(),
+      notes: null,
+      printJob: null,
+      items: [item('second', 'cold')],
+    },
+    {
+      id: 'prep',
+      number: 'K-103',
+      status: 'preparing',
+      revision: 3,
+      placedAt: new Date(Date.now() - 600_000).toISOString(),
+      scheduledFor: null,
+      notes: 'Pack carefully',
+      printJob: null,
+      items: [item('last')],
+    },
+  ];
+}
+async function setup(page: Page, role = 'group_admin') {
+  const f = await fixture(page, role);
+  const state = {
+    theme: 'command_desk',
+    tickets: initialTickets(),
+    failure: false,
+    outletFailure: false,
+    rejectFailure: false,
+    chatFailure: false,
+    reads: [] as string[],
+    messages: [
+      {
+        id: 'guest-message',
+        senderType: 'guest',
+        senderName: 'Guest',
+        body: 'Please use separate utensils.',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    outlets: [
+      {
+        id: outletId,
+        propertyId,
+        nameI18n: { en: 'Palm Court' },
+        isAcceptingOrders: true,
+        pausedReason: null as string | null,
+        daypartOverride: null as string | null,
+        daypartOverrideUntil: null as string | null,
+      },
+      {
+        id: secondOutlet,
+        propertyId,
+        nameI18n: { en: 'Garden Bar with a long outlet name' },
+        isAcceptingOrders: false,
+        pausedReason: 'Preparing for evening service with scheduled kitchen maintenance',
+        daypartOverride: null,
+        daypartOverrideUntil: null,
+      },
+    ],
+  };
+  await page.route('**/api/v1/staff/appearance', (r) =>
+    r.fulfill({ json: { theme: state.theme } }),
+  );
+  await page.route('**/api/v1/staff/outlets', (r) =>
+    r.fulfill(
+      state.outletFailure
+        ? { status: 503, json: { error: { message: 'Outlets unavailable' } } }
+        : { json: state.outlets },
+    ),
+  );
+  await page.route('**/api/v1/staff/outlet/*/kds', (r) => {
+    state.reads.push(r.request().url());
+    return r.fulfill(
+      state.failure
+        ? { status: 503, json: { error: { message: 'Queue unavailable' } } }
+        : { json: r.request().url().includes(secondOutlet) ? [] : state.tickets },
+    );
+  });
+  await page.route('**/api/v1/staff/orders/**', async (r) => {
+    const req = r.request(),
+      path = new URL(req.url()).pathname;
+    if (req.method() === 'GET')
+      return r.fulfill(
+        state.chatFailure
+          ? { status: 503, json: { error: { message: 'Chat unavailable' } } }
+          : { json: state.messages },
+      );
+    const body = req.postDataJSON() ?? {};
+    f.writes.push({ path, method: req.method(), body });
+    if (path.endsWith('/allergy-chat')) {
+      state.messages.push({
+        id: 'reply',
+        senderType: 'kitchen',
+        senderName: 'Kitchen',
+        body: body.body,
+        createdAt: new Date().toISOString(),
+      });
+      return r.fulfill({ json: state.messages.at(-1) });
+    }
+    if (path.endsWith('/reject') && state.rejectFailure)
+      return r.fulfill({
+        status: 400,
+        json: { error: { message: 'Ticket changed; refresh and retry' } },
+      });
+    const ticket = state.tickets.find((t) => path.includes(`/orders/${t.id}/`));
+    if (ticket) {
+      if (path.endsWith('/accept')) ticket.status = 'accepted';
+      else if (path.includes('/items/')) {
+        const line = ticket.items.find((i) => path.includes(`/items/${i.id}/`));
+        if (line) line.status = body.status;
+      } else if (path.endsWith('/reject') || body.status === 'ready')
+        state.tickets = state.tickets.filter((t) => t.id !== ticket.id);
+      else if (body.status) ticket.status = body.status;
+      else if (path.endsWith('/print/retry')) ticket.printJob = null;
+    }
+    return r.fulfill({ json: { saved: true } });
+  });
+  await page.route('**/api/v1/staff/outlet-menu/*/86', async (r) => {
+    const body = r.request().postDataJSON() ?? {},
+      path = new URL(r.request().url()).pathname;
+    f.writes.push({ path, method: r.request().method(), body });
+    const line = state.tickets
+      .flatMap((t) => t.items)
+      .find((i) => path.includes(i.outletMenuItemId));
+    if (line)
+      line.outletMenuItem.availability86s =
+        r.request().method() === 'DELETE' ? [] : [{ id: 'hold', reason: body.reason }];
+    return r.fulfill({ json: { saved: true } });
+  });
+  await page.route('**/api/v1/staff/outlet/*/pause', async (r) => {
+    const req = r.request(),
+      body = req.postDataJSON() ?? {};
+    f.writes.push({ path: new URL(req.url()).pathname, method: req.method(), body });
+    state.outlets[0].isAcceptingOrders = req.method() === 'DELETE';
+    state.outlets[0].pausedReason = body.reason ?? null;
+    return r.fulfill({ json: { saved: true } });
+  });
+  await page.route('**/api/v1/staff/outlet/*/daypart-override', async (r) => {
+    const req = r.request(),
+      body = req.postDataJSON() ?? {};
+    f.writes.push({ path: new URL(req.url()).pathname, method: req.method(), body });
+    state.outlets[0].daypartOverride = body.daypart ?? null;
+    state.outlets[0].daypartOverrideUntil = body.expiresAt ?? null;
+    return r.fulfill({ json: { saved: true } });
+  });
+  return { ...f, state };
+}
+const card = (page: Page, number: string) =>
+  page.getByRole('article', { name: `Ticket ${number}`, exact: true });
+async function fits(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+}
+test('stage lanes, station scope, allergy/print filters, notes and readable ages organize the queue', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  await expect(page.locator('.kitchen-metric strong')).toHaveText(['3', '1', '2', '1']);
+  await expect(card(page, 'K-101')).toContainText('70d 2h');
+  await expect(card(page, 'K-101')).toContainText('No added salt');
+  await expect(card(page, 'K-101')).toContainText('peanuts');
+  await page.getByRole('button', { name: 'In preparation', exact: false }).click();
+  await expect(card(page, 'K-101')).toHaveCount(0);
+  await expect(card(page, 'K-102')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByRole('button', { name: 'Print issues', exact: false }).click();
+  await expect(page.locator('.kitchen-ticket')).toHaveCount(1);
+  await expect(card(page, 'K-101')).toContainText('Printer disconnected');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Station', exact: true }).selectOption('bar');
+  await expect(page.locator('.kitchen-metric strong').first()).toHaveText('1');
+  await expect(card(page, 'K-101')).not.toContainText('Jollof rice');
+  await expect(card(page, 'K-101')).toContainText('1 of 2 lines');
+  await expect(card(page, 'K-101')).toContainText('Ticket actions apply to the whole order.');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search kitchen tickets', exact: true }).fill('salt');
+  await expect(page.locator('.kitchen-ticket')).toHaveCount(1);
+  expect(f.writes).toHaveLength(0);
+});
+test('accept, item progress and whole-ticket handoff use existing endpoints and refresh stages', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  await card(page, 'K-101').getByRole('button', { name: 'Accept ticket', exact: true }).click();
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Start preparing', exact: true }),
+  ).toBeVisible();
+  await card(page, 'K-101').getByRole('button', { name: 'Start preparing', exact: true }).click();
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Mark ready', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('combobox', { name: 'Station', exact: true }).selectOption('hot');
+  await card(page, 'K-101').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(card(page, 'K-101')).toContainText('1 of 1 visible line done');
+  await card(page, 'K-101').getByRole('button', { name: 'Mark ready', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('including items at other stations');
+  await dialog.getByRole('button', { name: 'Mark ticket ready', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(card(page, 'K-101')).toHaveCount(0);
+  expect(f.writes.map((w) => [w.path, w.method, w.body])).toEqual([
+    [`/api/v1/staff/orders/new/accept`, 'POST', {}],
+    [`/api/v1/staff/orders/new/status`, 'PATCH', { status: 'preparing' }],
+    [`/api/v1/staff/orders/new/items/rice/status`, 'PATCH', { status: 'done' }],
+    [`/api/v1/staff/orders/new/status`, 'PATCH', { status: 'ready' }],
+  ]);
+});
+test('reason dialogs validate rejection, preserve errors and restore focus; 86 and re-enable affect availability', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  await card(page, 'K-101').getByRole('button', { name: 'Reject', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Reject ticket', exact: true })).toBeDisabled();
+  await dialog.getByLabel('Reason', { exact: true }).fill('Cannot fulfil this order');
+  f.state.rejectFailure = true;
+  await dialog.getByRole('button', { name: 'Reject ticket', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Ticket changed');
+  await page.keyboard.press('Escape');
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Reject', exact: true }),
+  ).toBeFocused();
+  await card(page, 'K-101').locator('.kitchen-item-options summary').first().click();
+  await card(page, 'K-101').getByRole('button', { name: '86 item', exact: true }).first().click();
+  await dialog.getByLabel('Reason', { exact: true }).fill('Sold out for today');
+  await dialog.getByRole('button', { name: 'Mark unavailable', exact: true }).click();
+  await expect(card(page, 'K-101')).toContainText('Unavailable for new orders');
+  await card(page, 'K-101').getByRole('button', { name: 'Re-enable item', exact: true }).click();
+  await expect(card(page, 'K-101')).not.toContainText('Unavailable for new orders');
+  expect(f.writes.at(-1)?.method).toBe('DELETE');
+});
+test('outlet controls keep pause reasons and timed menu overrides outside the preparation lanes', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  await expect(page.getByRole('button', { name: 'Pause outlet', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Outlet controls', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause outlet', exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Reason', { exact: true })
+    .fill('Equipment maintenance');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Pause ordering', exact: true })
+    .click();
+  await expect(page.locator('.kitchen-outlet-state')).toContainText('Equipment maintenance');
+  await page.getByRole('button', { name: 'Resume outlet', exact: true }).click();
+  await expect(page.locator('.kitchen-outlet-state')).toContainText('Accepting orders');
+  await page.getByRole('combobox', { name: 'Daypart override', exact: true }).selectOption('lunch');
+  await page.getByRole('button', { name: 'Override 4h', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Clear override', exact: true })).toBeVisible();
+  expect(f.writes.at(-1)?.body.daypart).toBe('lunch');
+  expect(new Date(String(f.writes.at(-1)?.body.expiresAt)).getTime() - Date.now()).toBeGreaterThan(
+    3.9 * 3600_000,
+  );
+  await page.getByRole('button', { name: 'Clear override', exact: true }).click();
+  expect(f.writes.at(-1)?.method).toBe('DELETE');
+});
+test('initial and refresh failures remain honest; polling updates lanes and outlet changes reset dialogs', async ({
+  page,
+}) => {
+  await page.clock.install();
+  const f = await setup(page);
+  f.state.failure = true;
+  await page.goto('/kds');
+  await expect(page.getByRole('alert')).toContainText('Ticket counts are unavailable', {
+    timeout: 20000,
+  });
+  await expect(page.locator('.kitchen-metric strong')).toHaveText(['—', '—', '—', '—']);
+  await expect(page.getByText('Kitchen queue is clear', { exact: true })).toHaveCount(0);
+  f.state.failure = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.locator('.kitchen-ticket')).toHaveCount(3);
+  f.state.tickets[0].status = 'accepted';
+  await page.clock.fastForward(16000);
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Start preparing', exact: true }),
+  ).toBeVisible();
+  f.state.failure = true;
+  await page.getByRole('button', { name: 'Refresh kitchen tickets', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('last successful', { timeout: 20000 });
+  await expect(page.locator('.kitchen-ticket')).toHaveCount(3);
+  await expect(
+    card(page, 'K-103').getByRole('button', { name: 'Mark ready', exact: true }),
+  ).toBeDisabled();
+  f.state.failure = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(
+    card(page, 'K-103').getByRole('button', { name: 'Mark ready', exact: true }),
+  ).toBeEnabled();
+  await card(page, 'K-103').getByRole('button', { name: 'Mark ready', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox', { name: 'Outlet', exact: true }).selectOption(secondOutlet);
+  await expect(page).toHaveURL(new RegExp(`outletId=${secondOutlet}`));
+  await expect(page.getByText('Kitchen queue is clear', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(f.writes).toHaveLength(0);
+});
+test('allergy clarification and printer recovery show real outcomes and distinguish read errors', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  const ticket = card(page, 'K-101');
+  await ticket.getByRole('button', { name: 'Retry print', exact: true }).click();
+  await expect(ticket.getByText('Printer disconnected', { exact: true })).toHaveCount(0);
+  f.state.chatFailure = true;
+  await ticket.locator('.kitchen-chat summary').click();
+  await expect(ticket.getByRole('alert')).toContainText('Messages could not be refreshed', {
+    timeout: 20000,
+  });
+  await expect(ticket.getByText('No messages yet.', { exact: true })).toHaveCount(0);
+  f.state.chatFailure = false;
+  await ticket.getByRole('button', { name: 'Retry messages', exact: true }).click();
+  await expect(ticket).toContainText('Please use separate utensils.');
+  await ticket.getByLabel('Reply to guest', { exact: true }).fill('We will use separate utensils.');
+  await ticket.getByRole('button', { name: 'Send reply', exact: true }).click();
+  await expect(ticket.locator('.kitchen-chat-messages')).toContainText(
+    'We will use separate utensils.',
+  );
+  expect(f.writes.at(-1)?.body).toEqual({ body: 'We will use separate utensils.' });
+});
+test('bar role can prepare station items without whole-order, manager or unsupported chat actions', async ({
+  page,
+}) => {
+  const f = await setup(page, 'bar');
+  f.state.tickets = f.state.tickets
+    .map((t) => ({ ...t, items: t.items.filter((i) => i.outletMenuItem.kitchenStation === 'bar') }))
+    .filter((t) => t.items.length);
+  f.state.tickets[0].status = 'accepted';
+  await page.goto('/kds');
+  await expect(page.getByRole('button', { name: 'Outlet controls', exact: true })).toHaveCount(0);
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Start preparing', exact: true }),
+  ).toHaveCount(0);
+  await expect(card(page, 'K-101').locator('.kitchen-chat')).toHaveCount(0);
+  await card(page, 'K-101').getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(card(page, 'K-101')).toContainText('1 of 1 visible line done');
+  expect(f.writes.at(-1)?.path).toContain('/items/juice/status');
+});
+test('offline action waits visibly and synchronizes once without duplicate clicks', async ({
+  page,
+  context,
+}) => {
+  const f = await setup(page);
+  await page.goto('/kds');
+  await expect(card(page, 'K-101')).toBeVisible();
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await card(page, 'K-101').getByRole('button', { name: 'Accept ticket', exact: true }).click();
+  await expect(page.getByText(/1 action saved on this device/)).toBeVisible();
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Accept ticket', exact: true }),
+  ).toBeDisabled();
+  expect(f.writes).toHaveLength(0);
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Start preparing', exact: true }),
+  ).toBeVisible();
+  await expect.poll(() => f.writes.length).toBe(1);
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('hotelqr.kds.offline-actions.v1') ?? '[]'),
+    ),
+  ).toEqual([]);
+});
+test('busy stages paginate independently and printing includes every authorized station', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  const newTicket = f.state.tickets[0];
+  f.state.tickets = [
+    ...Array.from({ length: 26 }, (_, i) => ({
+      ...structuredClone(newTicket),
+      id: `new-${i}`,
+      number: `N-${i}`,
+    })),
+    ...f.state.tickets.slice(1),
+  ];
+  await page.goto('/kds');
+  await expect(card(page, 'K-103')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'New tickets', exact: true }).locator('.kitchen-ticket'),
+  ).toHaveCount(12);
+  await page.getByRole('button', { name: /Show 12 more new tickets/ }).click();
+  await expect(
+    page.getByRole('region', { name: 'New tickets', exact: true }).locator('.kitchen-ticket'),
+  ).toHaveCount(24);
+  await page.getByRole('searchbox', { name: 'Search kitchen tickets', exact: true }).fill('N-25');
+  await expect(card(page, 'N-25')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Station', exact: true }).selectOption('hot');
+  await page.evaluate(() => {
+    window.print = () => {
+      (window as any).__printed = document.querySelector('.kitchen-print-sheet')?.textContent;
+    };
+  });
+  await card(page, 'N-25').getByRole('button', { name: 'Print ticket N-25', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__printed)).toContain('Fresh juice');
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__printed))
+    .toContain('No added salt');
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.kitchen-print-sheet')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Kitchen display', exact: true }),
+  ).toBeHidden();
+  await expect(page.locator('.kitchen-board')).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
+  await expect(page.locator('.kitchen-print-sheet')).toHaveCount(0);
+});
+test('property administrators retain service controls and monitoring without unsupported preparation actions', async ({
+  page,
+}) => {
+  await setup(page, 'property_admin');
+  await page.goto('/kds');
+  await expect(card(page, 'K-101')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Outlet controls', exact: true })).toBeVisible();
+  await expect(
+    card(page, 'K-103').getByRole('button', { name: 'Mark ready', exact: true }),
+  ).toHaveCount(0);
+  await expect(card(page, 'K-103').getByRole('button', { name: 'Done', exact: true })).toHaveCount(
+    0,
+  );
+  await card(page, 'K-101').locator('.kitchen-item-options summary').first().click();
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: '86 item', exact: true }).first(),
+  ).toBeDisabled();
+  await expect(
+    card(page, 'K-101').getByRole('button', { name: 'Retry print', exact: true }),
+  ).toBeEnabled();
+});
+for (const theme of STAFF_PORTAL_THEMES)
+  test(`${theme.id}: Kitchen theme, actions and queue fit desktop, tablet, phone and landscape`, async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const f = await setup(page);
+    f.state.theme = theme.id;
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto('/kds');
+    await expect(card(page, 'K-101')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme.id);
+    for (const [width, height] of [
+      [1920, 1080],
+      [1440, 1000],
+      [1024, 900],
+      [768, 1024],
+      [390, 844],
+      [320, 568],
+      [844, 390],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await fits(page);
+      await page.getByRole('button', { name: 'Grid', exact: true }).click();
+      await expect(card(page, 'K-103')).toBeVisible();
+      await fits(page);
+      await page.getByRole('button', { name: 'Board', exact: true }).click();
+      await card(page, 'K-101').getByRole('button', { name: 'Reject', exact: true }).click();
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toBeVisible();
+      await dialog.getByLabel('Reason', { exact: true }).fill('Review preparation availability');
+      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if ([1440, 320].includes(width)) {
+        expect(
+          (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+            .violations,
+        ).toEqual([]);
+      }
+      await page.keyboard.press('Escape');
+      await expect(
+        card(page, 'K-101').getByRole('button', { name: 'Reject', exact: true }),
+      ).toBeFocused();
+      if ([1440, 390, 320].includes(width)) {
+        await page.evaluate(() => {
+          (document.activeElement as HTMLElement)?.blur();
+          scrollTo(0, 0);
+        });
+        if (process.env.KITCHEN_SCREENSHOTS)
+          await page.screenshot({
+            path: `${process.env.KITCHEN_SCREENSHOTS}/${theme.id}-${process.env.STAFF_DESIGN_BROWSER ?? 'chromium'}-${width}.png`,
+            fullPage: width === 1440,
+          });
+      }
+      if ([1440, 390].includes(width)) {
+        expect(
+          (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())
+            .violations,
+        ).toEqual([]);
+      }
+    }
+    expect(errors).toEqual([]);
+    expect(f.writes).toHaveLength(0);
+  });

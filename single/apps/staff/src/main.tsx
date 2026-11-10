@@ -27,6 +27,7 @@ import './sage-auth.css';
 import './ivory-auth.css';
 import './hub-auth.css';
 import './overview.css';
+import './kitchen.css';
 import { initializeStaffAppearance } from './lib/appearance.js';
 import { StaffI18nProvider } from './lib/i18n.js';
 

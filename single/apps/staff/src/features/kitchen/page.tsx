@@ -1,0 +1,863 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  ArrowDownWideNarrow,
+  Check,
+  ChefHat,
+  ClipboardList,
+  Columns3,
+  Grid2X2,
+  Inbox,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShieldAlert,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { Route } from '../../routes/kds.js';
+import { api, ApiError } from '../../lib/api.js';
+import { currentUser } from '../../lib/auth.js';
+import { connectStaffRealtime } from '../../lib/realtime.js';
+import { useWorkspaceScope } from '../../lib/workspace-scope.js';
+import {
+  parseOfflineQueue,
+  replayOfflineQueue,
+  serializeOfflineQueue,
+  type OfflineOperation,
+} from '../../lib/offline-queue.js';
+import { createRequestId } from '../../lib/request-id.js';
+import { KitchenActionDialog } from './dialog.js';
+import { KitchenPrintSheet, KitchenTicket } from './ticket.js';
+import {
+  ageMinutes,
+  duration,
+  hasAllergy,
+  hasPrintIssue,
+  outletName,
+  stations,
+  type KitchenCommand,
+  type KitchenPrompt,
+  type KitchenStation,
+  type Outlet,
+  type Ticket,
+} from './types.js';
+const queueKey = 'hotelqr.kds.offline-actions.v1';
+const stages = [
+  { id: 'placed', title: 'New tickets', description: 'Review and accept', icon: Inbox },
+  {
+    id: 'accepted',
+    title: 'Accepted',
+    description: 'Waiting for preparation',
+    icon: ClipboardList,
+  },
+  { id: 'preparing', title: 'Preparing', description: 'Finish and hand off', icon: ChefHat },
+];
+type Focus = 'all' | 'allergy' | 'printer';
+export function KitchenPage() {
+  const requestedOutlet = Route.useSearch().outletId,
+    navigate = Route.useNavigate(),
+    client = useQueryClient();
+  const [outletId, setOutletId] = useState(''),
+    [station, setStation] = useState<'all' | KitchenStation>('all');
+  const [focus, setFocus] = useState<Focus>('all'),
+    [search, setSearch] = useState(''),
+    [stage, setStage] = useState('all');
+  const [sort, setSort] = useState('oldest'),
+    [limit, setLimit] = useState(12),
+    [view, setView] = useState<'board' | 'grid'>('board');
+  const [queuedCount, setQueuedCount] = useState(0),
+    [syncingQueue, setSyncingQueue] = useState(false),
+    [queueError, setQueueError] = useState('');
+  const [now, setNow] = useState(Date.now()),
+    [online, setOnline] = useState(navigator.onLine),
+    [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false),
+    [overrideDaypart, setOverrideDaypart] = useState('dinner');
+  const [prompt, setPrompt] = useState<KitchenPrompt | null>(null),
+    [notice, setNotice] = useState(''),
+    [printTicket, setPrintTicket] = useState<Ticket | null>(null);
+  useEffect(() => {
+    const done = () => setPrintTicket(null);
+    window.addEventListener('afterprint', done);
+    return () => window.removeEventListener('afterprint', done);
+  }, []);
+  const outlets = useQuery({
+    queryKey: ['staff-outlets'],
+    queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
+  });
+  useEffect(() => {
+    if (requestedOutlet && outlets.data?.some((outlet) => outlet.id === requestedOutlet))
+      setOutletId(requestedOutlet);
+    else if (!outlets.data?.some((outlet) => outlet.id === outletId))
+      setOutletId(outlets.data?.[0]?.id ?? '');
+  }, [requestedOutlet, outlets.data]);
+  useEffect(() => {
+    setPrompt(null);
+    setNotice('');
+    setLimit(12);
+    setControlsOpen(false);
+  }, [outletId]);
+  useEffect(() => {
+    setLimit(12);
+  }, [station, stage, focus, search, sort]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    const network = () => {
+      setOnline(navigator.onLine);
+      if (!navigator.onLine) setRealtimeConnected(false);
+    };
+    window.addEventListener('online', network);
+    window.addEventListener('offline', network);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', network);
+      window.removeEventListener('offline', network);
+    };
+  }, []);
+  const tickets = useQuery({
+    queryKey: ['kds', outletId],
+    queryFn: () => api<Ticket[]>(`/api/v1/staff/outlet/${outletId}/kds`),
+    enabled: Boolean(outletId),
+    refetchInterval: 15_000,
+  });
+  useEffect(() => {
+    if (!outletId) return;
+    setRealtimeConnected(false);
+    const socket = connectStaffRealtime();
+    const refresh = () => void client.invalidateQueries({ queryKey: ['kds', outletId] });
+    socket.on('order.new', refresh);
+    socket.on('order.updated', refresh);
+    socket.on('order.cancelled', refresh);
+    socket.on('allergy.message', (message: { orderId: string }) => {
+      void client.invalidateQueries({ queryKey: ['allergy-chat', message.orderId] });
+    });
+    socket.on('connect', () => {
+      socket.emit('join', { room: `kitchen:${outletId}` });
+      setRealtimeConnected(true);
+      refresh();
+    });
+    socket.on('disconnect', () => setRealtimeConnected(false));
+    return () => {
+      socket.disconnect();
+    };
+  }, [client, outletId]);
+  async function syncQueue() {
+    if (!navigator.onLine) return;
+    setSyncingQueue(true);
+    setQueueError('');
+    try {
+      const remaining = await flushQueue();
+      setQueuedCount(remaining);
+      if (remaining)
+        setQueueError(
+          'Some saved actions could not be sent. Review your connection and retry; do not repeat those actions.',
+        );
+      await client.invalidateQueries({ queryKey: ['kds'] });
+      await client.invalidateQueries({ queryKey: ['staff-outlets'] });
+    } catch {
+      setQueueError(
+        'Saved actions could not be synchronized. Retry when the connection is available.',
+      );
+    } finally {
+      setSyncingQueue(false);
+    }
+  }
+  useEffect(() => {
+    setQueuedCount(readQueue().length);
+    const flush = () => {
+      if (readQueue().length) void syncQueue();
+    };
+    window.addEventListener('online', flush);
+    flush();
+    return () => window.removeEventListener('online', flush);
+  }, [client]);
+  const action = useMutation({
+    networkMode: 'always',
+    mutationFn: ({ path, method = 'POST', body }: KitchenCommand) => {
+      const enqueue = () => {
+        const queue = readQueue();
+        if (queue.length >= 100)
+          throw new Error('Offline storage is full. Synchronize saved actions before continuing.');
+        queue.push({
+          id: createRequestId(),
+          path,
+          method,
+          body,
+          queuedAt: new Date().toISOString(),
+        });
+        writeQueue(queue);
+        setQueuedCount(queue.length);
+        return { queued: true };
+      };
+      if (!navigator.onLine) return Promise.resolve(enqueue());
+      return api(path, { method, body: body ? JSON.stringify(body) : undefined }).catch((error) => {
+        if (error instanceof ApiError && navigator.onLine) throw error;
+        return enqueue();
+      });
+    },
+    onSuccess: async (result) => {
+      setNotice(
+        result && typeof result === 'object' && 'queued' in result
+          ? 'Action saved on this device. It will be sent when the connection returns.'
+          : 'Update saved. The queue has been refreshed.',
+      );
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['kds', outletId] }),
+        client.invalidateQueries({ queryKey: ['staff-outlets'] }),
+      ]);
+    },
+  });
+  const selected = outlets.data?.find((outlet) => outlet.id === outletId);
+  useWorkspaceScope({
+    propertyId: selected?.propertyId,
+    outletId: selected?.id,
+    outletName: selected ? outletName(selected) : undefined,
+  });
+  const assignments = (currentUser()?.roles ?? []).filter(
+    (role) =>
+      (role.role === 'group_admin' && !role.outletId) ||
+      (role.propertyId === selected?.propertyId && (!role.outletId || role.outletId === outletId)),
+  );
+  const canPause = assignments.some((role) =>
+    ['manager', 'property_admin', 'group_admin'].includes(role.role),
+  );
+  const canAdvance = assignments.some((role) =>
+    ['kitchen', 'manager', 'group_admin'].includes(role.role),
+  );
+  const canPrepare = assignments.some((role) =>
+    ['kitchen', 'bar', 'manager', 'group_admin'].includes(role.role),
+  );
+  const canSupport = assignments.some((role) =>
+    ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role.role),
+  );
+  const hasSnapshot = Boolean(tickets.data),
+    busy =
+      action.isPending ||
+      syncingQueue ||
+      queuedCount > 0 ||
+      tickets.isError ||
+      outlets.isError ||
+      !hasSnapshot;
+  const stationTickets = useMemo(
+    () =>
+      (tickets.data ?? [])
+        .map((ticket) => ({
+          ticket,
+          items:
+            station === 'all'
+              ? ticket.items
+              : ticket.items.filter((item) => item.outletMenuItem.kitchenStation === station),
+        }))
+        .filter((entry) => entry.items.length),
+    [tickets.data, station],
+  );
+  const matching = stationTickets.filter(
+    ({ ticket, items }) =>
+      (stage === 'all' ||
+        (stage === 'in_progress' ? ticket.status !== 'placed' : ticket.status === stage)) &&
+      (focus === 'all' ||
+        (focus === 'allergy' ? hasAllergy({ ...ticket, items }) : hasPrintIssue(ticket))) &&
+      (!search.trim() ||
+        `${ticket.number} ${ticket.notes ?? ''} ${items.map((item) => `${item.menuItemSnapshot.name ?? ''} ${item.menuItemSnapshot.notes ?? ''}`).join(' ')}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase())),
+  );
+  matching.sort(
+    (a, b) =>
+      (sort === 'newest' ? -1 : 1) *
+      (new Date(a.ticket.placedAt).getTime() - new Date(b.ticket.placedAt).getTime()),
+  );
+  const oldCount = stationTickets.filter(
+    ({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 1440,
+  ).length;
+  const allergyCount = stationTickets.filter(({ ticket, items }) =>
+    hasAllergy({ ...ticket, items }),
+  ).length;
+  const printCount = stationTickets.filter(({ ticket }) => hasPrintIssue(ticket)).length;
+  const currentOverride =
+    selected?.daypartOverride &&
+    selected.daypartOverrideUntil &&
+    new Date(selected.daypartOverrideUntil).getTime() > now;
+  const clearFilters = () => {
+    setSearch('');
+    setStage('all');
+    setFocus('all');
+    setStation('all');
+    setLimit(12);
+  };
+  const run = (command: KitchenCommand) => {
+    setNotice('');
+    action.mutate(command);
+  };
+  const refresh = () => {
+    void outlets.refetch();
+    if (outletId) void tickets.refetch();
+  };
+  return (
+    <main className="staff-page kitchen-page">
+      <header className="staff-page__header">
+        <div>
+          <span className="staff-eyebrow">Kitchen workspace</span>
+          <h1>Kitchen display</h1>
+          <p>A clear queue for every station, from acceptance to handoff.</p>
+        </div>
+        <div className="kitchen-header-actions">
+          <span className={`kitchen-connection${!online || tickets.isError ? ' is-warning' : ''}`}>
+            {online ? <Wifi aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+            {!online
+              ? 'Offline'
+              : tickets.isError
+                ? 'Refresh needed'
+                : realtimeConnected
+                  ? 'Live updates'
+                  : 'Polling · 15s'}
+          </span>
+          <button
+            className="kitchen-button"
+            aria-label="Refresh kitchen tickets"
+            disabled={outlets.isFetching || tickets.isFetching || syncingQueue}
+            onClick={refresh}
+          >
+            <RefreshCw aria-hidden="true" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+      <section className="kitchen-scope" aria-label="Kitchen scope">
+        <label>
+          Outlet
+          <select
+            value={outletId}
+            disabled={!outlets.data?.length || action.isPending || syncingQueue}
+            onChange={(event) => {
+              setOutletId(event.target.value);
+              void navigate({
+                search: { outletId: event.target.value },
+                replace: true,
+                resetScroll: false,
+              });
+            }}
+          >
+            {!outlets.data?.length && (
+              <option value="">
+                {outlets.isPending ? 'Loading outlets…' : 'No accessible outlets'}
+              </option>
+            )}
+            {outlets.data?.map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>
+                {outletName(outlet)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Station
+          <select
+            value={station}
+            onChange={(event) => setStation(event.target.value as 'all' | KitchenStation)}
+          >
+            {stations.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div
+          className={`kitchen-outlet-state${selected && !selected.isAcceptingOrders ? ' is-paused' : ''}`}
+        >
+          <span aria-hidden="true" />
+          <div>
+            <strong>
+              {selected
+                ? selected.isAcceptingOrders
+                  ? 'Accepting orders'
+                  : 'Ordering paused'
+                : 'Select an outlet'}
+            </strong>
+            <small>
+              {selected && !selected.isAcceptingOrders
+                ? (selected.pausedReason ?? 'Existing tickets remain active')
+                : 'Released tickets for this outlet'}
+            </small>
+          </div>
+        </div>
+        {selected && canPause && (
+          <button
+            className="kitchen-button"
+            onClick={() => setControlsOpen(!controlsOpen)}
+            aria-expanded={controlsOpen}
+            aria-controls="kitchen-service-controls"
+          >
+            <Settings2 aria-hidden="true" />
+            Outlet controls
+          </button>
+        )}
+      </section>
+      {controlsOpen && selected && canPause && (
+        <section
+          className="kitchen-controls"
+          id="kitchen-service-controls"
+          aria-label="Outlet service controls"
+        >
+          <div>
+            <h2>Service availability</h2>
+            <p>Pausing stops new orders. Existing tickets remain in preparation.</p>
+            <button
+              className="kitchen-button"
+              disabled={busy}
+              onClick={() =>
+                selected.isAcceptingOrders
+                  ? setPrompt({
+                      title: 'Pause outlet ordering',
+                      description: `Pause new orders for ${outletName(selected)}. Guests will see the reason you enter.`,
+                      confirm: 'Pause ordering',
+                      reason: true,
+                      danger: true,
+                      path: `/api/v1/staff/outlet/${outletId}/pause`,
+                    })
+                  : run({ path: `/api/v1/staff/outlet/${outletId}/pause`, method: 'DELETE' })
+              }
+            >
+              {selected.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
+            </button>
+          </div>
+          <div>
+            <h2>Menu availability override</h2>
+            <p>
+              {currentOverride
+                ? `${selected.daypartOverride?.replaceAll('_', ' ')} override until ${new Date(selected.daypartOverrideUntil!).toLocaleString()}.`
+                : 'The automatic menu schedule is active.'}
+            </p>
+            <div className="kitchen-daypart">
+              <label>
+                Daypart override
+                <select
+                  value={overrideDaypart}
+                  onChange={(event) => setOverrideDaypart(event.target.value)}
+                >
+                  {['breakfast', 'lunch', 'dinner', 'late_night', 'all_day'].map((value) => (
+                    <option key={value} value={value}>
+                      {value.replaceAll('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="kitchen-button"
+                disabled={busy}
+                onClick={() =>
+                  run({
+                    path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                    method: 'PATCH',
+                    body: {
+                      daypart: overrideDaypart,
+                      expiresAt: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
+                    },
+                  })
+                }
+              >
+                Override 4h
+              </button>
+              {selected.daypartOverride && (
+                <button
+                  className="kitchen-button"
+                  disabled={busy}
+                  onClick={() =>
+                    run({
+                      path: `/api/v1/staff/outlet/${outletId}/daypart-override`,
+                      method: 'DELETE',
+                    })
+                  }
+                >
+                  Clear override
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+      {requestedOutlet &&
+        outlets.data &&
+        !outlets.data.some((outlet) => outlet.id === requestedOutlet) && (
+          <p className="kitchen-feedback is-warning" role="status">
+            The requested outlet is not accessible.{' '}
+            {selected ? `Showing ${outletName(selected)}.` : 'Choose an available outlet.'}
+          </p>
+        )}
+      {(outlets.isError || tickets.isError) && (
+        <p className="kitchen-feedback is-error" role="alert">
+          {outlets.isError
+            ? 'Outlets could not be refreshed.'
+            : 'Kitchen tickets could not be refreshed.'}{' '}
+          {hasSnapshot
+            ? 'The last successful ticket snapshot is shown. Actions are paused until a successful refresh.'
+            : 'Ticket counts are unavailable; try again.'}
+          <button className="kitchen-button" onClick={refresh}>
+            Retry
+          </button>
+        </p>
+      )}
+      {(!online || queuedCount > 0 || queueError) && (
+        <div className="kitchen-feedback is-warning" role="status">
+          <WifiOff aria-hidden="true" />
+          <span>
+            {queuedCount
+              ? `${queuedCount} action${queuedCount === 1 ? '' : 's'} saved on this device. Waiting to synchronize; do not repeat these actions.`
+              : 'You are offline. The last available snapshot is shown; new actions will be saved on this device.'}
+            {queueError && ` ${queueError}`}
+          </span>
+          {online && queuedCount > 0 && (
+            <button
+              className="kitchen-button"
+              disabled={syncingQueue}
+              onClick={() => void syncQueue()}
+            >
+              {syncingQueue ? 'Synchronizing…' : 'Retry saved actions'}
+            </button>
+          )}
+        </div>
+      )}
+      {notice && (
+        <p className="kitchen-feedback is-success" role="status">
+          <Check aria-hidden="true" />
+          {notice}
+        </p>
+      )}
+      {action.error && !prompt && (
+        <p className="kitchen-feedback is-error" role="alert">
+          {action.error.message}
+        </p>
+      )}
+      {outlets.isPending || (outletId && tickets.isPending) ? (
+        <div className="kitchen-empty" role="status">
+          <RefreshCw aria-hidden="true" />
+          <h2>Loading kitchen tickets…</h2>
+          <p>Getting the latest service snapshot.</p>
+        </div>
+      ) : !outlets.isError && !outlets.data?.length ? (
+        <div className="kitchen-empty">
+          <ChefHat aria-hidden="true" />
+          <h2>No assigned kitchen</h2>
+          <p>Contact your hotel administrator to review your outlet access.</p>
+        </div>
+      ) : (
+        <>
+          <section className="kitchen-metrics" aria-label="Kitchen ticket summary">
+            {[
+              {
+                title: 'Active tickets',
+                value: stationTickets.length,
+                detail: 'In the selected station scope',
+                icon: ClipboardList,
+                select: () => {
+                  setStage('all');
+                  setFocus('all');
+                },
+              },
+              {
+                title: 'New tickets',
+                value: stationTickets.filter(({ ticket }) => ticket.status === 'placed').length,
+                detail: 'Waiting for acceptance',
+                icon: Inbox,
+                select: () => {
+                  setStage('placed');
+                  setFocus('all');
+                },
+              },
+              {
+                title: 'In preparation',
+                value: stationTickets.filter(({ ticket }) => ticket.status !== 'placed').length,
+                detail: 'Accepted and preparing',
+                icon: ChefHat,
+                select: () => {
+                  setStage('in_progress');
+                  setFocus('all');
+                },
+              },
+              {
+                title: 'Allergy flagged',
+                value: allergyCount,
+                detail: 'Review instructions carefully',
+                icon: ShieldAlert,
+                select: () => {
+                  setFocus('allergy');
+                  setStage('all');
+                },
+              },
+            ].map((metric) => (
+              <button
+                key={metric.title}
+                className="kitchen-metric"
+                disabled={!hasSnapshot}
+                onClick={metric.select}
+              >
+                <span>
+                  {metric.title}
+                  <metric.icon aria-hidden="true" />
+                </span>
+                <strong>{hasSnapshot ? metric.value : '—'}</strong>
+                <small>{metric.detail}</small>
+              </button>
+            ))}
+          </section>
+          {oldCount > 0 && (
+            <p className="kitchen-feedback is-warning">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {oldCount} ticket{oldCount === 1 ? ' has' : 's have'} been open for at least 24
+                hours. Review these unresolved records; elapsed time is not a preparation target.
+              </span>
+            </p>
+          )}
+          <section className="kitchen-queue" aria-labelledby="kitchen-queue-title">
+            <header>
+              <div>
+                <h2 id="kitchen-queue-title">Preparation queue</h2>
+                <p>
+                  {hasSnapshot
+                    ? `${stationTickets.length} active tickets · ${station === 'all' ? 'All stations' : stations.find(([id]) => id === station)?.[1]}`
+                    : 'Waiting for a successful snapshot'}
+                  {hasSnapshot &&
+                    ` · Updated ${new Date(tickets.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+                </p>
+              </div>
+              <div className="kitchen-view" role="group" aria-label="Ticket layout">
+                <button
+                  className="kitchen-button"
+                  aria-pressed={view === 'board'}
+                  onClick={() => setView('board')}
+                >
+                  <Columns3 aria-hidden="true" />
+                  Board
+                </button>
+                <button
+                  className="kitchen-button"
+                  aria-pressed={view === 'grid'}
+                  onClick={() => setView('grid')}
+                >
+                  <Grid2X2 aria-hidden="true" />
+                  Grid
+                </button>
+              </div>
+            </header>
+            <div className="kitchen-toolbar">
+              <label className="kitchen-search">
+                <Search aria-hidden="true" />
+                <span className="kitchen-sr-only">Search kitchen tickets</span>
+                <input
+                  type="search"
+                  value={search}
+                  placeholder="Search ticket, item or note…"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <label>
+                <span className="kitchen-sr-only">Ticket stage</span>
+                <select
+                  aria-label="Ticket stage"
+                  value={stage}
+                  onChange={(event) => setStage(event.target.value)}
+                >
+                  <option value="all">All stages</option>
+                  <option value="in_progress">Accepted &amp; preparing</option>
+                  {stages.map((stage) => (
+                    <option key={stage.id} value={stage.id}>
+                      {stage.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <ArrowDownWideNarrow aria-hidden="true" />
+                <span className="kitchen-sr-only">Sort tickets</span>
+                <select
+                  aria-label="Sort tickets"
+                  value={sort}
+                  onChange={(event) => setSort(event.target.value)}
+                >
+                  <option value="oldest">Oldest first</option>
+                  <option value="newest">Newest first</option>
+                </select>
+              </label>
+            </div>
+            <div className="kitchen-filters" role="group" aria-label="Ticket attention filters">
+              {[
+                ['all', 'All tickets', stationTickets.length],
+                ['allergy', 'Allergy flagged', allergyCount],
+                ['printer', 'Print issues', printCount],
+              ].map(([id, label, count]) => (
+                <button
+                  key={id}
+                  className="kitchen-button"
+                  aria-pressed={focus === id}
+                  onClick={() => setFocus(id as Focus)}
+                >
+                  {label}
+                  <span>{hasSnapshot ? count : '—'}</span>
+                </button>
+              ))}
+              {(search || stage !== 'all' || focus !== 'all' || station !== 'all') && (
+                <button className="kitchen-button kitchen-clear" onClick={clearFilters}>
+                  <X aria-hidden="true" />
+                  Clear filters
+                </button>
+              )}
+            </div>
+            <p className="kitchen-result-count" role="status">
+              {hasSnapshot
+                ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${stationTickets.length ? ` · Oldest ticket ${duration(Math.max(0, ...stationTickets.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
+                : 'Ticket data unavailable'}{' '}
+              · Refreshes every 15 seconds. Ready tickets leave this queue.
+            </p>
+            {hasSnapshot && !matching.length ? (
+              <div className="kitchen-empty">
+                <ChefHat aria-hidden="true" />
+                <h3>
+                  {stationTickets.length
+                    ? 'No tickets match these filters'
+                    : 'Kitchen queue is clear'}
+                </h3>
+                <p>
+                  {stationTickets.length
+                    ? 'Try a different station, stage or search.'
+                    : 'New released orders will appear here automatically.'}
+                </p>
+                {stationTickets.length > 0 && (
+                  <button className="kitchen-button" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              hasSnapshot && (
+                <div className={`kitchen-board is-${view}`}>
+                  {(view === 'board'
+                    ? stages
+                    : [{ id: 'all', title: 'All tickets', description: '', icon: ClipboardList }]
+                  )
+                    .filter(
+                      (lane) =>
+                        stage === 'all' ||
+                        view === 'grid' ||
+                        (stage === 'in_progress' ? lane.id !== 'placed' : lane.id === stage),
+                    )
+                    .map((lane) => {
+                      const entries = matching.filter(
+                        ({ ticket }) => lane.id === 'all' || ticket.status === lane.id,
+                      );
+                      return (
+                        <section
+                          className={`kitchen-lane is-${lane.id}`}
+                          key={lane.id}
+                          aria-label={lane.title}
+                        >
+                          <header>
+                            <div>
+                              <lane.icon aria-hidden="true" />
+                              <h3>{lane.title}</h3>
+                              <strong>{entries.length}</strong>
+                            </div>
+                            {view === 'board' && <p>{lane.description}</p>}
+                          </header>
+                          <div className="kitchen-lane-tickets">
+                            {entries.slice(0, limit).map(({ ticket, items }) => (
+                              <KitchenTicket
+                                key={ticket.id}
+                                ticket={ticket}
+                                items={items}
+                                station={station}
+                                now={now}
+                                busy={busy}
+                                canAdvance={canAdvance}
+                                canPrepare={canPrepare}
+                                canSupport={canSupport}
+                                run={run}
+                                prompt={setPrompt}
+                                print={() => {
+                                  setPrintTicket(ticket);
+                                  requestAnimationFrame(() => window.print());
+                                }}
+                              />
+                            ))}
+                            {entries.length > limit && (
+                              <button
+                                className="kitchen-button kitchen-load-more"
+                                onClick={() => setLimit(limit + 12)}
+                              >
+                                Show {Math.min(12, entries.length - limit)} more{' '}
+                                {lane.id === 'all' ? 'tickets' : lane.title.toLowerCase()} (
+                                {entries.length - limit} remaining)
+                              </button>
+                            )}
+                            {!entries.length && view === 'board' && (
+                              <p className="kitchen-lane-empty">No {lane.title.toLowerCase()}</p>
+                            )}
+                          </div>
+                        </section>
+                      );
+                    })}
+                </div>
+              )
+            )}
+          </section>
+        </>
+      )}
+      {prompt && (
+        <KitchenActionDialog
+          prompt={prompt}
+          close={() => {
+            setPrompt(null);
+            action.reset();
+          }}
+          busy={busy}
+          submitting={action.isPending}
+          invalid={
+            !selected ||
+            Boolean(
+              prompt.ticketId && !tickets.data?.some((ticket) => ticket.id === prompt.ticketId),
+            )
+          }
+          run={(command) => action.mutateAsync(command)}
+        />
+      )}
+      {printTicket && (
+        <KitchenPrintSheet
+          ticket={printTicket}
+          outlet={selected ? outletName(selected) : 'Kitchen'}
+        />
+      )}
+    </main>
+  );
+}
+function readQueue(): OfflineOperation[] {
+  try {
+    return parseOfflineQueue(localStorage.getItem(queueKey));
+  } catch {
+    return [];
+  }
+}
+function writeQueue(queue: OfflineOperation[]) {
+  localStorage.setItem(queueKey, serializeOfflineQueue(queue));
+}
+let flushing: Promise<number> | undefined;
+function flushQueue(): Promise<number> {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    if (!navigator.onLine) return readQueue().length;
+    const { remaining } = await replayOfflineQueue(readQueue(), async (operation) => {
+      await api(operation.path, {
+        method: operation.method,
+        body: operation.body ? JSON.stringify(operation.body) : undefined,
+      });
+    });
+    writeQueue(remaining);
+    return remaining.length;
+  })().finally(() => {
+    flushing = undefined;
+  });
+  return flushing;
+}
