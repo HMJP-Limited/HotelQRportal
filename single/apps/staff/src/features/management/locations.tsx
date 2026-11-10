@@ -77,7 +77,7 @@ export function OutletsPage() {
       />
       <Panel
         title="Outlet directory"
-        description="Configure each service location, its ordering limits and lead time. Live order availability is managed in the Manager workspace."
+        description="Configure each service location, its ordering limits and lead time. Live order availability is managed in the Kitchen workspace."
         actions={
           <Drawer title="Add outlet" modern disabled={!online}>
             <OutletForm />
@@ -168,7 +168,7 @@ export function OutletsPage() {
                 {o.status === 'inactive'
                   ? 'Inactive outlet. Its saved configuration and history are retained.'
                   : o.isAcceptingOrders === false
-                    ? 'Ordering is paused. Review live availability in Manager.'
+                    ? 'Ordering is paused. Review service controls in Kitchen.'
                     : 'Manage the menu and destinations for this service location.'}
               </p>
               <footer>
