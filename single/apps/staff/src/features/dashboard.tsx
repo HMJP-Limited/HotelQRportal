@@ -17,6 +17,7 @@ import {
   Store,
   UtensilsCrossed,
   X,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
@@ -33,6 +34,7 @@ interface Outlet {
 interface Property {
   id: string;
   name: string;
+  timeZone?: string;
 }
 interface LiveOrder {
   id: string;
@@ -40,6 +42,7 @@ interface LiveOrder {
   outletId: string;
   status: string;
   ageSeconds: number;
+  placedAt?: string;
   sla: 'on_track' | 'at_risk' | 'breached';
   outlet: { nameI18n: Record<string, string> };
   room?: { number: string } | null;
@@ -64,6 +67,27 @@ const destination = (order: LiveOrder) =>
 const itemCount = (order: LiveOrder) => order.items.reduce((n, item) => n + item.quantity, 0);
 const itemSummary = (order: LiveOrder) =>
   `${itemCount(order)} ${itemCount(order) === 1 ? 'item' : 'items'}`;
+export function orderDuration(seconds: number) {
+  const minutes = Math.floor(Math.max(0, Number.isFinite(seconds) ? seconds : 0) / 60);
+  if (minutes >= 1440)
+    return `${Math.floor(minutes / 1440)}d ${Math.floor((minutes % 1440) / 60)}h`;
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return `${minutes} min`;
+}
+const stageName = (status: string) =>
+  status.replaceAll('_', ' ').replace(/^./, (char) => char.toUpperCase());
+function propertyDate(timeZone?: string) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      ...(timeZone ? { timeZone } : {}),
+    }).format(new Date());
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(new Date());
+  }
+}
 const lanes = [
   {
     name: 'New & accepted',
@@ -82,9 +106,8 @@ export function DashboardPage() {
   const user = currentUser();
   const appearance = useStaffAppearance();
   const design = staffPortalDesign(appearance.data?.theme);
-  const slate = design.id === 'slate_operations';
   const graphite = design.id === 'graphite_night';
-  const quickOutletFilters = slate || graphite;
+  const quickOutletFilters = true;
   const roles = user?.roles ?? [];
   const owner = roles.some((r) => r.role === 'group_admin' && !r.outletId);
   const admin = owner || roles.some((r) => r.role === 'property_admin');
@@ -108,18 +131,21 @@ export function DashboardPage() {
   const [search, setSearch] = useState('');
   const [outletFilter, setOutletFilter] = useState('all');
   const [limit, setLimit] = useState(12);
+  const [sort, setSort] = useState<'oldest' | 'priority' | 'newest'>('oldest');
   const [selectedOrder, setSelectedOrder] = useState<LiveOrder | null>(null);
   const propertyOptions = admin
     ? (properties.data ?? [])
     : [...new Set((outlets.data ?? []).map((o) => o.propertyId))].map((id) => ({
         id,
-        name: outletName(outlets.data!.find((o) => o.propertyId === id)!),
+        name: `Assigned property ${id.slice(0, 8)}`,
+        timeZone: undefined as string | undefined,
       }));
   const propertyId = propertyOptions.some((p) => p.id === selection)
     ? selection
     : (propertyOptions[0]?.id ?? '');
   const propertyName = propertyOptions.find((p) => p.id === propertyId)?.name;
-  useWorkspaceScope({ propertyId, propertyName: admin ? propertyName : undefined });
+  const timeZone = propertyOptions.find((p) => p.id === propertyId)?.timeZone;
+  useEffect(() => setSelectedOrder(null), [propertyId]);
   const canReadLive = Boolean(propertyId && (owner || operationalPropertyIds.has(propertyId)));
   const board = useQuery({
     queryKey: ['dashboard-live', user?.id, propertyId],
@@ -129,8 +155,18 @@ export function DashboardPage() {
     refetchOnWindowFocus: true,
   });
   const propertyOutlets = (outlets.data ?? []).filter((o) => o.propertyId === propertyId);
-  const orders = board.data?.activeOrders ?? [];
+  const snapshot = board.data?.propertyId === propertyId ? board.data : undefined;
+  const orders = snapshot?.activeOrders ?? [];
   const scopedOutlet = propertyOutlets.some((o) => o.id === outletFilter) ? outletFilter : 'all';
+  useWorkspaceScope({
+    propertyId,
+    propertyName: admin ? propertyName : undefined,
+    outletId: scopedOutlet === 'all' ? undefined : scopedOutlet,
+    outletName:
+      scopedOutlet === 'all'
+        ? undefined
+        : outletName(propertyOutlets.find((o) => o.id === scopedOutlet)!),
+  });
   const scopedOrders = orders.filter((o) => scopedOutlet === 'all' || o.outletId === scopedOutlet);
   const atRisk = scopedOrders
     .filter((o) => o.sla !== 'on_track')
@@ -152,6 +188,15 @@ export function DashboardPage() {
         `${o.number} ${destination(o)} ${outletName(o.outlet)} ${o.items.map((i) => i.menuItemSnapshot.name ?? '').join(' ')}`
           .toLocaleLowerCase()
           .includes(query)),
+  );
+  matching.sort((a, b) =>
+    sort === 'newest'
+      ? a.ageSeconds - b.ageSeconds
+      : sort === 'priority'
+        ? Number(b.sla === 'breached') - Number(a.sla === 'breached') ||
+          Number(b.sla === 'at_risk') - Number(a.sla === 'at_risk') ||
+          b.ageSeconds - a.ageSeconds
+        : b.ageSeconds - a.ageSeconds,
   );
   // Give every service lane its own visible allowance so a busy new-order queue
   // cannot hide ready deliveries behind the first twelve records.
@@ -177,13 +222,28 @@ export function DashboardPage() {
           ? 'Service console'
           : 'Operations overview';
   const headline = design.id === 'concierge' ? 'A thoughtful service starts here.' : title;
-  const review = () => {
-    changeFilter('Attention');
-    document
-      .getElementById('dashboard-orders')
-      ?.scrollIntoView({ block: 'start', behavior: 'auto' });
+  const hasSnapshot = Boolean(snapshot);
+  const scopeLoading = outlets.isPending || (admin && properties.isPending);
+  const scopeError = outlets.isError || (admin && properties.isError);
+  const olderOrders = scopedOrders.filter((order) => order.ageSeconds >= 86400).length;
+  const selectedCurrent = selectedOrder
+    ? (orders.find((order) => order.id === selectedOrder.id) ?? selectedOrder)
+    : null;
+  const selectedMissing = Boolean(
+    selectedOrder &&
+    hasSnapshot &&
+    !board.isError &&
+    !orders.some((order) => order.id === selectedOrder.id),
+  );
+  function focusOrders() {
+    const panel = document.getElementById('dashboard-orders');
+    panel?.scrollIntoView({ block: 'start' });
+    panel?.focus({ preventScroll: true });
+  }
+  const filterOrders = (next: Filter) => {
+    changeFilter(next);
+    requestAnimationFrame(focusOrders);
   };
-  const hasSnapshot = Boolean(board.data);
   const orderButton = (order: LiveOrder) => (
     <button
       className="staff-secondary dashboard-view-order"
@@ -202,7 +262,8 @@ export function DashboardPage() {
       </header>
       <p>{destination(order)}</p>
       <small>{outletName(order.outlet)}</small>
-      {graphite && (
+      <span className="overview-stage">{stageName(order.status)}</span>
+      {(graphite || design.layout !== 'table') && (
         <div className="graphite-order-items">
           {order.items.slice(0, 2).map((item) => (
             <p key={item.id}>
@@ -218,19 +279,19 @@ export function DashboardPage() {
       )}
       <footer>
         <span>
-          {itemSummary(order)} · {Math.floor(order.ageSeconds / 60)} min
+          {itemSummary(order)} · {orderDuration(order.ageSeconds)}
         </span>
         {orderButton(order)}
       </footer>
     </article>
   );
   return (
-    <main className={`staff-page dashboard-page dashboard-design--${design.id}`}>
+    <main className={`staff-page dashboard-page staff-overview dashboard-design--${design.id}`}>
       <header
         className={`staff-page__header${design.id === 'concierge' ? ' dashboard-welcome' : ''}`}
       >
         <div>
-          {slate && <span className="slate-overview-eyebrow">Your service workspace</span>}
+          {design.id !== 'concierge' && <span className="overview-eyebrow">Service workspace</span>}
           {design.id === 'concierge' && (
             <span className="dashboard-welcome__eyebrow">Hotel operations</span>
           )}
@@ -246,6 +307,12 @@ export function DashboardPage() {
             <Link
               className={`staff-secondary ${graphite ? 'graphite-service-link' : 'slate-service-link'}`}
               to="/manager"
+              search={{
+                outletId:
+                  scopedOutlet === 'all'
+                    ? (propertyOutlets[0]?.id ?? orders[0]?.outletId)
+                    : scopedOutlet,
+              }}
             >
               Open service board <ArrowUpRight aria-hidden="true" />
             </Link>
@@ -273,24 +340,20 @@ export function DashboardPage() {
           )}
           <span className="dashboard-date">
             <CalendarDays aria-hidden="true" />
-            {new Intl.DateTimeFormat('en-GB', {
-              day: '2-digit',
-              month: 'short',
-              year: 'numeric',
-            }).format(new Date())}
+            {propertyDate(timeZone)}
           </span>
           <button
             className="dashboard-refresh"
             aria-label="Refresh service overview"
             title="Refresh service overview"
-            disabled={outlets.isFetching || board.isFetching}
+            disabled={outlets.isFetching || properties.isFetching || board.isFetching}
             onClick={refresh}
           >
             <RefreshCw aria-hidden="true" />
           </button>
         </div>
       </header>
-      {(outlets.isError || properties.isError || board.isError) && (
+      {(outlets.isError || (admin && properties.isError) || board.isError) && (
         <p className="form-error" role="alert">
           Some service information could not be refreshed.{' '}
           {board.data ? 'The last successful snapshot is shown.' : 'Try refreshing again.'}{' '}
@@ -302,50 +365,110 @@ export function DashboardPage() {
         (canReadLive && board.isLoading)) && <p role="status">Loading your service overview…</p>}
       {canReadLive && (
         <>
+          <section
+            className={`overview-snapshot${board.isError ? ' is-stale' : ''}`}
+            aria-label="Operational data scope"
+          >
+            <div>
+              <span className="overview-live-dot" aria-hidden="true" />
+              <strong>{propertyName ?? 'Selected property'}</strong>
+              <span>
+                {scopedOutlet === 'all'
+                  ? 'All outlets'
+                  : outletName(propertyOutlets.find((outlet) => outlet.id === scopedOutlet)!)}
+              </span>
+            </div>
+            <p>
+              {hasSnapshot
+                ? `${board.isError ? 'Last successful snapshot' : 'Updated'} ${new Date(board.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                : 'Waiting for service data'}{' '}
+              · Refreshes every 15 seconds{timeZone ? ` · ${timeZone}` : ''}
+            </p>
+          </section>
           <div className="metric-grid">
             <Metric
               title="Active orders"
               value={hasSnapshot ? scopedOrders.length : null}
               detail={scopedOutlet === 'all' ? 'Across this property' : 'In the selected outlet'}
               icon={<ClipboardList aria-hidden="true" />}
-              onClick={() => changeFilter('All')}
+              onClick={() => filterOrders('All')}
+              selected={filter === 'All'}
+              disabled={!hasSnapshot}
             />
             <Metric
               title="Ready to deliver"
               value={hasSnapshot ? readyCount : null}
               detail="Waiting for collection"
               icon={<PackageCheck aria-hidden="true" />}
-              onClick={() => changeFilter('Ready')}
+              onClick={() => filterOrders('Ready')}
+              selected={filter === 'Ready'}
+              disabled={!hasSnapshot}
             />
             <Metric
               title="Needs attention"
               value={hasSnapshot ? atRisk.length : null}
               detail="At risk or delayed"
               icon={<AlertCircle aria-hidden="true" />}
-              onClick={() => changeFilter('Attention')}
+              onClick={() => filterOrders('Attention')}
+              selected={filter === 'Attention'}
+              disabled={!hasSnapshot}
             />
             <Metric
               title="Completed today"
-              value={board.data?.completedToday ?? null}
+              value={snapshot?.completedToday ?? null}
               detail="Property total · since local midnight"
               icon={<CircleCheck aria-hidden="true" />}
             />
           </div>
-          {['concierge', 'night_shift'].includes(design.id) && hasSnapshot && atRisk.length > 0 && (
-            <div className="dashboard-priority-banner">
-              <AlertCircle aria-hidden="true" />
+          <section className="overview-pulse" aria-labelledby="overview-pulse-title">
+            <header>
               <div>
-                <strong>
-                  {atRisk.length} {atRisk.length === 1 ? 'order needs' : 'orders need'} a closer
-                  look
-                </strong>
-                <small>Review service priorities and keep your team aligned.</small>
+                <h2 id="overview-pulse-title">Service at a glance</h2>
+                <p>Active work in the selected outlet scope</p>
               </div>
-              <button className="staff-secondary" onClick={review}>
-                Review <ArrowUpRight aria-hidden="true" />
-              </button>
+              <span>
+                {hasSnapshot
+                  ? `${readyCount} ready · ${atRisk.length} need attention`
+                  : 'Waiting for a snapshot'}
+              </span>
+            </header>
+            <div className="overview-stage-grid">
+              {lanes.map((lane) => {
+                const count = scopedOrders.filter(lane.matches).length;
+                return (
+                  <div className="overview-stage-summary" key={lane.name}>
+                    <lane.icon aria-hidden="true" />
+                    <span>{lane.name}</span>
+                    <strong>{hasSnapshot ? count : '—'}</strong>
+                    <div className="overview-stage-track" aria-hidden="true">
+                      <i
+                        style={{
+                          width: `${scopedOrders.length ? (count / scopedOrders.length) * 100 : 0}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          )}
+            {hasSnapshot && olderOrders > 0 && (
+              <div className="overview-backlog">
+                <AlertCircle aria-hidden="true" />
+                <p>
+                  {olderOrders} {olderOrders === 1 ? 'order has' : 'orders have'} been open for at
+                  least 24 hours. These records remain in the active queue until their status is
+                  resolved.
+                </p>
+                <button
+                  className="staff-secondary"
+                  aria-pressed={filter === 'Delayed'}
+                  onClick={() => filterOrders('Delayed')}
+                >
+                  Review delayed orders
+                </button>
+              </div>
+            )}
+          </section>
           <div className="dashboard-layout" data-layout={design.layout}>
             <section
               className="staff-panel dashboard-orders"
@@ -375,10 +498,20 @@ export function DashboardPage() {
                   {(['All', 'Attention', 'Ready'] as Filter[]).map((value) => (
                     <button
                       key={value}
+                      aria-label={value}
                       aria-pressed={filter === value}
                       onClick={() => changeFilter(value)}
                     >
                       {value}
+                      <span className="overview-filter-count">
+                        {hasSnapshot
+                          ? value === 'All'
+                            ? scopedOrders.length
+                            : value === 'Ready'
+                              ? readyCount
+                              : atRisk.length
+                          : '—'}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -410,6 +543,45 @@ export function DashboardPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="overview-queue-context">
+                <span>
+                  {scopedOutlet === 'all'
+                    ? 'All outlets'
+                    : outletName(
+                        propertyOutlets.find((outlet) => outlet.id === scopedOutlet)!,
+                      )}{' '}
+                  · {hasSnapshot ? `${matching.length} matching` : 'Awaiting data'}
+                </span>
+                <label>
+                  <SlidersHorizontal aria-hidden="true" />
+                  Sort orders
+                  <select
+                    aria-label="Sort orders"
+                    value={sort}
+                    onChange={(event) => {
+                      setSort(event.target.value as typeof sort);
+                      setLimit(12);
+                    }}
+                  >
+                    <option value="oldest">Oldest first</option>
+                    <option value="priority">Priority first</option>
+                    <option value="newest">Newest first</option>
+                  </select>
+                </label>
+                {(filter !== 'All' || search || scopedOutlet !== 'all') && (
+                  <button
+                    className="staff-secondary"
+                    type="button"
+                    onClick={() => {
+                      changeFilter('All');
+                      setSearch('');
+                      setOutletFilter('all');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )}
               </div>
               {hasSnapshot && !matching.length && (
                 <p className="panel-empty" role="status">
@@ -463,8 +635,9 @@ export function DashboardPage() {
                             </td>
                             <td>
                               <Status order={order} />
+                              <small className="overview-stage">{stageName(order.status)}</small>
                             </td>
-                            <td>{Math.floor(order.ageSeconds / 60)} min</td>
+                            <td>{orderDuration(order.ageSeconds)}</td>
                             <td>{orderButton(order)}</td>
                           </tr>
                         ))}
@@ -513,7 +686,7 @@ export function DashboardPage() {
                         <small>{outletName(order.outlet)}</small>
                         <small>
                           {order.sla === 'breached'
-                            ? `${Math.floor(order.ageSeconds / 60)} min elapsed · Delayed`
+                            ? `${orderDuration(order.ageSeconds)} elapsed · Delayed`
                             : 'Approaching service target'}
                         </small>
                       </span>
@@ -540,8 +713,14 @@ export function DashboardPage() {
                 <h2>
                   Outlet health <span>{propertyOutlets.length} outlets</span>
                 </h2>
-                {!propertyOutlets.length && (
-                  <p className="panel-empty">No outlets are available in this property.</p>
+                {outlets.isError ? (
+                  <p className="panel-empty">Outlet availability could not be refreshed.</p>
+                ) : outlets.isPending ? (
+                  <p className="panel-empty">Loading outlet availability…</p>
+                ) : (
+                  !propertyOutlets.length && (
+                    <p className="panel-empty">No outlets are available in this property.</p>
+                  )
                 )}
                 {propertyOutlets.map((outlet) =>
                   quickOutletFilters ? (
@@ -599,7 +778,7 @@ export function DashboardPage() {
           </div>
         </>
       )}
-      {!canReadLive && !outlets.isLoading && (
+      {!canReadLive && !scopeLoading && !scopeError && propertyId && (
         <section className="staff-panel">
           <h2>Your daily workspaces</h2>
           <p>Open your workspace to manage today’s service.</p>
@@ -625,8 +804,24 @@ export function DashboardPage() {
           </div>
         </section>
       )}
-      {selectedOrder && (
-        <OrderDetails order={selectedOrder} onClose={() => setSelectedOrder(null)} />
+      {!scopeLoading && !scopeError && !propertyId && (
+        <section className="staff-panel overview-no-scope">
+          <Store aria-hidden="true" />
+          <h2>No assigned workspace</h2>
+          <p>
+            No accessible property or outlet is available for this account. Contact the hotel
+            administrator to review your access.
+          </p>
+        </section>
+      )}
+      {selectedCurrent && (
+        <OrderDetails
+          order={selectedCurrent}
+          missing={selectedMissing}
+          updatedAt={board.dataUpdatedAt}
+          stale={board.isError}
+          onClose={() => setSelectedOrder(null)}
+        />
       )}
     </main>
   );
@@ -656,12 +851,16 @@ function Metric({
   detail,
   icon,
   onClick,
+  selected,
+  disabled,
 }: {
   title: string;
   value: number | null;
   detail: string;
   icon: ReactNode;
   onClick?: () => void;
+  selected?: boolean;
+  disabled?: boolean;
 }) {
   const content = (
     <>
@@ -677,6 +876,8 @@ function Metric({
     <button
       className="metric-card dashboard-metric"
       onClick={onClick}
+      aria-pressed={selected}
+      disabled={disabled}
       aria-label={`Filter ${title.toLowerCase()}: ${value ?? 'unavailable'}. ${detail}`}
     >
       {content}
@@ -685,7 +886,19 @@ function Metric({
     <div className="metric-card dashboard-metric">{content}</div>
   );
 }
-function OrderDetails({ order, onClose }: { order: LiveOrder; onClose: () => void }) {
+function OrderDetails({
+  order,
+  onClose,
+  missing,
+  stale,
+  updatedAt,
+}: {
+  order: LiveOrder;
+  onClose: () => void;
+  missing: boolean;
+  stale: boolean;
+  updatedAt: number;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -705,13 +918,34 @@ function OrderDetails({ order, onClose }: { order: LiveOrder; onClose: () => voi
       </header>
       <div className="dashboard-details">
         <Status order={order} />
+        {missing && (
+          <p className="overview-drawer-notice" role="status">
+            This order is no longer in the active queue. Open the service board to check its latest
+            record.
+          </p>
+        )}
+        {stale && (
+          <p className="overview-drawer-notice" role="status">
+            The latest refresh failed. Details from the last successful snapshot are shown.
+          </p>
+        )}
         <dl>
+          <dt>Service stage</dt>
+          <dd>{stageName(order.status)}</dd>
+          {order.placedAt && (
+            <>
+              <dt>Placed</dt>
+              <dd>{new Date(order.placedAt).toLocaleString()}</dd>
+            </>
+          )}
+          <dt>Snapshot updated</dt>
+          <dd>{new Date(updatedAt).toLocaleString()}</dd>
           <dt>Destination</dt>
           <dd>{destination(order)}</dd>
           <dt>Outlet</dt>
           <dd>{outletName(order.outlet)}</dd>
           <dt>Elapsed at snapshot</dt>
-          <dd>{Math.floor(order.ageSeconds / 60)} minutes</dd>
+          <dd>{orderDuration(order.ageSeconds)}</dd>
         </dl>
         <h3>Order items</h3>
         <ul>
@@ -724,7 +958,12 @@ function OrderDetails({ order, onClose }: { order: LiveOrder; onClose: () => voi
           ))}
         </ul>
         <p>Use the service board for the latest status and order actions.</p>
-        <Link className="staff-primary" to="/manager" onClick={() => ref.current?.close()}>
+        <Link
+          className="staff-primary"
+          to="/manager"
+          search={{ outletId: order.outletId }}
+          onClick={() => ref.current?.close()}
+        >
           Open service board
         </Link>
       </div>

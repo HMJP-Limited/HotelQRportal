@@ -58,10 +58,12 @@ export function OwnerSidebar({
   const search = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const focusSearch = useRef(false);
-  const routeGroup = section === 'team' || section === 'audit' ? 'access' : section.split('/')[0];
+  const routeGroup = navigationGroups.find((group) =>
+    group.items.some((item) => item.section === section),
+  )?.id;
   useEffect(() => {
     setQuery('');
-    setExpanded((groups) => ({ ...groups, [routeGroup]: true }));
+    if (routeGroup) setExpanded((groups) => ({ ...groups, [routeGroup]: true }));
   }, [section, routeGroup]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
