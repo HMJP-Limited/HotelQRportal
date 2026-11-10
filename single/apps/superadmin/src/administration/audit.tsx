@@ -1,13 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
+import { FileClock, Filter, Search, ShieldCheck } from 'lucide-react';
+import { AuditQuerySchema } from '@hotelqr/contracts';
 import { ownerApi as api } from '../api.js';
-
+import { PolicyCard } from './policy-ui.js';
+import { AdminDialog } from './dialog.js';
+import {
+  AccessPage,
+  AccessMetric,
+  AccessState,
+  accessDate,
+  type AccessNavigation,
+} from './access-ui.js';
 interface Property {
   id: string;
   name: string;
 }
-
-interface AuditEntry {
+export interface AuditEntry {
   id: string;
   actorId: string | null;
   actorType: string;
@@ -22,17 +31,18 @@ interface AuditEntry {
   userAgent: string | null;
   createdAt: string;
 }
-
+const empty = { action: '', actorId: '', targetType: '', from: '', to: '' };
 const PAGE_SIZE = 50;
-
-export function AuditPage({ initialPropertyId = '' }: { initialPropertyId?: string } = {}) {
-  const [propertyId, setPropertyId] = useState(initialPropertyId);
-  const [action, setAction] = useState('');
-  const [actorId, setActorId] = useState('');
-  const [targetType, setTargetType] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [offset, setOffset] = useState(0);
+export function AuditPage({
+  initialPropertyId = '',
+  navigate,
+}: { initialPropertyId?: string; navigate?: AccessNavigation } = {}) {
+  const [propertyId, setPropertyId] = useState(initialPropertyId),
+    [draft, setDraft] = useState(empty),
+    [filters, setFilters] = useState(empty),
+    [offset, setOffset] = useState(0),
+    [error, setError] = useState(''),
+    [selected, setSelected] = useState<AuditEntry | null>(null);
   const properties = useQuery({
     queryKey: ['properties'],
     queryFn: () => api<Property[]>('/api/v1/admin/properties'),
@@ -40,53 +50,98 @@ export function AuditPage({ initialPropertyId = '' }: { initialPropertyId?: stri
   useEffect(() => {
     if (!propertyId && properties.data?.[0]) setPropertyId(properties.data[0].id);
   }, [properties.data, propertyId]);
-
   const queryString = useMemo(() => {
-    const query = new URLSearchParams({
-      propertyId,
-      limit: String(PAGE_SIZE),
-      offset: String(offset),
-    });
-    if (action.trim()) query.set('action', action.trim());
-    if (actorId.trim()) query.set('actorId', actorId.trim());
-    if (targetType.trim()) query.set('targetType', targetType.trim());
-    if (from) query.set('from', new Date(from).toISOString());
-    if (to) query.set('to', new Date(to).toISOString());
-    return query.toString();
-  }, [propertyId, action, actorId, targetType, from, to, offset]);
+    const q = new URLSearchParams({ propertyId, limit: String(PAGE_SIZE), offset: String(offset) });
+    for (const [key, value] of Object.entries(filters)) if (value) q.set(key, value);
+    return q.toString();
+  }, [propertyId, filters, offset]);
   const audit = useQuery({
     queryKey: ['audit', queryString],
     queryFn: () => api<AuditEntry[]>(`/api/v1/admin/audit?${queryString}`),
-    enabled: Boolean(propertyId),
+    enabled: !!propertyId,
   });
-
-  const changeFilter = (setter: (value: string) => void) => (value: string) => {
-    setOffset(0);
-    setter(value);
-  };
-
+  const records = audit.data ?? [],
+    activeFilters = Object.values(filters).filter(Boolean).length;
+  const open = (entry: AuditEntry) => (
+    <button
+      type="button"
+      className="policy-secondary"
+      onClick={() => setSelected(entry)}
+      aria-label={`View event ${entry.action} ${entry.id}`}
+    >
+      View evidence
+    </button>
+  );
   return (
-    <div className="owner-page staff-page audit-page">
-      <header className="staff-page__header">
-        <div>
-          <span className="staff-eyebrow">Immutable evidence</span>
-          <h1>Audit history</h1>
-          <p>Review property-sensitive actions. Records cannot be edited or deleted.</p>
-        </div>
-      </header>
-
-      <section className="staff-panel">
-        <div className="scope-bar">
+    <AccessPage
+      title="Audit history"
+      description="Find property-sensitive actions and inspect their recorded evidence. Audit records cannot be edited or deleted."
+      section="access/audit"
+      navigate={navigate}
+    >
+      <div className="access-metrics">
+        <AccessMetric
+          icon={FileClock}
+          label="RECORDS ON THIS PAGE"
+          value={audit.data ? records.length : audit.isError ? 'Unavailable' : '…'}
+          detail={`Page ${Math.floor(offset / PAGE_SIZE) + 1} · up to 50 records`}
+        />
+        <AccessMetric
+          icon={ShieldCheck}
+          label="AUDIT EVIDENCE"
+          value="Read only"
+          detail="Review recorded changes and operational reasons"
+        />
+      </div>
+      <PolicyCard
+        title="Find an event"
+        description="Apply an exact action, actor or target filter. Times use your browser’s local time zone."
+        icon={Filter}
+      >
+        <AccessState error={properties.error} retry={() => void properties.refetch()} />
+        <form
+          className="access-filter-grid"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            try {
+              const normalized = {
+                ...draft,
+                action: draft.action.trim(),
+                actorId: draft.actorId.trim(),
+                targetType: draft.targetType.trim(),
+                from: draft.from ? new Date(draft.from).toISOString() : '',
+                to: draft.to ? new Date(draft.to).toISOString() : '',
+              };
+              const checked = AuditQuerySchema.safeParse({
+                propertyId,
+                ...Object.fromEntries(Object.entries(normalized).filter(([, value]) => value)),
+                limit: PAGE_SIZE,
+                offset: 0,
+              });
+              if (!checked.success) {
+                setError(checked.error.issues.map((issue) => issue.message).join(' '));
+                return;
+              }
+              setError('');
+              setOffset(0);
+              setFilters(normalized);
+            } catch {
+              setError('Enter valid start and end dates.');
+            }
+          }}
+        >
           <label>
             Property
             <select
               value={propertyId}
               onChange={(event) => {
-                setOffset(0);
                 setPropertyId(event.target.value);
+                setOffset(0);
+                setSelected(null);
               }}
             >
-              {(properties.data ?? []).map((property) => (
+              {properties.data?.map((property) => (
                 <option key={property.id} value={property.id}>
                   {property.name}
                 </option>
@@ -96,114 +151,201 @@ export function AuditPage({ initialPropertyId = '' }: { initialPropertyId?: stri
           <label>
             Exact action
             <input
-              value={action}
-              onChange={(event) => changeFilter(setAction)(event.target.value)}
+              value={draft.action}
+              maxLength={200}
+              placeholder="e.g. admin.staff.profile.updated"
+              onChange={(event) => setDraft({ ...draft, action: event.target.value })}
             />
           </label>
           <label>
             Actor ID
             <input
-              value={actorId}
-              onChange={(event) => changeFilter(setActorId)(event.target.value)}
+              value={draft.actorId}
+              maxLength={200}
+              onChange={(event) => setDraft({ ...draft, actorId: event.target.value })}
             />
           </label>
           <label>
             Target type
             <input
-              value={targetType}
-              onChange={(event) => changeFilter(setTargetType)(event.target.value)}
+              value={draft.targetType}
+              maxLength={120}
+              placeholder="e.g. staff"
+              onChange={(event) => setDraft({ ...draft, targetType: event.target.value })}
             />
           </label>
           <label>
             From
             <input
               type="datetime-local"
-              value={from}
-              onChange={(event) => changeFilter(setFrom)(event.target.value)}
+              value={draft.from}
+              onChange={(event) => setDraft({ ...draft, from: event.target.value })}
             />
           </label>
           <label>
             To
             <input
               type="datetime-local"
-              value={to}
-              onChange={(event) => changeFilter(setTo)(event.target.value)}
+              value={draft.to}
+              onChange={(event) => setDraft({ ...draft, to: event.target.value })}
             />
           </label>
-        </div>
-      </section>
-
-      {audit.error ? (
-        <p className="form-error" role="alert">
-          {audit.error.message}
-        </p>
-      ) : null}
-      <section className="staff-panel">
-        <div className="panel-heading">
-          <div>
-            <h2>Records</h2>
-            <p>
-              {audit.isLoading ? 'Loading…' : `${audit.data?.length ?? 0} records on this page`}
-            </p>
+          <div className="access-filter-actions">
+            <button type="submit" disabled={!propertyId || audit.isFetching}>
+              <Search aria-hidden="true" />
+              Apply filters
+            </button>
+            <button
+              type="button"
+              className="policy-secondary"
+              onClick={() => {
+                setDraft(empty);
+                setFilters(empty);
+                setOffset(0);
+                setError('');
+              }}
+            >
+              Clear filters
+            </button>
+            <span>{activeFilters} applied filters</span>
           </div>
-        </div>
-        <div className="table-wrap" tabIndex={0} aria-label="Audit records">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Action</th>
-                <th>Actor</th>
-                <th>Target</th>
-                <th>Reason</th>
-                <th>Evidence</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(audit.data ?? []).map((entry) => (
-                <tr key={entry.id}>
-                  <td>{new Date(entry.createdAt).toLocaleString()}</td>
-                  <td>
-                    <code>{entry.action}</code>
-                  </td>
-                  <td>
-                    {entry.actorType}
-                    {entry.actorId ? ` · ${entry.actorId}` : ''}
-                  </td>
-                  <td>
-                    {entry.targetType ?? '—'}
-                    {entry.targetId ? ` · ${entry.targetId}` : ''}
-                  </td>
-                  <td>{entry.reason ?? '—'}</td>
-                  <td>
-                    <details>
-                      <summary>View</summary>
-                      <pre>
-                        {JSON.stringify({ before: entry.before, after: entry.after }, null, 2)}
-                      </pre>
-                    </details>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="pagination-row">
+        </form>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+      </PolicyCard>
+      <PolicyCard
+        title="Recorded activity"
+        description={`${records.length} records on the current page · newest first`}
+        icon={FileClock}
+        actions={
           <button
-            disabled={offset === 0}
+            type="button"
+            className="policy-secondary"
+            disabled={audit.isFetching || !propertyId}
+            onClick={() => void audit.refetch()}
+          >
+            Refresh records
+          </button>
+        }
+      >
+        <AccessState
+          loading={audit.isPending}
+          error={audit.error}
+          retry={() => void audit.refetch()}
+        />
+        {audit.data && (
+          <>
+            <div
+              className="access-records-desktop access-table"
+              role="region"
+              tabIndex={0}
+              aria-label="Audit records"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Recorded</th>
+                    <th>Action</th>
+                    <th>Actor & target</th>
+                    <th>Reason</th>
+                    <th>Evidence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {records.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{accessDate(entry.createdAt)}</td>
+                      <td>
+                        <code>{entry.action}</code>
+                      </td>
+                      <td>
+                        <strong>{entry.actorType}</strong>
+                        <small>{entry.actorId ?? 'No actor ID'}</small>
+                        <small>
+                          {entry.targetType ?? 'No target type'} ·{' '}
+                          {entry.targetId ?? 'No target ID'}
+                        </small>
+                      </td>
+                      <td>{entry.reason ?? 'Not recorded'}</td>
+                      <td>{open(entry)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="access-records-mobile">
+              {records.map((entry) => (
+                <article className="access-record" key={entry.id}>
+                  <span className="access-tag">{entry.actorType}</span>
+                  <h3>{entry.action}</h3>
+                  <p>{accessDate(entry.createdAt)}</p>
+                  <p>{entry.reason ?? 'No reason recorded'}</p>
+                  {open(entry)}
+                </article>
+              ))}
+            </div>
+            {!records.length && (
+              <AccessState>No audit records match the applied filters.</AccessState>
+            )}
+          </>
+        )}
+        <div className="access-pagination">
+          <button
+            className="policy-secondary"
+            type="button"
+            disabled={offset === 0 || audit.isFetching}
             onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
           >
             Previous
           </button>
           <span>Page {Math.floor(offset / PAGE_SIZE) + 1}</span>
           <button
-            disabled={(audit.data?.length ?? 0) < PAGE_SIZE}
+            className="policy-secondary"
+            type="button"
+            disabled={
+              records.length < PAGE_SIZE ||
+              audit.isFetching ||
+              audit.isError ||
+              offset + PAGE_SIZE > 100000
+            }
             onClick={() => setOffset(offset + PAGE_SIZE)}
           >
             Next
           </button>
         </div>
-      </section>
-    </div>
+      </PolicyCard>
+      {selected && (
+        <AdminDialog title="Audit event evidence" drawer close={() => setSelected(null)}>
+          <div className="access-dialog-body">
+            <h3>{selected.action}</h3>
+            <dl className="access-detail-values">
+              {[
+                ['Event ID', selected.id],
+                ['Recorded', accessDate(selected.createdAt)],
+                ['Actor type', selected.actorType],
+                ['Actor ID', selected.actorId],
+                ['Target type', selected.targetType],
+                ['Target ID', selected.targetId],
+                ['Reason', selected.reason],
+                ['IP address', selected.ip],
+                ['User agent', selected.userAgent],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value ?? 'Not recorded'}</dd>
+                </div>
+              ))}
+            </dl>
+            <h3>Before</h3>
+            <pre className="access-evidence">{JSON.stringify(selected.before, null, 2)}</pre>
+            <h3>After</h3>
+            <pre className="access-evidence">{JSON.stringify(selected.after, null, 2)}</pre>
+          </div>
+        </AdminDialog>
+      )}
+    </AccessPage>
   );
 }

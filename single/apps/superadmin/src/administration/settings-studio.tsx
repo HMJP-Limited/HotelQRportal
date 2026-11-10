@@ -33,10 +33,14 @@ export function StudioPage({
   title,
   description,
   children,
+  eyebrow = 'Settings',
+  className = '',
 }: {
   title: string;
   description: string;
   children: ReactNode;
+  eyebrow?: string;
+  className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null),
     pointer = useRef(false);
@@ -78,7 +82,7 @@ export function StudioPage({
   }, []);
   return (
     <div
-      className="owner-page policy-settings-page studio-settings-page"
+      className={`owner-page policy-settings-page studio-settings-page ${className}`}
       ref={root}
       onPointerDownCapture={() => {
         pointer.current = true;
@@ -101,7 +105,7 @@ export function StudioPage({
       }}
     >
       <header className="staff-page__header">
-        <span className="staff-eyebrow">Settings</span>
+        <span className="staff-eyebrow">{eyebrow}</span>
         <h1>{title}</h1>
         <p>{description}</p>
       </header>

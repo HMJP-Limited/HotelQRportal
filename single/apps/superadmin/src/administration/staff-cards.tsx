@@ -1,5 +1,13 @@
+import { BadgeCheck, Palette, Printer } from 'lucide-react';
+import {
+  AccessPage,
+  AccessMetric,
+  AccessState,
+  useAccessMutation,
+  type AccessNavigation,
+} from './access-ui.js';
 import { useEffect, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { STAFF_ID_DESIGNS, type StaffIdIssue } from '@hotelqr/contracts';
 import { ownerApi, ownerBlob } from '../api.js';
 import { AdminDialog } from './dialog.js';
@@ -54,24 +62,29 @@ function CardPreview({
       ownerBlob(`${base}/cards/preview?${new URLSearchParams({ design, orientation, side })}`),
     staleTime: 300_000,
   });
-  const [url, setUrl] = useState('');
+  const [preview, setPreview] = useState<{ blob: Blob; url: string } | null>(null);
   useEffect(() => {
     if (!result.data) return;
     const value = URL.createObjectURL(result.data);
-    setUrl(value);
+    setPreview({ blob: result.data, url: value });
     return () => URL.revokeObjectURL(value);
   }, [result.data]);
   return (
     <figure>
-      {url ? (
+      {preview?.blob === result.data && !result.isError && preview ? (
         <img
-          src={url}
+          src={preview.url}
           alt={`Sample ${side} of the ${STAFF_ID_DESIGNS.find((d) => d.id === design)?.name} staff ID card`}
         />
       ) : (
         <p role={result.isError ? 'alert' : 'status'}>
           {result.isError ? 'Preview could not load' : 'Loading card preview…'}
         </p>
+      )}
+      {result.isError && (
+        <button type="button" className="policy-secondary" onClick={() => void result.refetch()}>
+          Retry preview
+        </button>
       )}
       <figcaption>
         {side === 'front' ? 'Front · staff identity' : 'Back · badge scan'} · Sample only
@@ -105,8 +118,8 @@ export function StaffCardManager({
     queryFn: () => ownerApi<AccessConfig>(`${base}/properties/${propertyId}`),
     enabled: !!propertyId,
   });
-  const mutation = useMutation({
-    mutationFn: async (input: { kind: string; body?: unknown; id?: string }) => {
+  const mutation = useAccessMutation(
+    async (input: { kind: string; body?: unknown; id?: string }) => {
       if (input.kind === 'export') {
         await download([input.id!], 'pdf', 'both');
         return;
@@ -123,7 +136,7 @@ export function StaffCardManager({
         },
       );
     },
-    onSuccess: async (_, input) => {
+    async (_, input) => {
       if (input.kind !== 'export') setDialog(null);
       setNotice(
         input.kind === 'issue'
@@ -137,7 +150,7 @@ export function StaffCardManager({
       await client.invalidateQueries({ queryKey: ['staff-id-cards'] });
       await client.invalidateQueries({ queryKey: ['property-staff-cards'] });
     },
-  });
+  );
   useEffect(() => {
     setDialog(null);
     setNotice('');
@@ -167,7 +180,8 @@ export function StaffCardManager({
           Issue ID card
         </button>
       </div>
-      {!policy.data?.badgeEnabled && (
+      <AccessState error={policy.error} retry={() => void policy.refetch()} />
+      {policy.data && !policy.data.badgeEnabled && (
         <p>Badge sign-in is disabled. Enable it in Access & Audit → Badge & PIN.</p>
       )}
       {notice && (
@@ -181,7 +195,7 @@ export function StaffCardManager({
         </p>
       )}
       {cards.isError ? (
-        <p role="alert">{cards.error.message}</p>
+        <AccessState error={cards.error} retry={() => void cards.refetch()} />
       ) : cards.isLoading ? (
         <p role="status">Loading cards…</p>
       ) : (
@@ -200,7 +214,7 @@ export function StaffCardManager({
                 <div className="admin-actions">
                   <button
                     disabled={mutation.isPending || status !== 'active'}
-                    onClick={() => mutation.mutate({ kind: 'export', id: card.id })}
+                    onClick={() => mutation.run({ kind: 'export', id: card.id })}
                   >
                     Download ID
                   </button>
@@ -222,7 +236,9 @@ export function StaffCardManager({
           ))}
         </ul>
       )}
-      {!cards.isLoading && !cards.data?.length && <p>No staff ID cards have been issued.</p>}
+      {!cards.isLoading && !cards.isError && !cards.data?.length && (
+        <p>No staff ID cards have been issued.</p>
+      )}
       {dialog && (
         <AdminDialog
           title={
@@ -253,7 +269,7 @@ export function StaffCardManager({
                 e.currentTarget.reportValidity();
                 return;
               }
-              mutation.mutate({
+              mutation.run({
                 kind: dialog,
                 id: target?.id,
                 body:
@@ -385,7 +401,13 @@ export function StaffCardManager({
     </section>
   );
 }
-export function StaffCardsPage({ propertyId }: { propertyId: string }) {
+export function StaffCardsPage({
+  propertyId,
+  navigate,
+}: {
+  propertyId: string;
+  navigate?: AccessNavigation;
+}) {
   const client = useQueryClient(),
     [selected, setSelected] = useState<string[]>([]),
     [search, setSearch] = useState(''),
@@ -406,35 +428,64 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
     initialPageParam: '',
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
-  const toggle = useMutation({
-    mutationFn: (enabled: boolean) =>
+  const [policyTarget, setPolicyTarget] = useState<boolean | null>(null);
+  const toggle = useAccessMutation(
+    (enabled: boolean) =>
       ownerApi(`${base}/properties/${propertyId}/badges`, {
         method: 'PUT',
         body: JSON.stringify({ enabled }),
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['staff-access-config', propertyId] }),
-  });
-  const exporter = useMutation({ mutationFn: () => download(selected, format, side) });
+    async () => {
+      setPolicyTarget(null);
+      await client.invalidateQueries({ queryKey: ['staff-access-config', propertyId] });
+    },
+  );
+  const exporter = useAccessMutation(() => download(selected, format, side));
   useEffect(() => {
     setSelected([]);
   }, [propertyId]);
   const items = cards.data?.pages.flatMap((page) => page.items) ?? [];
   return (
-    <div className="owner-page admin-workspace">
-      <header className="staff-page__header">
-        <span className="staff-eyebrow">Access & Audit</span>
-        <h1>Badge & PIN · Staff ID cards</h1>
-        <p>
-          Issue cards from Staff Management. Preview designs, manage badge availability and export
-          print-ready cards here.
-        </p>
-      </header>
+    <AccessPage
+      title="Badge & PIN · Staff ID cards"
+      description="Manage badge sign-in, preview print-ready designs and export issued staff ID cards."
+      section="access/cards"
+      navigate={navigate}
+    >
+      <div className="access-metrics access-metrics--three">
+        <AccessMetric
+          icon={BadgeCheck}
+          label="SAVED BADGE POLICY"
+          value={
+            policy.data
+              ? policy.data.badgeEnabled
+                ? 'Enabled'
+                : 'Disabled'
+              : policy.isError
+                ? 'Unavailable'
+                : '…'
+          }
+          detail="Badge and PIN sign-in for this property"
+        />
+        <AccessMetric
+          icon={Palette}
+          label="DESIGN LIBRARY"
+          value="15 designs"
+          detail="Portrait and landscape · front and back"
+        />
+        <AccessMetric
+          icon={Printer}
+          label="LOADED CARDS"
+          value={cards.data ? items.length : cards.isError ? 'Unavailable' : '…'}
+          detail="Records loaded for the current search"
+        />
+      </div>
       <section className="staff-panel">
         <h2>Badge sign-in policy</h2>
         {policy.isLoading ? (
           <p role="status">Loading policy…</p>
         ) : policy.error ? (
-          <p role="alert">{policy.error.message}</p>
+          <AccessState error={policy.error} retry={() => void policy.refetch()} />
         ) : (
           <>
             <p>
@@ -444,16 +495,7 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
             </p>
             <button
               disabled={toggle.isPending}
-              onClick={() => {
-                if (
-                  policy.data?.badgeEnabled &&
-                  !window.confirm(
-                    'Disable badge access and sign out staff sessions for this property?',
-                  )
-                )
-                  return;
-                toggle.mutate(!policy.data?.badgeEnabled);
-              }}
+              onClick={() => setPolicyTarget(!policy.data?.badgeEnabled)}
             >
               {policy.data?.badgeEnabled ? 'Disable badge sign-in' : 'Enable badge sign-in'}
             </button>
@@ -461,7 +503,7 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
         )}
         {toggle.error && <p role="alert">{toggle.error.message}</p>}
       </section>
-      <section className="staff-panel">
+      <section className="staff-panel access-card-designs">
         <h2>ID card design library</h2>
         <p>
           15 designs · front and back · exact CR80 dimensions · A4 crop-mark sheets · PDF, PNG,
@@ -522,7 +564,7 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
           <CardPreview design={design} orientation={orientation} side="back" />
         </div>
       </section>
-      <section className="staff-panel">
+      <section className="staff-panel access-issued-cards">
         <h2>Issued cards</h2>
         <label>
           Search by staff name, employee number or card label
@@ -530,13 +572,19 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
             type="search"
             maxLength={160}
             value={search}
+            disabled={exporter.isPending}
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
         <div className="admin-actions">
           <label>
             Export format
-            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+            <select
+              disabled={exporter.isPending}
+              aria-label="Export format"
+              value={format}
+              onChange={(e) => setFormat(e.target.value)}
+            >
               <option value="pdf">CR80 PDF · actual size</option>
               <option value="a4">A4 PDF · crop marks</option>
               <option value="png">PNG · 300 dpi</option>
@@ -547,7 +595,12 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
           </label>
           <label>
             Sides
-            <select value={side} onChange={(e) => setSide(e.target.value)}>
+            <select
+              disabled={exporter.isPending}
+              aria-label="Sides"
+              value={side}
+              onChange={(e) => setSide(e.target.value)}
+            >
               <option value="both">Front and back</option>
               <option value="front">Front only</option>
               <option value="back">Back only</option>
@@ -555,9 +608,23 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
           </label>
           <button
             disabled={!selected.length || exporter.isPending}
-            onClick={() => exporter.mutate()}
+            onClick={() => exporter.run(undefined)}
           >
             {exporter.isPending ? 'Preparing…' : `Export selected (${selected.length}/30)`}
+          </button>
+        </div>
+        <div className="access-selection-summary">
+          <p>
+            {selected.length} selected, including any selected in earlier searches. Export at most
+            30 cards.
+          </p>
+          <button
+            type="button"
+            className="policy-secondary"
+            disabled={exporter.isPending || !selected.length}
+            onClick={() => setSelected([])}
+          >
+            Clear selection
           </button>
         </div>
         {exporter.error && <p role="alert">{exporter.error.message}</p>}
@@ -568,7 +635,7 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
           </p>
         )}
         {cards.isError ? (
-          <p role="alert">{cards.error.message}</p>
+          <AccessState error={cards.error} retry={() => void cards.refetch()} />
         ) : cards.isLoading ? (
           <p role="status">Loading issued cards…</p>
         ) : (
@@ -593,6 +660,7 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
                         aria-label={`Select ${c.label} for ${c.user?.name}`}
                         checked={selected.includes(c.id)}
                         disabled={
+                          exporter.isPending ||
                           statusOf(c) !== 'Active' ||
                           c.user?.status !== 'active' ||
                           (!selected.includes(c.id) && selected.length >= 30)
@@ -631,6 +699,43 @@ export function StaffCardsPage({ propertyId }: { propertyId: string }) {
           </div>
         )}
       </section>
-    </div>
+      {policyTarget !== null && (
+        <AdminDialog
+          title={policyTarget ? 'Enable badge sign-in' : 'Disable badge sign-in'}
+          busy={toggle.isPending}
+          close={() => setPolicyTarget(null)}
+        >
+          <div className="access-dialog-body">
+            <p>
+              {policyTarget
+                ? 'Allow staff to sign in with their issued badge and private PIN. Privileged staff still need MFA.'
+                : 'Disable badge access and sign out staff sessions for this property.'}
+            </p>
+            {toggle.error && (
+              <p className="form-error" role="alert">
+                {toggle.error.message}
+              </p>
+            )}
+            <div className="access-dialog-actions">
+              <button
+                type="button"
+                className="policy-secondary"
+                disabled={toggle.isPending}
+                onClick={() => setPolicyTarget(null)}
+              >
+                Keep current policy
+              </button>
+              <button
+                type="button"
+                disabled={toggle.isPending}
+                onClick={() => void toggle.run(policyTarget)}
+              >
+                Confirm badge policy
+              </button>
+            </div>
+          </div>
+        </AdminDialog>
+      )}
+    </AccessPage>
   );
 }

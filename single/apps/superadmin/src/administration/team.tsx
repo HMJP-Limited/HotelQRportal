@@ -1,7 +1,16 @@
+import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
+import {
+  AccessPage,
+  AccessState,
+  AccessNotice,
+  canLeaveAccess,
+  useAccessMutation,
+  type AccessNavigation,
+} from './access-ui.js';
 import { AdminDialog } from './dialog.js';
 import { StaffCardManager } from './staff-cards.js';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState, useRef, type FormEvent } from 'react';
 import { ownerApi as api } from '../api.js';
 import { ownerIdentity as currentUser } from '../auth.js';
 
@@ -75,8 +84,24 @@ interface StaffSession {
   mfaAt: string | null;
 }
 
-export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: string } = {}) {
+export function TeamPage({
+  initialPropertyId = '',
+  navigate,
+}: { initialPropertyId?: string; navigate?: AccessNavigation } = {}) {
   const client = useQueryClient();
+  const [detailTab, setDetailTab] = useState('profile'),
+    [showProfile, setShowProfile] = useState(false),
+    [showRole, setShowRole] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    title: string;
+    operation: () => Promise<{ message: string; link?: SecureLink }>;
+  } | null>(null);
+  const photoJob = useRef(0);
+  const confirmOperation = (
+    title: string,
+    operation: () => Promise<{ message: string; link?: SecureLink }>,
+  ) => setConfirmation({ title, operation });
+
   const signedIn = currentUser();
   const canGrantGroup = signedIn?.roles.some((role) => role.role === 'group_admin') ?? false;
   const [propertyId, setPropertyId] = useState(initialPropertyId);
@@ -145,22 +170,23 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
       client.invalidateQueries({ queryKey: ['admin-users-for-badges'] }),
     ]);
   };
-  const mutation = useMutation({
-    mutationFn: async (operation: () => Promise<{ message: string; link?: SecureLink }>) =>
-      operation(),
-    onSuccess: async (result) => {
+  const mutation = useAccessMutation(
+    (operation: () => Promise<{ message: string; link?: SecureLink }>) => operation(),
+    async (result) => {
       setError('');
       setNotice(result.message);
       if (result.link) setSecureLink(result.link);
       await refresh();
     },
-    onError: (cause) => setError(cause instanceof Error ? cause.message : 'The action failed.'),
-  });
+  );
+  useEffect(() => {
+    if (mutation.error) setError(mutation.error.message);
+  }, [mutation.error]);
 
   const invite = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    mutation.mutate(async () => {
+    mutation.run(async () => {
       const response = await api<{ activationUrl: string; expiresAt: string }>(
         '/api/v1/admin/staff/invitations',
         {
@@ -191,7 +217,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
     event.preventDefault();
     if (!selected) return;
     const form = new FormData(event.currentTarget);
-    mutation.mutate(async () => {
+    mutation.run(async () => {
       await api(`/api/v1/admin/staff/${selected.id}/profile`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -203,6 +229,8 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
           ...(photo !== undefined ? { photoDataUrl: photo } : {}),
         }),
       });
+      setShowProfile(false);
+      setPhoto(undefined);
       return { message: 'Staff profile updated.' };
     });
   };
@@ -211,7 +239,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
     event.preventDefault();
     if (!selected) return;
     const form = new FormData(event.currentTarget);
-    mutation.mutate(async () => {
+    mutation.run(async () => {
       await api(`/api/v1/admin/users/${selected.id}/roles`, {
         method: 'POST',
         body: JSON.stringify({
@@ -221,6 +249,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
           scope: form.get('outletId') ? 'outlet' : 'property',
         }),
       });
+      setShowRole(false);
       return { message: 'Role assignment added.' };
     });
   };
@@ -230,18 +259,25 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
       setError('Record a reason of at least eight characters.');
       return;
     }
-    mutation.mutate(async () => {
-      await api(`/api/v1/admin/staff/${selected.id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: next, reason: reason.trim() }),
-      });
-      return { message: `Staff access changed to ${next}.` };
-    });
+    confirmOperation(
+      next === 'active'
+        ? 'Restore active access'
+        : next === 'suspended'
+          ? 'Suspend staff access'
+          : 'Deactivate staff',
+      async () => {
+        await api(`/api/v1/admin/staff/${selected.id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: next, reason: reason.trim() }),
+        });
+        return { message: `Staff access changed to ${next}.` };
+      },
+    );
   };
 
   const issueReset = () => {
     if (!selected || reason.trim().length < 8) return;
-    mutation.mutate(async () => {
+    confirmOperation('Issue password reset', async () => {
       const response = await api<{ resetUrl: string; expiresAt: string }>(
         `/api/v1/admin/staff/${selected.id}/password-reset`,
         {
@@ -257,17 +293,29 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
   };
 
   return (
-    <div className="owner-page staff-page team-page">
-      <header className="staff-page__header team-header">
+    <AccessPage
+      title="Staff team"
+      description="Invite, organise and manage staff identities, roles, credentials and access throughout the hotel."
+      section="access/staff"
+      navigate={navigate}
+    >
+      <div className="access-toolbar">
         <div>
-          <span className="staff-eyebrow">People & access</span>
-          <h1>Staff team</h1>
-          <p>Onboard, assign, secure, suspend, and offboard every hotel staff identity.</p>
+          <h2>Staff Management</h2>
+          <p>Use the directory to select a person and manage a focused task.</p>
         </div>
-        <button className="team-primary" onClick={() => setShowInvite((value) => !value)}>
-          {showInvite ? 'Close invitation' : 'Invite staff member'}
+        <button
+          type="button"
+          disabled={mutation.isPending}
+          onClick={() => {
+            setError('');
+            mutation.reset();
+            setShowInvite(true);
+          }}
+        >
+          Invite staff member
         </button>
-      </header>
+      </div>
 
       {notice ? (
         <p className="form-success" role="status">
@@ -319,7 +367,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
             </label>
             <label>
               Employment type
-              <select name="employmentType" defaultValue="employee">
+              <select aria-label="Employment type" name="employmentType" defaultValue="employee">
                 <option value="employee">Employee</option>
                 <option value="contractor">Contractor</option>
                 <option value="temporary">Temporary</option>
@@ -331,7 +379,10 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
               <select
                 name="propertyId"
                 value={propertyId}
-                onChange={(event) => setPropertyId(event.target.value)}
+                disabled={mutation.isPending}
+                onChange={(event) => {
+                  if (canLeaveAccess()) setPropertyId(event.target.value);
+                }}
               >
                 {(properties.data ?? []).map((property) => (
                   <option key={property.id} value={property.id}>
@@ -354,7 +405,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
             </label>
             <label>
               Outlet scope
-              <select name="outletId">
+              <select name="outletId" aria-label="Outlet scope">
                 <option value="">Entire property</option>
                 {(selectedProperty?.outlets ?? []).map((outlet) => (
                   <option key={outlet.id} value={outlet.id}>
@@ -375,14 +426,25 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
         </AdminDialog>
       ) : null}
 
+      <AccessState error={properties.error} retry={() => void properties.refetch()} />
       <section className="team-summary" aria-label="Staff access summary">
         {statuses.map((item) => (
           <button
             key={item}
             className={status === item ? 'is-active' : ''}
-            onClick={() => setStatus(status === item ? '' : item)}
+            aria-pressed={status === item}
+            disabled={mutation.isPending}
+            onClick={() => {
+              if (canLeaveAccess()) setStatus(status === item ? '' : item);
+            }}
           >
-            <strong>{directoryTotals[item] ?? 0}</strong>
+            <strong>
+              {directory.data
+                ? (directoryTotals[item] ?? 0)
+                : directory.isError
+                  ? 'Unavailable'
+                  : '…'}
+            </strong>
             <span>{item}</span>
           </button>
         ))}
@@ -391,7 +453,13 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
       <section className="staff-panel team-filters">
         <label>
           Property
-          <select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}>
+          <select
+            value={propertyId}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              if (canLeaveAccess()) setPropertyId(event.target.value);
+            }}
+          >
             {(properties.data ?? []).map((property) => (
               <option key={property.id} value={property.id}>
                 {property.name}
@@ -401,7 +469,13 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
         </label>
         <label>
           Role
-          <select value={role} onChange={(event) => setRole(event.target.value)}>
+          <select
+            value={role}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              if (canLeaveAccess()) setRole(event.target.value);
+            }}
+          >
             <option value="">All roles</option>
             {roles.map((item) => (
               <option key={item} value={item}>
@@ -415,7 +489,10 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
           <input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            disabled={mutation.isPending}
+            onChange={(event) => {
+              if (canLeaveAccess()) setSearch(event.target.value);
+            }}
             placeholder="Name, email, employee no., title"
           />
         </label>
@@ -429,12 +506,24 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
               <p>{directoryItems.length} visible staff records</p>
             </div>
           </div>
-          {directory.isLoading ? <p>Loading staff…</p> : null}
+          <AccessState
+            loading={directory.isPending}
+            error={directory.error}
+            retry={() => void directory.refetch()}
+          />
           {directoryItems.map((member) => (
             <button
               key={member.id}
               className={selectedId === member.id ? 'is-selected' : ''}
-              onClick={() => setSelectedId(member.id)}
+              disabled={mutation.isPending}
+              aria-pressed={selectedId === member.id}
+              onClick={() => {
+                if (canLeaveAccess()) {
+                  setSelectedId(member.id);
+                  setError('');
+                  setNotice('');
+                }
+              }}
             >
               <span className="team-avatar" aria-hidden="true">
                 {initials(member.name)}
@@ -447,7 +536,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
               <span className={`team-status team-status--${member.status}`}>{member.status}</span>
             </button>
           ))}
-          {!directory.isLoading && !directoryItems.length ? (
+          {!directory.isPending && !directory.isError && !directoryItems.length ? (
             <p className="empty-state">No staff match these filters.</p>
           ) : null}
           {directory.hasNextPage ? (
@@ -461,7 +550,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
           ) : null}
         </section>
 
-        <section className="staff-panel team-detail">
+        <section className="staff-panel team-detail" key={selected?.id ?? 'empty'}>
           {selected ? (
             <>
               <header className="team-detail__header">
@@ -484,7 +573,10 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
                   <strong>{selected._count.badges}</strong> badges
                 </span>
                 <span>
-                  <strong>{sessions.data?.length ?? 0}</strong> sessions
+                  <strong>
+                    {sessions.data?.length ?? (sessions.isError ? 'Unavailable' : '…')}
+                  </strong>{' '}
+                  sessions
                 </span>
                 <span>
                   <strong>
@@ -496,93 +588,65 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
                 </span>
               </div>
 
-              <StaffCardManager
-                userId={selected.id}
-                propertyId={selected.propertyId ?? propertyId}
-                name={selected.name}
-                status={selected.status}
-              />
-              <details open>
-                <summary>Profile</summary>
-                <form className="team-form-grid" onSubmit={updateProfile}>
-                  <label>
-                    Full name
-                    <input name="name" defaultValue={selected.name} required />
-                  </label>
-                  <label>
-                    Employee number
-                    <input name="employeeNumber" defaultValue={selected.employeeNumber ?? ''} />
-                  </label>
-                  <label>
-                    Job title
-                    <input name="jobTitle" defaultValue={selected.jobTitle ?? ''} />
-                  </label>
-                  <label>
-                    Department
-                    <input name="department" defaultValue={selected.department ?? ''} />
-                  </label>
-                  <label>
-                    Employment type
-                    <select name="employmentType" defaultValue={selected.employmentType}>
-                      <option value="employee">Employee</option>
-                      <option value="contractor">Contractor</option>
-                      <option value="temporary">Temporary</option>
-                      <option value="agency">Agency</option>
-                    </select>
-                  </label>
-                  <label>
-                    Staff portrait
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png"
-                      onChange={async (event) => {
-                        const file = event.target.files?.[0];
-                        if (!file) return;
-                        if (file.size > 8_000_000) {
-                          setError('Choose a photo smaller than 8 MB');
-                          return;
-                        }
-                        try {
-                          const bitmap = await createImageBitmap(file);
-                          const canvas = document.createElement('canvas');
-                          canvas.width = 384;
-                          canvas.height = 480;
-                          const ctx = canvas.getContext('2d')!;
-                          const scale = Math.max(384 / bitmap.width, 480 / bitmap.height);
-                          ctx.drawImage(
-                            bitmap,
-                            (384 - bitmap.width * scale) / 2,
-                            (480 - bitmap.height * scale) / 2,
-                            bitmap.width * scale,
-                            bitmap.height * scale,
-                          );
-                          bitmap.close();
-                          setPhoto(canvas.toDataURL('image/jpeg', 0.8));
-                          setError('');
-                        } catch {
-                          setError('Choose a valid JPEG or PNG photo');
-                        }
-                      }}
-                    />
-                  </label>
-                  {(photo ?? selected.photoDataUrl) && (
-                    <img
-                      className="staff-portrait"
-                      src={photo ?? selected.photoDataUrl!}
-                      alt={`${selected.name} portrait`}
-                    />
-                  )}
-                  <button type="button" onClick={() => setPhoto(null)}>
-                    Remove portrait
+              <div className="access-person-tabs" aria-label="Selected staff sections">
+                {[
+                  ['profile', 'Profile', UserRound],
+                  ['roles', 'Roles & scope', Users],
+                  ['security', 'Security', ShieldCheck],
+                  ['cards', 'ID cards', BadgeCheck],
+                ].map(([id, label, Icon]) => (
+                  <button
+                    key={id as string}
+                    type="button"
+                    aria-pressed={detailTab === id}
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      if (canLeaveAccess()) setDetailTab(id as string);
+                    }}
+                  >
+                    {typeof Icon !== 'string' && <Icon aria-hidden="true" />}
+                    {label as string}
                   </button>
-                  <button className="team-secondary" disabled={mutation.isPending}>
-                    Save profile
-                  </button>
-                </form>
-              </details>
-
-              <details open>
-                <summary>Roles and scope</summary>
+                ))}
+              </div>
+              <div hidden={detailTab !== 'cards'}>
+                {' '}
+                <StaffCardManager
+                  userId={selected.id}
+                  propertyId={selected.propertyId ?? propertyId}
+                  name={selected.name}
+                  status={selected.status}
+                />
+              </div>
+              <section hidden={detailTab !== 'profile'} className="access-person-panel">
+                <h3>Staff profile</h3>
+                <dl className="access-detail-values">
+                  {[
+                    ['Full name', selected.name],
+                    ['Employee number', selected.employeeNumber],
+                    ['Job title', selected.jobTitle],
+                    ['Department', selected.department],
+                    ['Employment type', selected.employmentType],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt>{label}</dt>
+                      <dd>{value ?? 'Not recorded'}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setPhoto(undefined);
+                    setShowProfile(true);
+                  }}
+                >
+                  Edit staff profile
+                </button>
+              </section>
+              <section hidden={detailTab !== 'roles'} className="access-person-panel">
+                <h3>Roles & scope</h3>{' '}
                 {selected.ssoIssuer && (
                   <div>
                     <p>Company identity: {selected.ssoIssuer}</p>
@@ -596,7 +660,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
                           )
                         )
                           return;
-                        mutation.mutate(async () => {
+                        mutation.run(async () => {
                           await api(`/api/v1/superadmin/staff-access/staff/${selected.id}/sso`, {
                             method: 'DELETE',
                             body: JSON.stringify({ reason }),
@@ -628,7 +692,7 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
                           (assignment.role === 'group_admin' && !canGrantGroup)
                         }
                         onClick={() =>
-                          mutation.mutate(async () => {
+                          mutation.run(async () => {
                             await api(`/api/v1/admin/users/${selected.id}/roles/${assignment.id}`, {
                               method: 'DELETE',
                             });
@@ -641,130 +705,344 @@ export function TeamPage({ initialPropertyId = '' }: { initialPropertyId?: strin
                     </li>
                   ))}
                 </ul>
-                <form className="team-form-grid team-role-form" onSubmit={addRole}>
-                  <label>
-                    Property
-                    <select
-                      name="propertyId"
-                      value={rolePropertyId}
-                      onChange={(event) => setRolePropertyId(event.currentTarget.value)}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setShowRole(true);
+                  }}
+                >
+                  Assign role
+                </button>
+              </section>
+              <div hidden={detailTab !== 'security'} className="access-person-panel">
+                <section>
+                  <h3>Security operations</h3>
+                  <label className="team-reason">
+                    Required operational reason
+                    <textarea
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      minLength={8}
+                      maxLength={500}
+                    />
+                  </label>
+                  <div className="team-action-grid">
+                    <button
+                      onClick={issueReset}
+                      disabled={
+                        selected.status !== 'active' ||
+                        mutation.isPending ||
+                        reason.trim().length < 8
+                      }
                     >
-                      {(properties.data ?? []).map((property) => (
-                        <option key={property.id} value={property.id}>
-                          {property.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Role
-                    <select name="role">
-                      {roles
-                        .filter((item) => item !== 'group_admin' || canGrantGroup)
-                        .map((item) => (
-                          <option key={item} value={item}>
-                            {roleLabel(item)}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label>
-                    Outlet scope
-                    <select name="outletId">
-                      <option value="">Entire property</option>
-                      {(roleProperty?.outlets ?? []).map((outlet) => (
-                        <option key={outlet.id} value={outlet.id}>
-                          {localName(outlet.nameI18n)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button className="team-secondary">Add role</button>
-                </form>
-              </details>
-
-              <details>
-                <summary>Security operations</summary>
-                <label className="team-reason">
-                  Required operational reason
-                  <textarea
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                    minLength={8}
-                    maxLength={500}
-                  />
-                </label>
-                <div className="team-action-grid">
-                  <button
-                    onClick={issueReset}
-                    disabled={selected.status !== 'active' || mutation.isPending}
-                  >
-                    Issue password reset
-                  </button>
-                  <button
-                    onClick={() =>
-                      mutation.mutate(async () => {
-                        await api(`/api/v1/admin/staff/${selected.id}/mfa-reset`, {
-                          method: 'POST',
-                          body: JSON.stringify({ reason }),
-                        });
-                        return { message: 'Authenticator reset. Existing sessions were revoked.' };
-                      })
-                    }
-                    disabled={mutation.isPending}
-                  >
-                    Reset authenticator
-                  </button>
-                  <button
-                    onClick={() =>
-                      mutation.mutate(async () => {
-                        await api(`/api/v1/admin/staff/${selected.id}/sessions`, {
-                          method: 'DELETE',
-                          body: JSON.stringify({ reason }),
-                        });
-                        return { message: 'All staff sessions revoked.' };
-                      })
-                    }
-                    disabled={mutation.isPending}
-                  >
-                    Revoke sessions
-                  </button>
-                  {selected.status !== 'active' ? (
-                    <button onClick={() => changeStatus('active')}>Restore active access</button>
-                  ) : (
-                    <button onClick={() => changeStatus('suspended')}>Suspend access</button>
-                  )}
-                  <button
-                    className="danger-link"
-                    onClick={() => changeStatus('inactive')}
-                    disabled={selected.id === signedIn?.id || selected.status === 'inactive'}
-                  >
-                    Deactivate staff
-                  </button>
-                </div>
-                <p className="team-operation-note">
-                  Suspension revokes sessions immediately. Deactivation also revokes badges and
-                  unused credential links. Last-administrator protection is enforced by the API.
-                </p>
-              </details>
+                      Issue password reset
+                    </button>
+                    <button
+                      onClick={() =>
+                        confirmOperation('Reset staff authenticator', async () => {
+                          await api(`/api/v1/admin/staff/${selected.id}/mfa-reset`, {
+                            method: 'POST',
+                            body: JSON.stringify({ reason }),
+                          });
+                          return {
+                            message: 'Authenticator reset. Existing sessions were revoked.',
+                          };
+                        })
+                      }
+                      disabled={mutation.isPending || reason.trim().length < 8}
+                    >
+                      Reset authenticator
+                    </button>
+                    <button
+                      onClick={() =>
+                        confirmOperation('Revoke staff sessions', async () => {
+                          await api(`/api/v1/admin/staff/${selected.id}/sessions`, {
+                            method: 'DELETE',
+                            body: JSON.stringify({ reason }),
+                          });
+                          return { message: 'All staff sessions revoked.' };
+                        })
+                      }
+                      disabled={mutation.isPending || reason.trim().length < 8}
+                    >
+                      Revoke sessions
+                    </button>
+                    {selected.status !== 'active' ? (
+                      <button
+                        disabled={mutation.isPending || reason.trim().length < 8}
+                        onClick={() => changeStatus('active')}
+                      >
+                        Restore active access
+                      </button>
+                    ) : (
+                      <button
+                        disabled={mutation.isPending || reason.trim().length < 8}
+                        onClick={() => changeStatus('suspended')}
+                      >
+                        Suspend access
+                      </button>
+                    )}
+                    <button
+                      className="danger-link"
+                      onClick={() => changeStatus('inactive')}
+                      disabled={
+                        mutation.isPending ||
+                        reason.trim().length < 8 ||
+                        selected.id === signedIn?.id ||
+                        selected.status === 'inactive'
+                      }
+                    >
+                      Deactivate staff
+                    </button>
+                  </div>
+                  <p className="team-operation-note">
+                    Suspension revokes sessions immediately. Deactivation also revokes badges and
+                    unused credential links. Last-administrator protection is enforced by the API.
+                  </p>
+                </section>
+                <h3>Staff sessions</h3>
+                <AccessState
+                  loading={sessions.isPending}
+                  error={sessions.error}
+                  retry={() => void sessions.refetch()}
+                />
+                {sessions.data?.map((session) => (
+                  <div key={session.id} className="access-session-line">
+                    <strong>Session {session.familyId.slice(0, 8)}</strong>
+                    <p>
+                      Started {formatDate(session.createdAt)} · Expires{' '}
+                      {formatDate(session.expiresAt)}
+                      {session.mfaAt ? ' · MFA verified' : ''}
+                    </p>
+                  </div>
+                ))}
+                {sessions.data?.length === 0 && <p>No active sessions returned.</p>}
+              </div>
+              {showProfile && (
+                <AdminDialog
+                  title={`Edit profile · ${selected.name}`}
+                  drawer
+                  busy={mutation.isPending}
+                  close={() => {
+                    photoJob.current++;
+                    setShowProfile(false);
+                    setPhoto(undefined);
+                  }}
+                >
+                  <div className="access-dialog-body">
+                    {' '}
+                    <form className="team-form-grid" key={selected.id} onSubmit={updateProfile}>
+                      <fieldset
+                        className="access-editor-fields span-2"
+                        disabled={mutation.isPending}
+                      >
+                        <legend className="policy-sr-only">Staff profile</legend>
+                        <div className="access-field-grid">
+                          <label>
+                            Full name
+                            <input name="name" defaultValue={selected.name} required />
+                          </label>
+                          <label>
+                            Employee number
+                            <input
+                              name="employeeNumber"
+                              defaultValue={selected.employeeNumber ?? ''}
+                            />
+                          </label>
+                          <label>
+                            Job title
+                            <input name="jobTitle" defaultValue={selected.jobTitle ?? ''} />
+                          </label>
+                          <label>
+                            Department
+                            <input name="department" defaultValue={selected.department ?? ''} />
+                          </label>
+                          <label>
+                            Employment type
+                            <select
+                              aria-label="Employment type"
+                              name="employmentType"
+                              defaultValue={selected.employmentType}
+                            >
+                              <option value="employee">Employee</option>
+                              <option value="contractor">Contractor</option>
+                              <option value="temporary">Temporary</option>
+                              <option value="agency">Agency</option>
+                            </select>
+                          </label>
+                          <label>
+                            Staff portrait
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png"
+                              onChange={async (event) => {
+                                const file = event.target.files?.[0];
+                                if (!file) return;
+                                if (file.size > 8_000_000) {
+                                  setError('Choose a photo smaller than 8 MB');
+                                  return;
+                                }
+                                try {
+                                  const job = ++photoJob.current;
+                                  const bitmap = await createImageBitmap(file);
+                                  const canvas = document.createElement('canvas');
+                                  canvas.width = 384;
+                                  canvas.height = 480;
+                                  const ctx = canvas.getContext('2d')!;
+                                  const scale = Math.max(384 / bitmap.width, 480 / bitmap.height);
+                                  ctx.drawImage(
+                                    bitmap,
+                                    (384 - bitmap.width * scale) / 2,
+                                    (480 - bitmap.height * scale) / 2,
+                                    bitmap.width * scale,
+                                    bitmap.height * scale,
+                                  );
+                                  bitmap.close();
+                                  if (job !== photoJob.current) return;
+                                  setPhoto(canvas.toDataURL('image/jpeg', 0.8));
+                                  setError('');
+                                } catch {
+                                  setError('Choose a valid JPEG or PNG photo');
+                                }
+                              }}
+                            />
+                          </label>
+                          {(photo ?? selected.photoDataUrl) && (
+                            <img
+                              className="staff-portrait"
+                              src={photo ?? selected.photoDataUrl!}
+                              alt={`${selected.name} portrait`}
+                            />
+                          )}
+                          <button type="button" onClick={() => setPhoto(null)}>
+                            Remove portrait
+                          </button>
+                          <button className="team-secondary" disabled={mutation.isPending}>
+                            Save profile
+                          </button>
+                        </div>
+                      </fieldset>
+                    </form>
+                    <AccessNotice error={error} />
+                  </div>
+                </AdminDialog>
+              )}
+              {showRole && (
+                <AdminDialog
+                  title={`Assign role · ${selected.name}`}
+                  drawer
+                  busy={mutation.isPending}
+                  close={() => setShowRole(false)}
+                >
+                  <div className="access-dialog-body">
+                    {' '}
+                    <form className="team-form-grid team-role-form" onSubmit={addRole}>
+                      <fieldset
+                        className="access-editor-fields span-2"
+                        disabled={mutation.isPending}
+                      >
+                        <legend className="policy-sr-only">Role assignment</legend>
+                        <div className="access-field-grid">
+                          <label>
+                            Property
+                            <select
+                              name="propertyId"
+                              value={rolePropertyId}
+                              onChange={(event) => setRolePropertyId(event.currentTarget.value)}
+                            >
+                              {(properties.data ?? []).map((property) => (
+                                <option key={property.id} value={property.id}>
+                                  {property.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Role
+                            <select name="role" aria-label="Role">
+                              {roles
+                                .filter((item) => item !== 'group_admin' || canGrantGroup)
+                                .map((item) => (
+                                  <option key={item} value={item}>
+                                    {roleLabel(item)}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                          <label>
+                            Outlet scope
+                            <select name="outletId" aria-label="Outlet scope">
+                              <option value="">Entire property</option>
+                              {(roleProperty?.outlets ?? []).map((outlet) => (
+                                <option key={outlet.id} value={outlet.id}>
+                                  {localName(outlet.nameI18n)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button className="team-secondary">Add role</button>
+                        </div>
+                      </fieldset>
+                    </form>
+                    <AccessNotice error={error} />
+                  </div>
+                </AdminDialog>
+              )}
             </>
           ) : (
             <p className="empty-state">Select a staff member to manage their access.</p>
           )}
         </section>
       </div>
-    </div>
+      {confirmation && (
+        <AdminDialog
+          title={confirmation.title}
+          busy={mutation.isPending}
+          close={() => setConfirmation(null)}
+        >
+          <div className="access-dialog-body">
+            <p>
+              Review this action for <strong>{selected?.name}</strong>.
+            </p>
+            <p>Operational reason: {reason}</p>
+            <AccessNotice error={error} />
+            <div className="access-dialog-actions">
+              <button
+                type="button"
+                className="policy-secondary"
+                disabled={mutation.isPending}
+                onClick={() => setConfirmation(null)}
+              >
+                Back to staff record
+              </button>
+              <button
+                type="button"
+                disabled={mutation.isPending}
+                onClick={async () => {
+                  if (await mutation.run(confirmation.operation)) setConfirmation(null);
+                }}
+              >
+                {mutation.isPending ? 'Working…' : 'Confirm action'}
+              </button>
+            </div>
+          </div>
+        </AdminDialog>
+      )}
+    </AccessPage>
   );
 }
 
 function SecureLinkNotice({ value, dismiss }: { value: SecureLink; dismiss: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false),
+    [copyError, setCopyError] = useState(false);
   return (
     <section className="staff-panel secure-link-notice" role="status">
       <div>
         <span className="staff-eyebrow">Shown once · {value.kind}</span>
         <h2>Transfer this secure link now</h2>
         <code>{value.url}</code>
+        {copyError && <p role="alert">Copy the secure link shown above manually.</p>}
         <p>
           Expires {formatDate(value.expiresAt)}. Do not send it in the same message as any other
           credential.
@@ -774,7 +1052,10 @@ function SecureLinkNotice({ value, dismiss }: { value: SecureLink; dismiss: () =
         <button
           className="team-primary"
           onClick={() => {
-            void navigator.clipboard.writeText(value.url).then(() => setCopied(true));
+            void navigator.clipboard
+              .writeText(value.url)
+              .then(() => setCopied(true))
+              .catch(() => setCopyError(true));
           }}
         >
           {copied ? 'Copied' : 'Copy link'}
