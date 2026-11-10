@@ -58,6 +58,7 @@ async function setup(page: Page, role = 'group_admin') {
     failNext: false,
     closed: false,
     noCategories: false,
+    closeAlreadyClosed: false,
     outlets,
     rooms: [
       {
@@ -234,6 +235,12 @@ async function setup(page: Page, role = 'group_admin') {
           else Object.assign(item, body);
         }
       }
+      if (path.endsWith('/close') && state.closeAlreadyClosed) {
+        state.days[0].status = 'closed';
+        return route.fulfill({
+          json: { businessDayId: id(22), currency: 'GBP', expectedClosingCashMinor: 12345 },
+        });
+      }
       if (path.endsWith('/close')) {
         state.closed = true;
         state.days[0].status = 'closed';
@@ -246,6 +253,18 @@ async function setup(page: Page, role = 'group_admin') {
       return route.fulfill({ json: { ...body, id: id(94) } });
     }
     reads.push(url.pathname + url.search);
+    if (path.endsWith('/auth/branding'))
+      return route.fulfill({
+        json: {
+          hotelName: 'HotelQR',
+          authLogoWidth: 156,
+          revision: 1,
+          logoUrl: null,
+          logoDarkUrl: null,
+          iconUrl: null,
+          faviconUrl: null,
+        },
+      });
     if (state.fail && path.endsWith(state.fail))
       return route.fulfill({
         status: 503,
@@ -322,6 +341,34 @@ async function setup(page: Page, role = 'group_admin') {
 const view = (page: Page, label: string) => page.getByRole('tab', { name: label, exact: true });
 async function ready(page: Page, path = '/finance') {
   await page.goto(path);
+  await expect(page.locator('.ops-summary').first()).toBeVisible({ timeout: 30000 });
+}
+async function navigateWithin(page: Page, path: string) {
+  if (new URL(page.url()).pathname !== path) {
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    if ((await menu.isVisible()) && (await menu.getAttribute('aria-expanded')) === 'false')
+      await menu.click();
+    const nav = page.getByRole('navigation', { name: 'Staff navigation' }),
+      group = nav.getByRole('button', { name: 'Management', exact: true });
+    if (
+      path.startsWith('/management/') &&
+      (await group.count()) &&
+      (await group.getAttribute('aria-expanded')) === 'false'
+    )
+      await group.click();
+    await nav
+      .getByRole('link', {
+        name:
+          path === '/finance'
+            ? 'Finance'
+            : path.endsWith('/outlets')
+              ? 'Outlet Management'
+              : 'Destinations',
+        exact: true,
+      })
+      .click();
+  }
+  await expect(page).toHaveURL(new RegExp(path + '$'));
   await expect(page.locator('.ops-summary').first()).toBeVisible({ timeout: 30000 });
 }
 async function confirm(page: Page) {
@@ -803,6 +850,42 @@ test('an unconfigured finance workspace explains category setup and prevents inc
   expect(f.writes).toHaveLength(0);
 });
 
+test('cash controls stop when another staff member closes the selected day', async ({ page }) => {
+  const f = await setup(page);
+  await ready(page);
+  await view(page, 'Cash & closeout').click();
+  await page.getByRole('button', { name: 'Review & close' }).click();
+  const d = page.getByRole('dialog');
+  await d.getByLabel('Counted closing cash (GBP)').fill('123.45');
+  await confirm(page);
+  f.state.days[0].status = 'closed';
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(d.getByRole('alert')).toContainText('open business day changed', { timeout: 15000 });
+  await expect(d.getByRole('button', { name: 'Close business day', exact: true })).toBeDisabled();
+  expect(f.writes).toHaveLength(0);
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await axe(page);
+});
+test('a concurrent already-closed response never confirms that a new cash count was applied', async ({
+  page,
+}) => {
+  const f = await setup(page);
+  f.state.closeAlreadyClosed = true;
+  await ready(page);
+  await view(page, 'Cash & closeout').click();
+  await page.getByRole('button', { name: 'Review & close' }).click();
+  const d = page.getByRole('dialog');
+  await d.getByLabel('Counted closing cash (GBP)').fill('123.45');
+  await confirm(page);
+  await d.getByRole('button', { name: 'Close business day', exact: true }).click();
+  await expect(d).toHaveCount(0);
+  await expect(
+    page.locator('.ops-feedback.is-warning').filter({ hasText: 'was already closed' }),
+  ).toContainText('Your counted cash was not applied');
+  await expect(page.getByText(/Saved successfully/)).toHaveCount(0);
+});
+
 for (const theme of STAFF_PORTAL_THEMES)
   test(`${theme.id}: finance, outlets and destinations fit all screen sizes and active theme`, async ({
     page,
@@ -824,7 +907,7 @@ for (const theme of STAFF_PORTAL_THEMES)
       [844, 390],
     ]) {
       await page.setViewportSize({ width, height });
-      await page.goto('/finance');
+      await navigateWithin(page, '/finance');
       await expect(view(page, 'Financial overview')).toBeVisible({ timeout: 30000 });
       for (const name of [
         'Financial overview',
@@ -856,7 +939,7 @@ for (const theme of STAFF_PORTAL_THEMES)
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       for (const path of ['/management/outlets', '/management/destinations']) {
-        await ready(page, path);
+        await navigateWithin(page, path);
         await fits(page);
         if ([1440, 320].includes(width)) await axe(page);
         if (path.endsWith('/outlets'))
@@ -875,7 +958,7 @@ for (const theme of STAFF_PORTAL_THEMES)
           ['/management/outlets', 'outlets'],
           ['/management/destinations', 'destinations'],
         ]) {
-          await ready(page, route);
+          await navigateWithin(page, route);
           await page.evaluate(() => {
             document.activeElement instanceof HTMLElement && document.activeElement.blur();
             scrollTo(0, 0);

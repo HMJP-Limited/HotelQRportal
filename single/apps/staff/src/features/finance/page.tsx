@@ -69,7 +69,8 @@ export function FinancePage() {
     [to, setTo] = useState(() => localDay()),
     [tab, setTab] = useState('overview'),
     [edit, setEdit] = useState<Edit | null>(null),
-    [notice, setNotice] = useState('');
+    [notice, setNotice] = useState(''),
+    [noticeTone, setNoticeTone] = useState('success');
   const properties = useQuery({
     queryKey: ['properties'],
     queryFn: () => api<Property[]>('/api/v1/admin/properties'),
@@ -166,7 +167,7 @@ export function FinancePage() {
       });
     },
     onMutate: () => setNotice(''),
-    onSuccess: async () => {
+    onSuccess: async (result, variables) => {
       await Promise.all(
         [
           'finance-expenses',
@@ -180,7 +181,15 @@ export function FinancePage() {
         ].map((key) => client.invalidateQueries({ queryKey: [key] })),
       );
       setEdit(null);
-      setNotice('Saved successfully. Check refreshed records for the latest totals.');
+      const alreadyClosed =
+        variables.path.endsWith('/close') &&
+        (!result || typeof result !== 'object' || !('countedClosingCashMinor' in result));
+      setNoticeTone(alreadyClosed ? 'warning' : 'success');
+      setNotice(
+        alreadyClosed
+          ? 'This business day was already closed. Your counted cash was not applied. Review its saved closeout.'
+          : 'Saved successfully. Check refreshed records for the latest totals.',
+      );
     },
   });
   const open = (next: Edit) => {
@@ -256,7 +265,12 @@ export function FinancePage() {
       (suppliers.isError || suppliers.isPending)) ||
     (['generate', 'toggle-recurring'].includes(edit?.kind ?? '') &&
       (recurring.isError || recurring.isPending));
-  const blocked = !online || !!decisionInvalid || !!expenseInvalid || dependencyBlocked;
+  const cashDayChanged =
+    ((edit?.kind === 'close' || edit?.kind === 'movement') &&
+      !days.data?.some((d) => d.id === edit.item.id && d.status === 'open')) ||
+    (edit?.kind === 'open' && !!openDay);
+  const blocked =
+    !online || !!decisionInvalid || !!expenseInvalid || !!cashDayChanged || dependencyBlocked;
   const expenseActions = (item: Expense) => (
     <div className="ops-actions">
       {['draft', 'rejected'].includes(item.status) && (
@@ -429,7 +443,7 @@ export function FinancePage() {
             </div>
           )}
           {notice && (
-            <div className="ops-feedback is-success" role="status">
+            <div className={`ops-feedback is-${noticeTone}`} role="status">
               {notice}
             </div>
           )}
@@ -955,11 +969,13 @@ export function FinancePage() {
                     busy={mutate.isPending}
                     blocked={blocked}
                     error={
-                      decisionInvalid || expenseInvalid
-                        ? 'This expense changed. Close the panel and review its current status.'
-                        : mutate.error instanceof TypeError
-                          ? 'The save could not be confirmed. Check refreshed records before retrying to avoid a duplicate entry.'
-                          : (mutate.error?.message ?? '')
+                      cashDayChanged
+                        ? 'The open business day changed. Close this panel and review the refreshed cash records.'
+                        : decisionInvalid || expenseInvalid
+                          ? 'This expense changed. Close the panel and review its current status.'
+                          : mutate.error instanceof TypeError
+                            ? 'The save could not be confirmed. Check refreshed records before retrying to avoid a duplicate entry.'
+                            : (mutate.error?.message ?? '')
                     }
                     save={(w) => mutate.mutate(w)}
                   />
