@@ -361,6 +361,7 @@ test('background refresh updates pristine forms, preserves drafts on errors, and
   await page.clock.install();
   const f = await fixture(page);
   await page.goto('/settings/currencies');
+  await expect(rate(page)).toHaveValue('0.00065');
   f.first.currencyDisplay!.rates.USD = '0.0008';
   let reads = f.reads();
   await refresh(page);
