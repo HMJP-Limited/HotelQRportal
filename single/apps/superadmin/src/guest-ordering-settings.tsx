@@ -158,6 +158,7 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
                       <ImageIcon aria-hidden="true" />
                       {item.imageUrl && (
                         <img
+                          key={item.imageUrl}
                           src={item.imageUrl}
                           alt=""
                           loading="lazy"
