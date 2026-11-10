@@ -45,7 +45,7 @@ export function AdminSettingsWorkspace({
   navigate?: (section: OwnerSection) => void;
 }) {
   const client = useQueryClient();
-  const ownsDraft = ['general', 'currencies', 'allergens', 'retention'].includes(page);
+  const ownsDraft = ['general', 'currencies', 'allergens', 'retention', 'printers'].includes(page);
   const [savedVersion, setSavedVersion] = useState(0),
     [dirty, setDirty] = useState(false),
     [notice, setNotice] = useState('');
@@ -132,7 +132,7 @@ export function AdminSettingsWorkspace({
     metadata = managementPages[page];
   return (
     <div
-      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : page === 'allergens' || page === 'retention' ? ' policy-settings-page' : ''}`}
+      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : page === 'allergens' || page === 'retention' || page === 'printers' ? ' policy-settings-page' : ''}`}
     >
       <header className="staff-page__header">
         <span className="staff-eyebrow">{metadata[0]}</span>
@@ -149,7 +149,7 @@ export function AdminSettingsWorkspace({
           {mutate.error.message}
         </p>
       )}
-      {failed && (!ownsDraft || !property.data) ? (
+      {failed && (!ownsDraft || !property.data || (needsIntegration && !integrationConfig.data)) ? (
         <section className="general-availability" role="alert">
           <p>{failed.error?.message ?? 'Unable to load settings'}</p>
           <button onClick={() => void failed.refetch()}>Retry loading</button>

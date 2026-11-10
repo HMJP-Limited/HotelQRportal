@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   GUEST_DESIGNS,
   GuestDesignSchema,
@@ -41,7 +41,13 @@ export function GuestExperienceForm({
   items,
   onSaved,
   request,
+  studio = false,
+  onDirtyChange,
+  onBusyChange,
 }: {
+  studio?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   property: ExperienceProperty;
   outlets: Array<{ id: string; nameI18n: Record<string, string> }>;
   items: PreviewItem[];
@@ -61,6 +67,15 @@ export function GuestExperienceForm({
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const inFlight = useRef(false);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    onBusyChange?.(pending);
+    return () => onBusyChange?.(false);
+  }, [pending, onBusyChange]);
 
   function load(source: ExperienceProperty, target: string) {
     const config = configuration(source.branding);
@@ -85,6 +100,8 @@ export function GuestExperienceForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (inFlight.current || pending || !dirty || property.updatedAt !== revision) return;
+    inFlight.current = true;
     setPending(true);
     setNotice('');
     setError('');
@@ -110,11 +127,16 @@ export function GuestExperienceForm({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The guest design could not be saved.');
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
 
   async function reload() {
+    if (inFlight.current || pending) return;
+    if (studio && dirty && !window.confirm('Discard unsaved guest design changes and reload?'))
+      return;
+    inFlight.current = true;
     setPending(true);
     setError('');
     setNotice('');
@@ -126,6 +148,7 @@ export function GuestExperienceForm({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The saved design could not be loaded.');
     } finally {
+      inFlight.current = false;
       setPending(false);
     }
   }
@@ -162,7 +185,7 @@ export function GuestExperienceForm({
   return (
     <section
       id="guest-ordering-design"
-      className="guest-experience-editor"
+      className={`guest-experience-editor${studio ? ' guest-experience-studio' : ''}`}
       aria-labelledby="guest-experience-title"
     >
       <header className="guest-experience-heading">
@@ -177,6 +200,14 @@ export function GuestExperienceForm({
           Photo URLs: {coverage} of {items.length} dishes
         </span>
       </header>
+      {studio && (
+        <nav className="studio-jump-links" aria-label="Guest editor sections">
+          <a href="#guest-style-section">Design & layout</a>
+          <a href="#guest-features-section">Guest features</a>
+          <a href="#guest-copy-section">Welcome text</a>
+          <a href="#guest-ordering-preview">Preview</a>
+        </nav>
+      )}
       <form onSubmit={submit}>
         <label className="guest-design-scope">
           Apply to
@@ -185,6 +216,12 @@ export function GuestExperienceForm({
             value={scope}
             onChange={(event) => {
               const next = event.target.value;
+              if (
+                studio &&
+                dirty &&
+                !window.confirm('Discard unsaved guest design changes for this scope?')
+              )
+                return;
               setScope(next);
               load(property, next);
               setNotice('');
@@ -223,182 +260,221 @@ export function GuestExperienceForm({
               disabled={pending || Boolean(scope && inherit)}
             >
               <legend>Design</legend>
-              <div className="guest-design-picker">
-                {GuestDesignSchema.options.map((design) => (
-                  <label
-                    key={design}
-                    className="guest-design-choice"
-                    data-selected={shown.design === design}
-                  >
-                    <input
-                      type="radio"
-                      name="guest-design"
-                      value={design}
-                      checked={shown.design === design}
-                      onChange={() => change('design', design)}
-                    />
-                    <span>
-                      <strong>{GUEST_DESIGNS[design].name}</strong>
-                      <small>{GUEST_DESIGNS[design].description}</small>
-                    </span>
+              <div className="guest-studio-section" id={studio ? 'guest-style-section' : undefined}>
+                {studio && (
+                  <div className="guest-studio-section-heading">
+                    <h4>Design & layout</h4>
+                    <p>Choose a design, then adjust its colours, spacing and photos.</p>
+                  </div>
+                )}
+                <div className="guest-design-picker">
+                  {GuestDesignSchema.options.map((design) => (
+                    <label
+                      key={design}
+                      className="guest-design-choice"
+                      data-selected={shown.design === design}
+                    >
+                      <input
+                        type="radio"
+                        name="guest-design"
+                        value={design}
+                        checked={shown.design === design}
+                        onChange={() => change('design', design)}
+                      />
+                      <span>
+                        <strong>{GUEST_DESIGNS[design].name}</strong>
+                        <small>{GUEST_DESIGNS[design].description}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <div className="guest-design-fields">
+                  <label>
+                    Colours
+                    <select
+                      aria-label="Colours"
+                      value={settings.colourMode}
+                      onChange={(event) =>
+                        change('colourMode', event.target.value as GuestPresentation['colourMode'])
+                      }
+                    >
+                      <option value="hotel">Use hotel branding</option>
+                      <option value="preset">Use design preset</option>
+                    </select>
                   </label>
-                ))}
-              </div>
-              <div className="guest-design-fields">
-                <label>
-                  Colours
-                  <select
-                    aria-label="Colours"
-                    value={settings.colourMode}
-                    onChange={(event) =>
-                      change('colourMode', event.target.value as GuestPresentation['colourMode'])
-                    }
-                  >
-                    <option value="hotel">Use hotel branding</option>
-                    <option value="preset">Use design preset</option>
-                  </select>
-                </label>
-                <label>
-                  Spacing
-                  <select
-                    aria-label="Spacing"
-                    value={settings.density}
-                    onChange={(event) =>
-                      change('density', event.target.value as GuestPresentation['density'])
-                    }
-                  >
-                    <option value="comfortable">Comfortable</option>
-                    <option value="compact">Compact</option>
-                  </select>
-                </label>
-                <label>
-                  Photo ratio
-                  <select
-                    aria-label="Photo ratio"
-                    value={settings.imageAspect}
-                    onChange={(event) =>
-                      change('imageAspect', event.target.value as GuestPresentation['imageAspect'])
-                    }
-                  >
-                    <option value="auto">Use the design default</option>
-                    <option value="square">Square</option>
-                    <option value="landscape">Landscape</option>
-                  </select>
-                </label>
-                <label>
-                  Photo fit
-                  <select
-                    aria-label="Photo fit"
-                    value={settings.imageFit}
-                    onChange={(event) =>
-                      change('imageFit', event.target.value as GuestPresentation['imageFit'])
-                    }
-                  >
-                    <option value="cover">Fill the image area</option>
-                    <option value="contain">Show the whole image</option>
-                  </select>
-                </label>
-                <label className="guest-design-wide">
-                  Featured dish
-                  <select
-                    aria-label="Featured dish"
-                    value={settings.featuredMenuItemId ?? ''}
-                    onChange={(event) => change('featuredMenuItemId', event.target.value || null)}
-                  >
-                    <option value="">Use the menu's featured dish or first available item</option>
-                    {items.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.baseNameI18n[language] ?? item.baseNameI18n.en ?? item.sku}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <p className="form-guidance">
-                Featured and circular images keep their design’s shape. If a featured dish is
-                unavailable in an outlet, the first available featured dish is used.
-              </p>
-              <div className="guest-design-toggles">
-                {(
-                  [
-                    ['showDescriptions', 'Show menu descriptions'],
-                    ['showDietaryTags', 'Show dietary tags'],
-                    ['showSearch', 'Show menu search'],
-                    ['showServices', 'Show hotel service requests'],
-                    ['showReservationLink', 'Show the reservation link when configured'],
-                    ['stickyBasket', 'Keep the basket bar visible while browsing'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <label className="guest-design-check" key={key}>
-                    <input
-                      type="checkbox"
-                      checked={settings[key]}
-                      onChange={(event) => change(key, event.target.checked)}
-                    />
-                    {label}
+                  <label>
+                    Spacing
+                    <select
+                      aria-label="Spacing"
+                      value={settings.density}
+                      onChange={(event) =>
+                        change('density', event.target.value as GuestPresentation['density'])
+                      }
+                    >
+                      <option value="comfortable">Comfortable</option>
+                      <option value="compact">Compact</option>
+                    </select>
                   </label>
-                ))}
+                  <label>
+                    Photo ratio
+                    <select
+                      aria-label="Photo ratio"
+                      value={settings.imageAspect}
+                      onChange={(event) =>
+                        change(
+                          'imageAspect',
+                          event.target.value as GuestPresentation['imageAspect'],
+                        )
+                      }
+                    >
+                      <option value="auto">Use the design default</option>
+                      <option value="square">Square</option>
+                      <option value="landscape">Landscape</option>
+                    </select>
+                  </label>
+                  <label>
+                    Photo fit
+                    <select
+                      aria-label="Photo fit"
+                      value={settings.imageFit}
+                      onChange={(event) =>
+                        change('imageFit', event.target.value as GuestPresentation['imageFit'])
+                      }
+                    >
+                      <option value="cover">Fill the image area</option>
+                      <option value="contain">Show the whole image</option>
+                    </select>
+                  </label>
+                  <label className="guest-design-wide">
+                    Featured dish
+                    <select
+                      aria-label="Featured dish"
+                      value={settings.featuredMenuItemId ?? ''}
+                      onChange={(event) => change('featuredMenuItemId', event.target.value || null)}
+                    >
+                      <option value="">Use the menu's featured dish or first available item</option>
+                      {settings.featuredMenuItemId &&
+                        !items.some((item) => item.id === settings.featuredMenuItemId) && (
+                          <option value={settings.featuredMenuItemId}>
+                            Saved featured dish · unavailable in this catalog view
+                          </option>
+                        )}
+                      {items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.baseNameI18n[language] ?? item.baseNameI18n.en ?? item.sku}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <p className="form-guidance">
+                  Featured and circular images keep their design’s shape. If a featured dish is
+                  unavailable in an outlet, the first available featured dish is used.
+                </p>
               </div>
-              <p className="form-guidance">
-                Allergen information and required confirmations are always shown. Payment methods
-                and service availability follow the hotel's existing operational configuration.
-              </p>
-              <div className="guest-design-fields">
-                <label className="guest-design-wide">
-                  Welcome text language
-                  <select
-                    aria-label="Welcome text language"
-                    value={language}
-                    onChange={(event) => setLanguage(event.target.value as LanguageTag)}
-                  >
-                    {LanguageTagSchema.options.map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="guest-design-wide">
-                  Welcome heading
-                  <input
-                    maxLength={80}
-                    value={settings.copy[language]?.heading ?? ''}
-                    placeholder={preset.heading}
-                    onChange={(event) =>
-                      change('copy', {
-                        ...settings.copy,
-                        [language]: {
-                          heading: event.target.value,
-                          subheading: settings.copy[language]?.subheading ?? '',
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label className="guest-design-wide">
-                  Welcome description
-                  <textarea
-                    maxLength={160}
-                    rows={2}
-                    value={settings.copy[language]?.subheading ?? ''}
-                    placeholder={preset.subheading}
-                    onChange={(event) =>
-                      change('copy', {
-                        ...settings.copy,
-                        [language]: {
-                          heading: settings.copy[language]?.heading ?? '',
-                          subheading: event.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
+              <div
+                className="guest-studio-section"
+                id={studio ? 'guest-features-section' : undefined}
+              >
+                {studio && (
+                  <div className="guest-studio-section-heading">
+                    <h4>Guest features</h4>
+                    <p>Control the options guests see while browsing.</p>
+                  </div>
+                )}
+                <div className="guest-design-toggles">
+                  {(
+                    [
+                      ['showDescriptions', 'Show menu descriptions'],
+                      ['showDietaryTags', 'Show dietary tags'],
+                      ['showSearch', 'Show menu search'],
+                      ['showServices', 'Show hotel service requests'],
+                      ['showReservationLink', 'Show the reservation link when configured'],
+                      ['stickyBasket', 'Keep the basket bar visible while browsing'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <label className="guest-design-check" key={key}>
+                      <input
+                        type="checkbox"
+                        checked={settings[key]}
+                        onChange={(event) => change(key, event.target.checked)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+                <p className="form-guidance">
+                  Allergen information and required confirmations are always shown. Payment methods
+                  and service availability follow the hotel's existing operational configuration.
+                </p>
               </div>
-              <p className="form-guidance">
-                Leave welcome text blank to use the design's wording. Custom text is used only for
-                the language you select.
-              </p>
+              <div className="guest-studio-section" id={studio ? 'guest-copy-section' : undefined}>
+                {studio && (
+                  <div className="guest-studio-section-heading">
+                    <h4>Welcome text</h4>
+                    <p>Add a welcome in each supported guest language.</p>
+                  </div>
+                )}
+                <div className="guest-design-fields">
+                  <label className="guest-design-wide">
+                    Welcome text language
+                    <select
+                      aria-label="Welcome text language"
+                      value={language}
+                      onChange={(event) => setLanguage(event.target.value as LanguageTag)}
+                    >
+                      {LanguageTagSchema.options.map((value) => (
+                        <option key={value}>{value}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="guest-design-wide">
+                    Welcome heading
+                    <input
+                      maxLength={80}
+                      value={settings.copy[language]?.heading ?? ''}
+                      placeholder={preset.heading}
+                      onChange={(event) =>
+                        change('copy', {
+                          ...settings.copy,
+                          [language]: {
+                            heading: event.target.value,
+                            subheading: settings.copy[language]?.subheading ?? '',
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="guest-design-wide">
+                    Welcome description
+                    <textarea
+                      maxLength={160}
+                      rows={2}
+                      value={settings.copy[language]?.subheading ?? ''}
+                      placeholder={preset.subheading}
+                      onChange={(event) =>
+                        change('copy', {
+                          ...settings.copy,
+                          [language]: {
+                            heading: settings.copy[language]?.heading ?? '',
+                            subheading: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <p className="form-guidance">
+                  Leave welcome text blank to use the design's wording. Custom text is used only for
+                  the language you select.
+                </p>
+              </div>
             </fieldset>
           </div>
-          <aside className="guest-design-preview-area">
+          <aside
+            className="guest-design-preview-area"
+            id={studio ? 'guest-ordering-preview' : undefined}
+          >
             <p className="form-guidance">Unsaved preview · {preset.name}</p>
             <div
               className="guest-design-preview"

@@ -6,11 +6,14 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   // This batch saves and reloads the complete authentication theme gallery.
   test.setTimeout(120_000);
   let documentLoad = 0;
+  let authSection = false;
   const reloadSettings = async () => {
     // Verify persistence in a fresh document rather than relying on cached reload events.
     const url = new URL(page.url());
     url.searchParams.set('documentLoad', String(++documentLoad));
     await page.goto(url.toString(), { waitUntil: 'domcontentloaded' });
+    if (authSection && url.pathname.endsWith('/appearance'))
+      await page.getByRole('button', { name: 'Staff authentication', exact: true }).click();
   };
   let theme = 'slate_operations';
   let authTheme = 'aura';
@@ -113,13 +116,15 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(page.getByRole('radio', { name: /1. Signature Evergreen/ })).toBeChecked();
   await page.getByRole('radio', { name: /3. Midnight Brass/ }).check();
   await page.getByRole('button', { name: 'Use selected design' }).click();
-  await expect(page.locator('.qr-design-panel [role="status"]')).toContainText(
+  await expect(page.locator('.qr-design-panel .studio-success[role="status"]')).toContainText(
     'Active QR design saved',
   );
   expect(qrDesign).toBe('midnight_brass');
   await reloadSettings();
   await expect(page.getByRole('radio', { name: /3. Midnight Brass/ })).toBeChecked();
   await page.goto('/settings/appearance');
+  authSection = true;
+  await page.getByRole('button', { name: 'Staff authentication', exact: true }).click();
   const auth = page.locator('.auth-theme-settings');
   await expect(auth.locator('.auth-theme-grid input[type=radio]')).toHaveCount(12);
   await expect(auth.getByRole('status')).toContainText('Active: Aura');
@@ -253,7 +258,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(page.locator('.qr-design-choice input[type="radio"]')).toHaveCount(15);
   await page.getByRole('radio', { name: /15. Palm Pavilion/ }).check();
   await page.getByRole('button', { name: 'Use selected design' }).click();
-  await expect(page.locator('.qr-design-panel [role="status"]')).toContainText(
+  await expect(page.locator('.qr-design-panel .studio-success[role="status"]')).toContainText(
     'Active QR design saved',
   );
   await reloadSettings();

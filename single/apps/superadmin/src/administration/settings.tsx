@@ -3,6 +3,7 @@ import { FirsProviderConfigInputSchema, PropertyIntegrationConfigSchema } from '
 import type { PropertyIntegrationConfig } from '@hotelqr/contracts';
 import { GeneralSettingsPage } from './general-settings.js';
 import type { OwnerSection } from './navigation-data.js';
+import { KitchenPrintingSettings } from './kitchen-printing.js';
 import { CurrencySettings } from './currency-settings.js';
 import { AllergenSettings } from './allergen-settings.js';
 import { RetentionSettings } from './retention-settings.js';
@@ -25,6 +26,7 @@ export function SettingsPage({
   if (page === 'currencies') return <CurrencySettings />;
   if (page === 'allergens') return <AllergenSettings />;
   if (page === 'retention') return <RetentionSettings />;
+  if (page === 'printers' && integrationConfig.data) return <KitchenPrintingSettings />;
   if (page === 'firs' && firsConfig.data)
     return (
       <Panel title="FIRS eInvoicing" subtitle={`Saved mode: ${firsConfig.data.mode}`}>
