@@ -11,7 +11,12 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { adminPages, navigationGroups, type OwnerSection } from './navigation-data.js';
+import {
+  adminPages,
+  navigationGroups,
+  workspaceItems,
+  type OwnerSection,
+} from './navigation-data.js';
 
 export interface ConfigurationFeature {
   id: string;
@@ -29,9 +34,9 @@ function setting(
   keywords = '',
   scope: ConfigurationFeature['scope'] = 'Property',
 ): ConfigurationFeature {
-  const item = navigationGroups
-    .flatMap((group) => group.items)
-    .find((item) => item.section === section)!;
+  const item = [...workspaceItems, ...navigationGroups.flatMap((group) => group.items)].find(
+    (item) => item.section === section,
+  )!;
   return {
     id: section,
     label: adminPages[section],

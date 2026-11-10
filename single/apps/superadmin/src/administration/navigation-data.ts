@@ -75,6 +75,12 @@ export const workspaceItems: OwnerNavItem[] = [
   },
   { section: 'finance', label: 'Finance', icon: Wallet, keywords: 'revenue transactions money' },
   {
+    section: 'access/staff',
+    label: 'Staff Management',
+    icon: Users,
+    keywords: 'people directory employees invitations roles',
+  },
+  {
     section: 'configuration',
     label: 'Hotel configuration',
     icon: Building2,
@@ -120,7 +126,7 @@ export const navigationGroups = [
 ].map((group) => ({
   ...group,
   items: Object.entries(adminPages)
-    .filter(([section]) => section.startsWith(`${group.id}/`))
+    .filter(([section]) => section.startsWith(`${group.id}/`) && section !== 'access/staff')
     .map(([section, label]) => ({
       section: section as keyof typeof adminPages,
       label,

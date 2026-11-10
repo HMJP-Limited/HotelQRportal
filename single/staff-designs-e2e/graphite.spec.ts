@@ -141,7 +141,7 @@ test('Graphite Night refresh: service hierarchy, mint actions, keyboard focus an
     expect(geometry.columns).toBe(width >= 1440 ? 2 : 1);
     await expect(
       page.getByRole('link', { name: 'Open service board', exact: false }),
-    ).toHaveAttribute('href', '/manager');
+    ).toHaveAttribute('href', /^\/manager\?outletId=/);
     await expect(page.locator('.dashboard-filters button')).toHaveCount(3);
     await expect(page.locator('.graphite-order-items').first()).toContainText('Jollof rice');
     await expect(page.locator('.graphite-order-items').first()).toContainText('+1 more item');

@@ -14,7 +14,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { navigationGroups, type OwnerSection } from './navigation-data.js';
+import { navigationGroups, workspaceItems, type OwnerSection } from './navigation-data.js';
 
 interface HeaderActivity {
   id: string;
@@ -68,7 +68,9 @@ export function OwnerHeader({
   const accountButton = useRef<HTMLButtonElement>(null),
     activityButton = useRef<HTMLButtonElement>(null);
   const previousSection = useRef(section);
-  const group = navigationGroups.find((item) => section.startsWith(`${item.id}/`));
+  const group = workspaceItems.some((item) => item.section === section)
+    ? undefined
+    : navigationGroups.find((item) => section.startsWith(`${item.id}/`));
   const hotel =
     properties.find((property) => property.id === propertyId)?.name ?? 'Hotel administration';
   const initials =

@@ -133,7 +133,7 @@ test('Slate Operations refresh: service hierarchy, quick outlet filters, keyboar
     expect(geometry.columns).toBe(width >= 1440 ? 2 : 1);
     await expect(
       page.getByRole('link', { name: 'Open service board', exact: false }),
-    ).toHaveAttribute('href', '/manager');
+    ).toHaveAttribute('href', /^\/manager\?outletId=/);
     await expect(page.locator('.dashboard-filters button')).toHaveCount(3);
     await page.getByRole('button', { name: 'Show Garden Bar orders', exact: true }).click();
     await expect(page.getByRole('combobox', { name: 'Filter by outlet' })).toHaveValue(
