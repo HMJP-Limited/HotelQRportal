@@ -809,7 +809,7 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'team' ? (
-              <TeamPage key={propertyId} initialPropertyId={propertyId} />
+              <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'finance' ? (
               <SystemFinancePage
@@ -832,9 +832,9 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'audit' || section === 'access/audit' ? (
-              <AuditPage key={propertyId} initialPropertyId={propertyId} />
+              <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
-            {section === 'access/security' ? <OwnerAccountSecurity /> : null}
+            {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section === 'settings/qr-designs' ? (
               <QrCardDesignsPage
                 key={propertyId}
@@ -848,16 +848,16 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'access/staff' ? (
-              <TeamPage key={propertyId} initialPropertyId={propertyId} />
+              <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'access/cards' ? (
-              <StaffCardsPage key={propertyId} propertyId={propertyId} />
+              <StaffCardsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'access/sso' ? (
-              <CorporateSsoPage key={propertyId} propertyId={propertyId} />
+              <CorporateSsoPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'access/privacy' ? (
-              <PrivacyPage key={propertyId} initialPropertyId={propertyId} />
+              <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'settings/brand' ? (
               <BrandSettingsPage

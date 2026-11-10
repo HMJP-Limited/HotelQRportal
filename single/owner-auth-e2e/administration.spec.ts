@@ -76,6 +76,7 @@ test('staff ID issuance, protected download, PIN retry and revocation work in di
 }) => {
   const f = await adminFixture(page);
   await page.goto('/access/staff');
+  await page.getByRole('button', { name: 'ID cards', exact: true }).click();
   await page.getByRole('button', { name: 'Issue ID card', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: /Issue ID card/ });
   await expect(drawer).toBeVisible();

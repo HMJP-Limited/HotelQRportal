@@ -26,6 +26,7 @@ export function AdminDialog({
       }
     };
     const beforeNavigate = (e: Event) => {
+      if (e.defaultPrevented) return;
       if (busy || (dirty && !window.confirm('Discard unsaved changes in this panel?')))
         e.preventDefault();
     };
