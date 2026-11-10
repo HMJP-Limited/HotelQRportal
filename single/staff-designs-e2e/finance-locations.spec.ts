@@ -852,6 +852,7 @@ test('an unconfigured finance workspace explains category setup and prevents inc
 
 test('cash controls stop when another staff member closes the selected day', async ({ page }) => {
   const f = await setup(page);
+  await page.clock.install();
   await ready(page);
   await view(page, 'Cash & closeout').click();
   await page.getByRole('button', { name: 'Review & close' }).click();
@@ -859,7 +860,7 @@ test('cash controls stop when another staff member closes the selected day', asy
   await d.getByLabel('Counted closing cash (GBP)').fill('123.45');
   await confirm(page);
   f.state.days[0].status = 'closed';
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.clock.fastForward(31000);
   await expect(d.getByRole('alert')).toContainText('open business day changed', { timeout: 15000 });
   await expect(d.getByRole('button', { name: 'Close business day', exact: true })).toBeDisabled();
   expect(f.writes).toHaveLength(0);
