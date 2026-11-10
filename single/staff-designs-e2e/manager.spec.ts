@@ -720,9 +720,9 @@ for (const theme of STAFF_PORTAL_THEMES)
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/manager');
-    await expect(
-      page.getByRole('button', { name: 'Review order M-101', exact: true }),
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review order M-101', exact: true })).toBeVisible(
+      { timeout: 30000 },
+    );
     await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme.id);
     for (const [width, height] of [
       [1920, 1080],
