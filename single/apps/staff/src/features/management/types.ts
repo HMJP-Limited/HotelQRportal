@@ -39,6 +39,8 @@ export interface Outlet {
   type: string;
   status: string;
   leadTimeMinutes: number;
+  isAcceptingOrders?: boolean;
+  daypartConfig?: Array<{ daypart: string; start: string; end: string }>;
   minOrderAmount: number | null;
   maxOrderAmount: number | null;
   _count: { outletMenuItems: number; tables: number };
