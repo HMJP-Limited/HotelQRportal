@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   STAFF_PORTAL_THEMES,
@@ -9,7 +9,10 @@ import {
 } from '@hotelqr/contracts';
 import { ownerApi } from './api.js';
 
-export function StaffAppearanceSettings() {
+export function StaffAppearanceSettings({
+  onDirtyChange,
+  onBusyChange,
+}: { onDirtyChange?: (dirty: boolean) => void; onBusyChange?: (busy: boolean) => void } = {}) {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<StaffPortalTheme | null>(null);
   const appearance = useQuery({
@@ -30,6 +33,15 @@ export function StaffAppearanceSettings() {
       setSelected(null);
     },
   });
+  const dirty = Boolean(selected && selected !== appearance.data?.theme);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => {
+    onBusyChange?.(save.isPending);
+    return () => onBusyChange?.(false);
+  }, [save.isPending, onBusyChange]);
   const active = staffPortalDesign(appearance.data?.theme);
   const families = [...new Set(STAFF_PORTAL_THEMES.map((theme) => theme.family))];
   return (
@@ -53,7 +65,8 @@ export function StaffAppearanceSettings() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (selected) save.mutate(selected);
+          if (selected && dirty && !save.isPending && appearance.data && !appearance.isError)
+            save.mutate(selected);
         }}
       >
         {appearance.data && (
@@ -143,6 +156,19 @@ export function StaffAppearanceSettings() {
         >
           {save.isPending ? 'Saving…' : 'Save staff portal theme'}
         </button>
+        {dirty && (
+          <button
+            type="button"
+            className="studio-cancel"
+            disabled={save.isPending}
+            onClick={() => {
+              setSelected(null);
+              save.reset();
+            }}
+          >
+            Cancel dashboard selection
+          </button>
+        )}
         {save.isError && (
           <p className="owner-message" role="alert">
             {save.error.message} Your selection has been kept.

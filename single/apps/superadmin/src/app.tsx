@@ -10,10 +10,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
 import QRCode from 'qrcode';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
-import { StaffAuthThemeSettings } from '@hotelqr/auth-ui';
 import { BrandSettingsPage } from './administration/brand-settings.js';
-import { StaffAppearanceSettings } from './staff-appearance.js';
-import { QrDesignSettings } from '@hotelqr/qr-ui';
+import { PortalAppearancePage } from './portal-appearance.js';
+import { QrCardDesignsPage } from './qr-card-designs.js';
 import {
   isHotelSuperAdmin,
   ownerIdentity,
@@ -837,9 +836,16 @@ function HotelCommandCenter({
             ) : null}
             {section === 'access/security' ? <OwnerAccountSecurity /> : null}
             {section === 'settings/qr-designs' ? (
-              <div className="owner-page">
-                <QrDesignSettings propertyId={propertyId} request={ownerApi} />
-              </div>
+              <QrCardDesignsPage
+                key={propertyId}
+                propertyId={propertyId}
+                propertyName={
+                  overview.data.properties.find((property) => property.id === propertyId)?.name ??
+                  'Selected hotel'
+                }
+                staffOrigin={overview.data.navigation.staffPortalOrigin}
+                navigate={navigate}
+              />
             ) : null}
             {section === 'access/staff' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} />
@@ -862,31 +868,15 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'settings/guest-ordering' ? (
-              <div className="owner-page">
-                <PageHeader
-                  eyebrow="Settings"
-                  title="Guest Ordering"
-                  body="Choose the guest ordering design and presentation for your hotel and outlets."
-                />
-                <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
-                  <GuestOrderingSettings key={propertyId} propertyId={propertyId} />
-                </Suspense>
-              </div>
+              <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
+                <GuestOrderingSettings key={propertyId} propertyId={propertyId} />
+              </Suspense>
             ) : null}
             {section === 'settings/appearance' ? (
-              <div className="owner-page">
-                <PageHeader
-                  eyebrow="Settings"
-                  title="Portal Appearance"
-                  body="Choose the staff dashboard and authentication designs."
-                />
-                <StaffAppearanceSettings />
-                <StaffAuthThemeSettings
-                  request={ownerApi}
-                  staffOrigin={overview.data.navigation.staffPortalOrigin}
-                  scopeKey="owner"
-                />
-              </div>
+              <PortalAppearancePage
+                key={propertyId}
+                staffOrigin={overview.data.navigation.staffPortalOrigin ?? ''}
+              />
             ) : null}
             {(
               [
@@ -939,16 +929,6 @@ function Brand({ hotelName, logoOnly = false }: { hotelName: string; logoOnly?: 
         </div>
       )}
     </div>
-  );
-}
-
-function PageHeader({ eyebrow, title, body }: { eyebrow: string; title: string; body: string }) {
-  return (
-    <header className="owner-page-header">
-      <span>{eyebrow}</span>
-      <h1>{title}</h1>
-      <p>{body}</p>
-    </header>
   );
 }
 

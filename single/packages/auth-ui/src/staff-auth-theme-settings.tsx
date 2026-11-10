@@ -13,11 +13,13 @@ export function StaffAuthThemeSettings({
   request,
   staffOrigin = '',
   onDirtyChange,
+  onBusyChange,
   scopeKey = 'hotel',
 }: {
   request: Request;
   staffOrigin?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   scopeKey?: string;
 }) {
   const client = useQueryClient();
@@ -53,6 +55,10 @@ export function StaffAuthThemeSettings({
     onDirtyChange?.(dirty || save.isPending);
     return () => onDirtyChange?.(false);
   }, [dirty, save.isPending, onDirtyChange]);
+  useEffect(() => {
+    onBusyChange?.(save.isPending);
+    return () => onBusyChange?.(false);
+  }, [save.isPending, onBusyChange]);
   useEffect(() => {
     if (!dirty && !save.isPending) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -102,7 +108,8 @@ export function StaffAuthThemeSettings({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (choice && dirty) save.mutate(choice);
+          if (choice && dirty && !save.isPending && !settings.isError && active)
+            save.mutate(choice);
         }}
       >
         <fieldset disabled={!active || settings.isError || save.isPending}>
