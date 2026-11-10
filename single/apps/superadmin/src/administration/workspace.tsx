@@ -45,6 +45,7 @@ export function AdminSettingsWorkspace({
   navigate?: (section: OwnerSection) => void;
 }) {
   const client = useQueryClient();
+  const ownsDraft = page === 'general' || page === 'currencies';
   const [savedVersion, setSavedVersion] = useState(0),
     [dirty, setDirty] = useState(false),
     [notice, setNotice] = useState('');
@@ -103,14 +104,14 @@ export function AdminSettingsWorkspace({
   });
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (dirty || (page === 'general' && mutate.isPending)) {
+      if (dirty || (ownsDraft && mutate.isPending)) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', handler);
     const navigation = (e: Event) => {
-      if (page === 'general' && mutate.isPending) {
+      if (ownsDraft && mutate.isPending) {
         e.preventDefault();
         return;
       }
@@ -121,7 +122,7 @@ export function AdminSettingsWorkspace({
       window.removeEventListener('beforeunload', handler);
       window.removeEventListener('hotelqr:before-admin-navigation', navigation);
     };
-  }, [dirty, page, mutate.isPending]);
+  }, [dirty, ownsDraft, mutate.isPending]);
   const queries = [
       property,
       ...(needsIntegration ? [integrationConfig] : []),
@@ -133,24 +134,24 @@ export function AdminSettingsWorkspace({
     metadata = managementPages[page];
   return (
     <div
-      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : ''}`}
+      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ''}`}
     >
       <header className="staff-page__header">
         <span className="staff-eyebrow">{metadata[0]}</span>
         <h1>{metadata[1]}</h1>
         <p>{metadata[2]}</p>
       </header>
-      {notice && page !== 'general' && (
+      {notice && !ownsDraft && (
         <p className="form-success" role="status">
           {notice}
         </p>
       )}
-      {mutate.error && page !== 'general' && (
+      {mutate.error && !ownsDraft && (
         <p className="form-error" role="alert">
           {mutate.error.message}
         </p>
       )}
-      {failed && (page !== 'general' || !property.data) ? (
+      {failed && (!ownsDraft || !property.data) ? (
         <section className="general-availability" role="alert">
           <p>{failed.error?.message ?? 'Unable to load settings'}</p>
           <button onClick={() => void failed.refetch()}>Retry loading</button>
@@ -178,11 +179,11 @@ export function AdminSettingsWorkspace({
         >
           <div
             onChangeCapture={(e) => {
-              if (page !== 'general' && (e.target as HTMLElement).closest('form')) setDirty(true);
+              if (!ownsDraft && (e.target as HTMLElement).closest('form')) setDirty(true);
             }}
           >
             <fieldset className="management-editor-fields" disabled={mutate.isPending}>
-              {page === 'general' && failed && (
+              {ownsDraft && failed && (
                 <p className="general-refresh-warning" role="alert">
                   Saved settings could not refresh. Your form is still available; retry the page
                   refresh when you are ready.

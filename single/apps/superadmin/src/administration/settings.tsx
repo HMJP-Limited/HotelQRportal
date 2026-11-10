@@ -25,24 +25,7 @@ export function SettingsPage({
     useWorkspace();
   const [validationError, setValidationError] = useState('');
   if (page === 'general') return <GeneralSettingsPage navigate={navigate} />;
-  if (page === 'currencies')
-    return (
-      <Panel title="Supported currencies">
-        <CurrencySettings
-          key={JSON.stringify(currentProperty.currencyDisplay)}
-          baseCurrency={currentProperty.baseCurrency}
-          rates={currentProperty.currencyDisplay?.rates ?? {}}
-          pending={mutate.isPending}
-          save={(rates) =>
-            mutate.mutate({
-              path: `/api/v1/admin/properties/${propertyId}/currency-display`,
-              method: 'PUT',
-              body: { rates },
-            })
-          }
-        />
-      </Panel>
-    );
+  if (page === 'currencies') return <CurrencySettings />;
   if (page === 'allergens')
     return (
       <Panel title="Allergen standard">
