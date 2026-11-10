@@ -1,5 +1,7 @@
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
 import { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { QueryNotice, useOnline } from '../operations/ui.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import type { PropertyIntegrationConfig, FirsProviderConfigInput } from '@hotelqr/contracts';
@@ -95,6 +97,8 @@ export function ManagementWorkspace({
   catalogueGroup?: CatalogueGroup;
 }) {
   const client = useQueryClient();
+  const modern = page === 'outlets' || page === 'destinations';
+  const online = useOnline();
   const scopeKey = `hotelqr.management.${currentUser()?.id ?? 'staff'}`;
   const [selectedProperty, setSelectedProperty] = useState(() => readScope(scopeKey + '.property'));
   const [selectedOutlet, setSelectedOutlet] = useState(() => readScope(scopeKey + '.outlet'));
@@ -173,7 +177,10 @@ export function ManagementWorkspace({
       api<FirsProviderConfigInput>(`/api/v1/admin/properties/${propertyId}/integrations/firs`),
   });
   const mutate = useMutation<unknown, Error, MutationInput>({
+    networkMode: modern ? 'always' : 'online',
+    retry: 0,
     mutationFn: async ({ path, body, method = 'POST', mergeIntegration }) => {
+      if (modern && !navigator.onLine) throw new Error('You are offline. Reconnect before saving.');
       const payload = mergeIntegration
         ? {
             ...integrationValues(await api<PropertyIntegrationConfig>(path)),
@@ -215,11 +222,11 @@ export function ManagementWorkspace({
   });
   const queries = [
     properties,
-    ...(needsOutlets ? [outlets] : []),
+    ...(needsOutlets && page !== 'destinations' ? [outlets] : []),
     ...(needsDishes ? [menuItems] : []),
     ...(page === 'dishes' ? [menuCategories] : []),
     ...(page === 'menu' && outletId ? [outletMenu] : []),
-    ...(needsLocations ? [rooms, ...(outletId ? [tables] : [])] : []),
+    ...(needsLocations && page !== 'destinations' ? [rooms, ...(outletId ? [tables] : [])] : []),
     ...(page === 'retention' ? [financialArchives] : []),
     ...(needsIntegration ? [integrationConfig] : []),
     ...(page === 'firs' ? [firsConfig] : []),
@@ -248,14 +255,36 @@ export function ManagementWorkspace({
     mutate.reset();
   }
   return (
-    <main className="staff-page management-page">
+    <main className={`staff-page management-page${modern ? ' ops-workspace' : ''}`}>
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">{metadata[0]}</span>
           <h1>{metadata[1]}</h1>
           <p>{metadata[2]}</p>
         </div>
+        {modern && (
+          <button
+            className="ops-button"
+            disabled={!online || mutate.isPending}
+            onClick={() => {
+              void properties.refetch();
+              void outlets.refetch();
+              if (page === 'destinations') {
+                void rooms.refetch();
+                if (outletId) void tables.refetch();
+              }
+            }}
+          >
+            <RefreshCw aria-hidden="true" />
+            Refresh
+          </button>
+        )}
       </header>
+      {modern && !online && (
+        <p className="ops-feedback is-warning" role="status">
+          Offline. Changes are paused until you reconnect.
+        </p>
+      )}
       <div className="scope-bar">
         <label>
           Property
@@ -292,6 +321,7 @@ export function ManagementWorkspace({
           </label>
         )}
       </div>
+      {page === 'destinations' && <QueryNotice query={outlets} label="Outlets" />}
       {notice && (
         <p className="form-success" role="status">
           {notice}
@@ -317,7 +347,7 @@ export function ManagementWorkspace({
         <p role="status">Loading {metadata[1].toLowerCase()}…</p>
       ) : !currentProperty ? (
         <p className="panel-empty">No properties are available for your account.</p>
-      ) : needsOutlet && !outletId ? (
+      ) : needsOutlet && page !== 'destinations' && !outletId ? (
         <p className="panel-empty">Create an outlet in Outlet Management to use this page.</p>
       ) : (
         <WorkspaceContext.Provider

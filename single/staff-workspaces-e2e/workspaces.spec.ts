@@ -38,14 +38,14 @@ test('drawer preserves values on failure, traps focus and closes after successfu
       path: `/tmp/hotelqr-drawer-${testInfo.project.name}.png`,
       fullPage: true,
     });
-  await dialog.getByLabel('Name', { exact: true }).fill('Garden bar');
+  await dialog.getByLabel('Outlet name', { exact: true }).fill('Garden bar');
   await dialog.getByRole('button', { name: 'Save outlet' }).click();
   await expect(dialog.getByRole('alert')).toContainText('already exists');
-  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Garden bar');
+  await expect(dialog.getByLabel('Outlet name', { exact: true })).toHaveValue('Garden bar');
   await page.keyboard.press('Escape');
   await expect(dialog.getByText('Discard your unsaved changes?')).toBeVisible();
   await dialog.getByRole('button', { name: 'Keep editing' }).click();
-  await expect(dialog.getByLabel('Name', { exact: true })).toHaveValue('Garden bar');
+  await expect(dialog.getByLabel('Outlet name', { exact: true })).toHaveValue('Garden bar');
   await dialog.getByRole('button', { name: 'Save outlet' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText('Garden bar', { exact: true })).toBeVisible();

@@ -56,6 +56,7 @@ export function Drawer({
   disabled = false,
   modal = false,
   closeOnSave = true,
+  modern = false,
 }: {
   title: string;
   trigger?: string;
@@ -63,6 +64,7 @@ export function Drawer({
   disabled?: boolean;
   modal?: boolean;
   closeOnSave?: boolean;
+  modern?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -92,6 +94,7 @@ export function Drawer({
       {open && (
         <EditorDialog
           title={title}
+          modern={modern}
           modal={modal}
           closeOnSave={closeOnSave}
           close={() => {
@@ -111,12 +114,14 @@ function EditorDialog({
   modal,
   close,
   closeOnSave,
+  modern,
 }: {
   title: string;
   children: ReactNode;
   modal: boolean;
   close: () => void;
   closeOnSave: boolean;
+  modern: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -150,7 +155,10 @@ function EditorDialog({
   return (
     <dialog
       ref={ref}
-      className={modal ? 'management-dialog' : 'management-dialog management-drawer'}
+      className={
+        (modal ? 'management-dialog' : 'management-dialog management-drawer') +
+        (modern ? ' ops-modern-dialog' : '')
+      }
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -199,15 +207,19 @@ export function ConfirmButton({
   description,
   action,
   label = 'Remove',
+  modern = false,
+  disabled = false,
 }: {
   title: string;
   description: string;
   action: () => void;
   label?: string;
+  modern?: boolean;
+  disabled?: boolean;
 }) {
   const { mutate } = useWorkspace();
   return (
-    <Drawer title={title} trigger={label} modal>
+    <Drawer title={title} trigger={label} modal modern={modern} disabled={disabled}>
       <p>{description}</p>
       <button className="danger-link" disabled={mutate.isPending} type="button" onClick={action}>
         Confirm {label.toLowerCase()}
