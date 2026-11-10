@@ -27,6 +27,8 @@ export interface Property {
 export interface FinancialArchive {
   id: string;
   calendarYear: number;
+  createdAt?: string;
+  objectKey?: string;
   sha256: string;
   sizeBytes: number;
   recordCount: number;

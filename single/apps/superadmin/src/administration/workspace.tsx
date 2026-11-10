@@ -45,7 +45,7 @@ export function AdminSettingsWorkspace({
   navigate?: (section: OwnerSection) => void;
 }) {
   const client = useQueryClient();
-  const ownsDraft = page === 'general' || page === 'currencies';
+  const ownsDraft = ['general', 'currencies', 'allergens', 'retention'].includes(page);
   const [savedVersion, setSavedVersion] = useState(0),
     [dirty, setDirty] = useState(false),
     [notice, setNotice] = useState('');
@@ -94,7 +94,6 @@ export function AdminSettingsWorkspace({
         client.invalidateQueries({ queryKey: ['admin-property', propertyId] }),
         client.invalidateQueries({ queryKey: ['admin-integration', propertyId] }),
         client.invalidateQueries({ queryKey: ['admin-firs-config', propertyId] }),
-        client.invalidateQueries({ queryKey: ['admin-financial-archives', propertyId] }),
         client.invalidateQueries({ queryKey: ['owner-overview'] }),
         ...(page === 'general'
           ? [client.invalidateQueries({ queryKey: ['public-hotel-brand'] })]
@@ -127,14 +126,13 @@ export function AdminSettingsWorkspace({
       property,
       ...(needsIntegration ? [integrationConfig] : []),
       ...(page === 'firs' ? [firsConfig] : []),
-      ...(page === 'retention' ? [financialArchives] : []),
     ],
     failed = queries.find((q) => q.isError),
     loading = queries.some((q) => q.isFetching && q.data === undefined),
     metadata = managementPages[page];
   return (
     <div
-      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ''}`}
+      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : page === 'allergens' || page === 'retention' ? ' policy-settings-page' : ''}`}
     >
       <header className="staff-page__header">
         <span className="staff-eyebrow">{metadata[0]}</span>
