@@ -1,17 +1,15 @@
 import { useState } from 'react';
-import {
-  DEFAULT_RETENTION_POLICY,
-  FirsProviderConfigInputSchema,
-  PropertyIntegrationConfigSchema,
-} from '@hotelqr/contracts';
+import { FirsProviderConfigInputSchema, PropertyIntegrationConfigSchema } from '@hotelqr/contracts';
 import type { PropertyIntegrationConfig } from '@hotelqr/contracts';
 import { GeneralSettingsPage } from './general-settings.js';
 import type { OwnerSection } from './navigation-data.js';
 import { CurrencySettings } from './currency-settings.js';
+import { AllergenSettings } from './allergen-settings.js';
+import { RetentionSettings } from './retention-settings.js';
 import { integrationValues } from './integration-values.js';
 import { useWorkspace } from './context.js';
-import { Panel, ConfirmButton } from './ui.js';
-import { AllergenPolicyForm, RetentionPolicyForm, FirsConfigForm } from './settings-forms.js';
+import { Panel } from './ui.js';
+import { FirsConfigForm } from './settings-forms.js';
 import type { ManagementPage } from './workspace.js';
 
 export function SettingsPage({
@@ -21,56 +19,12 @@ export function SettingsPage({
   page: ManagementPage;
   navigate?: (section: OwnerSection) => void;
 }) {
-  const { currentProperty, propertyId, mutate, financialArchives, integrationConfig, firsConfig } =
-    useWorkspace();
+  const { propertyId, mutate, integrationConfig, firsConfig } = useWorkspace();
   const [validationError, setValidationError] = useState('');
   if (page === 'general') return <GeneralSettingsPage navigate={navigate} />;
   if (page === 'currencies') return <CurrencySettings />;
-  if (page === 'allergens')
-    return (
-      <Panel title="Allergen standard">
-        <AllergenPolicyForm
-          key={JSON.stringify(currentProperty.allergenTags) + currentProperty.allergenStandard}
-          property={currentProperty}
-          pending={mutate.isPending}
-          save={(standard, tags) =>
-            mutate.mutate({
-              path: `/api/v1/admin/properties/${propertyId}/allergen-policy`,
-              method: 'PUT',
-              body: { standard, tags },
-            })
-          }
-        />
-      </Panel>
-    );
-  if (page === 'retention')
-    return (
-      <Panel title="Retention & archives">
-        <RetentionPolicyForm
-          key={JSON.stringify(currentProperty.retentionPolicy)}
-          policy={currentProperty.retentionPolicy ?? DEFAULT_RETENTION_POLICY}
-          pending={mutate.isPending}
-          archives={financialArchives.data ?? []}
-          save={(body) =>
-            mutate.mutate({
-              path: `/api/v1/admin/properties/${propertyId}/retention-policy`,
-              method: 'PUT',
-              body,
-            })
-          }
-        />
-        <ConfirmButton
-          label="Archive prior financial year"
-          title="Create financial archive"
-          description="Create a retained archive of the previous financial year. Existing records will remain available."
-          action={() =>
-            mutate.mutate({
-              path: `/api/v1/admin/properties/${propertyId}/financial-archives/${new Date().getUTCFullYear() - 1}`,
-            })
-          }
-        />
-      </Panel>
-    );
+  if (page === 'allergens') return <AllergenSettings />;
+  if (page === 'retention') return <RetentionSettings />;
   if (page === 'firs' && firsConfig.data)
     return (
       <Panel title="FIRS eInvoicing" subtitle={`Saved mode: ${firsConfig.data.mode}`}>
