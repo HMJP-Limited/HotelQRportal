@@ -103,6 +103,19 @@ export function PolicyForm({
     viewport?.addEventListener('resize', adjust);
     return () => viewport?.removeEventListener('resize', adjust);
   }, []);
+  // Editing can reveal or resize the save bar without changing keyboard focus.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const element = document.activeElement;
+      if (
+        element instanceof HTMLElement &&
+        form.current?.contains(element) &&
+        !saveArea.current?.contains(element)
+      )
+        reveal(element);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [footer]);
   return (
     <form
       ref={form}

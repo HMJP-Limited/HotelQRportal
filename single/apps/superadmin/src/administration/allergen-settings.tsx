@@ -341,7 +341,10 @@ export function AllergenSettings() {
               <section className="policy-saved-card">
                 <span className="policy-eyebrow">CURRENTLY SAVED</span>
                 <h2>{standards[saved.standard].title}</h2>
-                <p>{saved.tags.length} structured allergens enabled</p>
+                <p>
+                  {saved.tags.length} structured{' '}
+                  {saved.tags.length === 1 ? 'allergen' : 'allergens'} enabled
+                </p>
                 <div className="policy-chips">
                   {saved.tags.map((tag) => (
                     <span key={tag}>{allergenLabels[tag]}</span>

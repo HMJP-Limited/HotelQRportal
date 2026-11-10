@@ -384,11 +384,17 @@ for (const kind of ['allergens', 'retention'] as const) {
               control.evaluate((el) => {
                 const r = el.getBoundingClientRect();
                 const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-                return hit === el || el.contains(hit);
+                return {
+                  uncovered: hit === el || el.contains(hit),
+                  id: el.id,
+                  top: r.top,
+                  bottom: r.bottom,
+                  hit: hit?.tagName + ' ' + hit?.getAttribute('class'),
+                };
               }),
             { message: `${kind} ${width}px focused control is uncovered` },
           )
-          .toBe(true);
+          .toMatchObject({ uncovered: true });
       }
       await submit(page).scrollIntoViewIfNeeded();
       await expect(submit(page)).toBeInViewport();
