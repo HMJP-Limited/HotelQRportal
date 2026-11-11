@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { layout, staffFixture } from './helpers.js';
+import { expectHotelIdentity, layout, staffFixture } from './helpers.js';
 
 const user = {
   id: 'graphite-fixture',
@@ -35,9 +35,7 @@ test('Graphite Security keeps MFA separate, retries safely and accepts a recover
     });
   });
   await page.goto('/login?theme=graphite_security');
-  await expect(
-    page.getByText('The Grand Riverside Hotel and Conference Centre', { exact: true }),
-  ).toBeVisible();
+  await expectHotelIdentity(page);
   const signIn = async () => {
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');

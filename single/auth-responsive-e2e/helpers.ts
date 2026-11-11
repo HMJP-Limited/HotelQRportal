@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 const hotelName = 'The Grand Riverside Hotel and Conference Centre';
 const secret = 'JBSWY3DPEHPK3PXP';
 const recoveryCodes = Array.from({ length: 10 }, (_, i) => `ABCD-EFGH-JK${i}2`);
@@ -9,6 +9,14 @@ const user = {
   roles: [{ role: 'group_admin', propertyId: 'hotel' }],
 };
 const ownerOrigin = process.env.AUTH_OWNER_ORIGIN ?? 'http://127.0.0.1:3303';
+
+export async function expectHotelIdentity(scope: Page | Locator) {
+  await expect(
+    scope
+      .getByRole('img', { name: `${hotelName} logo`, exact: true })
+      .or(scope.getByLabel(`${hotelName} identity`, { exact: true })),
+  ).toBeVisible();
+}
 
 export async function layout(page: Page, state: string) {
   await page.evaluate(() => document.fonts.ready);

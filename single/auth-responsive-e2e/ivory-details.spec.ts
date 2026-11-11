@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { layout, staffFixture } from './helpers.js';
+import { expectHotelIdentity, layout, staffFixture } from './helpers.js';
 
 const user = {
   id: 'ivory-fixture',
@@ -12,9 +12,7 @@ const user = {
 test('Ivory Identity preview survives company callback URL cleanup', async ({ page }) => {
   await staffFixture(page, 'aura');
   await page.goto('/sso/callback?error=access_denied&theme=ivory_identity');
-  await expect(page.locator('.ivory-brand strong')).toHaveText(
-    'The Grand Riverside Hotel and Conference Centre',
-  );
+  await expectHotelIdentity(page.locator('.ivory-brand'));
   await expect(page).toHaveURL(/\/sso\/callback$/);
   await expect(page.locator('main')).toHaveAttribute('data-auth-theme', 'ivory_identity');
   await expect(page.getByRole('alert')).toContainText('Company sign-in could not be completed.');
@@ -73,9 +71,7 @@ test('Ivory Identity keeps MFA separate, retries safely and accepts a recovery c
     });
   });
   await page.goto('/login?theme=ivory_identity');
-  await expect(
-    page.getByText('The Grand Riverside Hotel and Conference Centre', { exact: true }),
-  ).toBeVisible();
+  await expectHotelIdentity(page);
   const signIn = async () => {
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');
