@@ -140,7 +140,18 @@ export async function fixture(page: Page, role = 'group_admin') {
         body: JSON.stringify(
           path.endsWith('/qr/generate')
             ? {
+                outletId,
                 generated: 1,
+                cards: [
+                  {
+                    id: dishId,
+                    label: 'Table 1',
+                    type: body.type,
+                    placement: body.placement,
+                    publicRef: 'fixture-public-reference',
+                    url: 'https://guest.example.test/r/fixture',
+                  },
+                ],
                 pdfPath: `/api/v1/admin/qr/pdf?outletId=${outletId}&tokenIds=${dishId}`,
               }
             : body,
@@ -150,7 +161,24 @@ export async function fixture(page: Page, role = 'group_admin') {
     }
     reads.push(path);
     let body: unknown = [];
-    if (path.endsWith('/appearance')) body = { theme: 'slate_operations' };
+    if (path.endsWith('/auth/branding'))
+      body = {
+        hotelName: 'HotelQR',
+        authLogoWidth: 156,
+        revision: 1,
+        logoUrl: null,
+        logoDarkUrl: null,
+        iconUrl: null,
+        faviconUrl: null,
+      };
+    else if (path.endsWith('/qr-design'))
+      body = { propertyId, activeDesign: 'signature_evergreen', revision: 0 };
+    else if (path.endsWith('/qr-design/preview'))
+      body = {
+        design: new URL(request.url()).searchParams.get('design'),
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="592"><rect width="420" height="592" fill="#0b342f"/></svg>',
+      };
+    else if (path.endsWith('/appearance')) body = { theme: 'slate_operations' };
     else if (path.endsWith('/live')) body = { propertyId, totalInFlight: 0, activeOrders: [] };
     else if (path.endsWith('/properties'))
       body = [
@@ -179,7 +207,7 @@ export async function fixture(page: Page, role = 'group_admin') {
     else if (path.endsWith('/rooms'))
       body = [
         {
-          id: 'room',
+          id: '66666666-6666-4666-8666-666666666666',
           number: '101',
           floor: '1',
           wing: 'East',
@@ -188,7 +216,15 @@ export async function fixture(page: Page, role = 'group_admin') {
         },
       ];
     else if (path.endsWith('/tables'))
-      body = [{ id: 'table', label: 'Table 1', seats: 4, section: 'Terrace', directions: '' }];
+      body = [
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          label: 'Table 1',
+          seats: 4,
+          section: 'Terrace',
+          directions: '',
+        },
+      ];
     else if (path.endsWith('/sso/status'))
       body = {
         enabled: false,

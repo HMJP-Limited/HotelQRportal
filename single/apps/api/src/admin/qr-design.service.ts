@@ -74,6 +74,11 @@ export class QrDesignService {
   }
 
   async update(propertyId: string, input: UpdateQrDesign, actor: StaffUserData) {
+    if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId)) {
+      throw new ForbiddenException(
+        'Only the Hotel Super Admin can select the active QR card design.',
+      );
+    }
     const data = UpdateQrDesignSchema.parse(input);
     await this.authorize(propertyId, actor);
     return this.prisma.$transaction(async (tx) => {

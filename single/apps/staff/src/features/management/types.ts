@@ -90,6 +90,7 @@ export interface MenuCategory {
 }
 export interface OutletMenuItem {
   id: string;
+  sortOrder?: number;
   menuItemId: string;
   priceMinor: number;
   currency: string;

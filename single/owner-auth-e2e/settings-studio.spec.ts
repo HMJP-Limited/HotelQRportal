@@ -290,7 +290,7 @@ for (const [path, title] of [
   ['printers', 'Kitchen Printing'],
   ['appearance', 'Portal Appearance'],
   ['guest-ordering', 'Guest Ordering'],
-  ['qr-designs', 'QR Card Designs'],
+  ['qr-designs', 'QR Code Printing'],
 ]) {
   test(`${title}: responsive layout and keyboard controls remain accessible at every supported size`, async ({
     page,

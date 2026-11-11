@@ -97,7 +97,7 @@ export function ManagementWorkspace({
   catalogueGroup?: CatalogueGroup;
 }) {
   const client = useQueryClient();
-  const modern = page === 'outlets' || page === 'destinations';
+  const modern = ['outlets', 'destinations', 'menu', 'qr'].includes(page);
   const online = useOnline();
   const scopeKey = `hotelqr.management.${currentUser()?.id ?? 'staff'}`;
   const [selectedProperty, setSelectedProperty] = useState(() => readScope(scopeKey + '.property'));
@@ -226,7 +226,9 @@ export function ManagementWorkspace({
     ...(needsDishes ? [menuItems] : []),
     ...(page === 'dishes' ? [menuCategories] : []),
     ...(page === 'menu' && outletId ? [outletMenu] : []),
-    ...(needsLocations && page !== 'destinations' ? [rooms, ...(outletId ? [tables] : [])] : []),
+    ...(needsLocations && !['destinations', 'qr'].includes(page)
+      ? [rooms, ...(outletId ? [tables] : [])]
+      : []),
     ...(page === 'retention' ? [financialArchives] : []),
     ...(needsIntegration ? [integrationConfig] : []),
     ...(page === 'firs' ? [firsConfig] : []),

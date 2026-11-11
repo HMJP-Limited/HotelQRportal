@@ -460,7 +460,7 @@ export class AdminController {
   }
 
   @Post('properties/:id/qr-design')
-  @Roles('group_admin', 'property_admin')
+  @Roles('group_admin')
   @HttpCode(200)
   updateQrDesign(
     @Param('id', new ParseUUIDPipe()) id: string,

@@ -34,7 +34,7 @@ export const adminPages = {
   'settings/printers': 'Kitchen Printing',
   'settings/appearance': 'Portal Appearance',
   'settings/guest-ordering': 'Guest Ordering',
-  'settings/qr-designs': 'QR Card Designs',
+  'settings/qr-designs': 'QR Code Printing',
   'payments/providers': 'Payment Providers',
   'payments/firs': 'FIRS eInvoicing',
   'payments/room-charges': 'Room Charges & PMS',
@@ -86,6 +86,12 @@ export const workspaceItems: OwnerNavItem[] = [
     icon: Building2,
     keywords: 'property setup',
   },
+  {
+    section: 'settings/qr-designs',
+    label: 'QR Code Printing',
+    icon: QrCode,
+    keywords: 'QR Card Designs printing artwork templates paper room table scan',
+  },
 ];
 const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'settings/general': SlidersHorizontal,
@@ -126,7 +132,12 @@ export const navigationGroups = [
 ].map((group) => ({
   ...group,
   items: Object.entries(adminPages)
-    .filter(([section]) => section.startsWith(`${group.id}/`) && section !== 'access/staff')
+    .filter(
+      ([section]) =>
+        section.startsWith(`${group.id}/`) &&
+        section !== 'access/staff' &&
+        section !== 'settings/qr-designs',
+    )
     .map(([section, label]) => ({
       section: section as keyof typeof adminPages,
       label,
