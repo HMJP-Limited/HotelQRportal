@@ -95,6 +95,8 @@ async function graphite(page: Page) {
         operatingExpenseMinor: 0,
         operatingContributionMinor: 0,
         missingCostLines: 0,
+        expenseCount: 0,
+        daily: [],
         byCategory: [],
         budgets: [],
       },

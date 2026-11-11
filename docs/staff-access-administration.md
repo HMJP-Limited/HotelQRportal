@@ -1,24 +1,43 @@
 # Staff access and QR Admin administration
 
-Updated 3 November 2026. This applies to the single-hotel deployment.
+Updated 11 November 2026. This applies to the single-hotel deployment.
 
 ## Portal ownership
 
 QR Admin is the home of the following groups. Each tool has its own bookmarkable page.
 
-| Group | Pages |
-| --- | --- |
-| Settings | General Settings, Currency Settings, Allergen Policy, Data Retention, Kitchen Printing, Portal Appearance, QR Card Designs |
-| Payment Settings | Payment Providers, FIRS eInvoicing, Room Charges & PMS |
-| Access & Audit | Account Security, Staff Management, Badge & PIN / ID Cards, Corporate SSO, Audit History, Privacy & Data Requests |
+| Group            | Pages                                                                                                     |
+| ---------------- | --------------------------------------------------------------------------------------------------------- |
+| Settings         | General Settings, Currency Settings, Allergen Policy, Data Retention, Kitchen Printing, Portal Appearance |
+| Payment Settings | Payment Providers, FIRS eInvoicing, Room Charges & PMS                                                    |
+| Access & Audit   | Account Security, Badge & PIN / ID Cards, Corporate SSO, Audit History, Privacy & Data Requests           |
 
 The staff portal retains day-to-day operations, outlet/destination/dish/menu management, restaurant setup and guest QR printing. Personal password, passkey, session and card-PIN controls are under **My account security**. Old staff settings/payment/team/audit/privacy URLs display their new QR Admin location without loading or modifying administrative records.
 
 Moved administrative APIs require a hotel `group_admin` assignment covering the property. An outlet-scoped assignment cannot grant hotel ownership. Operational property and catalog reads remain available to their existing roles. Sensitive staff/card/SSO changes require a fresh, actor-bound step-up proof. The QR Admin client collects the authenticator/recovery code in a modal and does not store the proof.
 
+## Personal account security
+
+The staff portal’s **My account security** (`/security`) uses the active staff theme and provides
+four sections: Password, Personal passkeys, My staff cards and Active sessions. Focused dialogs
+keep password/PIN entries separate from the account overview; entries are not written to local
+or session storage. Unsaved changes can be kept or discarded, and offline security writes are
+paused rather than queued.
+
+Password and card-PIN changes sign out every device after success. Passkey removal and signing
+out all devices require explicit confirmation. Passkey setup uses the browser’s normal WebAuthn
+prompt; cancellation preserves the name for retry. Existing passkeys remain visible and removable
+when passkey sign-in is disabled. Active, expired and revoked cards remain distinguishable; only
+active cards permit a PIN change. Session references and MFA timestamps are shown without
+claiming to identify the current device or the account’s overall MFA enrollment.
+
+A rejected current password is shown as a form validation error while expired access credentials
+still refresh or sign out normally. MFA/recovery assistance and staff-card issuance remain with
+the hotel administrator. Staff Management and QR Code Printing are top-level QR Admin pages.
+
 ## Staff lifecycle
 
-Use **Access & Audit → Staff Management** to search/filter/page staff records, create one-time invitations, update employment details and portraits, assign property/outlet roles, inspect and revoke sessions, issue password recovery links, reset MFA, suspend and restore access, or deactivate staff. Invitation and reset links appear once for secure manual delivery. Existing sessions are invalidated on role changes and security resets. Owner continuity checks are serialized so concurrent removals cannot remove every hotel owner. Deactivation revokes outstanding cards; suspension prevents their use while the account is suspended.
+Use **Staff Management** to search/filter/page staff records, create one-time invitations, update employment details and portraits, assign property/outlet roles, inspect and revoke sessions, issue password recovery links, reset MFA, suspend and restore access, or deactivate staff. Invitation and reset links appear once for secure manual delivery. Existing sessions are invalidated on role changes and security resets. Owner continuity checks are serialized so concurrent removals cannot remove every hotel owner. Deactivation revokes outstanding cards; suspension prevents their use while the account is suspended.
 
 Portrait uploads are limited, decoded and resized to a canonical JPEG on the server. Portraits are available to the administrative directory and card renderer; no remote photo URLs are fetched. Unlink a corporate identity only after verifying the person: the action revokes sessions, removes pending SSO attempts, and is audited.
 
@@ -32,14 +51,14 @@ Portrait uploads are limited, decoded and resized to a canonical JPEG on the ser
 
 The 15 design choices use the hotel QR design catalogue with dedicated staff-ID artwork, an optional portrait, employee reference, department/title, expiry and a unique card reference. Sample previews contain a non-login QR value. Actual credential images are produced only by protected exports.
 
-| Format | Output |
-| --- | --- |
-| CR80 PDF | Exact 54 × 85.6 mm or 85.6 × 54 mm pages; separate front/back pages |
-| A4 PDF | Six cards per sheet with crop marks; backs mirror the fronts for long-edge duplex printing |
-| PNG | 300 dpi, opaque background |
-| JPEG | 300 dpi, quality 100, 4:4:4 chroma |
-| SVG | Outlined vector typography and QR modules; an embedded canonical portrait when provided |
-| ZIP | PNG, JPEG and SVG assets for the selected sides |
+| Format   | Output                                                                                     |
+| -------- | ------------------------------------------------------------------------------------------ |
+| CR80 PDF | Exact 54 × 85.6 mm or 85.6 × 54 mm pages; separate front/back pages                        |
+| A4 PDF   | Six cards per sheet with crop marks; backs mirror the fronts for long-edge duplex printing |
+| PNG      | 300 dpi, opaque background                                                                 |
+| JPEG     | 300 dpi, quality 100, 4:4:4 chroma                                                         |
+| SVG      | Outlined vector typography and QR modules; an embedded canonical portrait when provided    |
+| ZIP      | PNG, JPEG and SVG assets for the selected sides                                            |
 
 Print PDFs at **100% / actual size**. A4 front/back sheets require **long-edge duplex**; check one physical card before a batch. Exports support up to 30 selected cards and are rate limited. Multiple image sides/cards are returned as a ZIP. Keep exported credential images private.
 

@@ -190,9 +190,25 @@ export async function download(path: string, init: RequestInit = {}) {
   URL.revokeObjectURL(url);
 }
 
-function request(path: string, init: RequestInit, token: string | null) {
+async function request(path: string, init: RequestInit, token: string | null) {
   const headers = new Headers(init.headers);
   if (token) headers.set('authorization', `Bearer ${token}`);
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json');
-  return fetch(path, { ...init, headers, credentials: 'same-origin' });
+  const response = await fetch(path, { ...init, headers, credentials: 'same-origin' });
+  // This authenticated endpoint returns 401 for a rejected current password as well
+  // as for an expired JWT. Preserve the session only for that specific validation error.
+  if (
+    response.status === 401 &&
+    path === '/api/v1/auth/password/change' &&
+    init.method === 'POST'
+  ) {
+    const rejection = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { message?: string } | null;
+    if (rejection?.message === 'Current password is incorrect') {
+      throw new ApiError(401, 'Current password is incorrect. Check it and try again.');
+    }
+  }
+  return response;
 }
