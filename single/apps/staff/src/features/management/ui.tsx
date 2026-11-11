@@ -57,8 +57,10 @@ export function Drawer({
   modal = false,
   closeOnSave = true,
   modern = false,
+  busy = false,
 }: {
   title: string;
+  busy?: boolean;
   trigger?: string;
   children: ReactNode;
   disabled?: boolean;
@@ -83,7 +85,7 @@ export function Drawer({
         ref={triggerRef}
         type="button"
         className="secondary"
-        disabled={disabled || mutate.isPending}
+        disabled={disabled || mutate.isPending || busy}
         onClick={() => {
           mutate.reset();
           setOpen(true);
@@ -95,6 +97,7 @@ export function Drawer({
         <EditorDialog
           title={title}
           modern={modern}
+          busy={busy}
           modal={modal}
           closeOnSave={closeOnSave}
           close={() => {
@@ -115,8 +118,10 @@ function EditorDialog({
   close,
   closeOnSave,
   modern,
+  busy,
 }: {
   title: string;
+  busy: boolean;
   children: ReactNode;
   modal: boolean;
   close: () => void;
@@ -143,11 +148,13 @@ function EditorDialog({
   }, [savedVersion, close, closeOnSave]);
   useBlocker({
     shouldBlockFn: () =>
-      mutate.isPending || (dirty && !window.confirm('Discard unsaved changes in this panel?')),
-    enableBeforeUnload: dirty || mutate.isPending,
+      mutate.isPending ||
+      busy ||
+      (dirty && !window.confirm('Discard unsaved changes in this panel?')),
+    enableBeforeUnload: dirty || mutate.isPending || busy,
   });
   const dismiss = () => {
-    if (!mutate.isPending) {
+    if (!mutate.isPending && !busy) {
       if (dirty) setDiscard(true);
       else close();
     }
@@ -171,7 +178,7 @@ function EditorDialog({
           type="button"
           className="secondary"
           aria-label="Close panel"
-          disabled={mutate.isPending}
+          disabled={mutate.isPending || busy}
           onClick={dismiss}
         >
           ×
@@ -194,7 +201,10 @@ function EditorDialog({
             {mutate.error.message}
           </p>
         ) : null}
-        <fieldset className="management-editor-fields" disabled={mutate.isPending || discard}>
+        <fieldset
+          className="management-editor-fields"
+          disabled={mutate.isPending || busy || discard}
+        >
           {children}
         </fieldset>
         {mutate.isPending ? <p role="status">Saving…</p> : null}

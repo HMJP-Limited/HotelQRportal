@@ -81,7 +81,14 @@ export interface MenuItem {
     stockMode: 'shared' | 'outlet';
     revision: number;
   }>;
-  translations: Array<{ language: string; version: number; status: string }>;
+  translations: Array<{
+    language: string;
+    version: number;
+    status: string;
+    name?: string;
+    description?: string | null;
+    allergenDisclosure?: string | null;
+  }>;
 }
 export interface MenuCategory {
   id: string;
