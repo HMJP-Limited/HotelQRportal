@@ -5,7 +5,11 @@ and renderer default. The active choice is stored per property, rather than per 
 or QR token. The Hotel Super Admin selects it from the QR Admin portal's top-level
 **QR Code Printing** menu (`/settings/qr-designs`). That route also remains the direct
 bookmark for design setup. **Logos & Brand Kit** on the page opens the shared branding
-settings.
+settings. The **Design library** tab provides artwork thumbnails, search, active/selected
+filters, room/table previews and an enlarged preview panel. **Print & export** groups the
+A4/A5/A6 paper sizes, PDF/PNG/JPEG/SVG formats and the handoff to the staff print workspace.
+An unsaved selection is clearly separated from the active design and survives tab changes
+and failed saves.
 
 The staff portal's **Management → Print QR Cards** is a print workspace. It shows the
 approved artwork, prepares cards for all or selected destinations, and exports the print
