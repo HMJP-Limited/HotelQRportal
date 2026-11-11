@@ -13,6 +13,14 @@ Manual products remain accessible on All Products and Other Products. Every page
 shared records. The [source reconciliation](menu-catalogue-reconciliation.md) confirms 93 Red +
 143 Blue + 3 pre-existing products = 239 recorded products, with no missing or duplicated source SKUs.
 
+The library follows the active staff portal theme on desktop, tablet and phone. Product records
+separate identification, pricing, stock and publication state. Search includes names, descriptions,
+SKU, brand, serving size, category and tags; category/outlet filters and sorting work across the
+whole selected group before pagination. Product editors group details, pricing/outlet scope,
+stock defaults, publication and dietary/allergen information. Image, stock, outlet override and
+translation workflows use focused panels. Translation drafts survive language switching, and
+saved versions remain visible in the history. Failed saves retain inputs; offline writes are paused.
+
 ## Outlet access and overrides
 
 Choose **All outlets** or one named outlet on the product. All outlets inherit the default price

@@ -97,7 +97,7 @@ export function ManagementWorkspace({
   catalogueGroup?: CatalogueGroup;
 }) {
   const client = useQueryClient();
-  const modern = ['outlets', 'destinations', 'menu', 'qr'].includes(page);
+  const modern = ['outlets', 'destinations', 'menu', 'qr', 'dishes'].includes(page);
   const online = useOnline();
   const scopeKey = `hotelqr.management.${currentUser()?.id ?? 'staff'}`;
   const [selectedProperty, setSelectedProperty] = useState(() => readScope(scopeKey + '.property'));
@@ -222,9 +222,8 @@ export function ManagementWorkspace({
   });
   const queries = [
     properties,
-    ...(needsOutlets && page !== 'destinations' ? [outlets] : []),
-    ...(needsDishes ? [menuItems] : []),
-    ...(page === 'dishes' ? [menuCategories] : []),
+    ...(needsOutlets && !['destinations', 'dishes'].includes(page) ? [outlets] : []),
+    ...(needsDishes && page !== 'dishes' ? [menuItems] : []),
     ...(page === 'menu' && outletId ? [outletMenu] : []),
     ...(needsLocations && !['destinations', 'qr'].includes(page)
       ? [rooms, ...(outletId ? [tables] : [])]
@@ -271,6 +270,10 @@ export function ManagementWorkspace({
             onClick={() => {
               void properties.refetch();
               void outlets.refetch();
+              if (page === 'dishes') {
+                void menuItems.refetch();
+                void menuCategories.refetch();
+              }
               if (page === 'destinations') {
                 void rooms.refetch();
                 if (outletId) void tables.refetch();
