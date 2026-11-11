@@ -18,7 +18,7 @@ for (const theme of ['aura', 'scan', 'prompt', 'workspace']) {
     await staffFixture(page, theme);
     await page.goto(`/login?theme=${theme}`);
     await expect(page.locator('[data-auth-theme]')).toHaveAttribute('data-auth-theme', theme);
-    await expectHotelIdentity(page);
+    await expectHotelIdentity(page.locator('main > header'));
     if (theme === 'scan')
       await page.getByRole('button', { name: 'Email & password', exact: true }).click();
     await layout(page, `${theme} initial`);
@@ -288,7 +288,7 @@ test('layouts remain intact on both sides of responsive breakpoints', async ({ p
     for (const theme of ['aura', 'scan', 'prompt', 'workspace']) {
       await page.goto(`/login?theme=${theme}`);
       await expect(page.locator('[data-auth-theme]')).toHaveAttribute('data-auth-theme', theme);
-      await expectHotelIdentity(page);
+      await expectHotelIdentity(page.locator('main > header'));
       await layout(page, `${theme} at ${width}px`);
     }
     await page.goto(`${ownerOrigin}/login`);

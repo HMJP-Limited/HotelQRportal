@@ -45,7 +45,7 @@ test('Access Hub keeps MFA separate, retries safely and accepts a recovery code'
     });
   });
   await page.goto('/login?theme=access_hub');
-  await expectHotelIdentity(page);
+  await expectHotelIdentity(page.locator('main > header'));
   const signIn = async () => {
     if (await page.getByRole('button', { name: /^Work email/ }).count())
       await page.getByRole('button', { name: /^Work email/ }).click();

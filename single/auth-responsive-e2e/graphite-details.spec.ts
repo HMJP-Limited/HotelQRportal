@@ -35,7 +35,7 @@ test('Graphite Security keeps MFA separate, retries safely and accepts a recover
     });
   });
   await page.goto('/login?theme=graphite_security');
-  await expectHotelIdentity(page);
+  await expectHotelIdentity(page.locator('main > header'));
   const signIn = async () => {
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');

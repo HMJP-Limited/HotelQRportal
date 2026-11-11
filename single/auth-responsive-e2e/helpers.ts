@@ -10,7 +10,7 @@ const user = {
 };
 const ownerOrigin = process.env.AUTH_OWNER_ORIGIN ?? 'http://127.0.0.1:3303';
 
-export async function expectHotelIdentity(scope: Page | Locator) {
+export async function expectHotelIdentity(scope: Locator) {
   await expect(
     scope
       .getByRole('img', { name: `${hotelName} logo`, exact: true })
