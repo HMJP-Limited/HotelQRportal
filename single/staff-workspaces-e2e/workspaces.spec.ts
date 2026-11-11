@@ -96,7 +96,7 @@ test('payment settings moved to QR Admin without loading or mutating integration
 test('property changes clear old outlet actions and QR results', async ({ page }) => {
   const f = await fixture(page);
   await page.goto('/management/qr-cards');
-  await page.getByRole('button', { name: 'Generate batch' }).click();
+  await page.getByRole('button', { name: 'Prepare print batch' }).click();
   await expect(page.getByRole('button', { name: 'Download print-ready PDF' })).toBeVisible();
   await page
     .getByRole('combobox', { name: 'Property', exact: true })

@@ -63,7 +63,7 @@ describe.sequential(
         email: 'qr-admin@example.invalid',
         name: 'QR admin',
         propertyId,
-        roles: [{ role: 'property_admin', propertyId }],
+        roles: [{ role: 'group_admin', propertyId }],
       };
     });
     afterAll(async () => {
@@ -94,6 +94,14 @@ describe.sequential(
           ),
         ).rejects.toMatchObject({ status: 403 });
       }
+    });
+    it('allows staff administrators to read the approved design but only super admins can change it', async () => {
+      const staff = { ...actor, roles: [{ role: 'property_admin', propertyId }] };
+      expect((await service.read(propertyId, staff)).activeDesign).toBe('signature_evergreen');
+      await expect(
+        service.update(propertyId, { design: 'ivory_editorial', expectedRevision: 0 }, staff),
+      ).rejects.toMatchObject({ status: 403 });
+      expect((await service.read(propertyId, actor)).revision).toBe(0);
     });
     it('rejects unknown designs, injected scope, duplicate/invalid tokens and oversized exports', () => {
       expect(UpdateQrDesignSchema.safeParse({ design: 'other', expectedRevision: 0 }).success).toBe(

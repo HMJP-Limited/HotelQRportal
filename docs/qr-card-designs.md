@@ -2,15 +2,23 @@
 
 All fifteen designs are implemented. **Signature Evergreen (1)** is the database
 and renderer default. The active choice is stored per property, rather than per browser
-or QR token. Administrators can change it in the owner portal's **Hotel configuration →
-QR display design**, or the staff portal's **Management → Print QR Cards**.
+or QR token. The Hotel Super Admin selects it from the QR Admin portal's top-level
+**QR Code Printing** menu (`/settings/qr-designs`). That route also remains the direct
+bookmark for design setup. **Logos & Brand Kit** on the page opens the shared branding
+settings.
 
-The selector previews room and table cards. Selecting an option is a draft; **Use selected
-design** persists it. A conflicting edit returns 409 and refreshes the saved revision while
-preserving the user's draft. Successful changes and their previous values are retained
-in the append-only audit trail. Ordinary staff and admins from another property cannot
-read, change, preview or export these resources. An outlet-scoped admin may export their
-outlet but cannot change the property's design.
+The staff portal's **Management → Print QR Cards** is a print workspace. It shows the
+approved artwork, prepares cards for all or selected destinations, and exports the print
+files. It does not contain a design selector. Staff administrators (`property_admin`)
+can read the approved design and print within their authorized scope, but only an
+unscoped Hotel Super Admin (`group_admin`) can change the property design. API role and
+property checks enforce this independently of the interface.
+
+The admin selector previews room and table cards. Selecting an option is a draft;
+**Use selected design** persists it. A conflicting edit returns 409 and refreshes the
+saved revision while preserving the user's draft. Changes retain their previous values
+in the append-only audit trail. An outlet-scoped administrator may print for that outlet
+but cannot change the property design.
 
 | Option      | Design               | ID                     |
 | ----------- | -------------------- | ---------------------- |
@@ -31,6 +39,13 @@ outlet but cannot change the property's design.
 | 15          | Palm Pavilion        | `palm_pavilion`        |
 
 ## Exports and printing
+
+In the staff print workspace, choose the outlet, destination type and placement, then
+prepare a batch of at most 500 locations. Use a selected subset for replacement cards
+or larger properties. Review the prepared destination list, approved design and paper
+size before downloading. Changing the scope invalidates the prepared batch; changing
+paper size or the approved design requires renewed print confirmation. If the Super
+Admin changes the design, the next download checks the latest setting before exporting.
 
 PDF, PNG, JPEG and SVG exports share one offline SVG artwork source. Text is outlined using bundled,
 licensed Cormorant Garamond and Inter fonts. The print header uses the official Ternopil

@@ -171,14 +171,15 @@ function promptForStepUpCode(): Promise<string | null> {
   });
 }
 
-export async function download(path: string) {
-  const response = await apiResponse(path);
+export async function download(path: string, init: RequestInit = {}) {
+  const response = await apiResponse(path, init);
   let blob: Blob;
   try {
     blob = await response.blob();
   } catch {
     throw new Error('Download was interrupted. Please retry the export.');
   }
+  if (init.signal?.aborted) throw new DOMException('Download cancelled', 'AbortError');
   const disposition = response.headers.get('content-disposition') ?? '';
   const fileName = disposition.match(/filename="([^"]+)"/)?.[1] ?? 'hotelqr-cards.pdf';
   const url = URL.createObjectURL(blob);

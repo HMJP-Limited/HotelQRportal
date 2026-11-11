@@ -85,7 +85,8 @@ try {
       authorization: `Bearer ${auth.signJwt({ sub: user.id, type: 'access', av: user.authVersion, mfaAt: Math.floor(Date.now() / 1000) })}`,
     };
   }
-  const admin = await headers('property_admin', own.id),
+  const admin = await headers('group_admin', own.id),
+    staffAdmin = await headers('property_admin', own.id),
     waiter = await headers('waiter', own.id),
     other = await headers('property_admin', foreign.id);
   const path = `/api/v1/admin/properties/${own.id}/qr-design`;
@@ -108,6 +109,21 @@ try {
       403,
     );
   }
+  assert.equal(
+    (await server.inject({ method: 'GET', url: path, headers: staffAdmin })).statusCode,
+    200,
+  );
+  assert.equal(
+    (
+      await server.inject({
+        method: 'POST',
+        url: path,
+        headers: staffAdmin,
+        payload: { design: 'ivory_editorial', expectedRevision: 0 },
+      })
+    ).statusCode,
+    403,
+  );
   let response = await server.inject({ method: 'GET', url: path, headers: admin });
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().activeDesign, 'signature_evergreen');
@@ -117,7 +133,7 @@ try {
   ])
     assert.equal(
       (await server.inject({ method: 'POST', url: path, headers: admin, payload })).statusCode,
-      'propertyId' in payload ? 403 : 400,
+      400,
     );
   response = await server.inject({
     method: 'POST',
@@ -149,11 +165,21 @@ try {
   response = await server.inject({
     method: 'POST',
     url: '/api/v1/admin/qr/generate',
-    headers: admin,
+    headers: staffAdmin,
     payload: { outletId: outlet.id, type: 'table', placement: 'table_tent', targetIds: [table.id] },
   });
   assert.equal(response.statusCode, 201);
   const batch = response.json();
+  assert.equal(
+    (
+      await server.inject({
+        method: 'GET',
+        url: `/api/v1/admin/qr/pdf?outletId=${outlet.id}&tokenIds=${batch.cards[0].id}`,
+        headers: staffAdmin,
+      })
+    ).statusCode,
+    200,
+  );
   for (const format of ['pdf', 'png', 'jpeg', 'svg']) {
     const url = `/api/v1/admin/qr/export?outletId=${outlet.id}&tokenIds=${batch.cards[0].id}&format=${format}`;
     for (const user of [waiter, other])

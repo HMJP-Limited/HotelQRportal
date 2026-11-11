@@ -136,8 +136,8 @@ export function QrCardDesignsPage({
   };
   return (
     <StudioPage
-      title="QR Card Designs"
-      description="Choose a branded card design, review a room or table preview, then activate it for new downloads."
+      title="QR Code Printing"
+      description="Only the Hotel Super Admin selects the active design. Review room and table previews here; staff print the approved design from Print QR Cards."
     >
       <div className="studio-summary-grid">
         <StudioSummary

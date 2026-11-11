@@ -758,3 +758,206 @@
 .ops-destination-switch {
   margin-bottom: 18px;
 }
+/* Menu, floor-plan and print workflows share the active staff theme. */
+.ops-help {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--staff-muted);
+  margin: 14px 0;
+}
+.ops-workspace .ops-inline-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.ops-inline-check input,
+.ops-check-grid input,
+.restaurant-table-choice input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--staff-brand);
+  flex-shrink: 0;
+}
+.ops-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ops-check-grid label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.menu-price {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.menu-product-card footer {
+  flex-wrap: wrap;
+}
+.menu-product-card header > div {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ops-modern-dialog .catalog-form > h3 {
+  grid-column: 1/-1;
+}
+.ops-modern-dialog .ops-records {
+  margin: 16px 0;
+}
+.ops-modern-dialog h3 {
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 18px 0 12px;
+}
+.ops-modern-dialog .catalog-form fieldset {
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  padding: 14px;
+}
+.ops-modern-dialog .catalog-form fieldset legend {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 5px;
+}
+.restaurant-table-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.ops-workspace label.restaurant-table-choice {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  background: var(--staff-paper);
+  min-width: 0;
+}
+.restaurant-table-choice > span {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.restaurant-table-choice strong {
+  font-size: 14px;
+}
+.restaurant-table-choice small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--staff-muted);
+  line-height: 1.8;
+}
+.restaurant-table-choice:has(input:checked) {
+  border-color: var(--staff-brand);
+  box-shadow: inset 0 0 0 1px var(--staff-brand);
+}
+.restaurant-table-choice.is-grouped {
+  background: var(--staff-subtle);
+}
+.qr-print-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.qr-print-layout > div,
+.qr-print-layout > aside {
+  min-width: 0;
+}
+.qr-approved-artwork {
+  margin: 0;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.qr-approved-artwork img {
+  width: 100%;
+  height: auto;
+  max-width: 420px;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid var(--staff-line);
+}
+.qr-approved-artwork figcaption {
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--staff-muted);
+  text-align: center;
+}
+.ops-workspace label.qr-print-review {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  padding: 14px;
+  font-size: 12px;
+  font-weight: 400;
+  margin: 18px 0;
+}
+.qr-print-review input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--staff-brand);
+  flex-shrink: 0;
+}
+.print-batch-manifest,
+.qr-image-exports {
+  margin: 18px 0;
+  padding: 14px;
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  font-size: 12px;
+}
+.print-batch-manifest summary,
+.qr-image-exports summary {
+  font-weight: 650;
+  cursor: pointer;
+  line-height: 1.8;
+}
+.print-batch-manifest ul {
+  padding-inline-start: 20px;
+  max-height: 240px;
+  overflow: auto;
+  line-height: 1.9;
+}
+.print-batch-manifest li {
+  overflow-wrap: anywhere;
+}
+.ops-workspace .qr-print-layout .ops-summary strong {
+  font-size: 20px;
+}
+.ops-workspace .qr-print-layout [type='checkbox'] {
+  min-width: 18px;
+}
+@media (max-width: 1200px) {
+  .qr-print-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr-print-layout > aside {
+    max-width: 620px;
+  }
+  .restaurant-table-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .restaurant-table-picker {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr-print-layout .ops-panel {
+    padding: 16px;
+  }
+  .ops-check-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
