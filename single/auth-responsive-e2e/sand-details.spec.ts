@@ -35,7 +35,7 @@ test('Hospitality Sand keeps MFA separate, retries safely and accepts a recovery
     });
   });
   await page.goto('/login?theme=hospitality_sand');
-  await expectHotelIdentity(page.locator('main > header'));
+  await expectHotelIdentity(page.locator('main header'));
   const signIn = async () => {
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');

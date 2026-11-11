@@ -71,7 +71,7 @@ test('Sage Courtyard keeps MFA separate, retries safely and accepts a recovery c
     });
   });
   await page.goto('/login?theme=sage_courtyard');
-  await expectHotelIdentity(page.locator('main > header'));
+  await expectHotelIdentity(page.locator('main header'));
   const signIn = async () => {
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');
