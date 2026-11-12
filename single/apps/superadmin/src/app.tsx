@@ -8,6 +8,7 @@ import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from './api.js';
+import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
 import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 import { BrandSettingsPage } from './administration/brand-settings.js';
@@ -119,15 +120,9 @@ function OwnerAccess({
   const [createdEmail, setCreatedEmail] = useState('');
   const setup = useQuery({
     queryKey: ['hotel-owner-setup'],
-    queryFn: async () => {
-      const response = await fetch('/api/v1/auth/setup/status', { cache: 'no-store' });
-      if (!response.ok) throw new Error('Could not verify hotel ownership state');
-      return response.json() as Promise<{
-        setupAvailable: boolean;
-        setupConfigured: boolean;
-        hotelName: string;
-      }>;
-    },
+    queryFn: ({ signal }) => loadOwnerSetupStatus(signal),
+    retry: false,
+    networkMode: 'always',
     staleTime: 0,
   });
 
