@@ -1,3 +1,4 @@
+import { rememberReportLink } from '@hotelqr/report-ui/report-link';
 import {
   clearOwnerSession,
   hasOwnerSessionHint,
@@ -73,6 +74,7 @@ async function ownerResponse(path: string, init: RequestInit = {}): Promise<Resp
       error?: { message?: string };
     } | null;
     if (response.status === 401) {
+      rememberReportLink('owner');
       clearOwnerSession();
       window.history.replaceState({}, '', '/login');
       window.location.reload();

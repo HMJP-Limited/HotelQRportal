@@ -1,3 +1,4 @@
+import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { useAuthPresentation } from '../lib/auth-presentation.js';
@@ -21,6 +22,11 @@ function SsoCallbackPage() {
     search = Route.useSearch(),
     code = useRef(search.code),
     started = useRef(false);
+  const finishNavigation = async () => {
+    const report = consumeReportLink('staff');
+    if (report) window.location.assign(report);
+    else await navigate({ to: '/' });
+  };
   const [enrollment, setEnrollment] = useState<AuthenticatorEnrollment | null>(null),
     [account, setAccount] = useState('Company account'),
     [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -71,7 +77,7 @@ function SsoCallbackPage() {
         setRecoveryCodes(body.recoveryCodes);
         return;
       }
-      await navigate({ to: '/' });
+      await finishNavigation();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Company sign-in failed');
     } finally {
@@ -89,7 +95,7 @@ function SsoCallbackPage() {
       <RecoveryCodesPanel
         hotelName={presentation.hotelName}
         codes={recoveryCodes}
-        onContinue={() => void navigate({ to: '/' })}
+        onContinue={() => void finishNavigation()}
         theme={presentation.theme}
       />
     );

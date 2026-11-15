@@ -107,3 +107,78 @@ test('shared reports and notification inbox respect each staff theme', async ({ 
     }
   }
 });
+
+test('email report link survives staff password sign-in', async ({ page }) => {
+  await page.route('**/api/**', (route) =>
+    route.fulfill({
+      json: {
+        setupAvailable: false,
+        enabled: false,
+        issuer: null,
+        theme: 'aura',
+        hotelName: 'Test Hotel',
+        passkeyEnabled: false,
+        badgeEnabled: false,
+      },
+    }),
+  );
+  await page.goto(`/reports?report=${id}`);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  await fixture(page, 'manager');
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({
+      json: {
+        accessToken: 'fixture-token',
+        user: {
+          id: 'fixture-owner',
+          name: 'Fixture Owner',
+          email: 'fixture@example.test',
+          roles: [{ role: 'manager', propertyId }],
+        },
+      },
+    }),
+  );
+  const report = {
+    id,
+    propertyId,
+    title: 'Linked service report',
+    pack: 'operations',
+    frequency: 'daily',
+    localFrom: '2026-11-14',
+    localTo: '2026-11-14',
+    timeZone: 'Africa/Lagos',
+    status: 'ready',
+    quality: 'final',
+    revision: 1,
+    formats: ['pdf'],
+    createdAt: '2026-11-15T06:00Z',
+    generatedAt: '2026-11-15T06:00Z',
+    expiresAt: '2030-01-01T00:00Z',
+    warnings: [],
+    outletIds: [],
+    artifacts: [],
+    hold: false,
+    preview: {
+      scope: { outletIds: [], outletNames: [] },
+      summary: [],
+      tables: [],
+      definitions: [],
+    },
+  };
+  await page.route('**/api/v1/reports/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({
+      json: path.endsWith(id)
+        ? report
+        : path.endsWith('/inbox')
+          ? { items: [], unread: 0, recipients: [] }
+          : { items: [report], nextCursor: null },
+    });
+  });
+  await page.getByLabel('Email', { exact: true }).fill('fixture@example.test');
+  await page.locator('input[name=password]').fill('Fixture-only-password1!');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/reports\\?report=${id}$`));
+  await expect(page.getByRole('heading', { name: report.title, exact: true })).toBeVisible();
+});

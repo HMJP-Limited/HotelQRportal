@@ -345,3 +345,32 @@ test('SMTP, Resend and Brevo expose the correct setup fields on desktop and phon
     }
   }
 });
+
+test('email report link survives owner sign-in and opens the report preview', async ({ page }) => {
+  await page.route('**/api/**', (route) =>
+    route.fulfill({
+      json: { setupAvailable: false, setupConfigured: true, hotelName: 'Test Hotel' },
+    }),
+  );
+  await page.goto(`/reports/library?report=${runId}`);
+  await expect(page.getByLabel('Owner email')).toBeVisible();
+  await setup(page);
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({
+      json: {
+        accessToken: 'fixture-token',
+        user: {
+          id: 'owner',
+          name: 'Owner',
+          email: 'owner@example.test',
+          roles: [{ role: 'group_admin', propertyId }],
+        },
+      },
+    }),
+  );
+  await page.getByLabel('Owner email').fill('owner@example.test');
+  await page.locator('input[name=password]').fill('Fixture-only-password1!');
+  await page.getByRole('button', { name: 'Continue securely' }).click();
+  await expect(page).toHaveURL(new RegExp(`/reports/library\\?report=${runId}$`));
+  await expect(page.getByRole('heading', { name: run.title, exact: true })).toBeVisible();
+});
