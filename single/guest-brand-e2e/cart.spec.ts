@@ -212,6 +212,20 @@ test('uncertain failures require reconciliation and preserve quantities instead 
     page.getByRole('button', { name: 'Continue to checkout', exact: true }),
   ).toBeEnabled();
   await expect(page.locator('.totals-card .total-row')).toContainText('NGN 9,150.00');
+  await page.route('**/guest-api/cart/items/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ incomplete: true }),
+    }),
+  );
+  await page.getByRole('button', { name: `Increase ${rice}`, exact: true }).click();
+  await expect(page.locator('.guest-cart-error')).toContainText(
+    'We could not confirm this change.',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Continue to checkout', exact: true }),
+  ).toBeDisabled();
 });
 test('checkout validation surfaces price changes and navigates only after explicit repricing and revalidation', async ({
   page,

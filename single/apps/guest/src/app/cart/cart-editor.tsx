@@ -116,7 +116,11 @@ export function CartEditor({
         const ended = caught instanceof GuestClientError && caught.status === 401;
         setExpired(ended);
         setError(
-          ended ? copy.expired : caught instanceof Error ? caught.message : copy.updateError,
+          ended
+            ? copy.expired
+            : caught instanceof GuestClientError
+              ? caught.message
+              : copy.updateError,
         );
         setFocus({ key: 'error' });
       }
