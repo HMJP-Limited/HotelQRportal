@@ -43,11 +43,6 @@ html[data-staff-theme='graphite_night'] .staff-shell--fixed .staff-sidebar {
 html[data-staff-theme='graphite_night'] .staff-shell--fixed .staff-sidebar__brand {
   border-bottom: 1px solid var(--staff-nav-line);
 }
-html[data-staff-theme='graphite_night'] .staff-shell--fixed .staff-brand > span:first-child {
-  color: var(--staff-on-brand);
-  background: var(--staff-brand);
-  border-radius: 10px;
-}
 html[data-staff-theme='graphite_night'] .staff-shell--fixed nav.staff-navigation {
   padding-top: 22px;
 }

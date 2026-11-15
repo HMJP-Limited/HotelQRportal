@@ -40,12 +40,6 @@ html[data-staff-theme='slate_operations'] {
 html[data-staff-theme='slate_operations'] .staff-shell--fixed .staff-sidebar {
   border-inline-end-color: var(--staff-line);
 }
-html[data-staff-theme='slate_operations'] .staff-shell--fixed .staff-brand > span:first-child {
-  color: var(--staff-on-brand);
-  background: var(--staff-brand);
-  border-radius: 11px;
-  box-shadow: 0 4px 10px #315de21a;
-}
 html[data-staff-theme='slate_operations'] .staff-shell--fixed .staff-sidebar__brand {
   border-bottom: 1px solid var(--staff-line);
 }
