@@ -6,6 +6,12 @@ export default defineConfig({
   timeout: 45000,
   use: {
     baseURL: process.env.STAFF_SHELL_ORIGIN ?? 'http://127.0.0.1:3307',
+    browserName:
+      process.env.STAFF_SHELL_BROWSER === 'webkit'
+        ? 'webkit'
+        : process.env.STAFF_SHELL_BROWSER === 'firefox'
+          ? 'firefox'
+          : 'chromium',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
