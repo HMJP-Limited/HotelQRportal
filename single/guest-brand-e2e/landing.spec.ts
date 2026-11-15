@@ -10,6 +10,7 @@ async function appearance(
   await page.request.post('http://127.0.0.1:3311/fixture/appearance', { data: settings });
 }
 test.beforeEach(async ({ page }) => {
+  await page.request.post('http://127.0.0.1:3311/fixture/menu', { data: {} });
   await appearance(page);
   await page.route('**/brand-assets/**', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: logo }),

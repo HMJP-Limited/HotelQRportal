@@ -1,0 +1,318 @@
+const uuid = (n, p = '3') => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+export function menuFixture(base) {
+  let options = {},
+    language = 'en',
+    currency = 'NGN',
+    requests = [],
+    cartItems = [];
+  const categories = [
+    ['Mains', 'Comforting favourites, made for your stay.'],
+    ['Drinks', 'Something refreshing.'],
+    ['Desserts', 'A sweet finish.'],
+  ].map(([name, description], i) => ({
+    id: uuid(i + 1, '2'),
+    parentId: null,
+    code: name.toLowerCase(),
+    name,
+    description,
+    sortOrder: i,
+  }));
+  const modifiers = [
+    {
+      id: uuid(1, '5'),
+      name: 'Choose your style',
+      type: 'single',
+      min: 1,
+      max: 1,
+      options: [
+        { id: uuid(1, '6'), name: 'Classic', priceDeltaMinor: '0', allergenTags: [] },
+        { id: uuid(2, '6'), name: 'With chicken', priceDeltaMinor: '50000', allergenTags: [] },
+      ],
+    },
+  ];
+  const raw = [
+    [
+      'Smoky jollof rice',
+      'Long-grain rice, slow-cooked tomato and warm spices.',
+      200000,
+      0,
+      ['peanuts'],
+      ['vegan'],
+      true,
+    ],
+    [
+      'Grilled catch with seasonal vegetables',
+      'Freshly grilled fish with a colourful side and citrus dressing.',
+      450000,
+      0,
+      ['fish'],
+      ['gluten_free'],
+      true,
+    ],
+    [
+      'Garden bowl',
+      'Crisp vegetables, grains and a bright house dressing.',
+      180000,
+      0,
+      [],
+      ['vegan', 'gluten_free'],
+      true,
+    ],
+    ['Citrus cooler', 'Fresh citrus and a sparkling finish.', 80000, 1, [], ['vegan'], true],
+    [
+      'Barista coffee',
+      'Freshly brewed, served your way.',
+      65000,
+      1,
+      ['milk'],
+      ['vegetarian'],
+      true,
+    ],
+    [
+      'Chocolate dessert with a very long descriptive name',
+      'Rich chocolate and a delicate crumb, prepared in our kitchen.',
+      150000,
+      2,
+      ['eggs', 'milk'],
+      ['vegetarian'],
+      false,
+    ],
+    [
+      'Seasonal fruit plate',
+      'A selection of fresh seasonal fruit.',
+      120000,
+      2,
+      [],
+      ['vegan'],
+      true,
+    ],
+    [
+      'Daily chef’s special',
+      'Ask the team about today’s preparation.',
+      250000,
+      -1,
+      ['gluten'],
+      [],
+      true,
+    ],
+  ];
+  function context() {
+    return {
+      ...base,
+      locale: options.rtl ? 'ar' : base.locale,
+      location: { type: 'table', label: '12' },
+      displayCurrency: currency,
+      displayCurrencies: ['NGN', 'USD'],
+      displayRate: currency === 'USD' ? '0.0005' : '1',
+      displayRateUpdatedAt: currency === 'USD' ? '2026-11-15T10:00:00Z' : null,
+      reservationHandoffAvailable: true,
+      presentation: {
+        design: 'express',
+        colourMode: 'hotel',
+        showSearch: true,
+        showServices: true,
+        showReservationLink: true,
+        stickyBasket: true,
+        ...options.presentation,
+      },
+    };
+  }
+  function items(lang = 'en') {
+    return raw.map(([name, description, price, category, allergens, dietary, available], i) => ({
+      id: uuid(i + 1),
+      menuItemId: uuid(i + 1, '4'),
+      name:
+        lang === 'ar'
+          ? [
+              'أرز جولوف المدخن',
+              'سمك مشوي مع الخضروات',
+              'سلطة الحديقة',
+              'مشروب الحمضيات',
+              'قهوة طازجة',
+              'حلوى الشوكولاتة باسم طويل لاختبار العرض',
+              'طبق فاكهة موسمية',
+              'طبق الشيف اليومي',
+            ][i]
+          : name,
+      description: lang === 'ar' ? 'وجبة طازجة محضرة في مطبخ الفندق.' : description,
+      allergenDisclosure: i === 0 ? 'Prepared with peanuts.' : null,
+      priceMinor: String(price),
+      regularPriceMinor: String(i === 0 ? 250000 : price),
+      promotion: i === 0 ? { id: uuid(1, '8'), name: 'Chef’s offer', endsAt: null } : null,
+      currency: 'NGN',
+      imageUrl: i === 7 ? null : `https://menu.fixture.test/photo-${i + 1}.svg`,
+      allergenTags: allergens,
+      dietaryTags: dietary,
+      category: category < 0 ? null : { ...categories[category] },
+      available,
+      daypart: ['all_day'],
+      featured: i === 0,
+      kitchenStation: 'general',
+      modifierGroups: i === 0 ? modifiers : [],
+      recommendations: [],
+    }));
+  }
+  function cart() {
+    const subtotal = cartItems.reduce((sum, item) => sum + Number(item.linePriceMinor), 0);
+    return {
+      cartId: uuid(1, '9'),
+      currency: 'NGN',
+      items: cartItems,
+      totals: {
+        itemsSubtotal: String(subtotal),
+        ofWhichVat: '0',
+        serviceCharge: '0',
+        gratuity: null,
+        total: String(subtotal),
+      },
+    };
+  }
+  function send(res, body, status = 200) {
+    res.statusCode = status;
+    res.end(JSON.stringify(body));
+  }
+  async function read(req) {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    return data ? JSON.parse(data) : {};
+  }
+  async function handle(req, res, url) {
+    if (url.pathname === '/fixture/menu') {
+      options = await read(req);
+      language = options.rtl ? 'ar' : 'en';
+      currency = 'NGN';
+      requests = [];
+      cartItems = [];
+      send(res, { ok: true });
+      return;
+    }
+    if (url.pathname === '/fixture/requests') {
+      send(res, requests);
+      return;
+    }
+    if (req.method !== 'GET') {
+      const body = await read(req);
+      requests.push({
+        path: url.pathname,
+        method: req.method,
+        body,
+        session: req.headers['x-guest-session'],
+      });
+      if (url.pathname === '/api/v1/session/preferences' && options.failPreferences) {
+        options.failPreferences = false;
+        send(res, { error: { code: 'TEMPORARY', message: 'Preferences unavailable' } }, 503);
+        return;
+      }
+      if (url.pathname === '/api/v1/session/currency') {
+        if (options.failCurrency) {
+          options.failCurrency = false;
+          send(res, { error: { code: 'TEMPORARY', message: 'Currency update unavailable' } }, 503);
+          return;
+        }
+        currency = body.currency;
+      }
+      if (url.pathname === '/api/v1/session/language') language = body.language;
+      if (url.pathname === '/api/v1/cart/items') {
+        const item = items().find((item) => item.id === body.outletMenuItemId);
+        if (!item) {
+          send(res, {}, 404);
+          return;
+        }
+        cartItems.push({
+          ...body,
+          id: uuid(cartItems.length + 1, '7'),
+          name: item.name,
+          imageUrl: item.imageUrl,
+          unitPriceMinor: item.priceMinor,
+          linePriceMinor: String(Number(item.priceMinor) * body.quantity),
+          allergenConflictWarnings: [],
+        });
+        send(res, cart());
+        return;
+      }
+      if (url.pathname === '/api/v1/service/requests') {
+        send(res, {
+          id: uuid(1, '8'),
+          outletId: '22222222-2222-4222-8222-222222222222',
+          ...body,
+          status: 'open',
+          locationLabel: 'Table 12',
+          assignedSection: null,
+          assignedStaffId: null,
+          createdAt: new Date().toISOString(),
+        });
+        return;
+      }
+      if (url.pathname === '/api/v1/reservations/handoff') {
+        send(res, { url: 'https://booking.fixture.test/stay' });
+        return;
+      }
+      send(res, { ok: true });
+      return;
+    }
+    if (url.pathname === '/api/v1/session/context') {
+      send(res, context());
+      return;
+    }
+    if (url.pathname === '/api/v1/cart') {
+      send(res, cart());
+      return;
+    }
+    const lang = url.searchParams.get('lang') ?? language;
+    if (url.pathname.startsWith('/api/v1/menu/item/')) {
+      const item = items(lang).find((item) => item.id === url.pathname.split('/').at(-1));
+      send(res, item ? { ...item, is86d: !item.available, context: context() } : {});
+      return;
+    }
+    const excludes = url.searchParams.get('filter')?.split(',').filter(Boolean) ?? [],
+      dietary = url.searchParams.get('dietary')?.split(',').filter(Boolean) ?? [];
+    send(res, {
+      propertyId: base.propertyId,
+      outletId: '22222222-2222-4222-8222-222222222222',
+      outletName: 'Restaurant',
+      outletType: 'restaurant',
+      language: lang,
+      languages: ['en', 'ar'],
+      timeZone: 'Africa/Lagos',
+      daypart: 'all_day',
+      availableDayparts: ['all_day'],
+      paused: !!options.paused,
+      pausedReason: options.paused ? 'Kitchen break' : null,
+      allergenPolicy: { standard: 'custom', tags: ['milk', 'peanuts', 'fish', 'eggs', 'gluten'] },
+      categories,
+      items: options.empty
+        ? []
+        : items(lang).filter(
+            (item) =>
+              !item.allergenTags.some((tag) => excludes.includes(tag)) &&
+              dietary.every((tag) => item.dietaryTags.includes(tag)),
+          ),
+      context: context(),
+    });
+  }
+  return (req, res) => {
+    const url = new URL(req.url, 'http://fixture.invalid');
+    const publicFixture =
+      url.pathname.startsWith('/fixture/menu') || url.pathname === '/fixture/requests';
+    const mutation =
+      req.method !== 'GET' &&
+      [
+        'session/preferences',
+        'session/language',
+        'session/currency',
+        'cart/items',
+        'service/requests',
+        'reservations/handoff',
+      ].some((path) => url.pathname === '/api/v1/' + path);
+    const menuRead =
+      options.rich &&
+      (url.pathname === '/api/v1/session/context' ||
+        url.pathname === '/api/v1/cart' ||
+        url.pathname.startsWith('/api/v1/menu'));
+    if (!publicFixture && !mutation && !menuRead) return false;
+    void handle(req, res, url).catch((error) =>
+      send(res, { error: { code: 'FIXTURE_ERROR', message: error.message } }, 500),
+    );
+    return true;
+  };
+}
