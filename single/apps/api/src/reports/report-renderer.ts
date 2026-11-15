@@ -110,8 +110,8 @@ export function reportXlsx(snapshot: ReportSnapshot) {
       c.type === 'minor' &&
       typeof v === 'string' &&
       /^-?\d+$/.test(v) &&
-      BigInt(v) <= BigInt(Number.MAX_SAFE_INTEGER) &&
-      BigInt(v) >= BigInt(Number.MIN_SAFE_INTEGER)
+      BigInt(v) <= 999999999999999n &&
+      BigInt(v) >= -999999999999999n
     )
       return Number(v);
     return v;

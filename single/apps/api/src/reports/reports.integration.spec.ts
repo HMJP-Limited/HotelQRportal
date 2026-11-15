@@ -265,6 +265,46 @@ describe.sequential('production reporting lifecycle in an isolated database', ()
         );
     }
   });
+  it('publishes immutable corrected revisions and cancels queued generation safely', async () => {
+    const original = await service.create(
+      owner,
+      input({ pack: 'operations', formats: ['json'] }),
+      randomUUID(),
+    );
+    await jobs.generate(original.id);
+    const before = await service.download(owner, original.id, 'json');
+    const key = randomUUID();
+    const corrected = await service.regenerate(
+      owner,
+      original.id,
+      'Late operational postings',
+      key,
+    );
+    expect(
+      (await service.regenerate(owner, original.id, 'Late operational postings', key)).id,
+    ).toBe(corrected.id);
+    await expect(
+      service.regenerate(owner, original.id, 'Another correction request', randomUUID()),
+    ).rejects.toMatchObject({ status: 409 });
+    await jobs.generate(corrected.id);
+    expect(await service.get(owner, corrected.id)).toMatchObject({
+      revision: 2,
+      supersedesId: original.id,
+      quality: 'corrected',
+    });
+    expect((await service.download(owner, original.id, 'json')).body.equals(before.body)).toBe(
+      true,
+    );
+    await expect(service.cancel(owner, corrected.id)).rejects.toMatchObject({ status: 409 });
+    const waiting = await service.create(
+      owner,
+      input({ pack: 'operations', formats: ['csv'] }),
+      randomUUID(),
+    );
+    await service.cancel(owner, waiting.id);
+    expect(await jobs.generate(waiting.id)).toMatchObject({ skipped: true });
+    expect((await service.get(owner, waiting.id)).status).toBe('cancelled');
+  });
   it('enforces explicit staff grants, outlet limits, revocation and cross-property isolation', async () => {
     await service.saveRecipient(owner, propertyId, {
       userId: manager.id,

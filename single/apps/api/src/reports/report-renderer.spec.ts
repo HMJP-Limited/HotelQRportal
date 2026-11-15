@@ -40,6 +40,7 @@ export const snapshot: ReportSnapshot = {
           currency: 'NGN',
         },
         { name: 'Normal & <valid>', amountMinor: '12345', currency: 'NGN' },
+        { name: 'Excel precision boundary', amountMinor: '9007199254740991', currency: 'NGN' },
       ],
     },
   ],
@@ -58,6 +59,7 @@ describe('report artifacts', () => {
     const xml = unzipSync(reportXlsx(snapshot));
     const sheet = strFromU8(xml['xl/worksheets/sheet2.xml']);
     expect(sheet).toContain('9007199254740993');
+    expect(sheet).toMatch(/t="inlineStr"[^>]*><is><t[^>]*>9007199254740991<\/t>/);
     expect(sheet).toContain('inlineStr');
     expect(sheet).not.toContain('<f>');
     expect(sheet).toContain('&amp;');

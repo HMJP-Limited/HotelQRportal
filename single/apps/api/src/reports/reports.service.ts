@@ -35,8 +35,13 @@ export const asJson = (value: unknown) =>
 export const reportSafeError = (error: unknown) =>
   error instanceof BadRequestException
     ? error.message
-    : 'Report processing failed. Check report storage and channel configuration, then retry.';
-
+    : error instanceof Error &&
+        [
+          'Report file exceeds the 30 MB export limit',
+          'Report exceeds the PDF page limit',
+        ].includes(error.message)
+      ? `${error.message}. Select a narrower period or fewer outlets and generate a new report.`
+      : 'Report processing failed. Check report storage and channel configuration, then retry.';
 @Injectable()
 export class ReportsService {
   constructor(
@@ -451,16 +456,20 @@ export class ReportsService {
     await this.permissions.owner(actor, run.propertyId);
     if (!['queued', 'processing', 'failed'].includes(run.status))
       throw new ConflictException('Only queued, processing or failed reports can be cancelled');
-    await this.db.$transaction([
-      this.db.reportRun.updateMany({
+    await this.db.$transaction(async (tx) => {
+      const result = await tx.reportRun.updateMany({
         where: { id, status: { in: ['queued', 'processing', 'failed'] } },
         data: { status: 'cancelled', leaseToken: null, leaseUntil: null },
-      }),
-      this.db.reportDelivery.updateMany({
+      });
+      if (!result.count)
+        throw new ConflictException(
+          'Report generation finished before cancellation. Refresh the report.',
+        );
+      await tx.reportDelivery.updateMany({
         where: { runId: id, status: { in: ['pending', 'failed'] } },
         data: { status: 'cancelled' },
-      }),
-    ]);
+      });
+    });
     await this.audit.log({
       actorId: actor.id,
       actorType: 'staff',
