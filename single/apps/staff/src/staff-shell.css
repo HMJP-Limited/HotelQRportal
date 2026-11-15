@@ -50,45 +50,113 @@
   display: flex;
   align-items: center;
   min-height: var(--staff-topbar-height);
-  padding: 16px 20px;
+  padding: 20px;
   flex: none;
+  border-bottom: 1px solid var(--staff-nav-line);
 }
 .staff-shell--fixed .staff-brand {
   padding: 0;
-  gap: 11px;
+  gap: 10px;
   width: 100%;
   min-width: 0;
+  flex-wrap: wrap;
+  border-radius: 6px;
 }
-.staff-shell--fixed .staff-brand > span:first-child {
-  width: 36px;
-  height: 36px;
+.staff-brand__logo {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.staff-brand__logo--rail {
+  display: none;
+}
+/* Sidebar geometry is independent of the authentication logo width setting. */
+.staff-shell--fixed .staff-brand .hotel-logo {
+  width: 184px;
+  max-width: 100%;
+  height: 52px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+}
+.staff-shell--fixed .staff-brand .hotel-logo[data-backing] {
+  background: #fff;
+  padding: 6px;
+}
+.staff-shell--fixed .staff-brand .hotel-logo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+.staff-shell--fixed .staff-brand .hotel-logo[data-variant='icon'],
+.staff-shell--fixed .staff-brand .hotel-logo[data-image='false'] {
+  width: 42px;
+  height: 42px;
   flex: none;
-  border-radius: 10px;
-  font-size: 12px;
 }
 .staff-shell--fixed .staff-brand .staff-brand__text {
   display: grid;
-  place-items: initial;
-  gap: 1px;
-  width: auto;
-  height: auto;
-  background: transparent;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
   color: var(--staff-nav-ink);
-  border-radius: 0;
   letter-spacing: 0;
 }
 .staff-shell--fixed .staff-brand__text strong {
-  font-size: 17px;
-  line-height: 1.3;
-  letter-spacing: -0.5px;
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: -0.15px;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
-.staff-brand__text small {
+.staff-shell--fixed .staff-brand__text small {
   font-size: 10px;
   line-height: 1.4;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--staff-nav-muted);
-  letter-spacing: 0.25px;
+  letter-spacing: 0.5px;
+}
+.staff-brand:has(.staff-brand__logo--full .hotel-logo[data-image='true'][data-variant='logo']) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+.staff-brand:has(.staff-brand__logo--full .hotel-logo[data-image='true'][data-variant='logo'])
+  .staff-brand__text
+  strong {
+  display: none;
+}
+.staff-shell--fixed .staff-sidebar__search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 44px;
+  margin: 14px 14px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--staff-nav-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--staff-nav-muted);
+  font-size: 12px;
+  text-align: start;
+}
+.staff-sidebar__search:hover {
+  background: var(--staff-nav-surface);
+  color: var(--staff-nav-ink);
+}
+.staff-sidebar__search svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.staff-sidebar__search kbd {
+  margin-inline-start: auto;
+  font: inherit;
+  font-size: 9px;
+  white-space: nowrap;
 }
 .staff-shell--fixed nav.staff-navigation {
   display: block;
@@ -102,7 +170,7 @@
   scrollbar-color: var(--staff-nav-line) transparent;
 }
 .staff-shell--fixed .staff-nav-group {
-  margin: 0 0 22px;
+  margin: 0 0 16px;
 }
 .staff-shell--fixed .staff-nav-title {
   margin: 5px 12px 10px;

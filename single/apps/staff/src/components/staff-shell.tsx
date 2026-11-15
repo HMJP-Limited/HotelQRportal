@@ -1,4 +1,5 @@
 import { Link, useRouterState } from '@tanstack/react-router';
+import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react';
 import { revokeSession, type StaffIdentity } from '../lib/auth.js';
 import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
-import { StaffAppearanceSync } from '../lib/appearance.js';
+import { StaffAppearanceSync, useStaffAppearance } from '../lib/appearance.js';
 import { api } from '../lib/api.js';
 import {
   isHotelOwner,
@@ -36,6 +37,13 @@ import type { WorkspaceScope } from '../lib/workspace-scope.js';
 type Panel = 'profile' | 'notifications';
 export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
   const { t } = useStaffI18n();
+  const brand = useHotelBrand();
+  const appearance = useStaffAppearance();
+  const logoSurface = ['slate_operations', 'concierge'].includes(
+    appearance.data?.theme ?? 'slate_operations',
+  )
+    ? 'light'
+    : 'dark';
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
   const items = staffNavigation(user),
@@ -202,12 +210,23 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   const navigation = (mobile = false) => (
     <>
       <div className="staff-sidebar__brand">
-        <Link className="staff-brand" to="/" onClick={() => setDrawerOpen(false)}>
-          <span>HQ</span>
-          <span className="staff-brand__text">
-            <strong>HotelQR</strong>
-            <small>Staff workspace</small>
-          </span>
+        <Link
+          className="staff-brand"
+          to="/"
+          aria-label={`${brand?.hotelName ?? propertyName} — staff overview`}
+          title={`${brand?.hotelName ?? propertyName} — staff overview`}
+          onClick={() => setDrawerOpen(false)}
+        >
+          <div className="staff-brand__logo staff-brand__logo--full">
+            <HotelLogo hotelName={propertyName} surface={logoSurface} />
+          </div>
+          <div className="staff-brand__logo staff-brand__logo--rail">
+            <HotelLogo hotelName={propertyName} surface={logoSurface} variant="icon" />
+          </div>
+          <div className="staff-brand__text">
+            <strong>{brand?.hotelName ?? propertyName}</strong>
+            <small>Staff portal</small>
+          </div>
         </Link>
         {mobile && (
           <button
@@ -219,6 +238,21 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           </button>
         )}
       </div>
+      <button
+        className="staff-sidebar__search"
+        type="button"
+        aria-label="Find a page"
+        title="Search pages (Ctrl K / ⌘ K)"
+        onClick={() => {
+          setDrawerOpen(false);
+          setPanel(null);
+          setSearchOpen(true);
+        }}
+      >
+        <Search aria-hidden="true" />
+        <span>Find a page</span>
+        <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
+      </button>
       <nav
         id={mobile ? 'staff-mobile-navigation' : 'staff-desktop-navigation'}
         className="staff-navigation"
@@ -617,6 +651,7 @@ function NavGroup({
             aria-label={item.label}
             title={item.label}
             activeOptions={{ exact: true }}
+            activeProps={{ 'aria-current': 'page' }}
           >
             <item.icon aria-hidden="true" />
             <span>{item.label}</span>

@@ -150,11 +150,11 @@ for (const theme of ['slate_operations', 'graphite_night'])
     ).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(search.getByRole('link', { name: /My account security/ })).toBeFocused();
-    await page.getByLabel('Find a page').focus();
-    await page.getByLabel('Find a page').fill('QR');
+    await search.getByLabel('Find a page').focus();
+    await search.getByLabel('Find a page').fill('QR');
     await expect(search.getByRole('link', { name: /Print QR Cards/ })).toBeVisible();
     await fits(page);
-    await page.getByLabel('Find a page').fill('nothingmatches');
+    await search.getByLabel('Find a page').fill('nothingmatches');
     await expect(search.getByRole('status')).toContainText('No pages match');
     await page.keyboard.press('Escape');
     await fits(page);
