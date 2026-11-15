@@ -9,21 +9,28 @@ import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
 import { guestPropertyContext } from './lib/api';
 import { guestBrandContext } from './lib/brand-context';
+import { guestPublicBrandFor } from './lib/public-branding';
 import { PwaRegistrar } from './pwa-registrar';
 import './guest-designs.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const context = await guestBrandContext();
+  const publicBrand = await guestPublicBrandFor(context);
   const identity = context?.branding.brandKit;
-  const title = identity?.displayName ?? context?.propertyName ?? 'Hotel QR Ordering';
+  const title =
+    identity?.displayName ?? context?.propertyName ?? publicBrand?.hotelName ?? 'Hotel QR Ordering';
+  const icon =
+    publicBrand?.faviconUrl ??
+    context?.branding.faviconUrl ??
+    publicBrand?.iconUrl ??
+    context?.branding.iconUrl;
+  const apple = publicBrand?.iconUrl ?? context?.branding.iconUrl ?? icon;
   return {
     title,
     description: identity?.tagline || 'Scan. Order. Enjoy.',
     manifest: '/brand-manifest',
     appleWebApp: { capable: true, title, statusBarStyle: 'black-translucent' },
-    ...(context?.branding.iconUrl
-      ? { icons: { icon: context.branding.iconUrl, apple: context.branding.iconUrl } }
-      : {}),
+    ...(icon ? { icons: { icon, apple: apple ?? icon } } : {}),
   };
 }
 

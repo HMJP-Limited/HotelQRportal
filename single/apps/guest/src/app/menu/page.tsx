@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { guestLogoBrand } from '../lib/public-branding';
+import { GuestLogo } from '../components/guest-logo';
 import { MenuPhotoCredits } from './photo-credits';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -57,6 +59,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   ]);
   // Share the request's session context with the root layout, including outlet design and location.
   menu = { ...menu, context };
+  const logoBrand = await guestLogoBrand(context);
   const presentation = context.presentation ?? GuestPresentationSchema.parse({});
   const copy = guestCopy(menu.language),
     welcome = guestWelcome(presentation, menu);
@@ -83,15 +86,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       >
         <div className="menu-hero__topline">
           <div className="property-mark">
-            {context.branding.logoUrl ? (
-              <img
-                src={context.branding.logoUrl}
-                alt=""
-                width="120"
-                height="44"
-                style={{ objectFit: 'contain' }}
-              />
-            ) : null}
+            <GuestLogo brand={logoBrand} />
             <span className="eyebrow">
               {context.branding.brandKit?.displayName ?? context.propertyName} · {menu.outletName}
             </span>
