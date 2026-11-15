@@ -54,7 +54,7 @@ export function CartActions({
       return copy.expired;
     }
     if (!(caught instanceof GuestClientError) || caught.status >= 500) setStale(true);
-    return caught instanceof Error ? caught.message : copy.updateError;
+    return caught instanceof GuestClientError ? caught.message : copy.updateError;
   }
   async function mutate(itemId: string, body?: UpdateCartItemInput) {
     if (inFlight.current) throw Error(copy.updating);
