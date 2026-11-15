@@ -4,17 +4,19 @@ import {
   Delete,
   Get,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Put,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   ReportGenerateSchema,
@@ -285,6 +287,23 @@ export class ReportsController {
     @Param('id', uuid) id: string,
   ) {
     return this.reports.markRead(actor, id);
+  }
+  @Public()
+  @Post('provider-events/:propertyId/:provider')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  providerEvent(
+    @Param('propertyId', uuid) propertyId: string,
+    @Param('provider', new ZodValidationPipe(z.enum(['resend', 'brevo'])))
+    provider: 'resend' | 'brevo',
+    @Req() request: FastifyRequest & { rawBody?: Buffer },
+  ) {
+    return this.reports.providerEvent(
+      propertyId,
+      provider,
+      request.rawBody ?? Buffer.alloc(0),
+      request.headers,
+    );
   }
   @Public()
   @Post('email-events/:propertyId')

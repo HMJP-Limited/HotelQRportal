@@ -253,3 +253,95 @@ test('report pages and editor fit phones, tablets and desktop with accessible co
     await expect(dialog).not.toBeVisible();
   }
 });
+
+test('SMTP, Resend and Brevo expose the correct setup fields on desktop and phones', async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  await setup(page);
+  const state: any = {
+    propertyId,
+    provider: 'smtp',
+    enabled: false,
+    host: 'smtp.example.test',
+    port: 587,
+    secure: false,
+    fromName: 'Hotel reports',
+    fromEmail: 'reports@example.test',
+    username: 'smtp-user',
+    passwordConfigured: true,
+    apiKeyConfigured: false,
+    configuredApiProviders: [],
+    nativeWebhookConfigured: false,
+    revision: 0,
+    testedAt: null,
+    testedRevision: null,
+    storageConfigured: true,
+  };
+  const saves: any[] = [];
+  await page.route('**/api/v1/reports/properties/*/channel', (r) => {
+    if (r.request().method() === 'PUT') {
+      const body = r.request().postDataJSON();
+      saves.push(body);
+      Object.assign(state, body, {
+        apiKeyConfigured: body.provider !== 'smtp',
+        configuredApiProviders:
+          body.provider === 'smtp'
+            ? state.configuredApiProviders
+            : [...new Set([...state.configuredApiProviders, body.provider])],
+        nativeWebhookConfigured: !!body.nativeWebhookSecret,
+        revision: state.revision + 1,
+      });
+      delete state.apiKey;
+      delete state.nativeWebhookSecret;
+    }
+    state.nativeWebhookUrl = `https://admin.example.test/api/v1/reports/provider-events/${propertyId}/${state.provider}`;
+    return r.fulfill({ json: state });
+  });
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const provider of ['resend', 'brevo', 'smtp']) {
+      await page.goto('/reports/channels');
+      await page.getByRole('button', { name: 'Configure email provider', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Report email provider', exact: true });
+      await dialog
+        .getByRole('combobox', { name: 'Email provider', exact: true })
+        .selectOption(provider);
+      if (provider === 'smtp') {
+        await expect(dialog.getByRole('textbox', { name: 'SMTP host', exact: true })).toBeVisible();
+        await expect(dialog.locator('input[name="apiKey"]')).toHaveCount(0);
+      } else {
+        await expect(dialog.locator('input[name="host"]')).toHaveCount(0);
+        await dialog.locator('input[name="apiKey"]').fill(`${provider}-test-api-key`);
+        if (provider === 'brevo') {
+          await dialog.getByRole('button', { name: 'Generate Bearer token', exact: true }).click();
+          expect(
+            await dialog
+              .getByRole('textbox', { name: 'Brevo webhook Bearer token', exact: true })
+              .inputValue(),
+          ).toHaveLength(64);
+        } else
+          await dialog
+            .locator('input[placeholder^="whsec_"]')
+            .fill('whsec_cHJvdmlkZXItdGVzdC1zaWduaW5nLWtleQ==');
+      }
+      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (width === 390)
+        expect(
+          (
+            await new AxeBuilder({ page })
+              .include('.rpt-page')
+              .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+              .analyze()
+          ).violations,
+        ).toEqual([]);
+      await dialog.getByRole('button', { name: 'Save email provider', exact: true }).click();
+      await expect(dialog).not.toBeVisible();
+      expect(saves.at(-1).provider).toBe(provider);
+      if (provider !== 'smtp') expect(saves.at(-1)).not.toHaveProperty('password');
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+    }
+  }
+});

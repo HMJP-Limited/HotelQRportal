@@ -1,5 +1,6 @@
 export const privateLogPaths = [
   'req.headers.authorization',
+  'req.headers["svix-signature"]',
   'req.headers["x-hotelqr-report-signature"]',
   'req.headers.cookie',
   'req.headers["x-step-up-token"]',

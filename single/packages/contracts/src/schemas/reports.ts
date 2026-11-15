@@ -142,19 +142,18 @@ export const ReportRecipientSchema = z
     revision: z.number().int().min(0).optional(),
   })
   .strict();
+export const ReportEmailProviderSchema = z.enum(['smtp', 'resend', 'brevo']);
+export type ReportEmailProvider = z.infer<typeof ReportEmailProviderSchema>;
 export const ReportEmailSchema = z
   .object({
-    host: z
-      .string()
-      .trim()
-      .min(3)
-      .max(253)
-      .regex(/^[a-zA-Z0-9.-]+$/),
+    provider: ReportEmailProviderSchema.default('smtp'),
+    host: z.string().trim().max(253).default(''),
     port: z
       .number()
       .int()
-      .refine((n) => [465, 587, 2525].includes(n), 'Use port 465, 587 or 2525'),
-    secure: z.boolean(),
+      .refine((n) => [465, 587, 2525].includes(n), 'Use port 465, 587 or 2525')
+      .default(587),
+    secure: z.boolean().default(false),
     fromName: z
       .string()
       .trim()
@@ -162,13 +161,48 @@ export const ReportEmailSchema = z
       .max(100)
       .refine((v) => !/[\r\n]/.test(v)),
     fromEmail: z.string().email().max(254),
-    username: z.string().trim().min(1).max(254),
+    username: z.string().trim().max(254).default(''),
     password: z.string().min(1).max(4096).optional(),
+    apiKey: z.string().trim().min(10).max(4096).optional(),
+    nativeWebhookSecret: z.string().trim().min(24).max(512).optional(),
     enabled: z.boolean().default(false),
     revision: z.number().int().min(0),
   })
   .strict()
-  .refine((v) => v.secure === (v.port === 465), 'Use implicit TLS on 465 and STARTTLS on 587/2525');
+  .superRefine((v, ctx) => {
+    if (v.provider === 'brevo' && v.nativeWebhookSecret && v.nativeWebhookSecret.length < 32)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['nativeWebhookSecret'],
+        message: 'Use at least 32 characters for a Brevo webhook token',
+      });
+    if (v.provider === 'smtp') {
+      if (!/^[a-zA-Z0-9.-]{3,253}$/.test(v.host))
+        ctx.addIssue({ code: 'custom', path: ['host'], message: 'Enter a valid SMTP hostname' });
+      if (!v.username)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['username'],
+          message: 'An SMTP username is required',
+        });
+      if (v.secure !== (v.port === 465))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['port'],
+          message: 'Use implicit TLS on 465 and STARTTLS on 587/2525',
+        });
+    }
+    if (
+      v.provider === 'resend' &&
+      v.nativeWebhookSecret &&
+      !/^whsec_[a-zA-Z0-9+/=_-]+$/.test(v.nativeWebhookSecret)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['nativeWebhookSecret'],
+        message: 'Use the signing secret from your Resend webhook settings',
+      });
+  });
 export const ReportVerificationSchema = z
   .object({
     code: z
@@ -273,6 +307,11 @@ export interface ReportRecipientView {
   };
 }
 export interface ReportEmailView {
+  provider: ReportEmailProvider;
+  apiKeyConfigured: boolean;
+  configuredApiProviders: string[];
+  nativeWebhookConfigured: boolean;
+  nativeWebhookUrl: string;
   propertyId: string;
   enabled: boolean;
   host: string;
@@ -289,6 +328,8 @@ export interface ReportEmailView {
   storageConfigured: boolean;
 }
 export interface ReportDeliveryView {
+  provider: string | null;
+  providerMessageId: string | null;
   id: string;
   propertyId: string;
   channel: string;

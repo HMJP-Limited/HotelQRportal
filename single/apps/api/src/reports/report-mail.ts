@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaClient, type ReportEmailChannel } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import { lookup } from 'node:dns/promises';
-import { createHash, randomInt, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomInt, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { isPrivateAddress } from '../webhook/webhook-security.js';
 import { ReportCrypto } from './report-storage.js';
 export const verificationCode = () => String(randomInt(10_000_000, 100_000_000));
@@ -12,6 +12,22 @@ export function equalHash(value: string, hash: string | null) {
   const left = Buffer.from(tokenHash(value)),
     right = Buffer.from(hash);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+export class ReportEmailError extends Error {
+  constructor(
+    readonly deliveryState: 'unknown' | 'failed' | 'pending',
+    readonly retryAfterSeconds = 0,
+  ) {
+    super('Email provider could not confirm acceptance');
+  }
+}
+export function encryptedProviderMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([k, v]) => ['resend', 'brevo'].includes(k) && typeof v === 'string',
+    ),
+  ) as Record<string, string>;
 }
 @Injectable()
 export class ReportMail {
@@ -51,6 +67,8 @@ export class ReportMail {
     text: string,
     messageId?: string,
   ) {
+    if (channel.provider === 'resend' || channel.provider === 'brevo')
+      return this.sendApi(channel, to, subject, text, messageId);
     const transport = await this.transporter(channel);
     try {
       const info = await transport.sendMail({
@@ -66,6 +84,85 @@ export class ReportMail {
     } finally {
       transport.close();
     }
+  }
+  private async sendApi(
+    channel: ReportEmailChannel,
+    to: string,
+    subject: string,
+    text: string,
+    messageId?: string,
+  ) {
+    const provider = channel.provider;
+    const saved = encryptedProviderMap(channel.apiKeysEnc)[provider];
+    if (!saved) throw new ReportEmailError('failed');
+    const key = this.crypto.decrypt(saved, `email-api:${channel.propertyId}:${provider}`);
+    const deliveryId = messageId?.match(/^<hotelqr-report-([0-9a-f-]{36})@/)?.[1];
+    const idempotency = tokenHash(messageId ?? randomUUID());
+    const payload =
+      provider === 'resend'
+        ? {
+            from: `${JSON.stringify(channel.fromName)} <${channel.fromEmail}>`,
+            to: [to],
+            subject,
+            text,
+            ...(deliveryId ? { tags: [{ name: 'hotelqr_delivery_id', value: deliveryId }] } : {}),
+          }
+        : {
+            sender: { name: channel.fromName, email: channel.fromEmail },
+            to: [{ email: to }],
+            subject,
+            textContent: text,
+            headers: {
+              IdempotencyKey: idempotency,
+              ...(deliveryId ? { 'X-Mailin-custom': `hotelqr_delivery_id:${deliveryId}` } : {}),
+            },
+            ...(deliveryId ? { tags: [`hotelqr_delivery_id:${deliveryId}`] } : {}),
+          };
+    let response: Response;
+    try {
+      response = await fetch(
+        provider === 'resend'
+          ? 'https://api.resend.com/emails'
+          : 'https://api.brevo.com/v3/smtp/email',
+        {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(20_000),
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json',
+            ...(provider === 'resend'
+              ? { authorization: `Bearer ${key}`, 'idempotency-key': idempotency }
+              : { 'api-key': key }),
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+    } catch {
+      throw new ReportEmailError('unknown');
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      if (response.status === 429) {
+        const wait = Number(response.headers.get('retry-after'));
+        throw new ReportEmailError(
+          'pending',
+          Number.isFinite(wait) ? Math.min(86400, Math.max(60, wait)) : 60,
+        );
+      }
+      throw new ReportEmailError(
+        response.status >= 500 || response.status === 408 ? 'unknown' : 'failed',
+      );
+    }
+    let data: Record<string, unknown>;
+    try {
+      data = (await response.json()) as Record<string, unknown>;
+    } catch {
+      throw new ReportEmailError('unknown');
+    }
+    const id = provider === 'resend' ? data.id : data.messageId;
+    if (typeof id !== 'string' || id.length > 512 || !id) throw new ReportEmailError('unknown');
+    return id;
   }
   secret() {
     return randomBytes(32).toString('base64url');
