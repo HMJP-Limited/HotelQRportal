@@ -178,7 +178,9 @@ test('library exports and report generation retain validated scope', async ({ pa
     await page.getByRole('button', { name, exact: true }).click();
     expect((await waiting).suggestedFilename()).toContain(name.toLowerCase());
   }
+  await page.getByRole('button', { name: 'Close details', exact: true }).click();
   await page.getByRole('combobox', { name: 'Report pack', exact: true }).selectOption('finance');
+  await page.locator('.rpt-view-manager > summary').click();
   await page.getByRole('textbox', { name: 'New view name', exact: true }).fill('Monthly finance');
   await page.getByRole('button', { name: 'Save current view', exact: true }).click();
   await page.getByRole('combobox', { name: 'Report pack', exact: true }).selectOption('operations');
@@ -224,14 +226,24 @@ test('report pages and editor fit phones, tablets and desktop with accessible co
   await setup(page);
   for (const width of [320, 390, 768, 1024, 1440, 1920, 844]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 900 });
-    for (const route of ['library', 'schedules', 'deliveries', 'channels']) {
-      await page.goto(`/reports/${route}`);
+    for (const route of [
+      '/reports/library',
+      '/reports/schedules',
+      '/reports/deliveries',
+      '/reports/recipients',
+      '/notifications/email',
+    ]) {
+      await page.goto(route);
       await expect(page.locator('.rpt-page>header h1')).toBeVisible();
       await page.waitForTimeout(100);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         `${route} width ${width}`,
       ).toBe(true);
+      if ([390, 1440].includes(width))
+        await page.screenshot({
+          path: `/tmp/hotelqr-report-redesign-${route.split('/').at(-1)}-${width}.png`,
+        });
     }
     await page.goto('/reports/schedules');
     await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
@@ -301,9 +313,9 @@ test('SMTP, Resend and Brevo expose the correct setup fields on desktop and phon
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const provider of ['resend', 'brevo', 'smtp']) {
-      await page.goto('/reports/channels');
+      await page.goto('/notifications/email');
       await page.getByRole('button', { name: 'Configure email provider', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Report email provider', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Email provider settings', exact: true });
       await dialog
         .getByRole('combobox', { name: 'Email provider', exact: true })
         .selectOption(provider);
@@ -373,4 +385,139 @@ test('email report link survives owner sign-in and opens the report preview', as
   await page.getByRole('button', { name: 'Continue securely' }).click();
   await expect(page).toHaveURL(new RegExp(`/reports/library\\?report=${runId}$`));
   await expect(page.getByRole('heading', { name: run.title, exact: true })).toBeVisible();
+});
+
+test('email settings live under Notification Settings and preserve old bookmarks', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/reports/channels');
+  await expect(page).toHaveURL(/\/notifications\/email$/);
+  await expect(
+    page.getByRole('heading', { name: 'Email settings', exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Reporting pages' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Test private storage', exact: true })).toHaveCount(
+    0,
+  );
+  if (page.viewportSize()!.width <= 1000)
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const nav =
+    page.viewportSize()!.width <= 1000
+      ? page.getByRole('dialog', { name: 'QR Admin menu' })
+      : page.getByRole('complementary', { name: 'QR Admin sidebar' });
+  await expect(
+    nav.getByRole('button', { name: 'Notification Settings', exact: true }),
+  ).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Email Settings', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  if (page.viewportSize()!.width <= 1000) await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Manage report recipients', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Recipients', exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Test private storage', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Configure email provider', exact: true }),
+  ).toHaveCount(0);
+});
+
+test('report filters collapse, saved views work and preview drawers restore focus', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto('/reports/library');
+  const more = page.locator('.rpt-advanced > summary');
+  await expect(page.getByRole('combobox', { name: 'Frequency', exact: true })).not.toBeVisible();
+  await more.click();
+  await page.getByRole('combobox', { name: 'Frequency', exact: true }).selectOption('monthly');
+  await page.getByRole('textbox', { name: 'Currency', exact: true }).fill('NGN');
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Frequency', exact: true })).toHaveValue('');
+  const open = page.getByRole('button', { name: /Open October hotel finance/ });
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: 'Selected report', exact: true });
+  await expect(drawer).toBeVisible();
+  expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.route('**/api/v1/reports/runs/*/download/pdf', (route) =>
+    route.fulfill({ status: 503, json: { message: 'Report download is temporarily unavailable' } }),
+  );
+  await drawer.getByRole('button', { name: 'PDF', exact: true }).click();
+  await expect(drawer.getByRole('alert')).toContainText(
+    'Report download is temporarily unavailable',
+  );
+  await page.keyboard.press('Escape');
+  await expect(drawer).not.toBeVisible();
+  await expect(open).toBeFocused();
+  await page.goto('/reports/schedules');
+  await page
+    .getByRole('searchbox', { name: 'Search schedules', exact: true })
+    .fill('no matching schedule');
+  await expect(
+    page.getByText('No schedules match your search. Change the title or status filter.'),
+  ).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Search schedules', exact: true }).fill('');
+  await expect(page.getByRole('button', { name: 'Edit schedule', exact: true })).toBeVisible();
+});
+
+test('recipient permissions and private storage checks remain separate from email configuration', async ({
+  page,
+}) => {
+  await setup(page);
+  let saved: Record<string, unknown> | undefined,
+    attempts = 0;
+  const userId = '33333333-3333-4333-8333-333333333333';
+  await page.route('**/api/v1/reports/properties/*/recipients', (route) => {
+    if (route.request().method() === 'POST') {
+      saved = route.request().postDataJSON();
+      return route.fulfill({ json: { id: 'recipient' } });
+    }
+    return route.fulfill({
+      json: {
+        recipients: [],
+        users: [
+          {
+            id: userId,
+            name: 'Service Manager',
+            email: 'manager@example.test',
+            allowedPacks: ['operations'],
+          },
+        ],
+      },
+    });
+  });
+  await page.route('**/api/v1/reports/properties/*/storage/test', (route) =>
+    route.fulfill(
+      ++attempts === 1
+        ? { status: 503, json: { message: 'Private storage is temporarily unavailable' } }
+        : { json: { ready: true } },
+    ),
+  );
+  await page.goto('/reports/recipients');
+  await page.getByRole('button', { name: 'Add recipient', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add report recipient', exact: true });
+  await expect(dialog.getByRole('checkbox', { name: 'Finance and cash', exact: true })).toHaveCount(
+    0,
+  );
+  await dialog.getByRole('checkbox', { name: 'Service operations', exact: true }).check();
+  await dialog.getByRole('checkbox', { name: 'Restaurant', exact: true }).check();
+  await dialog.getByRole('button', { name: 'Save recipient', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(saved).toMatchObject({
+    userId,
+    packs: ['operations'],
+    outletIds: ['22222222-2222-4222-8222-222222222222'],
+    emailEnabled: false,
+    inAppEnabled: true,
+  });
+  await page.getByRole('button', { name: 'Test private storage', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Private storage is temporarily unavailable');
+  await page.getByRole('button', { name: 'Test private storage', exact: true }).click();
+  await expect(page.locator('.rpt-storage').getByRole('status')).toContainText(
+    'Private storage connection verified.',
+  );
 });

@@ -12,6 +12,8 @@ import {
   KeyRound,
   LayoutDashboard,
   MapPin,
+  Mail,
+  Bell,
   Palette,
   Printer,
   QrCode,
@@ -28,8 +30,9 @@ import {
 export const adminPages = {
   'reports/library': 'Report Library',
   'reports/schedules': 'Report Schedules',
+  'reports/recipients': 'Report Recipients',
   'reports/deliveries': 'Delivery History',
-  'reports/channels': 'Delivery Channels',
+  'notifications/email': 'Email Settings',
   'settings/general': 'General Settings',
   'settings/brand': 'Logos & Brand Kit',
   'settings/currencies': 'Currency Settings',
@@ -102,7 +105,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'reports/library': FileText,
   'reports/schedules': FileClock,
   'reports/deliveries': Archive,
-  'reports/channels': Settings2,
+  'reports/recipients': Users,
+  'notifications/email': Mail,
   'settings/general': SlidersHorizontal,
   'settings/brand': Palette,
   'settings/currencies': CircleDollarSign,
@@ -124,6 +128,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'access/privacy': Fingerprint,
 };
 const keywords: Partial<Record<keyof typeof adminPages, string>> = {
+  'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
+  'reports/recipients': 'report access grants verification recipients storage',
   'settings/brand': 'logo identity colours colors branding',
   'settings/currencies': 'exchange rates NGN USD EUR GBP',
   'settings/appearance': 'theme dashboard design authentication',
@@ -138,6 +144,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
 };
 export const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText },
+  { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'settings', label: 'Settings', icon: Settings2 },
   { id: 'payments', label: 'Payment Settings', icon: CreditCard },
   { id: 'access', label: 'Access & Audit', icon: ShieldCheck },

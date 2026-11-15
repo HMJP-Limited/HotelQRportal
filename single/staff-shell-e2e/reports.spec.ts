@@ -86,6 +86,7 @@ test('shared reports and notification inbox respect each staff theme', async ({ 
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       theme,
     ).toBe(true);
+    await page.getByRole('button', { name: 'Close details', exact: true }).click();
     await page.getByRole('button', { name: /Report notifications, 1 unread/ }).click();
     const inbox = page.getByRole('dialog', { name: 'Report notifications', exact: true });
     await expect(inbox.getByRole('link', { name: /Daily service report/ })).toBeVisible();

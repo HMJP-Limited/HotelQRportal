@@ -1,4 +1,15 @@
-import { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock3,
+  AlertCircle,
+  FileText,
+  SlidersHorizontal,
+  Bookmark,
+  Search,
+  Plus,
+  ArrowUpRight,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   REPORT_PACKS,
@@ -7,6 +18,42 @@ import {
   type ReportInboxData,
 } from '@hotelqr/contracts';
 import { ReportPreview, ReportStatus, packLabel, reportDate, type ReportRequest } from './index.js';
+function ReportDrawer({
+  children,
+  close,
+  busy,
+}: {
+  children: ReactNode;
+  close: () => void;
+  busy: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    ref.current?.showModal();
+    return () => {
+      ref.current?.close();
+      document.body.style.overflow = overflow;
+      previous?.focus();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="rpt-detail rpt-detail--drawer"
+      aria-label="Selected report"
+      aria-busy={busy}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}
 export function ReportLibrary({
   request,
   download,
@@ -135,20 +182,58 @@ export function ReportLibrary({
     <div className="rpt-library">
       <div className="rpt-toolbar">
         <div>
-          <h2>{staff ? 'Shared with you' : 'Report library'}</h2>
-          <p>Immutable report versions with private, authenticated downloads.</p>
+          <h2>{staff ? 'Shared with you' : 'Available reports'}</h2>
+          <p>Review a report, check its status and choose a download format.</p>
         </div>
         {onGenerate && (
           <button className="rpt-primary" onClick={onGenerate}>
+            <Plus aria-hidden="true" />
             Generate a report
           </button>
         )}
       </div>
+      <div className="rpt-metrics" aria-label="Reports on this page">
+        <section>
+          <FileText aria-hidden="true" />
+          <span>Reports shown</span>
+          <strong>{list.data?.items.length ?? '—'}</strong>
+          <small>Current page · filtered results</small>
+        </section>
+        <section>
+          <CheckCircle2 aria-hidden="true" />
+          <span>Ready to download</span>
+          <strong>{list.data?.items.filter((r) => r.status === 'ready').length ?? '—'}</strong>
+          <small>Open a report to choose a format</small>
+        </section>
+        <section>
+          <Clock3 aria-hidden="true" />
+          <span>In progress</span>
+          <strong>
+            {list.data?.items.filter((r) => ['queued', 'processing'].includes(r.status)).length ??
+              '—'}
+          </strong>
+          <small>Updates automatically</small>
+        </section>
+        <section>
+          <AlertCircle aria-hidden="true" />
+          <span>Needs review</span>
+          <strong>
+            {list.data?.items.filter(
+              (r) => r.status === 'failed' || (r.status === 'ready' && r.quality === 'preliminary'),
+            ).length ?? '—'}
+          </strong>
+          <small>Failed or preliminary reports</small>
+        </section>
+      </div>
       <form className="rpt-filters" onSubmit={(e) => e.preventDefault()}>
         <label>
-          Search reports
+          <span>
+            <Search aria-hidden="true" />
+            Search reports
+          </span>
           <input
             type="search"
+            placeholder="Search by report title…"
             value={filters.search}
             onChange={(e) => setFilters({ ...filters, search: e.target.value })}
             maxLength={120}
@@ -182,68 +267,77 @@ export function ReportLibrary({
             </select>
           </label>
         )}
-        <label>
-          Frequency
-          <select
-            value={filters.frequency}
-            onChange={(e) => setFilters({ ...filters, frequency: e.target.value })}
-          >
-            <option value="">All schedules and on demand</option>
-            <option value="on_demand">On demand</option>
-            {REPORT_FREQUENCIES.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {outlets.length > 0 && (
-          <label>
-            Outlet
-            <select
-              value={filters.outletId}
-              onChange={(e) => setFilters({ ...filters, outletId: e.target.value })}
-            >
-              <option value="">All outlet scopes</option>
-              {outlets.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nameI18n.en ?? Object.values(o.nameI18n)[0]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label>
-          From
-          <input
-            type="date"
-            value={filters.from}
-            onChange={(e) => setFilters({ ...filters, from: e.target.value })}
-          />
-        </label>
-        <label>
-          To
-          <input
-            type="date"
-            value={filters.to}
-            onChange={(e) => setFilters({ ...filters, to: e.target.value })}
-          />
-        </label>
-        <label>
-          Currency
-          <input
-            placeholder="All currencies"
-            maxLength={3}
-            pattern="[A-Z]{3}"
-            value={filters.currency}
-            onChange={(e) =>
-              setFilters({
-                ...filters,
-                currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ''),
-              })
-            }
-          />
-        </label>
+        <details className="rpt-advanced">
+          <summary>
+            <SlidersHorizontal aria-hidden="true" />
+            More filters<span>Dates, frequency, outlets & currency</span>
+          </summary>
+          <div className="rpt-advanced-grid">
+            {' '}
+            <label>
+              Frequency
+              <select
+                value={filters.frequency}
+                onChange={(e) => setFilters({ ...filters, frequency: e.target.value })}
+              >
+                <option value="">All schedules and on demand</option>
+                <option value="on_demand">On demand</option>
+                {REPORT_FREQUENCIES.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {outlets.length > 0 && (
+              <label>
+                Outlet
+                <select
+                  value={filters.outletId}
+                  onChange={(e) => setFilters({ ...filters, outletId: e.target.value })}
+                >
+                  <option value="">All outlet scopes</option>
+                  {outlets.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.nameI18n.en ?? Object.values(o.nameI18n)[0]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              From
+              <input
+                type="date"
+                value={filters.from}
+                onChange={(e) => setFilters({ ...filters, from: e.target.value })}
+              />
+            </label>
+            <label>
+              To
+              <input
+                type="date"
+                value={filters.to}
+                onChange={(e) => setFilters({ ...filters, to: e.target.value })}
+              />
+            </label>
+            <label>
+              Currency
+              <input
+                placeholder="All currencies"
+                maxLength={3}
+                pattern="[A-Z]{3}"
+                value={filters.currency}
+                onChange={(e) =>
+                  setFilters({
+                    ...filters,
+                    currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ''),
+                  })
+                }
+              />
+            </label>
+          </div>
+        </details>{' '}
         <button
           type="button"
           onClick={() =>
@@ -263,64 +357,70 @@ export function ReportLibrary({
         </button>
       </form>
       {savedViewKey && (
-        <div className="rpt-saved-views">
-          <label>
-            Saved view on this browser
-            <select
-              value={selectedView}
-              onChange={(e) => {
-                const view = savedViews.find((v) => v.name === e.target.value);
-                setSelectedView(e.target.value);
-                if (view) setFilters({ ...view.filters });
+        <details className="rpt-view-manager">
+          <summary>
+            <Bookmark aria-hidden="true" />
+            Saved views<span>Keep your frequently used filters</span>
+          </summary>
+          <div className="rpt-saved-views">
+            <label>
+              Saved view on this browser
+              <select
+                value={selectedView}
+                onChange={(e) => {
+                  const view = savedViews.find((v) => v.name === e.target.value);
+                  setSelectedView(e.target.value);
+                  if (view) setFilters({ ...view.filters });
+                }}
+              >
+                <option value="">Choose a saved view</option>
+                {savedViews.map((v) => (
+                  <option key={v.name}>{v.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              New view name
+              <input
+                value={viewName}
+                maxLength={50}
+                onChange={(e) => setViewName(e.target.value)}
+                placeholder="e.g. Monthly finance"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={
+                !viewName.trim() ||
+                (savedViews.length >= 10 && !savedViews.some((v) => v.name === viewName.trim()))
+              }
+              onClick={() => {
+                const name = viewName.trim();
+                if (
+                  persistViews([
+                    ...savedViews.filter((v) => v.name !== name),
+                    { name, filters: { ...filters } },
+                  ])
+                ) {
+                  setSelectedView(name);
+                  setViewName('');
+                }
               }}
             >
-              <option value="">Choose a saved view</option>
-              {savedViews.map((v) => (
-                <option key={v.name}>{v.name}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            New view name
-            <input
-              value={viewName}
-              maxLength={50}
-              onChange={(e) => setViewName(e.target.value)}
-              placeholder="e.g. Monthly finance"
-            />
-          </label>
-          <button
-            type="button"
-            disabled={
-              !viewName.trim() ||
-              (savedViews.length >= 10 && !savedViews.some((v) => v.name === viewName.trim()))
-            }
-            onClick={() => {
-              const name = viewName.trim();
-              if (
-                persistViews([
-                  ...savedViews.filter((v) => v.name !== name),
-                  { name, filters: { ...filters } },
-                ])
-              ) {
-                setSelectedView(name);
-                setViewName('');
-              }
-            }}
-          >
-            Save current view
-          </button>
-          <button
-            type="button"
-            disabled={!selectedView}
-            onClick={() => {
-              if (persistViews(savedViews.filter((v) => v.name !== selectedView)))
-                setSelectedView('');
-            }}
-          >
-            Delete selected view
-          </button>
-        </div>
+              Save current view
+            </button>
+            <button
+              type="button"
+              disabled={!selectedView}
+              onClick={() => {
+                if (persistViews(savedViews.filter((v) => v.name !== selectedView)))
+                  setSelectedView('');
+              }}
+            >
+              Delete selected view
+            </button>
+          </div>
+        </details>
       )}
       {list.isError && (
         <p role="alert" className="rpt-message rpt-message--error">
@@ -328,7 +428,7 @@ export function ReportLibrary({
           <button onClick={() => void list.refetch()}>Retry</button>
         </p>
       )}
-      {error && (
+      {error && !selected && (
         <p role="alert" className="rpt-message rpt-message--error">
           {error}
         </p>
@@ -337,7 +437,7 @@ export function ReportLibrary({
         <p role="status">Loading reports…</p>
       ) : (
         <div className="rpt-table-scroll" role="region" aria-label="Available reports" tabIndex={0}>
-          <table>
+          <table className="rpt-responsive-table">
             <caption className="rpt-sr-only">Available reports</caption>
             <thead>
               <tr>
@@ -357,16 +457,16 @@ export function ReportLibrary({
                       {packLabel(r.pack)} · v{r.revision}
                     </small>
                   </th>
-                  <td>
+                  <td data-label="Period">
                     {r.localFrom} – {r.localTo}
                     <small>{r.timeZone}</small>
                   </td>
-                  <td>
+                  <td data-label="Status">
                     <ReportStatus value={r.status} />
                     {r.status === 'ready' && <ReportStatus value={r.quality} />}
                   </td>
-                  <td>{reportDate(r.generatedAt)}</td>
-                  <td>
+                  <td data-label="Generated">{reportDate(r.generatedAt)}</td>
+                  <td data-label="Actions">
                     <button
                       onClick={() => {
                         setSelected(r.id);
@@ -375,6 +475,7 @@ export function ReportLibrary({
                       aria-label={`Open ${r.title}, version ${r.revision}`}
                     >
                       View report
+                      <ArrowUpRight aria-hidden="true" />
                     </button>
                   </td>
                 </tr>
@@ -412,10 +513,17 @@ export function ReportLibrary({
         </button>
       </nav>
       {selected && (
-        <section className="rpt-detail" aria-label="Selected report">
+        <ReportDrawer busy={busy} close={() => setSelected('')}>
+          {error && (
+            <p role="alert" className="rpt-message rpt-message--error">
+              {error}
+            </p>
+          )}
           <div className="rpt-toolbar">
             <h2>Report details</h2>
-            <button onClick={() => setSelected('')}>Close details</button>
+            <button disabled={busy} onClick={() => setSelected('')}>
+              Close details
+            </button>
           </div>
           {detail.isLoading ? (
             <p role="status">Loading report…</p>
@@ -503,7 +611,7 @@ export function ReportLibrary({
               )}
             </>
           ) : null}
-        </section>
+        </ReportDrawer>
       )}
     </div>
   );

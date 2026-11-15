@@ -1,3 +1,17 @@
+import {
+  Archive,
+  ArrowUpRight,
+  CalendarClock,
+  FileText,
+  Mail,
+  RefreshCw,
+  Users,
+  ShieldCheck,
+  CheckCircle2,
+  PauseCircle,
+  Clock3,
+} from 'lucide-react';
+import './reports-redesign.css';
 import { ownerIdentity } from '../auth.js';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +23,6 @@ import {
   type ReportFrequency,
   type ReportScheduleView,
   type ReportRecipientView,
-  type ReportEmailView,
   type ReportDeliveryView,
 } from '@hotelqr/contracts';
 import {
@@ -33,11 +46,24 @@ type Recipients = {
   users: Array<{ id: string; name: string; email: string; allowedPacks: string[] }>;
 };
 const endpoint = '/api/v1/reports';
+const tabIcons = {
+  library: FileText,
+  schedules: CalendarClock,
+  recipients: Users,
+  deliveries: Archive,
+};
+const pageCopy: Record<string, string> = {
+  library: 'Find, review and download your hotel’s reports in one place.',
+  schedules:
+    'Deliver the right report at the right time, from daily service to the financial year.',
+  recipients: 'Choose who receives reports and the information each person can access.',
+  deliveries: 'Track each notification, investigate failures and follow up with confidence.',
+};
 const tabs = [
   ['library', 'Report library'],
   ['schedules', 'Schedules'],
+  ['recipients', 'Recipients'],
   ['deliveries', 'Delivery history'],
-  ['channels', 'Delivery channels'],
 ] as const;
 function Message({ error }: { error: Error | null }) {
   return error ? (
@@ -69,6 +95,8 @@ export function ReportsPage({
   const client = useQueryClient();
   const [editor, setEditor] = useState<ReportScheduleView | 'new' | 'generate' | null>(null);
   const [notice, setNotice] = useState('');
+  const [scheduleSearch, setScheduleSearch] = useState(''),
+    [scheduleStatus, setScheduleStatus] = useState('');
   const meta = useQuery({
     queryKey: ['report-meta'],
     queryFn: () => api<{ properties: Property[]; storageConfigured: boolean }>(`${endpoint}/meta`),
@@ -82,7 +110,8 @@ export function ReportsPage({
   const schedules = useQuery({
     queryKey: ['report-schedules', propertyId],
     queryFn: () => api<ReportScheduleView[]>(`${endpoint}/schedules?propertyId=${propertyId}`),
-    enabled: !!propertyId && page === 'schedules',
+    enabled: !!propertyId,
+    refetchInterval: 30_000,
   });
   const action = useMutation({
     mutationFn: ({
@@ -103,41 +132,55 @@ export function ReportsPage({
     },
   });
   return (
-    <div className="owner-page rpt-page">
-      <header className="rpt-toolbar">
+    <div className="owner-page rpt-page rpt-workspace">
+      <header className="rpt-hero">
         <div>
-          <span className="staff-eyebrow">Reporting workspace</span>
+          <span className="rpt-eyebrow">
+            <FileText aria-hidden="true" />
+            Reporting workspace
+          </span>
           <h1>{tabs.find((t) => t[0] === page)?.[1] ?? 'Reports'}</h1>
-          <p>
-            Reliable reporting for {property?.name ?? 'your hotel'}, from daily service to the full
-            financial year.
-          </p>
+          <p>{pageCopy[page]}</p>
         </div>
-        <button
-          onClick={() => {
-            void meta.refetch();
-            void schedules.refetch();
-            void recipients.refetch();
-          }}
-        >
-          Refresh
-        </button>
-      </header>
-      <nav className="rpt-tabs" aria-label="Reporting pages">
-        {tabs.map(([key, label]) => (
-          <a
-            key={key}
-            className="rpt-button"
-            href={`/reports/${key}`}
-            aria-current={key === page ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              navigate(`reports/${key}`);
+        <div className="rpt-hero-actions">
+          <span className="rpt-scope">
+            <span />
+            {property?.name ?? 'Selected hotel'}
+          </span>
+          <button
+            aria-label="Refresh reporting data"
+            onClick={() => {
+              void client.invalidateQueries({ queryKey: ['report-library'] });
+              void client.invalidateQueries({ queryKey: ['report-deliveries'] });
+              void meta.refetch();
+              void schedules.refetch();
+              void recipients.refetch();
             }}
           >
-            {label}
-          </a>
-        ))}
+            <RefreshCw aria-hidden="true" />
+            Refresh
+          </button>
+        </div>
+      </header>
+      <nav className="rpt-tabs" aria-label="Reporting pages">
+        {tabs.map(([key, label]) => {
+          const Icon = tabIcons[key];
+          return (
+            <a
+              key={key}
+              className="rpt-button"
+              href={`/reports/${key}`}
+              aria-current={key === page ? 'page' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                navigate(`reports/${key}`);
+              }}
+            >
+              <Icon aria-hidden="true" />
+              {label}
+            </a>
+          );
+        })}
       </nav>
       {meta.isError && (
         <p role="alert" className="rpt-message rpt-message--error">
@@ -147,8 +190,17 @@ export function ReportsPage({
       )}
       {meta.data && !meta.data.storageConfigured && (
         <p className="rpt-message rpt-message--warning">
-          Private report storage needs configuration before reports can be generated. Open Delivery
-          channels to check the connection.
+          Private report storage needs configuration before reports can be generated.{' '}
+          <a
+            href="/reports/recipients"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('reports/recipients');
+            }}
+          >
+            Check report storage
+          </a>
+          .
         </p>
       )}
       {notice && (
@@ -172,120 +224,190 @@ export function ReportsPage({
       )}
       {page === 'schedules' && (
         <>
-          <div className="rpt-toolbar">
-            <div>
-              <h2>Automatic reporting</h2>
-              <p>
-                Six calendar schedules, local delivery times, and explicit recipient permissions.
-              </p>
-            </div>
-            <button className="rpt-primary" onClick={() => setEditor('new')}>
-              Create schedule
-            </button>
-          </div>
-          {schedules.isLoading ? (
-            <p role="status">Loading schedules…</p>
-          ) : schedules.isError ? (
-            <p role="alert">
-              {schedules.error.message}
-              <button onClick={() => void schedules.refetch()}>Retry</button>
-            </p>
-          ) : (
-            <div className="rpt-schedule-grid">
-              {schedules.data?.map((s) => (
-                <article className="rpt-card" key={s.id}>
-                  <div className="rpt-toolbar">
-                    <ReportStatus value={s.status} />
-                    <strong>{REPORT_FREQUENCIES.find((f) => f.id === s.frequency)?.name}</strong>
-                  </div>
-                  <h2>{s.title}</h2>
-                  <p>{packLabel(s.pack)}</p>
-                  <dl>
-                    <dt>Next delivery</dt>
-                    <dd>{s.status === 'active' ? reportDate(s.nextRunAt) : 'Paused'}</dd>
-                    <dt>Local time</dt>
-                    <dd>
-                      {s.localTime} · {s.timeZone}
-                    </dd>
-                    <dt>Channels</dt>
-                    <dd>
-                      {s.channels.map((c) => (c === 'in_app' ? 'In-app' : 'Email')).join(', ')}
-                    </dd>
-                    <dt>Formats</dt>
-                    <dd>{s.formats.join(', ').toUpperCase()}</dd>
-                    <dt>Retention</dt>
-                    <dd>{s.retentionDays} days</dd>
-                    <dt>Recipients</dt>
-                    <dd>{s.recipientIds.length}</dd>
-                  </dl>
-                  {s.lastError && <p className="rpt-message rpt-message--warning">{s.lastError}</p>}
-                  <div className="rpt-actions">
-                    <button onClick={() => setEditor(s)}>Edit schedule</button>
-                    {s.status === 'active' ? (
-                      <button
-                        disabled={action.isPending}
-                        onClick={() =>
-                          void action.mutate({
-                            path: `${endpoint}/schedules/${s.id}/pause`,
-                            body: { revision: s.revision },
-                          })
-                        }
-                      >
-                        Pause
-                      </button>
-                    ) : (
-                      <button
-                        disabled={action.isPending}
-                        onClick={() => {
-                          const { propertyId: _, ...body } = ReportScheduleSchema.strip().parse({
-                            ...s,
-                            status: 'active',
-                          });
-                          void action.mutate({
-                            path: `${endpoint}/schedules/${s.id}`,
-                            method: 'PUT',
-                            body: { ...body, revision: s.revision },
-                          });
-                        }}
-                      >
-                        Resume
-                      </button>
-                    )}
-                    {s.status === 'paused' && (
-                      <button
-                        disabled={action.isPending}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              'Delete this paused schedule? Existing reports and history will remain.',
-                            )
-                          )
-                            void action.mutate({
-                              path: `${endpoint}/schedules/${s.id}`,
-                              method: 'DELETE',
-                              body: { revision: s.revision },
-                            });
-                        }}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-          {!schedules.isLoading && !schedules.isError && !schedules.data?.length && (
-            <section className="rpt-card rpt-empty">
-              <h2>No schedules yet</h2>
-              <p>
-                Create daily, weekly, monthly, quarterly, semiannual or annual reports. New
-                schedules start paused so you can review the next three delivery dates.
-              </p>
+          <div className="rpt-metrics" aria-label="Schedule summary">
+            <section>
+              <CalendarClock aria-hidden="true" />
+              <span>All schedules</span>
+              <strong>{schedules.data?.length ?? '—'}</strong>
+              <small>For this hotel</small>
             </section>
-          )}
+            <section>
+              <CheckCircle2 aria-hidden="true" />
+              <span>Active</span>
+              <strong>{schedules.data?.filter((s) => s.status === 'active').length ?? '—'}</strong>
+              <small>Automatic delivery enabled</small>
+            </section>
+            <section>
+              <PauseCircle aria-hidden="true" />
+              <span>Paused</span>
+              <strong>{schedules.data?.filter((s) => s.status === 'paused').length ?? '—'}</strong>
+              <small>Ready for your review</small>
+            </section>
+          </div>
           <section className="rpt-card">
-            <h2>Calendar defaults</h2>
+            <div className="rpt-toolbar">
+              <div>
+                <h2>Your schedules</h2>
+                <p>Manage timing, recipients and delivery channels for each report.</p>
+              </div>
+              <button className="rpt-primary" onClick={() => setEditor('new')}>
+                Create schedule
+              </button>
+            </div>
+            <div className="rpt-form-grid rpt-schedule-filters">
+              <label>
+                Search schedules
+                <input
+                  type="search"
+                  placeholder="Search by title or report pack…"
+                  value={scheduleSearch}
+                  onChange={(e) => setScheduleSearch(e.target.value)}
+                />
+              </label>
+              <label>
+                Schedule status
+                <select value={scheduleStatus} onChange={(e) => setScheduleStatus(e.target.value)}>
+                  <option value="">All schedules</option>
+                  <option value="active">Active</option>
+                  <option value="paused">Paused</option>
+                </select>
+              </label>
+            </div>
+            {schedules.isLoading ? (
+              <p role="status">Loading schedules…</p>
+            ) : schedules.isError ? (
+              <p role="alert">
+                {schedules.error.message}
+                <button onClick={() => void schedules.refetch()}>Retry</button>
+              </p>
+            ) : (
+              <div className="rpt-schedule-grid">
+                {schedules.data
+                  ?.filter(
+                    (s) =>
+                      (!scheduleStatus || s.status === scheduleStatus) &&
+                      `${s.title} ${packLabel(s.pack)}`
+                        .toLowerCase()
+                        .includes(scheduleSearch.toLowerCase().trim()),
+                  )
+                  .map((s) => (
+                    <article className="rpt-card" key={s.id}>
+                      <div className="rpt-toolbar">
+                        <ReportStatus value={s.status} />
+                        <strong>
+                          {REPORT_FREQUENCIES.find((f) => f.id === s.frequency)?.name}
+                        </strong>
+                      </div>
+                      <h3>{s.title}</h3>
+                      <p>{packLabel(s.pack)}</p>
+                      <dl>
+                        <dt>Next delivery</dt>
+                        <dd>{s.status === 'active' ? reportDate(s.nextRunAt) : 'Paused'}</dd>
+                        <dt>Local time</dt>
+                        <dd>
+                          {s.localTime} · {s.timeZone}
+                        </dd>
+                        <dt>Channels</dt>
+                        <dd>
+                          {s.channels.map((c) => (c === 'in_app' ? 'In-app' : 'Email')).join(', ')}
+                        </dd>
+                        <dt>Formats</dt>
+                        <dd>{s.formats.join(', ').toUpperCase()}</dd>
+                        <dt>Retention</dt>
+                        <dd>{s.retentionDays} days</dd>
+                        <dt>Recipients</dt>
+                        <dd>{s.recipientIds.length}</dd>
+                      </dl>
+                      {s.lastError && (
+                        <p className="rpt-message rpt-message--warning">{s.lastError}</p>
+                      )}
+                      <div className="rpt-actions">
+                        <button onClick={() => setEditor(s)}>Edit schedule</button>
+                        {s.status === 'active' ? (
+                          <button
+                            disabled={action.isPending}
+                            onClick={() =>
+                              void action.mutate({
+                                path: `${endpoint}/schedules/${s.id}/pause`,
+                                body: { revision: s.revision },
+                              })
+                            }
+                          >
+                            Pause
+                          </button>
+                        ) : (
+                          <button
+                            disabled={action.isPending}
+                            onClick={() => {
+                              const { propertyId: _, ...body } = ReportScheduleSchema.strip().parse(
+                                {
+                                  ...s,
+                                  status: 'active',
+                                },
+                              );
+                              void action.mutate({
+                                path: `${endpoint}/schedules/${s.id}`,
+                                method: 'PUT',
+                                body: { ...body, revision: s.revision },
+                              });
+                            }}
+                          >
+                            Resume
+                          </button>
+                        )}
+                        {s.status === 'paused' && (
+                          <button
+                            disabled={action.isPending}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  'Delete this paused schedule? Existing reports and history will remain.',
+                                )
+                              )
+                                void action.mutate({
+                                  path: `${endpoint}/schedules/${s.id}`,
+                                  method: 'DELETE',
+                                  body: { revision: s.revision },
+                                });
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+              </div>
+            )}
+            {!schedules.isLoading &&
+              !schedules.isError &&
+              !!schedules.data?.length &&
+              !schedules.data.some(
+                (s) =>
+                  (!scheduleStatus || s.status === scheduleStatus) &&
+                  `${s.title} ${packLabel(s.pack)}`
+                    .toLowerCase()
+                    .includes(scheduleSearch.toLowerCase().trim()),
+              ) && (
+                <p className="rpt-empty">
+                  No schedules match your search. Change the title or status filter.
+                </p>
+              )}
+            {!schedules.isLoading && !schedules.isError && !schedules.data?.length && (
+              <section className="rpt-card rpt-empty">
+                <h2>No schedules yet</h2>
+                <p>
+                  Create daily, weekly, monthly, quarterly, semiannual or annual reports. New
+                  schedules start paused so you can review the next three delivery dates.
+                </p>
+              </section>
+            )}
+          </section>
+          <details className="rpt-card rpt-calendar">
+            <summary>
+              <CalendarClock aria-hidden="true" />
+              Calendar defaults<span>Six schedules, local delivery times</span>
+            </summary>
             <div className="rpt-check-grid">
               {REPORT_FREQUENCIES.map((f) => (
                 <div key={f.id}>
@@ -318,13 +440,38 @@ export function ReportsPage({
               on-demand reports. A closing grace period can delay generation to allow
               reconciliation.
             </p>
-          </section>
+          </details>
         </>
       )}
       {page === 'deliveries' && <DeliveryHistory propertyId={propertyId} />}
-      {page === 'channels' && (
+      {page === 'recipients' && (
         <>
-          <Channels propertyId={propertyId} />
+          <div className="rpt-metrics" aria-label="Recipient summary">
+            <section>
+              <Users aria-hidden="true" />
+              <span>Active recipients</span>
+              <strong>
+                {recipients.data?.recipients.filter((r) => !r.revokedAt).length ?? '—'}
+              </strong>
+              <small>With report access</small>
+            </section>
+            <section>
+              <Mail aria-hidden="true" />
+              <span>Verified email recipients</span>
+              <strong>
+                {recipients.data?.recipients.filter(
+                  (r) => !r.revokedAt && r.emailVerifiedAt && r.emailEnabled && !r.suppressedReason,
+                ).length ?? '—'}
+              </strong>
+              <small>Opted in and not suppressed</small>
+            </section>
+            <section>
+              <ShieldCheck aria-hidden="true" />
+              <span>Download security</span>
+              <strong>Scoped access</strong>
+              <small>Role and outlet permissions apply</small>
+            </section>
+          </div>
           <Recipients
             propertyId={propertyId}
             data={recipients.data}
@@ -332,7 +479,25 @@ export function ReportsPage({
             property={property}
             refresh={() => void recipients.refetch()}
           />
+          <ReportStorage propertyId={propertyId} configured={meta.data?.storageConfigured} />
           <ReportPreferences request={api} />
+          <aside className="rpt-guidance">
+            <Mail aria-hidden="true" />
+            <div>
+              <h2>Manage your email connection</h2>
+              <p>Provider credentials and sender verification now live in Notification Settings.</p>
+              <a
+                href="/notifications/email"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('notifications/email');
+                }}
+              >
+                Open email settings
+                <ArrowUpRight aria-hidden="true" />
+              </a>
+            </div>
+          </aside>
         </>
       )}
       {editor && property && (
@@ -767,542 +932,177 @@ function DeliveryHistory({ propertyId }: { propertyId: string }) {
   });
   return (
     <>
-      <div className="rpt-toolbar">
-        <div>
-          <h2>Delivery history</h2>
-          <p>
-            Accepted means the email provider accepted the message. Delivery confirmation requires
-            an authenticated provider event.
-          </p>
-        </div>
-        <label>
-          Delivery status
-          <select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setCursor(undefined);
-              setHistory([]);
-            }}
-          >
-            <option value="">All deliveries</option>
-            {[
-              'pending',
-              'sending',
-              'accepted',
-              'delivered',
-              'failed',
-              'unknown',
-              'bounced',
-              'complained',
-              'cancelled',
-            ].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
+      <div className="rpt-metrics" aria-label="Deliveries on this page">
+        <section>
+          <CheckCircle2 aria-hidden="true" />
+          <span>Confirmed delivered</span>
+          <strong>{query.data?.items.filter((d) => d.status === 'delivered').length ?? '—'}</strong>
+          <small>Current page · selected status</small>
+        </section>
+        <section>
+          <Mail aria-hidden="true" />
+          <span>Provider accepted</span>
+          <strong>{query.data?.items.filter((d) => d.status === 'accepted').length ?? '—'}</strong>
+          <small>Awaiting delivery confirmation</small>
+        </section>
+        <section>
+          <Clock3 aria-hidden="true" />
+          <span>In progress</span>
+          <strong>
+            {query.data?.items.filter((d) => ['pending', 'sending'].includes(d.status)).length ??
+              '—'}
+          </strong>
+          <small>Queued or sending</small>
+        </section>
+        <section>
+          <PauseCircle aria-hidden="true" />
+          <span>Needs attention</span>
+          <strong>
+            {query.data?.items.filter((d) =>
+              ['failed', 'unknown', 'bounced', 'complained'].includes(d.status),
+            ).length ?? '—'}
+          </strong>
+          <small>Review before retrying</small>
+        </section>
       </div>
-      <Message error={query.error} />
-      <Message error={retry.error} />
-      {query.isLoading ? (
-        <p role="status">Loading delivery history…</p>
-      ) : (
-        <div
-          className="rpt-table-scroll"
-          role="region"
-          aria-label="Report delivery history"
-          tabIndex={0}
-        >
-          <table>
-            <caption className="rpt-sr-only">Report delivery history</caption>
-            <thead>
-              <tr>
-                <th scope="col">Report / recipient</th>
-                <th scope="col">Channel</th>
-                <th scope="col">Status</th>
-                <th scope="col">Attempts</th>
-                <th scope="col">Last update</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {query.data?.items.map((d) => (
-                <tr key={d.id}>
-                  <th scope="row">
-                    {d.run.title}
-                    <small>
-                      {d.recipient.user.name} · {d.recipient.user.email}
-                    </small>
-                  </th>
-                  <td>
-                    {d.channel === 'in_app' ? 'In-app' : 'Email'}
-                    {d.channel === 'email' && (
-                      <small>
-                        {d.provider ?? 'smtp'}
-                        {d.providerMessageId && (
-                          <span className="rpt-key"> · {d.providerMessageId}</span>
-                        )}
-                      </small>
-                    )}
-                  </td>
-                  <td>
-                    <ReportStatus value={d.status} />
-                    {d.lastError && <small>{d.lastError}</small>}
-                  </td>
-                  <td>{d.attempts}</td>
-                  <td>{reportDate(d.deliveredAt ?? d.createdAt)}</td>
-                  <td>
-                    {['failed', 'unknown', 'cancelled'].includes(d.status) && (
-                      <button
-                        disabled={retry.isPending}
-                        onClick={() => {
-                          if (
-                            d.status !== 'unknown' ||
-                            window.confirm(
-                              'Delivery was interrupted and this email may already have arrived. Retry with the risk of sending a duplicate?',
-                            )
-                          )
-                            retry.mutate({ id: d.id, unknown: d.status === 'unknown' });
-                        }}
-                      >
-                        Retry
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!query.data?.items.length && !query.isError && (
-            <p className="rpt-empty">No report deliveries match this filter.</p>
-          )}
-        </div>
-      )}
-      <nav className="rpt-pagination" aria-label="Delivery history pages">
-        <button
-          disabled={!history.length || query.isFetching}
-          onClick={() => {
-            setCursor(history.at(-1));
-            setHistory((h) => h.slice(0, -1));
-          }}
-        >
-          Previous
-        </button>
-        <span>Page {history.length + 1}</span>
-        <button
-          disabled={!query.data?.nextCursor || query.isFetching}
-          onClick={() => {
-            setHistory((h) => [...h, cursor]);
-            setCursor(query.data!.nextCursor!);
-          }}
-        >
-          Next
-        </button>
-      </nav>
-    </>
-  );
-}
-function Channels({ propertyId }: { propertyId: string }) {
-  const client = useQueryClient();
-  const [editing, setEditing] = useState(false),
-    [notice, setNotice] = useState(''),
-    [secret, setSecret] = useState<{ secret: string; url: string; signature: string } | null>(null);
-  const query = useQuery({
-    queryKey: ['report-channel', propertyId],
-    queryFn: () => api<ReportEmailView>(`${endpoint}/properties/${propertyId}/channel`),
-  });
-  const action = useMutation({
-    mutationFn: ({ suffix, body }: { suffix: string; body?: unknown }) =>
-      api<Record<string, unknown>>(`${endpoint}/properties/${propertyId}/${suffix}`, {
-        method: 'POST',
-        body: body === undefined ? undefined : JSON.stringify(body),
-      }),
-    onSuccess: async (data) => {
-      if (data.secret) setSecret(data as unknown as typeof secret);
-      setNotice(typeof data.message === 'string' ? data.message : 'Connection updated.');
-      await client.invalidateQueries({ queryKey: ['report-channel'] });
-    },
-  });
-  const row = query.data;
-  return (
-    <section className="rpt-card">
-      <div className="rpt-toolbar">
-        <div>
-          <h2>Private storage and email providers</h2>
-          <p>In-app notifications work independently of the email connection.</p>
-        </div>
-        <button disabled={!row} onClick={() => setEditing(true)}>
-          Configure email provider
-        </button>
-      </div>
-      <Message error={query.error} />
-      <Message error={action.error} />
-      {notice && (
-        <p role="status" className="rpt-message">
-          {notice}
-        </p>
-      )}
-      {query.isLoading ? (
-        <p role="status">Loading channel settings…</p>
-      ) : (
-        row && (
-          <>
-            <div className="rpt-summary">
-              <section>
-                <span>Private report storage</span>
-                <strong>{row.storageConfigured ? 'Configured' : 'Needs configuration'}</strong>
-                <button
-                  disabled={action.isPending}
-                  onClick={() => action.mutate({ suffix: 'storage/test' })}
-                >
-                  Test private storage
-                </button>
-              </section>
-              <section>
-                <span>Email notifications</span>
-                <strong>{row.enabled ? 'Enabled' : 'Disabled'}</strong>
-                <small>
-                  {(row.provider ?? 'smtp').toUpperCase()} ·{' '}
-                  {row.fromEmail || 'No sender configured'}
-                </small>
-              </section>
-              <section>
-                <span>Email connection</span>
-                <strong>
-                  {row.testedAt && row.testedRevision === row.revision
-                    ? 'Verified'
-                    : 'Not verified'}
-                </strong>
-                <small>{reportDate(row.testedAt)}</small>
-              </section>
-            </div>
+      <section className="rpt-card rpt-delivery-card">
+        <div className="rpt-toolbar">
+          <div>
+            <h2>Notification activity</h2>
             <p>
-              Choose SMTP, Resend API or Brevo API with a verified sender. Configure SPF, DKIM and
-              DMARC for that sender domain. Credentials are encrypted and are never returned to the
-              browser.
+              Accepted means the email provider accepted the message. Delivery confirmation requires
+              an authenticated provider event.
             </p>
-            <div className="rpt-actions">
-              <button
-                disabled={action.isPending || (!row.host && (row.provider ?? 'smtp') === 'smtp')}
-                onClick={() => action.mutate({ suffix: 'channel/test' })}
-              >
-                Send connection test to my email
-              </button>
-              {(row.provider ?? 'smtp') === 'smtp' && (
-                <button
-                  disabled={action.isPending || !row.host}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        'Rotate the signed email event secret? Existing event integrations must be updated.',
-                      )
-                    )
-                      action.mutate({ suffix: 'channel/webhook-secret' });
-                  }}
-                >
-                  Configure signed adapter events
-                </button>
-              )}
-            </div>
-            {(row.provider ?? 'smtp') !== 'smtp' && (
-              <section className="rpt-message">
-                <h3>{row.provider === 'resend' ? 'Resend' : 'Brevo'} delivery events</h3>
-                <p>
-                  {row.nativeWebhookConfigured
-                    ? 'Provider webhook secret configured. Delivery history will update when authenticated events arrive.'
-                    : 'Configure the provider webhook secret to receive delivered, bounced and complaint events.'}
-                </p>
-                <code className="rpt-key">{row.nativeWebhookUrl}</code>
-                <button onClick={() => setEditing(true)}>Configure provider events</button>
-              </section>
-            )}
-            <form
-              className="rpt-actions"
-              onSubmit={(e) => {
-                e.preventDefault();
-                action.mutate({
-                  suffix: 'channel/verify',
-                  body: { code: String(new FormData(e.currentTarget).get('code')) },
-                });
+          </div>
+          <label>
+            Delivery status
+            <select
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setCursor(undefined);
+                setHistory([]);
               }}
             >
-              <label>
-                Connection test code
-                <input
-                  required
-                  name="code"
-                  inputMode="numeric"
-                  pattern="[0-9]{8}"
-                  maxLength={8}
-                  autoComplete="one-time-code"
-                />
-              </label>
-              <button disabled={action.isPending}>Confirm connection test</button>
-            </form>
-            {secret && (
-              <section className="rpt-message">
-                <h3>Email event secret · shown once</h3>
-                <p>
-                  Store this secret securely in your provider event adapter. Only signed delivered,
-                  bounced and complained events are accepted.
-                </p>
-                <code className="rpt-key">{secret.secret}</code>
-                <p className="rpt-key">{secret.url}</p>
-                <p>{secret.signature}</p>
-                <button onClick={() => setSecret(null)}>Hide secret</button>
-              </section>
+              <option value="">All deliveries</option>
+              {[
+                'pending',
+                'sending',
+                'accepted',
+                'delivered',
+                'failed',
+                'unknown',
+                'bounced',
+                'complained',
+                'cancelled',
+              ].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <Message error={query.error} />
+        {query.isError && (
+          <button onClick={() => void query.refetch()}>Retry loading history</button>
+        )}
+        <Message error={retry.error} />
+        {query.isLoading ? (
+          <p role="status">Loading delivery history…</p>
+        ) : (
+          <div
+            className="rpt-table-scroll"
+            role="region"
+            aria-label="Report delivery history"
+            tabIndex={0}
+          >
+            <table className="rpt-responsive-table">
+              <caption className="rpt-sr-only">Report delivery history</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Report / recipient</th>
+                  <th scope="col">Channel</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Attempts</th>
+                  <th scope="col">Last update</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {query.data?.items.map((d) => (
+                  <tr key={d.id}>
+                    <th scope="row">
+                      {d.run.title}
+                      <small>
+                        {d.recipient.user.name} · {d.recipient.user.email}
+                      </small>
+                    </th>
+                    <td data-label="Channel">
+                      {d.channel === 'in_app' ? 'In-app' : 'Email'}
+                      {d.channel === 'email' && (
+                        <small>
+                          {d.provider ?? 'smtp'}
+                          {d.providerMessageId && (
+                            <span className="rpt-key"> · {d.providerMessageId}</span>
+                          )}
+                        </small>
+                      )}
+                    </td>
+                    <td data-label="Status">
+                      <ReportStatus value={d.status} />
+                      {d.lastError && <small>{d.lastError}</small>}
+                    </td>
+                    <td data-label="Attempts">{d.attempts}</td>
+                    <td data-label="Last update">{reportDate(d.deliveredAt ?? d.createdAt)}</td>
+                    <td data-label="Actions">
+                      {['failed', 'unknown', 'cancelled'].includes(d.status) && (
+                        <button
+                          disabled={retry.isPending}
+                          onClick={() => {
+                            if (
+                              d.status !== 'unknown' ||
+                              window.confirm(
+                                'Delivery was interrupted and this email may already have arrived. Retry with the risk of sending a duplicate?',
+                              )
+                            )
+                              retry.mutate({ id: d.id, unknown: d.status === 'unknown' });
+                          }}
+                        >
+                          Retry
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!query.data?.items.length && !query.isError && (
+              <p className="rpt-empty">No report deliveries match this filter.</p>
             )}
-          </>
-        )
-      )}
-      {editing && row && (
-        <EmailEditor
-          row={row}
-          close={() => setEditing(false)}
-          saved={() => {
-            setEditing(false);
-            void query.refetch();
-          }}
-        />
-      )}
-    </section>
-  );
-}
-function EmailEditor({
-  row,
-  close,
-  saved,
-}: {
-  row: ReportEmailView;
-  close: () => void;
-  saved: () => void;
-}) {
-  const [provider, setProvider] = useState(row.provider ?? 'smtp'),
-    [enabled, setEnabled] = useState(row.enabled),
-    [webhook, setWebhook] = useState(''),
-    [showSecret, setShowSecret] = useState(false);
-  const save = useMutation({
-    mutationFn: (body: unknown) =>
-      api(`${endpoint}/properties/${row.propertyId}/channel`, {
-        method: 'PUT',
-        body: JSON.stringify(body),
-      }),
-    onSuccess: saved,
-  });
-  const labels = { smtp: 'SMTP', resend: 'Resend API', brevo: 'Brevo API' };
-  const callback = (
-    row.nativeWebhookUrl ??
-    `${window.location.origin}${endpoint}/provider-events/${row.propertyId}/${provider}`
-  ).replace(/\/(smtp|resend|brevo)$/, '/' + provider);
-  return (
-    <AdminDialog title="Report email provider" close={close} busy={save.isPending}>
-      <form
-        className="rpt-form"
-        onChangeCapture={(e) => {
-          if (
-            ['host', 'port', 'fromName', 'fromEmail', 'username', 'password', 'apiKey'].includes(
-              (e.target as unknown as HTMLInputElement).name,
-            )
-          )
-            setEnabled(false);
-        }}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const fd = new FormData(e.currentTarget);
-          const password = String(fd.get('password') ?? ''),
-            apiKey = String(fd.get('apiKey') ?? '');
-          const port = Number(fd.get('port') ?? 587);
-          save.mutate({
-            provider,
-            fromName: String(fd.get('fromName')),
-            fromEmail: String(fd.get('fromEmail')),
-            enabled,
-            revision: row.revision,
-            ...(provider === 'smtp'
-              ? {
-                  host: String(fd.get('host')),
-                  port,
-                  secure: port === 465,
-                  username: String(fd.get('username')),
-                  ...(password ? { password } : {}),
-                }
-              : {
-                  ...(apiKey ? { apiKey } : {}),
-                  ...(webhook ? { nativeWebhookSecret: webhook } : {}),
-                }),
-          });
-        }}
-      >
-        <Message error={save.error} />
-        <p>
-          Save the connection, send a test, confirm the code received at your account email, then
-          enable delivery. Changing the provider, sender or credentials requires a new test.
-          Previously saved API keys are kept encrypted for their own provider.
-        </p>
-        <label>
-          Email provider
-          <select
-            value={provider}
-            onChange={(e) => {
-              setProvider(e.target.value as typeof provider);
-              setEnabled(false);
-              setWebhook('');
+          </div>
+        )}
+        <nav className="rpt-pagination" aria-label="Delivery history pages">
+          <button
+            disabled={!history.length || query.isFetching}
+            onClick={() => {
+              setCursor(history.at(-1));
+              setHistory((h) => h.slice(0, -1));
             }}
           >
-            {Object.entries(labels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="rpt-form-grid">
-          <label>
-            Sender name
-            <input name="fromName" required defaultValue={row.fromName} />
-          </label>
-          <label>
-            Verified sender email
-            <input name="fromEmail" type="email" required defaultValue={row.fromEmail} />
-          </label>
-        </div>
-        {provider === 'smtp' ? (
-          <>
-            <p>
-              Connect any transactional service with a TLS SMTP relay, including provider-specific
-              SMTP services. Use its SMTP credentials; an HTTP API key may be different.
-            </p>
-            <div className="rpt-form-grid">
-              <label>
-                SMTP host
-                <input name="host" required defaultValue={row.host} autoComplete="off" />
-              </label>
-              <label>
-                TLS port
-                <select name="port" defaultValue={row.port}>
-                  <option value={587}>587 · STARTTLS</option>
-                  <option value={465}>465 · Implicit TLS</option>
-                  <option value={2525}>2525 · STARTTLS</option>
-                </select>
-              </label>
-              <label>
-                SMTP username
-                <input name="username" required defaultValue={row.username} autoComplete="off" />
-              </label>
-              <label>
-                SMTP password
-                <input
-                  name="password"
-                  type="password"
-                  required={!row.passwordConfigured}
-                  autoComplete="new-password"
-                  placeholder={row.passwordConfigured ? 'Leave blank to keep saved password' : ''}
-                />
-              </label>
-            </div>
-          </>
-        ) : (
-          <>
-            <label>
-              {labels[provider]} key
-              <input
-                key={provider}
-                name="apiKey"
-                type="password"
-                autoComplete="new-password"
-                required={!row.configuredApiProviders?.includes(provider)}
-                placeholder={
-                  row.configuredApiProviders?.includes(provider)
-                    ? 'Leave blank to keep this provider’s saved API key'
-                    : 'Paste the provider API key'
-                }
-              />
-            </label>
-            <fieldset>
-              <legend>Delivery events · optional</legend>
-              <p>
-                {provider === 'resend'
-                  ? 'Create a Resend webhook for delivered, bounced, complained and failed events, then paste its signing secret here.'
-                  : 'Create a transactional Brevo webhook for delivered, hard bounce, invalid email, spam, blocked and error events. Configure Bearer token authentication using the same secret entered here.'}
-              </p>
-              <label>
-                Provider webhook URL
-                <input readOnly value={callback} onFocus={(e) => e.currentTarget.select()} />
-              </label>
-              <label>
-                {provider === 'resend'
-                  ? 'Resend webhook signing secret'
-                  : 'Brevo webhook Bearer token'}
-                <input
-                  type={showSecret ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  minLength={provider === 'brevo' ? 32 : 24}
-                  maxLength={512}
-                  value={webhook}
-                  onChange={(e) => setWebhook(e.target.value)}
-                  placeholder={
-                    provider === 'resend'
-                      ? 'whsec_… · leave blank to retain a saved secret'
-                      : 'Use a strong shared token · leave blank to retain it'
-                  }
-                />
-              </label>
-              <div className="rpt-actions">
-                <button type="button" onClick={() => setShowSecret((v) => !v)}>
-                  {showSecret ? 'Hide entered secret' : 'Show entered secret'}
-                </button>
-                {provider === 'brevo' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const bytes = crypto.getRandomValues(new Uint8Array(32));
-                      setWebhook(
-                        Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(''),
-                      );
-                      setShowSecret(true);
-                    }}
-                  >
-                    Generate Bearer token
-                  </button>
-                )}
-              </div>
-              <p>
-                Secrets are encrypted and never returned after saving. Existing webhook secrets
-                remain available for authenticated events from previously used providers.
-              </p>
-              <a
-                href={
-                  provider === 'resend'
-                    ? 'https://resend.com/docs/webhooks/verify-webhooks-requests'
-                    : 'https://developers.brevo.com/docs/secured-webhooks'
-                }
-                target="_blank"
-                rel="noreferrer"
-              >
-                Provider webhook documentation
-              </a>
-            </fieldset>
-          </>
-        )}
-        <label className="rpt-check">
-          <input
-            name="enabled"
-            type="checkbox"
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
-          />
-          Enable email notifications
-        </label>
-        <div className="rpt-actions">
-          <button className="rpt-primary" disabled={save.isPending}>
-            {save.isPending ? 'Saving…' : 'Save email provider'}
+            Previous
           </button>
-          <button type="button" onClick={close} disabled={save.isPending}>
-            Cancel
+          <span>Page {history.length + 1}</span>
+          <button
+            disabled={!query.data?.nextCursor || query.isFetching}
+            onClick={() => {
+              setHistory((h) => [...h, cursor]);
+              setCursor(query.data!.nextCursor!);
+            }}
+          >
+            Next
           </button>
-        </div>
-      </form>
-    </AdminDialog>
+        </nav>
+      </section>
+    </>
   );
 }
 function Recipients({
@@ -1337,6 +1137,11 @@ function Recipients({
       }),
     onSuccess: refresh,
   });
+  const self = useMutation({
+    mutationFn: () =>
+      api(`${endpoint}/properties/${propertyId}/recipients/self`, { method: 'POST' }),
+    onSuccess: refresh,
+  });
   return (
     <section className="rpt-card">
       <div className="rpt-toolbar">
@@ -1348,14 +1153,7 @@ function Recipients({
           </p>
         </div>
         <div className="rpt-actions">
-          <button
-            disabled={action.isPending}
-            onClick={() => {
-              void api(`${endpoint}/properties/${propertyId}/recipients/self`, { method: 'POST' })
-                .then(refresh)
-                .catch((e) => window.alert(e.message));
-            }}
-          >
+          <button disabled={self.isPending} onClick={() => self.mutate()}>
             Add my owner account
           </button>
           <button className="rpt-primary" disabled={!data} onClick={() => setEditor('new')}>
@@ -1365,8 +1163,10 @@ function Recipients({
       </div>
       <Message error={error} />
       <Message error={action.error} />
+      <Message error={self.error} />
+      {!data && !error && <p role="status">Loading recipients…</p>}
       <div className="rpt-table-scroll" role="region" aria-label="Report recipients" tabIndex={0}>
-        <table>
+        <table className="rpt-responsive-table">
           <caption className="rpt-sr-only">Report recipient permissions</caption>
           <thead>
             <tr>
@@ -1384,7 +1184,7 @@ function Recipients({
                   <small>{r.user.email}</small>
                   {r.revokedAt && <ReportStatus value="revoked" />}
                 </th>
-                <td>
+                <td data-label="Report access">
                   {r.packs.map(packLabel).join(', ')}
                   <small>
                     {r.outletIds.length
@@ -1392,7 +1192,7 @@ function Recipients({
                       : 'Property-wide'}
                   </small>
                 </td>
-                <td>
+                <td data-label="Notifications">
                   {r.inAppEnabled ? 'In-app enabled' : 'In-app disabled'}
                   <small>
                     {r.emailEnabled ? 'Email enabled' : 'Email disabled'} ·{' '}
@@ -1400,7 +1200,7 @@ function Recipients({
                   </small>
                   {r.suppressedReason && <small>Suppressed: {r.suppressedReason}</small>}
                 </td>
-                <td>
+                <td data-label="Actions">
                   <div className="rpt-actions">
                     <button onClick={() => setEditor(r)}>Edit</button>
                     {!r.revokedAt && (
@@ -1446,7 +1246,7 @@ function Recipients({
             ))}
           </tbody>
         </table>
-        {!data?.recipients.length && !error && (
+        {data && !data.recipients.length && !error && (
           <p className="rpt-empty">No report recipients configured.</p>
         )}
       </div>
@@ -1582,5 +1382,41 @@ function RecipientEditor({
         </div>
       </form>
     </AdminDialog>
+  );
+}
+
+function ReportStorage({ propertyId, configured }: { propertyId: string; configured?: boolean }) {
+  const probe = useMutation({
+    mutationFn: () =>
+      api<{ message?: string }>(`${endpoint}/properties/${propertyId}/storage/test`, {
+        method: 'POST',
+      }),
+  });
+  return (
+    <section className="rpt-card rpt-storage">
+      <div className="rpt-toolbar">
+        <div>
+          <h2>
+            <ShieldCheck aria-hidden="true" />
+            Private report storage
+          </h2>
+          <p>Encrypted files are available only through authorized report downloads.</p>
+        </div>
+        <ReportStatus
+          value={
+            configured === undefined ? 'checking' : configured ? 'configured' : 'not configured'
+          }
+        />
+      </div>
+      <button disabled={probe.isPending || !propertyId} onClick={() => probe.mutate()}>
+        {probe.isPending ? 'Testing…' : 'Test private storage'}
+      </button>
+      <Message error={probe.error} />
+      {probe.isSuccess && (
+        <p role="status" className="rpt-message">
+          {probe.data?.message ?? 'Private storage connection verified.'}
+        </p>
+      )}
+    </section>
   );
 }
