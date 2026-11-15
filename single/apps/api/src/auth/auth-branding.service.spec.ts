@@ -92,3 +92,80 @@ describe('anonymous hotel authentication branding', () => {
     expect(findFirst.mock.calls[0]![0].where).toEqual({ id: 'bound-hotel', status: 'active' });
   });
 });
+
+describe('public guest landing appearance', () => {
+  it('publishes the hotel default and palette without private brand details or outlet overrides', async () => {
+    const { service, findFirst } = fixture(
+      { deploymentMode: 'single' },
+      {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Hotel',
+        locale: 'en-NG',
+        brandRevision: 8,
+        brandAssets: [],
+        branding: {
+          brandKit: {
+            displayName: 'Public Hotel',
+            tagline: 'Stay a little longer.',
+            email: 'private@example.test',
+            address: 'Private configured contact',
+          },
+          guestExperience: {
+            default: { design: 'bistro', colourMode: 'preset', density: 'compact' },
+            outletOverrides: {
+              '22222222-2222-4222-8222-222222222222': {
+                design: 'resort',
+                copy: { en: { heading: 'Outlet-only copy' } },
+              },
+            },
+          },
+        },
+      },
+    );
+    const result = await service.guestAppearance();
+    expect(result).toMatchObject({
+      brand: { hotelName: 'Public Hotel' },
+      design: 'bistro',
+      colourMode: 'preset',
+      density: 'compact',
+      locale: 'en-NG',
+      tagline: 'Stay a little longer.',
+    });
+    expect(JSON.stringify(result)).not.toMatch(
+      /private@example|Private configured|outletOverrides|Outlet-only/,
+    );
+    expect(findFirst).toHaveBeenCalledTimes(1);
+  });
+  it('does not select another tenant to obtain anonymous appearance', async () => {
+    const { service, findFirst } = fixture({
+      deploymentMode: 'shared',
+      hotel: { brandName: 'Gateway' },
+    });
+    expect(await service.guestAppearance()).toMatchObject({
+      brand: { hotelName: 'Gateway' },
+      design: 'express',
+      colourMode: 'hotel',
+    });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+  it('falls back safely when stored presentation and colours are invalid', async () => {
+    const { service } = fixture(
+      { deploymentMode: 'single' },
+      {
+        id: 'hotel',
+        name: 'Hotel',
+        locale: 'en',
+        brandRevision: 0,
+        brandAssets: [],
+        branding: {
+          primaryColor: 'red',
+          guestExperience: { default: { design: 'unregistered-design' } },
+        },
+      },
+    );
+    expect(await service.guestAppearance()).toMatchObject({
+      design: 'express',
+      palette: { primaryColor: '#155e45', surfaceColor: '#f3f1e9' },
+    });
+  });
+});

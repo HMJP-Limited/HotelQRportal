@@ -1,3 +1,5 @@
+import { GuestDesignSchema } from './guest-presentation.js';
+import { BrandFontSchema } from './brand-identity.js';
 import { AuthLogoWidthSchema } from './brand-identity.js';
 import { z } from 'zod';
 import { BrandingConfigSchema } from './property.js';
@@ -101,3 +103,26 @@ export const PublicAuthBrandingSchema = z.object({
   faviconUrl: z.string().nullable(),
 });
 export type PublicAuthBranding = z.infer<typeof PublicAuthBrandingSchema>;
+
+/** Minimal public appearance for the pre-scan page; no outlet overrides or contact data. */
+export const PublicGuestAppearanceSchema = z
+  .object({
+    brand: PublicAuthBrandingSchema,
+    design: GuestDesignSchema.default('express'),
+    colourMode: z.enum(['hotel', 'preset']).default('hotel'),
+    density: z.enum(['comfortable', 'compact']).default('comfortable'),
+    locale: z.string().min(2).max(35).default('en'),
+    tagline: z.string().max(160).default(''),
+    headingFont: BrandFontSchema.default('inter'),
+    bodyFont: BrandFontSchema.default('inter'),
+    palette: z
+      .object({
+        primaryColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+        primaryForegroundColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+        accentColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+        surfaceColor: z.string().regex(/^#[0-9a-f]{6}$/i),
+      })
+      .strict(),
+  })
+  .strict();
+export type PublicGuestAppearance = z.infer<typeof PublicGuestAppearanceSchema>;

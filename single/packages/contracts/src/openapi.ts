@@ -19,6 +19,7 @@ import {
 import { UpdateStaffAuthAppearanceSchema } from './schemas/staff-auth-theme.js';
 import {
   PublicAuthBrandingSchema,
+  PublicGuestAppearanceSchema,
   BrandAssetKindSchema,
   BrandAssetUploadSchema,
   BrandRevisionSchema,
@@ -232,6 +233,19 @@ registry.registerPath({
     200: {
       description: 'Only the configured hotel public brand assets',
       content: { 'application/json': { schema: PublicAuthBrandingSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/guest-appearance',
+  tags: ['auth'],
+  summary: 'Public hotel default guest design and branding, without outlet overrides or staff data',
+  responses: {
+    200: {
+      description: 'Public guest appearance',
+      content: { 'application/json': { schema: PublicGuestAppearanceSchema } },
     },
   },
 });

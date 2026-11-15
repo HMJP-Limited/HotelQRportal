@@ -1,7 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { AuthLogoWidthSchema, type PublicAuthBranding } from '@hotelqr/contracts';
+import {
+  AuthLogoWidthSchema,
+  BrandingConfigSchema,
+  BrandFontSchema,
+  resolveGuestPresentation,
+  PublicGuestAppearanceSchema,
+  type PublicAuthBranding,
+} from '@hotelqr/contracts';
 
 @Injectable()
 export class AuthBrandingService {
@@ -11,6 +18,12 @@ export class AuthBrandingService {
   ) {}
 
   async read(): Promise<PublicAuthBranding> {
+    return this.brand(await this.publicProperty());
+  }
+
+  private brand(
+    property: Awaited<ReturnType<AuthBrandingService['publicProperty']>>,
+  ): PublicAuthBranding {
     const fallback: PublicAuthBranding = {
       hotelName: this.config.get<string>('hotel.brandName')?.trim() || 'HotelQR',
       revision: 0,
@@ -20,28 +33,6 @@ export class AuthBrandingService {
       iconUrl: null,
       faviconUrl: null,
     };
-    const propertyId =
-      this.config.get<string>('staff.authPropertyId') ||
-      this.config.get<string>('sso.defaultPropertyId');
-    if (!propertyId && this.config.get<string>('deploymentMode') !== 'single') return fallback;
-    const property = await this.prisma.property.findFirst({
-      where: propertyId
-        ? { id: propertyId, status: 'active' }
-        : {
-            status: 'active',
-            roleAssignments: {
-              some: { role: 'group_admin', outletId: null, user: { status: 'active' } },
-            },
-          },
-      select: {
-        id: true,
-        name: true,
-        branding: true,
-        brandRevision: true,
-        brandAssets: { select: { kind: true, sha256: true, contentType: true } },
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
     if (!property) return fallback;
     const raw = property.branding as {
       brandKit?: { displayName?: unknown; authLogoWidth?: unknown };
@@ -64,5 +55,55 @@ export class AuthBrandingService {
       iconUrl: url('icon'),
       faviconUrl: url('favicon'),
     };
+  }
+  private async publicProperty() {
+    const propertyId =
+      this.config.get<string>('staff.authPropertyId') ||
+      this.config.get<string>('sso.defaultPropertyId');
+    if (!propertyId && this.config.get<string>('deploymentMode') !== 'single') return null;
+    return this.prisma.property.findFirst({
+      where: propertyId
+        ? { id: propertyId, status: 'active' }
+        : {
+            status: 'active',
+            roleAssignments: {
+              some: { role: 'group_admin', outletId: null, user: { status: 'active' } },
+            },
+          },
+      select: {
+        id: true,
+        name: true,
+        branding: true,
+        locale: true,
+        brandRevision: true,
+        brandAssets: { select: { kind: true, sha256: true, contentType: true } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async guestAppearance() {
+    const property = await this.publicProperty();
+    const branding = BrandingConfigSchema.safeParse(property?.branding ?? {});
+    const safe = branding.success ? branding.data : BrandingConfigSchema.parse({});
+    const presentation = resolveGuestPresentation(safe.guestExperience);
+    const kit = safe.brandKit;
+    const brand = this.brand(property);
+    return PublicGuestAppearanceSchema.parse({
+      brand,
+      design: presentation.design,
+      colourMode: presentation.colourMode,
+      density: presentation.density,
+      locale: property?.locale ?? 'en',
+      tagline: kit?.tagline ?? '',
+      headingFont: BrandFontSchema.catch('inter').parse(kit?.headingFont),
+      bodyFont: BrandFontSchema.catch('inter').parse(kit?.bodyFont),
+      palette: {
+        primaryColor: safe.primaryColor,
+        primaryForegroundColor: safe.primaryForegroundColor,
+        accentColor: safe.accentColor,
+        surfaceColor: safe.surfaceColor,
+      },
+    });
   }
 }

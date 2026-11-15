@@ -33,10 +33,38 @@ const context = {
     surfaceColor: '#f3f1e9',
   },
 };
+const defaults = {
+  brand,
+  design: 'express',
+  colourMode: 'hotel',
+  density: 'comfortable',
+  locale: 'en',
+  tagline: 'A more considered stay.',
+  headingFont: 'inter',
+  bodyFont: 'inter',
+  palette: {
+    primaryColor: '#155e45',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#f3f1e9',
+  },
+};
+let appearance = { ...defaults };
 const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json');
+  if (req.url === '/fixture/appearance' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      appearance = { ...defaults, ...JSON.parse(body) };
+      res.end(JSON.stringify({ ok: true }));
+    });
+    return;
+  }
+
   let body;
-  if (req.url === '/api/v1/auth/branding') body = brand;
+  if (req.url === '/api/v1/auth/guest-appearance') body = appearance;
+  else if (req.url === '/api/v1/auth/branding') body = brand;
   else if (req.url === '/api/v1/session/context')
     body =
       req.headers['x-guest-session'] === 'foreign'

@@ -1,8 +1,24 @@
 import { cache } from 'react';
-import { PublicAuthBrandingSchema } from '@hotelqr/contracts';
+import { PublicAuthBrandingSchema, PublicGuestAppearanceSchema } from '@hotelqr/contracts';
+
+/** Only the property's default appearance is public; outlet-specific settings stay session scoped. */
+export const guestPublicAppearance = cache(async () => {
+  try {
+    const origin = (process.env.API_URL ?? 'http://hotelqrportal-api:3001').replace(/\/$/, '');
+    const response = await fetch(`${origin}/api/v1/auth/guest-appearance`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.ok ? PublicGuestAppearanceSchema.parse(await response.json()) : null;
+  } catch {
+    return null;
+  }
+});
 
 /** Public, single-hotel identity; guest session and staff data are never requested here. */
 export const guestPublicBranding = cache(async () => {
+  const appearance = await guestPublicAppearance();
+  if (appearance) return appearance.brand;
   try {
     const origin = (process.env.API_URL ?? 'http://hotelqrportal-api:3001').replace(/\/$/, '');
     const response = await fetch(`${origin}/api/v1/auth/branding`, {

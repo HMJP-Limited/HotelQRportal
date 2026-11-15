@@ -14,6 +14,7 @@ const designs = [
 const svg =
   '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="80"><rect width="420" height="80" fill="#155e45"/><text x="20" y="54" fill="white" font-size="32">Fixture Hotel</text></svg>';
 test.beforeEach(async ({ page }) => {
+  await page.request.post('http://127.0.0.1:3311/fixture/appearance', { data: {} });
   await page.route('**/api/v1/telemetry/**', (route) => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/brand-assets/**', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: svg }),

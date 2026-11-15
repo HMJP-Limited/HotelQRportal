@@ -231,6 +231,13 @@ export class AuthController {
     return this.authBranding.read();
   }
 
+  @Public()
+  @Get('guest-appearance')
+  @Header('Cache-Control', 'no-store')
+  publicGuestAppearance() {
+    return this.authBranding.guestAppearance();
+  }
+
   @UseGuards(JwtAuthGuard)
   @Post('passkeys/registration/options')
   @HttpCode(200)
