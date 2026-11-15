@@ -1,7 +1,17 @@
 import { QrEntry } from './components/qr-entry';
-import { guestPublicBranding } from './lib/public-branding';
+import { guestPublicBranding, guestPublicAppearance, guestLogoBrand } from './lib/public-branding';
+import { guestBrandContext } from './lib/brand-context';
 
 export default async function Home() {
-  const brand = await guestPublicBranding();
-  return <QrEntry brand={brand ?? { hotelName: 'Hotel', logoUrl: null }} />;
+  const context = await guestBrandContext();
+  const [brand, appearance] = await Promise.all([
+    context ? guestLogoBrand(context) : guestPublicBranding(),
+    context ? null : guestPublicAppearance(),
+  ]);
+  return (
+    <QrEntry
+      brand={brand ?? { hotelName: 'Your hotel', logoUrl: null }}
+      tagline={context?.branding.brandKit?.tagline ?? appearance?.tagline}
+    />
+  );
 }

@@ -1236,28 +1236,10 @@ html[data-guest-design] .live-tracker button {
 .guest-menu-hero .property-mark .eyebrow {
   flex: 1 1 160px;
 }
-.qr-entry__topbar {
-  gap: 24px;
-  flex-wrap: wrap;
-}
-.qr-entry__brand {
-  max-width: 100%;
-  min-width: 0;
-  flex: 0 1 var(--guest-logo-width, 300px);
-}
-.qr-entry__brand .guest-hotel-logo {
-  width: min(var(--guest-logo-width, 200px), 100%);
-}
 .guest-design-gallery > header > .guest-hotel-logo {
   margin-bottom: 16px;
 }
 @media (max-width: 640px) {
-  .qr-entry__topbar {
-    gap: 14px;
-  }
-  .qr-entry__brand {
-    flex-basis: 100%;
-  }
   .guest-hotel-logo img,
   .guest-menu-hero .property-mark .guest-hotel-logo img {
     height: 56px;
