@@ -159,7 +159,7 @@ export function guestCopy(language: LanguageTag): GuestCopy {
   return language === 'pcm' ? pidgin : english;
 }
 
-export function menuTagLabel(tag: string, language: LanguageTag) {
+export function menuTagLabel(tag: string, language: string) {
   const arabic: Record<string, string> = {
     vegan: 'نباتي صرف',
     vegetarian: 'نباتي',

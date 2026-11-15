@@ -299,6 +299,7 @@ export class CartService {
               include: {
                 menuItem: {
                   include: {
+                    modifierGroups: { include: { options: true } },
                     translations: {
                       where: { status: 'approved' },
                       orderBy: { version: 'desc' },
@@ -337,6 +338,24 @@ export class CartService {
         outletMenuItemId: item.outletMenuItemId,
         quantity: item.quantity,
         selectedModifiers: item.selectedModifiers,
+        allergenTags: item.outletMenuItem.menuItem.allergenTags,
+        allergenDisclosure: translatedDisclosure(
+          item.outletMenuItem.menuItem.translations,
+          cart.guestSession.deviceLanguage,
+        ),
+        modifierGroups: item.outletMenuItem.menuItem.modifierGroups.map((group) => ({
+          id: group.id,
+          name: localisedName(group.nameI18n, cart.guestSession.deviceLanguage),
+          type: group.type,
+          min: group.min,
+          max: group.max,
+          options: group.options.map((option) => ({
+            id: option.id,
+            name: localisedName(option.nameI18n, cart.guestSession.deviceLanguage),
+            priceDeltaMinor: String(option.priceDeltaMinor),
+            allergenTags: option.allergenTags,
+          })),
+        })),
         notes: item.notes,
         allergenAcknowledgements: item.allergenAcknowledgements,
         unitPriceMinor: String(item.unitPriceMinor),
@@ -510,5 +529,17 @@ function translatedName(translations: Array<{ language: string; name: string }>,
     translations.find((translation) => translation.language === language)?.name ??
     translations.find((translation) => translation.language === language.split('-')[0])?.name ??
     translations.find((translation) => translation.language === 'en')?.name
+  );
+}
+
+function translatedDisclosure(
+  translations: { language: string; allergenDisclosure: string | null }[],
+  language: string,
+) {
+  return (
+    (
+      translations.find((value) => value.language === language) ??
+      translations.find((value) => value.language === 'en')
+    )?.allergenDisclosure ?? null
   );
 }
