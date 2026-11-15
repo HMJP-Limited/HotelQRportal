@@ -148,7 +148,7 @@ test('details retain required customization before adding an item to the basket'
   );
   let writes = await (await page.request.get('http://127.0.0.1:3311/fixture/requests')).json();
   expect(writes.filter((r: any) => r.path.endsWith('/cart/items'))).toHaveLength(0);
-  await page.getByRole('radio', { name: 'Classic', exact: true }).check();
+  await page.getByRole('radio', { name: /^Classic/ }).check();
   await page.getByLabel('Quantity', { exact: true }).fill('2');
   await page.getByLabel('Notes for the kitchen', { exact: true }).fill('No garnish');
   await page.getByRole('button', { name: /Add to cart/ }).click();

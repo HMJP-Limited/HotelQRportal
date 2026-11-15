@@ -213,6 +213,39 @@ export function menuFixture(base) {
       }
       if (url.pathname === '/api/v1/session/language') language = body.language;
       if (url.pathname === '/api/v1/cart/items') {
+        if (options.cartDelay)
+          await new Promise((resolve) => setTimeout(resolve, options.cartDelay));
+        if (options.cartFailure) {
+          options.cartFailure = false;
+          send(
+            res,
+            {
+              error: {
+                code: 'TEMPORARY',
+                message: 'The kitchen connection is unavailable. Please retry.',
+              },
+            },
+            503,
+          );
+          return;
+        }
+        if (
+          options.conflicts &&
+          !options.conflicts.every((tag) => body.allergenAcknowledgements?.includes(tag))
+        ) {
+          send(
+            res,
+            {
+              error: {
+                code: 'ALLERGEN_ACK_REQUIRED',
+                message: 'Review allergen conflicts',
+                details: { conflicts: options.conflicts },
+              },
+            },
+            409,
+          );
+          return;
+        }
         const item = items().find((item) => item.id === body.outletMenuItemId);
         if (!item) {
           send(res, {}, 404);
@@ -261,7 +294,59 @@ export function menuFixture(base) {
     const lang = url.searchParams.get('lang') ?? language;
     if (url.pathname.startsWith('/api/v1/menu/item/')) {
       const item = items(lang).find((item) => item.id === url.pathname.split('/').at(-1));
-      send(res, item ? { ...item, is86d: !item.available, context: context() } : {});
+      if (!item) {
+        send(res, {}, 404);
+        return;
+      }
+      const complex = options.complex
+        ? [
+            ...modifiers,
+            {
+              id: uuid(2, '5'),
+              name: 'Add something extra',
+              type: 'multiple',
+              min: 0,
+              max: 2,
+              options: [
+                {
+                  id: uuid(3, '6'),
+                  name: 'Creamy sauce',
+                  priceDeltaMinor: '25000',
+                  allergenTags: ['milk'],
+                },
+                {
+                  id: uuid(4, '6'),
+                  name: 'Crunchy topping',
+                  priceDeltaMinor: '15000',
+                  allergenTags: ['tree_nuts'],
+                },
+                {
+                  id: uuid(5, '6'),
+                  name: 'Extra vegetables',
+                  priceDeltaMinor: '10000',
+                  allergenTags: [],
+                },
+              ],
+            },
+            {
+              id: uuid(3, '5'),
+              name: 'Preferred finish',
+              type: 'single',
+              min: 0,
+              max: 1,
+              options: [
+                { id: uuid(6, '6'), name: 'Fresh herbs', priceDeltaMinor: '0', allergenTags: [] },
+              ],
+            },
+          ]
+        : item.modifierGroups;
+      send(res, {
+        ...item,
+        modifierGroups: complex,
+        is86d: !item.available,
+        context: context(),
+        ...options.detail,
+      });
       return;
     }
     const excludes = url.searchParams.get('filter')?.split(',').filter(Boolean) ?? [],

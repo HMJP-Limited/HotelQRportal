@@ -14,6 +14,7 @@ import { PwaRegistrar } from './pwa-registrar';
 import './guest-designs.css';
 import './guest-entry.css';
 import './guest-menu.css';
+import './guest-item.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const context = await guestBrandContext();
