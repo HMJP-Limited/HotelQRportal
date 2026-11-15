@@ -10,6 +10,14 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  reportSchedules ReportSchedule[]
+  reportRuns ReportRun[]
+  reportArtifacts ReportArtifact[]
+  reportRecipients ReportRecipient[]
+  reportDeliveries ReportDelivery[]
+  reportNotifications ReportNotification[]
+  reportEmailChannel ReportEmailChannel?
+  reportWebhookReceipts ReportWebhookReceipt[]
   id                  String   @id @default(uuid())
   mobileCode          String?  @unique
   reservationUrl      String?
@@ -279,6 +287,8 @@ model QrToken {
 // ─── Staff ───
 
 model User {
+  reportRecipients ReportRecipient[]
+  reportNotifications ReportNotification[]
   id                  String    @id @default(uuid())
   propertyId          String?
   email               String    @unique
@@ -963,6 +973,8 @@ model Order {
   locationEvents     OrderLocationEvent[]
   cashMovements      CashMovement[]
 
+  @@index([propertyId, placedAt])
+  @@index([propertyId, deliveredAt])
   @@unique([outletId, number])
   @@index([propertyId, status])
   @@index([outletId, status])
@@ -1192,6 +1204,7 @@ model OrderItem {
   order          Order          @relation(fields: [orderId], references: [id])
   outletMenuItem OutletMenuItem @relation(fields: [outletMenuItemId], references: [id])
 
+  @@index([orderId])
   @@map("order_items")
 }
 
@@ -1255,6 +1268,7 @@ model Payment {
   order Order @relation(fields: [orderId], references: [id])
 
   @@index([status, updatedAt])
+  @@index([capturedAt, orderId])
   @@map("payments")
 }
 
@@ -1468,6 +1482,7 @@ model PmsPosting {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  @@index([createdAt, orderId])
   @@map("pms_postings")
 }
 
@@ -1583,6 +1598,7 @@ model FirsInvoiceRecord {
   order Order @relation(fields: [orderId], references: [id])
 
   @@index([orderId, invoiceRevision])
+  @@index([createdAt, orderId])
   @@map("firs_invoice_records")
 }
 
@@ -1653,4 +1669,217 @@ model ConsentRecord {
 
   @@index([guestSessionId, scope, createdAt])
   @@map("consent_records")
+}
+
+// Durable reporting schedules, immutable snapshots, deliveries and notifications.
+model ReportSchedule {
+  id               String      @id @default(uuid())
+  propertyId       String
+  ownerId          String
+  title            String
+  pack             String
+  frequency        String
+  timeZone         String
+  localTime        String      @default("07:00")
+  weekStart        Int         @default(1)
+  fiscalStartMonth Int         @default(1)
+  deliveryDay      Int         @default(1)
+  graceHours       Int         @default(0)
+  outletIds        String[]    @default([])
+  formats          String[]    @default(["pdf", "xlsx", "csv"])
+  recipientIds     String[]    @default([])
+  channels         String[]    @default(["in_app"])
+  retentionDays    Int         @default(90)
+  status           String      @default("paused")
+  nextRunAt        DateTime
+  lastRunAt        DateTime?
+  lastError        String?
+  revision         Int         @default(0)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  property         Property    @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  runs             ReportRun[]
+
+  @@index([status, nextRunAt])
+  @@index([propertyId, createdAt])
+  @@map("report_schedules")
+}
+
+model ReportRun {
+  id                String               @id @default(uuid())
+  propertyId        String
+  ownerId           String
+  scheduleId        String?
+  requestHash String @default("")
+  cleanupKeys String[] @default([])
+  cleanedAt DateTime?
+  sourceKey         String               @unique
+  title             String
+  pack              String
+  frequency         String               @default("on_demand")
+  timeZone          String
+  localFrom         String
+  localTo           String
+  periodStart       DateTime
+  periodEnd         DateTime
+  outletIds         String[]             @default([])
+  formats           String[]             @default(["pdf", "xlsx", "csv"])
+  recipientIds      String[]             @default([])
+  channels          String[]             @default(["in_app"])
+  status            String               @default("queued")
+  quality           String               @default("preliminary")
+  definitionVersion String               @default("report-v1")
+  revision          Int                  @default(1)
+  supersedesId      String?
+  snapshotKey       String?
+  snapshotHash      String?
+  preview           Json?
+  warnings          String[]             @default([])
+  attempts          Int                  @default(0)
+  leaseUntil        DateTime?
+  leaseToken        String?
+  nextAttemptAt     DateTime             @default(now())
+  error             String?
+  generatedAt       DateTime?
+  expiresAt         DateTime
+  hold              Boolean              @default(false)
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  property          Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  schedule          ReportSchedule?      @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  artifacts         ReportArtifact[]
+  deliveries        ReportDelivery[]
+  notifications     ReportNotification[]
+
+  @@unique([propertyId, supersedesId, revision])
+  @@index([status, nextAttemptAt])
+  @@index([propertyId, createdAt, id])
+  @@map("report_runs")
+}
+
+model ReportArtifact {
+  id         String    @id @default(uuid())
+  propertyId String
+  runId      String
+  format     String
+  objectKey  String
+  sizeBytes  Int
+  sha256     String
+  createdAt  DateTime  @default(now())
+  run        ReportRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  property   Property  @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, format])
+  @@map("report_artifacts")
+}
+
+model ReportRecipient {
+  id                    String           @id @default(uuid())
+  propertyId            String
+  userId                String
+  createdBy             String
+  packs                 String[]
+  outletIds             String[]         @default([])
+  emailEnabled          Boolean          @default(false)
+  inAppEnabled          Boolean          @default(true)
+  verificationEmail String?
+  verifiedEmail         String?
+  emailVerifiedAt       DateTime?
+  verificationHash      String?
+  verificationExpiresAt DateTime?
+  verificationAttempts  Int              @default(0)
+  verificationSentAt    DateTime?
+  suppressedReason      String?
+  revokedAt             DateTime?
+  revision              Int              @default(0)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  property              Property         @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  user                  User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  deliveries            ReportDelivery[]
+
+  @@unique([propertyId, userId])
+  @@map("report_recipients")
+}
+
+model ReportDelivery {
+  id            String              @id @default(uuid())
+  propertyId    String
+  runId         String
+  recipientId   String
+  channel       String
+  status        String              @default("pending")
+  attempts      Int                 @default(0)
+  nextAttemptAt DateTime            @default(now())
+  leaseUntil    DateTime?
+  leaseToken    String?
+  messageId     String?             @unique
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  property      Property            @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  run           ReportRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  recipient     ReportRecipient     @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  notification  ReportNotification?
+
+  @@unique([runId, recipientId, channel])
+  @@index([status, nextAttemptAt])
+  @@index([propertyId, createdAt, id])
+  @@map("report_deliveries")
+}
+
+model ReportNotification {
+  id         String         @id @default(uuid())
+  propertyId String
+  userId     String
+  runId      String
+  deliveryId String         @unique
+  title      String
+  body       String
+  readAt     DateTime?
+  createdAt  DateTime       @default(now())
+  property   Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  run        ReportRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  delivery   ReportDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("report_notifications")
+}
+
+model ReportEmailChannel {
+  propertyId            String    @id
+  enabled               Boolean   @default(false)
+  host                  String    @default("")
+  port                  Int       @default(587)
+  secure                Boolean   @default(false)
+  fromName              String    @default("")
+  fromEmail             String    @default("")
+  username              String    @default("")
+  passwordEnc           String?
+  webhookSecretEnc      String?
+  testedAt              DateTime?
+  testedRevision        Int?
+  verificationHash      String?
+  verificationExpiresAt DateTime?
+  verificationUserId    String?
+  verificationAttempts  Int       @default(0)
+  verificationSentAt    DateTime?
+  revision              Int       @default(0)
+  updatedAt             DateTime  @updatedAt
+  property              Property  @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  @@map("report_email_channels")
+}
+
+model ReportWebhookReceipt {
+  id         String   @id @default(uuid())
+  propertyId String
+  eventId    String
+  createdAt  DateTime @default(now())
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+
+  @@unique([propertyId, eventId])
+  @@map("report_webhook_receipts")
 }

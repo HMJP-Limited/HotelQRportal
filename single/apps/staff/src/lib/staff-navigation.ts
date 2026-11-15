@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  FileBarChart2,
   CookingPot,
   BellRing,
   ClipboardList,
@@ -36,6 +37,7 @@ export const isHotelOwner = isStaffHotelOwner;
 export const hasStaffRole = hasStaffAccessRole;
 const icons: Record<StaffPortalPage['icon'], LucideIcon> = {
   overview: LayoutDashboard,
+  reports: FileBarChart2,
   kitchen: CookingPot,
   runner: BellRing,
   manager: ClipboardList,

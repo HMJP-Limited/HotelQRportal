@@ -55,6 +55,7 @@ const views = {
       pageColumn('/runner'),
       pageColumn('/manager'),
       pageColumn('/finance'),
+      pageColumn('/reports'),
       pageColumn('/security', 'Own security'),
     ],
   },

@@ -147,6 +147,15 @@ export default () => ({
     serverSideEncryption: process.env.DELIVERY_PROOF_S3_SSE ?? '',
     retentionDays: Number(process.env.DELIVERY_PROOF_RETENTION_DAYS ?? '30'),
   },
+  reports: {
+    endpoint: process.env.REPORT_S3_ENDPOINT ?? process.env.S3_ENDPOINT ?? '',
+    region: process.env.REPORT_S3_REGION ?? process.env.S3_REGION ?? 'us-east-1',
+    accessKeyId: process.env.REPORT_S3_ACCESS_KEY ?? process.env.S3_ACCESS_KEY ?? '',
+    secretAccessKey: process.env.REPORT_S3_SECRET_KEY ?? process.env.S3_SECRET_KEY ?? '',
+    bucket: process.env.REPORT_S3_BUCKET ?? '',
+    forcePathStyle:
+      (process.env.REPORT_S3_FORCE_PATH_STYLE ?? process.env.S3_FORCE_PATH_STYLE) === 'true',
+  },
   financialArchive: {
     endpoint: process.env.FINANCIAL_ARCHIVE_S3_ENDPOINT ?? process.env.S3_ENDPOINT ?? '',
     region: process.env.FINANCIAL_ARCHIVE_S3_REGION ?? process.env.S3_REGION ?? 'us-east-1',

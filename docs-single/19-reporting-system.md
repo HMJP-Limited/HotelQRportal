@@ -1,10 +1,38 @@
-# 19 Reporting System Plan
+# 19 Reporting System
 
-> **Doc control** — Status: Proposed, not implemented · Owner: Hotel operations and Finance · Reviewed: 2026-11-15 · Variant: single-tenant per-hotel.
+> **Doc control** — Status: Implemented; production rollout verification in progress · Owner: Hotel operations and Finance · Reviewed: 2026-11-15 · Variant: single-tenant per-hotel.
 
 Build a Reports area in QR Admin that uses the same reporting definitions for on-demand downloads and scheduled delivery. Start with an owner management pack, operational performance, and finance reconciliation. Generate one versioned snapshot per report period, render its downloads, and distribute notifications that lead back to the authorized report.
 
-## 1 Current foundation and gaps
+## 0 Implemented reporting workspace
+
+QR Admin now has **Reports → Report Library, Report Schedules, Delivery History and Delivery Channels**. Eligible staff have **My Reports**, and both portal headers have a report notification inbox. All six local-calendar frequencies below are available, with three-occurrence previews, configurable closing grace, fiscal year, week start, outlet scope, retention and pause/resume. Schedules start paused by default; activation is an explicit owner action.
+
+Seven report packs use the actual operational database. Each run freezes one canonical snapshot and produces PDF, XLSX and CSV; JSON and a ZIP bundle are also available. Individual dataset CSV downloads use that same snapshot. Files are AES-256-GCM encrypted before entering a dedicated private bucket. Downloads require current account, report-pack and outlet authorization and record an audit event. The original snapshot remains immutable when an owner creates a corrected revision.
+
+Daily and smaller periods include bounded transaction detail. Periods longer than 93 days, or those matching more than 20,000 orders/35,000 order lines, use database aggregates. Every matching transaction contributes; reports explicitly explain aggregate mode and the absence of individual transaction rows. No sampled financial total is published. Export limits are 370 calendar days, 35,000 output rows and 30 MB per file; jobs fail explicitly if an exceptional scope exceeds these limits. Narrower reports provide transaction-level reconciliation. PDF cells may be abbreviated with an ellipsis; spreadsheet, CSV and canonical JSON preserve full values. The browser previews the first 30 rows of each dataset. Library filters can be saved per account/property in the current browser. Period comparisons retain separate currencies and use calendar-aligned prior periods; both windows are recomputed at the same snapshot cutoff, with an explicit zero-baseline percentage rule.
+
+Owner accounts administer reports. Property administrators can receive operations, finance, payments and products packs; managers can receive operations and products. Staff need an explicit per-property recipient grant whose pack/outlets also fit their current role assignments. Property-wide data is denied to outlet-only recipients. Revocation, account suspension and role changes are enforced on each preview, download and delivery. Management, staff/access and system-reliability packs remain owner-only. There is no public download link or attachment containing financial data in notification email.
+
+Email supports transactional providers through their TLS SMTP endpoint (465, 587 or 2525). Connection settings are encrypted and redacted, and recipients must confirm address-bound codes. A connection must pass an owner-received test before it can be enabled. Email remains disabled until a verified sender and credentials are configured. SMTP **accepted** and **delivered** are distinct states. A provider-specific event adapter can forward delivered/bounced/complained events using the documented five-minute HMAC signature; bounce and complaint events suppress the recipient. Ambiguous SMTP acknowledgement requires an owner-confirmed retry because duplicate delivery cannot be excluded. In-app notification delivery does not depend on email setup.
+
+PostgreSQL rows are the durable generation/delivery outbox; BullMQ/Valkey is dispatch transport. A minute dispatcher recovers queued runs after Redis loss, handles leases, retries generation/delivery and removes expired files with repeatable cleanup. Downtime catch-up retains the latest three missed periods and records how many older periods were omitted. Paused schedules do not accumulate automatic deliveries. Corrections and explicit retries remain audited.
+
+Remaining extensions from the original recommendations: consolidated multi-property packs, multilingual report fonts/templates, provider-specific email event adapters, optional messaging channels and additional ledger/settlement connectors. These are not represented as implemented metrics. Recorded stock is not inventory valuation, scheduled shifts are not attendance/payroll, and payment captures are not PSP settlements or accounting profit. High-volume financial packs remain Preliminary until reconciliation is reviewed.
+
+### Deployment and operating checklist
+
+1. Apply the additive `20261115110000_reporting_system` and `20261115110100_reporting_indexes` migrations using the advisory-lock migration runner before starting the new API.
+2. Set `REPORT_S3_BUCKET` to a dedicated private bucket. The `REPORT_S3_*` endpoint/region/credential overrides are optional; otherwise existing S3 connection settings are reused. Keep `PII_ENCRYPTION_KEY` stable and backed up; changing it without re-encryption makes existing report objects and SMTP credentials unreadable. Keep the staff and QR Admin public origins on HTTPS.
+3. In Delivery Channels, run **Test private storage**, add the owner as a recipient, and configure/test/confirm the transactional SMTP sender. Configure SPF, DKIM and DMARC with the selected provider. Recipient verification is separate from channel verification.
+4. Create and preview each desired schedule, then activate it with the intended pack, formats, outlets and eligible recipients. Email requires all recipients to be verified; in-app-only schedules can run before email is enabled.
+5. Monitor Schedules for paused/error outcomes, Report Library for generation errors and Delivery History for failed, unknown, bounced or complained deliveries. A report can be Ready while one delivery has failed. Retry only the failed recipient/channel; unknown email retries require duplication acknowledgement.
+6. A retention hold retains encrypted files for review but does not turn an expired download into a public or indefinite link. Release holds when the retention purpose ends. Cleanup failures are retried on subsequent minute ticks; report metadata and audit records remain.
+7. Roll back API/edge images if a release check fails; the reporting migrations are additive and may remain. Preserve database, object storage and encryption key backups. Never remove the report bucket or ledger data as part of rollback.
+
+The sections below retain the original reporting recommendations and roadmap for context. Where they describe future extensions, the implemented scope above takes precedence.
+
+## 1 Original foundation and gaps (before implementation)
 
 The repository already has whole-system overview and finance collectors, a finance summary CSV, shift/expense reporting, warehouse exports, BullMQ workers backed by Valkey, private object-storage integrations, audit history, and an annual financial archive. These are useful foundations, not a complete scheduled reporting product.
 

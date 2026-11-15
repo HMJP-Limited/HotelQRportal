@@ -191,6 +191,14 @@ export const STAFF_PORTAL_PAGES = [
     roles: ['property_admin'],
   },
   {
+    to: '/reports',
+    label: 'My Reports',
+    description: 'Reports explicitly shared with your account',
+    icon: 'reports',
+    group: 'Operations',
+    roles: ['manager', 'property_admin'],
+  },
+  {
     to: '/security',
     label: 'My account security',
     description: 'Password, passkeys, PIN and sessions',

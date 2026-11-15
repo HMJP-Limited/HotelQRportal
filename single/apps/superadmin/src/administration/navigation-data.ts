@@ -26,6 +26,10 @@ import {
 } from 'lucide-react';
 
 export const adminPages = {
+  'reports/library': 'Report Library',
+  'reports/schedules': 'Report Schedules',
+  'reports/deliveries': 'Delivery History',
+  'reports/channels': 'Delivery Channels',
   'settings/general': 'General Settings',
   'settings/brand': 'Logos & Brand Kit',
   'settings/currencies': 'Currency Settings',
@@ -95,6 +99,10 @@ export const workspaceItems: OwnerNavItem[] = [
   },
 ];
 const icons: Record<keyof typeof adminPages, LucideIcon> = {
+  'reports/library': FileText,
+  'reports/schedules': FileClock,
+  'reports/deliveries': Archive,
+  'reports/channels': Settings2,
   'settings/general': SlidersHorizontal,
   'settings/brand': Palette,
   'settings/currencies': CircleDollarSign,
@@ -129,6 +137,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'access/privacy': 'data requests GDPR',
 };
 export const navigationGroups = [
+  { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'settings', label: 'Settings', icon: Settings2 },
   { id: 'payments', label: 'Payment Settings', icon: CreditCard },
   { id: 'access', label: 'Access & Audit', icon: ShieldCheck },

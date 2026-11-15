@@ -4,6 +4,14 @@ import { addTenantProperty, currentTenantScope } from './tenant-context.js';
 type Where = Record<string, unknown>;
 
 const directPropertyModels = new Set([
+  'ReportSchedule',
+  'ReportRun',
+  'ReportArtifact',
+  'ReportRecipient',
+  'ReportDelivery',
+  'ReportNotification',
+  'ReportEmailChannel',
+  'ReportWebhookReceipt',
   'StaffAccessConfig',
   'ReservationHandoff',
   'Outlet',

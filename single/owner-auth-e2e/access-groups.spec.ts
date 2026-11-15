@@ -19,9 +19,10 @@ test('compares page and action access, opens group details, and downloads the fu
   const front = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
-  expect(await owner.locator('td').allTextContents()).toEqual(Array(6).fill('Allowed'));
+  expect(await owner.locator('td').allTextContents()).toEqual(Array(7).fill('Allowed'));
   expect(await front.locator('td').allTextContents()).toEqual([
     'Allowed',
+    'Restricted',
     'Restricted',
     'Restricted',
     'Restricted',
@@ -60,7 +61,7 @@ test('compares page and action access, opens group details, and downloads the fu
   const csv = await readFile((await download.path())!, 'utf8');
   expect(csv).toContain('Approve / reject expenses');
   expect(csv).toContain('Front desk');
-  expect(csv.split('\r\n')).toHaveLength(249);
+  expect(csv.split('\r\n')).toHaveLength(257);
   expect(fixture.writes).toEqual([]);
 });
 

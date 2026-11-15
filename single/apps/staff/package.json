@@ -26,7 +26,8 @@
     "react-dom": "19.2.3",
     "socket.io-client": "^4.8.3",
     "zod": "^4.6.7",
-    "@hotelqr/auth-ui": "workspace:*"
+    "@hotelqr/auth-ui": "workspace:*",
+    "@hotelqr/report-ui": "workspace:*"
   },
   "devDependencies": {
     "@tanstack/router-plugin": "^1.78.0",

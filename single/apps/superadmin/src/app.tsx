@@ -1,3 +1,4 @@
+import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
 import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
 import { SystemFinancePage } from './administration/system-finance.js';
@@ -834,6 +835,14 @@ function HotelCommandCenter({
             ) : null}
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section.startsWith('reports/') ? (
+              <ReportsPage
+                key={`${section}-${propertyId}`}
+                page={section.split('/')[1]}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
             ) : null}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}

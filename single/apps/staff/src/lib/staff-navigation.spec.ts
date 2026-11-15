@@ -15,7 +15,7 @@ describe('staff navigation access policy', () => {
     ['bar', ['/', '/kds', '/security']],
     ['waiter', ['/', '/runner', '/security']],
     ['runner', ['/', '/runner', '/security']],
-    ['manager', ['/', '/kds', '/runner', '/manager', '/finance', '/security']],
+    ['manager', ['/', '/kds', '/runner', '/manager', '/finance', '/reports', '/security']],
   ])('%s retains its existing pages', (role, expected) => {
     expect(paths(user(role as string))).toEqual(expected);
   });
@@ -27,7 +27,7 @@ describe('staff navigation access policy', () => {
     expect(visible).not.toContain('/runner');
   });
   it('only unrestricted owners inherit all pages; unknown and outlet-scoped owner roles do not', () => {
-    expect(paths(user('group_admin'))).toHaveLength(15);
+    expect(paths(user('group_admin'))).toHaveLength(16);
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
     expect(paths(user('unknown'))).toEqual(['/', '/security']);
