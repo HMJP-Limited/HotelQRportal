@@ -1,3 +1,4 @@
+import { ReportEmailError, tokenHash } from './report-mail.js';
 import { withReportComparison } from './report-comparison.js';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
@@ -408,15 +409,29 @@ export class ReportJobs implements OnModuleInit {
       const isOwner = await this.reports.permissions.ownerFor(person, run.propertyId);
       const link = `${this.reports.publicOrigin(isOwner)}/${isOwner ? 'reports/library' : 'reports'}?report=${run.id}`;
       const messageId = `<hotelqr-report-${delivery.id}@${channel.fromEmail.split('@')[1]}>`;
-      await db.reportDelivery.updateMany({ where: { id, leaseToken: token }, data: { messageId } });
+      await db.reportDelivery.updateMany({
+        where: { id, leaseToken: token },
+        data: {
+          messageId,
+          provider: channel.provider,
+          recipientAddressHash: tokenHash(person.email.trim().toLowerCase()),
+        },
+      });
+      let acceptedByProvider = false;
+      let providerMessageId: string | undefined;
       try {
-        await this.reports.mail.send(
+        providerMessageId = await this.reports.mail.send(
           channel,
           person.email,
           `${run.title} · ${run.localFrom} to ${run.localTo}`,
           `${run.title}\nPeriod: ${run.localFrom} to ${run.localTo} (${run.timeZone})\n${run.quality.toUpperCase()} · Version ${run.revision}\n\nYour report is available in HotelQR. Sign in to view and download it:\n${link}\n\nAccess is checked each time you open the report. This email contains no financial or staff detail. Manage notification preferences on your Reports page.`,
           messageId,
         );
+        acceptedByProvider = true;
+        await db.reportDelivery.updateMany({
+          where: { id, leaseToken: token },
+          data: { providerMessageId },
+        });
       } catch (error) {
         const detail = error as { code?: string; responseCode?: number; command?: string };
         const ambiguous =
@@ -425,22 +440,34 @@ export class ReportJobs implements OnModuleInit {
             (['ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'ESOCKET'].includes(detail.code ?? '') &&
               (!detail.command || detail.command === 'CONN')));
         const permanent = Boolean(detail.responseCode && detail.responseCode >= 500);
-        const status = ambiguous
+        const status = acceptedByProvider
           ? 'unknown'
-          : permanent || delivery.attempts >= 5
-            ? 'failed'
-            : 'pending';
+          : error instanceof ReportEmailError
+            ? error.deliveryState === 'pending' && delivery.attempts >= 5
+              ? 'failed'
+              : error.deliveryState
+            : ambiguous
+              ? 'unknown'
+              : permanent || delivery.attempts >= 5
+                ? 'failed'
+                : 'pending';
         await db.reportDelivery.updateMany({
           where: { id, status: 'sending', leaseToken: token },
           data: {
             status,
-            lastError: ambiguous
-              ? 'SMTP acknowledgement was lost. The message may have arrived; review before retrying.'
-              : permanent
-                ? 'The mail server rejected the recipient or sender. Correct the channel or recipient before retrying.'
-                : 'Email delivery was deferred; check the channel if retries fail.',
+            lastError:
+              status === 'unknown'
+                ? 'Email provider acknowledgement was lost. The message may have arrived; review before retrying.'
+                : status === 'failed'
+                  ? 'The email provider rejected the recipient or sender. Correct the channel or recipient before retrying.'
+                  : 'Email delivery was deferred; check the channel if retries fail.',
             nextAttemptAt: new Date(
-              Date.now() + Math.min(3600, 60 * 2 ** delivery.attempts) * 1000,
+              Date.now() +
+                Math.max(
+                  Math.min(3600, 60 * 2 ** delivery.attempts),
+                  error instanceof ReportEmailError ? error.retryAfterSeconds : 0,
+                ) *
+                  1000,
             ),
             leaseToken: null,
             leaseUntil: null,
@@ -456,6 +483,7 @@ export class ReportJobs implements OnModuleInit {
         actorType: 'system',
         propertyId: run.propertyId,
         action: 'report_delivery.accepted',
+        after: { provider: channel.provider, providerMessageId: providerMessageId ?? null },
         targetType: 'report_delivery',
         targetId: id,
       });

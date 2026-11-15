@@ -1,3 +1,4 @@
+import { nativeEmailEvent } from './report-provider-events.js';
 import {
   BadRequestException,
   ConflictException,
@@ -24,7 +25,13 @@ import {
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { ReportPermissions } from './report-permissions.js';
 import { ReportStorage, ReportCrypto } from './report-storage.js';
-import { ReportMail, verificationCode, tokenHash, equalHash } from './report-mail.js';
+import {
+  ReportMail,
+  verificationCode,
+  tokenHash,
+  equalHash,
+  encryptedProviderMap,
+} from './report-mail.js';
 import { nextOccurrences, dateWindow, localToday } from './report-calendar.js';
 import { reportMime } from './report-renderer.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -801,6 +808,11 @@ export class ReportsService {
     if (!row)
       return {
         propertyId,
+        provider: 'smtp',
+        apiKeyConfigured: false,
+        configuredApiProviders: [],
+        nativeWebhookConfigured: false,
+        nativeWebhookUrl: `${this.publicOrigin(true)}/api/v1/reports/provider-events/${propertyId}/smtp`,
         enabled: false,
         host: '',
         port: 587,
@@ -817,6 +829,8 @@ export class ReportsService {
       };
     const {
       passwordEnc,
+      apiKeysEnc,
+      nativeWebhookSecretsEnc,
       webhookSecretEnc,
       verificationHash: _verificationHash,
       verificationExpiresAt: _verificationExpiresAt,
@@ -826,6 +840,10 @@ export class ReportsService {
     } = row;
     return {
       ...safe,
+      apiKeyConfigured: Boolean(encryptedProviderMap(apiKeysEnc)[row.provider]),
+      configuredApiProviders: Object.keys(encryptedProviderMap(apiKeysEnc)),
+      nativeWebhookConfigured: Boolean(encryptedProviderMap(nativeWebhookSecretsEnc)[row.provider]),
+      nativeWebhookUrl: `${this.publicOrigin(true)}/api/v1/reports/provider-events/${propertyId}/${row.provider}`,
       passwordConfigured: Boolean(passwordEnc),
       webhookConfigured: Boolean(webhookSecretEnc),
       storageConfigured: this.storage.configured(),
@@ -840,10 +858,18 @@ export class ReportsService {
     const previous = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });
     if (previous && previous.revision !== input.revision)
       throw new ConflictException('Email settings changed. Reload before saving.');
+    const provider = input.provider ?? 'smtp';
+    const keys = encryptedProviderMap(previous?.apiKeysEnc),
+      events = encryptedProviderMap(previous?.nativeWebhookSecretsEnc);
     const changed =
       !previous ||
-      input.password ||
-      ['host', 'port', 'secure', 'fromName', 'fromEmail', 'username'].some(
+      previous.provider !== provider ||
+      Boolean(provider === 'smtp' ? input.password : input.apiKey) ||
+      [
+        'fromName',
+        'fromEmail',
+        ...(provider === 'smtp' ? ['host', 'port', 'secure', 'username'] : []),
+      ].some(
         (k) =>
           String(previous[k as keyof typeof previous]) !== String(input[k as keyof typeof input]),
       );
@@ -852,14 +878,33 @@ export class ReportsService {
       (changed || !previous?.testedAt || previous.testedRevision !== previous.revision)
     )
       throw new ConflictException('Save, test and confirm the connection before enabling email');
-    if (!input.password && !previous?.passwordEnc)
+    if (provider === 'smtp' && !input.password && !previous?.passwordEnc)
       throw new BadRequestException('An SMTP password is required');
-    const { password, revision, ...fields } = input;
+    if (provider !== 'smtp' && !input.apiKey && !keys[provider])
+      throw new BadRequestException('An API key is required for the selected email provider');
+    if (input.apiKey && provider !== 'smtp')
+      keys[provider] = this.crypto.encrypt(input.apiKey, `email-api:${propertyId}:${provider}`);
+    if (input.nativeWebhookSecret && provider !== 'smtp')
+      events[provider] = this.crypto.encrypt(
+        input.nativeWebhookSecret,
+        `email-event:${propertyId}:${provider}`,
+      );
+    const revision = input.revision;
     const data = {
-      ...fields,
-      passwordEnc: password
-        ? this.crypto.encrypt(password, `smtp:${propertyId}`)
-        : previous!.passwordEnc,
+      provider,
+      fromName: input.fromName,
+      fromEmail: input.fromEmail,
+      enabled: input.enabled,
+      host: provider === 'smtp' ? input.host : (previous?.host ?? ''),
+      port: provider === 'smtp' ? input.port : (previous?.port ?? 587),
+      secure: provider === 'smtp' ? input.secure : (previous?.secure ?? false),
+      username: provider === 'smtp' ? input.username : (previous?.username ?? ''),
+      passwordEnc:
+        provider === 'smtp' && input.password
+          ? this.crypto.encrypt(input.password, `smtp:${propertyId}`)
+          : (previous?.passwordEnc ?? ''),
+      apiKeysEnc: asJson(keys),
+      nativeWebhookSecretsEnc: asJson(events),
       ...(changed ? { testedAt: null, testedRevision: null, verificationHash: null } : {}),
       revision: previous ? { increment: 1 } : 0,
     };
@@ -890,14 +935,14 @@ export class ReportsService {
       action: 'report_email.saved',
       targetType: 'report_email_channel',
       targetId: propertyId,
-      after: { enabled: input.enabled, connectionChanged: Boolean(changed) },
+      after: { enabled: input.enabled, provider, connectionChanged: Boolean(changed) },
     });
     return this.emailChannel(actor, propertyId);
   }
   async testEmail(actor: StaffUserData, propertyId: string) {
     await this.permissions.owner(actor, propertyId);
     const row = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });
-    if (!row) throw new BadRequestException('Save the SMTP connection first');
+    if (!row) throw new BadRequestException('Save the email provider connection first');
     if (row.verificationSentAt && Date.now() - row.verificationSentAt.getTime() < 60_000)
       throw new BadRequestException('Wait one minute before sending another test');
     const code = verificationCode();
@@ -933,7 +978,7 @@ export class ReportsService {
         data: { verificationHash: null },
       });
       throw new ServiceUnavailableException(
-        'The SMTP test could not be accepted. Check the host, TLS port, credentials and permitted sender.',
+        'The email test could not be accepted. Check the selected provider, credentials and verified sender.',
       );
     }
     await this.audit.log({
@@ -946,7 +991,7 @@ export class ReportsService {
     });
     return {
       message:
-        'The test was accepted by the mail server. Enter the code received at your account email to confirm delivery.',
+        'The test was accepted by the email provider. Enter the code received at your account email to confirm delivery.',
     };
   }
   async confirmEmail(actor: StaffUserData, propertyId: string, code: string) {
@@ -1106,6 +1151,8 @@ export class ReportsService {
         attempts: true,
         lastError: true,
         messageId: true,
+        provider: true,
+        providerMessageId: true,
         createdAt: true,
         deliveredAt: true,
         run: { select: { id: true, title: true, localFrom: true, localTo: true, status: true } },
@@ -1304,6 +1351,103 @@ export class ReportsService {
             targetType: 'report_delivery',
             targetId: delivery.id,
             after: { event: event.event, eventId: event.eventId },
+          },
+        });
+      });
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+    }
+    return { received: true };
+  }
+  async providerEvent(
+    propertyId: string,
+    provider: 'resend' | 'brevo',
+    raw: Buffer,
+    headers: Record<string, unknown>,
+  ) {
+    const channel = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });
+    const encrypted = encryptedProviderMap(channel?.nativeWebhookSecretsEnc)[provider];
+    if (!encrypted) throw new ForbiddenException('Provider events are not configured');
+    const event = nativeEmailEvent(
+      provider,
+      this.crypto.decrypt(encrypted, `email-event:${propertyId}:${provider}`),
+      raw,
+      headers,
+    );
+    if (!event) return { received: true, ignored: true };
+    const reference = event.providerMessageId;
+    const variants = [
+      reference,
+      reference.replace(/^</, '').replace(/>$/, ''),
+      `<${reference.replace(/^</, '').replace(/>$/, '')}>`,
+    ];
+    const delivery = await this.db.reportDelivery.findFirst({
+      include: { recipient: { select: { verifiedEmail: true } } },
+      where: {
+        propertyId,
+        channel: 'email',
+        provider,
+        OR: [
+          { providerMessageId: { in: variants } },
+          ...(event.deliveryId ? [{ id: event.deliveryId }] : []),
+        ],
+      },
+    });
+    if (!delivery) return { received: true, ignored: true };
+    if (delivery.providerMessageId && !variants.includes(delivery.providerMessageId))
+      return { received: true, ignored: true };
+    try {
+      await this.db.$transaction(async (tx) => {
+        await tx.reportWebhookReceipt.create({ data: { propertyId, eventId: event.eventId } });
+        const states =
+          event.status === 'delivered'
+            ? ['sending', 'accepted', 'unknown']
+            : ['sending', 'accepted', 'unknown', 'delivered'];
+        await tx.reportDelivery.updateMany({
+          where: { id: delivery.id, provider, status: { in: states } },
+          data: {
+            status: event.status,
+            leaseToken: null,
+            leaseUntil: null,
+            providerMessageId: delivery.providerMessageId ?? reference,
+            ...(event.status === 'delivered'
+              ? { deliveredAt: new Date(), lastError: null }
+              : { lastError: `The email provider reported ${event.status}` }),
+          },
+        });
+        if (
+          ['bounced', 'complained'].includes(event.status) &&
+          (!event.recipientAddressHash ||
+            event.recipientAddressHash === delivery.recipientAddressHash) &&
+          delivery.recipient.verifiedEmail &&
+          delivery.recipientAddressHash ===
+            tokenHash(delivery.recipient.verifiedEmail.trim().toLowerCase())
+        ) {
+          const suppression = await tx.reportRecipient.updateMany({
+            where: { id: delivery.recipientId, verifiedEmail: delivery.recipient.verifiedEmail },
+            data: {
+              suppressedReason: event.status,
+              emailVerifiedAt: null,
+              revision: { increment: 1 },
+            },
+          });
+          if (suppression.count)
+            await tx.reportDelivery.updateMany({
+              where: { recipientId: delivery.recipientId, channel: 'email', status: 'pending' },
+              data: {
+                status: 'cancelled',
+                lastError: 'Email recipient was suppressed after a provider event',
+              },
+            });
+        }
+        await tx.auditLog.create({
+          data: {
+            actorType: 'system',
+            propertyId,
+            action: 'report_delivery.provider_event',
+            targetType: 'report_delivery',
+            targetId: delivery.id,
+            after: { provider, event: event.status, eventId: event.eventId },
           },
         });
       });

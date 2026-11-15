@@ -682,3 +682,8 @@
   flex: 1;
   min-width: 160px;
 }
+
+.rpt-page .rpt-actions > button:not(.rpt-primary) {
+  color: var(--staff-text, #162e27);
+  background: var(--staff-paper, #fff);
+}

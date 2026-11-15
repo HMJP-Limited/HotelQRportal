@@ -2797,6 +2797,27 @@ registry.registerPath({
   },
 });
 
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/reports/provider-events/{propertyId}/{provider}',
+  tags: ['Reports'],
+  summary: 'Receive Resend raw-body Svix signatures or Brevo Bearer-authenticated delivery events',
+  request: {
+    params: z.object({ propertyId: z.string().uuid(), provider: z.enum(['resend', 'brevo']) }),
+    headers: z.object({
+      authorization: z.string().optional(),
+      'svix-id': z.string().optional(),
+      'svix-timestamp': z.string().optional(),
+      'svix-signature': z.string().optional(),
+    }),
+    body: { content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+  },
+  responses: {
+    200: { description: 'Event received or already processed' },
+    403: { description: 'Invalid signature or provider authentication' },
+  },
+});
+
 export const openApiDocument = new OpenApiGeneratorV3(registry.definitions).generateDocument({
   openapi: '3.0.3',
   info: {

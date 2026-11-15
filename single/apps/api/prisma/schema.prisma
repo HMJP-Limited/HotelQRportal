@@ -1803,6 +1803,9 @@ model ReportRecipient {
 }
 
 model ReportDelivery {
+  provider String?
+  providerMessageId String?
+  recipientAddressHash String?
   id            String              @id @default(uuid())
   propertyId    String
   runId         String
@@ -1826,6 +1829,7 @@ model ReportDelivery {
   @@unique([runId, recipientId, channel])
   @@index([status, nextAttemptAt])
   @@index([propertyId, createdAt, id])
+  @@unique([propertyId, provider, providerMessageId])
   @@map("report_deliveries")
 }
 
@@ -1849,6 +1853,9 @@ model ReportNotification {
 }
 
 model ReportEmailChannel {
+  provider String @default("smtp")
+  apiKeysEnc Json?
+  nativeWebhookSecretsEnc Json?
   propertyId            String    @id
   enabled               Boolean   @default(false)
   host                  String    @default("")

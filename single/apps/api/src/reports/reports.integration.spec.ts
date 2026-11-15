@@ -7,6 +7,7 @@ import {
   REPORT_FREQUENCIES,
   ReportGenerateSchema,
   ReportScheduleSchema,
+  ReportEmailSchema,
 } from '@hotelqr/contracts';
 import { ReportsService } from './reports.service.js';
 import { ReportPermissions } from './report-permissions.js';
@@ -84,7 +85,7 @@ const input = (extra: Record<string, unknown> = {}) =>
     timeZone: 'Africa/Lagos',
     ...extra,
   });
-const send = vi.spyOn(mail, 'send').mockResolvedValue('test-message');
+const send = vi.spyOn(mail, 'send').mockImplementation(async () => `test-${randomUUID()}`);
 describe.sequential('production reporting lifecycle in an isolated database', () => {
   beforeAll(async () => {
     if (!new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test'))
@@ -493,6 +494,162 @@ describe.sequential('production reporting lifecycle in an isolated database', ()
     expect(expired.status).toBe('expired');
     expect(expired.cleanedAt).not.toBeNull();
     await expect(service.download(owner, run.id, 'csv')).rejects.toMatchObject({ status: 409 });
+  });
+  it('switches between native email providers, redacts keys and verifies each provider’s events', async () => {
+    const resendSecret = 'whsec_' + Buffer.alloc(32, 3).toString('base64'),
+      brevoSecret = 'b'.repeat(64);
+    const profile = { fromName: 'Hotel reports', fromEmail: 'reports@example.test' };
+    let current = await service.emailChannel(owner, propertyId);
+    await service.saveEmailChannel(
+      owner,
+      propertyId,
+      ReportEmailSchema.parse({
+        ...profile,
+        provider: 'resend',
+        apiKey: 'resend-test-api-key',
+        nativeWebhookSecret: resendSecret,
+        enabled: false,
+        revision: current.revision,
+      }),
+    );
+    current = await service.emailChannel(owner, propertyId);
+    expect(current).toMatchObject({
+      provider: 'resend',
+      apiKeyConfigured: true,
+      nativeWebhookConfigured: true,
+    });
+    expect(current).not.toHaveProperty('apiKeysEnc');
+    expect(current).not.toHaveProperty('nativeWebhookSecretsEnc');
+    const stored = await db.reportEmailChannel.findUniqueOrThrow({ where: { propertyId } });
+    expect(JSON.stringify(stored.apiKeysEnc)).not.toContain('resend-test-api-key');
+    expect(JSON.stringify(stored.nativeWebhookSecretsEnc)).not.toContain(resendSecret);
+    const enable = async (provider: 'resend' | 'brevo') => {
+      await db.reportEmailChannel.update({
+        where: { propertyId },
+        data: { verificationSentAt: null },
+      });
+      await service.testEmail(owner, propertyId);
+      const text = send.mock.calls.at(-1)![3];
+      await service.confirmEmail(owner, propertyId, text.match(/\b\d{8}\b/)![0]);
+      const saved = await service.emailChannel(owner, propertyId);
+      await service.saveEmailChannel(
+        owner,
+        propertyId,
+        ReportEmailSchema.parse({ ...profile, provider, enabled: true, revision: saved.revision }),
+      );
+      await db.reportRecipient.update({
+        where: { id: recipientId },
+        data: {
+          verifiedEmail: owner.email,
+          emailVerifiedAt: new Date(),
+          suppressedReason: null,
+          emailEnabled: true,
+        },
+      });
+    };
+    await enable('resend');
+    const run = await service.create(
+      owner,
+      input({ channels: ['email'], formats: ['csv'] }),
+      randomUUID(),
+    );
+    await jobs.generate(run.id);
+    const resend = await db.reportDelivery.findFirstOrThrow({
+      where: { runId: run.id, channel: 'email' },
+    });
+    await jobs.deliver(resend.id);
+    const accepted = await db.reportDelivery.findUniqueOrThrow({ where: { id: resend.id } });
+    expect(accepted).toMatchObject({
+      provider: 'resend',
+      status: 'accepted',
+      providerMessageId: expect.any(String),
+    });
+    const event = (type: string) => {
+      const body = Buffer.from(
+        JSON.stringify({
+          type,
+          data: {
+            email_id: accepted.providerMessageId,
+            to: [owner.email],
+            tags: { hotelqr_delivery_id: resend.id },
+          },
+        }),
+      );
+      const id = randomUUID(),
+        stamp = String(Math.floor(Date.now() / 1000)),
+        signature = createHmac('sha256', Buffer.alloc(32, 3))
+          .update(`${id}.${stamp}.`)
+          .update(body)
+          .digest('base64');
+      return {
+        body,
+        headers: { 'svix-id': id, 'svix-timestamp': stamp, 'svix-signature': 'v1,' + signature },
+      };
+    };
+    const delivered = event('email.delivered');
+    await expect(
+      service.providerEvent(propertyId, 'resend', delivered.body, {
+        ...delivered.headers,
+        'svix-signature': 'v1,invalid',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await service.providerEvent(propertyId, 'resend', delivered.body, delivered.headers);
+    await service.providerEvent(propertyId, 'resend', delivered.body, delivered.headers);
+    expect((await db.reportDelivery.findUniqueOrThrow({ where: { id: resend.id } })).status).toBe(
+      'delivered',
+    );
+    current = await service.emailChannel(owner, propertyId);
+    await service.saveEmailChannel(
+      owner,
+      propertyId,
+      ReportEmailSchema.parse({
+        ...profile,
+        provider: 'brevo',
+        apiKey: 'brevo-test-api-key',
+        nativeWebhookSecret: brevoSecret,
+        enabled: false,
+        revision: current.revision,
+      }),
+    );
+    expect((await service.emailChannel(owner, propertyId)).configuredApiProviders).toEqual(
+      expect.arrayContaining(['resend', 'brevo']),
+    );
+    const bounced = event('email.bounced');
+    await service.providerEvent(propertyId, 'resend', bounced.body, bounced.headers);
+    expect(
+      (await db.reportRecipient.findUniqueOrThrow({ where: { id: recipientId } })).suppressedReason,
+    ).toBe('bounced');
+    await enable('brevo');
+    const second = await service.create(
+      owner,
+      input({ channels: ['email'], formats: ['csv'] }),
+      randomUUID(),
+    );
+    await jobs.generate(second.id);
+    const brevo = await db.reportDelivery.findFirstOrThrow({
+      where: { runId: second.id, channel: 'email' },
+    });
+    await jobs.deliver(brevo.id);
+    const sent = await db.reportDelivery.findUniqueOrThrow({ where: { id: brevo.id } });
+    const body = Buffer.from(
+      JSON.stringify({
+        event: 'delivered',
+        'message-id': sent.providerMessageId,
+        email: owner.email,
+        ts_event: Math.floor(Date.now() / 1000),
+        id: 1,
+        tags: [`hotelqr_delivery_id:${brevo.id}`],
+      }),
+    );
+    await expect(
+      service.providerEvent(propertyId, 'brevo', body, { authorization: 'Bearer wrong' }),
+    ).rejects.toMatchObject({ status: 403 });
+    await service.providerEvent(propertyId, 'brevo', body, {
+      authorization: `Bearer ${brevoSecret}`,
+    });
+    expect((await db.reportDelivery.findUniqueOrThrow({ where: { id: brevo.id } })).status).toBe(
+      'delivered',
+    );
   });
   it('tenant middleware bounds all report models', async () => {
     await runWithTenantScope([foreignId], async () => {
