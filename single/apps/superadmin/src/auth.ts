@@ -1,3 +1,4 @@
+import { clearReportLink } from '@hotelqr/report-ui/report-link';
 export interface HotelSuperAdminIdentity {
   id: string;
   email: string;
@@ -57,6 +58,7 @@ export function clearOwnerSession() {
 }
 
 export async function revokeOwnerSession() {
+  clearReportLink('owner');
   clearOwnerSession();
   await fetch('/api/v1/auth/logout', {
     method: 'POST',

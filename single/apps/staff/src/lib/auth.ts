@@ -1,3 +1,4 @@
+import { clearReportLink } from '@hotelqr/report-ui/report-link';
 export interface StaffIdentity {
   id: string;
   email: string;
@@ -62,6 +63,7 @@ export function clearSession() {
 }
 
 export async function revokeSession() {
+  clearReportLink('staff');
   clearSession();
   await fetch('/api/v1/auth/logout', {
     method: 'POST',

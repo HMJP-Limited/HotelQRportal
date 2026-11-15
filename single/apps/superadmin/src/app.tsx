@@ -1,3 +1,4 @@
+import { consumeReportLink, rememberReportLink } from '@hotelqr/report-ui/report-link';
 import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
 import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
@@ -118,6 +119,9 @@ function OwnerAccess({
 }: {
   onAuthenticated: (identity: HotelSuperAdminIdentity) => void;
 }) {
+  useEffect(() => {
+    rememberReportLink('owner');
+  }, []);
   const [createdEmail, setCreatedEmail] = useState('');
   const setup = useQuery({
     queryKey: ['hotel-owner-setup'],
@@ -474,7 +478,7 @@ function OwnerLogin({
         setRecoveryCodes(body.recoveryCodes);
         return;
       }
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', consumeReportLink('owner') ?? '/');
       onAuthenticated(body.user);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sign-in failed');
@@ -501,7 +505,7 @@ function OwnerLogin({
           onClick={() => {
             const identity = ownerIdentity();
             if (identity) {
-              window.history.replaceState({}, '', '/');
+              window.history.replaceState({}, '', consumeReportLink('owner') ?? '/');
               onAuthenticated(identity);
             }
           }}
