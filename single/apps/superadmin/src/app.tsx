@@ -26,6 +26,7 @@ import { OwnerHeader } from './administration/header.js';
 import { adminPages, type OwnerSection as Section } from './administration/navigation-data.js';
 import { OwnerAccountSecurity } from './administration/account-security.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
+import { AccessGroupsPage } from './administration/access-groups.js';
 import { TeamPage } from './administration/team.js';
 import { AuditPage } from './administration/audit.js';
 import { PrivacyPage } from './administration/privacy.js';
@@ -834,6 +835,7 @@ function HotelCommandCenter({
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section === 'settings/qr-designs' ? (
               <QrCardDesignsPage

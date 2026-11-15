@@ -1,0 +1,135 @@
+import { test, expect } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { readFile } from 'node:fs/promises';
+import { adminFixture } from './administration-fixture.js';
+
+test('compares page and action access, opens group details, and downloads the full matrix', async ({
+  page,
+}) => {
+  const fixture = await adminFixture(page);
+  await page.goto('/access/groups');
+  await expect(
+    page.getByRole('heading', { name: 'Staff Access Groups', exact: true }),
+  ).toBeVisible();
+  const table = page.getByRole('table');
+  await expect(table.getByRole('row')).toHaveCount(9);
+  const owner = table
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: 'View Hotel owner access details' }) });
+  const front = table
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
+  expect(await owner.locator('td').allTextContents()).toEqual(Array(6).fill('Allowed'));
+  expect(await front.locator('td').allTextContents()).toEqual([
+    'Allowed',
+    'Restricted',
+    'Restricted',
+    'Restricted',
+    'Restricted',
+    'Allowed',
+  ]);
+  await page.getByRole('button', { name: 'Management & admin', exact: true }).click();
+  const rows = table.locator('tbody tr');
+  expect((await rows.nth(0).locator('td').allTextContents()).at(-1)).toBe('Allowed');
+  expect((await rows.nth(1).locator('td').allTextContents()).at(-1)).toBe('Restricted');
+  await page.getByRole('button', { name: 'Key actions', exact: true }).click();
+  const bar = table
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: 'View Bar team access details' }) });
+  expect((await bar.locator('td').allTextContents()).slice(0, 2)).toEqual([
+    'Restricted',
+    'Allowed',
+  ]);
+  await page.getByRole('button', { name: 'View Bar team access details' }).click();
+  const drawer = page.getByRole('dialog', { name: 'Bar team access', exact: true });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText('whole-order acceptance and progression are restricted');
+  await expect(drawer.getByRole('heading', { name: /Staff pages/ })).toContainText('3');
+  await page.keyboard.press('Escape');
+  await expect(drawer).not.toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Bar team access details' })).toBeFocused();
+  await page.getByRole('searchbox', { name: 'Search access groups' }).fill('front_desk');
+  await expect(table.locator('tbody tr')).toHaveCount(1);
+  await page.getByRole('searchbox', { name: 'Search access groups' }).fill('no-such-role');
+  await expect(page.getByRole('heading', { name: 'No groups match your search' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download full matrix' }).click();
+  const download = await downloaded;
+  expect(download.suggestedFilename()).toBe('hotelqr-staff-access-groups.csv');
+  const csv = await readFile((await download.path())!, 'utf8');
+  expect(csv).toContain('Approve / reject expenses');
+  expect(csv).toContain('Front desk');
+  expect(csv.split('\r\n')).toHaveLength(249);
+  expect(fixture.writes).toEqual([]);
+});
+
+test('table, group panel and navigation remain usable across screen sizes', async ({ page }) => {
+  test.setTimeout(120_000);
+  await adminFixture(page);
+  for (const width of [320, 390, 768, 1024, 1440, 1920, 844]) {
+    await page.setViewportSize({ width, height: width === 844 ? 390 : 900 });
+    await page.goto('/access/groups');
+    await expect(
+      page.getByRole('heading', { name: 'Staff Access Groups', exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+    const scroller = page.getByRole('region', { name: 'Staff access comparison table' });
+    await page
+      .getByRole('button', { name: 'View Hotel owner access details' })
+      .scrollIntoViewIfNeeded();
+    await scroller.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await expect(
+      page.getByRole('button', { name: 'View Hotel owner access details' }),
+    ).toBeInViewport();
+    await page.getByRole('button', { name: 'View Front desk access details' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Front desk access', exact: true });
+    await expect(drawer).toBeVisible();
+    expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(drawer).toContainText('no dedicated finance or manager page');
+    await page.keyboard.press('Escape');
+    await page
+      .getByRole('button', { name: 'Daily operations', exact: true })
+      .scrollIntoViewIfNeeded();
+    if ([390, 1440].includes(width)) {
+      expect(
+        (
+          await new AxeBuilder({ page })
+            .include('.access-studio-page')
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+            .analyze()
+        ).violations,
+      ).toEqual([]);
+      await scroller.evaluate((el) => {
+        el.scrollTop = 0;
+        el.scrollLeft = 0;
+      });
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement)?.blur();
+        window.scrollTo(0, 0);
+      });
+      await page.screenshot({ path: `/tmp/hotelqr-access-groups-${width}.png` });
+    }
+  }
+});
+
+test('the admin menu and access navigation link to the reference page', async ({ page }) => {
+  await adminFixture(page);
+  await page.goto('/access/security');
+  if (page.viewportSize()!.width < 700) {
+    await page.getByRole('combobox', { name: 'Access & Audit page' }).selectOption('access/groups');
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Access and audit pages' })
+      .getByRole('link', { name: 'Staff Access Groups', exact: true })
+      .click();
+  }
+  await expect(page).toHaveURL(/\/access\/groups$/);
+  await expect(
+    page.getByRole('heading', { name: 'Staff Access Groups', exact: true }),
+  ).toBeVisible();
+});

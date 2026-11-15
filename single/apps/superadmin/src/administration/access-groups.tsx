@@ -1,0 +1,410 @@
+import { useState } from 'react';
+import {
+  Check,
+  Download,
+  ExternalLink,
+  Layers3,
+  LockKeyhole,
+  Search,
+  ShieldCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  STAFF_ACCESS_GROUPS,
+  STAFF_PORTAL_PAGES,
+  STAFF_ACTION_ACCESS,
+  canOpenStaffPage,
+  canPerformStaffAction,
+  staffGroupIdentity,
+  type StaffAccessRole,
+  type StaffPortalPage,
+} from '@hotelqr/contracts';
+import { AccessPage, AccessMetric, type AccessNavigation } from './access-ui.js';
+import { AdminDialog } from './dialog.js';
+import './access-groups.css';
+
+type Group = (typeof STAFF_ACCESS_GROUPS)[number];
+type Column = {
+  id: string;
+  label: string;
+  allowed: (role: StaffAccessRole) => boolean;
+  detail?: string;
+};
+const pageColumn = (path: StaffPortalPage['to'], label?: string): Column => {
+  const page = STAFF_PORTAL_PAGES.find((p) => p.to === path)!;
+  return {
+    id: path,
+    label: label ?? page.label,
+    allowed: (role) => canOpenStaffPage(staffGroupIdentity(role), page),
+  };
+};
+const ownerColumn: Column = {
+  id: 'admin',
+  label: 'QR Admin',
+  allowed: (role) => role === 'group_admin',
+  detail:
+    'Staff management, hotel settings, payment settings, access controls and audit history. Requires owner access without an outlet restriction.',
+};
+const views = {
+  operations: {
+    label: 'Daily operations',
+    columns: [
+      pageColumn('/'),
+      pageColumn('/kds'),
+      pageColumn('/runner'),
+      pageColumn('/manager'),
+      pageColumn('/finance'),
+      pageColumn('/security', 'Own security'),
+    ],
+  },
+  management: {
+    label: 'Management & admin',
+    columns: [
+      pageColumn('/management/outlets'),
+      pageColumn('/management/destinations'),
+      pageColumn('/management/dishes', 'Product catalogue'),
+      pageColumn('/management/outlet-menu'),
+      pageColumn('/restaurant'),
+      pageColumn('/management/qr-cards'),
+      ownerColumn,
+    ],
+  },
+  actions: {
+    label: 'Key actions',
+    columns: [
+      'acceptOrder',
+      'updateItemStatus',
+      'claimOrder',
+      'requestAction',
+      'approve',
+      'decideExpense',
+    ].map((id): Column => {
+      const action = STAFF_ACTION_ACCESS.find((a) => a.id === id)!;
+      return {
+        id,
+        label: action.label,
+        detail: action.note,
+        allowed: (role) => canPerformStaffAction(staffGroupIdentity(role), action),
+      };
+    }),
+  },
+};
+function AccessValue({ allowed }: { allowed: boolean }) {
+  return (
+    <span className={`ag-permission ${allowed ? 'ag-permission--yes' : ''}`}>
+      {allowed ? <Check aria-hidden="true" /> : <X aria-hidden="true" />}
+      {allowed ? 'Allowed' : 'Restricted'}
+    </span>
+  );
+}
+function csvCell(value: string) {
+  const safe = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+function downloadMatrix() {
+  const rows = [['Access group', 'Role', 'Area', 'Page or action', 'Access', 'Scope', 'Notes']];
+  for (const group of STAFF_ACCESS_GROUPS) {
+    const identity = staffGroupIdentity(group.role);
+    for (const page of STAFF_PORTAL_PAGES)
+      rows.push([
+        group.name,
+        group.role,
+        'Staff page',
+        page.label,
+        canOpenStaffPage(identity, page) ? 'Allowed' : 'Restricted',
+        group.scope,
+        'Page visibility; scoped API permissions still apply.',
+      ]);
+    for (const action of STAFF_ACTION_ACCESS)
+      rows.push([
+        group.name,
+        group.role,
+        'API action',
+        action.label,
+        canPerformStaffAction(identity, action) ? 'Allowed' : 'Restricted',
+        group.scope,
+        action.note,
+      ]);
+    rows.push([
+      group.name,
+      group.role,
+      'Admin portal',
+      'QR Admin',
+      ownerColumn.allowed(group.role) ? 'Allowed' : 'Restricted',
+      group.scope,
+      ownerColumn.detail!,
+    ]);
+  }
+  const url = URL.createObjectURL(
+    new Blob(['\ufeff' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], {
+      type: 'text/csv;charset=utf-8',
+    }),
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'hotelqr-staff-access-groups.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) {
+  const [view, setView] = useState<keyof typeof views>('operations');
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<Group | null>(null);
+  const query = search.trim().toLocaleLowerCase();
+  const groups = STAFF_ACCESS_GROUPS.filter((group) =>
+    `${group.name} ${group.role} ${group.description} ${group.category}`
+      .toLocaleLowerCase()
+      .includes(query),
+  );
+  const columns = views[view].columns;
+  return (
+    <AccessPage
+      title="Staff Access Groups"
+      description="Compare the pages and workflow permissions available to every staff group. Choose the right access before assigning a role."
+      section="access/groups"
+      navigate={navigate}
+    >
+      <div className="ag-intro">
+        <div>
+          <span className="ag-reference">
+            <ShieldCheck aria-hidden="true" /> Built-in access reference
+          </span>
+          <p>
+            Use the comparison below, then open a group for its full page list, action permissions
+            and scope.
+          </p>
+        </div>
+        <div className="ag-actions">
+          <button className="policy-secondary" type="button" onClick={downloadMatrix}>
+            <Download aria-hidden="true" /> Download full matrix
+          </button>
+          <a
+            className="policy-primary"
+            href="/access/staff"
+            onClick={(e) => {
+              if (navigate && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+                e.preventDefault();
+                navigate('access/staff');
+              }
+            }}
+          >
+            Manage staff <ExternalLink aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+      <div className="access-metrics access-metrics--three">
+        <AccessMetric
+          icon={Users}
+          label="Access groups"
+          value={STAFF_ACCESS_GROUPS.length}
+          detail="Built-in roles with defined responsibilities"
+        />
+        <AccessMetric
+          icon={Layers3}
+          label="Staff pages"
+          value={STAFF_PORTAL_PAGES.length}
+          detail="Shared with the staff portal navigation"
+        />
+        <AccessMetric
+          icon={LockKeyhole}
+          label="QR Admin access"
+          value="Owner only"
+          detail="Staff roles do not grant entry to QR Admin"
+        />
+      </div>
+      <section className="ag-panel" aria-labelledby="ag-table-title">
+        <header className="ag-panel-header">
+          <div>
+            <h2 id="ag-table-title">Access comparison</h2>
+            <p>Read-only reference. Role assignments are managed in Staff Management.</p>
+          </div>
+          <label className="ag-search">
+            <Search aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="Search access groups"
+              placeholder="Search groups or roles…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+        </header>
+        <div className="ag-toolbar">
+          <div className="ag-views" role="group" aria-label="Access comparison view">
+            {Object.entries(views).map(([id, option]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => setView(id as keyof typeof views)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <span role="status">
+            {groups.length} of {STAFF_ACCESS_GROUPS.length} groups
+          </span>
+        </div>
+        <p className="ag-scroll-hint" id="ag-table-help">
+          Scroll the table sideways to compare every permission. The group name stays visible.
+        </p>
+        <div
+          className="ag-table-scroll"
+          role="region"
+          aria-label="Staff access comparison table"
+          tabIndex={0}
+          aria-describedby="ag-table-help"
+        >
+          <table className="ag-table">
+            <caption className="ag-sr-only">
+              {views[view].label}: access for each built-in staff role
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Access group</th>
+                {columns.map((column) => (
+                  <th scope="col" key={column.id} title={column.detail}>
+                    {column.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => (
+                <tr key={group.role}>
+                  <th scope="row">
+                    <button
+                      className="ag-group-link"
+                      type="button"
+                      onClick={() => setSelected(group)}
+                      aria-label={`View ${group.name} access details`}
+                    >
+                      <strong>{group.name}</strong>
+                      <code>{group.role}</code>
+                      <span>View details →</span>
+                    </button>
+                  </th>
+                  {columns.map((column) => (
+                    <td key={column.id}>
+                      <AccessValue allowed={column.allowed(group.role)} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!groups.length && (
+          <div className="ag-empty">
+            <Search aria-hidden="true" />
+            <h3>No groups match your search</h3>
+            <p>Try a role such as manager, kitchen or front desk.</p>
+            <button className="policy-secondary" type="button" onClick={() => setSearch('')}>
+              Clear search
+            </button>
+          </div>
+        )}
+        <footer className="ag-table-footer">
+          <span>
+            <Check aria-hidden="true" /> Allowed within assigned scope
+          </span>
+          <span>
+            <X aria-hidden="true" /> Not granted by this group alone
+          </span>
+        </footer>
+      </section>
+      <div className="ag-guidance">
+        <section>
+          <h2>Pages and actions are separate</h2>
+          <p>
+            Opening a page does not grant every action on it. For example, bar staff can update
+            preparation items but cannot accept whole orders. Open a group to review the
+            action-level limits.
+          </p>
+        </section>
+        <section>
+          <h2>Access follows the assignment</h2>
+          <p>
+            Property and outlet restrictions still apply. Multiple roles contribute permissions only
+            within their assigned scope. An outlet-restricted group_admin assignment is not
+            hotel-owner access.
+          </p>
+        </section>
+        <section>
+          <h2>Protected administration</h2>
+          <p>
+            Hotel settings, payment settings, staff access and audit history are in QR Admin.
+            Personal account security is available to every signed-in staff member for their own
+            account.
+          </p>
+        </section>
+      </div>
+      {selected && <GroupDetails group={selected} close={() => setSelected(null)} />}
+    </AccessPage>
+  );
+}
+function GroupDetails({ group, close }: { group: Group; close: () => void }) {
+  const identity = staffGroupIdentity(group.role);
+  const pages = STAFF_PORTAL_PAGES.filter((page) => canOpenStaffPage(identity, page));
+  return (
+    <AdminDialog title={`${group.name} access`} close={close} drawer>
+      <div className="ag-detail">
+        <span className="ag-reference">
+          {group.category} · <code>{group.role}</code>
+        </span>
+        <p>{group.description}</p>
+        <section className="ag-scope">
+          <h3>Assignment scope</h3>
+          <p>{group.scope}</p>
+          <p>
+            This describes one role on an active account. It is not a simulation of an individual’s
+            combined assignments.
+          </p>
+        </section>
+        <section>
+          <h3>
+            Staff pages <span className="ag-count">{pages.length}</span>
+          </h3>
+          <ul className="ag-page-list">
+            {pages.map((page) => (
+              <li key={page.to}>
+                <Check aria-hidden="true" />
+                <span>
+                  {page.label}
+                  <small>{page.description}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h3>Workflow permissions</h3>
+          <p className="ag-muted">
+            API permissions below remain subject to scope, ownership, status and any required
+            approvals. Some API actions have no dedicated page for this group.
+          </p>
+          <dl className="ag-action-list">
+            {STAFF_ACTION_ACCESS.map((action) => (
+              <div key={action.id}>
+                <dt>
+                  {action.label}
+                  <small>{action.note}</small>
+                </dt>
+                <dd>
+                  <AccessValue allowed={canPerformStaffAction(identity, action)} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section className="ag-scope">
+          <h3>QR Admin portal</h3>
+          <AccessValue allowed={ownerColumn.allowed(group.role)} />
+          <p>{ownerColumn.detail}</p>
+        </section>
+      </div>
+    </AdminDialog>
+  );
+}
