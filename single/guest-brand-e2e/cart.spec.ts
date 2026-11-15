@@ -56,6 +56,16 @@ test('cart and editor preserve all designs at seven viewports with readable tota
       await expect(page.getByRole('heading', { name: 'Cart', exact: true })).toBeVisible();
       await expect(page.locator('.guest-cart-line')).toHaveCount(2);
       expect(
+        await page
+          .locator('.guest-cart-line')
+          .first()
+          .evaluate(
+            (el) =>
+              el.querySelector('.commerce-item-photo')!.getBoundingClientRect().right + 8 <=
+              el.querySelector('.cart-line__body')!.getBoundingClientRect().left,
+          ),
+      ).toBe(true);
+      expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         design + ' ' + width,
       ).toBe(true);
