@@ -1,4 +1,5 @@
 import { consumeReportLink, rememberReportLink } from '@hotelqr/report-ui/report-link';
+import { EmailSettingsPage } from './administration/notification-email.js';
 import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
 import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
@@ -840,6 +841,9 @@ function HotelCommandCenter({
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'notifications/email' ? (
+              <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
             {section.startsWith('reports/') ? (
               <ReportsPage
                 key={`${section}-${propertyId}`}
@@ -953,6 +957,10 @@ function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) 
 
 function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path === 'reports/channels') {
+    window.history.replaceState({}, '', '/notifications/email');
+    return 'notifications/email';
+  }
   if (path in adminPages) return path as keyof typeof adminPages;
   const value = path.split('/')[0];
   return ['operations', 'team', 'finance', 'configuration', 'audit'].includes(value ?? '')

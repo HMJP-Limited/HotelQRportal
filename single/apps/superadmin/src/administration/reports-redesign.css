@@ -1,0 +1,336 @@
+.owner-page.rpt-workspace {
+  display: block;
+  gap: 0;
+  --staff-brand: #17624d;
+  --staff-on-brand: #fff;
+  --staff-text: #15352d;
+  --staff-muted: #536b62;
+  --staff-paper: #fff;
+  --staff-subtle: #f3f7f4;
+  --staff-line: #dce6e0;
+  max-width: 1640px;
+  padding: clamp(20px, 3vw, 44px);
+}
+.rpt-workspace .rpt-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin: 0 0 28px;
+}
+.rpt-workspace .rpt-hero > div:first-child {
+  max-width: 680px;
+  min-width: 0;
+}
+.rpt-workspace .rpt-hero h1 {
+  font: 650 clamp(27px, 2.5vw, 38px)/1.2 var(--font-ui, Inter, sans-serif);
+  letter-spacing: -1.2px;
+  margin: 14px 0 12px;
+}
+.rpt-workspace .rpt-hero p {
+  font-size: 13px;
+  line-height: 1.8;
+  margin: 0;
+  max-width: 64ch;
+}
+.rpt-workspace .rpt-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--staff-brand);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+.rpt-workspace .rpt-hero-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rpt-workspace .rpt-scope {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--staff-muted);
+  max-width: 240px;
+}
+.rpt-scope > span {
+  width: 7px;
+  height: 7px;
+  background: #27956a;
+  box-shadow: 0 0 0 4px #e3f3eb;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.rpt-workspace .rpt-tabs {
+  padding: 6px;
+  gap: 4px;
+  border: 1px solid var(--rpt-border);
+  background: #eaf0ec;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 28px;
+}
+.rpt-workspace .rpt-tabs .rpt-button {
+  border: 0;
+  background: transparent;
+  color: var(--staff-muted);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 44px;
+  padding: 10px;
+}
+.rpt-workspace .rpt-tabs a[aria-current='page'] {
+  background: #fff;
+  color: #174b3b;
+  box-shadow: 0 2px 6px #132e2310;
+}
+.rpt-workspace .rpt-schedule-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.rpt-workspace .rpt-schedule-grid .rpt-card {
+  border-radius: 12px;
+  background: #f9fbfa;
+  box-shadow: inset 0 3px #c3d8cc;
+  padding: 22px;
+}
+.rpt-workspace .rpt-schedule-grid .rpt-card h3 {
+  font:
+    650 17px/1.5 Inter,
+    sans-serif;
+  letter-spacing: -0.3px;
+  margin: 20px 0 6px;
+}
+.rpt-workspace .rpt-schedule-grid dl {
+  font-size: 12px;
+  gap: 12px;
+  margin: 22px 0;
+}
+.rpt-workspace .rpt-schedule-grid dt {
+  font-size: 11px;
+}
+.rpt-workspace .rpt-schedule-grid dd {
+  font-weight: 500;
+  text-align: right;
+}
+.rpt-workspace .rpt-schedule-grid .rpt-actions {
+  border-top: 1px solid var(--rpt-border);
+  padding-top: 16px;
+  gap: 8px;
+}
+.rpt-workspace .rpt-calendar summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: 30px;
+  flex-wrap: wrap;
+}
+.rpt-workspace .rpt-calendar summary span {
+  font-size: 11px;
+  color: var(--staff-muted);
+  font-weight: 400;
+  margin-inline-start: auto;
+}
+.rpt-workspace .rpt-calendar[open] .rpt-check-grid {
+  margin-top: 24px;
+}
+.rpt-workspace .rpt-calendar .rpt-check-grid > div {
+  padding: 16px;
+  background: #f3f7f4;
+  border-radius: 10px;
+}
+.rpt-workspace .rpt-calendar h3 {
+  font:
+    600 13px Inter,
+    sans-serif;
+  margin: 0 0 8px;
+}
+.rpt-workspace .rpt-calendar p {
+  font-size: 12px;
+}
+.rpt-workspace .rpt-storage h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rpt-workspace .rpt-guidance {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 24px;
+  background: #eaf3ed;
+  border: 1px solid #d5e5d9;
+  border-radius: 14px;
+  margin-top: 24px;
+}
+.rpt-workspace .rpt-guidance > svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  color: #27634b;
+  margin-top: 3px;
+}
+.rpt-workspace .rpt-guidance h2 {
+  font:
+    600 15px/1.6 Inter,
+    sans-serif;
+  margin: 0 0 6px;
+}
+.rpt-workspace .rpt-guidance p {
+  font-size: 12px;
+  max-width: 95ch;
+  margin: 0 0 12px;
+}
+.rpt-workspace .rpt-guidance a {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: #1b5c40;
+  font-size: 12px;
+  font-weight: 600;
+}
+.rpt-workspace .rpt-setup-path {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0 0 26px;
+}
+.rpt-workspace .rpt-setup-path > div {
+  padding: 20px;
+  display: flex;
+  gap: 12px;
+  background: #fff;
+  border: 1px solid var(--rpt-border);
+  border-radius: 12px;
+}
+.rpt-workspace .rpt-setup-path svg {
+  color: #21654e;
+  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+  margin-top: 2px;
+}
+.rpt-workspace .rpt-setup-path strong {
+  font-size: 12px;
+}
+.rpt-workspace .rpt-setup-path p {
+  font-size: 11px;
+  margin: 8px 0 0;
+}
+.rpt-workspace .rpt-delivery-card {
+  padding: 0;
+  overflow: hidden;
+}
+.rpt-workspace .rpt-delivery-card > .rpt-toolbar {
+  padding: 24px;
+  margin: 0;
+  border-bottom: 1px solid var(--rpt-border);
+}
+.rpt-workspace .rpt-delivery-card .rpt-pagination {
+  padding: 18px 24px;
+  margin: 0;
+  border-top: 1px solid var(--rpt-border);
+}
+.rpt-workspace .rpt-delivery-card .rpt-toolbar p {
+  font-size: 12px;
+  max-width: 70ch;
+}
+.rpt-workspace .rpt-delivery-card .rpt-toolbar label {
+  min-width: 170px;
+}
+.rpt-workspace .rpt-delivery-card .rpt-table-scroll {
+  max-height: 620px;
+}
+.rpt-workspace .rpt-email-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
+  gap: 24px;
+}
+.rpt-workspace .rpt-form > fieldset {
+  background: #f8faf8;
+}
+.rpt-workspace .rpt-form > .rpt-actions {
+  position: sticky;
+  bottom: -24px;
+  background: #fff;
+  padding: 18px 0;
+  margin: 0;
+  border-top: 1px solid var(--rpt-border);
+  z-index: 1;
+}
+.rpt-workspace .rpt-form > p {
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .rpt-workspace .rpt-hero {
+    align-items: flex-start;
+  }
+  .rpt-workspace .rpt-hero-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .rpt-workspace .rpt-setup-path {
+    gap: 10px;
+  }
+  .rpt-workspace .rpt-setup-path > div {
+    padding: 16px;
+  }
+}
+@media (max-width: 700px) {
+  .rpt-workspace .rpt-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+  }
+  .rpt-workspace .rpt-hero-actions {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .rpt-workspace .rpt-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rpt-workspace .rpt-calendar summary span {
+    width: 100%;
+    margin: 0;
+  }
+  .rpt-workspace .rpt-setup-path {
+    grid-template-columns: 1fr;
+  }
+  .rpt-workspace .rpt-setup-path > div {
+    padding: 16px;
+  }
+  .rpt-workspace .rpt-setup-path p {
+    margin-top: 4px;
+  }
+  .rpt-workspace .rpt-guidance {
+    padding: 18px;
+  }
+  .rpt-workspace .rpt-form > .rpt-actions {
+    bottom: -16px;
+  }
+}
+.rpt-workspace .rpt-schedule-filters {
+  margin: 0 0 24px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+.rpt-workspace .rpt-summary > section {
+  gap: 10px;
+}
+.rpt-workspace .rpt-summary strong {
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+@media (max-width: 640px) {
+  .rpt-workspace .rpt-schedule-filters {
+    grid-template-columns: 1fr;
+  }
+}
