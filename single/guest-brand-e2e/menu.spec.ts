@@ -225,6 +225,19 @@ test('paused, hidden-feature, currency-error and preference-retry states remain 
   expect(
     await page.locator('.guest-basket-bar').evaluate((el) => getComputedStyle(el).position),
   ).toBe('static');
+  // Let the first page finish its preference sync before resetting the API fixture.
+  // Otherwise its late keepalive request can consume the next page's injected failure.
+  await expect
+    .poll(async () => {
+      const requests = await (
+        await page.request.get('http://127.0.0.1:3311/fixture/requests')
+      ).json();
+      return requests.some((request: { path: string }) =>
+        request.path.endsWith('/session/preferences'),
+      );
+    })
+    .toBe(true);
+  await page.goto('about:blank');
   await configure(page, { failCurrency: true, failPreferences: true });
   await page.goto('/menu');
   await expect(page.locator('.menu-preference-error')).toBeVisible();
