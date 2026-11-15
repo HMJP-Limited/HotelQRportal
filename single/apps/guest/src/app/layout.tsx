@@ -13,6 +13,7 @@ import { guestPublicBrandFor, guestPublicAppearance } from './lib/public-brandin
 import { PwaRegistrar } from './pwa-registrar';
 import './guest-designs.css';
 import './guest-entry.css';
+import './guest-menu.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const context = await guestBrandContext();

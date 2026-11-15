@@ -1,9 +1,7 @@
 import type { NextRequest } from 'next/server';
+import { allowedGuestPath } from '../../lib/guest-proxy-policy';
 
 export const dynamic = 'force-dynamic';
-
-const allowedPath =
-  /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/(?:preferences|language|currency)|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
 
 type RouteContext = { params: Promise<{ path: string[] }> };
 
@@ -25,7 +23,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
 async function proxy(request: NextRequest, pathParts: string[]) {
   const path = pathParts.map(encodeURIComponent).join('/');
-  if (!allowedPath.test(path)) {
+  if (!allowedGuestPath(path, request.method)) {
     return Response.json(
       { error: { code: 'NOT_FOUND', message: 'Route not found' } },
       { status: 404 },

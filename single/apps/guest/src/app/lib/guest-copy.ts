@@ -12,6 +12,13 @@ const english = {
   room: 'Room',
   table: 'Table',
   filters: 'Filters',
+  closeFilters: 'Close filters',
+  filterGuidance: 'Choose dietary preferences and hide dishes with listed allergens.',
+  ingredientGuidance: 'Check dish details for ingredients and preparation notes.',
+  activeFilters: 'Active filters',
+  clearFilters: 'Clear filters',
+  resetMenu: 'Reset menu',
+  menuPreferences: 'Menu preferences',
   categories: 'Menu categories',
   allItems: 'All',
   more: 'More',
@@ -52,6 +59,7 @@ const english = {
 };
 
 const pidgin: typeof english = {
+  ...english,
   referencePhotos: 'Example photos',
   photoCredits: 'Who take the photos',
   menu: 'Food menu',
@@ -117,6 +125,14 @@ export function guestCopy(language: LanguageTag): GuestCopy {
       room: 'الغرفة',
       table: 'الطاولة',
       filters: 'التصفية',
+      closeFilters: 'إغلاق التصفية',
+      filterGuidance:
+        'اختر تفضيلاتك الغذائية وأخفِ الأطباق التي تحتوي على مسببات الحساسية المدرجة.',
+      ingredientGuidance: 'راجع تفاصيل الطبق للمكونات وملاحظات التحضير.',
+      activeFilters: 'التصفية النشطة',
+      clearFilters: 'مسح التصفية',
+      resetMenu: 'إعادة ضبط القائمة',
+      menuPreferences: 'تفضيلات القائمة',
       categories: 'أقسام القائمة',
       allItems: 'الكل',
       more: 'المزيد',
@@ -141,4 +157,34 @@ export function guestCopy(language: LanguageTag): GuestCopy {
       noItems: 'لا توجد أطباق تطابق هذه التصفية حالياً.',
     };
   return language === 'pcm' ? pidgin : english;
+}
+
+export function menuTagLabel(tag: string, language: LanguageTag) {
+  const arabic: Record<string, string> = {
+    vegan: 'نباتي صرف',
+    vegetarian: 'نباتي',
+    halal: 'حلال',
+    kosher: 'كوشير',
+    gluten_free: 'خالٍ من الغلوتين',
+    nut_free: 'خالٍ من المكسرات',
+    dairy_free: 'خالٍ من الألبان',
+    gluten: 'الغلوتين',
+    crustaceans: 'القشريات',
+    eggs: 'البيض',
+    fish: 'السمك',
+    peanuts: 'الفول السوداني',
+    soybeans: 'الصويا',
+    milk: 'الحليب',
+    tree_nuts: 'المكسرات',
+    celery: 'الكرفس',
+    mustard: 'الخردل',
+    sesame: 'السمسم',
+    sulphites: 'الكبريتيت',
+    lupin: 'الترمس',
+    molluscs: 'الرخويات',
+    wheat: 'القمح',
+  };
+  return language === 'ar' && arabic[tag]
+    ? arabic[tag]
+    : tag.replaceAll('_', ' ').replace(/^./, (value) => value.toUpperCase());
 }

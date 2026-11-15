@@ -1,3 +1,4 @@
+import { menuFixture } from './guest-menu-fixture.mjs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 const propertyId = '11111111-1111-4111-8111-111111111111',
@@ -50,8 +51,10 @@ const defaults = {
   },
 };
 let appearance = { ...defaults };
+const handleMenu = menuFixture(context);
 const server = createServer((req, res) => {
   res.setHeader('content-type', 'application/json');
+  if (handleMenu(req, res)) return;
   if (req.url === '/fixture/appearance' && req.method === 'POST') {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
