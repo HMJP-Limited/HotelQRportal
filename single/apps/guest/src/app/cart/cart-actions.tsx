@@ -67,6 +67,7 @@ export function CartActions({
       const updated = CartResponseSchema.parse(
         await guestClient(`cart/items/${itemId}`, {
           method: body ? 'PATCH' : 'DELETE',
+          signal: AbortSignal.timeout(15000),
           ...(body ? { body: JSON.stringify(body) } : {}),
         }),
       );
@@ -101,7 +102,9 @@ export function CartActions({
     setError('');
     setStatus('');
     try {
-      const updated = CartResponseSchema.parse(await guestClient('cart'));
+      const updated = CartResponseSchema.parse(
+        await guestClient('cart', { signal: AbortSignal.timeout(15000) }),
+      );
       setCart(updated);
       setStale(false);
       setValidation(null);
@@ -124,7 +127,7 @@ export function CartActions({
     let navigating = false;
     try {
       const result = CartValidationResponseSchema.parse(
-        await guestClient('cart/validate', { method: 'POST' }),
+        await guestClient('cart/validate', { method: 'POST', signal: AbortSignal.timeout(15000) }),
       );
       if (
         result.valid &&

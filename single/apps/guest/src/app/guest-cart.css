@@ -104,7 +104,7 @@ html[data-guest-design] .guest-shell.guest-cart {
   display: grid;
   gap: 16px;
 }
-.guest-cart .guest-cart-line {
+html[data-guest-design] .guest-cart .guest-cart-line {
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr);
   gap: 20px;
@@ -705,7 +705,7 @@ html[dir='rtl'] .guest-cart-dialog {
   text-decoration: underline;
   font: inherit;
 }
-html[data-guest-density='compact'] .guest-cart .guest-cart-line {
+html[data-guest-density='compact'] html[data-guest-design] .guest-cart .guest-cart-line {
   padding: 16px;
   gap: 16px;
 }
@@ -750,7 +750,7 @@ html[data-guest-density='compact'] .guest-cart-summary {
   .guest-cart-heading {
     margin-top: 24px;
   }
-  .guest-cart .guest-cart-line {
+  html[data-guest-design] .guest-cart .guest-cart-line {
     grid-template-columns: 72px minmax(0, 1fr);
     gap: 14px;
     padding: 16px;
