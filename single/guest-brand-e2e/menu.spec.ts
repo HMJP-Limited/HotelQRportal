@@ -144,8 +144,9 @@ test('details retain required customization before adding an item to the basket'
   await page.getByRole('link', { name: 'View details · Smoky jollof rice', exact: true }).click();
   await page.getByRole('button', { name: /Add to cart/ }).click();
   await expect(page.locator('.commerce-form').getByRole('alert')).toContainText(
-    'choose between 1 and 1',
+    'Review the highlighted choices',
   );
+  await expect(page.locator('.guest-item-field-error')).toContainText('Choose 1');
   let writes = await (await page.request.get('http://127.0.0.1:3311/fixture/requests')).json();
   expect(writes.filter((r: any) => r.path.endsWith('/cart/items'))).toHaveLength(0);
   await page.getByRole('radio', { name: /^Classic/ }).check();
