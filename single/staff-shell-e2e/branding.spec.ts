@@ -67,7 +67,7 @@ for (const theme of STAFF_PORTAL_THEMES)
     await nav.locator('nav').evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
-    await expect(nav.getByRole('link', { name: 'All Products', exact: true })).toBeInViewport();
+    await expect(nav.getByRole('link', { name: 'Other Products', exact: true })).toBeInViewport();
     await expect(
       nav.getByRole('link', { name: 'My account security', exact: true }),
     ).toBeInViewport();
