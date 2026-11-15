@@ -1,4 +1,5 @@
 import type { CartResponse, GuestPropertyContext } from '@hotelqr/contracts';
+import { cartCopy } from './cart-copy';
 import { displayMoney } from '../lib/display-money';
 
 export function CartTotals({
@@ -8,22 +9,29 @@ export function CartTotals({
   cart: CartResponse;
   context: GuestPropertyContext;
 }) {
+  const copy = cartCopy(context.locale);
   return (
     <dl className="totals-card">
       <div>
-        <dt>Items (VAT included)</dt>
+        <dt>{copy.itemsSubtotal}</dt>
         <dd>{displayMoney(cart.totals.itemsSubtotal, context)}</dd>
       </div>
       <div>
-        <dt>of which VAT</dt>
+        <dt>{copy.vat}</dt>
         <dd>{displayMoney(cart.totals.ofWhichVat, context)}</dd>
       </div>
       <div>
-        <dt>Service charge</dt>
+        <dt>{copy.service}</dt>
         <dd>{displayMoney(cart.totals.serviceCharge, context)}</dd>
       </div>
+      {cart.totals.gratuity !== null && (
+        <div>
+          <dt>{copy.gratuity}</dt>
+          <dd>{displayMoney(cart.totals.gratuity, context)}</dd>
+        </div>
+      )}
       <div className="total-row">
-        <dt>Total</dt>
+        <dt>{copy.total}</dt>
         <dd>{displayMoney(cart.totals.total, context)}</dd>
       </div>
     </dl>

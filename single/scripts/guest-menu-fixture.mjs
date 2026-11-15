@@ -30,6 +30,74 @@ export function menuFixture(base) {
       ],
     },
   ];
+  const extraModifiers = [
+    {
+      id: uuid(2, '5'),
+      name: 'Add something extra',
+      type: 'multiple',
+      min: 0,
+      max: 2,
+      options: [
+        {
+          id: uuid(3, '6'),
+          name: 'Creamy sauce',
+          priceDeltaMinor: '25000',
+          allergenTags: ['milk'],
+        },
+        {
+          id: uuid(4, '6'),
+          name: 'Crunchy topping',
+          priceDeltaMinor: '15000',
+          allergenTags: ['tree_nuts'],
+        },
+        { id: uuid(5, '6'), name: 'Extra vegetables', priceDeltaMinor: '10000', allergenTags: [] },
+      ],
+    },
+    {
+      id: uuid(3, '5'),
+      name: 'Preferred finish',
+      type: 'single',
+      min: 0,
+      max: 1,
+      options: [{ id: uuid(6, '6'), name: 'Fresh herbs', priceDeltaMinor: '0', allergenTags: [] }],
+    },
+  ];
+  const groupsFor = (item) =>
+    item.id === uuid(1) && options.complex
+      ? [...modifiers, ...extraModifiers]
+      : item.modifierGroups;
+  function line(item, body, index) {
+    const groups = groupsFor(item),
+      delta = (body.selectedModifiers ?? []).reduce(
+        (sum, selection) =>
+          sum +
+          Number(
+            groups
+              .find((group) => group.id === selection.groupId)
+              ?.options.find((option) => option.id === selection.optionId)?.priceDeltaMinor ?? 0,
+          ) *
+            selection.qty,
+        0,
+      );
+    const price = Number(item.priceMinor) + delta;
+    return {
+      ...body,
+      id: uuid(index + 1, '7'),
+      name: item.name,
+      imageUrl: item.imageUrl,
+      unitPriceMinor: String(price),
+      linePriceMinor: String(price * body.quantity),
+      allergenConflictWarnings: body.allergenConflictWarnings ?? [],
+      allergenAcknowledgements: body.allergenAcknowledgements ?? [],
+      ...(options.legacyCart
+        ? {}
+        : {
+            modifierGroups: options.missingGroups ? [] : groups,
+            allergenTags: item.allergenTags,
+            allergenDisclosure: item.allergenDisclosure,
+          }),
+    };
+  }
   const raw = [
     [
       'Smoky jollof rice',
@@ -161,9 +229,9 @@ export function menuFixture(base) {
       totals: {
         itemsSubtotal: String(subtotal),
         ofWhichVat: '0',
-        serviceCharge: '0',
-        gratuity: null,
-        total: String(subtotal),
+        serviceCharge: options.seedCart && cartItems.length ? '10000' : '0',
+        gratuity: options.seedCart && cartItems.length ? '5000' : null,
+        total: String(subtotal + (options.seedCart && cartItems.length ? 15000 : 0)),
       },
     };
   }
@@ -180,9 +248,32 @@ export function menuFixture(base) {
     if (url.pathname === '/fixture/menu') {
       options = await read(req);
       language = options.rtl ? 'ar' : 'en';
-      currency = 'NGN';
+      currency = options.currency ?? 'NGN';
       requests = [];
-      cartItems = [];
+      cartItems = options.seedCart
+        ? [
+            line(
+              items(language)[0],
+              {
+                outletMenuItemId: uuid(1),
+                quantity: 2,
+                selectedModifiers: [
+                  { groupId: uuid(1, '5'), optionId: uuid(1, '6'), qty: 1 },
+                  { groupId: uuid(2, '5'), optionId: uuid(3, '6'), qty: 1 },
+                ],
+                notes: 'Dressing on the side',
+                allergenConflictWarnings: ['peanuts'],
+                allergenAcknowledgements: ['peanuts'],
+              },
+              0,
+            ),
+            line(
+              items(language)[1],
+              { outletMenuItemId: uuid(2), quantity: 1, selectedModifiers: [], notes: null },
+              1,
+            ),
+          ]
+        : [];
       send(res, { ok: true });
       return;
     }
@@ -251,16 +342,79 @@ export function menuFixture(base) {
           send(res, {}, 404);
           return;
         }
-        cartItems.push({
-          ...body,
-          id: uuid(cartItems.length + 1, '7'),
-          name: item.name,
-          imageUrl: item.imageUrl,
-          unitPriceMinor: item.priceMinor,
-          linePriceMinor: String(Number(item.priceMinor) * body.quantity),
-          allergenConflictWarnings: [],
-        });
+        cartItems.push(line(item, body, cartItems.length));
         send(res, cart());
+        return;
+      }
+      if (url.pathname.startsWith('/api/v1/cart/items/')) {
+        if (options.mutationDelay)
+          await new Promise((resolve) => setTimeout(resolve, options.mutationDelay));
+        if (options.failMutation) {
+          options.failMutation = false;
+          send(
+            res,
+            {
+              error: { code: 'TEMPORARY', message: 'Cart update unavailable. Reload to confirm.' },
+            },
+            503,
+          );
+          return;
+        }
+        const index = cartItems.findIndex((item) => item.id === url.pathname.split('/').at(-1));
+        if (index < 0) {
+          send(res, { error: { code: 'ITEM_NOT_FOUND', message: 'Cart item not found' } }, 404);
+          return;
+        }
+        if (req.method === 'DELETE') cartItems.splice(index, 1);
+        else {
+          if (
+            options.requiredAck &&
+            !options.requiredAck.every((tag) => body.allergenAcknowledgements?.includes(tag))
+          ) {
+            send(
+              res,
+              {
+                error: {
+                  code: 'ALLERGEN_ACK_REQUIRED',
+                  message: 'Review allergen conflicts',
+                  details: { conflicts: options.requiredAck },
+                },
+              },
+              409,
+            );
+            return;
+          }
+          const saved = cartItems[index],
+            item = items(language).find((item) => item.id === saved.outletMenuItemId);
+          cartItems[index] = line(
+            item,
+            {
+              ...saved,
+              ...body,
+              allergenConflictWarnings: [
+                ...new Set([
+                  ...(saved.allergenConflictWarnings ?? []),
+                  ...(options.requiredAck ?? []),
+                ]),
+              ],
+            },
+            index,
+          );
+          if (options.requiredAck?.every((tag) => body.allergenAcknowledgements?.includes(tag)))
+            options.validation = null;
+          if (options.validation?.errors?.every((value) => value.code === 'PRICE_CHANGED'))
+            options.validation = null;
+        }
+        send(res, cart());
+        return;
+      }
+      if (url.pathname === '/api/v1/cart/validate') {
+        if (options.validationDelay)
+          await new Promise((resolve) => setTimeout(resolve, options.validationDelay));
+        send(
+          res,
+          options.validation ?? { valid: true, errors: [], requiredAllergenAcknowledgements: [] },
+        );
         return;
       }
       if (url.pathname === '/api/v1/service/requests') {
@@ -298,48 +452,7 @@ export function menuFixture(base) {
         send(res, {}, 404);
         return;
       }
-      const complex = options.complex
-        ? [
-            ...modifiers,
-            {
-              id: uuid(2, '5'),
-              name: 'Add something extra',
-              type: 'multiple',
-              min: 0,
-              max: 2,
-              options: [
-                {
-                  id: uuid(3, '6'),
-                  name: 'Creamy sauce',
-                  priceDeltaMinor: '25000',
-                  allergenTags: ['milk'],
-                },
-                {
-                  id: uuid(4, '6'),
-                  name: 'Crunchy topping',
-                  priceDeltaMinor: '15000',
-                  allergenTags: ['tree_nuts'],
-                },
-                {
-                  id: uuid(5, '6'),
-                  name: 'Extra vegetables',
-                  priceDeltaMinor: '10000',
-                  allergenTags: [],
-                },
-              ],
-            },
-            {
-              id: uuid(3, '5'),
-              name: 'Preferred finish',
-              type: 'single',
-              min: 0,
-              max: 1,
-              options: [
-                { id: uuid(6, '6'), name: 'Fresh herbs', priceDeltaMinor: '0', allergenTags: [] },
-              ],
-            },
-          ]
-        : item.modifierGroups;
+      const complex = groupsFor(item);
       send(res, {
         ...item,
         modifierGroups: complex,
@@ -380,15 +493,17 @@ export function menuFixture(base) {
     const publicFixture =
       url.pathname.startsWith('/fixture/menu') || url.pathname === '/fixture/requests';
     const mutation =
-      req.method !== 'GET' &&
-      [
-        'session/preferences',
-        'session/language',
-        'session/currency',
-        'cart/items',
-        'service/requests',
-        'reservations/handoff',
-      ].some((path) => url.pathname === '/api/v1/' + path);
+      (req.method !== 'GET' &&
+        [
+          'session/preferences',
+          'session/language',
+          'session/currency',
+          'cart/items',
+          'cart/validate',
+          'service/requests',
+          'reservations/handoff',
+        ].some((path) => url.pathname === '/api/v1/' + path)) ||
+      (options.rich && req.method !== 'GET' && url.pathname.startsWith('/api/v1/cart/items/'));
     const menuRead =
       options.rich &&
       (url.pathname === '/api/v1/session/context' ||

@@ -1,10 +1,12 @@
-import { CartResponseSchema } from '@hotelqr/contracts';
+import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { guestApi, guestPropertyContext } from '../lib/api';
+import { guestApi, guestPropertyContext, GuestApiError } from '../lib/api';
 import { CartActions } from './cart-actions';
-import { CartTotals } from './cart-totals';
+import { cartCopy } from './cart-copy';
+import { GuestLogo } from '../components/guest-logo';
+import { guestLogoBrand } from '../lib/public-branding';
 import { GuestLocation } from '../components/guest-location';
 import { rateDisclosure } from '../lib/display-money';
 
@@ -13,28 +15,42 @@ export const dynamic = 'force-dynamic';
 export default async function CartPage() {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
-  const [cart, context] = await Promise.all([
-    guestApi('/cart', sid).then((value) => CartResponseSchema.parse(value)),
-    guestPropertyContext(sid),
-  ]);
+  let cart, context;
+  try {
+    [cart, context] = await Promise.all([
+      guestApi('/cart', sid).then((value) => CartResponseSchema.parse(value)),
+      guestPropertyContext(sid),
+    ]);
+  } catch (error) {
+    if (error instanceof GuestApiError && error.status === 401) redirect('/');
+    throw error;
+  }
+  const copy = cartCopy(context.locale),
+    brand = await guestLogoBrand(context);
   return (
-    <main className="guest-shell commerce-shell">
-      <Link className="back-link" href="/menu">
-        ← Continue browsing
-      </Link>
-      <header className="commerce-heading">
-        <span className="eyebrow eyebrow--dark">Your order</span>
-        <h1>Cart</h1>
+    <main
+      className="guest-shell commerce-shell guest-cart"
+      lang={context.locale}
+      dir={textDirection(context.locale)}
+      data-sticky-checkout={context.presentation?.stickyBasket ?? true}
+    >
+      <header className="guest-cart-header">
+        <Link className="back-link" href={`/menu?lang=${context.locale}`}>
+          {context.locale === 'ar' ? '→' : '←'} {copy.continueBrowsing}
+        </Link>
+        <GuestLogo brand={brand} />
+        <span className="guest-cart-header-label">{copy.eyebrow}</span>
       </header>
-      <GuestLocation context={context} />
+      <div className="guest-cart-heading">
+        <div>
+          <span className="guest-cart-eyebrow">{copy.eyebrow}</span>
+          <h1 tabIndex={-1}>{copy.title}</h1>
+          <p>{copy.intro}</p>
+        </div>
+        <GuestLocation context={context} />
+      </div>
       <CartActions cart={cart} context={context} />
-      <CartTotals cart={cart} context={context} />
-      {rateDisclosure(context) ? (
-        <p className="currency-disclosure">{rateDisclosure(context)}</p>
-      ) : null}
-      <Link className="primary-link" href={cart.items.length ? '/checkout' : '/menu'}>
-        {cart.items.length ? 'Continue to checkout' : 'Browse the menu'}
-      </Link>
+      {rateDisclosure(context) && <p className="currency-disclosure">{rateDisclosure(context)}</p>}
     </main>
   );
 }
