@@ -20,6 +20,7 @@ export interface Property {
     rates?: Record<string, string>;
     updatedAt?: string;
   } | null;
+  allergensEnabled?: boolean;
   allergenStandard: AllergenStandard;
   allergenTags: AllergenTag[];
   retentionPolicy: RetentionPolicy | null;

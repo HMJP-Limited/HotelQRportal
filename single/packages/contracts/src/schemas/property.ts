@@ -79,6 +79,7 @@ export type CurrencyDisplayConfig = z.infer<typeof CurrencyDisplayConfigSchema>;
 export const GuestPropertyContextSchema = z.object({
   propertyId: z.string().uuid(),
   propertyName: z.string().min(1),
+  allergensEnabled: z.boolean().default(true),
   locale: z.string().min(2),
   baseCurrency: CurrencyCodeSchema,
   displayCurrency: CurrencyCodeSchema,

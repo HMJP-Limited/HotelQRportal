@@ -111,22 +111,24 @@ export function MenuFilters({
                 ))}
               </div>
             </fieldset>
-            <fieldset>
-              <legend>{copy.excludeAllergens}</legend>
-              <div className="menu-filter-choices">
-                {[...new Set([...availableAllergens, ...allergens])].map((tag) => (
-                  <label key={tag}>
-                    <input
-                      type="checkbox"
-                      name="filter"
-                      value={tag}
-                      defaultChecked={allergens.includes(tag)}
-                    />
-                    <span>{menuTagLabel(tag, language)}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            {availableAllergens.length > 0 && (
+              <fieldset>
+                <legend>{copy.excludeAllergens}</legend>
+                <div className="menu-filter-choices">
+                  {[...new Set([...availableAllergens, ...allergens])].map((tag) => (
+                    <label key={tag}>
+                      <input
+                        type="checkbox"
+                        name="filter"
+                        value={tag}
+                        defaultChecked={allergens.includes(tag)}
+                      />
+                      <span>{menuTagLabel(tag, language)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <p className="menu-filter-note">{copy.ingredientGuidance}</p>
             <footer>
               <a href={menuFilterHref(language, [], [], query, category)}>{copy.clearFilters}</a>

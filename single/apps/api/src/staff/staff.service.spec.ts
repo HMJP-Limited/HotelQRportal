@@ -61,4 +61,37 @@ describe('StaffService preparation-station authorization', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.orderItem.update).not.toHaveBeenCalled();
   });
+  it('hides operational allergen tags and chat availability while retaining the original order snapshot', async () => {
+    const original = {
+      id: 'ticket',
+      items: [
+        {
+          id: 'line',
+          menuItemSnapshot: {
+            name: 'Rice',
+            allergenTags: ['milk'],
+            allergenAcknowledgements: ['milk'],
+          },
+        },
+      ],
+    };
+    prisma.outlet.findUnique.mockResolvedValue({
+      propertyId: 'property-1',
+      property: { allergensEnabled: false },
+    });
+    prisma.order.findMany.mockResolvedValue([original]);
+    const off = await service.getKdsTickets('outlet-1', barOperator);
+    expect(off[0]).toMatchObject({
+      allergensEnabled: false,
+      items: [{ menuItemSnapshot: { allergenTags: [], allergenAcknowledgements: [] } }],
+    });
+    expect(original.items[0].menuItemSnapshot.allergenTags).toEqual(['milk']);
+    prisma.outlet.findUnique.mockResolvedValue({
+      propertyId: 'property-1',
+      property: { allergensEnabled: true },
+    });
+    expect(
+      (await service.getKdsTickets('outlet-1', barOperator))[0].items[0].menuItemSnapshot,
+    ).toMatchObject({ allergenTags: ['milk'] });
+  });
 });

@@ -11,6 +11,7 @@ const directPropertyModels = new Set([
   'ReportDelivery',
   'ReportNotification',
   'ReportEmailChannel',
+  'SmsChannelConfig',
   'ReportWebhookReceipt',
   'StaffAccessConfig',
   'ReservationHandoff',

@@ -378,7 +378,11 @@ export class AdminPropertyService {
     }
     const updated = await this.prisma.property.update({
       where: { id },
-      data: { allergenStandard: input.standard, allergenTags: input.tags },
+      data: {
+        allergenStandard: input.standard,
+        ...(input.enabled !== undefined ? { allergensEnabled: input.enabled } : {}),
+        allergenTags: input.tags,
+      },
     });
     await this.audit?.log({
       actorId,
@@ -387,8 +391,12 @@ export class AdminPropertyService {
       action: 'admin.allergen_policy.updated',
       targetType: 'property',
       targetId: id,
-      before: { standard: property.allergenStandard, tags: property.allergenTags },
-      after: { standard: input.standard, tags: input.tags },
+      before: {
+        enabled: property.allergensEnabled,
+        standard: property.allergenStandard,
+        tags: property.allergenTags,
+      },
+      after: { enabled: updated.allergensEnabled, standard: input.standard, tags: input.tags },
     });
     return updated;
   }

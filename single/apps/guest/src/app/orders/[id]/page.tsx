@@ -33,6 +33,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         initialRevision={result.order.revision}
         etaSeconds={result.etaSeconds}
         servicesEnabled={context.presentation?.showServices ?? true}
+        allergensEnabled={context.allergensEnabled !== false}
       />
       {result.status === 'cart_pending' ? (
         <PaymentRetry

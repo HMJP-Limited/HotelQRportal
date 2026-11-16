@@ -8,7 +8,9 @@ import type {
 } from '@hotelqr/contracts';
 import { PaymentIntentResponseSchema, PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { menuTagLabel } from '../lib/guest-copy';
 import { GuestClientError, guestClient } from '../lib/guest-client';
 import { displayMoney, rateDisclosure } from '../lib/display-money';
 import { createRequestId } from '../lib/request-id';
@@ -16,9 +18,11 @@ import { createRequestId } from '../lib/request-id';
 export function CheckoutForm({
   cart,
   context,
+  summary,
 }: {
   cart: CartResponse;
   context: GuestPropertyContext;
+  summary: ReactNode;
 }) {
   const router = useRouter();
   const [method, setMethod] = useState<PaymentMethod>('card');
@@ -42,58 +46,92 @@ export function CheckoutForm({
   const [acknowledgedItems, setAcknowledgedItems] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const orderKey = useRef<string | null>(null);
+  const paymentKey = useRef<string | null>(null);
+  const [orderUncertain, setOrderUncertain] = useState(false),
+    [paymentEditable, setPaymentEditable] = useState(true);
+  const orderKey = useRef<string | null>(null),
+    inFlight = useRef(false),
+    placedOrder = useRef<PlaceOrderResponse | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.focus();
+      errorRef.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [error]);
 
-  const warningItems = cart.items.filter((item) => item.allergenConflictWarnings.length > 0);
+  const warningItems =
+    context.allergensEnabled === false
+      ? []
+      : cart.items.filter((item) => item.allergenConflictWarnings.length > 0);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (inFlight.current) return;
     setError('');
-    if (warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
+    if (!placedOrder.current && warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
       setError('Confirm every allergen warning again at checkout.');
       return;
     }
+    if (
+      splitPayment &&
+      (!/^\d+(?:\.\d{1,2})?$/.test(firstPaymentAmount) ||
+        !Number.isSafeInteger(Math.round(Number(firstPaymentAmount) * 100)) ||
+        Number(firstPaymentAmount) <= 0 ||
+        Math.round(Number(firstPaymentAmount) * 100) >= Number(cart.totals.total))
+    ) {
+      setError(
+        'Enter a first payment greater than zero and less than the order total, using the charge currency.',
+      );
+      return;
+    }
+    inFlight.current = true;
     setBusy(true);
     orderKey.current ??= createRequestId();
+    let navigating = false;
     try {
-      const placed = PlaceOrderResponseSchema.parse(
-        await guestClient<PlaceOrderResponse>('orders', {
-          method: 'POST',
-          headers: { 'idempotency-key': orderKey.current },
-          body: JSON.stringify({
-            cartId: cart.cartId,
-            paymentMethod: method,
-            scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
-            allergenAcknowledgements: acknowledgedItems,
-            buyer: business ? { tin: buyerTin, name: buyerName, kind: buyerKind } : null,
-            roomCharge: method === 'room_charge' ? { roomNumber, guestName } : null,
-            notify: {
-              smsOptIn,
-              phone: smsOptIn ? phone : null,
-              consentVersion: 'guest-checkout-v1',
-            },
-            loyalty: useLoyalty
-              ? {
-                  memberCode,
-                  pin: loyaltyPin,
-                  redeemPoints: Number(redeemPoints),
-                }
-              : null,
+      let placed = placedOrder.current;
+      if (!placed) {
+        placed = PlaceOrderResponseSchema.parse(
+          await guestClient<PlaceOrderResponse>('orders', {
+            method: 'POST',
+            headers: { 'idempotency-key': orderKey.current },
+            signal: AbortSignal.timeout(20000),
+            body: JSON.stringify({
+              cartId: cart.cartId,
+              paymentMethod: method,
+              scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
+              allergenAcknowledgements: context.allergensEnabled === false ? [] : acknowledgedItems,
+              buyer: business ? { tin: buyerTin, name: buyerName, kind: buyerKind } : null,
+              roomCharge: method === 'room_charge' ? { roomNumber, guestName } : null,
+              notify: {
+                smsOptIn,
+                phone: smsOptIn ? phone : null,
+                consentVersion: 'guest-checkout-v1',
+              },
+              loyalty: useLoyalty
+                ? { memberCode, pin: loyaltyPin, redeemPoints: Number(redeemPoints) }
+                : null,
+            }),
           }),
-        }),
-      );
-      sessionStorage.setItem('hotelqr-payment-order', placed.order.id);
-      localStorage.setItem('hotelqr.lastOrder', placed.order.id);
-      if (method === 'card') {
-        if (placed.payment?.outstandingMinor === '0') {
-          router.push(`/orders/${placed.order.id}`);
-          router.refresh();
-          return;
+        );
+        placedOrder.current = placed;
+        setPendingOrder(placed.order.id);
+        try {
+          sessionStorage.setItem('hotelqr-payment-order', placed.order.id);
+          localStorage.setItem('hotelqr.lastOrder', placed.order.id);
+        } catch {
+          /* Browser storage is optional. */
         }
+      }
+      if (method === 'card' && placed.payment?.outstandingMinor !== '0') {
+        setPaymentEditable(false);
         const intent = PaymentIntentResponseSchema.parse(
           await guestClient('payments/intent', {
             method: 'POST',
-            headers: { 'idempotency-key': createRequestId() },
+            headers: { 'idempotency-key': (paymentKey.current ??= createRequestId()) },
+            signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               orderId: placed.order.id,
               email,
@@ -102,276 +140,355 @@ export function CheckoutForm({
             }),
           }),
         );
-        window.location.assign(intent.checkoutUrl);
+        const target = new URL(intent.checkoutUrl);
+        if (target.protocol !== 'https:') throw Error('Unsafe payment URL');
+        navigating = true;
+        window.location.assign(target.toString());
         return;
       }
+      navigating = true;
       router.push(`/orders/${placed.order.id}`);
       router.refresh();
     } catch (caught) {
-      if (caught instanceof GuestClientError && caught.status < 500) orderKey.current = null;
-      setError(caught instanceof Error ? caught.message : 'Checkout could not be completed.');
+      if (
+        caught instanceof GuestClientError &&
+        caught.status < 500 &&
+        caught.code !== 'REQUEST_FAILED' &&
+        !caught.code.startsWith('IDEMPOTENCY_')
+      ) {
+        if (!placedOrder.current) {
+          orderKey.current = null;
+          setOrderUncertain(false);
+        } else {
+          paymentKey.current = null;
+          setPaymentEditable(true);
+        }
+      } else if (!placedOrder.current) setOrderUncertain(true);
+      setError(
+        caught instanceof GuestClientError
+          ? caught.message
+          : placedOrder.current
+            ? 'Your order is saved, but payment could not be started. Retry payment or open the saved order.'
+            : 'We could not confirm the checkout response. Retry with the same request, or check your order history.',
+      );
     } finally {
-      setBusy(false);
+      if (!navigating) {
+        inFlight.current = false;
+        setBusy(false);
+      }
     }
   }
 
   return (
-    <form className="commerce-form checkout-form" onSubmit={submit}>
-      {warningItems.length > 0 ? (
-        <fieldset className="allergen-confirmation">
-          <legend>Final allergen acknowledgement</legend>
-          {warningItems.map((item) => (
-            <label key={item.id}>
-              <input
-                type="checkbox"
-                checked={acknowledgedItems.includes(item.id)}
-                onChange={(event) =>
-                  setAcknowledgedItems((current) =>
-                    event.currentTarget.checked
-                      ? [...current, item.id]
-                      : current.filter((value) => value !== item.id),
-                  )
-                }
-              />
-              {item.name}: {item.allergenConflictWarnings.join(', ')}
-            </label>
-          ))}
+    <form
+      className="commerce-form checkout-form guest-checkout-form"
+      onSubmit={submit}
+      aria-busy={busy}
+    >
+      <div className="guest-checkout-fields">
+        <fieldset className="checkout-lock" disabled={busy || !!pendingOrder || orderUncertain}>
+          {warningItems.length > 0 ? (
+            <fieldset className="allergen-confirmation">
+              <legend>Final allergen acknowledgement</legend>
+              {warningItems.map((item) => (
+                <label key={item.id}>
+                  <input
+                    type="checkbox"
+                    checked={acknowledgedItems.includes(item.id)}
+                    onChange={(event) =>
+                      setAcknowledgedItems((current) =>
+                        event.currentTarget.checked
+                          ? [...current, item.id]
+                          : current.filter((value) => value !== item.id),
+                      )
+                    }
+                  />
+                  {item.name}:{' '}
+                  {item.allergenConflictWarnings
+                    .map((tag) => menuTagLabel(tag, context.locale))
+                    .join(' · ')}
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          <fieldset className="payment-options">
+            <legend>
+              <span className="checkout-step">01</span> How would you like to pay?
+            </legend>
+            {(
+              [
+                ['card', 'Card, USSD or bank transfer'],
+                ['room_charge', 'Charge to my room'],
+                ['cash_on_delivery', 'Cash on delivery'],
+              ] as const
+            ).map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="payment"
+                  value={value}
+                  checked={method === value}
+                  onChange={() => setMethod(value)}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+
+          {method === 'card' ? (
+            <div className="field-grid">
+              <label className="field-label field-grid__wide">
+                Email for the hosted payment
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.currentTarget.value)}
+                />
+              </label>
+              <label className="check-row field-grid__wide">
+                <input
+                  type="checkbox"
+                  checked={splitPayment}
+                  onChange={(event) => setSplitPayment(event.currentTarget.checked)}
+                />
+                Split this payment across cards or bank methods
+              </label>
+              {splitPayment ? (
+                <label className="field-label field-grid__wide">
+                  Amount for the first payment ({context.baseCurrency})
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0.01"
+                    max={(Math.min(100_000_000, Number(cart.totals.total) - 1) / 100).toFixed(2)}
+                    step="0.01"
+                    required
+                    value={firstPaymentAmount}
+                    onChange={(event) => setFirstPaymentAmount(event.currentTarget.value)}
+                  />
+                  <small>
+                    The order reaches the kitchen only after all payment parts are verified.
+                  </small>
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+          {method === 'room_charge' ? (
+            <div className="field-grid">
+              <label className="field-label">
+                Room number
+                <input
+                  required
+                  value={roomNumber}
+                  onChange={(event) => setRoomNumber(event.currentTarget.value)}
+                />
+              </label>
+              <label className="field-label">
+                Guest name on the room
+                <input
+                  required
+                  value={guestName}
+                  onChange={(event) => setGuestName(event.currentTarget.value)}
+                />
+              </label>
+            </div>
+          ) : null}
+
+          <section className="checkout-extras">
+            <h2>
+              <span className="checkout-step">02</span> Delivery & billing
+            </h2>
+            <div className="checkout-extras__body">
+              <section className="checkout-option-block">
+                {' '}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={schedule}
+                    onChange={(event) => setSchedule(event.currentTarget.checked)}
+                  />
+                  Schedule delivery for later
+                </label>
+                {schedule ? (
+                  <label className="field-label">
+                    Delivery date and time
+                    <input
+                      type="datetime-local"
+                      required
+                      value={scheduledFor}
+                      onChange={(event) => setScheduledFor(event.currentTarget.value)}
+                    />
+                    <small>
+                      Available up to 30 days ahead and subject to that daypart&apos;s menu.
+                    </small>
+                  </label>
+                ) : null}
+              </section>
+              <section className="checkout-option-block">
+                {' '}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={useLoyalty}
+                    onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
+                  />
+                  Redeem loyalty points
+                </label>
+                {useLoyalty ? (
+                  <div className="field-grid">
+                    <label className="field-label">
+                      Membership code
+                      <input
+                        required
+                        autoComplete="off"
+                        value={memberCode}
+                        onChange={(event) => setMemberCode(event.currentTarget.value.toUpperCase())}
+                      />
+                    </label>
+                    <label className="field-label">
+                      Loyalty PIN
+                      <input
+                        required
+                        type="password"
+                        autoComplete="off"
+                        minLength={6}
+                        value={loyaltyPin}
+                        onChange={(event) => setLoyaltyPin(event.currentTarget.value)}
+                      />
+                    </label>
+                    <label className="field-label field-grid__wide">
+                      Points to redeem
+                      <input
+                        required
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        value={redeemPoints}
+                        onChange={(event) => setRedeemPoints(event.currentTarget.value)}
+                      />
+                      <small>Points are verified and reserved only when you place the order.</small>
+                    </label>
+                  </div>
+                ) : null}
+              </section>
+              <section className="checkout-option-block">
+                {' '}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={business}
+                    onChange={(event) => setBusiness(event.currentTarget.checked)}
+                  />
+                  Bill a company or government entity
+                </label>
+                {business ? (
+                  <div className="field-grid">
+                    <label className="field-label">
+                      Buyer type
+                      <select
+                        value={buyerKind}
+                        onChange={(event) =>
+                          setBuyerKind(event.currentTarget.value as 'b2b' | 'b2g')
+                        }
+                      >
+                        <option value="b2b">Business</option>
+                        <option value="b2g">Government</option>
+                      </select>
+                    </label>
+                    <label className="field-label">
+                      Buyer TIN
+                      <input
+                        required
+                        value={buyerTin}
+                        onChange={(event) => setBuyerTin(event.currentTarget.value)}
+                      />
+                    </label>
+                    <label className="field-label field-grid__wide">
+                      Legal buyer name
+                      <input
+                        required
+                        value={buyerName}
+                        onChange={(event) => setBuyerName(event.currentTarget.value)}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </section>
+              <section className="checkout-option-block">
+                {' '}
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={smsOptIn}
+                    onChange={(event) => setSmsOptIn(event.currentTarget.checked)}
+                  />
+                  Send order updates by SMS (optional)
+                </label>
+                {smsOptIn ? (
+                  <label className="field-label">
+                    Mobile number, including country code
+                    <input
+                      required
+                      pattern="\+\d{6,15}"
+                      placeholder="+234…"
+                      value={phone}
+                      onChange={(event) => setPhone(event.currentTarget.value)}
+                    />
+                  </label>
+                ) : null}
+              </section>{' '}
+            </div>
+          </section>
         </fieldset>
-      ) : null}
-
-      <fieldset className="payment-options">
-        <legend>How would you like to pay?</legend>
-        {(
-          [
-            ['card', 'Card, USSD or bank transfer'],
-            ['room_charge', 'Charge to my room'],
-            ['cash_on_delivery', 'Cash on delivery'],
-          ] as const
-        ).map(([value, label]) => (
-          <label key={value}>
-            <input
-              type="radio"
-              name="payment"
-              value={value}
-              checked={method === value}
-              onChange={() => setMethod(value)}
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-
-      {method === 'card' ? (
-        <div className="field-grid">
-          <label className="field-label field-grid__wide">
-            Email for the hosted payment
+        {pendingOrder && method === 'card' && (
+          <label className="field-label">
+            Email for payment retry
             <input
               type="email"
               required
               value={email}
               onChange={(event) => setEmail(event.currentTarget.value)}
+              disabled={busy || !paymentEditable}
             />
           </label>
-          <label className="check-row field-grid__wide">
-            <input
-              type="checkbox"
-              checked={splitPayment}
-              onChange={(event) => setSplitPayment(event.currentTarget.checked)}
-            />
-            Split this payment across cards or bank methods
-          </label>
-          {splitPayment ? (
-            <label className="field-label field-grid__wide">
-              Amount for the first payment
-              <input
-                type="number"
-                inputMode="decimal"
-                min="0.01"
-                max={((Number(cart.totals.total) - 1) / 100).toFixed(2)}
-                step="0.01"
-                required
-                value={firstPaymentAmount}
-                onChange={(event) => setFirstPaymentAmount(event.currentTarget.value)}
-              />
-              <small>
-                The order reaches the kitchen only after all payment parts are verified.
-              </small>
-            </label>
-          ) : null}
-        </div>
-      ) : null}
-      {method === 'room_charge' ? (
-        <div className="field-grid">
-          <label className="field-label">
-            Room number
-            <input
-              required
-              value={roomNumber}
-              onChange={(event) => setRoomNumber(event.currentTarget.value)}
-            />
-          </label>
-          <label className="field-label">
-            Guest name on the room
-            <input
-              required
-              value={guestName}
-              onChange={(event) => setGuestName(event.currentTarget.value)}
-            />
-          </label>
-        </div>
-      ) : null}
-
-      <details className="checkout-extras">
-        <summary>Schedule delivery, loyalty points &amp; billing options</summary>
-        <div className="checkout-extras__body">
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={schedule}
-              onChange={(event) => setSchedule(event.currentTarget.checked)}
-            />
-            Schedule delivery for later
-          </label>
-          {schedule ? (
-            <label className="field-label">
-              Delivery date and time
-              <input
-                type="datetime-local"
-                required
-                value={scheduledFor}
-                onChange={(event) => setScheduledFor(event.currentTarget.value)}
-              />
-              <small>Available up to 30 days ahead and subject to that daypart&apos;s menu.</small>
-            </label>
-          ) : null}
-
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={useLoyalty}
-              onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
-            />
-            Redeem loyalty points
-          </label>
-          {useLoyalty ? (
-            <div className="field-grid">
-              <label className="field-label">
-                Membership code
-                <input
-                  required
-                  autoComplete="off"
-                  value={memberCode}
-                  onChange={(event) => setMemberCode(event.currentTarget.value.toUpperCase())}
-                />
-              </label>
-              <label className="field-label">
-                Loyalty PIN
-                <input
-                  required
-                  type="password"
-                  autoComplete="off"
-                  minLength={6}
-                  value={loyaltyPin}
-                  onChange={(event) => setLoyaltyPin(event.currentTarget.value)}
-                />
-              </label>
-              <label className="field-label field-grid__wide">
-                Points to redeem
-                <input
-                  required
-                  type="number"
-                  inputMode="numeric"
-                  min="1"
-                  step="1"
-                  value={redeemPoints}
-                  onChange={(event) => setRedeemPoints(event.currentTarget.value)}
-                />
-                <small>Points are verified and reserved only when you place the order.</small>
-              </label>
-            </div>
-          ) : null}
-
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={business}
-              onChange={(event) => setBusiness(event.currentTarget.checked)}
-            />
-            Bill a company or government entity
-          </label>
-          {business ? (
-            <div className="field-grid">
-              <label className="field-label">
-                Buyer type
-                <select
-                  value={buyerKind}
-                  onChange={(event) => setBuyerKind(event.currentTarget.value as 'b2b' | 'b2g')}
-                >
-                  <option value="b2b">Business</option>
-                  <option value="b2g">Government</option>
-                </select>
-              </label>
-              <label className="field-label">
-                Buyer TIN
-                <input
-                  required
-                  value={buyerTin}
-                  onChange={(event) => setBuyerTin(event.currentTarget.value)}
-                />
-              </label>
-              <label className="field-label field-grid__wide">
-                Legal buyer name
-                <input
-                  required
-                  value={buyerName}
-                  onChange={(event) => setBuyerName(event.currentTarget.value)}
-                />
-              </label>
-            </div>
-          ) : null}
-
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={smsOptIn}
-              onChange={(event) => setSmsOptIn(event.currentTarget.checked)}
-            />
-            Send order updates by SMS (optional)
-          </label>
-          {smsOptIn ? (
-            <label className="field-label">
-              Mobile number, including country code
-              <input
-                required
-                pattern="\+\d{6,15}"
-                placeholder="+234…"
-                value={phone}
-                onChange={(event) => setPhone(event.currentTarget.value)}
-              />
-            </label>
-          ) : null}
-        </div>
-      </details>
-
-      <div className="checkout-total">
-        <span>Total</span>
-        <strong>{displayMoney(cart.totals.total, context)}</strong>
+        )}
       </div>
-      {rateDisclosure(context) ? (
-        <p className="currency-disclosure">{rateDisclosure(context)}</p>
-      ) : null}
-      {error ? (
-        <p className="form-error" role="alert">
-          {error}
+      <aside className="guest-checkout-review">
+        {summary}
+        <div className="checkout-submit-panel">
+          <div className="checkout-total">
+            <span>Order total</span>
+            <strong>{displayMoney(cart.totals.total, context)}</strong>
+          </div>
+          {rateDisclosure(context) ? (
+            <p className="currency-disclosure">{rateDisclosure(context)}</p>
+          ) : null}
+          {error ? (
+            <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>
+              {error}
+              {pendingOrder && <Link href={`/orders/${pendingOrder}`}>Open saved order</Link>}
+            </div>
+          ) : null}
+          <button className="primary-button primary-button--wide" disabled={busy} type="submit">
+            {busy
+              ? pendingOrder
+                ? 'Starting payment…'
+                : 'Confirming your order…'
+              : pendingOrder
+                ? 'Retry secure payment'
+                : method === 'card'
+                  ? 'Continue to secure payment'
+                  : 'Place order'}
+          </button>
+        </div>
+        <p className="privacy-copy">
+          Payment details stay with the selected payment provider. Your email is relayed and not
+          stored. SMS is opt-in and can be withdrawn.
         </p>
-      ) : null}
-      <button className="primary-button primary-button--wide" disabled={busy} type="submit">
-        {busy ? 'Placing order…' : method === 'card' ? 'Continue to secure payment' : 'Place order'}
-      </button>
-      <p className="privacy-copy">
-        Payment details stay with the selected payment provider. Your email is relayed and not
-        stored. SMS is opt-in and can be withdrawn.
-      </p>
+      </aside>
     </form>
   );
 }

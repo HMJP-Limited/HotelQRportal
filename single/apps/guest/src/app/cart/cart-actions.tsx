@@ -328,30 +328,32 @@ export function CartActions({
                           <p>{item.notes}</p>
                         </div>
                       )}
-                      {(allergens.length > 0 || item.allergenDisclosure) && (
-                        <div className="guest-cart-allergens">
-                          <h4>{copy.allergens}</h4>
-                          {allergens.length > 0 && (
-                            <ul>
-                              {allergens.map((tag) => (
-                                <li key={tag}>{menuTagLabel(tag, context.locale)}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
-                        </div>
-                      )}
-                      {item.allergenConflictWarnings.length > 0 && (
-                        <div className="guest-cart-warning">
-                          <strong>
-                            {copy.conflict}:{' '}
-                            {item.allergenConflictWarnings
-                              .map((tag) => menuTagLabel(tag, context.locale))
-                              .join(' · ')}
-                          </strong>
-                          <p>{acknowledged ? copy.acknowledged : copy.needsAcknowledgement}</p>
-                        </div>
-                      )}
+                      {context.allergensEnabled !== false &&
+                        (allergens.length > 0 || item.allergenDisclosure) && (
+                          <div className="guest-cart-allergens">
+                            <h4>{copy.allergens}</h4>
+                            {allergens.length > 0 && (
+                              <ul>
+                                {allergens.map((tag) => (
+                                  <li key={tag}>{menuTagLabel(tag, context.locale)}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
+                          </div>
+                        )}
+                      {context.allergensEnabled !== false &&
+                        item.allergenConflictWarnings.length > 0 && (
+                          <div className="guest-cart-warning">
+                            <strong>
+                              {copy.conflict}:{' '}
+                              {item.allergenConflictWarnings
+                                .map((tag) => menuTagLabel(tag, context.locale))
+                                .join(' · ')}
+                            </strong>
+                            <p>{acknowledged ? copy.acknowledged : copy.needsAcknowledgement}</p>
+                          </div>
+                        )}
                       <div className="cart-line__controls">
                         <div
                           className="quantity-stepper"
@@ -414,7 +416,9 @@ export function CartActions({
           <aside className="guest-cart-summary" aria-labelledby="cart-summary-heading">
             <h2 id="cart-summary-heading">{copy.summary}</h2>
             <CartTotals cart={cart} context={context} />
-            <p className="guest-cart-allergen-hint">{copy.allergenHint}</p>
+            {context.allergensEnabled !== false && (
+              <p className="guest-cart-allergen-hint">{copy.allergenHint}</p>
+            )}
             <button
               type="button"
               className="guest-cart-secondary"

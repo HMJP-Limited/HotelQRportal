@@ -11,6 +11,7 @@ export const PublicWebhookEventSchema = z.enum([
 ]);
 
 export const CreateWebhookSubscriptionSchema = z.object({
+  status: z.enum(['active', 'disabled']).default('active'),
   name: z.string().trim().min(1).max(100),
   url: z.string().url().max(2048),
   events: z

@@ -200,7 +200,7 @@ export function CartEditor({
                         {option.name}
                         {selection && selection.qty > 1 ? ` ×${selection.qty}` : ''}
                       </strong>
-                      {option.allergenTags.length > 0 && (
+                      {context.allergensEnabled !== false && option.allergenTags.length > 0 && (
                         <small>
                           {copy.contains}:{' '}
                           {option.allergenTags

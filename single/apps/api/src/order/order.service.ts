@@ -607,7 +607,11 @@ export class OrderService {
         cartItem.selectedModifiers as SelectedModifier[],
       );
       const conflicts = [...new Set([...menuItem.menuItem.allergenTags, ...selected.allergens])]
-        .filter((tag) => preferences.allergenExclusions.includes(tag as never))
+        .filter(
+          (tag) =>
+            cart.outlet.property.allergensEnabled !== false &&
+            preferences.allergenExclusions.includes(tag as never),
+        )
         .sort();
       const storedAcknowledgements = new Set(cartItem.allergenAcknowledgements);
       if (
@@ -644,10 +648,14 @@ export class OrderService {
         menuItemSnapshot: {
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
           imageUrl: menuItem.menuItem.imageUrl,
-          allergenTags: menuItem.menuItem.allergenTags,
+          allergenTags:
+            cart.outlet.property.allergensEnabled === false ? [] : menuItem.menuItem.allergenTags,
           dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
-          allergenAcknowledgements: cartItem.allergenAcknowledgements,
+          allergenAcknowledgements:
+            cart.outlet.property.allergensEnabled === false
+              ? []
+              : cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
           costPriceMinor: menuItem.menuItem.costPriceMinor,
           costCurrency: cart.outlet.property.baseCurrency,

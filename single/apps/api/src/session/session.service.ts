@@ -144,8 +144,19 @@ export class SessionService {
   }
 
   async updatePreferences(sessionId: string, preferences: GuestDietaryPreferences) {
+    const saved = await this.prisma.guestSession.findUnique({
+      where: { id: sessionId },
+      select: {
+        dietaryPref: true,
+        outlet: { select: { property: { select: { allergensEnabled: true } } } },
+      },
+    });
+    const previous = (saved?.dietaryPref ?? {}) as Partial<GuestDietaryPreferences>;
     const normalised = {
-      allergenExclusions: [...new Set(preferences.allergenExclusions)].sort(),
+      allergenExclusions:
+        saved?.outlet.property.allergensEnabled === false
+          ? (previous.allergenExclusions ?? [])
+          : [...new Set(preferences.allergenExclusions)].sort(),
       dietaryRequirements: [...new Set(preferences.dietaryRequirements)].sort(),
     };
     await this.prisma.guestSession.update({

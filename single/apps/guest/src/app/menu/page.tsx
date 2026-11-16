@@ -43,10 +43,12 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   const [params, cookieStore] = await Promise.all([searchParams, cookies()]);
   const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
+  const context = await guestPropertyContext(sid);
   const query = new URLSearchParams();
   if (params.lang && LanguageTagSchema.safeParse(params.lang).success)
     query.set('lang', params.lang);
-  const selectedAllergens = validList(params.filter, AllergenTagSchema);
+  const selectedAllergens =
+    context.allergensEnabled === false ? [] : validList(params.filter, AllergenTagSchema);
   const selectedDietary = validList(params.dietary, DietaryTagSchema);
   if (selectedAllergens.length) query.set('filter', selectedAllergens.join(','));
   if (selectedDietary.length) query.set('dietary', selectedDietary.join(','));
@@ -57,8 +59,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
     if (error instanceof GuestApiError && error.status === 401) redirect('/');
     throw error;
   }
-  const [context, cart] = await Promise.all([
-    guestPropertyContext(sid),
+  const [cart] = await Promise.all([
     guestApi('/cart', sid)
       .then((value) => CartResponseSchema.parse(value))
       .catch(() => null),

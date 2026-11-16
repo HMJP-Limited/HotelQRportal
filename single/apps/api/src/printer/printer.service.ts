@@ -78,6 +78,7 @@ export class PrinterService {
       where: { id: orderId },
       include: {
         outlet: true,
+        property: { select: { allergensEnabled: true } },
         room: true,
         table: true,
         items: {
@@ -133,9 +134,12 @@ export class PrinterService {
               return option ? localized(option.nameI18n) : '';
             })
             .filter(Boolean),
-          allergens: array(snapshot.allergenTags).filter(
-            (entry): entry is string => typeof entry === 'string',
-          ),
+          allergens:
+            order.property?.allergensEnabled === false
+              ? []
+              : array(snapshot.allergenTags).filter(
+                  (entry): entry is string => typeof entry === 'string',
+                ),
           notes: text(snapshot.notes) || null,
         };
       }),
