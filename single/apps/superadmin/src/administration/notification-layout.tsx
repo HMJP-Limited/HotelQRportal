@@ -2,6 +2,10 @@ import { useId, useState, type ReactNode, type InputHTMLAttributes } from 'react
 import { useQuery } from '@tanstack/react-query';
 import {
   Mail,
+  FileText,
+  SlidersHorizontal,
+  History,
+  Smartphone,
   MessageSquare,
   Webhook,
   Bell,
@@ -49,6 +53,28 @@ export const channelPages = [
     short: 'Webhooks',
     icon: Webhook,
     description: 'Manage signed event connections and investigate delivery activity.',
+  },
+  {
+    section: 'notifications/templates',
+    title: 'Message templates',
+    short: 'Templates',
+    icon: FileText,
+    description: 'Publish safe message templates for every supported event and channel.',
+  },
+  {
+    section: 'notifications/rules',
+    title: 'Event rules',
+    short: 'Rules',
+    icon: SlidersHorizontal,
+    description: 'Choose delivery channels and verified staff recipients for hotel events.',
+  },
+  {
+    section: 'notifications/history',
+    title: 'Delivery history',
+    short: 'History',
+    icon: History,
+    description:
+      'Review email, SMS and push outcomes, inspect attempts and safely retry eligible deliveries.',
   },
 ] as const;
 export function NotificationWorkspace({
@@ -341,6 +367,15 @@ export function NotificationChannelsPage({
         { signal },
       ),
   });
+  const catalogue = useQuery({
+    queryKey: ['notification-catalogue', propertyId],
+    queryFn: ({ signal }) =>
+      ownerApi<{ push: { configured: boolean; subscriptions: number } }>(
+        `/api/v1/admin/properties/${propertyId}/notifications/catalogue`,
+        { signal },
+      ),
+    retry: 1,
+  });
   const cards = [
     {
       ...channelPages[1],
@@ -398,6 +433,7 @@ export function NotificationChannelsPage({
             void email.refetch();
             void sms.refetch();
             void webhooks.refetch();
+            void catalogue.refetch();
           }}
           disabled={cards.some((c) => c.query.isFetching)}
         >
@@ -438,6 +474,42 @@ export function NotificationChannelsPage({
             </a>
           </article>
         ))}
+        <article className="ntf-panel ntf-channel-card">
+          <div className="ntf-card-top">
+            <span className="ntf-icon">
+              <Smartphone size={22} aria-hidden="true" />
+            </span>
+            <NotificationStatus ready={catalogue.data?.push?.configured}>
+              {catalogue.isError
+                ? 'Status unavailable'
+                : catalogue.isPending
+                  ? 'Loading…'
+                  : catalogue.data?.push?.configured
+                    ? 'Configured'
+                    : 'Not configured'}
+            </NotificationStatus>
+          </div>
+          <h2>Push</h2>
+          <p>
+            Browser notifications for guests who grant permission. Event rules select which updates
+            are sent.
+          </p>
+          <div className="ntf-channel-identity">
+            <strong>Web Push</strong>
+            <small>{catalogue.data?.push?.subscriptions ?? 0} active browser subscriptions</small>
+          </div>
+          <a
+            className="ntf-button"
+            href="/notifications/rules"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('notifications/rules');
+            }}
+          >
+            Manage push event rules
+            <ArrowRight size={16} aria-hidden="true" />
+          </a>
+        </article>
       </section>
       <div className="ntf-two-column">
         <NotificationPanel
@@ -473,7 +545,12 @@ export function NotificationChannelsPage({
             {[
               ['reports/recipients', 'Report recipients', 'Permissions and delivery preferences'],
               ['reports/schedules', 'Report schedules', 'Daily through annual reporting'],
-              ['reports/deliveries', 'Delivery history', 'Investigate report delivery outcomes'],
+              ['notifications/history', 'All notification history', 'Email, SMS and push outcomes'],
+              [
+                'reports/deliveries',
+                'Report delivery history',
+                'Investigate report delivery outcomes',
+              ],
             ].map(([section, title, desc]) => (
               <a
                 key={section}

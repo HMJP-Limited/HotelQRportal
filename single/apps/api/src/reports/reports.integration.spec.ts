@@ -16,6 +16,9 @@ import { ReportMail } from './report-mail.js';
 import { ReportRenderer } from './report-renderer.js';
 import { collectAggregateReport } from './report-aggregate.js';
 import { ReportJobs } from './report-jobs.js';
+import { NotificationPolicyService } from '../notification/notification-policy.service.js';
+import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
@@ -67,6 +70,8 @@ const jobs = new ReportJobs(
   queue('tick'),
   queue('generation'),
   queue('delivery'),
+  new NotificationPolicyService(db, audit, permissions),
+  new NotificationLedgerService(db, new PhoneEncryptionService(config), audit),
 );
 let propertyId: string,
   foreignId: string,
@@ -564,6 +569,11 @@ describe.sequential('production reporting lifecycle in an isolated database', ()
       status: 'accepted',
       providerMessageId: expect.any(String),
     });
+    expect(accepted.notificationPayloadEnc).toBeTruthy();
+    expect(accepted.notificationTemplateRevision).toBe(0);
+    expect(await db.notificationAttempt.count({ where: { reportDeliveryId: accepted.id } })).toBe(
+      1,
+    );
     const event = (type: string) => {
       const body = Buffer.from(
         JSON.stringify({

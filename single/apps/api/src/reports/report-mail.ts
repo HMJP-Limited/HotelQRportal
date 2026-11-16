@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { PrismaClient, type ReportEmailChannel } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import { lookup } from 'node:dns/promises';
 import { createHash, randomInt, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { isPrivateAddress } from '../webhook/webhook-security.js';
+import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import { ReportCrypto } from './report-storage.js';
 export const verificationCode = () => String(randomInt(10_000_000, 100_000_000));
 export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -34,6 +35,7 @@ export class ReportMail {
   constructor(
     private readonly db: PrismaClient,
     private readonly crypto: ReportCrypto,
+    @Optional() private readonly ledger?: NotificationLedgerService,
   ) {}
   async transporter(channel: ReportEmailChannel) {
     if (!channel.host || !channel.passwordEnc)
@@ -61,6 +63,42 @@ export class ReportMail {
     });
   }
   async send(
+    channel: ReportEmailChannel,
+    to: string,
+    subject: string,
+    text: string,
+    messageId?: string,
+  ) {
+    const managed =
+      messageId?.startsWith('<hotelqr-report-') || messageId?.startsWith('<hotelqr-notification-');
+    const row = !managed
+      ? await this.ledger?.observeStart(
+          channel.propertyId,
+          'system.email_verification',
+          'email',
+          channel.provider,
+          to,
+        )
+      : null;
+    try {
+      const id = await this.sendUntracked(channel, to, subject, text, messageId);
+      if (row) await this.ledger!.observeFinish(row.id, channel.propertyId, 'accepted', id);
+      return id;
+    } catch (error) {
+      if (row)
+        await this.ledger!.observeFinish(
+          row.id,
+          channel.propertyId,
+          error instanceof ReportEmailError && error.deliveryState === 'failed'
+            ? 'failed'
+            : 'unknown',
+          undefined,
+          'The email provider could not confirm this verification message',
+        );
+      throw error;
+    }
+  }
+  private async sendUntracked(
     channel: ReportEmailChannel,
     to: string,
     subject: string,
@@ -96,7 +134,7 @@ export class ReportMail {
     const saved = encryptedProviderMap(channel.apiKeysEnc)[provider];
     if (!saved) throw new ReportEmailError('failed');
     const key = this.crypto.decrypt(saved, `email-api:${channel.propertyId}:${provider}`);
-    const deliveryId = messageId?.match(/^<hotelqr-report-([0-9a-f-]{36})@/)?.[1];
+    const deliveryId = messageId?.match(/^<hotelqr-(?:report|notification)-([0-9a-f-]{36})@/)?.[1];
     const idempotency = tokenHash(messageId ?? randomUUID());
     const payload =
       provider === 'resend'

@@ -18,6 +18,7 @@ import {
   reserveOrderStock,
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
+import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { buildReceiptPdf } from './receipt-pdf.js';
 import { createHash } from 'node:crypto';
 import { CartService } from '../cart/cart.service.js';
@@ -237,6 +238,7 @@ export class OrderService {
             revision: newRevision,
           },
         });
+        await enqueueOrderNotification(tx, { ...order, status: newStatus, revision: newRevision });
         if (newStatus === 'delivered') {
           await settleOrderStock(tx, orderId, 'fulfill', actorId);
           await this.loyalty?.awardOrder(tx, orderId);

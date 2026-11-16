@@ -54,3 +54,4 @@ export * from './staff-permissions.js';
 export * from './schemas/reports.js';
 
 export * from './schemas/notification-settings.js';
+export * from './schemas/notification-centre.js';

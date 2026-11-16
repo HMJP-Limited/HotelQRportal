@@ -1,3 +1,8 @@
+import {
+  NotificationTemplatesPage,
+  NotificationRulesPage,
+  NotificationHistoryPage,
+} from './administration/notification-centre.js';
 import { consumeReportLink, rememberReportLink } from '@hotelqr/report-ui/report-link';
 import { NotificationChannelsPage } from './administration/notification-layout.js';
 import { SmsSettingsPage } from './administration/notification-sms.js';
@@ -843,6 +848,23 @@ function HotelCommandCenter({
             ) : null}
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/templates' ? (
+              <NotificationTemplatesPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            ) : null}
+            {section === 'notifications/rules' ? (
+              <NotificationRulesPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/history' ? (
+              <NotificationHistoryPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
             ) : null}
             {section === 'notifications/channels' ? (
               <NotificationChannelsPage

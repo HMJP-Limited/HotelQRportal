@@ -4,6 +4,9 @@ import { adminFixture, propertyId } from './administration-fixture.js';
 async function fixture(page: Page) {
   await adminFixture(page);
   const writes: any[] = [];
+  await page.route('**/notifications/catalogue', (r) =>
+    r.fulfill({ json: { push: { configured: true, subscriptions: 0 } } }),
+  );
   let sms: any = {
     propertyId,
     provider: 'termii',

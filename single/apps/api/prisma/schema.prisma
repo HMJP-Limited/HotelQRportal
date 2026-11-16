@@ -10,6 +10,11 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  notificationTemplates NotificationTemplate[]
+  notificationRules NotificationRule[]
+  notificationEvents NotificationEvent[]
+  notificationDeliveries NotificationDelivery[]
+  notificationAttempts NotificationAttempt[]
   reportSchedules ReportSchedule[]
   reportRuns ReportRun[]
   reportArtifacts ReportArtifact[]
@@ -1815,6 +1820,10 @@ model ReportRecipient {
 }
 
 model ReportDelivery {
+  notificationAttempts NotificationAttempt[]
+  notificationTemplateRevision Int?
+  notificationTemplateLocale String?
+  notificationPayloadEnc String?
   provider String?
   providerMessageId String?
   recipientAddressHash String?
@@ -1843,6 +1852,7 @@ model ReportDelivery {
   @@index([propertyId, createdAt, id])
   @@unique([propertyId, provider, providerMessageId])
   @@map("report_deliveries")
+  @@index([createdAt])
 }
 
 model ReportNotification {
@@ -1920,4 +1930,119 @@ model SmsChannelConfig {
   testSentAt DateTime?
   updatedAt DateTime @updatedAt
   @@map("sms_channel_configs")
+}
+
+
+model NotificationTemplate {
+ useDefault Boolean @default(false)
+ id String @id @default(uuid())
+ propertyId String
+ event String
+ channel String
+ locale String @default("en")
+ subject String
+ body String
+ revision Int @default(1)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+ @@unique([propertyId,event,channel,locale])
+ @@map("notification_templates")
+}
+model NotificationRule {
+ id String @id @default(uuid())
+ propertyId String
+ event String
+ enabled Boolean @default(true)
+ channels String[]
+ emailRecipientIds String[] @default([])
+ revision Int @default(1)
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+ @@unique([propertyId,event])
+ @@map("notification_rules")
+}
+model NotificationEvent {
+ id String @id @default(uuid())
+ propertyId String
+ sourceKey String @unique
+ event String
+ orderId String
+ outletId String
+ guestSessionId String?
+ status String @default("pending")
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(now())
+ leaseUntil DateTime?
+ leaseToken String?
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+ deliveries NotificationDelivery[]
+ @@index([status,nextAttemptAt])
+ @@index([propertyId,createdAt])
+ @@map("notification_events")
+  @@index([createdAt])
+}
+model NotificationDelivery {
+ recipientAddressHash String?
+ id String @id @default(uuid())
+ propertyId String
+ eventId String?
+ dedupKey String @unique
+ event String
+ channel String
+ recipientKind String
+ recipientId String?
+ recipientLabel String @default("Private recipient")
+ guestSessionId String?
+ orderId String?
+ outletId String?
+ subscriptionId String?
+ templateRevision Int @default(0)
+ templateLocale String @default("en")
+ payloadEnc String?
+ status String @default("queued")
+ provider String?
+ providerMessageId String?
+ attempts Int @default(0)
+ nextAttemptAt DateTime @default(now())
+ leaseUntil DateTime?
+ leaseToken String?
+ lastError String?
+ expiresAt DateTime
+ contentExpiresAt DateTime
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+ sourceEvent NotificationEvent? @relation(fields:[eventId],references:[id],onDelete:SetNull)
+ history NotificationAttempt[]
+ @@index([status,nextAttemptAt])
+ @@index([propertyId,createdAt,id])
+ @@index([propertyId,channel,status,createdAt])
+ @@map("notification_deliveries")
+  @@index([createdAt])
+  @@index([contentExpiresAt])
+}
+model NotificationAttempt {
+ id String @id @default(uuid())
+ propertyId String
+ deliveryId String?
+ reportDeliveryId String?
+ number Int
+ status String
+ provider String?
+ providerMessageId String?
+ error String?
+ createdAt DateTime @default(now())
+ completedAt DateTime?
+ property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+ delivery NotificationDelivery? @relation(fields:[deliveryId],references:[id],onDelete:Cascade)
+ reportDelivery ReportDelivery? @relation(fields:[reportDeliveryId],references:[id],onDelete:Cascade)
+ @@unique([deliveryId,number])
+ @@unique([reportDeliveryId,number])
+ @@index([propertyId,createdAt])
+ @@map("notification_attempts")
 }
