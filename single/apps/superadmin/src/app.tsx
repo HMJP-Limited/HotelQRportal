@@ -840,7 +840,11 @@ function HotelCommandCenter({
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'notifications/channels' ? (
-              <NotificationChannelsPage navigate={navigate} />
+              <NotificationChannelsPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
             ) : null}
             {section === 'notifications/sms' ? (
               <SmsSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
