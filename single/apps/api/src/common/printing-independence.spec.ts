@@ -93,10 +93,12 @@ describe('independent QR, staff ID and report printing', () => {
   });
   it('keeps ID and report output working when QR renderer and QR font files are unavailable', async () => {
     vi.resetModules();
-    vi.doMock('../admin/qr-artwork.js', () => {
-      throw Error('QR renderer unavailable');
-    });
+
     await unavailableAssets('qr');
+    const unavailable = await import('../admin/qr-artwork.js');
+    await expect(unavailable.buildQrSvg(qrCard, { name: 'Reference hotel' })).rejects.toThrow(
+      'qr assets unavailable',
+    );
     const id = await import('../auth/staff-id-artwork.js');
     const { ReportRenderer } = await import('../reports/report-renderer.js');
     expect(await id.staffIdSvg(card, 'front')).toMatch(/^<svg/);
@@ -106,10 +108,12 @@ describe('independent QR, staff ID and report printing', () => {
   });
   it('keeps QR and report output working when ID renderer and ID font files are unavailable', async () => {
     vi.resetModules();
-    vi.doMock('../auth/staff-id-artwork.js', () => {
-      throw Error('ID renderer unavailable');
-    });
+
     await unavailableAssets('staff-id');
+    const unavailable = await import('../auth/staff-id-artwork.js');
+    await expect(unavailable.staffIdSvg(card, 'front')).rejects.toThrow(
+      'staff-id assets unavailable',
+    );
     const qr = await import('../admin/qr-artwork.js');
     const { ReportRenderer } = await import('../reports/report-renderer.js');
     expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' })).toMatch(/^<svg/);
@@ -119,10 +123,12 @@ describe('independent QR, staff ID and report printing', () => {
   });
   it('keeps QR and ID output working when report renderer and report font files are unavailable', async () => {
     vi.resetModules();
-    vi.doMock('../reports/report-renderer.js', () => {
-      throw Error('Report renderer unavailable');
-    });
+
     await unavailableAssets('reports');
+    const unavailable = await import('../reports/report-renderer.js');
+    await expect(new unavailable.ReportRenderer().pdf(report)).rejects.toThrow(
+      'reports assets unavailable',
+    );
     const qr = await import('../admin/qr-artwork.js'),
       id = await import('../auth/staff-id-artwork.js');
     expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' })).toMatch(/^<svg/);
