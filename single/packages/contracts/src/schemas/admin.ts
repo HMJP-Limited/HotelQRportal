@@ -45,7 +45,10 @@ export type CreateProperty = z.infer<typeof CreatePropertySchema>;
 export const UpdatePropertySchema = partialWithoutDefaults(CreatePropertySchema).strict();
 export type UpdateProperty = z.infer<typeof UpdatePropertySchema>;
 
-export const UpdateAllergenPolicySchema = AllergenPolicySchema;
+export const UpdateAllergenPolicySchema = z.intersection(
+  AllergenPolicySchema,
+  z.object({ enabled: z.boolean().optional() }),
+);
 export type UpdateAllergenPolicy = z.infer<typeof UpdateAllergenPolicySchema>;
 
 export const RetentionPolicySchema = z

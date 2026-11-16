@@ -39,6 +39,7 @@ export class WebhookService {
       data: {
         propertyId,
         name: input.name,
+        status: input.status ?? 'active',
         url: input.url,
         events: input.events,
         secretEncrypted: this.vault.encrypt(secret),

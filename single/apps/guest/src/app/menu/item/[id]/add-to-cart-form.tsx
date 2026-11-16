@@ -210,7 +210,7 @@ export function AddToCartForm({
                   />
                   <span className="guest-item-option-copy">
                     <strong>{option.name}</strong>
-                    {option.allergenTags.length > 0 && (
+                    {item.context.allergensEnabled !== false && option.allergenTags.length > 0 && (
                       <span className="guest-item-option-allergens">
                         {copy.optionAllergens}:{' '}
                         {option.allergenTags.map((tag) => menuTagLabel(tag, language)).join(' · ')}

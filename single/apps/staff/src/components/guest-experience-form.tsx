@@ -404,8 +404,9 @@ export function GuestExperienceForm({
                   ))}
                 </div>
                 <p className="form-guidance">
-                  Allergen information and required confirmations are always shown. Payment methods
-                  and service availability follow the hotel's existing operational configuration.
+                  Optional allergen information follows this switch. Previously declared conflicts
+                  and required confirmations remain enforced. Payment methods and service
+                  availability follow the hotel's existing operational configuration.
                 </p>
               </div>
               <div className="guest-studio-section" id={studio ? 'guest-copy-section' : undefined}>

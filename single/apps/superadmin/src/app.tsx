@@ -1,4 +1,7 @@
 import { consumeReportLink, rememberReportLink } from '@hotelqr/report-ui/report-link';
+import { NotificationChannelsPage } from './administration/notification-layout.js';
+import { SmsSettingsPage } from './administration/notification-sms.js';
+import { WebhookSettingsPage } from './administration/notification-webhooks.js';
 import { EmailSettingsPage } from './administration/notification-email.js';
 import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
@@ -840,6 +843,15 @@ function HotelCommandCenter({
             ) : null}
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/channels' ? (
+              <NotificationChannelsPage navigate={navigate} />
+            ) : null}
+            {section === 'notifications/sms' ? (
+              <SmsSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/webhooks' ? (
+              <WebhookSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'notifications/email' ? (
               <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />

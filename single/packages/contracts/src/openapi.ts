@@ -1,4 +1,10 @@
 import {
+  SaveSmsChannelSchema,
+  SmsTestSchema,
+  SmsVerifySchema,
+  EmailConnectionTestSchema,
+} from './schemas/notification-settings.js';
+import {
   ReportGenerateSchema,
   ReportScheduleSchema,
   ReportScheduleUpdateSchema,
@@ -2761,6 +2767,7 @@ reportOperation(
   'post',
   '/properties/{propertyId}/channel/test',
   'Send a connection test to the owner account email',
+  EmailConnectionTestSchema,
 );
 reportOperation(
   'post',
@@ -2831,6 +2838,30 @@ registry.registerPath({
     403: { description: 'Invalid signature or provider authentication' },
   },
 });
+
+for (const [method, suffix, schema, summary] of [
+  ['get', '', undefined, 'Read public SMS configuration; credentials are never returned'],
+  ['put', '', SaveSmsChannelSchema, 'Save encrypted SMS settings with revision checks'],
+  ['post', '/test', SmsTestSchema, 'Send an owner-requested SMS receipt verification'],
+  ['post', '/verify', SmsVerifySchema, 'Confirm SMS receipt before enabling delivery'],
+] as const)
+  registry.registerPath({
+    method,
+    path: '/api/v1/admin/properties/{id}/notifications/sms' + suffix,
+    tags: ['Notifications'],
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      ...(schema ? { body: { content: { 'application/json': { schema } } } } : {}),
+    },
+    summary,
+    responses: {
+      200: { description: 'SMS settings or verification result' },
+      400: { description: 'Invalid or unverified connection' },
+      403: { description: 'Hotel owner access required' },
+      409: { description: 'Settings revision conflict or test cooldown' },
+    },
+  });
 
 export const openApiDocument = new OpenApiGeneratorV3(registry.definitions).generateDocument({
   openapi: '3.0.3',

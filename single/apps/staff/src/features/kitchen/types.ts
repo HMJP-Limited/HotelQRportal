@@ -26,6 +26,7 @@ export interface TicketItem {
   };
 }
 export interface Ticket {
+  allergensEnabled?: boolean;
   id: string;
   number: string;
   status: string;

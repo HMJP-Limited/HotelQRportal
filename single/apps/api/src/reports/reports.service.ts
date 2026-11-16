@@ -939,7 +939,11 @@ export class ReportsService {
     });
     return this.emailChannel(actor, propertyId);
   }
-  async testEmail(actor: StaffUserData, propertyId: string) {
+  async testEmail(
+    actor: StaffUserData,
+    propertyId: string,
+    input: { subject?: string; message?: string } = {},
+  ) {
     await this.permissions.owner(actor, propertyId);
     const row = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });
     if (!row) throw new BadRequestException('Save the email provider connection first');
@@ -969,8 +973,8 @@ export class ReportsService {
       await this.mail.send(
         row,
         actor.email,
-        'HotelQR report email connection test',
-        `Your report email verification code is ${code}. It expires in 15 minutes. Enter it in QR Admin Reports → Delivery Channels. This test contains no hotel financial data.`,
+        input.subject || 'HotelQR email connection test',
+        `${input.message ? input.message + '\n\n' : ''}Your HotelQR email verification code is ${code}. It expires in 15 minutes. Enter it in QR Admin Notification Settings → Email Settings. This test contains no hotel financial data.`,
       );
     } catch {
       await this.db.reportEmailChannel.update({

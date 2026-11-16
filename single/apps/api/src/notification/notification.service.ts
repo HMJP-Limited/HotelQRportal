@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { SmsSettingsService } from './sms-settings.service.js';
 import { TermiiAdapter } from './termii.adapter.js';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -15,6 +16,7 @@ export class NotificationService {
     private readonly prisma: PrismaClient,
     private readonly encryption: PhoneEncryptionService,
     config: ConfigService,
+    @Optional() private readonly smsSettings?: SmsSettingsService,
   ) {
     const subject = config.get<string>('webPush.subject') ?? '';
     const publicKey = config.get<string>('webPush.publicKey') ?? '';
@@ -50,7 +52,9 @@ export class NotificationService {
     if (!smsConsent?.granted || smsConsent.withdrawnAt) return false;
     const phone = this.encryption.decrypt(session.notifyPhoneEnc);
 
-    return this.termii.sendSms(phone, message);
+    return this.smsSettings
+      ? this.smsSettings.sendForOutlet(session.outletId, phone, message)
+      : this.termii.sendSms(phone, message);
   }
 
   publicKey() {

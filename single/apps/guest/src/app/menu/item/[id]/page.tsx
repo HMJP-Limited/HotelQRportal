@@ -112,18 +112,20 @@ export default async function ItemPage({
             {rateDisclosure(context) && (
               <p className="currency-disclosure">{rateDisclosure(context)}</p>
             )}
-            <section className="guest-item-allergens" aria-labelledby="allergen-heading">
-              <h2 id="allergen-heading">{copy.allergens}</h2>
-              {item.allergenTags.length > 0 && (
-                <ul>
-                  {item.allergenTags.map((tag) => (
-                    <li key={tag}>{menuTagLabel(tag, language)}</li>
-                  ))}
-                </ul>
-              )}
-              {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
-              <p>{item.allergenTags.length ? detailCopy.allergenHint : detailCopy.noAllergens}</p>
-            </section>
+            {context.allergensEnabled !== false && (
+              <section className="guest-item-allergens" aria-labelledby="allergen-heading">
+                <h2 id="allergen-heading">{copy.allergens}</h2>
+                {item.allergenTags.length > 0 && (
+                  <ul>
+                    {item.allergenTags.map((tag) => (
+                      <li key={tag}>{menuTagLabel(tag, language)}</li>
+                    ))}
+                  </ul>
+                )}
+                {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
+                <p>{item.allergenTags.length ? detailCopy.allergenHint : detailCopy.noAllergens}</p>
+              </section>
+            )}
           </div>
         </section>
         <AddToCartForm key={item.id} item={item} language={language} />

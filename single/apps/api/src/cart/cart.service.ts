@@ -338,11 +338,17 @@ export class CartService {
         outletMenuItemId: item.outletMenuItemId,
         quantity: item.quantity,
         selectedModifiers: item.selectedModifiers,
-        allergenTags: item.outletMenuItem.menuItem.allergenTags,
-        allergenDisclosure: translatedDisclosure(
-          item.outletMenuItem.menuItem.translations,
-          cart.guestSession.deviceLanguage,
-        ),
+        allergenTags:
+          cart.outlet.property.allergensEnabled === false
+            ? []
+            : item.outletMenuItem.menuItem.allergenTags,
+        allergenDisclosure:
+          cart.outlet.property.allergensEnabled === false
+            ? null
+            : translatedDisclosure(
+                item.outletMenuItem.menuItem.translations,
+                cart.guestSession.deviceLanguage,
+              ),
         modifierGroups: item.outletMenuItem.menuItem.modifierGroups.map((group) => ({
           id: group.id,
           name: localisedName(group.nameI18n, cart.guestSession.deviceLanguage),
@@ -353,14 +359,17 @@ export class CartService {
             id: option.id,
             name: localisedName(option.nameI18n, cart.guestSession.deviceLanguage),
             priceDeltaMinor: String(option.priceDeltaMinor),
-            allergenTags: option.allergenTags,
+            allergenTags:
+              cart.outlet.property.allergensEnabled === false ? [] : option.allergenTags,
           })),
         })),
         notes: item.notes,
-        allergenAcknowledgements: item.allergenAcknowledgements,
+        allergenAcknowledgements:
+          cart.outlet.property.allergensEnabled === false ? [] : item.allergenAcknowledgements,
         unitPriceMinor: String(item.unitPriceMinor),
         linePriceMinor: String(item.linePriceMinor),
-        allergenConflictWarnings: item.allergenWarnings,
+        allergenConflictWarnings:
+          cart.outlet.property.allergensEnabled === false ? [] : item.allergenWarnings,
       })),
       totals: this.pricing.computeTotals(
         cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
@@ -462,7 +471,11 @@ export class CartService {
     }
 
     const conflicts = [...selectedAllergens]
-      .filter((tag) => preferences.allergenExclusions.includes(tag as never))
+      .filter(
+        (tag) =>
+          menuItem.outlet.property.allergensEnabled !== false &&
+          preferences.allergenExclusions.includes(tag as never),
+      )
       .sort();
     const acknowledgementSet = new Set(acknowledgements);
     const accepted = conflicts.filter((tag) => acknowledgementSet.has(tag));

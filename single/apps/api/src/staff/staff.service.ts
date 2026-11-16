@@ -57,7 +57,13 @@ export class StaffService {
   async getWaiterBoard(outletId: string) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { id: true, propertyId: true, nameI18n: true, isAcceptingOrders: true },
+      select: {
+        id: true,
+        propertyId: true,
+        nameI18n: true,
+        isAcceptingOrders: true,
+        property: { select: { allergensEnabled: true } },
+      },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const [orders, tables, requests] = await Promise.all([
@@ -119,7 +125,15 @@ export class StaffService {
         orderBy: { createdAt: 'asc' },
       }),
     ]);
-    return { outlet, orders, tables, requests, generatedAt: new Date().toISOString() };
+    return {
+      outlet,
+      orders: orders.map((order) =>
+        this.allergenView(order, outlet.property?.allergensEnabled !== false),
+      ),
+      tables,
+      requests,
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   // ─── Kitchen KDS (FR-KT-001..010) ───
@@ -128,11 +142,11 @@ export class StaffService {
   async getKdsTickets(outletId: string, actor?: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { propertyId: true },
+      select: { propertyId: true, property: { select: { allergensEnabled: true } } },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
-    return this.prisma.order.findMany({
+    const tickets = await this.prisma.order.findMany({
       where: {
         outletId,
         isSynthetic: false,
@@ -162,6 +176,9 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    return tickets.map((ticket) =>
+      this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+    );
   }
 
   async setDaypartOverride(outletId: string, daypart: string, expiresAtValue: string) {
@@ -533,7 +550,7 @@ export class StaffService {
     const now = new Date();
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { propertyId: true },
+      select: { propertyId: true, property: { select: { allergensEnabled: true } } },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const [tickets, shifts] = await Promise.all([
@@ -595,6 +612,7 @@ export class StaffService {
     }
 
     return tickets
+      .map((ticket) => this.allergenView(ticket, outlet.property?.allergensEnabled !== false))
       .map((ticket) => ({
         ...ticket,
         routeGroup: this.routeKey(ticket),
@@ -616,6 +634,26 @@ export class StaffService {
       .map((ticket, index) => ({ ...ticket, routeRank: index + 1 }));
   }
 
+  private allergenView<T extends { items: Array<{ menuItemSnapshot: Prisma.JsonValue }> }>(
+    ticket: T,
+    enabled: boolean,
+  ) {
+    return {
+      ...ticket,
+      allergensEnabled: enabled,
+      items: enabled
+        ? ticket.items
+        : ticket.items.map((item) => ({
+            ...item,
+            menuItemSnapshot: {
+              ...(item.menuItemSnapshot as Prisma.JsonObject),
+              allergenTags: [],
+              allergenAcknowledgements: [],
+            },
+          })),
+    };
+  }
+
   private routeKey(ticket: {
     room: { floor: string | null; section: string | null } | null;
     table: { section: string | null } | null;
@@ -630,6 +668,10 @@ export class StaffService {
   }
 
   async getReplacementItems(outletId: string) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { property: { select: { allergensEnabled: true } } },
+    });
     const items = await this.prisma.outletMenuItem.findMany({
       where: {
         outletId,
@@ -645,7 +687,7 @@ export class StaffService {
       return {
         id: item.id,
         name: names.en ?? Object.values(names)[0] ?? 'Menu item',
-        allergenTags: item.menuItem.allergenTags,
+        allergenTags: outlet?.property.allergensEnabled === false ? [] : item.menuItem.allergenTags,
       };
     });
   }
@@ -782,7 +824,7 @@ export class StaffService {
   ) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: { items: true, property: { select: { allergensEnabled: true } } },
     });
     if (!order || !['ready', 'out_for_delivery', 'partial_void'].includes(order.status)) {
       throw new BadRequestException('Delivery exceptions require an active runner ticket');
@@ -825,7 +867,8 @@ export class StaffService {
       }
       const acknowledgements = new Set(input.allergenAcknowledgements);
       const unacknowledged = substitute.menuItem.allergenTags.filter(
-        (allergen) => !acknowledgements.has(allergen as never),
+        (allergen) =>
+          order.property?.allergensEnabled !== false && !acknowledgements.has(allergen as never),
       );
       if (unacknowledged.length) {
         throw new BadRequestException({
@@ -842,9 +885,11 @@ export class StaffService {
         name: names.en ?? Object.values(names)[0] ?? 'Replacement item',
         priceMinor: substitute.priceMinor,
         currency: substitute.currency,
-        allergenTags: substitute.menuItem.allergenTags,
+        allergenTags:
+          order.property?.allergensEnabled === false ? [] : substitute.menuItem.allergenTags,
         dietaryTags: substitute.menuItem.dietaryTags,
-        allergenAcknowledgements: input.allergenAcknowledgements,
+        allergenAcknowledgements:
+          order.property?.allergensEnabled === false ? [] : input.allergenAcknowledgements,
       };
     }
 

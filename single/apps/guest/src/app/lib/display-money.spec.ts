@@ -3,6 +3,7 @@ import type { GuestPropertyContext } from '@hotelqr/contracts';
 import { displayMoney, rateDisclosure } from './display-money';
 
 const context: GuestPropertyContext = {
+  allergensEnabled: true,
   propertyId: 'c74a94bb-3f56-4df4-aa33-1bd17d9b6bc7',
   propertyName: 'Palm Hotel',
   locale: 'en-NG',

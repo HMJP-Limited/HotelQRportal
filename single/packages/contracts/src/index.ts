@@ -52,3 +52,5 @@ export * from './schemas/system-finance.js';
 export * from './staff-permissions.js';
 
 export * from './schemas/reports.js';
+
+export * from './schemas/notification-settings.js';

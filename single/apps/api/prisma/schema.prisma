@@ -17,6 +17,7 @@ model Property {
   reportDeliveries ReportDelivery[]
   reportNotifications ReportNotification[]
   reportEmailChannel ReportEmailChannel?
+  smsChannel SmsChannelConfig?
   reportWebhookReceipts ReportWebhookReceipt[]
   id                  String   @id @default(uuid())
   mobileCode          String?  @unique
@@ -37,6 +38,7 @@ model Property {
   qrCardDesignRevision Int       @default(0)
   currencyDisplay     Json?
   retentionPolicy     Json?
+  allergensEnabled    Boolean @default(true)
   allergenStandard    String   @default("eu14")
   allergenTags        String[] @default(["gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "tree_nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"])
   status              String   @default("active")
@@ -1889,4 +1891,23 @@ model ReportWebhookReceipt {
 
   @@unique([propertyId, eventId])
   @@map("report_webhook_receipts")
+}
+
+model SmsChannelConfig {
+  propertyId String @id
+  property Property @relation(fields:[propertyId], references:[id], onDelete:Cascade)
+  provider String @default("termii")
+  enabled Boolean @default(false)
+  configs Json
+  credentialsEnc Json
+  revision Int @default(0)
+  testedRevision Int?
+  testedAt DateTime?
+  verificationHash String?
+  verificationActorId String?
+  verificationExpiresAt DateTime?
+  verificationAttempts Int @default(0)
+  testSentAt DateTime?
+  updatedAt DateTime @updatedAt
+  @@map("sms_channel_configs")
 }

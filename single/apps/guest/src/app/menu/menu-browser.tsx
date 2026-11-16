@@ -99,7 +99,7 @@ export function MenuBrowser({
             ))}
           </div>
         ) : null}
-        {item.allergenTags.length ? (
+        {menu.context.allergensEnabled !== false && item.allergenTags.length ? (
           <div className="tag-list tag-list--warning" aria-label={copy.allergens}>
             {item.allergenTags.map((tag) => (
               <span key={tag}>{menuTagLabel(tag, menu.language)}</span>
@@ -141,7 +141,7 @@ export function MenuBrowser({
           ) : null}
           {presentation.showDescriptions && item.description ? <p>{item.description}</p> : null}
           {tags(item)}
-          {item.allergenDisclosure && (
+          {menu.context.allergensEnabled !== false && item.allergenDisclosure && (
             <p className="menu-card__allergen-note">{item.allergenDisclosure}</p>
           )}
           <Link
@@ -210,7 +210,9 @@ export function MenuBrowser({
             language={menu.language}
             allergens={allergens}
             dietary={dietary}
-            availableAllergens={menu.allergenPolicy.tags}
+            availableAllergens={
+              menu.context.allergensEnabled !== false ? menu.allergenPolicy.tags : allergens
+            }
             query={query}
             category={category}
           />

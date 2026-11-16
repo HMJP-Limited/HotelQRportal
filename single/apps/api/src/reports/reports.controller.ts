@@ -25,6 +25,7 @@ import {
   ReportQuerySchema,
   ReportRecipientSchema,
   ReportEmailSchema,
+  EmailConnectionTestSchema,
   ReportVerificationSchema,
   ReportFormatSchema,
   ReportWebhookSchema,
@@ -239,8 +240,13 @@ export class ReportsController {
   }
   @Post('properties/:propertyId/channel/test')
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
-  testChannel(@CurrentUser() actor: StaffUserData, @Param('propertyId', uuid) id: string) {
-    return this.reports.testEmail(actor, id);
+  testChannel(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+    @Body(new ZodValidationPipe(EmailConnectionTestSchema))
+    body: { subject?: string; message?: string },
+  ) {
+    return this.reports.testEmail(actor, id, body);
   }
   @Post('properties/:propertyId/channel/verify')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })

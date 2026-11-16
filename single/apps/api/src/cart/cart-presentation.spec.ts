@@ -133,3 +133,48 @@ describe('guest cart presentation', () => {
     expect(CartResponseSchema.safeParse(legacy).success).toBe(true);
   });
 });
+describe('hotel-wide allergen feature switch', () => {
+  it('suppresses active cart metadata while retaining saved tags and acknowledgement history', async () => {
+    const f = fixture();
+    (f.data.outlet.property as any).allergensEnabled = false;
+    const disabled = CartResponseSchema.parse(await f.service.getOrCreateCart(id(7), id(2)));
+    expect(disabled.items[0]).toMatchObject({
+      allergenTags: [],
+      allergenDisclosure: null,
+      allergenAcknowledgements: [],
+      allergenConflictWarnings: [],
+    });
+    expect(disabled.items[0].modifierGroups?.[0].options[0].allergenTags).toEqual([]);
+    expect(f.data.items[0].allergenAcknowledgements).toEqual(['milk']);
+    expect(f.data.items[0].outletMenuItem.menuItem.allergenTags).toEqual(['peanuts']);
+    (f.data.outlet.property as any).allergensEnabled = true;
+    const restored = await f.service.getOrCreateCart(id(7), id(2));
+    expect(restored.items[0].allergenTags).toEqual(['peanuts']);
+    expect(restored.items[0].allergenConflictWarnings).toEqual(['milk']);
+  });
+  it('bypasses conflicts while off and restores them when on, without bypassing modifier validation', () => {
+    const f = fixture();
+    const item = {
+      ...f.data.items[0].outletMenuItem,
+      outlet: { property: { allergensEnabled: false } },
+    };
+    const prefs = { allergenExclusions: ['peanuts'], dietaryRequirements: [] };
+    const validate = (enabled: boolean) =>
+      (f.service as any).validateSelection(
+        { ...item, outlet: { property: { allergensEnabled: enabled } } },
+        [],
+        prefs,
+        [],
+      );
+    expect(validate(false).missingAcknowledgements).toEqual([]);
+    expect(validate(true).missingAcknowledgements).toEqual(['peanuts']);
+    expect(() =>
+      (f.service as any).validateSelection(
+        item,
+        [{ groupId: id(9), optionId: id(10), qty: 1 }],
+        prefs,
+        [],
+      ),
+    ).toThrow();
+  });
+});

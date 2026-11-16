@@ -1,3 +1,5 @@
+import { setTimeout } from 'node:timers';
+import { URL } from 'node:url';
 const uuid = (n, p = '3') => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export function menuFixture(base) {
   let options = {},
@@ -167,6 +169,7 @@ export function menuFixture(base) {
   function context() {
     return {
       ...base,
+      allergensEnabled: options.allergensEnabled !== false,
       locale: options.rtl ? 'ar' : base.locale,
       location: { type: 'table', label: '12' },
       displayCurrency: currency,
@@ -286,9 +289,69 @@ export function menuFixture(base) {
       requests.push({
         path: url.pathname,
         method: req.method,
+        idempotencyKey: req.headers['idempotency-key'],
         body,
         session: req.headers['x-guest-session'],
       });
+      if (url.pathname === '/api/v1/orders') {
+        if (options.orderDelay)
+          await new Promise((resolve) => setTimeout(resolve, options.orderDelay));
+        if (options.orderFailure) {
+          const failure = options.orderFailure;
+          options.orderFailure = false;
+          send(
+            res,
+            {
+              error: {
+                code: failure === 409 ? 'IDEMPOTENCY_KEY_REUSED' : 'TEMPORARY',
+                message: 'Checkout temporarily unavailable',
+              },
+            },
+            Number(failure) || 503,
+          );
+          return;
+        }
+        const order = {
+          id: uuid(1, '8'),
+          number: 'ORDER-001',
+          status: 'placed',
+          revision: 1,
+          currency: 'NGN',
+          scheduledFor: body.scheduledFor,
+          items: [],
+          totalsMinor: cart().totals,
+        };
+        send(res, {
+          order,
+          firs: null,
+          etaSeconds: 900,
+          status: 'placed',
+          payment: { capturedMinor: '0', outstandingMinor: cart().totals.total, partCount: 0 },
+        });
+        return;
+      }
+      if (url.pathname === '/api/v1/payments/intent') {
+        if (options.paymentFailure) {
+          options.paymentFailure = false;
+          send(
+            res,
+            { error: { code: 'TEMPORARY', message: 'Payment temporarily unavailable' } },
+            503,
+          );
+          return;
+        }
+        send(res, {
+          paymentId: uuid(2, '8'),
+          provider: 'paystack',
+          providerRef: 'fixture',
+          clientSecret: null,
+          checkoutUrl: 'https://payment.fixture.test/secure',
+          status: 'pending',
+          amountMinor: String(body.amountMinor ?? cart().totals.total),
+          currency: 'NGN',
+        });
+        return;
+      }
       if (url.pathname === '/api/v1/session/preferences' && options.failPreferences) {
         options.failPreferences = false;
         send(res, { error: { code: 'TEMPORARY', message: 'Preferences unavailable' } }, 503);
@@ -495,6 +558,8 @@ export function menuFixture(base) {
     const mutation =
       (req.method !== 'GET' &&
         [
+          'orders',
+          'payments/intent',
           'session/preferences',
           'session/language',
           'session/currency',
