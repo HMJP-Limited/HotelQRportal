@@ -2,14 +2,15 @@ import { readFileSync } from 'node:fs';
 import * as fontkit from 'fontkit';
 
 const assets = new URL('../../assets/qr/', import.meta.url);
-const body = fontkit.create(readFileSync(new URL('inter-400.ttf', assets))) as fontkit.Font;
-const mediumBody = fontkit.create(readFileSync(new URL('inter-500.ttf', assets))) as fontkit.Font;
-const display = fontkit.create(
-  readFileSync(new URL('cormorant-garamond-400.ttf', assets)),
-) as fontkit.Font;
-const mediumDisplay = fontkit.create(
-  readFileSync(new URL('cormorant-garamond-500.ttf', assets)),
-) as fontkit.Font;
+const fonts = new Map<string, fontkit.Font>();
+function localFont(name: string): fontkit.Font {
+  let font = fonts.get(name);
+  if (!font) {
+    font = fontkit.create(readFileSync(new URL(name, assets))) as fontkit.Font;
+    fonts.set(name, font);
+  }
+  return font;
+}
 const n = (value: number) => Number(value.toFixed(5));
 
 export interface QrTextOptions {
@@ -38,18 +39,18 @@ function layout(value: string, size: number, options: QrTextOptions) {
   const font = options.font
     ? options.font === 'cormorant_garamond'
       ? options.medium
-        ? mediumDisplay
-        : display
+        ? localFont('cormorant-garamond-500.ttf')
+        : localFont('cormorant-garamond-400.ttf')
       : options.medium
-        ? mediumBody
-        : body
+        ? localFont('inter-500.ttf')
+        : localFont('inter-400.ttf')
     : options.serif
       ? options.medium
-        ? mediumDisplay
-        : display
+        ? localFont('cormorant-garamond-500.ttf')
+        : localFont('cormorant-garamond-400.ttf')
       : options.medium
-        ? mediumBody
-        : body;
+        ? localFont('inter-500.ttf')
+        : localFont('inter-400.ttf');
   const run = font.layout(value);
   const spacing = ((options.spacing ?? 0) * font.unitsPerEm) / size;
   const units =

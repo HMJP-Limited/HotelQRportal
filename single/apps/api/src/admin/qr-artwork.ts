@@ -43,11 +43,15 @@ export interface QrArtwork {
 }
 // Bundled fonts and validated raster data only; no remote fetches or uploaded SVG.
 const assets = new URL('../../assets/qr/', import.meta.url);
-const body = fontkit.create(readFileSync(new URL('inter-400.ttf', assets))) as fontkit.Font;
-const mediumBody = fontkit.create(readFileSync(new URL('inter-500.ttf', assets))) as fontkit.Font;
-const display = fontkit.create(
-  readFileSync(new URL('cormorant-garamond-400.ttf', assets)),
-) as fontkit.Font;
+const fonts = new Map<string, fontkit.Font>();
+function localFont(name: string): fontkit.Font {
+  let font = fonts.get(name);
+  if (!font) {
+    font = fontkit.create(readFileSync(new URL(name, assets))) as fontkit.Font;
+    fonts.set(name, font);
+  }
+  return font;
+}
 const xml = (value: string) =>
   value
     .replaceAll('&', '&amp;')
@@ -76,10 +80,10 @@ function templateText(
 ) {
   const font =
     options.font === 'cormorant_garamond' || (!options.font && options.serif)
-      ? display
+      ? localFont('cormorant-garamond-400.ttf')
       : options.medium
-        ? mediumBody
-        : body;
+        ? localFont('inter-500.ttf')
+        : localFont('inter-400.ttf');
   const safe = Array.from(value)
     .map((character) =>
       character.codePointAt(0)! < 32 || character.codePointAt(0) === 127 ? ' ' : character,
