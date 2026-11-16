@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { BadRequestException } from '@nestjs/common';
 import { outlineText, normalisePrintText } from './qr-text.js';
-import type { QrTextOptions, TextBounds } from './qr-text.js';
+import type { TextBounds } from './qr-text.js';
 export { text } from './qr-text.js';
 import { setImmediate } from 'node:timers/promises';
 import * as fontkit from 'fontkit';
@@ -190,7 +190,7 @@ export async function buildQrArtwork(
       ? 'Explore the menu at your leisure'
       : 'Enjoy dining at your table';
   const action = 'Scan to view the menu & order';
-  let content = '';
+  let content: string;
   if (design === 'signature_evergreen') {
     content = `<rect width="420" height="592" fill="#0b342f"/><rect x="15" y="15" width="390" height="562" fill="none" stroke="#b99255"/>${logo(brand, true)}
       ${centre(eyebrow, 122, 10, '#dbbb84')}${centre(room ? 'A little indulgence,' : 'Good company.', 148, 40, '#f3efe6', true)}${centre(room ? 'just a scan away.' : 'Something delicious.', 189, 40, '#f3efe6', true)}
