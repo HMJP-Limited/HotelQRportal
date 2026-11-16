@@ -90,6 +90,16 @@ enum QrCardDesign {
   rose_quartz
   monochrome_studio
   palm_pavilion
+  imperial_crest
+  porcelain_court
+  regency_ribbon
+  royal_meridian
+  heritage_ledger
+  pearl_salon
+  botanical_conservatory
+  grand_colonnade
+  onyx_atelier
+  silk_residence
 }
 
 model ReservationHandoff {

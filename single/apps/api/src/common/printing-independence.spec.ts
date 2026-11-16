@@ -78,6 +78,12 @@ async function unavailableAssets(directory: string) {
 }
 describe('independent QR, staff ID and report printing', () => {
   it('owns separate design catalogues and schemas; QR catalogue edits cannot alter staff ID options', () => {
+    expect(QR_CARD_DESIGNS).toHaveLength(25);
+    expect(STAFF_ID_DESIGNS).toHaveLength(15);
+    for (const design of QR_CARD_DESIGNS.slice(15)) {
+      expect(QrCardDesignSchema.safeParse(design.id).success).toBe(true);
+      expect(StaffIdDesignSchema.safeParse(design.id).success).toBe(false);
+    }
     expect(STAFF_ID_DESIGNS).not.toBe(QR_CARD_DESIGNS);
     expect(StaffIdDesignSchema).not.toBe(QrCardDesignSchema);
     expect(STAFF_ID_DESIGNS[0]).not.toBe(QR_CARD_DESIGNS[0]);
@@ -116,7 +122,9 @@ describe('independent QR, staff ID and report printing', () => {
     );
     const qr = await import('../admin/qr-artwork.js');
     const { ReportRenderer } = await import('../reports/report-renderer.js');
-    expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' })).toMatch(/^<svg/);
+    expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' }, 'imperial_crest')).toMatch(
+      /^<svg/,
+    );
     expect(
       (await PDFDocument.load(await new ReportRenderer().pdf(report))).getPageCount(),
     ).toBeGreaterThan(0);
@@ -131,7 +139,9 @@ describe('independent QR, staff ID and report printing', () => {
     );
     const qr = await import('../admin/qr-artwork.js'),
       id = await import('../auth/staff-id-artwork.js');
-    expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' })).toMatch(/^<svg/);
+    expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' }, 'imperial_crest')).toMatch(
+      /^<svg/,
+    );
     expect(await id.staffIdSvg(card, 'front')).toMatch(/^<svg/);
   });
   it.each(baseline.cases)(

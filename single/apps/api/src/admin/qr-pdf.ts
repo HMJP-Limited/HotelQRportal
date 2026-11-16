@@ -1,7 +1,7 @@
 import { PDFDocument } from 'pdf-lib';
 import { QR_PAPER_SIZES, QrPaperSizeSchema } from '@hotelqr/contracts';
 import type { QrCardDesign, QrPaperSize } from '@hotelqr/contracts';
-import { buildQrSvg, rasterizeQrSvg } from './qr-artwork.js';
+import { buildQrArtwork, rasterizeQrSvg } from './qr-artwork.js';
 import type { QrArtworkBrand, QrArtworkCard } from './qr-artwork.js';
 
 export type QrPrintCard = QrArtworkCard;
@@ -25,14 +25,14 @@ export async function buildQrPdf(
   for (const card of cards) {
     // Cover the sheet proportionally. The sub-millimetre edge trim matches the artwork
     // to ISO paper without stretching the design or adding a white border.
-    const faceWidth = Math.max(pageWidth, (pageHeight * 420) / 592);
-    const faceHeight = (faceWidth * 592) / 420;
+    const artwork = await buildQrArtwork(card, identity, design);
+    const faceWidth = Math.max(pageWidth, (pageHeight * artwork.width) / artwork.height);
+    const faceHeight = (faceWidth * artwork.height) / artwork.width;
     const x = (pageWidth - faceWidth) / 2;
     const y = (pageHeight - faceHeight) / 2;
     const page = document.addPage([pageWidth, pageHeight]);
     page.setTrimBox(0, 0, pageWidth, pageHeight);
-    const svg = await buildQrSvg(card, identity, design);
-    const png = await rasterizeQrSvg(svg, Math.ceil((faceWidth / 72) * 300));
+    const png = await rasterizeQrSvg(artwork.svg, Math.ceil((faceWidth / 72) * 300));
     const image = await document.embedPng(png);
     // Flush decoded pixels per card instead of retaining an entire batch until save().
     await image.embed();

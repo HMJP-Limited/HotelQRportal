@@ -29,7 +29,7 @@ test('QR Code Printing is a top-level admin menu and retains the design bookmark
   await nav.getByRole('link', { name: 'QR Code Printing', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/qr-designs$/);
   await expect(page.getByRole('heading', { level: 1, name: 'QR Code Printing' })).toBeVisible();
-  await expect(page.getByRole('radio')).toHaveCount(15);
+  await expect(page.getByRole('radio')).toHaveCount(25);
   await expect(page.getByRole('link', { name: 'Print QR cards', exact: true })).toHaveAttribute(
     'href',
     /staff\.example\.test\/management\/qr-cards/,
@@ -48,7 +48,7 @@ test('super admin can select and persist every QR design from the printing setup
     expect(f.state.design).toBe(design.id);
   }
   await page.reload();
-  await expect(page.getByRole('radio', { name: /15\. Palm Pavilion/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: /25\. Silk Residence/ })).toBeChecked();
 });
 test('failed design saves retain the selection and the printing setup fits narrow screens', async ({
   page,

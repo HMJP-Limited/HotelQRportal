@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { BadRequestException } from '@nestjs/common';
 import { outlineText, normalisePrintText } from './qr-text.js';
+import { buildClassicQrArtwork, isClassicQrDesign } from './qr-classic-artwork.js';
 import type { TextBounds } from './qr-text.js';
 import { setImmediate } from 'node:timers/promises';
 import * as fontkit from 'fontkit';
@@ -37,6 +38,8 @@ export interface QrPrintText {
   svg: string;
 }
 export interface QrArtwork {
+  width: number;
+  height: number;
   svg: string;
   texts: QrPrintText[];
   qr: { x: number; y: number; size: number };
@@ -134,6 +137,7 @@ export async function buildQrArtwork(
   preview = false,
 ): Promise<QrArtwork> {
   QrCardDesignSchema.parse(design);
+  if (isClassicQrDesign(design)) return buildClassicQrArtwork(card, brand, design, logo);
   const texts: QrPrintText[] = [];
   let qrBounds: QrArtwork['qr'] | undefined;
   const text: typeof outlinedText = (value, x, y, size, colour, options = {}) => {
@@ -271,6 +275,8 @@ export async function buildQrArtwork(
   }
   if (!qrBounds) throw new Error('A print design must contain exactly one QR code');
   return {
+    width: 420,
+    height: 592,
     texts,
     qr: qrBounds,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="592" viewBox="0 0 420 592" role="img"><title>${xml(brand.name)} — ${xml(card.outletName)} — ${xml(card.label)}</title>${content}</svg>`,
@@ -298,11 +304,14 @@ export async function rasterizeQrSvg(svg: string, width = 1680): Promise<Buffer>
 
 /** Render the vector source directly at export resolution, without enlarging a small PNG. */
 export async function renderQrImage(svg: string, format: 'png' | 'jpeg'): Promise<Buffer> {
+  const metadata = await sharp(Buffer.from(svg)).metadata();
+  if (!metadata.width || !metadata.height) throw new Error('QR artwork has no dimensions');
+  const exportHeight = Math.round((QR_IMAGE_EXPORT.width * metadata.height) / metadata.width);
   const image = sharp(Buffer.from(svg), {
     density: Math.ceil((QR_IMAGE_EXPORT.width / 420) * 72),
     limitInputPixels: 40_000_000,
   })
-    .resize(QR_IMAGE_EXPORT.width, QR_IMAGE_EXPORT.height, { fit: 'fill' })
+    .resize(QR_IMAGE_EXPORT.width, exportHeight, { fit: 'fill' })
     .flatten({ background: '#ffffff' })
     .withMetadata({ density: QR_IMAGE_EXPORT.dpi });
   return format === 'jpeg'
