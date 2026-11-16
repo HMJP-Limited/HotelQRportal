@@ -4,7 +4,7 @@ import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import { zipSync, strToU8 } from 'fflate';
 import { STAFF_ID_DESIGNS, StaffIdDesignSchema, type StaffIdExport } from '@hotelqr/contracts';
-import { text } from '../admin/qr-artwork.js';
+import { staffIdText as text } from './staff-id-text.js';
 
 export interface StaffIdArtwork {
   id: string;

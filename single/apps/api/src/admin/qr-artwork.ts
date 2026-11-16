@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { BadRequestException } from '@nestjs/common';
 import { outlineText, normalisePrintText } from './qr-text.js';
 import type { TextBounds } from './qr-text.js';
-export { text } from './qr-text.js';
 import { setImmediate } from 'node:timers/promises';
 import * as fontkit from 'fontkit';
 import { Resvg } from '@resvg/resvg-js';
