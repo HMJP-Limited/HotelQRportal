@@ -113,6 +113,13 @@ test('notification settings summary, forms and navigation fit phone through desk
       await page.goto('/notifications/' + path);
       await expect(page.locator('.ntf-workspace h1')).toBeVisible();
       expect(
+        await page.locator('.ntf-hero').evaluate((el) => getComputedStyle(el).backgroundColor),
+      ).toBe('rgb(255, 255, 255)');
+      for (const panel of await page.locator('.ntf-panel').all())
+        expect(await panel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
+          'rgb(255, 255, 255)',
+        );
+      expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         path + ' ' + width,
       ).toBe(true);
