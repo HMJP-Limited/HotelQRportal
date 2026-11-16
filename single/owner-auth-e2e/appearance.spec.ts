@@ -116,7 +116,7 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await expect(page.getByRole('radio', { name: /1. Signature Evergreen/ })).toBeChecked();
   await page.getByRole('radio', { name: /3. Midnight Brass/ }).check();
   await page.getByRole('button', { name: 'Use selected design' }).click();
-  await expect(page.locator('.qr-design-panel .studio-success[role="status"]')).toContainText(
+  await expect(page.locator('.qr-printing-page .studio-success[role="status"]')).toContainText(
     'Active QR design saved',
   );
   expect(qrDesign).toBe('midnight_brass');
@@ -255,10 +255,10 @@ test('super admin configuration saves the hotel staff theme and retains failed s
   await reloadSettings();
   await expect(auth.getByRole('radio', { name: /^10\. Access Hub/ })).toBeChecked();
   await page.goto('/settings/qr-designs');
-  await expect(page.locator('.qr-design-choice input[type="radio"]')).toHaveCount(15);
+  await expect(page.locator('.qr-design-choice input[type="radio"]')).toHaveCount(25);
   await page.getByRole('radio', { name: /15. Palm Pavilion/ }).check();
   await page.getByRole('button', { name: 'Use selected design' }).click();
-  await expect(page.locator('.qr-design-panel .studio-success[role="status"]')).toContainText(
+  await expect(page.locator('.qr-printing-page .studio-success[role="status"]')).toContainText(
     'Active QR design saved',
   );
   await reloadSettings();

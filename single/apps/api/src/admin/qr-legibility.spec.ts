@@ -52,7 +52,7 @@ describe('approved QR artwork identity', () => {
         expect(art.qr.x).toBeGreaterThanOrEqual(0);
         expect(art.qr.y).toBeGreaterThanOrEqual(0);
         expect(art.qr.x + art.qr.size).toBeLessThanOrEqual(420);
-        expect(art.qr.y + art.qr.size).toBeLessThanOrEqual(592);
+        expect(art.qr.y + art.qr.size).toBeLessThanOrEqual(art.height);
       }
     },
     20000,

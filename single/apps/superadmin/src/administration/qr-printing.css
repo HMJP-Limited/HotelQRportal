@@ -256,6 +256,25 @@
 .qr-printing-page .qr-printing__toolbar .studio-library-search {
   margin: 0;
 }
+.qr-printing__search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.qr-printing__search-row .studio-library-search {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.qr-printing__collection {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.qr-printing__collection select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
 .qr-printing__filters {
   display: flex;
   align-items: center;

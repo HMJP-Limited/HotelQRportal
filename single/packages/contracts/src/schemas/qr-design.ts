@@ -16,6 +16,16 @@ export const QrCardDesignSchema = z.enum([
   'rose_quartz',
   'monochrome_studio',
   'palm_pavilion',
+  'imperial_crest',
+  'porcelain_court',
+  'regency_ribbon',
+  'royal_meridian',
+  'heritage_ledger',
+  'pearl_salon',
+  'botanical_conservatory',
+  'grand_colonnade',
+  'onyx_atelier',
+  'silk_residence',
 ]);
 export type QrCardDesign = z.infer<typeof QrCardDesignSchema>;
 export const QR_CARD_DESIGNS = [
@@ -109,7 +119,88 @@ export const QR_CARD_DESIGNS = [
     description: 'Mint, deep forest and apricot with palm linework',
     colour: '#dfefe5',
   },
+  {
+    id: 'imperial_crest',
+    name: 'Imperial Crest',
+    description:
+      'A deep emerald field, an engraved double frame and a ceremonial location plaque. The most formal expression in the collection.',
+    colour: '#123b30',
+  },
+  {
+    id: 'porcelain_court',
+    name: 'Porcelain Court',
+    description:
+      'Fine blue filigree, generous white space and a circular porcelain motif. A fresh interpretation of classic table stationery.',
+    colour: '#f8faf9',
+  },
+  {
+    id: 'regency_ribbon',
+    name: 'Regency Ribbon',
+    description:
+      'A midnight ribbon anchors an off-centre composition. Structured typography makes the service and destination easy to identify.',
+    colour: '#f3ead9',
+  },
+  {
+    id: 'royal_meridian',
+    name: 'Royal Meridian',
+    description:
+      'A stepped architectural frame and radiating gold lines give the card a grand hotel presence without crowding the QR code.',
+    colour: '#142330',
+  },
+  {
+    id: 'heritage_ledger',
+    name: 'Heritage Ledger',
+    description:
+      'An editorial masthead, oversized destination number and a split lower panel. Clear, confident and beautifully restrained.',
+    colour: '#f6f1e8',
+  },
+  {
+    id: 'pearl_salon',
+    name: 'Pearl Salon',
+    description:
+      'Warm pearl, rosewood typography and delicate corner flourishes. A softer classic with a clear location band and generous breathing room.',
+    colour: '#f5efec',
+  },
+  {
+    id: 'botanical_conservatory',
+    name: 'Botanical Conservatory',
+    description:
+      'Original botanical linework frames an airy central composition. Designed for a calm, cultivated garden-hotel atmosphere.',
+    colour: '#f5f7ed',
+  },
+  {
+    id: 'grand_colonnade',
+    name: 'Grand Colonnade',
+    description:
+      'Slender drawn columns and a stone-coloured surround turn the scan area into an architectural feature.',
+    colour: '#e8e1d5',
+  },
+  {
+    id: 'onyx_atelier',
+    name: 'Onyx Atelier',
+    description:
+      'A bold black-and-ivory composition with a narrow brass rule. The cleanest option for a contemporary five-star setting.',
+    colour: '#1b1b19',
+  },
+  {
+    id: 'silk_residence',
+    name: 'Silk Residence',
+    description:
+      'A softly arched panel, linen tones and discreet typography create the feel of personal stationery in a private residence.',
+    colour: '#ded6c8',
+  },
 ] as const;
+
+// Collection membership is QR-specific; staff ID designs own a separate catalogue.
+export const QR_CLASSIC_CARD_DESIGNS = QR_CARD_DESIGNS.slice(15, 25);
+
+/** QR-only canvas geometry. The original collection retains its approved 420 × 592 artwork. */
+export function getQrArtworkSize(design: QrCardDesign) {
+  return {
+    width: 420,
+    height: QR_CLASSIC_CARD_DESIGNS.some((item) => item.id === design) ? 594 : 592,
+  };
+}
 
 export const QrDesignSettingsSchema = z.object({
   propertyId: z.string().uuid(),
@@ -148,6 +239,15 @@ export const QrExportFormatSchema = z.enum(['pdf', 'png', 'jpeg', 'svg']);
 export type QrExportFormat = z.infer<typeof QrExportFormatSchema>;
 // A4 width at 600 dpi. Preserve the artwork's portrait aspect ratio.
 export const QR_IMAGE_EXPORT = { width: 4961, height: 6993, dpi: 600 } as const;
+
+/** Match raster exports to the selected QR artwork without stretching either collection. */
+export function getQrImageExport(design: QrCardDesign) {
+  const artwork = getQrArtworkSize(design);
+  return {
+    ...QR_IMAGE_EXPORT,
+    height: Math.round((QR_IMAGE_EXPORT.width * artwork.height) / artwork.width),
+  };
+}
 
 export const QrExportQuerySchema = z
   .object({

@@ -1,0 +1,572 @@
+{
+  "reference": "User-selected Classic QR collection16–25, browser preview produced2026-11-16. Hashes captured from independent published conceptSVGs, not production renderer. Only embedded vector logo removed before RGBA420×594 pixel hashing; logo bounds tested separately with managed raster identity. Do not regenerate from implementation under test.",
+  "brand": {
+    "name": "Ternopil Dew",
+    "headingFont": "cormorant_garamond",
+    "bodyFont": "inter",
+    "websiteLabel": "TERNOPIL DEW · ASABA"
+  },
+  "url": "https://example.com/hotelqr/design-preview",
+  "cards": {
+    "table": {
+      "type": "table",
+      "label": "Table 01",
+      "outletName": "Restaurant",
+      "placement": "table_tent"
+    },
+    "room": {
+      "type": "room",
+      "label": "Room 204",
+      "outletName": "Rooms",
+      "placement": "nightstand"
+    },
+    "outlet": {
+      "type": "outlet",
+      "label": "Palm Court",
+      "outletName": "Lounge & Dining",
+      "placement": "table_tent"
+    }
+  },
+  "cases": [
+    {
+      "design": "imperial_crest",
+      "type": "table",
+      "sourceFile": "16-imperial-crest-table.svg",
+      "sourceSha256": "689466cc12270e4bc96db7f35ecfe042637f987586c25eb17e293022511ab978",
+      "compositionPixelSha256": "26c5c9005b0984223faca2bfb32f29a1ed584a6397ca8221cb89ee0b0c4f0bba",
+      "logo": {
+        "x": 100,
+        "y": 48,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 110,
+        "y": 289,
+        "size": 200
+      }
+    },
+    {
+      "design": "imperial_crest",
+      "type": "room",
+      "sourceFile": "16-imperial-crest-room.svg",
+      "sourceSha256": "746861c842f8cab2b5b3f044b10aea77cd45d48879586743b13fc00c19a46fdf",
+      "compositionPixelSha256": "963362185e0fdc175e683d48bfe0b0294c1587fdae96959cfa1cec5c1b2d4bdd",
+      "logo": {
+        "x": 100,
+        "y": 48,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 110,
+        "y": 289,
+        "size": 200
+      }
+    },
+    {
+      "design": "imperial_crest",
+      "type": "outlet",
+      "sourceFile": "16-imperial-crest-outlet.svg",
+      "sourceSha256": "b90721b15d7b95e5384b98e6aa47542dc0a3796109a1962d1ee24123b6beb21f",
+      "compositionPixelSha256": "9bc2e512b66a13ed59772fec81b430a3f9898856e01686aefcc46d1a84a6161a",
+      "logo": {
+        "x": 100,
+        "y": 48,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 110,
+        "y": 289,
+        "size": 200
+      }
+    },
+    {
+      "design": "porcelain_court",
+      "type": "table",
+      "sourceFile": "17-porcelain-court-table.svg",
+      "sourceSha256": "6825b0142e35d07d17f89f0d57dac19b668e8c53c1ed3f2e23db70cd58dea2cf",
+      "compositionPixelSha256": "4044ca6edf507b1b21c5f9cc50e320edc8756467d01d9a041f914d7701bf01f2",
+      "logo": {
+        "x": 100,
+        "y": 44,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 273,
+        "size": 192
+      }
+    },
+    {
+      "design": "porcelain_court",
+      "type": "room",
+      "sourceFile": "17-porcelain-court-room.svg",
+      "sourceSha256": "9a4061af443ca965853f494ba7f8880a3995f89d7756186494057ccb0efb5818",
+      "compositionPixelSha256": "029ec6d194ff909f1cfcf9c1621d5df33ed4aa7b76fefd27f27cf4d89a12b05d",
+      "logo": {
+        "x": 100,
+        "y": 44,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 273,
+        "size": 192
+      }
+    },
+    {
+      "design": "porcelain_court",
+      "type": "outlet",
+      "sourceFile": "17-porcelain-court-outlet.svg",
+      "sourceSha256": "a18c2c5357d855f1c69154667fd0feec55815684c12950808bb1118a79fe847b",
+      "compositionPixelSha256": "c47cbce8865a53625cfb4129f7c13aa366b134be29d03c6887e0cf364a44201a",
+      "logo": {
+        "x": 100,
+        "y": 44,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 273,
+        "size": 192
+      }
+    },
+    {
+      "design": "regency_ribbon",
+      "type": "table",
+      "sourceFile": "18-regency-ribbon-table.svg",
+      "sourceSha256": "0cec35879c7663675f50d989ec860f114435bfda96a5e5e37da2fbbee974dda5",
+      "compositionPixelSha256": "7ffee1b1d17d2e1df8ff7d296b40e189762ada426ffeefa677eb9f792b7fd41f",
+      "logo": {
+        "x": 108,
+        "y": 38,
+        "width": 260,
+        "height": 88.91376577711493
+      },
+      "qr": {
+        "x": 143,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "regency_ribbon",
+      "type": "room",
+      "sourceFile": "18-regency-ribbon-room.svg",
+      "sourceSha256": "633e5a97c20aa7cbbcc2db01a470494a05e91cea8ece97f9a92d77e03e105e30",
+      "compositionPixelSha256": "ec84b58c24a4453c746a0bb51971868caf9947030938349a5b38df0b1b13cc58",
+      "logo": {
+        "x": 108,
+        "y": 38,
+        "width": 260,
+        "height": 88.91376577711493
+      },
+      "qr": {
+        "x": 143,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "regency_ribbon",
+      "type": "outlet",
+      "sourceFile": "18-regency-ribbon-outlet.svg",
+      "sourceSha256": "990787c8a19e17d9ded0d5196b81f4470203aec25baf0bbf49b45c9c6539bc61",
+      "compositionPixelSha256": "ace6a94a8dd1f41943b8ad3fa26892dee946ecada14239065ade51e293496353",
+      "logo": {
+        "x": 108,
+        "y": 38,
+        "width": 260,
+        "height": 88.91376577711493
+      },
+      "qr": {
+        "x": 143,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "royal_meridian",
+      "type": "table",
+      "sourceFile": "19-royal-meridian-table.svg",
+      "sourceSha256": "5927beaec8c3643377ee80cf2b5cb1d628b516d08d390a51da23aa67ca1542e0",
+      "compositionPixelSha256": "cbf9c4a3c54e01da25e6561f172004d2e04452f5b62d545e7c2075cf8e150bee",
+      "logo": {
+        "x": 99,
+        "y": 65,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 111,
+        "y": 291,
+        "size": 198
+      }
+    },
+    {
+      "design": "royal_meridian",
+      "type": "room",
+      "sourceFile": "19-royal-meridian-room.svg",
+      "sourceSha256": "8d97fa4bd782f4ba30255beb611118c5bb102b5adfc6ecf35b79e3c65127b4c4",
+      "compositionPixelSha256": "93f311ccfd0512775782b399f88f819e30b3f2041f81cf13a25129248da2928f",
+      "logo": {
+        "x": 99,
+        "y": 65,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 111,
+        "y": 291,
+        "size": 198
+      }
+    },
+    {
+      "design": "royal_meridian",
+      "type": "outlet",
+      "sourceFile": "19-royal-meridian-outlet.svg",
+      "sourceSha256": "0d2e059d28b1f7f75fc02137254c6aafd780131e2983db061c831fbd6c44c220",
+      "compositionPixelSha256": "7e0899fba7daa5d485da6fe4dc26ff66e680a75966168d3ece4a1ea89485fcb5",
+      "logo": {
+        "x": 99,
+        "y": 65,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 111,
+        "y": 291,
+        "size": 198
+      }
+    },
+    {
+      "design": "heritage_ledger",
+      "type": "table",
+      "sourceFile": "20-heritage-ledger-table.svg",
+      "sourceSha256": "c70f61195e08aece510cb79fbecfa1c682c167558ce6f9bfbef07b0c5243460e",
+      "compositionPixelSha256": "ae34cfb89e3d5c4a898f8a44fcfa876523b87d9c4e9730921bc361fa4d587b12",
+      "logo": {
+        "x": 32,
+        "y": 32,
+        "width": 230,
+        "height": 78.65448511052475
+      },
+      "qr": {
+        "x": 32,
+        "y": 306,
+        "size": 208
+      }
+    },
+    {
+      "design": "heritage_ledger",
+      "type": "room",
+      "sourceFile": "20-heritage-ledger-room.svg",
+      "sourceSha256": "6a595d8314066f25682038d626c093291e1ca1448cc7256ddcfd13b92f4b815c",
+      "compositionPixelSha256": "378914b751668b745475a0d3741c08c747469c7ad764c25ec1513131fae9ab51",
+      "logo": {
+        "x": 32,
+        "y": 32,
+        "width": 230,
+        "height": 78.65448511052475
+      },
+      "qr": {
+        "x": 32,
+        "y": 306,
+        "size": 208
+      }
+    },
+    {
+      "design": "heritage_ledger",
+      "type": "outlet",
+      "sourceFile": "20-heritage-ledger-outlet.svg",
+      "sourceSha256": "2baf2cf884b92dd93181402ac662d1737e6d07f4dbe219ce930cc6cf828bbec8",
+      "compositionPixelSha256": "ea0332be892ca1750a3f962fa2d49fb4edaccbeceb6519a05d5721f46f632668",
+      "logo": {
+        "x": 32,
+        "y": 32,
+        "width": 230,
+        "height": 78.65448511052475
+      },
+      "qr": {
+        "x": 32,
+        "y": 306,
+        "size": 208
+      }
+    },
+    {
+      "design": "pearl_salon",
+      "type": "table",
+      "sourceFile": "21-pearl-salon-table.svg",
+      "sourceSha256": "d7c566460742d8ce055385eb21dc33b131c998cbc57bdefd2187cc8243707b04",
+      "compositionPixelSha256": "9d767857de0bd0ac8e0d1bfff05939539aa6e783808b1e88a6c0b1284053222c",
+      "logo": {
+        "x": 99,
+        "y": 43,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 113,
+        "y": 287,
+        "size": 194
+      }
+    },
+    {
+      "design": "pearl_salon",
+      "type": "room",
+      "sourceFile": "21-pearl-salon-room.svg",
+      "sourceSha256": "9b580f3a10a7f032b2593bc319f919de61b38352b21beb8fb21de12b11047ef2",
+      "compositionPixelSha256": "53b39423d8bfba7eb4d5968ad337bcb0a0844577b7ad5fa2ef709b29424d0cc0",
+      "logo": {
+        "x": 99,
+        "y": 43,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 113,
+        "y": 287,
+        "size": 194
+      }
+    },
+    {
+      "design": "pearl_salon",
+      "type": "outlet",
+      "sourceFile": "21-pearl-salon-outlet.svg",
+      "sourceSha256": "2a16e3f0af408ae15e78940d4ccb9ece5e237fa1e5a39646bbfbbdba42e00324",
+      "compositionPixelSha256": "94587c5c17e58bbc52e702adb00f7b945d771ad236aff253515dac35a10574e3",
+      "logo": {
+        "x": 99,
+        "y": 43,
+        "width": 222,
+        "height": 75.91867693276737
+      },
+      "qr": {
+        "x": 113,
+        "y": 287,
+        "size": 194
+      }
+    },
+    {
+      "design": "botanical_conservatory",
+      "type": "table",
+      "sourceFile": "22-botanical-conservatory-table.svg",
+      "sourceSha256": "6e23f05b0597ea3876c0a3e97a7970a63e2d9c75971d6faa8c3f1ec3d507e497",
+      "compositionPixelSha256": "332424e43a80fd397077bc543950f785d276423795967da1b9740ba8861659f4",
+      "logo": {
+        "x": 100,
+        "y": 40,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 113,
+        "y": 299,
+        "size": 194
+      }
+    },
+    {
+      "design": "botanical_conservatory",
+      "type": "room",
+      "sourceFile": "22-botanical-conservatory-room.svg",
+      "sourceSha256": "a9fd004ea0e04b5ea4db73725f62cb0cd753b8cf12091da42d1d3abee1155167",
+      "compositionPixelSha256": "36a0676d9aacd788c2db6cbff8d442c2781b14e50d6f032fdab66bd70197a781",
+      "logo": {
+        "x": 100,
+        "y": 40,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 113,
+        "y": 299,
+        "size": 194
+      }
+    },
+    {
+      "design": "botanical_conservatory",
+      "type": "outlet",
+      "sourceFile": "22-botanical-conservatory-outlet.svg",
+      "sourceSha256": "e2e802bebd53287aa2a8b3a7d3adca00beb823801421e96132345706480cf326",
+      "compositionPixelSha256": "d0f3037c61b04827db211a4feb8093f36017a0a90badd548265028e54c0fe893",
+      "logo": {
+        "x": 100,
+        "y": 40,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 113,
+        "y": 299,
+        "size": 194
+      }
+    },
+    {
+      "design": "grand_colonnade",
+      "type": "table",
+      "sourceFile": "23-grand-colonnade-table.svg",
+      "sourceSha256": "334625999be3f101441453f797a0789f7603eea9d39d3c19f27505d92a589646",
+      "compositionPixelSha256": "b629364cc49c93c3c206fb6c508c111d3ce05272c97b508bf8feff816395869c",
+      "logo": {
+        "x": 96,
+        "y": 39,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 114,
+        "y": 292,
+        "size": 192
+      }
+    },
+    {
+      "design": "grand_colonnade",
+      "type": "room",
+      "sourceFile": "23-grand-colonnade-room.svg",
+      "sourceSha256": "90c1f9483ff8aa5d5a673932b76d180e08bee8b9d1a9912c8d7cb5301f91f667",
+      "compositionPixelSha256": "c449aedd1bc4722321ad36286575743587397081409fc9ee2c71ba5b8a17ace9",
+      "logo": {
+        "x": 96,
+        "y": 39,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 114,
+        "y": 292,
+        "size": 192
+      }
+    },
+    {
+      "design": "grand_colonnade",
+      "type": "outlet",
+      "sourceFile": "23-grand-colonnade-outlet.svg",
+      "sourceSha256": "e5a7c5677a85d91d17b362115362ec3eb335fefac130328235ce987b0d73b9e9",
+      "compositionPixelSha256": "7d52351036db3762316e5285d6644b4abb13104b61db55ce749e2d4a24c2ea05",
+      "logo": {
+        "x": 96,
+        "y": 39,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 114,
+        "y": 292,
+        "size": 192
+      }
+    },
+    {
+      "design": "onyx_atelier",
+      "type": "table",
+      "sourceFile": "24-onyx-atelier-table.svg",
+      "sourceSha256": "f683ac26b4bdb27f0c620aa2c22c4dc515c5ef35b3ace6c2d3725e5d70131c60",
+      "compositionPixelSha256": "7a2f77e5b03f97a5eb9f3db62fa2f2bd56b007e153f5dc7c94e381f1b588c054",
+      "logo": {
+        "x": 36,
+        "y": 34,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 111,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "onyx_atelier",
+      "type": "room",
+      "sourceFile": "24-onyx-atelier-room.svg",
+      "sourceSha256": "217b6a34ec5bba3b6c770321bbfac3b8fd10d26cc418c7009a1772b097dcfbc8",
+      "compositionPixelSha256": "67e8541593a3c63a72a487aca56b3e3f6862116e2c0fc030b504ab8ee0328196",
+      "logo": {
+        "x": 36,
+        "y": 34,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 111,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "onyx_atelier",
+      "type": "outlet",
+      "sourceFile": "24-onyx-atelier-outlet.svg",
+      "sourceSha256": "5408f354ccb90ec0025a84894963c5eb1276287012441995ab3778e76c7f72e4",
+      "compositionPixelSha256": "512ee42dd076e80e3a0d0f2a0fa7ec5dd38766e95e50d5b7d09445c5428ee79c",
+      "logo": {
+        "x": 36,
+        "y": 34,
+        "width": 228,
+        "height": 77.97053306608541
+      },
+      "qr": {
+        "x": 111,
+        "y": 288,
+        "size": 198
+      }
+    },
+    {
+      "design": "silk_residence",
+      "type": "table",
+      "sourceFile": "25-silk-residence-table.svg",
+      "sourceSha256": "540433bee30b3440c6e4324080ddd9a1cf50af46259af72a4c448de74c178498",
+      "compositionPixelSha256": "cd3651f9f218b5ffb4b87f2c2a13cd4d521e6714ff999c7871536936d1a49b4d",
+      "logo": {
+        "x": 100,
+        "y": 31,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 294,
+        "size": 192
+      }
+    },
+    {
+      "design": "silk_residence",
+      "type": "room",
+      "sourceFile": "25-silk-residence-room.svg",
+      "sourceSha256": "1c7b87b3880252449a5e91f64a2d9d876c10678d9d9e7daeae06f5454e4924bf",
+      "compositionPixelSha256": "255fa42894e7f5730b75522ef077a628d95b984fca821534268ba24b290e19b9",
+      "logo": {
+        "x": 100,
+        "y": 31,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 294,
+        "size": 192
+      }
+    },
+    {
+      "design": "silk_residence",
+      "type": "outlet",
+      "sourceFile": "25-silk-residence-outlet.svg",
+      "sourceSha256": "5352b9f441b5fd35a3368384a9c5c3512dc7a84113cf5643aaf002cc7b06886d",
+      "compositionPixelSha256": "de7654c6ea7edc6a3a059d3aa02a613887be39822516b51247e4300f942e3910",
+      "logo": {
+        "x": 100,
+        "y": 31,
+        "width": 220,
+        "height": 75.23472488832802
+      },
+      "qr": {
+        "x": 114,
+        "y": 294,
+        "size": 192
+      }
+    }
+  ]
+}

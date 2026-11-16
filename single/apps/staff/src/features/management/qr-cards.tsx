@@ -5,7 +5,8 @@ import { CheckCheck, Download, FileCheck2, MapPin, Printer, QrCode, RefreshCw } 
 import {
   QR_CARD_DESIGNS,
   QR_PAPER_SIZES,
-  QR_IMAGE_EXPORT,
+  getQrImageExport,
+  getQrArtworkSize,
   QrPaperSizeSchema,
   QrDesignSettingsSchema,
   QrDesignPreviewSchema,
@@ -59,6 +60,7 @@ export function QrCardsPage() {
     refetchOnWindowFocus: true,
   });
   const design = QR_CARD_DESIGNS.find((d) => d.id === settings.data?.activeDesign);
+  const imageExport = getQrImageExport(settings.data?.activeDesign ?? 'signature_evergreen');
   const preview = useQuery({
     queryKey: ['qr-approved-preview', propertyId, settings.data?.activeDesign, type],
     enabled: !!settings.data,
@@ -490,9 +492,9 @@ export function QrCardsPage() {
                 <details className="qr-image-exports">
                   <summary>Other print formats · PNG, JPEG and SVG</summary>
                   <p>
-                    PNG and JPEG: {QR_IMAGE_EXPORT.width} × {QR_IMAGE_EXPORT.height} pixels at{' '}
-                    {QR_IMAGE_EXPORT.dpi} dpi. JPEG uses maximum quality; SVG remains scalable.
-                    Files are supplied as ZIP archives.
+                    PNG and JPEG: {imageExport.width} × {imageExport.height} pixels at{' '}
+                    {imageExport.dpi} dpi. JPEG uses maximum quality; SVG remains scalable. Files
+                    are supplied as ZIP archives.
                   </p>
                   <div className="ops-actions">
                     {(['png', 'jpeg', 'svg'] as const).map((format) => (
@@ -547,7 +549,9 @@ export function QrCardsPage() {
                 <img
                   src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.data.svg)}`}
                   width={420}
-                  height={592}
+                  height={
+                    getQrArtworkSize(settings.data?.activeDesign ?? 'signature_evergreen').height
+                  }
                   alt={`${design?.name ?? 'Approved'} sample QR artwork`}
                 />
                 <figcaption>
