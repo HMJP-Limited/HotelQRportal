@@ -62,7 +62,7 @@ export function textAdvance(value: string, size: number, options: QrTextOptions 
   return (units * size) / font.unitsPerEm;
 }
 
-/** Shared outlining primitive; badge callers retain their original size/fit behaviour. */
+/** QR-only text measurement and outlining. Staff IDs use their own implementation. */
 export function outlineText(
   value: string,
   x: number,

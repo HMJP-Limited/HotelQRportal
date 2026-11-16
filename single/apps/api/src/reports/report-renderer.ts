@@ -165,11 +165,11 @@ export class ReportRenderer {
     const document = await PDFDocument.create();
     document.registerFontkit(fontkit);
     const font = await document.embedFont(
-      await readFile(new URL('../../assets/qr/inter-400.ttf', import.meta.url)),
+      await readFile(new URL('../../assets/reports/inter-400.ttf', import.meta.url)),
       { subset: true },
     );
     const bold = await document.embedFont(
-      await readFile(new URL('../../assets/qr/inter-500.ttf', import.meta.url)),
+      await readFile(new URL('../../assets/reports/inter-500.ttf', import.meta.url)),
       { subset: true },
     );
     document.setTitle(snapshot.title);
