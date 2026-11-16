@@ -1,4 +1,11 @@
 import {
+  SaveNotificationTemplateSchema,
+  PreviewNotificationTemplateSchema,
+  SaveNotificationRuleSchema,
+  NotificationHistoryQuerySchema,
+  NotificationRetrySchema,
+} from './schemas/notification-centre.js';
+import {
   SaveSmsChannelSchema,
   SmsTestSchema,
   SmsVerifySchema,
@@ -2860,6 +2867,81 @@ for (const [method, suffix, schema, summary] of [
       400: { description: 'Invalid or unverified connection' },
       403: { description: 'Hotel owner access required' },
       409: { description: 'Settings revision conflict or test cooldown' },
+    },
+  });
+
+for (const [method, suffix, schema, summary] of [
+  [
+    'get',
+    'catalogue',
+    undefined,
+    'List supported notification events, staff email recipients and push readiness',
+  ],
+  ['get', 'templates', undefined, 'Read locale-specific system defaults and published templates'],
+  [
+    'put',
+    'templates',
+    SaveNotificationTemplateSchema,
+    'Publish a notification template with revision checks',
+  ],
+  [
+    'post',
+    'templates/preview',
+    PreviewNotificationTemplateSchema,
+    'Preview a draft using fictional data without sending',
+  ],
+  [
+    'post',
+    'templates/reset',
+    SaveNotificationTemplateSchema,
+    'Restore the system template with an audited new revision',
+  ],
+  ['get', 'rules', undefined, 'Read event-to-channel routing and verified staff recipients'],
+  [
+    'put',
+    'rules',
+    SaveNotificationRuleSchema,
+    'Save an audited event rule with optimistic revision checks',
+  ],
+  ['get', 'history', undefined, 'Page the unified email, SMS and push delivery ledger'],
+  [
+    'get',
+    'history/{delivery}',
+    undefined,
+    'Inspect a scoped delivery and retained encrypted snapshot',
+  ],
+  [
+    'post',
+    'history/{delivery}/retry',
+    NotificationRetrySchema,
+    'Retry an eligible delivery after duplicate-risk acknowledgement',
+  ],
+] as const)
+  registry.registerPath({
+    method,
+    path: '/api/v1/admin/properties/{id}/notifications/' + suffix,
+    tags: ['Notifications'],
+    summary,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        id: z.string().uuid(),
+        ...(suffix.includes('{delivery}')
+          ? { delivery: z.string().regex(/^[nr]:[a-f0-9-]{36}$/) }
+          : {}),
+      }),
+      ...(suffix === 'history' ? { query: NotificationHistoryQuerySchema } : {}),
+      ...(schema ? { body: { content: { 'application/json': { schema } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Notification centre result' },
+      400: { description: 'Invalid template, routing or filter input' },
+      403: { description: 'Hotel owner access required' },
+      404: { description: 'Scoped resource not found' },
+      409: {
+        description:
+          'Revision conflict, ineligible retry or duplicate-risk acknowledgement required',
+      },
     },
   });
 

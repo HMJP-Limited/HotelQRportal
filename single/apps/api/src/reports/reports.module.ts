@@ -1,3 +1,4 @@
+import { NotificationCoreModule } from '../notification/notification-core.module.js';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from '../auth/auth.module.js';
@@ -16,6 +17,7 @@ import {
 } from './report-jobs.js';
 @Module({
   imports: [
+    NotificationCoreModule,
     AuthModule,
     AuditModule,
     BullModule.registerQueue(
@@ -25,6 +27,7 @@ import {
     ),
   ],
   controllers: [ReportsController],
+  exports: [ReportsService],
   providers: [
     ReportsService,
     ReportPermissions,

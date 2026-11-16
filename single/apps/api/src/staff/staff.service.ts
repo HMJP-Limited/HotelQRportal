@@ -5,6 +5,7 @@ import type { DeliveryExceptionInput } from '@hotelqr/contracts';
 import { OrderService } from '../order/order.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { AuditService } from '../audit/audit.service.js';
+import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
@@ -230,10 +231,6 @@ export class StaffService {
         orderId,
         etaSeconds: dbOrder.deliveryEtaSeconds ?? 0,
       });
-      void this.notifications.sendSmsToGuest(
-        dbOrder.guestSessionId,
-        `Order ${dbOrder.number} confirmed. Estimated time ${Math.ceil((dbOrder.deliveryEtaSeconds ?? 0) / 60)} minutes.`,
-      );
     }
 
     if (dbOrder) this.realtime.emitOrderUpdated(dbOrder.outletId, order);
@@ -295,10 +292,6 @@ export class StaffService {
           dbOrder.propertyId,
           dbOrder.outletId,
           { orderId, status: 'cancelled', revision: dbOrder.revision },
-        );
-        void this.notifications.sendSmsToGuest(
-          dbOrder.guestSessionId,
-          `Order ${dbOrder.number} could not be fulfilled: ${reason}`,
         );
       }
     }
@@ -365,18 +358,6 @@ export class StaffService {
         include: { items: true },
       });
       this.realtime.emitTicketReady(order.outletId, readyTicket);
-      if (order.guestSessionId) {
-        void this.notifications.sendSmsToGuest(
-          order.guestSessionId,
-          `Order ${order.number} is ready for delivery.`,
-        );
-        void this.notifications.sendPushNotification(order.guestSessionId, {
-          title: 'Your order is ready',
-          body: 'The kitchen has finished preparing your order.',
-          orderId,
-          type: 'order.ready',
-        });
-      }
     }
     if (order) this.realtime.emitOrderUpdated(order.outletId, result);
 
@@ -740,16 +721,6 @@ export class StaffService {
         revision: order.revision,
       });
       this.realtime.emitRunnerAtDoor(order.guestSessionId, { orderId });
-      void this.notifications.sendSmsToGuest(
-        order.guestSessionId,
-        `Order ${order.number} is on the way. Your runner is approaching.`,
-      );
-      void this.notifications.sendPushNotification(order.guestSessionId, {
-        title: 'Your order is on the way',
-        body: 'Your runner is approaching.',
-        orderId,
-        type: 'runner.at_door',
-      });
     }
     return result;
   }
@@ -775,12 +746,6 @@ export class StaffService {
         orderId,
         status: 'delivered',
         revision: order.revision,
-      });
-      void this.notifications.sendPushNotification(order.guestSessionId, {
-        title: 'Order delivered',
-        body: 'Thank you. You can now add a tip from your order tracker.',
-        orderId,
-        type: 'tip.prompt',
       });
     }
 
@@ -982,15 +947,6 @@ export class StaffService {
         updatedOrder.outletId,
         { orderId, status: updatedOrder.status, revision: updatedOrder.revision },
       );
-      void this.notifications.sendPushNotification(updatedOrder.guestSessionId, {
-        title: input.type === 'missing' ? 'Order adjustment' : 'Item substituted',
-        body:
-          input.type === 'missing'
-            ? 'A missing item was removed and the related charge is being refunded.'
-            : 'Your runner recorded an agreed replacement item.',
-        orderId,
-        type: `delivery.${input.type}`,
-      });
     }
     await this.audit.log({
       actorId,
@@ -1076,9 +1032,18 @@ export class StaffService {
           await this.pms.postFolio(exception.orderId);
         }
       }
-      return await this.prisma.deliveryException.update({
-        where: { id },
-        data: { status: 'completed', executionError: null, completedAt: new Date() },
+      return await this.prisma.$transaction(async (tx) => {
+        const result = await tx.deliveryException.update({
+          where: { id },
+          data: { status: 'completed', executionError: null, completedAt: new Date() },
+        });
+        await enqueueOrderNotification(
+          tx,
+          exception.order,
+          'delivery-exception:' + exception.id,
+          exception.type === 'missing' ? 'delivery.missing' : 'delivery.substituted',
+        );
+        return result;
       });
     } catch (error) {
       await this.prisma.deliveryException.update({

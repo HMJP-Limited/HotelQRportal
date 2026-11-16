@@ -1,6 +1,12 @@
+import { NotificationPolicyService } from '../notification/notification-policy.service.js';
+import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
+import {
+  notificationLocale,
+  renderNotificationTemplate,
+} from '../notification/notification-catalogue.js';
 import { ReportEmailError, tokenHash } from './report-mail.js';
 import { withReportComparison } from './report-comparison.js';
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Prisma } from '@prisma/client';
 import { Queue, type Job } from 'bullmq';
@@ -22,6 +28,8 @@ export class ReportJobs implements OnModuleInit {
     @InjectQueue('reports-tick') private readonly tick: Queue,
     @InjectQueue('report-generation') private readonly generation: Queue,
     @InjectQueue('report-delivery') private readonly delivery: Queue,
+    @Optional() private readonly notificationPolicy?: NotificationPolicyService,
+    @Optional() private readonly notificationLedger?: NotificationLedgerService,
   ) {}
   async onModuleInit() {
     await this.tick.upsertJobScheduler(
@@ -353,6 +361,10 @@ export class ReportJobs implements OnModuleInit {
       where: { id },
       include: { run: true, recipient: true },
     });
+    const notificationAttempt =
+      delivery.channel === 'email'
+        ? await this.notificationLedger?.beginReportAttempt(delivery)
+        : null;
     try {
       const { run, recipient } = delivery;
       if (run.status !== 'ready' || run.expiresAt <= now)
@@ -417,14 +429,68 @@ export class ReportJobs implements OnModuleInit {
           recipientAddressHash: tokenHash(person.email.trim().toLowerCase()),
         },
       });
+      let rendered: { subject: string; body: string } | undefined;
+      if (this.notificationPolicy) {
+        const rule = await this.notificationPolicy.rule(run.propertyId, 'report.ready');
+        if (!rule.enabled || !rule.channels.includes('email'))
+          throw Error('Email event rule is disabled');
+        const property = await db.property.findUniqueOrThrow({
+          where: { id: run.propertyId },
+          select: { name: true, locale: true },
+        });
+        const template = await this.notificationPolicy.template(
+          run.propertyId,
+          'report.ready',
+          'email',
+          notificationLocale(property.locale),
+        );
+        rendered =
+          delivery.notificationPayloadEnc && this.notificationLedger
+            ? this.notificationLedger.open(run.propertyId, id, delivery.notificationPayloadEnc)
+            : renderNotificationTemplate(
+                template,
+                {
+                  hotel_name: property.name,
+                  report_title: run.title,
+                  period: `${run.localFrom} to ${run.localTo} (${run.timeZone})`,
+                  quality: run.quality,
+                  version: String(run.revision),
+                  report_url: link,
+                },
+                'email',
+              );
+        if (!rendered.body.includes(link))
+          rendered.body += '\n\nSign in to view the report: ' + link;
+        await db.reportDelivery.updateMany({
+          where: { id, leaseToken: token },
+          data: {
+            notificationTemplateRevision: delivery.notificationPayloadEnc
+              ? (delivery.notificationTemplateRevision ?? template.revision)
+              : template.revision,
+            notificationTemplateLocale: delivery.notificationPayloadEnc
+              ? (delivery.notificationTemplateLocale ?? template.locale)
+              : template.locale,
+            ...(this.notificationLedger
+              ? {
+                  notificationPayloadEnc: this.notificationLedger.seal(
+                    run.propertyId,
+                    id,
+                    rendered,
+                  ),
+                }
+              : {}),
+          },
+        });
+      }
       let acceptedByProvider = false;
       let providerMessageId: string | undefined;
       try {
         providerMessageId = await this.reports.mail.send(
           channel,
           person.email,
-          `${run.title} · ${run.localFrom} to ${run.localTo}`,
-          `${run.title}\nPeriod: ${run.localFrom} to ${run.localTo} (${run.timeZone})\n${run.quality.toUpperCase()} · Version ${run.revision}\n\nYour report is available in HotelQR. Sign in to view and download it:\n${link}\n\nAccess is checked each time you open the report. This email contains no financial or staff detail. Manage notification preferences on your Reports page.`,
+          rendered?.subject ?? `${run.title} · ${run.localFrom} to ${run.localTo}`,
+          rendered?.body ??
+            `${run.title}\nPeriod: ${run.localFrom} to ${run.localTo} (${run.timeZone})\n${run.quality.toUpperCase()} · Version ${run.revision}\n\nYour report is available in HotelQR. Sign in to view and download it:\n${link}\n\nAccess is checked each time you open the report. This email contains no financial or staff detail. Manage notification preferences on your Reports page.`,
           messageId,
         );
         acceptedByProvider = true;
@@ -473,6 +539,14 @@ export class ReportJobs implements OnModuleInit {
             leaseUntil: null,
           },
         });
+        if (notificationAttempt)
+          await this.notificationLedger!.finishReportAttempt(
+            notificationAttempt.id,
+            status === 'pending' ? 'queued' : status,
+            channel.provider,
+            providerMessageId,
+            'Email provider did not confirm delivery',
+          );
         return { deferred: true };
       }
       await db.reportDelivery.updateMany({
@@ -487,6 +561,13 @@ export class ReportJobs implements OnModuleInit {
         targetType: 'report_delivery',
         targetId: id,
       });
+      if (notificationAttempt)
+        await this.notificationLedger!.finishReportAttempt(
+          notificationAttempt.id,
+          'accepted',
+          channel.provider,
+          providerMessageId,
+        );
       return { accepted: true };
     } catch {
       await db.reportDelivery.updateMany({
@@ -499,6 +580,14 @@ export class ReportJobs implements OnModuleInit {
           leaseUntil: null,
         },
       });
+      if (notificationAttempt)
+        await this.notificationLedger!.finishReportAttempt(
+          notificationAttempt.id,
+          'cancelled',
+          undefined,
+          undefined,
+          'Account, permissions, event rule or channel access changed',
+        );
       return { cancelled: true };
     }
   }

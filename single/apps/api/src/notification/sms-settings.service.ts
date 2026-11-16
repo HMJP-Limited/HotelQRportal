@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma, PrismaClient, type SmsChannelConfig } from '@prisma/client';
@@ -17,6 +18,8 @@ import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { TermiiAdapter } from './termii.adapter.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { NotificationLedgerService } from './notification-ledger.service.js';
+import type { NotificationTransportResult } from './notification-delivery.types.js';
 type ProviderConfig = SaveSmsChannel['config'];
 type Configs = Partial<Record<SmsProvider, ProviderConfig>>;
 const providers: SmsProvider[] = ['termii', 'twilio', 'africastalking'];
@@ -28,6 +31,7 @@ export class SmsSettingsService {
     private readonly vault: PhoneEncryptionService,
     private readonly legacy: TermiiAdapter,
     private readonly audit: AuditService,
+    @Optional() private readonly ledger?: NotificationLedgerService,
   ) {}
   private environment() {
     return {
@@ -180,11 +184,27 @@ export class SmsSettingsService {
       throw new ConflictException(
         'Wait one minute before another test, then reload if settings changed',
       );
-    const accepted = await this.send(
+    const tracked = await this.ledger?.observeStart(
+      propertyId,
+      'system.sms_verification',
+      'sms',
+      row.provider,
+      input.phone,
+    );
+    const outcome = await this.detailedSend(
       row,
       input.phone,
       `${input.message ? input.message + '\n' : ''}HotelQR SMS verification: ${code}. Expires in 15 minutes. Enter it in QR Admin Notification Settings.`,
     );
+    if (tracked)
+      await this.ledger!.observeFinish(
+        tracked.id,
+        propertyId,
+        outcome.status === 'queued' ? 'failed' : outcome.status,
+        outcome.providerMessageId,
+        outcome.error,
+      );
+    const accepted = outcome.status === 'accepted';
     if (!accepted) {
       await this.db.smsChannelConfig.updateMany({
         where: { propertyId, revision: row.revision, verificationHash: hash },
@@ -262,13 +282,72 @@ export class SmsSettingsService {
     if (!row.enabled || row.testedRevision !== row.revision) return false;
     return this.send(row, phone, message);
   }
+  async sendDetailedForOutlet(
+    outletId: string,
+    phone: string,
+    message: string,
+  ): Promise<NotificationTransportResult> {
+    const outlet = await this.db.outlet.findUnique({
+      where: { id: outletId },
+      select: { propertyId: true },
+    });
+    if (!outlet) return { status: 'skipped', provider: 'none', error: 'Outlet is unavailable' };
+    const row = await this.db.smsChannelConfig.findUnique({
+      where: { propertyId: outlet.propertyId },
+    });
+    if (row) {
+      if (!row.enabled || row.testedRevision !== row.revision)
+        return {
+          status: 'skipped',
+          provider: row.provider,
+          error: 'SMS channel is disabled or unverified',
+        };
+      return this.detailedSend(row, phone, message);
+    }
+    const env = this.environment();
+    if (!env.enabled || !env.credential)
+      return { status: 'skipped', provider: 'termii', error: 'SMS channel is not configured' };
+    return this.requestSms('termii', env.config, env.credential, phone, message);
+  }
   private async send(row: SmsChannelConfig, phone: string, message: string): Promise<boolean> {
+    return (await this.detailedSend(row, phone, message)).status === 'accepted';
+  }
+  private async detailedSend(
+    row: SmsChannelConfig,
+    phone: string,
+    message: string,
+  ): Promise<NotificationTransportResult> {
     try {
-      const provider = row.provider as SmsProvider,
-        c = (row.configs as Configs)[provider]!,
-        credential = this.credential(row, provider);
+      return await this.requestSms(
+        row.provider as SmsProvider,
+        (row.configs as Configs)[row.provider as SmsProvider]!,
+        this.credential(row, row.provider as SmsProvider),
+        phone,
+        message,
+      );
+    } catch {
+      return { status: 'failed', provider: row.provider, error: 'SMS credentials are unavailable' };
+    }
+  }
+  private async requestSms(
+    provider: SmsProvider,
+    c: ProviderConfig,
+    credential: string,
+    phone: string,
+    message: string,
+  ): Promise<NotificationTransportResult> {
+    try {
       let url: string, headers: Record<string, string>, body: string;
       if (provider === 'termii') {
+        const base = new URL(c.baseUrl);
+        if (
+          base.protocol !== 'https:' ||
+          !/(^|\.)termii\.com$/.test(base.hostname) ||
+          base.username ||
+          base.password ||
+          (base.port && base.port !== '443')
+        )
+          return { status: 'failed', provider, error: 'Invalid Termii account URL' };
         url = c.baseUrl.replace(/\/$/, '') + '/api/sms/send';
         headers = { 'content-type': 'application/json' };
         body = JSON.stringify({
@@ -308,20 +387,45 @@ export class SmsSettingsService {
         redirect: 'error',
         signal: AbortSignal.timeout(15000),
       });
-      if (!response.ok) return false;
+      if (response.status === 429)
+        return { status: 'queued', provider, error: 'Provider rate limit; retry scheduled' };
+      if (!response.ok)
+        return {
+          status: response.status >= 500 || response.status === 408 ? 'unknown' : 'failed',
+          provider,
+          error:
+            response.status >= 500 || response.status === 408
+              ? 'Provider acceptance is unknown. Review before retrying.'
+              : 'Provider rejected the sender or destination',
+        };
       const result = (await response.json()) as any;
-      if (provider === 'termii')
-        return String(result.code) === 'ok' || String(result.code) === '200' || !!result.message_id;
-      if (provider === 'twilio')
-        return typeof result.sid === 'string' && result.sid.startsWith('SM') && !result.error_code;
-      const recipients = result.SMSMessageData?.Recipients;
-      return (
-        Array.isArray(recipients) &&
-        recipients.length === 1 &&
-        Number(recipients[0].statusCode) === 101
-      );
+      const accepted =
+        provider === 'termii'
+          ? String(result.code) === 'ok' || String(result.code) === '200' || !!result.message_id
+          : provider === 'twilio'
+            ? typeof result.sid === 'string' && result.sid.startsWith('SM') && !result.error_code
+            : Array.isArray(result.SMSMessageData?.Recipients) &&
+              result.SMSMessageData.Recipients.length === 1 &&
+              Number(result.SMSMessageData.Recipients[0].statusCode) === 101;
+      const id =
+        provider === 'termii'
+          ? result.message_id
+          : provider === 'twilio'
+            ? result.sid
+            : result.SMSMessageData?.Recipients?.[0]?.messageId;
+      return {
+        status: accepted ? 'accepted' : 'failed',
+        provider,
+        ...(typeof id === 'string' ? { providerMessageId: id.slice(0, 200) } : {}),
+        ...(accepted ? {} : { error: 'Provider did not accept this message' }),
+      };
     } catch {
-      return false;
+      return {
+        status: 'unknown',
+        provider,
+        error:
+          'Provider acknowledgement was lost. The message may have arrived; review before retrying.',
+      };
     }
   }
   private log(

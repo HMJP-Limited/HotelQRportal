@@ -1,9 +1,11 @@
+import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import { nativeEmailEvent } from './report-provider-events.js';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -59,6 +61,7 @@ export class ReportsService {
     readonly mail: ReportMail,
     readonly audit: AuditService,
     private readonly config: ConfigService,
+    @Optional() private readonly notificationLedger?: NotificationLedgerService,
   ) {}
   async meta(actor: StaffUserData) {
     const ids = await this.permissions.ownerProperties(actor);
@@ -1322,7 +1325,18 @@ export class ReportsService {
     const delivery = await this.db.reportDelivery.findFirst({
       where: { id: event.deliveryId, propertyId, channel: 'email' },
     });
-    if (!delivery) throw new NotFoundException('Email delivery not found');
+    if (!delivery) {
+      if (this.notificationLedger)
+        return this.notificationLedger.emailEvent(
+          propertyId,
+          event.eventId,
+          event.deliveryId,
+          'smtp',
+          [],
+          event.event,
+        );
+      throw new NotFoundException('Email delivery not found');
+    }
     try {
       await this.db.$transaction(async (tx) => {
         await tx.reportWebhookReceipt.create({ data: { propertyId, eventId: event.eventId } });
@@ -1361,6 +1375,7 @@ export class ReportsService {
     } catch (e) {
       if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
     }
+    await this.notificationLedger?.reportEmailReceipt(propertyId, delivery.id, event.event);
     return { received: true };
   }
   async providerEvent(
@@ -1397,7 +1412,18 @@ export class ReportsService {
         ],
       },
     });
-    if (!delivery) return { received: true, ignored: true };
+    if (!delivery)
+      return this.notificationLedger
+        ? this.notificationLedger.emailEvent(
+            propertyId,
+            event.eventId,
+            event.deliveryId,
+            provider,
+            variants,
+            event.status,
+            event.recipientAddressHash,
+          )
+        : { received: true, ignored: true };
     if (delivery.providerMessageId && !variants.includes(delivery.providerMessageId))
       return { received: true, ignored: true };
     try {
@@ -1458,6 +1484,7 @@ export class ReportsService {
     } catch (e) {
       if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
     }
+    await this.notificationLedger?.reportEmailReceipt(propertyId, delivery.id, event.status);
     return { received: true };
   }
   publicOrigin(owner: boolean) {
