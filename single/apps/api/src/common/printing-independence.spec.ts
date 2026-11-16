@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import {
@@ -145,6 +145,14 @@ describe('independent QR, staff ID and report printing', () => {
     },
   );
   it('prevents reintroducing cross-pipeline renderer, font or catalogue imports', async () => {
+    const qrFont = await realpath(new URL('../../assets/qr/inter-400.ttf', import.meta.url));
+    for (const owner of ['staff-id', 'reports']) {
+      const independent = await realpath(
+        new URL('../../assets/' + owner + '/inter-400.ttf', import.meta.url),
+      );
+      expect(independent).not.toBe(qrFont);
+      expect(independent).toContain('/assets/' + owner + '/');
+    }
     for (const path of [
       '../auth/staff-id-artwork.ts',
       '../auth/staff-id-text.ts',
