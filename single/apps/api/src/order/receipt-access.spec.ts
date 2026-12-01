@@ -1,0 +1,167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
+import { OrderService } from './order.service.js';
+import { OrderController } from './order.controller.js';
+import { buildReceiptPdf } from './receipt-pdf.js';
+vi.mock('./receipt-pdf.js', () => ({
+  buildReceiptPdf: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
+}));
+function fixture(change: Record<string, unknown> = {}, firsMode = 'live') {
+  const order = {
+    id: 'order-1',
+    guestSessionId: 'guest-1',
+    number: 'TEST/001',
+    status: 'delivered',
+    invoiceType: 'b2c',
+    revision: 3,
+    financialRevision: 2,
+    currency: 'NGN',
+    placedAt: new Date('2026-12-01T10:00:00Z'),
+    scheduledFor: null,
+    paymentMethod: 'card',
+    buyerName: 'Sample Corporate Buyer',
+    buyerTin: 'TEST-TIN',
+    subtotalMinor: 10000,
+    taxMinor: 698,
+    serviceChargeMinor: 1000,
+    tipMinor: 0,
+    totalMinor: 11000,
+    isSynthetic: true,
+    property: {
+      name: 'Example Hotel',
+      branding: {
+        brandKit: { displayName: 'Branded Hotel', address: 'Asaba', email: 'hotel@example.test' },
+      },
+      brandAssets: [],
+      timeZone: 'Africa/Lagos',
+    },
+    outlet: { nameI18n: { en: 'Restaurant' } },
+    room: null,
+    table: { label: '04' },
+    items: [
+      {
+        id: 'item-1',
+        menuItemSnapshot: { name: 'Lunch', modifiers: [{ groupId: 'g', optionId: 'o', qty: 1 }] },
+        quantity: 1,
+        unitPriceMinor: 10000,
+        linePriceMinor: 10000,
+        status: 'delivered',
+      },
+    ],
+    payments: [
+      {
+        status: 'captured',
+        method: 'card',
+        provider: 'test',
+        providerRef: 'REF-01',
+        amountMinor: 11000,
+        refundedAmountMinor: 0,
+        capturedAt: new Date(),
+        currency: 'NGN',
+      },
+    ],
+    pmsPostings: [],
+    firsRecords: [],
+    ...change,
+  };
+  const findUnique = vi.fn(async () => order);
+  const transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn({ order: { findUnique } }));
+  const service = new OrderService(
+    { $transaction: transaction } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    new ConfigService({ 'firs.mode': firsMode }),
+  );
+  return { service, transaction, findUnique, order };
+}
+
+describe('receipt snapshot and issuance access', () => {
+  beforeEach(() => vi.clearAllMocks());
+  it('renders financial values and metadata from one repeatable-read snapshot', async () => {
+    const { service, transaction, findUnique } = fixture();
+    const result = await service.getReceiptPdf('order-1', 'guest-1', '80mm');
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    });
+    expect(findUnique).toHaveBeenCalledTimes(1);
+    expect(result.fileName).toBe('receipt-TEST-001-80mm.pdf');
+    expect(buildReceiptPdf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        order: expect.objectContaining({
+          totalsMinor: expect.objectContaining({ total: '11000' }),
+        }),
+      }),
+      'Branded Hotel',
+      expect.objectContaining({
+        paper: '80mm',
+        destination: 'Table 04',
+        billing: { name: 'Sample Corporate Buyer', tin: 'TEST-TIN', kind: 'b2c' },
+        timeZone: 'Africa/Lagos',
+        payments: [expect.objectContaining({ amountMinor: '11000', reference: 'REF-01' })],
+        items: [
+          expect.objectContaining({
+            modifiers: ['1 selected option(s); historical labels unavailable'],
+          }),
+        ],
+      }),
+    );
+  });
+  it('rejects a receipt owned by another guest without invoking rendering', async () => {
+    const { service } = fixture();
+    await expect(service.getReceiptPdf('order-1', 'different-guest')).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(buildReceiptPdf).not.toHaveBeenCalled();
+  });
+  it('keeps pending-payment and B2B clearance gates before rendering', async () => {
+    await expect(
+      fixture({ status: 'cart_pending' }).service.getReceiptPdf('order-1', 'guest-1'),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      fixture({ invoiceType: 'b2b' }).service.getReceiptPdf('order-1', 'guest-1'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(buildReceiptPdf).not.toHaveBeenCalled();
+  });
+  it('honours the property FIRS mode even when the deployment default is disabled', async () => {
+    const base = fixture().order;
+    await expect(
+      fixture(
+        {
+          invoiceType: 'b2b',
+          property: { ...base.property, firsProviderConfig: { mode: 'live' } },
+        },
+        'disabled',
+      ).service.getReceiptPdf('order-1', 'guest-1'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(buildReceiptPdf).not.toHaveBeenCalled();
+  });
+  it('rejects stale cleared invoices for business receipts and omits them from consumer PDFs', async () => {
+    const oldInvoice = { status: 'cleared', clearanceOverrideAt: null, invoiceRevision: 1 };
+    await expect(
+      fixture({ invoiceType: 'b2b', firsRecords: [oldInvoice] }).service.getReceiptPdf(
+        'order-1',
+        'guest-1',
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(buildReceiptPdf).not.toHaveBeenCalled();
+    await fixture({ firsRecords: [oldInvoice] }).service.getReceiptPdf('order-1', 'guest-1');
+    expect(buildReceiptPdf).toHaveBeenCalledWith(
+      expect.objectContaining({ firs: null }),
+      expect.any(String),
+      expect.objectContaining({ firsRevisionPending: true }),
+    );
+  });
+  it('rejects invalid paper formats before calling the service', async () => {
+    const service = { getReceiptPdf: vi.fn() };
+    const controller = new OrderController(service as never);
+    await expect(
+      controller.getReceiptPdf({ id: 'guest-1' } as never, 'order-1', {} as never, 'A0'),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(service.getReceiptPdf).not.toHaveBeenCalled();
+  });
+});

@@ -19,7 +19,9 @@ import {
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { buildReceiptPdf } from './receipt-pdf.js';
+import { buildReceiptPdf, type ReceiptPaper } from './receipt-pdf.js';
+import { BrandIdentitySchema } from '@hotelqr/contracts';
+import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -366,11 +368,35 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
+        property: { select: { firsProviderConfig: { select: { mode: true } } } },
         items: true,
         payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
+    this.assertReceiptIssuable(order, guestSessionId);
+    return this.formatOrderResponse({
+      ...order,
+      firsRecords: order.firsRecords.filter(
+        (record) => record.invoiceRevision === order.financialRevision,
+      ),
+    });
+  }
+
+  private assertReceiptIssuable<
+    T extends {
+      guestSessionId: string | null;
+      status: string;
+      invoiceType: string;
+      financialRevision: number;
+      firsRecords: Array<{
+        status: string;
+        clearanceOverrideAt: Date | null;
+        invoiceRevision: number;
+      }>;
+      property?: { firsProviderConfig?: { mode: string } | null };
+    },
+  >(order: T | null, guestSessionId: string): asserts order is T {
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
     if (order.status === 'cart_pending') {
       throw new ConflictException({
@@ -382,10 +408,10 @@ export class OrderService {
     }
     const firs = order.firsRecords[0];
     if (
-      this.firsMode !== 'disabled' &&
+      (order.property?.firsProviderConfig?.mode ?? this.firsMode) !== 'disabled' &&
       order.invoiceType !== 'b2c' &&
-      firs?.status !== 'cleared' &&
-      !firs?.clearanceOverrideAt
+      (firs?.invoiceRevision !== order.financialRevision ||
+        (firs?.status !== 'cleared' && !firs?.clearanceOverrideAt))
     ) {
       throw new ConflictException({
         error: {
@@ -394,18 +420,126 @@ export class OrderService {
         },
       });
     }
-    return this.formatOrderResponse(order);
   }
 
-  async getReceiptPdf(orderId: string, guestSessionId: string) {
-    const receipt = await this.getReceipt(orderId, guestSessionId);
-    const order = await this.prisma.order.findUniqueOrThrow({
-      where: { id: orderId },
-      select: { property: { select: { name: true } } },
+  async getReceiptPdf(orderId: string, guestSessionId: string, paper: ReceiptPaper = 'a4') {
+    // Prisma relation includes can execute multiple statements: retain one financial snapshot.
+    const order = await this.prisma.$transaction(
+      (tx) =>
+        tx.order.findUnique({
+          where: { id: orderId },
+          include: {
+            property: {
+              include: {
+                brandAssets: { where: { kind: 'logo' } },
+                firsProviderConfig: { select: { mode: true } },
+              },
+            },
+            outlet: { select: { nameI18n: true } },
+            room: { select: { number: true } },
+            table: { select: { label: true } },
+            items: true,
+            payments: { orderBy: { createdAt: 'asc' } },
+            pmsPostings: { where: { status: 'posted' } },
+            firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+          },
+        }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    this.assertReceiptIssuable(order, guestSessionId);
+    const receipt = this.formatOrderResponse({
+      ...order,
+      firsRecords: order.firsRecords.filter(
+        (record) => record.invoiceRevision === order.financialRevision,
+      ),
     });
+    const brand = objectRecord(order.property.branding);
+    const identity = BrandIdentitySchema.safeParse({
+      displayName: order.property.name,
+      ...objectRecord((brand.brandKit ?? null) as Prisma.JsonValue),
+    });
+    const hotel = identity.success
+      ? identity.data
+      : BrandIdentitySchema.parse({ displayName: order.property.name });
+    let logo: Uint8Array | undefined;
+    const asset = order.property.brandAssets[0];
+    if (asset && asset.data.byteLength <= 2_000_000) {
+      try {
+        logo = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+          .resize({ width: 1200, withoutEnlargement: true })
+          .png()
+          .toBuffer();
+      } catch {
+        /* Use the hotel name when stored artwork is unreadable. */
+      }
+    }
     return {
-      bytes: await buildReceiptPdf(receipt, order.property.name),
-      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`,
+      bytes: await buildReceiptPdf(receipt, hotel.displayName, {
+        paper,
+        hotel: {
+          address: hotel.address,
+          phone: hotel.phone,
+          email: hotel.email ?? undefined,
+          website: hotel.websiteUrl ?? undefined,
+          logo,
+        },
+        placedAt: order.placedAt,
+        timeZone: order.property.timeZone,
+        outlet: String(
+          objectRecord(order.outlet.nameI18n).en ??
+            Object.values(objectRecord(order.outlet.nameI18n))[0] ??
+            'Outlet',
+        ),
+        destination: order.room
+          ? `Room ${order.room.number}`
+          : order.table
+            ? `Table ${order.table.label}`
+            : 'Pickup',
+        paymentMethod: order.paymentMethod,
+        billing: { name: order.buyerName, tin: order.buyerTin, kind: order.invoiceType },
+        financialRevision: order.financialRevision,
+        firsSandbox: order.firsRecords.find(
+          (record) => record.invoiceRevision === order.financialRevision,
+        )?.sandbox,
+        firsRevisionPending:
+          order.firsRecords.length > 0 &&
+          !order.firsRecords.some((record) => record.invoiceRevision === order.financialRevision),
+        synthetic: order.isSynthetic,
+        postedToRoomMinor: String(
+          order.pmsPostings.reduce((sum, entry) => sum + entry.amountMinor, 0),
+        ),
+        items: order.items.map((item) => {
+          const snapshot = objectRecord(item.menuItemSnapshot);
+          const named = Array.isArray(snapshot.modifierDescriptions)
+            ? snapshot.modifierDescriptions.filter(
+                (value): value is string => typeof value === 'string',
+              )
+            : [];
+          const legacy = Array.isArray(snapshot.modifiers) ? snapshot.modifiers : [];
+          return {
+            id: item.id,
+            unitMinor: String(item.unitPriceMinor),
+            status: item.status,
+            notes: typeof snapshot.notes === 'string' ? snapshot.notes : undefined,
+            modifiers: named.length
+              ? named
+              : legacy.length
+                ? [`${legacy.length} selected option(s); historical labels unavailable`]
+                : [],
+          };
+        }),
+        payments: order.payments.map((entry) => ({
+          method: entry.method,
+          provider: entry.provider,
+          reference: entry.providerRef,
+          status: entry.status,
+          amountMinor: String(entry.amountMinor),
+          refundedMinor: String(entry.refundedAmountMinor ?? 0),
+          capturedAt: entry.capturedAt,
+          currency: entry.currency,
+        })),
+      }),
+      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${paper === '80mm' ? '-80mm' : ''}.pdf`,
     };
   }
 
@@ -654,6 +788,17 @@ export class OrderService {
             cart.outlet.property.allergensEnabled === false ? [] : menuItem.menuItem.allergenTags,
           dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
+          modifierDescriptions: (cartItem.selectedModifiers as SelectedModifier[]).map(
+            (selected) => {
+              const group = menuItem.menuItem.modifierGroups.find(
+                (entry) => entry.id === selected.groupId,
+              )!;
+              const option = group.options.find((entry) => entry.id === selected.optionId)!;
+              const labels = objectRecord(option.nameI18n);
+              const label = labels[language] ?? labels[language.split('-')[0]!] ?? labels.en;
+              return `${selected.qty} × ${typeof label === 'string' ? label : 'Selected option'}`;
+            },
+          ),
           allergenAcknowledgements:
             cart.outlet.property.allergensEnabled === false
               ? []
