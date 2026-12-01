@@ -164,4 +164,41 @@ describe('receipt snapshot and issuance access', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(service.getReceiptPdf).not.toHaveBeenCalled();
   });
+  it('uses the owner-selected layout, paper and margins by default', async () => {
+    const base = fixture().order;
+    const { service } = fixture({
+      property: {
+        ...base.property,
+        receiptPrintDesign: 'ledger',
+        receiptPrintPaper: '58mm',
+        receiptPrintMarginMm: 4,
+      },
+    });
+    const result = await service.getReceiptPdf('order-1', 'guest-1');
+    expect(result.fileName).toBe('receipt-TEST-001-58mm.pdf');
+    expect(buildReceiptPdf).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'Branded Hotel',
+      expect.objectContaining({ design: 'ledger', paper: '58mm', thermalMarginMm: 4 }),
+    );
+    await service.getReceiptPdf('order-1', 'guest-1', 'letter');
+    expect(buildReceiptPdf).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'Branded Hotel',
+      expect.objectContaining({ design: 'ledger', paper: 'letter', thermalMarginMm: 4 }),
+    );
+  });
+  it('leaves paper unset at the controller so the saved hotel default is respected', async () => {
+    const service = {
+      getReceiptPdf: vi.fn(async () => ({ bytes: new Uint8Array(), fileName: 'receipt.pdf' })),
+    };
+    const reply = {
+      type: vi.fn().mockReturnThis(),
+      header: vi.fn().mockReturnThis(),
+      send: vi.fn(),
+    };
+    const controller = new OrderController(service as never);
+    await controller.getReceiptPdf({ id: 'guest-1' } as never, 'order-1', reply as never);
+    expect(service.getReceiptPdf).toHaveBeenCalledWith('order-1', 'guest-1', undefined);
+  });
 });

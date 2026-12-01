@@ -17,12 +17,13 @@
     "@hotelqr/auth-ui": "workspace:*",
     "@hotelqr/contracts": "workspace:^",
     "@hotelqr/qr-ui": "workspace:^",
+    "@hotelqr/report-ui": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
     "lucide-react": "^1.50.0",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "@hotelqr/report-ui": "workspace:*"
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
     "@types/qrcode": "^1.5.5",

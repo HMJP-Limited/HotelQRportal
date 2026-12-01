@@ -19,6 +19,7 @@ import {
   IdempotencyKeySchema,
   OrderReviewInputSchema,
   PlaceOrderInputSchema,
+  ReceiptPaperSchema,
 } from '@hotelqr/contracts';
 import type { AddTipInput, OrderReviewInput, PlaceOrderInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -61,13 +62,14 @@ export class OrderController {
     @Res() reply: FastifyReply,
     @Query('paper') paper?: string,
   ) {
-    if (paper !== undefined && paper !== 'a4' && paper !== '80mm')
-      throw new BadRequestException('Receipt paper must be a4 or 80mm');
-    const pdf = await this.orderService.getReceiptPdf(id, session.id, paper ?? 'a4');
+    const parsed = ReceiptPaperSchema.optional().safeParse(paper);
+    if (!parsed.success) throw new BadRequestException('Choose a supported receipt paper size');
+    const pdf = await this.orderService.getReceiptPdf(id, session.id, parsed.data);
     reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(pdf.bytes));
   }
 
