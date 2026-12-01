@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
   Res,
 } from '@nestjs/common';
@@ -58,8 +59,11 @@ export class OrderController {
     @GuestSession() session: GuestSessionData,
     @Param('id') id: string,
     @Res() reply: FastifyReply,
+    @Query('paper') paper?: string,
   ) {
-    const pdf = await this.orderService.getReceiptPdf(id, session.id);
+    if (paper !== undefined && paper !== 'a4' && paper !== '80mm')
+      throw new BadRequestException('Receipt paper must be a4 or 80mm');
+    const pdf = await this.orderService.getReceiptPdf(id, session.id, paper ?? 'a4');
     reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)

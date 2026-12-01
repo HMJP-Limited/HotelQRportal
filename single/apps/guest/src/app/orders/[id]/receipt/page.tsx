@@ -100,7 +100,14 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           href={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf`}
           download
         >
-          Download PDF receipt
+          Download A4 receipt
+        </a>
+        <a
+          className="secondary-link"
+          href={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf?paper=80mm`}
+          download
+        >
+          Download 80 mm receipt
         </a>
       </article>
     </main>
