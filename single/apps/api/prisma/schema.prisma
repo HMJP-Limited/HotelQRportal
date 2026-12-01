@@ -41,6 +41,10 @@ model Property {
   staffAuthTheme      String?
   qrCardDesign        QrCardDesign @default(signature_evergreen)
   qrCardDesignRevision Int       @default(0)
+  receiptPrintDesign   String    @default("classic")
+  receiptPrintPaper    String    @default("a4")
+  receiptPrintMarginMm Int       @default(3)
+  receiptPrintRevision Int       @default(0)
   currencyDisplay     Json?
   retentionPolicy     Json?
   allergensEnabled    Boolean @default(true)

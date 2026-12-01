@@ -20,7 +20,11 @@ import {
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { buildReceiptPdf, type ReceiptPaper } from './receipt-pdf.js';
-import { BrandIdentitySchema } from '@hotelqr/contracts';
+import {
+  BrandIdentitySchema,
+  DEFAULT_RECEIPT_PRINT,
+  ReceiptPrintValuesSchema,
+} from '@hotelqr/contracts';
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
 import { CartService } from '../cart/cart.service.js';
@@ -368,19 +372,42 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
-        property: { select: { firsProviderConfig: { select: { mode: true } } } },
+        property: {
+          select: {
+            firsProviderConfig: { select: { mode: true } },
+            receiptPrintDesign: true,
+            receiptPrintPaper: true,
+            receiptPrintMarginMm: true,
+          },
+        },
         items: true,
         payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
     this.assertReceiptIssuable(order, guestSessionId);
-    return this.formatOrderResponse({
-      ...order,
-      firsRecords: order.firsRecords.filter(
-        (record) => record.invoiceRevision === order.financialRevision,
-      ),
+    return {
+      ...this.formatOrderResponse({
+        ...order,
+        firsRecords: order.firsRecords.filter(
+          (record) => record.invoiceRevision === order.financialRevision,
+        ),
+      }),
+      printing: this.receiptPrintValues(order.property),
+    };
+  }
+
+  private receiptPrintValues(property?: {
+    receiptPrintDesign?: string;
+    receiptPrintPaper?: string;
+    receiptPrintMarginMm?: number;
+  }) {
+    const parsed = ReceiptPrintValuesSchema.safeParse({
+      design: property?.receiptPrintDesign ?? DEFAULT_RECEIPT_PRINT.design,
+      paper: property?.receiptPrintPaper ?? DEFAULT_RECEIPT_PRINT.paper,
+      thermalMarginMm: property?.receiptPrintMarginMm ?? DEFAULT_RECEIPT_PRINT.thermalMarginMm,
     });
+    return parsed.success ? parsed.data : DEFAULT_RECEIPT_PRINT;
   }
 
   private assertReceiptIssuable<
@@ -422,7 +449,7 @@ export class OrderService {
     }
   }
 
-  async getReceiptPdf(orderId: string, guestSessionId: string, paper: ReceiptPaper = 'a4') {
+  async getReceiptPdf(orderId: string, guestSessionId: string, paper?: ReceiptPaper) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
     const order = await this.prisma.$transaction(
       (tx) =>
@@ -447,6 +474,8 @@ export class OrderService {
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     this.assertReceiptIssuable(order, guestSessionId);
+    const printing = this.receiptPrintValues(order.property);
+    const selectedPaper = paper ?? printing.paper;
     const receipt = this.formatOrderResponse({
       ...order,
       firsRecords: order.firsRecords.filter(
@@ -475,7 +504,9 @@ export class OrderService {
     }
     return {
       bytes: await buildReceiptPdf(receipt, hotel.displayName, {
-        paper,
+        design: printing.design,
+        paper: selectedPaper,
+        thermalMarginMm: printing.thermalMarginMm,
         hotel: {
           address: hotel.address,
           phone: hotel.phone,
@@ -539,7 +570,7 @@ export class OrderService {
           currency: entry.currency,
         })),
       }),
-      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${paper === '80mm' ? '-80mm' : ''}.pdf`,
+      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
     };
   }
 

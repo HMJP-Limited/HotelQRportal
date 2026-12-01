@@ -24,6 +24,7 @@ import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 import { BrandSettingsPage } from './administration/brand-settings.js';
 import { PortalAppearancePage } from './portal-appearance.js';
 import { QrCardDesignsPage } from './qr-card-designs.js';
+import { ReceiptPrintingPage } from './receipt-printing.js';
 import {
   isHotelSuperAdmin,
   ownerIdentity,
@@ -892,6 +893,16 @@ function HotelCommandCenter({
             ) : null}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
+            {section === 'settings/receipts' ? (
+              <ReceiptPrintingPage
+                key={propertyId}
+                propertyId={propertyId}
+                propertyName={
+                  overview.data.properties.find((property) => property.id === propertyId)?.name ??
+                  'Selected hotel'
+                }
+              />
+            ) : null}
             {section === 'settings/qr-designs' ? (
               <QrCardDesignsPage
                 key={propertyId}

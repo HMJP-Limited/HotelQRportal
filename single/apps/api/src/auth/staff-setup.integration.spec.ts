@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
+import { QrCardDesignSchema } from '@hotelqr/contracts';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { verifyPassword } from './password.js';
@@ -22,35 +23,18 @@ describe('One-time hotel super-admin setup', () => {
     await controlPrisma.$executeRawUnsafe(`CREATE SCHEMA "${schemaName}"`);
     schemaCreated = true;
     await controlPrisma.$executeRawUnsafe(
-      `CREATE TYPE "${schemaName}"."QrCardDesign" AS ENUM ('signature_evergreen','ivory_editorial','midnight_brass','sage_retreat','poolside_azure','champagne_deco','terracotta_courtyard','gallery_minimal','burgundy_reserve','asaba_mosaic','cobalt_atelier','dew_afterglow','rose_quartz','monochrome_studio','palm_pavilion')`,
+      `CREATE TYPE "${schemaName}"."QrCardDesign" AS ENUM (${QrCardDesignSchema.options.map((value) => `'${value.replaceAll("'", "''")}'`).join(',')})`,
     );
+    // Clone the migrated property shape so new settings columns stay in sync with Prisma.
+    // The test's identities and owner-claim records still live in its isolated schema.
     await controlPrisma.$executeRawUnsafe(`
-      CREATE TABLE "${schemaName}"."properties" (
-        "id" TEXT PRIMARY KEY,
-        "mobileCode" TEXT UNIQUE,
-        "reservationUrl" TEXT,
-        "name" TEXT NOT NULL,
-        "groupId" TEXT,
-        "baseCurrency" TEXT NOT NULL DEFAULT 'NGN',
-        "timeZone" TEXT NOT NULL DEFAULT 'Africa/Lagos',
-        "locale" TEXT NOT NULL DEFAULT 'en-NG',
-        "taxConfig" JSONB,
-        "serviceChargePolicy" JSONB,
-        "gratuityPolicy" JSONB,
-        "branding" JSONB,
-        "brandRevision" INTEGER NOT NULL DEFAULT 0,
-        "staffPortalTheme" TEXT NOT NULL DEFAULT 'slate_operations',
-        "staffAuthTheme" TEXT,
-        "qrCardDesign" "${schemaName}"."QrCardDesign" NOT NULL DEFAULT 'signature_evergreen',
-        "qrCardDesignRevision" INTEGER NOT NULL DEFAULT 0,
-        "currencyDisplay" JSONB,
-        "retentionPolicy" JSONB,
-        "allergenStandard" TEXT NOT NULL DEFAULT 'eu14',
-        "allergenTags" TEXT[] NOT NULL DEFAULT ARRAY['gluten','crustaceans','eggs','fish','peanuts','soybeans','milk','tree_nuts','celery','mustard','sesame','sulphites','lupin','molluscs']::TEXT[],
-        "status" TEXT NOT NULL DEFAULT 'active',
-        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" TIMESTAMP(3) NOT NULL
-      )
+      CREATE TABLE "${schemaName}"."properties" (LIKE "properties" INCLUDING ALL)
+    `);
+    await controlPrisma.$executeRawUnsafe(`
+      ALTER TABLE "${schemaName}"."properties" ALTER COLUMN "qrCardDesign" DROP DEFAULT,
+        ALTER COLUMN "qrCardDesign" TYPE "${schemaName}"."QrCardDesign"
+        USING "qrCardDesign"::text::"${schemaName}"."QrCardDesign",
+        ALTER COLUMN "qrCardDesign" SET DEFAULT 'signature_evergreen'
     `);
     await controlPrisma.$executeRawUnsafe(`
       CREATE TABLE "${schemaName}"."users" (

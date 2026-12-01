@@ -1,4 +1,9 @@
-import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
+import {
+  DEFAULT_RECEIPT_PRINT,
+  PlaceOrderResponseSchema,
+  RECEIPT_PAPERS,
+  ReceiptPrintValuesSchema,
+} from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -13,9 +18,9 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   if (!sid) redirect('/');
   let result;
   try {
-    result = PlaceOrderResponseSchema.parse(
-      await guestApi(`/orders/${encodeURIComponent(id)}/receipt`, sid),
-    );
+    result = PlaceOrderResponseSchema.extend({
+      printing: ReceiptPrintValuesSchema.default(DEFAULT_RECEIPT_PRINT),
+    }).parse(await guestApi(`/orders/${encodeURIComponent(id)}/receipt`, sid));
   } catch (error) {
     if (error instanceof GuestApiError && error.status === 409) {
       return (
@@ -95,20 +100,25 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             ) : null}
           </section>
         ) : null}
-        <a
-          className="primary-link"
-          href={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf`}
-          download
+        <form
+          className="receipt-downloads"
+          action={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf`}
+          method="get"
         >
-          Download A4 receipt
-        </a>
-        <a
-          className="secondary-link"
-          href={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf?paper=80mm`}
-          download
-        >
-          Download 80 mm receipt
-        </a>
+          <label htmlFor="receipt-paper">Receipt paper size</label>
+          <select id="receipt-paper" name="paper" defaultValue={result.printing.paper}>
+            {Object.entries(RECEIPT_PAPERS).map(([value, paper]) => (
+              <option key={value} value={value}>
+                {paper.label}
+                {value === result.printing.paper ? ' · hotel default' : ''}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="primary-link">
+            Download receipt PDF
+          </button>
+          <p>Print at actual size (100%) and select matching paper in your printer settings.</p>
+        </form>
       </article>
     </main>
   );

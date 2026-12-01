@@ -79,8 +79,8 @@ export const configurationGroups = [
   },
   {
     id: 'service',
-    title: 'Service & catalog',
-    description: 'Build the places, products and tools behind daily service.',
+    title: 'Service, catalog & notifications',
+    description: 'Manage service locations, products and notification delivery.',
     icon: Utensils,
     items: [
       staff(
@@ -132,6 +132,19 @@ export const configurationGroups = [
         '/management/qr-cards',
         'print download PDF tent table A6',
       ),
+      setting('notifications/channels', 'Review the email, SMS and webhook delivery channels.'),
+      setting('notifications/email', 'Configure email providers, senders and verification.'),
+      setting('notifications/sms', 'Configure SMS providers and verify the sender connection.'),
+      setting('notifications/webhooks', 'Manage signed outbound event endpoints and delivery.'),
+      setting(
+        'notifications/templates',
+        'Review and publish message wording by event and language.',
+      ),
+      setting('notifications/rules', 'Choose event channels and authorised staff recipients.'),
+      setting(
+        'notifications/history',
+        'Review delivery status and notification attempts across channels.',
+      ),
     ],
   },
   {
@@ -151,12 +164,17 @@ export const configurationGroups = [
         'Choose the design used for this property’s QR cards.',
         'print paper templates',
       ),
+      setting(
+        'settings/receipts',
+        'Choose the active receipt design, paper size and POS roll margins.',
+        'receipt print PDF thermal 58mm 76mm 80mm A4 A5',
+      ),
     ],
   },
   {
     id: 'payments',
     title: 'Payments & financial setup',
-    description: 'Manage payment connections and financial reporting.',
+    description: 'Manage payments, scheduled reports and report access.',
     icon: Wallet,
     items: [
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
@@ -165,6 +183,13 @@ export const configurationGroups = [
         'Configure room-charge and property-management connections.',
       ),
       setting('payments/firs', 'Manage invoice mode, merchant details and transmission.'),
+      setting('reports/library', 'Browse generated reports and download the available formats.'),
+      setting('reports/schedules', 'Schedule daily, weekly, monthly and longer-period reports.'),
+      setting(
+        'reports/recipients',
+        'Choose report recipients and grant appropriate report access.',
+      ),
+      setting('reports/deliveries', 'Check report delivery status and recipient notifications.'),
       {
         id: 'finance',
         section: 'finance' as const,
@@ -187,6 +212,7 @@ export const configurationGroups = [
         'Invite staff, assign roles and maintain employee profiles.',
         'team employees directory',
       ),
+      setting('access/groups', 'Compare staff groups and the features each group can access.'),
       setting('access/cards', 'Issue staff ID cards and manage badge and PIN access.'),
       setting('access/sso', 'Connect Microsoft Entra ID, Google Workspace or Okta.'),
       setting(

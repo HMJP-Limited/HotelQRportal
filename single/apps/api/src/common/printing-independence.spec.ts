@@ -7,8 +7,11 @@ import {
   StaffIdDesignSchema,
   QR_CARD_DESIGNS,
   QrCardDesignSchema,
+  RECEIPT_DESIGNS,
+  ReceiptDesignSchema,
+  ReceiptPrintValuesSchema,
 } from '@hotelqr/contracts';
-import type { ReportSnapshot } from '@hotelqr/contracts';
+import type { PlaceOrderResponse, ReportSnapshot } from '@hotelqr/contracts';
 const baseline = JSON.parse(
   await readFile(
     new URL('../auth/fixtures/staff-id-approved-layouts.json', import.meta.url),
@@ -44,22 +47,46 @@ const qrCard = {
   placement: 'table_tent' as const,
   url: 'https://example.invalid/qr',
 };
+const receipt: PlaceOrderResponse = {
+  order: {
+    id: '11111111-1111-4111-8111-111111111111',
+    number: 'SAMPLE-INDEPENDENCE-001',
+    status: 'delivered',
+    revision: 1,
+    currency: 'NGN',
+    scheduledFor: null,
+    items: [{ id: 'item-1', name: 'Sample meal', quantity: 1, lineMinor: '100000' }],
+    totalsMinor: {
+      itemsSubtotal: '100000',
+      ofWhichVat: '6977',
+      serviceCharge: '0',
+      total: '100000',
+    },
+  },
+  firs: null,
+  etaSeconds: 0,
+  status: 'delivered',
+};
 afterEach(() => {
   vi.doUnmock('node:fs');
   vi.doUnmock('node:fs/promises');
   vi.doUnmock('../admin/qr-artwork.js');
   vi.doUnmock('../auth/staff-id-artwork.js');
   vi.doUnmock('../reports/report-renderer.js');
+  vi.doUnmock('../order/receipt-pdf.js');
   vi.resetModules();
 });
-async function unavailableAssets(directory: string) {
+async function unavailableAssets(directory: string | string[]) {
+  const directories = Array.isArray(directory) ? directory : [directory];
+  const failingDirectory = (path: unknown) =>
+    directories.find((value) => String(path).includes('/assets/' + value + '/'));
   vi.doMock('node:fs', async () => {
     const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
     return {
       ...actual,
       readFileSync: (path: unknown, ...args: unknown[]) => {
-        if (String(path).includes('/assets/' + directory + '/'))
-          throw Error(directory + ' assets unavailable');
+        const failed = failingDirectory(path);
+        if (failed) throw Error(failed + ' assets unavailable');
         return (actual.readFileSync as any)(path, ...args);
       },
     };
@@ -69,14 +96,14 @@ async function unavailableAssets(directory: string) {
     return {
       ...actual,
       readFile: (path: unknown, ...args: unknown[]) => {
-        if (String(path).includes('/assets/' + directory + '/'))
-          throw Error(directory + ' assets unavailable');
+        const failed = failingDirectory(path);
+        if (failed) throw Error(failed + ' assets unavailable');
         return (actual.readFile as any)(path, ...args);
       },
     };
   });
 }
-describe('independent QR, staff ID and report printing', () => {
+describe('independent QR, staff ID, report and receipt printing', () => {
   it('owns separate design catalogues and schemas; QR catalogue edits cannot alter staff ID options', () => {
     expect(QR_CARD_DESIGNS).toHaveLength(25);
     expect(STAFF_ID_DESIGNS).toHaveLength(15);
@@ -96,6 +123,65 @@ describe('independent QR, staff ID and report printing', () => {
     } finally {
       qr.name = saved;
     }
+  });
+  it('keeps receipt design validation and catalogue changes separate from QR and ID designs', () => {
+    expect(RECEIPT_DESIGNS).toHaveLength(6);
+    expect(RECEIPT_DESIGNS).not.toBe(QR_CARD_DESIGNS);
+    expect(RECEIPT_DESIGNS).not.toBe(STAFF_ID_DESIGNS);
+    expect(ReceiptDesignSchema).not.toBe(QrCardDesignSchema);
+    expect(ReceiptDesignSchema).not.toBe(StaffIdDesignSchema);
+    for (const design of RECEIPT_DESIGNS) {
+      expect(
+        ReceiptPrintValuesSchema.safeParse({ design: design.id, paper: '58mm', thermalMarginMm: 3 })
+          .success,
+      ).toBe(true);
+      expect(QrCardDesignSchema.safeParse(design.id).success).toBe(false);
+      expect(StaffIdDesignSchema.safeParse(design.id).success).toBe(false);
+    }
+    for (const design of [...QR_CARD_DESIGNS, ...STAFF_ID_DESIGNS])
+      expect(ReceiptDesignSchema.safeParse(design.id).success).toBe(false);
+    const receiptDesign = RECEIPT_DESIGNS[0] as unknown as { name: string };
+    const saved = receiptDesign.name;
+    const qrName = QR_CARD_DESIGNS[0].name,
+      idName = STAFF_ID_DESIGNS[0].name;
+    try {
+      receiptDesign.name = 'Receipt-only future revision';
+      expect(QR_CARD_DESIGNS[0].name).toBe(qrName);
+      expect(STAFF_ID_DESIGNS[0].name).toBe(idName);
+    } finally {
+      receiptDesign.name = saved;
+    }
+  });
+  it('renders receipts when QR, ID and report font assets are all unavailable', async () => {
+    vi.resetModules();
+    await unavailableAssets(['qr', 'staff-id', 'reports']);
+    const { buildReceiptPdf } = await import('../order/receipt-pdf.js');
+    for (const paper of ['58mm', 'a4'] as const) {
+      const bytes = await buildReceiptPdf(receipt, 'Reference hotel', {
+        paper,
+        design: 'compact',
+        synthetic: true,
+      });
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+    }
+  });
+  it('keeps QR, ID and report output working when receipt font assets are unavailable', async () => {
+    vi.resetModules();
+    await unavailableAssets('receipt');
+    const { buildReceiptPdf } = await import('../order/receipt-pdf.js');
+    await expect(buildReceiptPdf(receipt, 'Reference hotel')).rejects.toThrow(
+      'receipt assets unavailable',
+    );
+    const qr = await import('../admin/qr-artwork.js'),
+      id = await import('../auth/staff-id-artwork.js');
+    const { ReportRenderer } = await import('../reports/report-renderer.js');
+    expect(await qr.buildQrSvg(qrCard, { name: 'Reference hotel' }, 'imperial_crest')).toMatch(
+      /^<svg/,
+    );
+    expect(await id.staffIdSvg(card, 'front')).toMatch(/^<svg/);
+    expect(
+      (await PDFDocument.load(await new ReportRenderer().pdf(report))).getPageCount(),
+    ).toBeGreaterThan(0);
   });
   it('keeps ID and report output working when QR renderer and QR font files are unavailable', async () => {
     vi.resetModules();
@@ -162,7 +248,7 @@ describe('independent QR, staff ID and report printing', () => {
   );
   it('prevents reintroducing cross-pipeline renderer, font or catalogue imports', async () => {
     const qrFont = await realpath(new URL('../../assets/qr/inter-400.ttf', import.meta.url));
-    for (const owner of ['staff-id', 'reports']) {
+    for (const owner of ['staff-id', 'reports', 'receipt']) {
       const independent = await realpath(
         new URL('../../assets/' + owner + '/inter-400.ttf', import.meta.url),
       );
@@ -182,5 +268,17 @@ describe('independent QR, staff ID and report printing', () => {
       'utf8',
     );
     expect(staffSchema).not.toContain("from './qr-design.js'");
+    const receiptSource = await readFile(
+      new URL('../order/receipt-pdf.ts', import.meta.url),
+      'utf8',
+    );
+    expect(receiptSource).not.toMatch(
+      /(?:from\s*['"][^'"]*(?:qr-artwork|qr-text|qr-pdf|staff-id-artwork|staff-id-text|report-renderer)|assets\/(?:qr|staff-id|reports)\/)/,
+    );
+    const receiptSchema = await readFile(
+      new URL('../../../../packages/contracts/src/schemas/receipt-printing.ts', import.meta.url),
+      'utf8',
+    );
+    expect(receiptSchema).not.toMatch(/from\s*['"][^'"]*(?:qr-design|staff-access|reports)/);
   });
 });

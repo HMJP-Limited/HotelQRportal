@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
-import type { PlaceOrderResponse } from '@hotelqr/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { PDFDocument, PDFPage, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import sharp from 'sharp';
+import {
+  RECEIPT_DESIGNS,
+  RECEIPT_PAPERS,
+  type PlaceOrderResponse,
+  type ReceiptPaper,
+} from '@hotelqr/contracts';
 import {
   buildReceiptPdf,
   receiptMoney,
@@ -239,5 +245,177 @@ describe('receipt printing', () => {
       hotel: { logo: Uint8Array.from([1, 2, 3]) },
     });
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+  });
+  it(
+    'renders every design on every paper with exact dimensions and complete header fields',
+    async () => {
+      const proofs = new Set<string>();
+      const original = PDFPage.prototype.drawText;
+      for (const design of RECEIPT_DESIGNS) {
+        for (const paper of Object.keys(RECEIPT_PAPERS) as ReceiptPaper[]) {
+          const calls: string[] = [];
+          const coordinates: string[] = [];
+          const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (
+            value,
+            options = {},
+          ) {
+            calls.push(value);
+            const x = options.x ?? 0;
+            const w = options.font?.widthOfTextAtSize(value, options.size ?? 12) ?? 0;
+            expect(x).toBeGreaterThanOrEqual(0);
+            expect(x + w).toBeLessThanOrEqual(this.getWidth() + 0.1);
+            expect(options.y ?? 0).toBeGreaterThanOrEqual(0);
+            coordinates.push(`${value}:${x.toFixed(2)}:${(options.y ?? 0).toFixed(2)}`);
+            return original.call(this, value, options);
+          });
+          let bytes: Uint8Array;
+          try {
+            bytes = await buildReceiptPdf(sample, 'Ternopil Dew Hotel & Suite', {
+              ...context,
+              design: design.id,
+              paper,
+              thermalMarginMm: 6,
+              billing: { name: 'Sample Corporate Guest', tin: 'SAMPLE-TIN' },
+            });
+          } finally {
+            spy.mockRestore();
+          }
+          const pdf = await PDFDocument.load(bytes!);
+          const spec = RECEIPT_PAPERS[paper];
+          for (const page of pdf.getPages()) {
+            expect(page.getWidth()).toBeCloseTo((spec.widthMm * 72) / 25.4, 2);
+            if (spec.heightMm) expect(page.getHeight()).toBeCloseTo((spec.heightMm * 72) / 25.4, 2);
+            else expect(page.getHeight()).toBeLessThanOrEqual(1440);
+          }
+          const full = calls.join(' ');
+          for (const phrase of [
+            'Palm Court',
+            'Table 04',
+            'Paid',
+            'Sample Corporate Guest',
+            'SAMPLE-TIN',
+            'Financial revision:',
+            'Printed:',
+          ])
+            expect(full).toContain(phrase);
+          expect(calls.findIndex((value) => value === 'ITEMS')).toBeGreaterThan(
+            calls.findIndex((value) => value.includes('Palm Court')),
+          );
+          expect(calls.findIndex((value) => value.startsWith('Printed:'))).toBeGreaterThan(
+            calls.findIndex((value) => value === 'ITEMS'),
+          );
+          if (paper === 'a4') proofs.add(coordinates.join('|'));
+          if (process.env.RECEIPT_DESIGN_SAMPLE_DIR) {
+            const { mkdir, writeFile, readFile } = await import('node:fs/promises');
+            await mkdir(process.env.RECEIPT_DESIGN_SAMPLE_DIR, { recursive: true });
+            const logo = process.env.RECEIPT_SAMPLE_LOGO
+              ? await sharp(await readFile(process.env.RECEIPT_SAMPLE_LOGO))
+                  .resize({ width: 900, withoutEnlargement: true })
+                  .png()
+                  .toBuffer()
+              : undefined;
+            await writeFile(
+              `${process.env.RECEIPT_DESIGN_SAMPLE_DIR}/${design.id}-${paper}-SAMPLE.pdf`,
+              await buildReceiptPdf(sample, 'Ternopil Dew Hotel & Suite', {
+                ...context,
+                design: design.id,
+                paper,
+                hotel: { ...context.hotel, logo },
+              }),
+            );
+          }
+        }
+      }
+      expect(proofs.size).toBe(RECEIPT_DESIGNS.length);
+    },
+    process.env.RECEIPT_DESIGN_SAMPLE_DIR ? 240000 : 60000,
+  );
+  it('does not label cancelled rendered receipts paid or assert a fresh payable balance', async () => {
+    const cancelled = structuredClone(sample);
+    cancelled.order.status = 'cancelled';
+    const original = PDFPage.prototype.drawText;
+    const printed: string[] = [];
+    const spy = vi
+      .spyOn(PDFPage.prototype, 'drawText')
+      .mockImplementation(function (value, options) {
+        printed.push(value);
+        return original.call(this, value, options);
+      });
+    try {
+      await buildReceiptPdf(cancelled, 'Sample Hotel', { ...context, payments: [] });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed).toContain('Order adjusted · review settlement');
+    expect(printed).not.toContain('Paid');
+    expect(printed).not.toContain('Balance outstanding');
+  });
+  it('keeps long 58 mm content within maximum printer margins across continuation segments', async () => {
+    const long = structuredClone(sample);
+    long.order.number = 'UNBROKEN'.repeat(18);
+    long.order.items = Array.from({ length: 20 }, (_, n) => ({
+      ...sample.order.items[0]!,
+      id: `narrow-${n}`,
+      name: 'Long item with options '.repeat(5),
+    }));
+    const original = PDFPage.prototype.drawText;
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (
+      value,
+      options = {},
+    ) {
+      const x = options.x ?? 0;
+      const width = options.font?.widthOfTextAtSize(value, options.size ?? 12) ?? 0;
+      expect(x).toBeGreaterThanOrEqual((6 * 72) / 25.4 - 0.01);
+      expect(x + width).toBeLessThanOrEqual(this.getWidth() - (6 * 72) / 25.4 + 0.1);
+      return original.call(this, value, options);
+    });
+    try {
+      const bytes = await buildReceiptPdf(long, 'A Sample Hotel With A Long Property Name', {
+        ...context,
+        paper: '58mm',
+        thermalMarginMm: 6,
+        design: 'ledger',
+        billing: { name: 'Guest company '.repeat(50), tin: 'TIN'.repeat(100) },
+      });
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(1);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 30000);
+  it('places roll provenance and page numbers outside the body crop translation', async () => {
+    const bytes = await buildReceiptPdf(sample, 'Sample Hotel', { ...context, paper: '58mm' });
+    const pdf = await PDFDocument.load(bytes);
+    for (const page of pdf.getPages()) {
+      const streams = page.node
+        .Contents()!
+        .asArray()
+        .map((ref) => {
+          const stream = pdf.context.lookup(ref, PDFRawStream);
+          return Buffer.from(decodePDFRawStream(stream).decode()).toString();
+        });
+      // The final text stream must follow the matching Q that closes the crop transform.
+      expect(streams.at(-2)?.trim()).toBe('Q');
+      expect(streams.at(-1)).toContain('BT');
+      expect(streams.at(-1)).not.toContain(' cm');
+    }
+  });
+  it('retains the buyer tax identifier even when the stored billing name is absent', async () => {
+    const original = PDFPage.prototype.drawText;
+    const printed: string[] = [];
+    const spy = vi
+      .spyOn(PDFPage.prototype, 'drawText')
+      .mockImplementation(function (value, options) {
+        printed.push(value);
+        return original.call(this, value, options);
+      });
+    try {
+      await buildReceiptPdf(sample, 'Sample Hotel', {
+        ...context,
+        billing: { tin: 'TIN-ONLY-SAMPLE' },
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(printed).toContain('TIN-ONLY-SAMPLE');
   });
 });
