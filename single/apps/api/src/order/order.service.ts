@@ -8,6 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type {
+  AssistedDraft,
+  AssistedPlacement,
   GuestDietaryPreferences,
   OrderReviewInput,
   PlaceOrderInput,
@@ -26,7 +28,8 @@ import {
   ReceiptPrintValuesSchema,
 } from '@hotelqr/contracts';
 import sharp from 'sharp';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { assistedOutletScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -38,7 +41,7 @@ import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { PrinterService } from '../printer/printer.service.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
-import type { GuestSessionData } from '../common/decorators/request.decorators.js';
+import type { GuestSessionData, StaffUserData } from '../common/decorators/request.decorators.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
 export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -657,6 +660,107 @@ export class OrderService {
     });
   }
 
+  async assistedOrder(actor: StaffUserData, draft: AssistedDraft | AssistedPlacement) {
+    const placement = 'requestId' in draft ? draft : null;
+    const key = 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
+    const hash = canonicalHash(draft);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await this.prisma.$transaction(
+          async (tx) => {
+            const outlet = await tx.outlet.findFirst({
+              where: { ...assistedOutletScope(actor), id: draft.outletId },
+              select: { id: true, propertyId: true },
+            });
+            if (!outlet) throw new NotFoundException('Outlet unavailable');
+            const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
+            if (prior) {
+              this.assertRequestHash(prior.idempotencyRequestHash, hash);
+              return prior;
+            }
+            const dest = draft.destination;
+            const roomId = dest.kind === 'room' ? dest.id : null;
+            const tableId = dest.kind === 'table' ? dest.id : null;
+            if (
+              roomId &&
+              !(await tx.room.count({ where: { id: roomId, propertyId: outlet.propertyId } }))
+            )
+              throw new BadRequestException('Choose a room at this property');
+            if (tableId && !(await tx.table.count({ where: { id: tableId, outletId: outlet.id } })))
+              throw new BadRequestException('Choose a table at this outlet');
+            const ids = [...new Set(draft.items.map((item) => item.outletMenuItemId))];
+            if (
+              (await tx.outletMenuItem.count({
+                where: { id: { in: ids }, outletId: outlet.id },
+              })) !== ids.length
+            )
+              throw new BadRequestException('Choose items from this outlet');
+            if (
+              draft.items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0) >
+              2147483647
+            )
+              throw new BadRequestException('Order exceeds the supported total');
+            // Internal fulfilment context for existing kitchen, runner and receipt readers.
+            // No guest credential is issued for a staff-assisted order.
+            const context = await tx.guestSession.create({
+              data: {
+                outletId: outlet.id,
+                roomId,
+                tableId,
+                qrToken: 'staff-assisted',
+                signedTokenHash: canonicalHash(randomUUID()),
+              },
+            });
+            const cart = await tx.cart.create({
+              data: {
+                guestSessionId: context.id,
+                outletId: outlet.id,
+                items: {
+                  create: draft.items.map((item) => ({
+                    ...item,
+                    linePriceMinor: item.quantity * item.unitPriceMinor,
+                  })),
+                },
+              },
+            });
+            const order = await this.createOrder(
+              tx,
+              context.id,
+              {
+                cartId: cart.id,
+                paymentMethod: 'cash_on_delivery',
+                scheduledFor: null,
+                buyer: null,
+                notify: null,
+                allergenAcknowledgements: [],
+                roomCharge: null,
+              },
+              key,
+              hash,
+              null,
+              { actor, expectedTotal: placement?.expectedTotalMinor },
+            );
+            return order;
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
+        );
+        // Both dispatchers deduplicate by order ID, including retries after a disconnect.
+        await this.realtime?.publishPlacedOrder(result.id);
+        await this.printers?.enqueueOrder(result.id);
+        const { id, number, totalMinor, currency } = result;
+        return { id, number, totalMinor, currency, placedBy: actor.name };
+      } catch (error) {
+        if (error instanceof AssistedReview) return error.quote;
+        if (
+          attempt >= 4 ||
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          !['P2034', 'P2002'].includes(error.code)
+        )
+          throw error;
+      }
+    }
+  }
+
   private async createOrder(
     tx: Prisma.TransactionClient,
     guestSessionId: string,
@@ -664,6 +768,7 @@ export class OrderService {
     idempotencyKey: string,
     requestHash: string,
     verifiedStayId: string | null,
+    assisted?: { actor: StaffUserData; expectedTotal: number | undefined },
   ) {
     const duplicate = await tx.order.findUnique({
       where: { idempotencyKey },
@@ -860,6 +965,14 @@ export class OrderService {
       this.cartConflict('MAX_ORDER', `Maximum order is ${maxOrder} minor units`);
     }
 
+    if (assisted) {
+      if (Number(totals.total) > 2147483647)
+        throw new BadRequestException('Order exceeds the supported total');
+      if (assisted.expectedTotal === undefined)
+        throw new AssistedReview({ ...totals, currency: cart.outlet.property.baseCurrency });
+      if (Number(totals.total) !== assisted.expectedTotal)
+        this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
+    }
     const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
     await tx.$executeRaw(Prisma.sql`
       SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
@@ -933,8 +1046,9 @@ export class OrderService {
         orderId: order.id,
         fromStatus: null,
         toStatus: initialStatus,
-        actorType: 'guest',
-        actorId: guestSessionId,
+        actorType: assisted ? 'staff' : 'guest',
+        actorId: assisted?.actor.id ?? guestSessionId,
+        note: assisted ? 'Placed on behalf of guest by ' + assisted.actor.name : undefined,
         revision: 1,
       },
     });
@@ -1208,4 +1322,11 @@ function localDatePart(date: Date, timeZone: string) {
   const value = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value;
   return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+// Returning the review through a transaction rollback also discards its temporary cart and context.
+class AssistedReview extends Error {
+  constructor(readonly quote: ReturnType<PricingService['computeTotals']> & { currency: string }) {
+    super('Review complete');
+  }
 }

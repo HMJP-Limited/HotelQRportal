@@ -259,6 +259,11 @@ export class ManagerService {
           outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
           room: { select: { number: true } },
           table: { select: { label: true } },
+          events: {
+            where: { revision: 1, actorType: 'staff', fromStatus: null },
+            select: { note: true },
+            take: 1,
+          },
           items: true,
         },
         orderBy: { placedAt: 'asc' },
@@ -277,11 +282,12 @@ export class ManagerService {
       propertyId,
       totalInFlight: activeOrders.length,
       completedToday,
-      activeOrders: activeOrders.map((order) => {
+      activeOrders: activeOrders.map(({ events, ...order }) => {
         const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
         const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
         return {
           ...order,
+          placementNote: events?.[0]?.note ?? null,
           ageSeconds,
           sla:
             ageSeconds >= targetSeconds
