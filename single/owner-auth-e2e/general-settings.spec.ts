@@ -347,7 +347,7 @@ test('all sections, controls and save feedback fit phones, tablets, landscape an
     await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await page.evaluate(() => scrollTo(0, 0));
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-general-settings/general-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`general-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
   }

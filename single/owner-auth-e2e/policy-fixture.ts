@@ -40,6 +40,7 @@ export async function policyFixture(page: Page, archiveCount = 0) {
   const source = await adminFixture(page);
   const first = {
     ...source.property,
+    allergensEnabled: true,
     allergenTags: ['milk'],
     retentionPolicy: { ...DEFAULT_RETENTION_POLICY },
   };
@@ -138,6 +139,7 @@ export async function policyFixture(page: Page, archiveCount = 0) {
               },
             },
           });
+        record.allergensEnabled = body.enabled;
         record.allergenStandard = body.standard;
         record.allergenTags = body.tags;
         return route.fulfill({ json: record });

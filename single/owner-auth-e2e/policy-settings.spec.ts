@@ -30,7 +30,7 @@ test('allergen presets remain complete and locked, and saved summaries update on
 }) => {
   const f = await policyFixture(page);
   await page.goto('/settings/allergens');
-  await expect(page.getByRole('checkbox')).toHaveCount(15);
+  await expect(page.locator('.allergen-grid').getByRole('checkbox')).toHaveCount(15);
   await expect(page.locator('.policy-saved-card')).toContainText('Other / custom');
   await choose(page, 'EU-14');
   await expect(page.locator('.allergen-grid input:checked')).toHaveCount(14);
@@ -38,12 +38,12 @@ test('allergen presets remain complete and locked, and saved summaries update on
   await expect(page.locator('.policy-saved-card')).toContainText('Other / custom');
   await save(page).click();
   await expect(status(page)).toHaveText('Policy saved.');
-  expect(f.attempts[0].body).toEqual({ standard: 'eu14', tags: EU14_ALLERGENS });
+  expect(f.attempts[0].body).toEqual({ enabled: true, standard: 'eu14', tags: EU14_ALLERGENS });
   await choose(page, 'US-9');
   await expect(page.locator('.allergen-grid input:checked')).toHaveCount(9);
   await save(page).click();
   await expect(status(page)).toHaveText('Policy saved.');
-  expect(f.attempts[1].body).toEqual({ standard: 'us9', tags: US9_ALLERGENS });
+  expect(f.attempts[1].body).toEqual({ enabled: true, standard: 'us9', tags: US9_ALLERGENS });
   await page.reload();
   await expect(page.getByRole('checkbox', { name: 'Include Wheat', exact: true })).toBeChecked();
   await expect(
@@ -57,15 +57,15 @@ test('custom allergen search, included filter, bulk controls and validation pres
   const f = await policyFixture(page);
   await page.goto('/settings/allergens');
   await page.getByRole('searchbox', { name: 'Find an allergen' }).fill('tree');
-  await expect(page.getByRole('checkbox')).toHaveCount(1);
+  await expect(page.locator('.allergen-grid').getByRole('checkbox')).toHaveCount(1);
   await page.getByRole('checkbox', { name: 'Include Tree nuts', exact: true }).check();
   await page.getByRole('searchbox', { name: 'Find an allergen' }).fill('missing');
   await expect(page.getByRole('heading', { name: 'No allergens match' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await page.getByRole('button', { name: /Included only/ }).click();
-  await expect(page.getByRole('checkbox')).toHaveCount(2);
+  await expect(page.locator('.allergen-grid').getByRole('checkbox')).toHaveCount(2);
   await page.getByRole('button', { name: 'Select all', exact: true }).click();
-  await expect(page.getByRole('checkbox')).toHaveCount(15);
+  await expect(page.locator('.allergen-grid').getByRole('checkbox')).toHaveCount(15);
   await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
   await save(page).click();
   await expect(page.locator('.policy-error')).toBeFocused();
@@ -77,7 +77,7 @@ test('custom allergen search, included filter, bulk controls and validation pres
   await page.getByRole('checkbox', { name: 'Include Fish', exact: true }).check();
   await save(page).click();
   await expect(status(page)).toHaveText('Policy saved.');
-  expect(f.attempts[0].body).toEqual({ standard: 'custom', tags: ['milk', 'fish'] });
+  expect(f.attempts[0].body).toEqual({ enabled: true, standard: 'custom', tags: ['milk', 'fish'] });
 });
 
 test('menu item policy conflicts keep the draft and explain which SKUs require attention', async ({
@@ -401,7 +401,7 @@ for (const kind of ['allergens', 'retention'] as const) {
       await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({
-        path: `/srv/hotelqr-provisioning/20261110-allergen-retention/${kind}-${test.info().project.name}-${width}.png`,
+        path: test.info().outputPath(`${kind}-${test.info().project.name}-${width}.png`),
         fullPage: width === 1440,
       });
     }

@@ -456,7 +456,7 @@ test('desktop, tablet, phone and landscape layouts fit every enabled field with 
     await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await page.evaluate(() => scrollTo(0, 0));
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261110-currency-settings/currencies-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`currencies-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
   }

@@ -311,7 +311,7 @@ test('feature cards, search, counters and guide fit phone, tablet, landscape and
       `${width}px page overflow`,
     ).toBe(true);
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-configuration-hub/configuration-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`configuration-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.getByRole('button', { name: 'Setup guide', exact: true }).click();

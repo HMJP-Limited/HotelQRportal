@@ -351,7 +351,7 @@ for (const [path, label, change] of [
       await page.evaluate(() => scrollTo(0, 0));
       if ([1440, 768, 390, 320].includes(width))
         await page.screenshot({
-          path: `${process.env.PAYMENT_SCREENSHOTS ?? '/srv/hotelqr-provisioning/20261110-payment-settings'}/${path}-${test.info().project.name}-${width}.png`,
+          path: test.info().outputPath(`${path}-${test.info().project.name}-${width}.png`),
           fullPage: width === 1440,
         });
     }
