@@ -331,6 +331,47 @@ for (const kind of ['allergens', 'retention'] as const) {
     else await expect(field(page)).toHaveValue('14');
     expect(f.attempts).toHaveLength(0);
   });
+  test(`${kind}: discarding releases navigation before the clean form is exposed`, async ({
+    page,
+  }) => {
+    await policyFixture(page);
+    await page.goto(`/settings/${kind}`);
+    await alter(page);
+    const navigation = await page.evaluate(
+      (policyKind) =>
+        new Promise<{ allowed: boolean; prompted: boolean }>((resolve, reject) => {
+          const label = `Save ${policyKind === 'allergens' ? 'allergen' : 'retention'} policy`;
+          const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('button')];
+          const originalConfirm = window.confirm;
+          let prompted = false;
+          window.confirm = () => {
+            prompted = true;
+            return false;
+          };
+          const timeout = setTimeout(() => {
+            observer.disconnect();
+            window.confirm = originalConfirm;
+            reject(new Error('Discard did not expose a clean policy form'));
+          }, 5000);
+          const observer = new MutationObserver(() => {
+            if (!buttons().find((button) => button.textContent?.trim() === label)?.disabled) return;
+            observer.disconnect();
+            clearTimeout(timeout);
+            const allowed = window.dispatchEvent(
+              new Event('hotelqr:before-admin-navigation', { cancelable: true }),
+            );
+            window.confirm = originalConfirm;
+            resolve({ allowed, prompted });
+          });
+          observer.observe(document.body, { attributes: true, childList: true, subtree: true });
+          buttons()
+            .find((button) => button.textContent?.trim() === 'Discard changes')!
+            .click();
+        }),
+      kind,
+    );
+    expect(navigation).toEqual({ allowed: true, prompted: false });
+  });
   test(`${kind}: policy loading failures provide retry without a blank editable form`, async ({
     page,
   }) => {

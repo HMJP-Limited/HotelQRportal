@@ -598,6 +598,8 @@ model MenuItem {
   imageSourceUrl String?
   catalogManaged Boolean @default(false)
   catalogOutletId String?
+  catalogAssignmentMode String @default("legacy")
+  catalogOutletIds String[] @default([])
   basePriceMinor Int?
   kitchenStation String @default("general")
   stockTracked   Boolean @default(false)
@@ -697,6 +699,7 @@ model OutletMenuItem {
   featured            Boolean @default(false)
   kitchenStation      String  @default("general")
   priceOverrideMinor  Int?
+  priceSource         String @default("legacy")
   stockMode           String @default("shared")
   revision            Int @default(0)
 

@@ -42,11 +42,16 @@ export function OutletMenuPage() {
     [station, setStation] = useState('all'),
     [featured, setFeatured] = useState(false),
     [sort, setSort] = useState('order');
-  const records = outletMenu.data ?? [],
+  const records = (outletMenu.data ?? []).filter(
+      (binding) =>
+        binding.menuItem.catalogAssignmentMode !== 'selected' ||
+        binding.menuItem.catalogOutletIds?.includes(outletId),
+    ),
     unbound = (menuItems.data ?? []).filter(
       (p) =>
         p.isActive !== false &&
         (!p.catalogOutletId || p.catalogOutletId === outletId) &&
+        (p.catalogAssignmentMode !== 'selected' || p.catalogOutletIds?.includes(outletId)) &&
         !records.some((b) => b.menuItemId === p.id),
     );
   const list = useList(
@@ -213,6 +218,12 @@ export function OutletMenuPage() {
                   : 'This price and availability apply to the selected outlet.'}
               </p>
               <footer>
+                <a
+                  className="ops-button"
+                  href={`/management/dishes?product=${encodeURIComponent(b.menuItemId)}`}
+                >
+                  Open Product Studio
+                </a>
                 <Drawer
                   title={`Edit ${nameOf(b)}`}
                   trigger="Edit price & availability"

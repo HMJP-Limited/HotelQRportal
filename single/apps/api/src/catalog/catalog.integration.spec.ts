@@ -171,7 +171,7 @@ describe.sequential('Shared product catalogue and inventory', () => {
     });
     const item = await products.update(itemId, { catalogOutletId: outletA });
     expect(canSellProduct(item, outletB)).toBe(false);
-    expect(await binding(outletB)).toMatchObject({ isAvailable: false });
+    expect(await binding(outletB)).toMatchObject({ isAvailable: true });
     await expect(
       service.outletSettings(
         itemId,
@@ -191,7 +191,8 @@ describe.sequential('Shared product catalogue and inventory', () => {
       isActive: false,
       costPriceMinor: null,
     });
-    expect(await binding(outletA)).toMatchObject({ isAvailable: false });
+    expect(await binding(outletA)).toMatchObject({ isAvailable: true });
+    expect(canSellProduct(await products.getById(itemId), outletA)).toBe(false);
     await products.update(itemId, { reviewRequired: false, reviewNote: null, isActive: true });
   });
   it('records opening stock exactly once and rejects reused identifiers with different inputs', async () => {

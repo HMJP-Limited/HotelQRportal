@@ -55,7 +55,7 @@ import { streamQrArchive } from './qr-archive.js';
 import { QrCardDesignSchema, QrExportFormatSchema, QrPaperSizeSchema } from '@hotelqr/contracts';
 import { buildQrSvg, renderQrImage } from './qr-artwork.js';
 import { resolveArtworkBrand } from './brand-artwork.js';
-import { syncProductOutlets } from '../catalog/catalog-inventory.js';
+import { productAssignedToOutlet, syncProductOutlets } from '../catalog/catalog-inventory.js';
 
 @Injectable()
 export class AdminPropertyService {
@@ -439,7 +439,8 @@ export class AdminOutletService {
       const products = await tx.menuItem.findMany({
         where: { propertyId: data.propertyId, catalogManaged: true, catalogOutletId: null },
       });
-      for (const product of products) await syncProductOutlets(tx, product);
+      for (const product of products)
+        await syncProductOutlets(tx, product, { createMissing: true });
       return outlet;
     });
   }
@@ -578,7 +579,7 @@ export class AdminMenuItemService {
       throw new BadRequestException('Complete the product review before publishing');
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.menuItem.create({ data: data as any });
-      await syncProductOutlets(tx, item);
+      await syncProductOutlets(tx, item, { createMissing: true });
       if (item.stockTracked)
         await tx.stockBalance.upsert({
           where: { menuItemId_locationKey: { menuItemId: item.id, locationKey: 'shared' } },
@@ -636,7 +637,28 @@ export class AdminMenuItemService {
       if (updated.count !== 1)
         throw new ConflictException('This product changed. Refresh before saving.');
       const result = await tx.menuItem.findUniqueOrThrow({ where: { id } });
-      await syncProductOutlets(tx, result);
+      if (!item.catalogManaged && result.catalogManaged) {
+        // Turning on catalogue management must not reinterpret historical outlet
+        // prices as defaults. Inheritance is a separate, explicit choice.
+        const independent = await tx.outletMenuItem.findMany({
+          where: { menuItemId: id, priceSource: 'legacy' },
+          select: { id: true, priceMinor: true },
+        });
+        for (const binding of independent)
+          await tx.outletMenuItem.update({
+            where: { id: binding.id },
+            data: {
+              priceSource: 'custom',
+              priceOverrideMinor: binding.priceMinor,
+              revision: { increment: 1 },
+            },
+          });
+      }
+      await syncProductOutlets(tx, result, {
+        createMissing:
+          (!item.catalogManaged && result.catalogManaged) ||
+          item.catalogOutletId !== result.catalogOutletId,
+      });
       if (changes.imageUrl === null)
         await tx.productImage.deleteMany({ where: { menuItemId: id } });
       if (result.stockTracked)
@@ -756,7 +778,7 @@ export class AdminOutletMenuService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async list(outletId: string) {
-    return this.prisma.outletMenuItem.findMany({
+    const entries = await this.prisma.outletMenuItem.findMany({
       where: { outletId },
       include: {
         menuItem: true,
@@ -769,6 +791,7 @@ export class AdminOutletMenuService {
       },
       orderBy: { sortOrder: 'asc' },
     });
+    return entries.filter((entry) => productAssignedToOutlet(entry.menuItem, outletId));
   }
 
   async bind(data: BindOutletMenuItem) {
@@ -789,17 +812,14 @@ export class AdminOutletMenuService {
         },
       });
     }
-    if (
-      menuItem.catalogManaged &&
-      menuItem.catalogOutletId &&
-      menuItem.catalogOutletId !== outlet.id
-    )
+    if (!productAssignedToOutlet(menuItem, outlet.id))
       throw new BadRequestException('This product is restricted to another outlet');
     return this.prisma.outletMenuItem.create({
       data: {
         ...(menuItem.catalogManaged && data.priceMinor !== menuItem.basePriceMinor
           ? { priceOverrideMinor: data.priceMinor }
           : {}),
+        priceSource: 'custom',
         outletId: data.outletId,
         menuItemId: data.menuItemId,
         priceMinor: data.priceMinor,
@@ -822,19 +842,14 @@ export class AdminOutletMenuService {
     const product = await this.prisma.menuItem.findUniqueOrThrow({
       where: { id: existing.menuItemId },
     });
-    if (
-      data.isAvailable &&
-      product.catalogManaged &&
-      product.catalogOutletId &&
-      product.catalogOutletId !== existing.outletId
-    )
+    if (data.isAvailable && !productAssignedToOutlet(product, existing.outletId))
       throw new BadRequestException('This product is restricted to another outlet');
     return this.prisma.outletMenuItem.update({
       where: { id },
       data: {
         ...data,
-        ...(product.catalogManaged && data.priceMinor !== undefined
-          ? { priceOverrideMinor: data.priceMinor }
+        ...(data.priceMinor !== undefined
+          ? { priceOverrideMinor: data.priceMinor, priceSource: 'custom' }
           : {}),
         revision: { increment: 1 },
       } as any,
@@ -854,7 +869,7 @@ export class AdminOutletMenuService {
     if (cartReferences > 0) {
       return this.prisma.outletMenuItem.update({
         where: { id },
-        data: { isAvailable: false },
+        data: { isAvailable: false, revision: { increment: 1 } },
       });
     }
     return this.prisma.outletMenuItem.delete({ where: { id } });

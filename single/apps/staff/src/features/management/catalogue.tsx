@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   DietaryTagSchema,
   CreateMenuItemSchema,
   UpdateMenuItemSchema,
   StockAdjustmentSchema,
-  ProductOutletSettingsSchema,
   ProductImageUploadSchema,
 } from '@hotelqr/contracts';
 import { Link } from '@tanstack/react-router';
@@ -18,6 +17,8 @@ import {
   Search as SearchIcon,
   SlidersHorizontal,
   CheckCheck,
+  ArrowUpRight,
+  Grid2X2,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useWorkspace } from './context.js';
@@ -26,6 +27,9 @@ import { Panel, QueryNotice, SearchField, useOnline } from '../operations/ui.js'
 import type { MenuItem, StockBalance } from './types.js';
 import { catalogueGroups, productCatalogueGroup, type CatalogueGroup } from './catalogue-groups.js';
 import './catalogue.css';
+import { ProductStudio } from './product-studio.js';
+import { BulkPricing } from './bulk-pricing.js';
+import { productAssigned } from './product-workspace-model.js';
 
 function safeHttpUrl(value?: string | null) {
   try {
@@ -99,14 +103,25 @@ export function ProductCatalogue({
   renderTranslation: (item: MenuItem) => ReactNode;
   group?: CatalogueGroup;
 }) {
-  const { menuItems, outlets, menuCategories, currentProperty, mutate } = useWorkspace(),
+  const { menuItems, outlets, menuCategories, currentProperty, mutate, setScopeProtection } =
+      useWorkspace(),
     online = useOnline();
   const [search, setSearch] = useState(''),
     [filter, setFilter] = useState('all'),
     [category, setCategory] = useState('all'),
     [outlet, setOutlet] = useState('all'),
     [sort, setSort] = useState('recent'),
-    [page, setPage] = useState(0);
+    [page, setPage] = useState(0),
+    [view, setView] = useState<'products' | 'bulk'>('products'),
+    [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
+      new URLSearchParams(window.location.search).get('product'),
+    ),
+    [workspaceDirty, setWorkspaceDirty] = useState(false),
+    [workspaceBusy, setWorkspaceBusy] = useState(false);
+  useLayoutEffect(() => {
+    setScopeProtection?.({ dirty: workspaceDirty, busy: workspaceBusy });
+  }, [workspaceDirty, workspaceBusy, setScopeProtection]);
+  useEffect(() => () => setScopeProtection?.({ dirty: false, busy: false }), [setScopeProtection]);
   const allItems = menuItems.data ?? [],
     items = allItems.filter((item) => group === 'all' || productCatalogueGroup(item) === group);
   const counts = { all: allItems.length, red: 0, blue: 0, other: 0 };
@@ -141,13 +156,7 @@ export function ProductCatalogue({
         category === 'all' ||
         (category === 'none' ? !item.categoryId : item.categoryId === category),
     )
-    .filter(
-      (item) =>
-        outlet === 'all' ||
-        (item.catalogManaged
-          ? !item.catalogOutletId || item.catalogOutletId === outlet
-          : item.outletMenuItems?.some((binding) => binding.outletId === outlet)),
-    );
+    .filter((item) => outlet === 'all' || productAssigned(item, outlet));
   if (sort !== 'recent')
     filtered.sort((a, b) =>
       sort === 'price'
@@ -177,336 +186,359 @@ export function ProductCatalogue({
     setOutlet('all');
     setPage(0);
   }
+  function navigateWorkspace(nextView: 'products' | 'bulk', productId: string | null = null) {
+    if (mutate.isPending || workspaceBusy) return;
+    if (workspaceDirty && !window.confirm('Discard unsaved product workspace changes?')) return;
+    setWorkspaceDirty(false);
+    setSelectedProductId(productId);
+    setView(nextView);
+  }
+  const selectedProduct = allItems.find((item) => item.id === selectedProductId);
   if (!menuItems.data) return <QueryNotice query={menuItems} label="Products" />;
   return (
     <div className="dish-library">
+      <nav className="product-workspace-nav" aria-label="Product workspace views">
+        <button
+          type="button"
+          className="ops-button"
+          aria-pressed={view === 'products'}
+          onClick={() => navigateWorkspace('products')}
+        >
+          <Package aria-hidden="true" /> Products
+        </button>
+        <button
+          type="button"
+          className="ops-button"
+          aria-pressed={view === 'bulk'}
+          onClick={() => navigateWorkspace('bulk')}
+        >
+          <Grid2X2 aria-hidden="true" /> Bulk pricing
+        </button>
+        <span>One product record for every outlet</span>
+      </nav>
       <QueryNotice query={menuItems} label="Products" />
       <QueryNotice query={outlets} label="Outlets" />
       <QueryNotice query={menuCategories} label="Categories" />
-      <nav className="catalogue-group-nav" aria-label="Catalogue groups">
-        {(Object.keys(catalogueGroups) as CatalogueGroup[]).map((key) => (
-          <Link
-            key={key}
-            to={catalogueGroups[key].to}
-            aria-current={key === group ? 'page' : undefined}
-          >
-            <BookOpen aria-hidden="true" />
-            <span>{catalogueGroups[key].title}</span>
-            <strong>{counts[key]}</strong>
-            <small>products</small>
-          </Link>
-        ))}
-      </nav>
-      <div className="catalogue-summary" aria-label="Catalogue summary">
-        <span>
-          <Package aria-hidden="true" />
-          <strong>{items.length}</strong> products<small>In this catalogue group</small>
-        </span>
-        <span>
-          <CircleAlert aria-hidden="true" />
-          <strong>{items.filter((i) => i.reviewRequired).length}</strong> need review
-          <small>Check before publishing</small>
-        </span>
-        <span>
-          <Coins aria-hidden="true" />
-          <strong>{items.filter((i) => i.costPriceMinor == null).length}</strong> missing cost
-          prices<small>Complete your cost records</small>
-        </span>
-        <span>
-          <ImageOff aria-hidden="true" />
-          <strong>{items.filter((i) => !i.imageUrl).length}</strong> missing images
-          <small>Add a product photo</small>
-        </span>
-      </div>
-      <Panel
-        title={group === 'all' ? 'Product catalogue' : `${catalogueGroups[group].title} products`}
-        description="The shared dish and product library. Update details once, then manage outlet-specific prices and stock separately."
-        actions={
-          (group === 'all' || group === 'other') && (
-            <Drawer modern title="Create product" disabled={metadataBlocked}>
-              <div className="dish-editor">
-                <ProductForm />
-              </div>
-            </Drawer>
-          )
-        }
-      >
-        <div className="dish-library__toolbar">
-          <SearchField
-            value={search}
-            label="Search products"
-            onChange={(value) => {
-              setSearch(value);
-              setPage(0);
-            }}
-          />
-          <label>
-            Show
-            <select
-              aria-label="Filter products"
-              value={filter}
-              onChange={(e) => {
-                setFilter(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="all">All products</option>
-              <option value="review">Needs review</option>
-              <option value="cost">Missing cost price</option>
-              <option value="image">Missing image</option>
-              <option value="stock">Stock tracking off</option>
-              <option value="tracked">Stock tracked</option>
-              <option value="draft">Hidden products</option>
-              <option value="published">Published products</option>
-            </select>
-          </label>
-          <label>
-            Category
-            <select
-              aria-label="Category filter"
-              value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="all">All categories</option>
-              <option value="none">Uncategorised</option>
-              {categories.map(([id, name]) => (
-                <option value={id} key={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Outlet
-            <select
-              aria-label="Assigned outlet filter"
-              value={outlet}
-              onChange={(e) => {
-                setOutlet(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="all">All outlet scopes</option>
-              {outlets.data?.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {labelName(o.nameI18n)}
-                  {o.status === 'inactive' ? ' (inactive)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Sort by
-            <select
-              aria-label="Sort products"
-              value={sort}
-              onChange={(e) => {
-                setSort(e.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="recent">Recently added</option>
-              <option value="name">Name A–Z</option>
-              <option value="sku">SKU</option>
-              <option value="price">Selling price: low to high</option>
-              <option value="review">Needs review first</option>
-            </select>
-          </label>
-        </div>
-        <div className="dish-library__results">
-          <span role="status">
-            {filtered.length} of {items.length} products
-            {group !== 'all' ? ` in ${catalogueGroups[group].title}` : ''}
-          </span>
-          {activeFilters && (
-            <button type="button" className="ops-button" onClick={clear}>
-              <SlidersHorizontal aria-hidden="true" /> Clear filters
-            </button>
+      {view === 'bulk' ? (
+        <BulkPricing
+          items={items}
+          group={group}
+          onDirtyChange={setWorkspaceDirty}
+          onBusyChange={setWorkspaceBusy}
+          onOpenProduct={(id) => navigateWorkspace('products', id)}
+        />
+      ) : selectedProduct ? (
+        <ProductStudio
+          key={selectedProduct.id}
+          item={selectedProduct}
+          onBack={() => navigateWorkspace('products')}
+          onDirtyChange={setWorkspaceDirty}
+          onBusyChange={setWorkspaceBusy}
+          renderDetails={(item) => <ProductForm item={item} studio />}
+          renderStock={(item) => <ProductStock item={item} />}
+          renderMedia={(item) => <ImageEditor item={item} disabled={blocked} />}
+          renderTranslation={renderTranslation}
+          renderThumbnail={(item) => <ProductThumbnail item={item} />}
+        />
+      ) : (
+        <>
+          {selectedProductId && (
+            <p className="ops-feedback is-warning">
+              This product is no longer available in the selected hotel. Choose another product
+              below.
+            </p>
           )}
-        </div>
-        <ul className="catalogue-records dish-library__records" aria-label="Product records">
-          {filtered.slice(current * 20, current * 20 + 20).map((item) => {
-            const name = productName(item),
-              shared = item.stockBalances?.find((b) => b.locationKey === 'shared');
-            return (
-              <li key={item.id}>
-                <div className="catalogue-product">
-                  <ProductThumbnail item={item} />
-                  <div>
-                    <h3>{name}</h3>
-                    <span className="dish-library__sku">{item.sku}</span>
-                    <small>
-                      {labelName(item.category?.nameI18n) || 'Uncategorised'}
-                      {item.brand ? ` · ${item.brand}` : ''}
-                      {item.packageSize ? ` · ${item.packageSize}` : ''}
-                    </small>
-                    <div className="dish-library__badges">
-                      <span
-                        className={`ops-badge ${item.isActive ? 'is-delivered' : 'is-pending'}`}
-                      >
-                        {item.isActive ? 'Published' : 'Hidden'}
-                      </span>
-                      {item.reviewRequired && (
-                        <span className="ops-badge is-delayed">Needs review</span>
+          <nav className="catalogue-group-nav" aria-label="Catalogue groups">
+            {(Object.keys(catalogueGroups) as CatalogueGroup[]).map((key) => (
+              <Link
+                key={key}
+                to={catalogueGroups[key].to}
+                aria-current={key === group ? 'page' : undefined}
+              >
+                <BookOpen aria-hidden="true" />
+                <span>{catalogueGroups[key].title}</span>
+                <strong>{counts[key]}</strong>
+                <small>products</small>
+              </Link>
+            ))}
+          </nav>
+          <div className="catalogue-summary" aria-label="Catalogue summary">
+            <span>
+              <Package aria-hidden="true" />
+              <strong>{items.length}</strong> products<small>In this catalogue group</small>
+            </span>
+            <span>
+              <CircleAlert aria-hidden="true" />
+              <strong>{items.filter((i) => i.reviewRequired).length}</strong> need review
+              <small>Check before publishing</small>
+            </span>
+            <span>
+              <Coins aria-hidden="true" />
+              <strong>{items.filter((i) => i.costPriceMinor == null).length}</strong> missing cost
+              prices<small>Complete your cost records</small>
+            </span>
+            <span>
+              <ImageOff aria-hidden="true" />
+              <strong>{items.filter((i) => !i.imageUrl).length}</strong> missing images
+              <small>Add a product photo</small>
+            </span>
+          </div>
+          <Panel
+            title={
+              group === 'all' ? 'Product catalogue' : `${catalogueGroups[group].title} products`
+            }
+            description="Open a product to manage its details, outlet assignments, prices and stock from one workspace."
+            actions={
+              (group === 'all' || group === 'other') && (
+                <Drawer modern title="Create product" disabled={metadataBlocked}>
+                  <div className="dish-editor">
+                    <ProductForm />
+                  </div>
+                </Drawer>
+              )
+            }
+          >
+            <div className="dish-library__toolbar">
+              <SearchField
+                value={search}
+                label="Search products"
+                onChange={(value) => {
+                  setSearch(value);
+                  setPage(0);
+                }}
+              />
+              <label>
+                Show
+                <select
+                  aria-label="Filter products"
+                  value={filter}
+                  onChange={(e) => {
+                    setFilter(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="all">All products</option>
+                  <option value="review">Needs review</option>
+                  <option value="cost">Missing cost price</option>
+                  <option value="image">Missing image</option>
+                  <option value="stock">Stock tracking off</option>
+                  <option value="tracked">Stock tracked</option>
+                  <option value="draft">Hidden products</option>
+                  <option value="published">Published products</option>
+                </select>
+              </label>
+              <label>
+                Category
+                <select
+                  aria-label="Category filter"
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="all">All categories</option>
+                  <option value="none">Uncategorised</option>
+                  {categories.map(([id, name]) => (
+                    <option value={id} key={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Outlet
+                <select
+                  aria-label="Assigned outlet filter"
+                  value={outlet}
+                  onChange={(e) => {
+                    setOutlet(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="all">All outlet scopes</option>
+                  {outlets.data?.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {labelName(o.nameI18n)}
+                      {o.status === 'inactive' ? ' (inactive)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Sort by
+                <select
+                  aria-label="Sort products"
+                  value={sort}
+                  onChange={(e) => {
+                    setSort(e.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="recent">Recently added</option>
+                  <option value="name">Name A–Z</option>
+                  <option value="sku">SKU</option>
+                  <option value="price">Selling price: low to high</option>
+                  <option value="review">Needs review first</option>
+                </select>
+              </label>
+            </div>
+            <div className="dish-library__results">
+              <span role="status">
+                {filtered.length} of {items.length} products
+                {group !== 'all' ? ` in ${catalogueGroups[group].title}` : ''}
+              </span>
+              {activeFilters && (
+                <button type="button" className="ops-button" onClick={clear}>
+                  <SlidersHorizontal aria-hidden="true" /> Clear filters
+                </button>
+              )}
+            </div>
+            <ul className="catalogue-records dish-library__records" aria-label="Product records">
+              {filtered.slice(current * 20, current * 20 + 20).map((item) => {
+                const name = productName(item),
+                  shared = item.stockBalances?.find((b) => b.locationKey === 'shared');
+                return (
+                  <li key={item.id}>
+                    <div className="catalogue-product">
+                      <ProductThumbnail item={item} />
+                      <div>
+                        <h3>{name}</h3>
+                        <span className="dish-library__sku">{item.sku}</span>
+                        <small>
+                          {labelName(item.category?.nameI18n) || 'Uncategorised'}
+                          {item.brand ? ` · ${item.brand}` : ''}
+                          {item.packageSize ? ` · ${item.packageSize}` : ''}
+                        </small>
+                        <div className="dish-library__badges">
+                          <span
+                            className={`ops-badge ${item.isActive ? 'is-delivered' : 'is-pending'}`}
+                          >
+                            {item.isActive ? 'Published' : 'Hidden'}
+                          </span>
+                          {item.reviewRequired && (
+                            <span className="ops-badge is-delayed">Needs review</span>
+                          )}
+                        </div>
+                        <small>
+                          {(outlets.data ?? []).filter((o) => productAssigned(item, o.id)).length}{' '}
+                          assigned outlets
+                          {item.basePriceMinor == null
+                            ? ' · Outlet prices retained'
+                            : ' · Shared product'}
+                        </small>
+                      </div>
+                    </div>
+                    <dl className="dish-library__price">
+                      <div>
+                        <dt>Selling price</dt>
+                        <dd>
+                          {item.basePriceMinor == null
+                            ? 'Not set'
+                            : formatMoney(item.basePriceMinor, currentProperty.baseCurrency)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Cost price</dt>
+                        <dd>
+                          {item.costPriceMinor == null
+                            ? 'Not set'
+                            : formatMoney(item.costPriceMinor, currentProperty.baseCurrency)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="dish-library__stock">
+                      <Package aria-hidden="true" />
+                      <strong>
+                        {item.stockTracked
+                          ? `${shared ? shared.onHand - shared.reserved : 0} ${item.stockUnit ?? 'unit'} available`
+                          : 'Stock tracking off'}
+                      </strong>
+                      <small>
+                        {item.stockTracked
+                          ? `Shared stock · ${shared?.reserved ?? 0} reserved`
+                          : 'Confirm an opening count to enable tracking'}
+                      </small>
+                      {!!item.stockBalances?.filter((b) => b.locationKey !== 'shared').length && (
+                        <small>
+                          {item.stockBalances.filter((b) => b.locationKey !== 'shared').length}{' '}
+                          separate outlet balances
+                        </small>
                       )}
                     </div>
-                    <small>
-                      {item.catalogManaged
-                        ? item.catalogOutletId
-                          ? labelName(
-                              outlets.data?.find((o) => o.id === item.catalogOutletId)?.nameI18n,
-                            ) || 'Assigned outlet'
-                          : 'Shared across all outlets'
-                        : 'Outlet menus managed separately'}
-                    </small>
-                  </div>
-                </div>
-                <dl className="dish-library__price">
-                  <div>
-                    <dt>Selling price</dt>
-                    <dd>
-                      {item.basePriceMinor == null
-                        ? 'Not set'
-                        : formatMoney(item.basePriceMinor, currentProperty.baseCurrency)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Cost price</dt>
-                    <dd>
-                      {item.costPriceMinor == null
-                        ? 'Not set'
-                        : formatMoney(item.costPriceMinor, currentProperty.baseCurrency)}
-                    </dd>
-                  </div>
-                </dl>
-                <div className="dish-library__stock">
-                  <Package aria-hidden="true" />
-                  <strong>
-                    {item.stockTracked
-                      ? `${shared ? shared.onHand - shared.reserved : 0} ${item.stockUnit ?? 'unit'} available`
-                      : 'Stock tracking off'}
-                  </strong>
-                  <small>
-                    {item.stockTracked
-                      ? `Shared stock · ${shared?.reserved ?? 0} reserved`
-                      : 'Confirm an opening count to enable tracking'}
-                  </small>
-                  {!!item.stockBalances?.filter((b) => b.locationKey !== 'shared').length && (
-                    <small>
-                      {item.stockBalances.filter((b) => b.locationKey !== 'shared').length} separate
-                      outlet balances
-                    </small>
-                  )}
-                </div>
-                {item.reviewNote && (
-                  <details className="dish-library__review">
-                    <summary>Review notes</summary>
-                    <p>{item.reviewNote}</p>
-                  </details>
-                )}
-                <div
-                  className="management-row-actions dish-library__actions"
-                  role="group"
-                  aria-label={`Actions for ${name}`}
-                >
-                  <Drawer
-                    modern
-                    title={`Edit ${name}`}
-                    trigger="Edit product"
-                    disabled={metadataBlocked}
-                  >
-                    <div className="dish-editor">
-                      <ProductForm item={item} />
-                    </div>
-                  </Drawer>
-                  <ImageEditor item={item} disabled={blocked} />
-                  <Drawer
-                    modern
-                    title={`Stock: ${name}`}
-                    trigger="Stock"
-                    closeOnSave={false}
-                    disabled={blocked || outlets.isError || outlets.isPending}
-                  >
-                    <div className="dish-editor">
-                      <ProductStock item={item} />
-                    </div>
-                  </Drawer>
-                  {item.catalogManaged && (
-                    <Drawer
-                      modern
-                      title={`Outlet overrides: ${name}`}
-                      trigger="Outlet overrides"
-                      closeOnSave={false}
-                      disabled={blocked || outlets.isError || outlets.isPending}
+                    {item.reviewNote && (
+                      <details className="dish-library__review">
+                        <summary>Review notes</summary>
+                        <p>{item.reviewNote}</p>
+                      </details>
+                    )}
+                    <div
+                      className="management-row-actions dish-library__actions"
+                      role="group"
+                      aria-label={`Actions for ${name}`}
                     >
-                      <div className="dish-editor">
-                        <OutletOverrides item={item} />
-                      </div>
-                    </Drawer>
-                  )}
-                  <Drawer
-                    modern
-                    title={`Translations: ${name}`}
-                    trigger="Translations"
-                    disabled={blocked}
-                  >
-                    <div className="dish-editor">{renderTranslation(item)}</div>
-                  </Drawer>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {!filtered.length && (
-          <div className="ops-empty">
-            <SearchIcon aria-hidden="true" />
-            <h3>{items.length ? 'No matching products' : 'This catalogue group is empty'}</h3>
-            <p>
-              {items.length
-                ? 'Try another search or clear the filters.'
-                : 'Products will appear here once added to this hotel’s catalogue.'}
-            </p>
-            {activeFilters && (
-              <button className="ops-button" onClick={clear}>
-                Clear filters
-              </button>
+                      <button
+                        type="button"
+                        className="ops-button primary"
+                        disabled={metadataBlocked}
+                        onClick={() => navigateWorkspace('products', item.id)}
+                      >
+                        Open Product Studio <ArrowUpRight aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {!filtered.length && (
+              <div className="ops-empty">
+                <SearchIcon aria-hidden="true" />
+                <h3>{items.length ? 'No matching products' : 'This catalogue group is empty'}</h3>
+                <p>
+                  {items.length
+                    ? 'Try another search or clear the filters.'
+                    : 'Products will appear here once added to this hotel’s catalogue.'}
+                </p>
+                {activeFilters && (
+                  <button className="ops-button" onClick={clear}>
+                    Clear filters
+                  </button>
+                )}
+              </div>
             )}
-          </div>
-        )}
-        <div className="management-pagination dish-library__pagination">
-          <span>
-            {filtered.length} products · Page {current + 1} of {last + 1}
-          </span>
-          <button
-            type="button"
-            className="ops-button"
-            disabled={!current}
-            onClick={() => setPage(current - 1)}
-          >
-            Previous
-          </button>
-          <button
-            type="button"
-            className="ops-button"
-            disabled={current === last}
-            onClick={() => setPage(current + 1)}
-          >
-            Next
-          </button>
-        </div>
-      </Panel>
-      <p className="dish-library__footnote">
-        <CheckCheck aria-hidden="true" /> Shared changes apply to assigned outlets. Products marked
-        for review stay hidden until their details are confirmed.
-      </p>
+            <div className="management-pagination dish-library__pagination">
+              <span>
+                {filtered.length} products · Page {current + 1} of {last + 1}
+              </span>
+              <button
+                type="button"
+                className="ops-button"
+                disabled={!current}
+                onClick={() => setPage(current - 1)}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="ops-button"
+                disabled={current === last}
+                onClick={() => setPage(current + 1)}
+              >
+                Next
+              </button>
+            </div>
+          </Panel>
+          <p className="dish-library__footnote">
+            <CheckCheck aria-hidden="true" /> Shared changes apply to assigned outlets. Products
+            marked for review stay hidden until their details are confirmed.
+          </p>
+        </>
+      )}
     </div>
   );
 }
 
-function ProductForm({ item: initialItem }: { item?: MenuItem }) {
+function ProductForm({ item: initialItem, studio = false }: { item?: MenuItem; studio?: boolean }) {
   // A refresh must not silently advance the revision of an open editor.
   const [item] = useState(initialItem);
   const { propertyId, currentProperty, outlets, menuCategories, mutate } = useWorkspace();
@@ -523,8 +555,12 @@ function ProductForm({ item: initialItem }: { item?: MenuItem }) {
         setError('');
         const form = new FormData(event.currentTarget);
         try {
-          const allergens = form.getAll('allergens') as string[];
+          const allergens =
+            currentProperty.allergensEnabled === false
+              ? (item?.allergenTags ?? [])
+              : (form.getAll('allergens') as string[]);
           if (
+            currentProperty.allergensEnabled !== false &&
             allergens.some(
               (tag) =>
                 !currentProperty.allergenTags.includes(
@@ -549,8 +585,8 @@ function ProductForm({ item: initialItem }: { item?: MenuItem }) {
             packageSize: String(form.get('packageSize') ?? '').trim() || null,
             alcoholic: form.get('alcoholic') === '' ? null : form.get('alcoholic') === 'true',
             costPriceMinor: amount(form.get('cost'), 'Cost price', true),
-            catalogManaged: managed,
-            ...(managed
+            ...(!studio ? { catalogManaged: managed } : {}),
+            ...(managed && !studio
               ? {
                   basePriceMinor: amount(form.get('price'), 'Selling price'),
                   catalogOutletId: form.get('outletId') || null,
@@ -562,7 +598,11 @@ function ProductForm({ item: initialItem }: { item?: MenuItem }) {
             reviewRequired: review,
             reviewNote: String(form.get('reviewNote') ?? '').trim() || null,
             isActive: !review && form.get('published') === 'on',
-            allergenTags: allergens,
+            ...(currentProperty.allergensEnabled !== false
+              ? { allergenTags: allergens }
+              : item
+                ? {}
+                : { allergenTags: [] }),
             dietaryTags: form.getAll('dietary'),
           };
           const checked = item
@@ -681,49 +721,58 @@ function ProductForm({ item: initialItem }: { item?: MenuItem }) {
               placeholder="Not set"
             />
           </label>
-          <label className="check-row span-2">
-            <input
-              type="checkbox"
-              checked={managed}
-              onChange={(e) => setManaged(e.target.checked)}
-            />{' '}
-            Manage this product from the shared catalogue
-          </label>
-          {managed ? (
-            <>
-              <label>
-                Default selling price ({currentProperty.baseCurrency})
-                <input
-                  name="price"
-                  inputMode="decimal"
-                  defaultValue={
-                    item?.basePriceMinor == null ? '' : (item.basePriceMinor / 100).toFixed(2)
-                  }
-                  required
-                />
-              </label>
-              <label>
-                Available to
-                <select
-                  aria-label="Available to"
-                  name="outletId"
-                  defaultValue={item?.catalogOutletId ?? ''}
-                >
-                  <option value="">All outlets</option>
-                  {outlets.data
-                    ?.filter((o) => o.status === 'active' || o.id === item?.catalogOutletId)
-                    .map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {labelName(o.nameI18n) || o.id} only
-                        {o.status !== 'active' ? ' (inactive)' : ''}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </>
-          ) : (
+          {!studio && (
+            <label className="check-row span-2">
+              <input
+                type="checkbox"
+                checked={managed}
+                onChange={(e) => setManaged(e.target.checked)}
+              />{' '}
+              Manage this product from the shared catalogue
+            </label>
+          )}
+          {!studio &&
+            (managed ? (
+              <>
+                <label>
+                  Default selling price ({currentProperty.baseCurrency})
+                  <input
+                    name="price"
+                    inputMode="decimal"
+                    defaultValue={
+                      item?.basePriceMinor == null ? '' : (item.basePriceMinor / 100).toFixed(2)
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Available to
+                  <select
+                    aria-label="Available to"
+                    name="outletId"
+                    defaultValue={item?.catalogOutletId ?? ''}
+                  >
+                    <option value="">All outlets</option>
+                    {outlets.data
+                      ?.filter((o) => o.status === 'active' || o.id === item?.catalogOutletId)
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {labelName(o.nameI18n) || o.id} only
+                          {o.status !== 'active' ? ' (inactive)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <p className="span-2 dish-editor__help">
+                Selling prices and availability are managed in each outlet menu.
+              </p>
+            ))}
+          {studio && (
             <p className="span-2 dish-editor__help">
-              Selling prices and availability are managed in each outlet menu.
+              Manage selling prices and outlet assignments in the Outlets & prices tab. Existing
+              outlet prices and service settings are preserved when saving these details.
             </p>
           )}
         </div>
@@ -791,38 +840,40 @@ function ProductForm({ item: initialItem }: { item?: MenuItem }) {
           ))}
         </div>
       </fieldset>
-      <fieldset className="dish-editor__section">
-        <legend>Confirmed allergens</legend>
-        <p className="dish-editor__help">
-          Only select verified allergens. An empty selection does not mean allergen-free.
-        </p>
-        {!!item?.allergenTags.some(
-          (tag) =>
-            !currentProperty.allergenTags.includes(
-              tag as (typeof currentProperty.allergenTags)[number],
-            ),
-        ) && (
-          <p className="ops-feedback is-warning">
-            This product has saved allergens outside the hotel’s current policy. Review these
-            selections before saving.
+      {currentProperty.allergensEnabled !== false && (
+        <fieldset className="dish-editor__section">
+          <legend>Confirmed allergens</legend>
+          <p className="dish-editor__help">
+            Only select verified allergens. An empty selection does not mean allergen-free.
           </p>
-        )}
-        <div className="dish-editor__checks">
-          {[...new Set([...currentProperty.allergenTags, ...(item?.allergenTags ?? [])])].map(
-            (tag) => (
-              <label className="check-row" key={tag}>
-                <input
-                  type="checkbox"
-                  name="allergens"
-                  value={tag}
-                  defaultChecked={item?.allergenTags.includes(tag)}
-                />
-                {tag.replaceAll('_', ' ')}
-              </label>
-            ),
+          {!!item?.allergenTags.some(
+            (tag) =>
+              !currentProperty.allergenTags.includes(
+                tag as (typeof currentProperty.allergenTags)[number],
+              ),
+          ) && (
+            <p className="ops-feedback is-warning">
+              This product has saved allergens outside the hotel’s current policy. Review these
+              selections before saving.
+            </p>
           )}
-        </div>
-      </fieldset>
+          <div className="dish-editor__checks">
+            {[...new Set([...currentProperty.allergenTags, ...(item?.allergenTags ?? [])])].map(
+              (tag) => (
+                <label className="check-row" key={tag}>
+                  <input
+                    type="checkbox"
+                    name="allergens"
+                    value={tag}
+                    defaultChecked={item?.allergenTags.includes(tag)}
+                  />
+                  {tag.replaceAll('_', ' ')}
+                </label>
+              ),
+            )}
+          </div>
+        </fieldset>
+      )}
       {error && (
         <p className="ops-feedback is-error" role="alert">
           {error}
@@ -1061,180 +1112,6 @@ function ProductStock({ item }: { item: MenuItem }) {
         </div>
       )}
     </div>
-  );
-}
-
-function OutletOverrides({ item }: { item: MenuItem }) {
-  const { outlets, currentProperty, mutate } = useWorkspace(),
-    online = useOnline();
-  const assigned =
-    outlets.data?.filter(
-      (o) => o.status === 'active' && (!item.catalogOutletId || item.catalogOutletId === o.id),
-    ) ?? [];
-  const [outletId, setOutletId] = useState(assigned[0]?.id ?? '');
-  const dirty = useRef(false);
-  const binding = item.outletMenuItems?.find((b) => b.outletId === outletId);
-  return (
-    <div>
-      <p className="dish-editor__intro">
-        Leave the price blank to inherit the shared price. Independent outlet stock starts at zero
-        and does not transfer shared stock. Existing orders keep their original reservation.
-      </p>
-      {assigned.length ? (
-        <>
-          <label>
-            Outlet
-            <select
-              value={outletId}
-              onChange={(e) => {
-                if (dirty.current && !window.confirm('Discard the unsaved outlet override?'))
-                  return;
-                dirty.current = false;
-                setOutletId(e.target.value);
-                mutate.reset();
-              }}
-            >
-              {assigned.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {labelName(o.nameI18n) || o.id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <OutletOverrideForm
-            key={outletId}
-            item={item}
-            outletId={outletId}
-            binding={binding}
-            currency={currentProperty.baseCurrency}
-            online={online}
-            onDirtyChange={(value) => {
-              dirty.current = value;
-            }}
-          />
-        </>
-      ) : (
-        <p className="ops-feedback">No active outlets are available for this product.</p>
-      )}
-      {mutate.isSuccess && (
-        <p role="status" className="form-success">
-          Outlet settings saved.
-        </p>
-      )}
-    </div>
-  );
-}
-function OutletOverrideForm({
-  item,
-  outletId,
-  binding,
-  currency,
-  online,
-  onDirtyChange,
-}: {
-  item: MenuItem;
-  outletId: string;
-  binding: NonNullable<MenuItem['outletMenuItems']>[number] | undefined;
-  currency: string;
-  online: boolean;
-  onDirtyChange: (dirty: boolean) => void;
-}) {
-  const { mutate } = useWorkspace(),
-    [error, setError] = useState('');
-  const [baseline, setBaseline] = useState(binding),
-    formRef = useRef<HTMLFormElement>(null);
-  return (
-    <form
-      ref={formRef}
-      className="catalog-form dish-override-form"
-      onChangeCapture={() => onDirtyChange(true)}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!baseline || mutate.isPending || !online) return;
-        setError('');
-        const form = new FormData(event.currentTarget);
-        try {
-          const body = ProductOutletSettingsSchema.safeParse({
-            outletId,
-            priceOverrideMinor: amount(form.get('price'), 'Selling price override', true),
-            stockMode: form.get('stockMode'),
-            expectedRevision: baseline.revision ?? 0,
-          });
-          if (!body.success) throw new Error('Check the outlet price and stock source.');
-          mutate.mutate(
-            {
-              path: `/api/v1/admin/menu-items/${item.id}/outlet-settings`,
-              method: 'PUT',
-              body: body.data,
-            },
-            {
-              onSuccess: (result) => {
-                onDirtyChange(false);
-                setBaseline((previous) =>
-                  previous
-                    ? {
-                        ...previous,
-                        priceOverrideMinor: body.data.priceOverrideMinor,
-                        stockMode: body.data.stockMode,
-                        revision:
-                          result &&
-                          typeof result === 'object' &&
-                          'revision' in result &&
-                          typeof result.revision === 'number'
-                            ? result.revision
-                            : body.data.expectedRevision + 1,
-                      }
-                    : previous,
-                );
-              },
-            },
-          );
-        } catch (failure) {
-          setError(failure instanceof Error ? failure.message : 'Check the outlet settings.');
-        }
-      }}
-    >
-      <label>
-        Selling price override ({currency})
-        <input
-          name="price"
-          inputMode="decimal"
-          defaultValue={
-            baseline?.priceOverrideMinor == null
-              ? ''
-              : (baseline.priceOverrideMinor / 100).toFixed(2)
-          }
-          placeholder={
-            item.basePriceMinor == null
-              ? 'Inherit shared price'
-              : `Inherit ${(item.basePriceMinor / 100).toFixed(2)}`
-          }
-        />
-      </label>
-      <label>
-        Stock source
-        <select
-          aria-label="Stock source"
-          name="stockMode"
-          defaultValue={baseline?.stockMode ?? 'shared'}
-        >
-          <option value="shared">Use shared stock</option>
-          <option value="outlet">Use this outlet’s own stock</option>
-        </select>
-      </label>
-      {!baseline && (
-        <p className="span-2 dish-editor__help">
-          This product is not yet assigned to that outlet. Refresh the catalogue or check the outlet
-          menu.
-        </p>
-      )}
-      {error && (
-        <p className="span-2 ops-feedback is-error" role="alert">
-          {error}
-        </p>
-      )}
-      <button disabled={mutate.isPending || !baseline || !online}>Save outlet overrides</button>
-    </form>
   );
 }
 

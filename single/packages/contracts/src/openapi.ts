@@ -118,6 +118,7 @@ import {
   RotateQrBatchSchema,
   SyncRoomStaySchema,
   UpdateMenuItemSchema,
+  ProductWorkspaceUpdateSchema,
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
   UpdatePropertySchema,
@@ -235,6 +236,20 @@ const LoyaltyAccountResponseSchema = z.object({
   status: z.string(),
   createdAt: z.coerce.date(),
   updatedAt: z.coerce.date(),
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/admin/menu-items/{id}/history',
+  tags: ['admin'],
+  summary: 'Read the latest 100 product and outlet change audit entries',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: { description: 'Product change history, newest first' },
+    403: { description: 'Out of role scope' },
+    404: { description: 'Product not found' },
+  },
 });
 
 registry.registerPath({
@@ -1498,6 +1513,13 @@ for (const definition of [
     path: '/api/v1/admin/menu-items/{id}/translations',
     schema: CreateMenuItemTranslationSchema,
     summary: 'Create reviewed translation version',
+  },
+  {
+    method: 'put' as const,
+    path: '/api/v1/admin/product-workspace',
+    schema: ProductWorkspaceUpdateSchema,
+    summary:
+      'Atomically update product defaults, assignments and outlet settings with revision checks',
   },
   {
     method: 'post' as const,

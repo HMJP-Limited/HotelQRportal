@@ -16,7 +16,7 @@ export function DishesPage({ group = 'all' }: { group?: CatalogueGroup }) {
   );
 }
 function TranslationForm({ item }: { item: MenuItem }) {
-  const { mutate } = useWorkspace(),
+  const { mutate, currentProperty } = useWorkspace(),
     online = useOnline();
   const [language, setLanguage] = useState<string>(LanguageTagSchema.options[0]),
     [drafts, setDrafts] = useState<
@@ -101,16 +101,18 @@ function TranslationForm({ item }: { item: MenuItem }) {
             maxLength={4000}
           />
         </label>
-        <label className="span-2">
-          Reviewed allergen wording
-          <textarea
-            name="allergenDisclosure"
-            rows={2}
-            value={draft.allergenDisclosure}
-            onChange={(e) => change('allergenDisclosure', e.target.value)}
-            maxLength={4000}
-          />
-        </label>
+        {currentProperty.allergensEnabled !== false && (
+          <label className="span-2">
+            Reviewed allergen wording
+            <textarea
+              name="allergenDisclosure"
+              rows={2}
+              value={draft.allergenDisclosure}
+              onChange={(e) => change('allergenDisclosure', e.target.value)}
+              maxLength={4000}
+            />
+          </label>
+        )}
         {error && (
           <p className="span-2 ops-feedback is-error" role="alert">
             {error}
@@ -129,7 +131,9 @@ function TranslationForm({ item }: { item: MenuItem }) {
                 </strong>
                 {t.name && <span>{t.name}</span>}
                 {t.description && <span>{t.description}</span>}
-                {t.allergenDisclosure && <span>Allergen wording: {t.allergenDisclosure}</span>}
+                {currentProperty.allergensEnabled !== false && t.allergenDisclosure && (
+                  <span>Allergen wording: {t.allergenDisclosure}</span>
+                )}
               </li>
             ))}
           </ul>

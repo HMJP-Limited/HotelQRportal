@@ -21,6 +21,7 @@ export interface Property {
     updatedAt?: string;
   } | null;
   allergenStandard: AllergenStandard;
+  allergensEnabled?: boolean;
   allergenTags: AllergenTag[];
   retentionPolicy: RetentionPolicy | null;
 }
@@ -67,19 +68,29 @@ export interface MenuItem {
   imageSourceUrl?: string | null;
   catalogManaged?: boolean;
   catalogOutletId?: string | null;
+  catalogAssignmentMode?: 'legacy' | 'selected';
+  catalogOutletIds?: string[];
   basePriceMinor?: number | null;
   kitchenStation?: string;
   stockTracked?: boolean;
   stockUnit?: string;
   revision?: number;
   stockBalances?: StockBalance[];
-  outletMenuItems?: Array<{
+  outletMenuItems?: ProductOutletBinding[];
+  modifierGroups?: Array<{
     id: string;
-    outletId: string;
-    priceMinor: number;
-    priceOverrideMinor: number | null;
-    stockMode: 'shared' | 'outlet';
-    revision: number;
+    nameI18n: Record<string, string>;
+    type: 'single' | 'multiple';
+    min: number;
+    max: number | null;
+    options: Array<{
+      id: string;
+      nameI18n: Record<string, string>;
+      priceDeltaMinor: number;
+      allergenTags: string[];
+      dietaryTags: string[];
+      isActive: boolean;
+    }>;
   }>;
   translations: Array<{
     language: string;
@@ -89,6 +100,21 @@ export interface MenuItem {
     description?: string | null;
     allergenDisclosure?: string | null;
   }>;
+}
+export interface ProductOutletBinding {
+  id: string;
+  outletId: string;
+  priceMinor: number;
+  currency: string;
+  isAvailable: boolean;
+  priceOverrideMinor: number | null;
+  priceSource?: 'legacy' | 'default' | 'custom';
+  stockMode: 'shared' | 'outlet';
+  revision: number;
+  kitchenStation: string;
+  availabilityWindows: string[];
+  featured: boolean;
+  sortOrder: number;
 }
 export interface MenuCategory {
   id: string;

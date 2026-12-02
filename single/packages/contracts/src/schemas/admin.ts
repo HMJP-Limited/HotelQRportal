@@ -301,6 +301,83 @@ export const ProductOutletSettingsSchema = z
   .strict();
 export type ProductOutletSettings = z.infer<typeof ProductOutletSettingsSchema>;
 
+export const ProductWorkspaceOutletSchema = z
+  .object({
+    outletId: z.string().uuid(),
+    expectedRevision: z.number().int().nonnegative().nullable(),
+    priceMode: z.enum(['default', 'custom']).optional(),
+    priceMinor: z.number().int().nonnegative().max(2147483647).optional(),
+    isAvailable: z.boolean().optional(),
+    stockMode: z.enum(['shared', 'outlet']).optional(),
+    kitchenStation: KitchenStationSchema.optional(),
+    availabilityWindows: z.array(DaypartSchema).min(1).max(10).optional(),
+    featured: z.boolean().optional(),
+    sortOrder: z.number().int().min(-100000).max(100000).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.priceMode === 'custom' && value.priceMinor === undefined)
+      context.addIssue({ code: 'custom', path: ['priceMinor'], message: 'Enter the custom price' });
+    if (value.priceMinor !== undefined && value.priceMode !== 'custom')
+      context.addIssue({
+        code: 'custom',
+        path: ['priceMode'],
+        message: 'A price requires custom mode',
+      });
+  });
+export const ProductWorkspaceProductSchema = z
+  .object({
+    menuItemId: z.string().uuid(),
+    expectedRevision: z.number().int().nonnegative(),
+    basePriceMinor: z.number().int().nonnegative().max(2147483647).optional(),
+    assignedOutletIds: z.array(z.string().uuid()).max(250).optional(),
+    outlets: z.array(ProductWorkspaceOutletSchema).max(250).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.assignedOutletIds &&
+      new Set(value.assignedOutletIds).size !== value.assignedOutletIds.length
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['assignedOutletIds'],
+        message: 'Outlet assignments must be unique',
+      });
+    if (
+      value.outlets &&
+      new Set(value.outlets.map((entry) => entry.outletId)).size !== value.outlets.length
+    )
+      context.addIssue({
+        code: 'custom',
+        path: ['outlets'],
+        message: 'Each outlet can be edited only once',
+      });
+  });
+export const ProductWorkspaceUpdateSchema = z
+  .object({
+    propertyId: z.string().uuid(),
+    products: z.array(ProductWorkspaceProductSchema).min(1).max(100),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (new Set(value.products.map((entry) => entry.menuItemId)).size !== value.products.length)
+      context.addIssue({
+        code: 'custom',
+        path: ['products'],
+        message: 'Each product can be edited only once',
+      });
+    if (value.products.reduce((count, item) => count + (item.outlets?.length ?? 0), 0) > 1000)
+      context.addIssue({
+        code: 'custom',
+        path: ['products'],
+        message: 'Save at most 1,000 outlet changes at once',
+      });
+  });
+export type ProductWorkspaceOutlet = z.infer<typeof ProductWorkspaceOutletSchema>;
+export type ProductWorkspaceProduct = z.infer<typeof ProductWorkspaceProductSchema>;
+export type ProductWorkspaceUpdate = z.infer<typeof ProductWorkspaceUpdateSchema>;
+
 export const ProductImageUploadSchema = z
   .object({
     data: z.string().min(1).max(950000),

@@ -16,10 +16,14 @@ export function resolvePromotion(
   promotions: PromotionCandidate[],
   timeZone: string,
   at = new Date(),
+  maximumPriceMinor = Number.POSITIVE_INFINITY,
 ) {
   return (
     promotions
-      .filter((promotion) => isPromotionActive(promotion, timeZone, at))
+      .filter(
+        (promotion) =>
+          promotion.priceMinor <= maximumPriceMinor && isPromotionActive(promotion, timeZone, at),
+      )
       .sort(
         (left, right) =>
           right.priority - left.priority ||
@@ -34,7 +38,10 @@ export function effectivePriceMinor(
   timeZone: string,
   at = new Date(),
 ) {
-  return resolvePromotion(item.promotions ?? [], timeZone, at)?.priceMinor ?? item.priceMinor;
+  return (
+    resolvePromotion(item.promotions ?? [], timeZone, at, item.priceMinor)?.priceMinor ??
+    item.priceMinor
+  );
 }
 
 export function localisedPromotionName(value: unknown, language: string) {
