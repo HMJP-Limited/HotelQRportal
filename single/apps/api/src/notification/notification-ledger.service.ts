@@ -10,12 +10,15 @@ import type { NotificationHistoryQuery, NotificationHistoryItem } from '@hotelqr
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-export const maskNotificationRecipient = (value: string) =>
-  value.includes('@')
-    ? value.replace(/^(.).*(@.*)$/, '$1***$2')
-    : value.startsWith('+')
-      ? '••••' + value.slice(-4)
-      : 'Private recipient';
+export const maskNotificationRecipient = (value: string) => {
+  const separator = value.lastIndexOf('@');
+  if (separator >= 0) {
+    // Indexing keeps masking linear even for malformed provider/user input with many @ signs.
+    if (separator === 0 || separator === value.length - 1) return 'Private recipient';
+    return value[0] + '***' + value.slice(separator);
+  }
+  return value.startsWith('+') ? '••••' + value.slice(-4) : 'Private recipient';
+};
 export interface NotificationPayload {
   propertyId: string;
   deliveryId: string;

@@ -165,11 +165,14 @@ describe('hotel SMS connection lifecycle', () => {
       }));
       vi.stubGlobal('fetch', fetch);
       await f.service.test(propertyId, actor, { phone: '+2348012345678', message: '' });
-      expect(fetch.mock.calls[0][0]).toMatch(
-        provider === 'twilio'
-          ? /^https:\/\/api.twilio.com\//
-          : /^https:\/\/api.africastalking.com\/version1\/messaging$/,
+      const endpoint = new URL(String(fetch.mock.calls[0][0]));
+      expect(endpoint.origin).toBe(
+        provider === 'twilio' ? 'https://api.twilio.com' : 'https://api.africastalking.com',
       );
+      expect(endpoint.username).toBe('');
+      expect(endpoint.password).toBe('');
+      if (provider === 'africastalking')
+        expect(endpoint.href).toBe('https://api.africastalking.com/version1/messaging');
       expect((await f.service.view(propertyId)).verified).toBe(false);
     },
   );
