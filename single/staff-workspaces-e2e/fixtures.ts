@@ -64,6 +64,13 @@ export async function fixture(page: Page, role = 'group_admin') {
           id: 'binding',
           outletId,
           priceMinor: 150000,
+          currency: 'NGN',
+          isAvailable: true,
+          kitchenStation: 'general',
+          availabilityWindows: ['all_day'],
+          featured: false,
+          sortOrder: 0,
+          priceSource: 'legacy',
           priceOverrideMinor: null,
           stockMode: 'shared',
           revision: 0,
@@ -126,6 +133,46 @@ export async function fixture(page: Page, role = 'group_admin') {
       }
       if (path.endsWith('/outlets')) outlets.push({ ...outlets[0], ...body, id: 'new-outlet' });
       if (path === `/api/v1/admin/menu-items/${dishId}`) Object.assign(dishes[0], body);
+      if (path === '/api/v1/admin/product-workspace') {
+        for (const product of body.products ?? []) {
+          const item = dishes.find((entry) => entry.id === product.menuItemId);
+          if (!item) continue;
+          if (product.basePriceMinor !== undefined) item.basePriceMinor = product.basePriceMinor;
+          if (product.assignedOutletIds !== undefined)
+            Object.assign(item, {
+              catalogAssignmentMode: 'selected',
+              catalogOutletIds: product.assignedOutletIds,
+            });
+          for (const update of product.outlets ?? []) {
+            const binding = item.outletMenuItems.find(
+              (entry) => entry.outletId === update.outletId,
+            );
+            if (!binding) continue;
+            const {
+              outletId: _outletId,
+              expectedRevision: _revision,
+              priceMode,
+              priceMinor,
+              ...settings
+            } = update;
+            Object.assign(binding, settings);
+            if (priceMode)
+              Object.assign(binding, {
+                priceSource: priceMode,
+                priceOverrideMinor: priceMode === 'custom' ? priceMinor : null,
+                priceMinor: priceMode === 'custom' ? priceMinor : item.basePriceMinor,
+              });
+            if (
+              binding.priceSource === 'default' ||
+              (binding.priceSource === 'legacy' && binding.priceOverrideMinor == null)
+            )
+              binding.priceMinor = item.basePriceMinor;
+            binding.revision++;
+          }
+          item.revision++;
+        }
+        return route.fulfill({ json: { products: dishes, updatedProducts: body.products.length } });
+      }
       if (path === `/api/v1/admin/menu-items/${dishId}/image`)
         Object.assign(dishes[0], {
           imageUrl: `data:image/webp;base64,${body.data}`,

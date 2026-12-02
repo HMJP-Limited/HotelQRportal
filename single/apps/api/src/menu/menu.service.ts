@@ -239,7 +239,12 @@ export class MenuService {
 
   private formatItem(item: any, language: LanguageTag, timeZone: string, allergensEnabled = true) {
     const translation = this.translation(item.menuItem.translations, language);
-    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    const promotion = resolvePromotion(
+      item.promotions ?? [],
+      timeZone,
+      new Date(),
+      item.priceMinor,
+    );
     const description =
       translation?.description ?? this.localised(item.menuItem.baseDescI18n, language, null);
     const packageSize = item.menuItem.packageSize?.trim();
@@ -301,7 +306,12 @@ export class MenuService {
 
   private formatRecommendation(item: any, language: LanguageTag, timeZone: string) {
     const translation = this.translation(item.menuItem.translations, language);
-    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    const promotion = resolvePromotion(
+      item.promotions ?? [],
+      timeZone,
+      new Date(),
+      item.priceMinor,
+    );
     return {
       id: item.id,
       name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),

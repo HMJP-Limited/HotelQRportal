@@ -14,7 +14,7 @@ import type {
 } from '@hotelqr/contracts';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { expireUnpaidStock } from './catalog-inventory.js';
+import { expireUnpaidStock, productAssignedToOutlet } from './catalog-inventory.js';
 
 @Injectable()
 export class CatalogService {
@@ -178,56 +178,77 @@ export class CatalogService {
     const item = await this.product(id);
     if (!item.catalogManaged)
       throw new BadRequestException('Enable catalogue management for this product first');
-    if (item.catalogOutletId && item.catalogOutletId !== input.outletId)
+    if (!productAssignedToOutlet(item, input.outletId))
       throw new BadRequestException('This product is restricted to another outlet');
-    return this.prisma.$transaction(async (tx) => {
-      const binding = await tx.outletMenuItem.findFirst({
-        where: {
-          menuItemId: id,
-          outletId: input.outletId,
-          outlet: { propertyId: item.propertyId, status: 'active' },
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const currentItem = await tx.menuItem.findUniqueOrThrow({ where: { id } });
+          if (currentItem.revision !== item.revision)
+            throw new ConflictException('Product settings changed. Refresh before saving.');
+          const binding = await tx.outletMenuItem.findFirst({
+            where: {
+              menuItemId: id,
+              outletId: input.outletId,
+              outlet: { propertyId: item.propertyId, status: 'active' },
+            },
+          });
+          if (!binding) throw new NotFoundException('Product is not assigned to this outlet');
+          const property = await tx.property.findUniqueOrThrow({
+            where: { id: item.propertyId },
+            select: { baseCurrency: true },
+          });
+          if (input.priceOverrideMinor === null && binding.currency !== property.baseCurrency)
+            throw new BadRequestException(
+              'Only base-currency outlet prices can inherit the product default',
+            );
+          const changed = await tx.outletMenuItem.updateMany({
+            where: { id: binding.id, revision: input.expectedRevision },
+            data: {
+              priceOverrideMinor: input.priceOverrideMinor,
+              priceSource: input.priceOverrideMinor === null ? 'default' : 'custom',
+              priceMinor: input.priceOverrideMinor ?? currentItem.basePriceMinor!,
+              stockMode: input.stockMode,
+              revision: { increment: 1 },
+            },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException('Outlet settings changed. Refresh before saving.');
+          if (input.stockMode === 'outlet')
+            await tx.stockBalance.upsert({
+              where: { menuItemId_locationKey: { menuItemId: id, locationKey: input.outletId } },
+              create: { propertyId: item.propertyId, menuItemId: id, locationKey: input.outletId },
+              update: {},
+            });
+          await tx.auditLog.create({
+            data: {
+              propertyId: item.propertyId,
+              actorId,
+              actorType: 'staff',
+              action: 'catalog.outlet.override.updated',
+              targetType: 'menu_item',
+              targetId: id,
+              before: {
+                outletId: input.outletId,
+                priceOverrideMinor: binding.priceOverrideMinor,
+                stockMode: binding.stockMode,
+              },
+              after: {
+                outletId: input.outletId,
+                priceOverrideMinor: input.priceOverrideMinor,
+                stockMode: input.stockMode,
+              },
+            },
+          });
+          return tx.outletMenuItem.findUniqueOrThrow({ where: { id: binding.id } });
         },
-      });
-      if (!binding) throw new NotFoundException('Product is not assigned to this outlet');
-      const changed = await tx.outletMenuItem.updateMany({
-        where: { id: binding.id, revision: input.expectedRevision },
-        data: {
-          priceOverrideMinor: input.priceOverrideMinor,
-          priceMinor: input.priceOverrideMinor ?? item.basePriceMinor!,
-          stockMode: input.stockMode,
-          revision: { increment: 1 },
-        },
-      });
-      if (changed.count !== 1)
-        throw new ConflictException('Outlet settings changed. Refresh before saving.');
-      if (input.stockMode === 'outlet')
-        await tx.stockBalance.upsert({
-          where: { menuItemId_locationKey: { menuItemId: id, locationKey: input.outletId } },
-          create: { propertyId: item.propertyId, menuItemId: id, locationKey: input.outletId },
-          update: {},
-        });
-      await tx.auditLog.create({
-        data: {
-          propertyId: item.propertyId,
-          actorId,
-          actorType: 'staff',
-          action: 'catalog.outlet.override.updated',
-          targetType: 'menu_item',
-          targetId: id,
-          before: {
-            outletId: input.outletId,
-            priceOverrideMinor: binding.priceOverrideMinor,
-            stockMode: binding.stockMode,
-          },
-          after: {
-            outletId: input.outletId,
-            priceOverrideMinor: input.priceOverrideMinor,
-            stockMode: input.stockMode,
-          },
-        },
-      });
-      return tx.outletMenuItem.findUniqueOrThrow({ where: { id: binding.id } });
-    });
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034')
+        throw new ConflictException('Product or outlet settings changed. Refresh before saving.');
+      throw error;
+    }
   }
 
   async uploadImage(id: string, input: ProductImageUpload, actorId: string) {

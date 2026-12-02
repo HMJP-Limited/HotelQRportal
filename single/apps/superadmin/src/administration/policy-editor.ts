@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
 import { useWorkspace } from './context.js';
@@ -28,7 +28,8 @@ export function usePolicyEditor<T>({
   const inFlight = useRef(false);
   const dirty = !equal(editor.base, editor.draft);
   const conflict = dirty && !equal(editor.base, read(currentProperty));
-  useEffect(() => setDirty(dirty), [dirty, setDirty]);
+  // Keep the navigation guard in sync before the updated form becomes interactive.
+  useLayoutEffect(() => setDirty(dirty), [dirty, setDirty]);
   useEffect(() => {
     const next = read(currentProperty);
     setEditor((previous) =>

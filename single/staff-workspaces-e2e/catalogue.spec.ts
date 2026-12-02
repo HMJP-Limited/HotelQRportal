@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { fixture, dishId, outletId } from './fixtures.js';
 
-test('product details, missing-information filters and outlet scope are editable', async ({
+test('product details and filters are editable without altering outlet assignments', async ({
   page,
 }) => {
   const f = await fixture(page);
@@ -11,23 +11,22 @@ test('product details, missing-information filters and outlet scope are editable
   await expect(page.getByRole('heading', { name: 'Product catalogue', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Filter products' }).selectOption('cost');
   await expect(page.getByText('Jollof rice', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit product', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByRole('button', { name: 'Product details', exact: true }).click();
+  const dialog = page.getByRole('region', { name: 'Product Studio: Jollof rice' });
   await dialog.getByLabel('Cost price (NGN)', { exact: true }).fill('650.25');
   await dialog.getByLabel('Brand', { exact: true }).fill('Test Brand');
   await dialog.getByLabel('Pack or serving size').fill('330 ml');
-  await dialog.getByLabel('Available to').selectOption(outletId);
   await dialog.getByLabel('Needs review', { exact: true }).check();
   await expect(dialog.getByLabel('Published to assigned outlets')).toBeDisabled();
   await dialog.getByLabel('Review notes').fill('Check stock label');
   await dialog.getByRole('button', { name: 'Save product', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();
   expect(f.writes[0]).toMatchObject({
     method: 'PUT',
     path: `/api/v1/admin/menu-items/${dishId}`,
     body: {
       costPriceMinor: 65025,
-      catalogOutletId: outletId,
       brand: 'Test Brand',
       packageSize: '330 ml',
       reviewRequired: true,
@@ -35,6 +34,9 @@ test('product details, missing-information filters and outlet scope are editable
       expectedRevision: 0,
     },
   });
+  expect(f.writes[0].body).not.toHaveProperty('catalogOutletId');
+  expect(f.writes[0].body).not.toHaveProperty('basePriceMinor');
+  await page.getByRole('button', { name: 'All products', exact: true }).click();
   await expect(page.getByText('Jollof rice', { exact: true })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Filter products' }).selectOption('review');
   await expect(page.getByText('Jollof rice', { exact: true })).toBeVisible();
@@ -49,21 +51,41 @@ test('stock and outlet overrides expose independent quantities and inheritance',
 }) => {
   const f = await fixture(page);
   await page.goto('/management/dishes');
-  await page.getByRole('button', { name: 'Outlet overrides', exact: true }).click();
-  let dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Selling price override (NGN)').fill('1800');
-  await dialog.getByLabel('Stock source').selectOption('outlet');
-  await dialog.getByRole('button', { name: 'Save outlet overrides' }).click();
-  await expect(dialog).toBeVisible();
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByLabel('Palm Court price rule', { exact: true }).selectOption('custom');
+  await page.getByLabel('Palm Court price in NGN', { exact: true }).fill('1800');
+  await page.getByLabel('Palm Court stock source').selectOption('outlet');
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+  const review = page.getByRole('dialog');
+  await expect(review).toContainText('Changing a stock source does not transfer inventory');
+  await review.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(review).toHaveCount(0);
   expect(f.writes[0]).toMatchObject({
-    body: { outletId, priceOverrideMinor: 180000, stockMode: 'outlet', expectedRevision: 0 },
+    method: 'PUT',
+    path: '/api/v1/admin/product-workspace',
+    body: {
+      products: [
+        {
+          menuItemId: dishId,
+          expectedRevision: 0,
+          outlets: [
+            {
+              outletId,
+              priceMode: 'custom',
+              priceMinor: 180000,
+              stockMode: 'outlet',
+              expectedRevision: 0,
+            },
+          ],
+        },
+      ],
+    },
   });
-  await expect(dialog.getByRole('button', { name: 'Save outlet overrides' })).toBeEnabled();
-  await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Product and outlet changes saved.' }),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Stock', exact: true }).click();
-  dialog = page.getByRole('dialog');
+  const dialog = page.getByRole('region', { name: 'Product Studio: Jollof rice' });
   await dialog.getByLabel('Quantity (bottle)').fill('24');
   await dialog.getByLabel('Reason', { exact: true }).fill('Opening stock count');
   await dialog.getByRole('button', { name: 'Save stock movement' }).click();
@@ -84,6 +106,8 @@ test('product images can be previewed, resized and uploaded from the dashboard',
 }) => {
   const f = await fixture(page);
   await page.goto('/management/dishes');
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
   await page.getByRole('button', { name: /^(Add|Replace) image$/ }).click();
   const dialog = page.getByRole('dialog');
   const encoded = await page.evaluate(() => {
@@ -121,6 +145,8 @@ test('replacing a photo clears its old source and supports another replacement',
 }) => {
   const f = await fixture(page);
   await page.goto('/management/dishes');
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
   const upload = async (source?: string) => {
     await page.getByRole('button', { name: /^(Add|Replace) image$/ }).click();
     const dialog = page.getByRole('dialog');
