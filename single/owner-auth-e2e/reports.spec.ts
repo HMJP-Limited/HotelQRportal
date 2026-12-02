@@ -97,7 +97,11 @@ async function setup(page: Page) {
       return r.fulfill({
         json: {
           propertyId,
+          provider: 'smtp',
           enabled: false,
+          configuredApiProviders: [],
+          apiKeyConfigured: false,
+          nativeWebhookConfigured: false,
           host: 'smtp.example.test',
           port: 587,
           secure: false,
@@ -234,7 +238,7 @@ test('report pages and editor fit phones, tablets and desktop with accessible co
       '/notifications/email',
     ]) {
       await page.goto(route);
-      await expect(page.locator('.rpt-page>header h1')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await page.waitForTimeout(100);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -242,7 +246,7 @@ test('report pages and editor fit phones, tablets and desktop with accessible co
       ).toBe(true);
       if ([390, 1440].includes(width))
         await page.screenshot({
-          path: `/tmp/hotelqr-report-redesign-${route.split('/').at(-1)}-${width}.png`,
+          path: test.info().outputPath(`report-redesign-${route.split('/').at(-1)}-${width}.png`),
         });
     }
     await page.goto('/reports/schedules');
@@ -259,7 +263,7 @@ test('report pages and editor fit phones, tablets and desktop with accessible co
             .analyze()
         ).violations,
       ).toEqual([]);
-      await page.screenshot({ path: `/tmp/hotelqr-reports-schedule-${width}.png` });
+      await page.screenshot({ path: test.info().outputPath(`reports-schedule-${width}.png`) });
     }
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
@@ -314,41 +318,48 @@ test('SMTP, Resend and Brevo expose the correct setup fields on desktop and phon
     await page.setViewportSize({ width, height: 900 });
     for (const provider of ['resend', 'brevo', 'smtp']) {
       await page.goto('/notifications/email');
-      await page.getByRole('button', { name: 'Configure email provider', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Email provider settings', exact: true });
-      await dialog
+      const editor = page
+        .locator('.ntf-email form')
+        .filter({ has: page.getByRole('combobox', { name: 'Email provider', exact: true }) });
+      await expect(editor).toBeVisible();
+      await editor
         .getByRole('combobox', { name: 'Email provider', exact: true })
         .selectOption(provider);
       if (provider === 'smtp') {
-        await expect(dialog.getByRole('textbox', { name: 'SMTP host', exact: true })).toBeVisible();
-        await expect(dialog.locator('input[name="apiKey"]')).toHaveCount(0);
+        await expect(editor.getByRole('textbox', { name: 'SMTP host', exact: true })).toBeVisible();
+        await expect(editor.locator('input[name="apiKey"]')).toHaveCount(0);
       } else {
-        await expect(dialog.locator('input[name="host"]')).toHaveCount(0);
-        await dialog.locator('input[name="apiKey"]').fill(`${provider}-test-api-key`);
+        await expect(editor.locator('input[name="host"]')).toHaveCount(0);
+        await editor.locator('input[name="apiKey"]').fill(`${provider}-test-api-key`);
+        await editor.getByText('Delivery event options', { exact: false }).click();
         if (provider === 'brevo') {
-          await dialog.getByRole('button', { name: 'Generate Bearer token', exact: true }).click();
+          await editor.getByRole('button', { name: 'Generate Bearer token', exact: true }).click();
           expect(
-            await dialog
-              .getByRole('textbox', { name: 'Brevo webhook Bearer token', exact: true })
-              .inputValue(),
+            await editor.getByLabel('Brevo webhook Bearer token', { exact: true }).inputValue(),
           ).toHaveLength(64);
         } else
-          await dialog
-            .locator('input[placeholder^="whsec_"]')
+          await editor
+            .getByLabel('Resend webhook signing secret', { exact: true })
             .fill('whsec_cHJvdmlkZXItdGVzdC1zaWduaW5nLWtleQ==');
       }
-      expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       if (width === 390)
         expect(
           (
             await new AxeBuilder({ page })
-              .include('.rpt-page')
+              .include('.ntf-workspace')
               .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
               .analyze()
           ).violations,
         ).toEqual([]);
-      await dialog.getByRole('button', { name: 'Save email provider', exact: true }).click();
-      await expect(dialog).not.toBeVisible();
+      await editor.getByRole('button', { name: 'Save email provider', exact: true }).click();
+      await expect(page.locator('.ntf-workspace').getByRole('status')).toContainText(
+        'Email settings saved.',
+      );
+      await expect(editor).toBeVisible();
+      await expect(
+        editor.getByRole('combobox', { name: 'Email provider', exact: true }),
+      ).toHaveValue(provider);
       expect(saves.at(-1).provider).toBe(provider);
       if (provider !== 'smtp') expect(saves.at(-1)).not.toHaveProperty('password');
       expect(
@@ -414,16 +425,14 @@ test('email settings live under Notification Settings and preserve old bookmarks
     'page',
   );
   if (page.viewportSize()!.width <= 1000) await page.keyboard.press('Escape');
-  await page.getByRole('link', { name: 'Manage report recipients', exact: true }).click();
+  await page.getByRole('link', { name: 'Manage recipients', exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Recipients', exact: true, level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Test private storage', exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Configure email provider', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Email provider', exact: true })).toHaveCount(0);
 });
 
 test('report filters collapse, saved views work and preview drawers restore focus', async ({

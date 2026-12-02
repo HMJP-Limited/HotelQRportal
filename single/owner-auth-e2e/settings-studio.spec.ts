@@ -359,7 +359,7 @@ for (const [path, title] of [
         await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({
-        path: `/srv/hotelqr-provisioning/20261110-settings-studio/${path}-${test.info().project.name}-${width}.png`,
+        path: test.info().outputPath(`${path}-${test.info().project.name}-${width}.png`),
         fullPage: width === 1440,
       });
     }
