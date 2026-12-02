@@ -29,6 +29,7 @@ import {
 } from '@hotelqr/contracts';
 import sharp from 'sharp';
 import { createHash, randomUUID } from 'node:crypto';
+import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { assistedOutletScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -80,6 +81,7 @@ export class OrderService {
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly loyalty?: LoyaltyService,
     @Optional() private readonly printers?: PrinterService,
+    @Optional() private readonly assistedPolicy?: AssistedPaymentPolicy,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
@@ -688,6 +690,26 @@ export class OrderService {
               throw new BadRequestException('Choose a room at this property');
             if (tableId && !(await tx.table.count({ where: { id: tableId, outletId: outlet.id } })))
               throw new BadRequestException('Choose a table at this outlet');
+            const method = draft.payment?.method ?? 'cash_on_delivery';
+            let stay: { stayId: string; verification: string } | undefined;
+            if (method !== 'cash_on_delivery') {
+              const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
+              if (method === 'card' && !allowed?.card)
+                throw new ConflictException('Card payments are unavailable at this outlet');
+              if (draft.payment?.method === 'room_charge') {
+                if (!allowed?.roomCharge || !roomId)
+                  throw new ConflictException('Room charges require an eligible room destination');
+                stay = await this.roomCharges.assistedVerification(
+                  tx,
+                  roomId,
+                  actor.id,
+                  outlet.id,
+                  'checkoutId' in draft.payment ? draft.payment.checkoutId : placement!.requestId,
+                  canonicalHash(draft.items),
+                  draft.payment,
+                );
+              }
+            }
             const ids = [...new Set(draft.items.map((item) => item.outletMenuItemId))];
             if (
               (await tx.outletMenuItem.count({
@@ -728,7 +750,7 @@ export class OrderService {
               context.id,
               {
                 cartId: cart.id,
-                paymentMethod: 'cash_on_delivery',
+                paymentMethod: method,
                 scheduledFor: null,
                 buyer: null,
                 notify: null,
@@ -737,18 +759,37 @@ export class OrderService {
               },
               key,
               hash,
-              null,
-              { actor, expectedTotal: placement?.expectedTotalMinor },
+              stay?.stayId ?? null,
+              {
+                actor,
+                expectedTotal: placement?.expectedTotalMinor,
+                verification: stay?.verification,
+              },
             );
             return order;
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
         );
         // Both dispatchers deduplicate by order ID, including retries after a disconnect.
-        await this.realtime?.publishPlacedOrder(result.id);
-        await this.printers?.enqueueOrder(result.id);
+        const posting =
+          result.paymentMethod === 'room_charge'
+            ? await this.pmsService.postFolio(result.id)
+            : null;
+        if (result.status === 'placed') {
+          await this.realtime?.publishPlacedOrder(result.id);
+          await this.printers?.enqueueOrder(result.id);
+        }
         const { id, number, totalMinor, currency } = result;
-        return { id, number, totalMinor, currency, placedBy: actor.name };
+        return {
+          id,
+          number,
+          totalMinor,
+          currency,
+          placedBy: actor.name,
+          paymentMethod: result.paymentMethod,
+          status: result.status,
+          folioPosted: Boolean(posting && 'status' in posting && posting.status === 'posted'),
+        };
       } catch (error) {
         if (error instanceof AssistedReview) return error.quote;
         if (
@@ -768,7 +809,7 @@ export class OrderService {
     idempotencyKey: string,
     requestHash: string,
     verifiedStayId: string | null,
-    assisted?: { actor: StaffUserData; expectedTotal: number | undefined },
+    assisted?: { actor: StaffUserData; expectedTotal: number | undefined; verification?: string },
   ) {
     const duplicate = await tx.order.findUnique({
       where: { idempotencyKey },
@@ -969,7 +1010,11 @@ export class OrderService {
       if (Number(totals.total) > 2147483647)
         throw new BadRequestException('Order exceeds the supported total');
       if (assisted.expectedTotal === undefined)
-        throw new AssistedReview({ ...totals, currency: cart.outlet.property.baseCurrency });
+        throw new AssistedReview({
+          ...totals,
+          currency: cart.outlet.property.baseCurrency,
+          verification: assisted.verification,
+        });
       if (Number(totals.total) !== assisted.expectedTotal)
         this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
     }
@@ -1326,7 +1371,12 @@ function localDatePart(date: Date, timeZone: string) {
 
 // Returning the review through a transaction rollback also discards its temporary cart and context.
 class AssistedReview extends Error {
-  constructor(readonly quote: ReturnType<PricingService['computeTotals']> & { currency: string }) {
+  constructor(
+    readonly quote: ReturnType<PricingService['computeTotals']> & {
+      currency: string;
+      verification?: string;
+    },
+  ) {
     super('Review complete');
   }
 }

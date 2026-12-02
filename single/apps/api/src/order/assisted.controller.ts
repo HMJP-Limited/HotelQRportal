@@ -1,5 +1,7 @@
 import {
   Body,
+  ConflictException,
+  Header,
   Controller,
   Get,
   HttpCode,
@@ -12,6 +14,7 @@ import {
 import { PrismaClient } from '@prisma/client';
 import {
   ASSISTED_ORDER_ROLES,
+  AssistedCardInputSchema,
   AssistedDraftSchema,
   AssistedPlacementSchema,
   type AssistedDraft,
@@ -23,6 +26,9 @@ import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { MenuService } from '../menu/menu.service.js';
+import { PaymentService } from '../payment/payment.service.js';
+import { Public } from '../auth/public.decorator.js';
+import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { OrderService } from './order.service.js';
 import { assistedOutletScope } from './assisted-scope.js';
 
@@ -34,6 +40,8 @@ export class AssistedOrderController {
     private readonly db: PrismaClient,
     private readonly menu: MenuService,
     private readonly orders: OrderService,
+    private readonly payments: PaymentService,
+    private readonly policy: AssistedPaymentPolicy,
   ) {}
   @Get('outlets')
   async outlets(@CurrentUser() actor: StaffUserData) {
@@ -63,7 +71,7 @@ export class AssistedOrderController {
       select: { propertyId: true, property: { select: { baseCurrency: true } } },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
-    const [menu, tables, rooms] = await Promise.all([
+    const [menu, tables, rooms, allowed] = await Promise.all([
       this.menu.getOutletMenu(
         {
           propertyId: outlet.propertyId,
@@ -80,19 +88,118 @@ export class AssistedOrderController {
       }),
       this.db.room.findMany({
         where: { propertyId: outlet.propertyId },
-        select: { id: true, number: true },
+        select: {
+          id: true,
+          number: true,
+          stays: { where: { checkedOutAt: null }, select: { id: true }, take: 1 },
+        },
         orderBy: { number: 'asc' },
       }),
+      this.policy.forProperty(this.db, outlet.propertyId),
     ]);
     return {
       items: menu.items.filter(
         (item) => item.available && item.currency === outlet.property.baseCurrency,
       ),
       paused: menu.paused,
-      rooms,
+      rooms: rooms.map(({ stays, ...room }) => ({
+        ...room,
+        roomChargeAvailable: !menu.paused && allowed.roomCharge && stays.length > 0,
+      })),
+      cardAvailable: !menu.paused && allowed.card,
       tables,
       currency: outlet.property.baseCurrency,
     };
+  }
+  @Public()
+  @Get('payment-return')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  @Header('Cache-Control', 'no-store')
+  paymentReturn() {
+    return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to your order</title><main><h1>Return to your order</h1><p>You can close this tab. The staff member taking your order can check its payment status.</p></main></html>';
+  }
+
+  @Get('pending-cards')
+  @Header('Cache-Control', 'private, no-store')
+  async pendingCards(@CurrentUser() actor: StaffUserData) {
+    const records = await this.db.order.findMany({
+      where: {
+        outlet: assistedOutletScope(actor),
+        paymentMethod: 'card',
+        status: 'cart_pending',
+        events: { some: { revision: 1, actorType: 'staff', actorId: actor.id, fromStatus: null } },
+      },
+      select: {
+        id: true,
+        number: true,
+        totalMinor: true,
+        currency: true,
+        paymentMethod: true,
+        status: true,
+        room: { select: { number: true } },
+        table: { select: { label: true } },
+        outlet: { select: { nameI18n: true } },
+      },
+      orderBy: { placedAt: 'desc' },
+      take: 50,
+    });
+    return records.map(({ room, table, outlet, ...order }) => ({
+      ...order,
+      placedBy: actor.name,
+      destination:
+        String((outlet.nameI18n as Record<string, string>)?.en ?? 'Outlet') +
+        ' · ' +
+        (room ? 'Room ' + room.number : table ? 'Table ' + table.label : 'Pickup'),
+    }));
+  }
+
+  private async staffOrder(actor: StaffUserData, id: string) {
+    const order = await this.db.order.findFirst({
+      where: {
+        id,
+        outlet: assistedOutletScope(actor),
+        events: { some: { revision: 1, fromStatus: null, actorType: 'staff', actorId: actor.id } },
+      },
+      select: {
+        id: true,
+        status: true,
+        paymentMethod: true,
+        propertyId: true,
+        guestSessionId: true,
+        pmsPostings: { where: { status: 'posted' }, select: { id: true }, take: 1 },
+        payments: { orderBy: { createdAt: 'desc' }, select: { status: true }, take: 1 },
+      },
+    });
+    if (!order) throw new NotFoundException('Assisted order unavailable');
+    return order;
+  }
+  @Get(':orderId/payment-status')
+  @Header('Cache-Control', 'private, no-store')
+  async status(@CurrentUser() actor: StaffUserData, @Param('orderId', ParseUUIDPipe) id: string) {
+    const order = await this.staffOrder(actor, id);
+    return {
+      status: order.status,
+      paymentStatus: order.payments[0]?.status ?? null,
+      folioPosted: order.pmsPostings.length > 0,
+    };
+  }
+  @Post(':orderId/card-checkout')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async checkout(
+    @CurrentUser() actor: StaffUserData,
+    @Param('orderId', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(AssistedCardInputSchema)) input: { email: string },
+  ) {
+    const order = await this.staffOrder(actor, id);
+    if (order.paymentMethod !== 'card' || order.status !== 'cart_pending' || !order.guestSessionId)
+      throw new ConflictException('This order is not awaiting a card payment');
+    if (!(await this.policy.forProperty(this.db, order.propertyId)).card)
+      throw new ConflictException('Card payments are unavailable at this outlet');
+    const intent = await this.payments.assistedCheckout(id, order.guestSessionId, input.email);
+    if (new URL(intent.checkoutUrl).protocol !== 'https:')
+      throw new ConflictException('The payment provider returned an invalid checkout link');
+    return { checkoutUrl: intent.checkoutUrl };
   }
   @Post('review')
   @HttpCode(200)

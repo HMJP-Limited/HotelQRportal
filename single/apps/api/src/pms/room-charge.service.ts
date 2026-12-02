@@ -1,5 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import type { RoomChargeVerification, SyncRoomStay } from '@hotelqr/contracts';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -11,6 +13,7 @@ export class RoomChargeService {
     private readonly prisma: PrismaClient,
     private readonly encryption: PhoneEncryptionService,
     private readonly audit: AuditService,
+    private readonly config?: ConfigService,
   ) {}
 
   /** Replace the active occupancy record without persisting the guest name itself. */
@@ -73,13 +76,70 @@ export class RoomChargeService {
     if (!session?.room || normalizeRoom(input.roomNumber) !== normalizeRoom(session.room.number)) {
       return this.verificationFailed();
     }
-    const stay = await this.prisma.roomStay.findFirst({
-      where: { roomId: session.room.id, checkedOutAt: null },
+    return this.matchOccupant(this.prisma, session.room.id, input.guestName);
+  }
+
+  private async matchOccupant(db: Prisma.TransactionClient, roomId: string, guestName: string) {
+    const stay = await db.roomStay.findFirst({
+      where: { roomId, checkedOutAt: null },
       orderBy: { checkedInAt: 'desc' },
     });
-    const digest = this.encryption.blindIndex('room-charge-guest-name', input.guestName);
+    const digest = this.encryption.blindIndex('room-charge-guest-name', guestName);
     if (!stay || stay.guestNameDigest !== digest) return this.verificationFailed();
     return stay;
+  }
+
+  async assistedVerification(
+    db: Prisma.TransactionClient,
+    roomId: string,
+    actorId: string,
+    outletId: string,
+    checkoutId: string,
+    itemsHash: string,
+    payment: { guestName: string } | { verification: string },
+  ) {
+    // Bind review to the occupant, employee and outlet. The browser only retains the proof.
+    const key = this.config?.get<string>('jwt.secret');
+    if (!key || Buffer.byteLength(key) < 32)
+      throw new ConflictException('Room verification is unavailable');
+    const sign = (stayId: string, expires: number) =>
+      createHmac('sha256', key)
+        .update(
+          JSON.stringify([
+            'assisted-room-review-v1',
+            actorId,
+            outletId,
+            roomId,
+            stayId,
+            expires,
+            checkoutId,
+            itemsHash,
+          ]),
+        )
+        .digest('base64url');
+    if ('guestName' in payment) {
+      const stay = await this.matchOccupant(db, roomId, payment.guestName);
+      const expires = Date.now() + 5 * 60000;
+      return { stayId: stay.id, verification: expires + '.' + sign(stay.id, expires) };
+    }
+    const [stamp, signature] = payment.verification.split('.');
+    const expires = Number(stamp);
+    const stay = await db.roomStay.findFirst({
+      where: { roomId, checkedOutAt: null },
+      orderBy: { checkedInAt: 'desc' },
+      select: { id: true },
+    });
+    if (
+      !stay ||
+      expires <= Date.now() ||
+      !signature ||
+      signature.length !== 43 ||
+      !timingSafeEqual(Buffer.from(signature), Buffer.from(sign(stay.id, expires)))
+    )
+      throw new ConflictException(
+        'Room verification expired or the stay changed. Review the order again.',
+      );
+    return { stayId: stay.id, verification: payment.verification };
   }
 
   private verificationFailed(): never {

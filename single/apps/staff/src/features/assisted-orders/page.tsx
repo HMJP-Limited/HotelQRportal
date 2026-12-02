@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssistedDraft, AssistedPlacement } from '@hotelqr/contracts';
 import { api, ApiError } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
+import { PaymentResult, methodNames, type Receipt, type Method } from './payment-result.js';
 import './style.css';
 
 const endpoint = '/api/v1/staff/assisted-orders';
@@ -25,19 +26,21 @@ type Item = {
 type Context = {
   paused: boolean;
   currency: string;
-  rooms: { id: string; number: string }[];
+  cardAvailable: boolean;
+  rooms: { id: string; number: string; roomChargeAvailable: boolean }[];
   tables: { id: string; label: string }[];
   items: Item[];
 };
 type Line = AssistedDraft['items'][number] & { key: string; name: string; options: string };
 type Quote = {
+  verification?: string;
   itemsSubtotal: string;
   serviceCharge: string;
   ofWhichVat: string;
   total: string;
   currency: string;
 };
-type Receipt = { number: string; totalMinor: number; currency: string; placedBy: string };
+
 type Pending = { body: AssistedPlacement; destination: string };
 const money = (minor: number | string, currency: string) =>
   new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(minor) / 100);
@@ -175,6 +178,9 @@ export function AssistedOrders() {
   });
   const [outletId, setOutlet] = useState('');
   const [destination, setDestination] = useState('');
+  const [checkoutId, setCheckoutId] = useState('');
+  const [method, setMethod] = useState<Method>('cash_on_delivery');
+  const [guestName, setGuestName] = useState('');
   const [search, setSearch] = useState('');
   const [itemId, setItem] = useState('');
   const [lines, setLines] = useState<Line[]>([]);
@@ -192,6 +198,10 @@ export function AssistedOrders() {
     enabled: Boolean(outletId),
     queryFn: () => api<Context>(endpoint + '/outlets/' + outletId),
   });
+  const unfinished = useQuery({
+    queryKey: ['assisted-pending-cards', user.id],
+    queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
+  });
   const menu = context.data;
   const outlet = outlets.data?.find((o) => o.id === outletId);
   const item = menu?.items.find((i) => i.id === itemId);
@@ -205,7 +215,19 @@ export function AssistedOrders() {
         ? 'Table ' + menu?.tables.find((t) => t.id === locationId)?.label
         : 'Room ' + menu?.rooms.find((r) => r.id === locationId)?.number;
   const location = (outlet?.name ?? '') + ' · ' + destinationLabel;
-  const draft = (): AssistedDraft => ({
+  const eligibleRoom =
+    kind === 'room' && menu?.rooms.some((r) => r.id === locationId && r.roomChargeAvailable);
+  const methods: Method[] = [
+    'cash_on_delivery',
+    ...(menu?.cardAvailable ? ['card' as const] : []),
+    ...(eligibleRoom ? ['room_charge' as const] : []),
+  ];
+  const selected = methods.includes(method) ? method : 'cash_on_delivery';
+  const resetPayment = () => {
+    setMethod('cash_on_delivery');
+    setGuestName('');
+  };
+  const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
     destination:
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
@@ -215,7 +237,18 @@ export function AssistedOrders() {
     setBusy(true);
     setError('');
     try {
-      setQuote(await post<Quote>('/review', draft()));
+      const id = crypto.randomUUID();
+      setCheckoutId(id);
+      setMethod(selected);
+      setQuote(
+        await post<Quote>('/review', {
+          ...draft(),
+          payment:
+            selected === 'room_charge'
+              ? { method: selected, guestName, checkoutId: id }
+              : { method: selected },
+        }),
+      );
     } catch (e) {
       setError(message(e));
       void context.refetch();
@@ -232,6 +265,7 @@ export function AssistedOrders() {
       const result = await post<Receipt>('', attempt.body);
       setReceipt(result);
       setPlacedAt(attempt.destination);
+      resetPayment();
       sessionStorage.removeItem(storage);
       setPending(null);
       setQuote(null);
@@ -266,12 +300,16 @@ export function AssistedOrders() {
       )}
       {receipt ? (
         <section className="assisted-panel" role="status">
-          <h2>Order {receipt.number} placed</h2>
+          <h2>
+            Order {receipt.number}
+            {receipt.paymentMethod === 'card' ? '' : ' placed'}
+          </h2>
           <p>{placedAt}</p>
           <p>
-            {money(receipt.totalMinor, receipt.currency)} due on delivery · Placed by{' '}
-            {receipt.placedBy}
+            {money(receipt.totalMinor, receipt.currency)}
+            {receipt.paymentMethod === 'cash_on_delivery' ? ' due on delivery' : ''}
           </p>
+          <PaymentResult key={receipt.id} order={receipt} />
           <button className="ops-button" onClick={() => setReceipt(null)}>
             Start another order
           </button>
@@ -299,6 +337,7 @@ export function AssistedOrders() {
                 value={outletId}
                 disabled={lines.length > 0}
                 onChange={(e) => {
+                  resetPayment();
                   setOutlet(e.target.value);
                   setDestination('');
                   setItem('');
@@ -332,7 +371,13 @@ export function AssistedOrders() {
               <>
                 <label>
                   Destination
-                  <select value={destination} onChange={(e) => setDestination(e.target.value)}>
+                  <select
+                    value={destination}
+                    onChange={(e) => {
+                      resetPayment();
+                      setDestination(e.target.value);
+                    }}
+                  >
                     <option value="">Select a destination</option>
                     <option value="pickup">Outlet pickup</option>
                     <optgroup label="Tables">
@@ -351,6 +396,37 @@ export function AssistedOrders() {
                     </optgroup>
                   </select>
                 </label>
+                {destination && !menu.paused && (
+                  <>
+                    <label>
+                      Payment method
+                      <select
+                        value={selected}
+                        onChange={(e) => {
+                          setMethod(e.target.value as Method);
+                          setGuestName('');
+                        }}
+                      >
+                        {methods.map((m) => (
+                          <option key={m} value={m}>
+                            {methodNames[m]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {selected === 'room_charge' && (
+                      <label>
+                        Registered guest name
+                        <input
+                          autoComplete="off"
+                          maxLength={200}
+                          value={guestName}
+                          onChange={(e) => setGuestName(e.target.value)}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
                 {menu.paused ? (
                   <p>Ordering is paused at this outlet.</p>
                 ) : (
@@ -443,7 +519,9 @@ export function AssistedOrders() {
                     </div>
                   ))}
                 </dl>
-                <p>Cash on delivery · Taken by {user.name}</p>
+                <p>
+                  {methodNames[method]} · Taken by {user.name}
+                </p>
                 <div className="ops-actions">
                   <button className="ops-button" disabled={busy} onClick={() => setQuote(null)}>
                     Edit order
@@ -456,7 +534,11 @@ export function AssistedOrders() {
                         destination: location,
                         body: {
                           ...draft(),
-                          requestId: crypto.randomUUID(),
+                          payment:
+                            method === 'room_charge'
+                              ? { method, verification: quote.verification! }
+                              : { method },
+                          requestId: checkoutId,
                           expectedTotalMinor: Number(quote.total),
                         },
                       })
@@ -469,7 +551,14 @@ export function AssistedOrders() {
             ) : (
               <button
                 className="ops-button is-primary"
-                disabled={busy || !destination || !lines.length || !menu || menu.paused}
+                disabled={
+                  busy ||
+                  !destination ||
+                  !lines.length ||
+                  !menu ||
+                  menu.paused ||
+                  (selected === 'room_charge' && guestName.trim().length < 2)
+                }
                 onClick={() => void review()}
               >
                 {busy ? 'Reviewing…' : 'Review order'}
@@ -477,6 +566,30 @@ export function AssistedOrders() {
             )}
           </section>
         </div>
+      )}
+      {!pending && !receipt && Boolean(unfinished.data?.length) && (
+        <section className="assisted-panel">
+          <h2>Your orders awaiting card payment</h2>
+          <ul>
+            {unfinished.data?.map((order) => (
+              <li key={order.id}>
+                <div>
+                  <strong>{order.number}</strong>
+                  <small>{order.destination}</small>
+                </div>
+                <button
+                  className="ops-button"
+                  onClick={() => {
+                    setPlacedAt(order.destination);
+                    setReceipt(order);
+                  }}
+                >
+                  Resume payment
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );
