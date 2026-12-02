@@ -40,8 +40,27 @@ jobs:
       - name: Block high and critical production dependency advisories
         run: pnpm audit --audit-level high --prod
       - run: pnpm build
-      - uses: github/codeql-action/analyze@v4
+      - name: Test SARIF security gate
+        run: node --test scripts/sarif-security-gate.test.mjs
+      - name: Analyze source with CodeQL
+        id: codeql-analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          # Retain full analysis without requiring GitHub's paid code-scanning upload service.
+          upload: never
+          output: ${{ runner.temp }}/hotelqr-codeql-results
+      - name: Block high and critical source security findings
+        run: node scripts/sarif-security-gate.mjs "${{ runner.temp }}/hotelqr-codeql-results"
+      - name: Retain CodeQL analysis results
+        if: ${{ !cancelled() && steps.codeql-analysis.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-sarif-${{ github.sha }}
+          path: ${{ runner.temp }}/hotelqr-codeql-results/*.sarif
+          if-no-files-found: error
+          retention-days: 30
       - name: Scan repository and lockfile
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
