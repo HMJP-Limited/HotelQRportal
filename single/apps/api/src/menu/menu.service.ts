@@ -17,7 +17,10 @@ export class MenuService {
 
   /** Guest-bound menu resolved to language, property time zone, and active daypart. */
   async getOutletMenu(
-    session: GuestSessionData,
+    session: Pick<
+      GuestSessionData,
+      'propertyId' | 'outletId' | 'deviceLanguage' | 'displayCurrency'
+    >,
     language: LanguageTag,
     filterAllergens: string[] = [],
     dietaryFilter: string[] = [],

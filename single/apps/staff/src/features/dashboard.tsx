@@ -43,6 +43,7 @@ interface LiveOrder {
   status: string;
   ageSeconds: number;
   placedAt?: string;
+  placementNote?: string | null;
   sla: 'on_track' | 'at_risk' | 'breached';
   outlet: { nameI18n: Record<string, string> };
   room?: { number: string } | null;
@@ -936,6 +937,12 @@ function OrderDetails({
             <>
               <dt>Placed</dt>
               <dd>{new Date(order.placedAt).toLocaleString()}</dd>
+            </>
+          )}
+          {order.placementNote && (
+            <>
+              <dt>Order entry</dt>
+              <dd>{order.placementNote}</dd>
             </>
           )}
           <dt>Snapshot updated</dt>

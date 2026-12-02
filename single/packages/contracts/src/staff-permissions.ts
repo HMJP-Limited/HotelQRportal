@@ -65,7 +65,7 @@ export const STAFF_ACCESS_GROUPS = [
     label: 'Front desk',
     category: 'Service',
     description:
-      'Scoped overview and personal account security. Additional cash-desk and table-transfer permissions exist at API level.',
+      'Take guest orders, view service activity and manage personal account security. Additional cash-desk and table-transfer permissions exist at API level.',
     scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
   },
 ] as const;
@@ -77,6 +77,7 @@ export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
   isStaffHotelOwner(user) || user.roles.some((r) => roles.includes(r.role));
 const operators = ['manager', 'property_admin'] as const;
+export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', ...operators] as const;
 export const STAFF_PORTAL_PAGES = [
   {
     to: '/',
@@ -85,6 +86,14 @@ export const STAFF_PORTAL_PAGES = [
     icon: 'overview',
     group: 'Operations',
     roles: [],
+  },
+  {
+    to: '/assisted-orders',
+    label: 'Place an order',
+    description: 'Take an order for a guest',
+    icon: 'menu',
+    group: 'Operations',
+    roles: ASSISTED_ORDER_ROLES,
   },
   {
     to: '/kds',
