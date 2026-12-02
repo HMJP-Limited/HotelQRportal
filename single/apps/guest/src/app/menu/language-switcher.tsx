@@ -32,6 +32,7 @@ export function LanguageSwitcher({
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => setHydrated(true), []);
   useEffect(() => {
@@ -40,35 +41,45 @@ export function LanguageSwitcher({
   }, [language]);
 
   return (
-    <label className="language-select">
-      <span className="sr-only">Language</span>
-      <select
-        value={language}
-        disabled={!hydrated || busy}
-        aria-label="Language"
-        onChange={async (event) => {
-          const selected = event.target.value as LanguageTag;
-          setBusy(true);
-          try {
-            await guestClient('session/language', {
-              method: 'PATCH',
-              body: JSON.stringify({ language: selected }),
-            });
-            const url = new URL(window.location.href);
-            url.searchParams.set('lang', selected);
-            router.replace(`${url.pathname}${url.search}`);
-            router.refresh();
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {languages.map((entry) => (
-          <option value={entry} key={entry}>
-            {labels[entry] ?? entry}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="menu-select-control">
+      <label className="language-select">
+        <span className="sr-only">Language</span>
+        <select
+          value={language}
+          disabled={!hydrated || busy}
+          aria-label="Language"
+          onChange={async (event) => {
+            const selected = event.target.value as LanguageTag;
+            setBusy(true);
+            setError('');
+            try {
+              await guestClient('session/language', {
+                method: 'PATCH',
+                body: JSON.stringify({ language: selected }),
+              });
+              const url = new URL(window.location.href);
+              url.searchParams.set('lang', selected);
+              router.replace(`${url.pathname}${url.search}`);
+              router.refresh();
+            } catch (reason) {
+              setError(
+                reason instanceof Error
+                  ? reason.message
+                  : 'Could not update language. Please retry.',
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {languages.map((entry) => (
+            <option value={entry} key={entry}>
+              {labels[entry] ?? entry}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </div>
   );
 }

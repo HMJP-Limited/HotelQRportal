@@ -1,0 +1,552 @@
+{
+  "sourceCommit": "649b81b",
+  "reference": "User-approved Palm Pavilion A5 PDF, 2026-11-15; exact first-page pixel match confirmed independently.",
+  "brand": {
+    "name": "Reference Hotel & Suite",
+    "headingFont": "cormorant_garamond",
+    "bodyFont": "inter",
+    "websiteLabel": "hotel.example"
+  },
+  "cases": [
+    {
+      "design": "signature_evergreen",
+      "type": "room",
+      "preview": false,
+      "sha256": "39c678e5d142af77cf76723a5ad1fe9e74228335aa6c96ddb375a1804c0c5285"
+    },
+    {
+      "design": "signature_evergreen",
+      "type": "room",
+      "preview": true,
+      "sha256": "ef8710914a616c1e669d52ee07e6aea3b568a6b34e79ffb600b1fa01c053649e"
+    },
+    {
+      "design": "signature_evergreen",
+      "type": "table",
+      "preview": false,
+      "sha256": "01444b488bf1f8b4281b5c33fda730fde2b724cb1efc94797aeb289bc9364a8c"
+    },
+    {
+      "design": "signature_evergreen",
+      "type": "table",
+      "preview": true,
+      "sha256": "7c04fe5acb4e6e4c31547f9aca057fb32e85ec68ce086e8127e497381e1b92ce"
+    },
+    {
+      "design": "signature_evergreen",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "a8de647f8258b21e7c7abfec1c211ef5fd667ff699007df4e07c8531bc09f954"
+    },
+    {
+      "design": "signature_evergreen",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "327e22b0ab42ed523d8e7ad871593650fd20b1127cc7fe6968053ce0af42c2b7"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "room",
+      "preview": false,
+      "sha256": "d14f683803a5a2f49042936506a4dc95e73c882c969581698783a1b7b82d82a8"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "room",
+      "preview": true,
+      "sha256": "b4e1c8f26a29fb2ea521e1877697daf72761adae83c5b4016f4baac05f34784a"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "table",
+      "preview": false,
+      "sha256": "a27ba1d132f84dc778a1866e19ad899994fe0d5a2996740467707afe146cafe8"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "table",
+      "preview": true,
+      "sha256": "b9870676c94dd0635269e337f757bd2e4f09d695184ad17ff124a770c6f0dcd8"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "89554e9418ce90fd46a17e31f53cd6de55a37e078ff5bf5889588a06fdd26667"
+    },
+    {
+      "design": "ivory_editorial",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "14d2efcd844cdccdd84de2e8299b757ae0bfd76d0260d05b756a3a8931222041"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "room",
+      "preview": false,
+      "sha256": "7173ceb39acaec94dffc18e8a8ec3368f41abf20ebddf05069465c7ebaff9696"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "room",
+      "preview": true,
+      "sha256": "987edade05bd4bb5d61bded3cd6865c0aeb9085b6b09f0bc9fe4731df605e5a2"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "table",
+      "preview": false,
+      "sha256": "5e78153b6d02ae75f1a8ecb7d95bcdf72eb1003cd272268b478874b7aa8603f9"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "table",
+      "preview": true,
+      "sha256": "20b059a520d4d7dda83fae6437379ee6399edfc80d91931eb27b589242bf828b"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "e0d0720df4aef3434575a6f63f5d1fb1edb8c186a967eeb7426528d7b188acca"
+    },
+    {
+      "design": "midnight_brass",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "24a51eeee96ca8f5f47d2389b5ebe6a1053920525cbaadb2f713117670d31483"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "room",
+      "preview": false,
+      "sha256": "dd6a4dd24a1973dd63829693a2b23ddf5b6d8c2643a60762ea1e582a9d130efe"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "room",
+      "preview": true,
+      "sha256": "869aea5526d22fa11eec8b1b308e29f7a27df2875cb93551ff1b8cf6198adc49"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "table",
+      "preview": false,
+      "sha256": "b34a5ba29e112fcfc3583f8a0718117acfd1c5e876caa044787eed3435647931"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "table",
+      "preview": true,
+      "sha256": "fd97c23b75078258c46939ce62cf45edf4cfa8d61cb6a90072dfc5a60a659651"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "6ab38f9ce0b9e2d9d7aefa190724dcd1a581ec45532bedb51a7a4f40198e6a92"
+    },
+    {
+      "design": "sage_retreat",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "a2a30c7ded61c87111d1fc5c34d15bca328428f5a069de244932f97af8e99b41"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "room",
+      "preview": false,
+      "sha256": "314692962df7c27f448409dbd9efd334c71ead669a87dd0430afa0e7e55d8fd3"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "room",
+      "preview": true,
+      "sha256": "f4f56d8a58098657feddc8727f2c96b120e32ad19c3b7d3a473a3e19f0d0bdf1"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "table",
+      "preview": false,
+      "sha256": "c9177bf465b993d1c2247239b144d9baad50b5d4fddc20bf140ef3a8548c7892"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "table",
+      "preview": true,
+      "sha256": "7cc4ebeecfd58781d4a457dd2d2901c744b592aae2b9bf394056c89daa1b0dc3"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "172b70171de217cf1c811a261b6e73c1d97da4b0630757ca1579fba72196c8f5"
+    },
+    {
+      "design": "poolside_azure",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "1b3c2b1dc3bad8d78a3974018c8877c74424b5908f11c74975e0b53894a179cf"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "room",
+      "preview": false,
+      "sha256": "f05d9bd501f3568909fd325b6be1a7d7670c1f2c7af9ecef79ea2275ff565b58"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "room",
+      "preview": true,
+      "sha256": "ba7f0c70f9f9905bae10b7c2541737cf0ec72ce2a5c0a1a78954dd121f25144c"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "table",
+      "preview": false,
+      "sha256": "a7aa15a772580207f9df5dc2ce6803f8ea29d7978c23aa526bf7ef6ec62e0d6f"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "table",
+      "preview": true,
+      "sha256": "60b6757836ddacdcb407df68c414b1d54a8040a578d8d0748b6fa1e96b801cbc"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "113f80585e87ef219bf5bd7814f22f77e3829d327b26d75258c2fc26163d2e32"
+    },
+    {
+      "design": "champagne_deco",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "304a93203edf4294250b73454e3c95994cff64a9f1e86519ff385525be319024"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "room",
+      "preview": false,
+      "sha256": "add049421bf8905f59dc5ce01ae06c3ccf81fb4961198973b68a8a18f3d1a571"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "room",
+      "preview": true,
+      "sha256": "e72742771a5b96e27b45b8160222c7162316f9284a7b016878aadecc5265c827"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "table",
+      "preview": false,
+      "sha256": "f64eade18ed215df16c65c75c8d7dc0056d8e58d856fe428328bce187fe358dc"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "table",
+      "preview": true,
+      "sha256": "d2118e1cc4b5ca0434a8e30b91c4618ed72116f1ca2e42b9cafb084f1154f269"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "fdc742a097b6ecd73228424b4a0fff4bb402244c347d3f9d0eece5e95fa71c09"
+    },
+    {
+      "design": "terracotta_courtyard",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "d9912b74599ede6cfdd08cf4b224fb4502f05da327280983b53317bad19cdf6c"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "room",
+      "preview": false,
+      "sha256": "0628ee664c5571cfd9c153fabb7c14e21937797c59ea6abfc48e2a2796e31fc0"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "room",
+      "preview": true,
+      "sha256": "497923fb3097e8dc0da2654a8db3535e388def1ade004d3d29df652cee9f0d33"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "table",
+      "preview": false,
+      "sha256": "c828ba5094e4a57f9c11120af37087caeee75257417b58d7668934d710b4cb35"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "table",
+      "preview": true,
+      "sha256": "6060e575887ee57fc6e50f3b471079d4490cc91aff055617247a488059144d13"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "4c86273f1f7d293a8282200c95ca3af7bacc861103fa14b284fc8eb25ebb19fa"
+    },
+    {
+      "design": "gallery_minimal",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "24738807a16369e3851812a74703ff4ff52c492ee0a40c52706c92e0a67c75cc"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "room",
+      "preview": false,
+      "sha256": "118dffd0c7cfc891748f80ac8900b5d09928c338e8956a32f4882da4ad076807"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "room",
+      "preview": true,
+      "sha256": "d5439e269c8835849d8f68ac2b4fb09500e78bb2f321fe0b85fc0b78a3148938"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "table",
+      "preview": false,
+      "sha256": "e38ee766097a5cf42ba5b8a54e37aac93024f29ba5be6e8b5a5960bd2948803c"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "table",
+      "preview": true,
+      "sha256": "5aa938bd84814d4bbddb63a768b873eab6eb13ee8cbd52ea8e967f9a182c87ff"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "3c3727ae360cc230ccd88ab811bd87a775d984be2f4b4e0ef094366c8b40e9b7"
+    },
+    {
+      "design": "burgundy_reserve",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "207dc86052da5ebbad6ddfe0d083271cfddf12107c68f68487029261e8e3b159"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "room",
+      "preview": false,
+      "sha256": "af73d39a3685e24cf3aee77a8ef25b971baa1a6a06916ec4d8d457d2125266a0"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "room",
+      "preview": true,
+      "sha256": "f23d814ca56d19f62ede9b189fd4cbeaeca3646420d2b2477d02d96b65dbe8c8"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "table",
+      "preview": false,
+      "sha256": "c9a94fada3bc2ecbefe23554b9816a6c5d489bf628567bc192bc45b0cccafbda"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "table",
+      "preview": true,
+      "sha256": "c21300657dde7c5258a1105c7d59143cfeec0d069b67b9dbc3bd87a33a80278a"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "4554a279776d7b58cb9b14f64052e5c328db239cf8362c262917935f9a1ecda1"
+    },
+    {
+      "design": "asaba_mosaic",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "152eabecf54fda25a70f93d6dd07811a83325900d26fa72a3d8b932e332bf4b5"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "room",
+      "preview": false,
+      "sha256": "7a9add6a2f554f3951a2b9ebdba27cc5f6dccf34bdf0d53c3cf137e6f46f8172"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "room",
+      "preview": true,
+      "sha256": "75b4b7041f4f52548aeb61968227c300ab3646a128fc417ccc100dd0455a1994"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "table",
+      "preview": false,
+      "sha256": "93ea3bfdce97f88ee6cfad7f2901b92df3f364eb9686c4a198c3d4bf8096cb05"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "table",
+      "preview": true,
+      "sha256": "84b3ba1790bf77e4741ac9d2e38a3f464f18810c82409870e0d85b4e45112ec2"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "4b5b419485c6949192e5af421f8ec8e7b853b956c58de27509ff9ceef557f2c0"
+    },
+    {
+      "design": "cobalt_atelier",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "7d7fe7a46f77fd9919634f99a89a1b1af32302b1869de2103abfdd3280154229"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "room",
+      "preview": false,
+      "sha256": "a7346353015d157c3230de2749ae4cbdf0235942bb4529ee0b4545f87121e196"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "room",
+      "preview": true,
+      "sha256": "b28913a72730ce3b19f5f8d4135294f1438b8a84f892615c8f4a093a8fa6a55e"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "table",
+      "preview": false,
+      "sha256": "d0b9cb1f4e2c4cf83d173b9c72c713197079afc313a6d7284180409eecb9a0d4"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "table",
+      "preview": true,
+      "sha256": "a1f935c5cab23b22fc8a8fca0925a6b9976b78f03e186c0fa942ae84b007a556"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "b1945cb2a722e73692ff2a2c4ff41ffd978b11f56557023446c6ba2f2f7bca37"
+    },
+    {
+      "design": "dew_afterglow",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "1e8e697c182ec5ac3009521d8e47335c6e8371f052b658caf00ec76c6b1f16a5"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "room",
+      "preview": false,
+      "sha256": "3e40eee5ec28641f7e8b32fa5a67a8e62549173b7e7919e5be49449385f689f5"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "room",
+      "preview": true,
+      "sha256": "381378b87b86cc9da13a79b8821fa7be73ebe611fd9b73f659d22fc825bdc935"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "table",
+      "preview": false,
+      "sha256": "3e1cdea91fcd4e79e43f64531a7922da39918b52eff157f951a3371b520a2078"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "table",
+      "preview": true,
+      "sha256": "e8fece66b651faac9afee521e51d2d412b05572a16642829efd414a8ddabf4b0"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "6f14d3710126fe801e837411ee95ef883128f781ca7946f1027c2fa8f750bf2d"
+    },
+    {
+      "design": "rose_quartz",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "742122b8d3bb42d250a011e81518afe6974c173979bae28d6dcf07f9686fc42d"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "room",
+      "preview": false,
+      "sha256": "29a197a0fe096e7012c125ed88267cf73a289719b40d60e87bbc10a71fc25bdc"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "room",
+      "preview": true,
+      "sha256": "6b52befd3c27570087ad2e61517677f7f7faed074117454a64c15506f301c48c"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "table",
+      "preview": false,
+      "sha256": "a9f6a5cac617bbf34f4c87643a73e5d7c5723c6a3bb5afabea43eedbcfcf131c"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "table",
+      "preview": true,
+      "sha256": "cfd4b27a7f681082070b87d93968e7bfa16aa349aa88ef3f1a6d0043532ddf4b"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "23dc5341a05765e3effebc787d0317ee5c36420285068420aa662e6f9c2c1a74"
+    },
+    {
+      "design": "monochrome_studio",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "f8c9f3e2e87e1121a1dd8667e7787838fc42efb4a6d026b09e5e0e991fb0455b"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "room",
+      "preview": false,
+      "sha256": "8569a962696313fc7bd49d14d3e11b7845a25062fc1e93d2ccaa52762da2593a"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "room",
+      "preview": true,
+      "sha256": "7cee11e4417020a90661adb8dd74b085745f97dc8e937f7f70702139763827cb"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "table",
+      "preview": false,
+      "sha256": "10dce7808ccc473e025fb8c358f9638ccd747ece5968047067926d520ebf600f"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "table",
+      "preview": true,
+      "sha256": "3acd80912bfe6db2e353e982dcc28baa7b63a85c31f43e9cf3c9bdaf482c43e6"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "outlet",
+      "preview": false,
+      "sha256": "836fc982f6a15baeebfbfdd3bd4d1bac62868c57fec09d0471ff20e725ad6693"
+    },
+    {
+      "design": "palm_pavilion",
+      "type": "outlet",
+      "preview": true,
+      "sha256": "8ca1cbdbec349782204e86b83ea583ea0015f13495ece32b9922a30e4a983a47"
+    }
+  ]
+}

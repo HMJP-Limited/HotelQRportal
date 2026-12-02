@@ -384,7 +384,7 @@ for (const [path, title, fail] of pages) {
       );
       if ([1440, 390, 320].includes(width))
         await page.screenshot({
-          path: `/srv/hotelqr-provisioning/20261110-access-audit/${path}-${test.info().project.name}-${width}.png`,
+          path: test.info().outputPath(`${path}-${test.info().project.name}-${width}.png`),
           fullPage: width === 1440,
         });
     }

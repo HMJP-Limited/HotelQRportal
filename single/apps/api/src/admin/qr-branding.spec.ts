@@ -36,6 +36,9 @@ const dark = new Set([
   'cobalt_atelier',
   'dew_afterglow',
   'rose_quartz',
+  'imperial_crest',
+  'royal_meridian',
+  'onyx_atelier',
 ]);
 function countColor(bytes: Uint8Array, color: number[]) {
   let count = 0;

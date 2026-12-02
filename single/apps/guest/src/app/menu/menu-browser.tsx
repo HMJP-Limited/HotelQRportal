@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { GuestPresentation, MenuResponse } from '@hotelqr/contracts';
+import type { AllergenTag, DietaryTag, GuestPresentation, MenuResponse } from '@hotelqr/contracts';
 import { GuestImage } from '../components/guest-image';
-import { guestCopy } from '../lib/guest-copy';
+import { MenuFilters, menuFilterHref } from './menu-filters';
+import { MenuIcon } from './menu-icon';
+import { guestCopy, menuTagLabel } from '../lib/guest-copy';
 import { displayMoney } from '../lib/display-money';
 import { featuredMenuItem, searchMenu } from '../lib/guest-presentation';
 
@@ -13,12 +15,40 @@ type MenuItem = MenuResponse['items'][number];
 export function MenuBrowser({
   menu,
   presentation,
+  allergens = [],
+  dietary = [],
+  initialSearch = '',
+  initialCategory = 'all',
 }: {
   menu: MenuResponse;
   presentation: GuestPresentation;
+  allergens?: AllergenTag[];
+  dietary?: DietaryTag[];
+  initialSearch?: string;
+  initialCategory?: string;
 }) {
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
+  const [query, setQuery] = useState(initialSearch);
+  const [category, setCategory] = useState(
+    initialCategory === 'more' || menu.categories.some((c) => c.id === initialCategory)
+      ? initialCategory
+      : 'all',
+  );
+  const root = useRef<HTMLElement>(null),
+    discovery = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = discovery.current;
+    if (!node) return;
+    const update = () =>
+      root.current?.style.setProperty('--menu-discovery-height', `${node.offsetHeight}px`);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const href = menuFilterHref(menu.language, allergens, dietary, query, category);
+    if (location.pathname + location.search !== href) history.replaceState(history.state, '', href);
+  }, [query, category, menu.language, allergens.join(','), dietary.join(',')]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const copy = guestCopy(menu.language);
   const categories = menu.categories.filter((entry) =>
@@ -65,14 +95,14 @@ export function MenuBrowser({
         {presentation.showDietaryTags && item.dietaryTags.length ? (
           <div className="tag-list tag-list--positive" aria-label={copy.dietary}>
             {item.dietaryTags.map((tag) => (
-              <span key={tag}>{tag.replaceAll('_', ' ')}</span>
+              <span key={tag}>{menuTagLabel(tag, menu.language)}</span>
             ))}
           </div>
         ) : null}
-        {item.allergenTags.length ? (
+        {menu.context.allergensEnabled !== false && item.allergenTags.length ? (
           <div className="tag-list tag-list--warning" aria-label={copy.allergens}>
             {item.allergenTags.map((tag) => (
-              <span key={tag}>{tag.replaceAll('_', ' ')}</span>
+              <span key={tag}>{menuTagLabel(tag, menu.language)}</span>
             ))}
           </div>
         ) : null}
@@ -83,7 +113,11 @@ export function MenuBrowser({
   function card(item: MenuItem, index: number, spotlight = false) {
     const href = `/menu/item/${item.id}?lang=${encodeURIComponent(menu.language)}`;
     return (
-      <article className={`menu-card${spotlight ? ' menu-card--spotlight' : ''}`} key={item.id}>
+      <article
+        className={`menu-card${spotlight ? ' menu-card--spotlight' : ''}`}
+        data-available={item.available}
+        key={item.id}
+      >
         <Link className="menu-card__photo-link" href={href} aria-label={item.name}>
           <GuestImage
             src={item.imageUrl}
@@ -107,8 +141,16 @@ export function MenuBrowser({
           ) : null}
           {presentation.showDescriptions && item.description ? <p>{item.description}</p> : null}
           {tags(item)}
-          <Link className="detail-link" href={href}>
-            {copy.viewDetails} <span aria-hidden="true">→</span>
+          {menu.context.allergensEnabled !== false && item.allergenDisclosure && (
+            <p className="menu-card__allergen-note">{item.allergenDisclosure}</p>
+          )}
+          <Link
+            className="detail-link"
+            href={href}
+            aria-label={`${copy.viewDetails} · ${item.name}`}
+          >
+            {copy.viewDetails}
+            <MenuIcon name="arrow" />
           </Link>
         </div>
       </article>
@@ -127,58 +169,125 @@ export function MenuBrowser({
           aria-pressed={entry.id === category}
           onClick={() => navigate(entry.id)}
         >
-          {entry.name}
+          <span>{entry.name}</span>
+          <small aria-hidden="true">
+            {
+              searchMenu(menu.items, query).filter(
+                (item) =>
+                  entry.id === 'all' ||
+                  (entry.id === 'more' ? !item.category : item.category?.id === entry.id),
+              ).length
+            }
+          </small>
         </button>
       ))}
     </nav>
   );
 
   return (
-    <section className="guest-menu-browser" aria-label={copy.menu}>
-      {presentation.showSearch ? (
-        <label className="guest-menu-search">
-          <span>{copy.searchMenu}</span>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={copy.searchPlaceholder}
-            maxLength={100}
+    <section className="guest-menu-browser" aria-label={copy.menu} ref={root}>
+      <div className="menu-discovery" ref={discovery}>
+        <div className="menu-toolbar" data-search={presentation.showSearch}>
+          {presentation.showSearch ? (
+            <div className="guest-menu-search">
+              <MenuIcon name="search" />
+              <input
+                type="search"
+                aria-label={copy.searchMenu}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={copy.searchPlaceholder}
+                maxLength={100}
+              />
+              {query && (
+                <button type="button" aria-label={copy.clearSearch} onClick={() => setQuery('')}>
+                  <MenuIcon name="close" />
+                </button>
+              )}
+            </div>
+          ) : null}
+          <MenuFilters
+            language={menu.language}
+            allergens={allergens}
+            dietary={dietary}
+            availableAllergens={
+              menu.context.allergensEnabled !== false ? menu.allergenPolicy.tags : allergens
+            }
+            query={query}
+            category={category}
           />
-        </label>
-      ) : null}
-      {presentation.design === 'concierge' ? (
-        <nav className="guest-photo-categories" aria-label={copy.categories}>
-          {categoryOptions.map((entry) => {
-            const item = menu.items.find(
-              (candidate) =>
-                entry.id === 'all' ||
-                (entry.id === 'more' ? !candidate.category : candidate.category?.id === entry.id),
-            );
-            return (
-              <button
-                type="button"
-                key={entry.id}
-                aria-pressed={category === entry.id}
-                onClick={() => navigate(entry.id)}
+        </div>
+        {allergens.length + dietary.length > 0 && (
+          <div className="menu-active-filters" aria-label={copy.activeFilters}>
+            {dietary.map((tag) => (
+              <a
+                key={`diet-${tag}`}
+                href={menuFilterHref(
+                  menu.language,
+                  allergens,
+                  dietary.filter((value) => value !== tag),
+                  query,
+                  category,
+                )}
+                aria-label={`${copy.clearFilters}: ${menuTagLabel(tag, menu.language)}`}
               >
-                {item ? (
-                  <GuestImage src={item.imageUrl} alt="" unavailable={copy.photoUnavailable} />
-                ) : null}
-                <span>{entry.name}</span>
-              </button>
-            );
-          })}
-        </nav>
-      ) : presentation.design !== 'market' ? (
-        navigation
-      ) : null}
+                {menuTagLabel(tag, menu.language)}
+                <MenuIcon name="close" />
+              </a>
+            ))}
+            {allergens.map((tag) => (
+              <a
+                key={tag}
+                href={menuFilterHref(
+                  menu.language,
+                  allergens.filter((value) => value !== tag),
+                  dietary,
+                  query,
+                  category,
+                )}
+                aria-label={`${copy.clearFilters}: ${menuTagLabel(tag, menu.language)}`}
+              >
+                <MenuIcon name="minus" />
+                {menuTagLabel(tag, menu.language)}
+                <MenuIcon name="close" />
+              </a>
+            ))}
+            <a href={menuFilterHref(menu.language, [], [], query, category)}>{copy.clearFilters}</a>
+          </div>
+        )}
+        {presentation.design === 'concierge' ? (
+          <nav className="guest-photo-categories" aria-label={copy.categories}>
+            {categoryOptions.map((entry) => {
+              const item = menu.items.find(
+                (candidate) =>
+                  entry.id === 'all' ||
+                  (entry.id === 'more' ? !candidate.category : candidate.category?.id === entry.id),
+              );
+              return (
+                <button
+                  type="button"
+                  key={entry.id}
+                  aria-pressed={category === entry.id}
+                  onClick={() => navigate(entry.id)}
+                >
+                  {item ? (
+                    <GuestImage src={item.imageUrl} alt="" unavailable={copy.photoUnavailable} />
+                  ) : null}
+                  <span>{entry.name}</span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : presentation.design !== 'market' ? (
+          navigation
+        ) : null}
+      </div>
       <div className={presentation.design === 'market' ? 'guest-market-layout' : undefined}>
         {presentation.design === 'market' ? navigation : null}
         <div className="guest-menu-results">
           <header className="guest-menu-results__heading">
             <div>
-              <h2>{selectedCategory?.name ?? copy.menu}</h2>
+              <h2>{category === 'more' ? copy.more : (selectedCategory?.name ?? copy.menu)}</h2>
               {selectedCategory?.description ? <p>{selectedCategory.description}</p> : null}
             </div>
             <span role="status">
@@ -193,6 +302,9 @@ export function MenuBrowser({
                   {copy.clearSearch}
                 </button>
               ) : null}
+              <a className="secondary-button" href={menuFilterHref(menu.language, [], [])}>
+                {copy.resetMenu}
+              </a>
             </div>
           ) : presentation.design === 'spotlight' && focused ? (
             <>

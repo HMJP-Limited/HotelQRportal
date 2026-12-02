@@ -14,6 +14,7 @@ import type { OwnerSection } from './navigation-data.js';
 import './access-studio.css';
 
 export const accessPages = [
+  ['access/groups', 'Staff Access Groups', Users],
   ['access/security', 'Account Security', ShieldCheck],
   ['access/staff', 'Staff Management', Users],
   ['access/cards', 'Badge & PIN · ID Cards', BadgeCheck],

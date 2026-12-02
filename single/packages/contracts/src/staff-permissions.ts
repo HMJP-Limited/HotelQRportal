@@ -1,0 +1,338 @@
+/** Staff navigation policy, shared by the staff portal and QR Admin access reference.
+ * This describes page visibility, not a replacement for scoped API authorization.
+ */
+export const STAFF_ACCESS_GROUPS = [
+  {
+    role: 'group_admin',
+    name: 'Hotel owner',
+    label: 'Hotel administrator',
+    category: 'Administration',
+    description: 'Hotel-wide oversight, configuration, staff access and approvals.',
+    scope:
+      'Owned hotel / property group. Owner access requires an assignment without an outlet restriction.',
+  },
+  {
+    role: 'property_admin',
+    name: 'Property administrator',
+    label: 'Property administrator',
+    category: 'Administration',
+    description: 'Property operations, catalogue, finance and management approvals.',
+    scope: 'Assigned property and any outlet restrictions on the assignment.',
+  },
+  {
+    role: 'manager',
+    name: 'Shift manager',
+    label: 'Shift manager',
+    category: 'Operations',
+    description: 'Live service, kitchen, delivery, shifts and expense submissions.',
+    scope: 'Assigned properties / outlets; approval and step-up requirements still apply.',
+  },
+  {
+    role: 'kitchen',
+    name: 'Kitchen team',
+    label: 'Kitchen team',
+    category: 'Operations',
+    description: 'Accept and prepare orders, update item progress and availability.',
+    scope: 'Assigned properties / outlets and station filters.',
+  },
+  {
+    role: 'bar',
+    name: 'Bar team',
+    label: 'Bar team',
+    category: 'Operations',
+    description: 'View kitchen tickets, update preparation items and mark items unavailable.',
+    scope: 'Assigned properties / outlets; whole-order acceptance and progression are restricted.',
+  },
+  {
+    role: 'runner',
+    name: 'Service runner',
+    label: 'Service runner',
+    category: 'Service',
+    description: 'Claim deliveries, record delivery progress, proof and exceptions.',
+    scope: 'Assigned properties / outlets; delivery ownership and approval checks still apply.',
+  },
+  {
+    role: 'waiter',
+    name: 'Service team',
+    label: 'Service team',
+    category: 'Service',
+    description: 'Use the delivery queue and record collection and delivery progress.',
+    scope: 'Assigned properties / outlets; proof uploads and delivery exceptions are restricted.',
+  },
+  {
+    role: 'front_desk',
+    name: 'Front desk',
+    label: 'Front desk',
+    category: 'Service',
+    description:
+      'Take guest orders, view service activity and manage personal account security. Additional cash-desk and table-transfer permissions exist at API level.',
+    scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
+  },
+] as const;
+export type StaffAccessRole = (typeof STAFF_ACCESS_GROUPS)[number]['role'];
+export type StaffRoleAssignment = { role: string; propertyId: string; outletId?: string | null };
+export type StaffAccessIdentity = { roles: StaffRoleAssignment[] };
+export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
+  user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
+export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
+  isStaffHotelOwner(user) || user.roles.some((r) => roles.includes(r.role));
+const operators = ['manager', 'property_admin'] as const;
+export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', ...operators] as const;
+export const STAFF_PORTAL_PAGES = [
+  {
+    to: '/',
+    label: 'Overview',
+    description: 'Service activity and your workspace',
+    icon: 'overview',
+    group: 'Operations',
+    roles: [],
+  },
+  {
+    to: '/assisted-orders',
+    label: 'Place an order',
+    description: 'Take an order for a guest',
+    icon: 'menu',
+    group: 'Operations',
+    roles: ASSISTED_ORDER_ROLES,
+  },
+  {
+    to: '/kds',
+    label: 'Kitchen',
+    description: 'Tickets, preparation and availability',
+    icon: 'kitchen',
+    group: 'Operations',
+    roles: ['kitchen', 'bar', ...operators],
+  },
+  {
+    to: '/runner',
+    label: 'Runner',
+    description: 'Ready orders and deliveries',
+    icon: 'runner',
+    group: 'Operations',
+    roles: ['runner', 'waiter', 'manager'],
+  },
+  {
+    to: '/manager',
+    label: 'Manager',
+    description: 'Live service, actions and shifts',
+    icon: 'manager',
+    group: 'Operations',
+    roles: operators,
+  },
+  {
+    to: '/finance',
+    label: 'Finance',
+    description: 'Expenses, budgets and business days',
+    icon: 'finance',
+    group: 'Operations',
+    roles: operators,
+  },
+  {
+    to: '/management/outlets',
+    label: 'Outlet Management',
+    description: 'Manage service outlets',
+    icon: 'outlets',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/destinations',
+    label: 'Destinations',
+    description: 'Rooms, tables and directions',
+    icon: 'destinations',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/dishes',
+    label: 'All Products',
+    description: 'Every product, image and stock setting',
+    icon: 'products',
+    group: 'Product Catalogue',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/catalogue/red',
+    label: 'Red Menu',
+    description: 'Red Menu products, prices and stock',
+    icon: 'menu',
+    group: 'Product Catalogue',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/catalogue/blue',
+    label: 'Blue Menu',
+    description: 'Blue Menu products, prices and stock',
+    icon: 'menu',
+    group: 'Product Catalogue',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/catalogue/other',
+    label: 'Other Products',
+    description: 'Products outside the imported menus',
+    icon: 'products',
+    group: 'Product Catalogue',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/outlet-menu',
+    label: 'Outlet Menus',
+    description: 'Outlet prices and availability',
+    icon: 'menu',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/restaurant',
+    label: 'Restaurant setup',
+    description: 'Service and restaurant configuration',
+    icon: 'setup',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/qr-cards',
+    label: 'Print QR Cards',
+    description: 'Create and export guest QR cards',
+    icon: 'qr',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/reports',
+    label: 'My Reports',
+    description: 'Reports explicitly shared with your account',
+    icon: 'reports',
+    group: 'Operations',
+    roles: ['manager', 'property_admin'],
+  },
+  {
+    to: '/security',
+    label: 'My account security',
+    description: 'Password, passkeys, PIN and sessions',
+    icon: 'security',
+    group: 'Account',
+    roles: [],
+  },
+] as const;
+export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
+export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
+  !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
+  return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
+}
+/** The exact API role lists are checked against controller metadata in API tests.
+ * Owner overrides are applied by RolesGuard, followed by resource scope checks.
+ */
+export const STAFF_ACTION_ACCESS = [
+  {
+    id: 'acceptOrder',
+    controller: 'staff',
+    label: 'Accept / reject whole orders',
+    roles: ['kitchen', 'manager'],
+    note: 'Bar and property administrator roles alone cannot accept or reject whole orders.',
+  },
+  {
+    id: 'advanceStatus',
+    controller: 'staff',
+    label: 'Advance whole-order preparation',
+    roles: ['kitchen', 'manager'],
+    note: 'Item preparation has a separate permission.',
+  },
+  {
+    id: 'updateItemStatus',
+    controller: 'staff',
+    label: 'Update preparation items',
+    roles: ['kitchen', 'bar', 'manager'],
+    note: 'Subject to the assigned outlet and preparation workflow.',
+  },
+  {
+    id: 'mark86',
+    controller: 'staff',
+    label: 'Mark menu items unavailable',
+    roles: ['kitchen', 'bar', 'manager'],
+    note: 'Availability changes are scoped to authorized outlets.',
+  },
+  {
+    id: 'pauseOutlet',
+    controller: 'staff',
+    label: 'Pause / resume outlet ordering',
+    roles: ['manager', 'property_admin'],
+    note: 'Pausing requires a reason.',
+  },
+  {
+    id: 'claimOrder',
+    controller: 'staff',
+    label: 'Claim and progress deliveries',
+    roles: ['runner', 'waiter', 'manager'],
+    note: 'Delivery ownership and valid order transitions still apply.',
+  },
+  {
+    id: 'createDeliveryProofUpload',
+    controller: 'staff',
+    label: 'Upload delivery proof',
+    roles: ['runner', 'manager', 'property_admin', 'group_admin'],
+    note: 'An API permission; the Runner page is not available to property administrators alone.',
+  },
+  {
+    id: 'markDeliveryException',
+    controller: 'staff',
+    label: 'Record delivery exceptions',
+    roles: ['runner', 'manager', 'property_admin', 'group_admin'],
+    note: 'Exception type, claim ownership and approval rules still apply.',
+  },
+  {
+    id: 'requestAction',
+    controller: 'manager',
+    label: 'Request refund / void / comp',
+    roles: ['manager', 'property_admin', 'group_admin'],
+    note: 'A request is not an approval. Step-up authentication and approval thresholds can apply.',
+  },
+  {
+    id: 'approve',
+    controller: 'manager',
+    label: 'Approve manager actions',
+    roles: ['property_admin', 'group_admin'],
+    note: 'Step-up authentication, approval thresholds and separation-of-duty rules still apply.',
+  },
+  {
+    id: 'createExpense',
+    controller: 'finance',
+    label: 'Create and submit expenses',
+    roles: ['manager', 'property_admin', 'group_admin'],
+    note: 'Draft / submission workflow; approval is separate.',
+  },
+  {
+    id: 'decideExpense',
+    controller: 'finance',
+    label: 'Approve / reject expenses',
+    roles: ['property_admin', 'group_admin'],
+    note: 'Subject to finance approval rules and scope.',
+  },
+  {
+    id: 'createBudget',
+    controller: 'finance',
+    label: 'Manage budgets and recurring costs',
+    roles: ['property_admin', 'group_admin'],
+    note: 'Managers can view budgets and recurring expenses, but cannot configure them.',
+  },
+  {
+    id: 'openDay',
+    controller: 'finance',
+    label: 'Open a cash business day',
+    roles: ['front_desk', 'manager', 'property_admin', 'group_admin'],
+    note: 'Front desk has this API permission; its staff menu does not expose the Finance page.',
+  },
+  {
+    id: 'closeDay',
+    controller: 'finance',
+    label: 'Close a cash business day',
+    roles: ['manager', 'property_admin', 'group_admin'],
+    note: 'Requires the business-day close workflow.',
+  },
+] as const;
+export const canPerformStaffAction = (
+  user: StaffAccessIdentity,
+  action: (typeof STAFF_ACTION_ACCESS)[number],
+) => hasStaffAccessRole(user, ...action.roles);

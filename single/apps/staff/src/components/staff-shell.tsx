@@ -1,3 +1,4 @@
+import { ReportInbox } from '@hotelqr/report-ui';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -318,6 +319,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             </div>
           </div>
           <div className="staff-topbar__actions">
+            {hasStaffRole(user, 'manager', 'property_admin') && (
+              <ReportInbox request={api} hrefBase="/reports" />
+            )}
             <span
               className={online ? 'staff-connection' : 'staff-connection is-offline'}
               aria-live="polite"

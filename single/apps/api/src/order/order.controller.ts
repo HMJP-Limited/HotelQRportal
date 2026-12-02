@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
   Res,
 } from '@nestjs/common';
@@ -18,6 +19,7 @@ import {
   IdempotencyKeySchema,
   OrderReviewInputSchema,
   PlaceOrderInputSchema,
+  ReceiptPaperSchema,
 } from '@hotelqr/contracts';
 import type { AddTipInput, OrderReviewInput, PlaceOrderInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -58,12 +60,16 @@ export class OrderController {
     @GuestSession() session: GuestSessionData,
     @Param('id') id: string,
     @Res() reply: FastifyReply,
+    @Query('paper') paper?: string,
   ) {
-    const pdf = await this.orderService.getReceiptPdf(id, session.id);
+    const parsed = ReceiptPaperSchema.optional().safeParse(paper);
+    if (!parsed.success) throw new BadRequestException('Choose a supported receipt paper size');
+    const pdf = await this.orderService.getReceiptPdf(id, session.id, parsed.data);
     reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(pdf.bytes));
   }
 

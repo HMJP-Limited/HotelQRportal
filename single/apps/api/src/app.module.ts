@@ -37,6 +37,7 @@ import { IntegrationConfigModule } from './integrations/integration-config.modul
 import { PrinterModule } from './printer/printer.module.js';
 import { RestaurantModule } from './restaurant/restaurant.module.js';
 import { FinanceModule } from './finance/finance.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { SuperAdminModule } from './superadmin/superadmin.module.js';
 
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -105,6 +106,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     // Sprint M-4
     ManagerModule,
     WorkersModule,
+    ReportsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

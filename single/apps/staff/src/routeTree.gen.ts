@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivateRouteImport } from './routes/activate'
+import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as FinanceRouteImport } from './routes/finance'
@@ -18,6 +19,7 @@ import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
@@ -53,6 +55,11 @@ const ActivateRoute = ActivateRouteImport.update({
   path: '/activate',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AssistedOrdersRoute = AssistedOrdersRouteImport.update({
+  id: '/assisted-orders',
+  path: '/assisted-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuditRoute = AuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -86,6 +93,11 @@ const ManagerRoute = ManagerRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportsRoute = ReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RestaurantRoute = RestaurantRouteImport.update({
@@ -213,6 +225,7 @@ const ManagementCatalogueRedRoute = ManagementCatalogueRedRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/assisted-orders': typeof AssistedOrdersRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -220,6 +233,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
@@ -248,6 +262,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/assisted-orders': typeof AssistedOrdersRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -255,6 +270,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
@@ -284,6 +300,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/assisted-orders': typeof AssistedOrdersRoute
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -291,6 +308,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/privacy': typeof PrivacyRoute
+  '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
@@ -321,6 +339,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/activate'
+    | '/assisted-orders'
     | '/audit'
     | '/catalog'
     | '/finance'
@@ -328,6 +347,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
@@ -356,6 +376,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/activate'
+    | '/assisted-orders'
     | '/audit'
     | '/catalog'
     | '/finance'
@@ -363,6 +384,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
@@ -391,6 +413,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/activate'
+    | '/assisted-orders'
     | '/audit'
     | '/catalog'
     | '/finance'
@@ -398,6 +421,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/privacy'
+    | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
@@ -427,6 +451,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivateRoute: typeof ActivateRoute
+  AssistedOrdersRoute: typeof AssistedOrdersRoute
   AuditRoute: typeof AuditRoute
   CatalogRoute: typeof CatalogRoute
   FinanceRoute: typeof FinanceRoute
@@ -434,6 +459,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
   PrivacyRoute: typeof PrivacyRoute
+  ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
   SecurityRoute: typeof SecurityRoute
@@ -474,6 +500,13 @@ declare module '@tanstack/react-router' {
       path: '/activate'
       fullPath: '/activate'
       preLoaderRoute: typeof ActivateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assisted-orders': {
+      id: '/assisted-orders'
+      path: '/assisted-orders'
+      fullPath: '/assisted-orders'
+      preLoaderRoute: typeof AssistedOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/audit': {
@@ -523,6 +556,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reports': {
+      id: '/reports'
+      path: '/reports'
+      fullPath: '/reports'
+      preLoaderRoute: typeof ReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/restaurant': {
@@ -699,6 +739,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivateRoute: ActivateRoute,
+  AssistedOrdersRoute: AssistedOrdersRoute,
   AuditRoute: AuditRoute,
   CatalogRoute: CatalogRoute,
   FinanceRoute: FinanceRoute,
@@ -706,6 +747,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
   PrivacyRoute: PrivacyRoute,
+  ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
   SecurityRoute: SecurityRoute,

@@ -1,4 +1,27 @@
 import {
+  SaveNotificationTemplateSchema,
+  PreviewNotificationTemplateSchema,
+  SaveNotificationRuleSchema,
+  NotificationHistoryQuerySchema,
+  NotificationRetrySchema,
+} from './schemas/notification-centre.js';
+import {
+  SaveSmsChannelSchema,
+  SmsTestSchema,
+  SmsVerifySchema,
+  EmailConnectionTestSchema,
+} from './schemas/notification-settings.js';
+import {
+  ReportGenerateSchema,
+  ReportScheduleSchema,
+  ReportScheduleUpdateSchema,
+  ReportQuerySchema,
+  ReportRecipientSchema,
+  ReportEmailSchema,
+  ReportVerificationSchema,
+  ReportWebhookSchema,
+} from './schemas/reports.js';
+import {
   StaffIdIssueSchema,
   StaffIdExportSchema,
   StaffBadgePinSchema,
@@ -9,6 +32,7 @@ import {
 import { UpdateStaffAuthAppearanceSchema } from './schemas/staff-auth-theme.js';
 import {
   PublicAuthBrandingSchema,
+  PublicGuestAppearanceSchema,
   BrandAssetKindSchema,
   BrandAssetUploadSchema,
   BrandRevisionSchema,
@@ -94,6 +118,7 @@ import {
   RotateQrBatchSchema,
   SyncRoomStaySchema,
   UpdateMenuItemSchema,
+  ProductWorkspaceUpdateSchema,
   UpdateOutletMenuItemSchema,
   UpdateOutletSchema,
   UpdatePropertySchema,
@@ -215,6 +240,20 @@ const LoyaltyAccountResponseSchema = z.object({
 
 registry.registerPath({
   method: 'get',
+  path: '/api/v1/admin/menu-items/{id}/history',
+  tags: ['admin'],
+  summary: 'Read the latest 100 product and outlet change audit entries',
+  security: adminSecurity,
+  request: { params: idParams },
+  responses: {
+    200: { description: 'Product change history, newest first' },
+    403: { description: 'Out of role scope' },
+    404: { description: 'Product not found' },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
   path: '/api/v1/auth/branding',
   tags: ['Auth'],
   summary: 'Public hotel logos and browser identity for authentication pages',
@@ -222,6 +261,19 @@ registry.registerPath({
     200: {
       description: 'Only the configured hotel public brand assets',
       content: { 'application/json': { schema: PublicAuthBrandingSchema } },
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/auth/guest-appearance',
+  tags: ['auth'],
+  summary: 'Public hotel default guest design and branding, without outlet overrides or staff data',
+  responses: {
+    200: {
+      description: 'Public guest appearance',
+      content: { 'application/json': { schema: PublicGuestAppearanceSchema } },
     },
   },
 });
@@ -1463,6 +1515,13 @@ for (const definition of [
     summary: 'Create reviewed translation version',
   },
   {
+    method: 'put' as const,
+    path: '/api/v1/admin/product-workspace',
+    schema: ProductWorkspaceUpdateSchema,
+    summary:
+      'Atomically update product defaults, assignments and outlet settings with revision checks',
+  },
+  {
     method: 'post' as const,
     path: '/api/v1/admin/outlet-menu',
     schema: BindOutletMenuItemSchema,
@@ -2558,6 +2617,355 @@ staffAccessOperation(
   'Change an own-card PIN using its current PIN; revoke sessions',
   ChangeOwnBadgePinSchema,
 );
+
+// Reporting uses authenticated streams, immutable versions and property-scoped grants.
+function reportOperation(
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete',
+  path: string,
+  summary: string,
+  body?: z.ZodTypeAny,
+  query?: z.ZodTypeAny,
+) {
+  const full = '/api/v1/reports' + path;
+  registry.registerPath({
+    method,
+    path: full,
+    summary,
+    tags: ['Reports'],
+    security: [{ staffBearer: [] }],
+    request: {
+      ...(body ? { body: { content: { 'application/json': { schema: body } } } } : {}),
+      ...(query ? { query: query as any } : {}),
+      ...(path.includes('{id}') ? { params: z.object({ id: z.string().uuid() }) } : {}),
+      ...(path.includes('{propertyId}')
+        ? { params: z.object({ propertyId: z.string().uuid() }) }
+        : {}),
+      ...(path === '/runs' || path.endsWith('/regenerate')
+        ? { headers: z.object({ 'idempotency-key': z.string().min(16).max(120).optional() }) }
+        : {}),
+    },
+    responses: {
+      200: { description: 'Scoped result or private authenticated export stream' },
+      201: { description: 'Durable report request or settings saved' },
+      400: { description: 'Invalid input' },
+      401: { description: 'Authentication required' },
+      403: { description: 'Report pack or outlet access not granted' },
+      409: { description: 'Revision, verification, lifecycle or idempotency conflict' },
+      503: { description: 'Private storage or email temporarily unavailable' },
+    },
+  });
+}
+reportOperation('get', '/meta', 'Owner report packs, properties and storage readiness');
+reportOperation('get', '/runs', 'Search owner report library', undefined, ReportQuerySchema);
+reportOperation(
+  'get',
+  '/my',
+  'Reports available under the staff member’s explicit current grants',
+  undefined,
+  ReportQuerySchema,
+);
+reportOperation(
+  'post',
+  '/runs',
+  'Queue a report using a required idempotency-key header',
+  ReportGenerateSchema,
+);
+reportOperation('get', '/runs/{id}', 'Read report metadata and bounded preview');
+registry.registerPath({
+  method: 'get',
+  path: '/api/v1/reports/runs/{id}/download/{format}',
+  summary: 'Download a private PDF/XLSX/CSV/JSON/ZIP; optional dataset CSV',
+  tags: ['Reports'],
+  security: [{ staffBearer: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+      format: z.enum(['pdf', 'xlsx', 'csv', 'json', 'zip']),
+    }),
+    query: z.object({ dataset: z.string().optional() }),
+  },
+  responses: {
+    200: { description: 'Authenticated no-store attachment; report checksum verified' },
+    403: { description: 'Access revoked' },
+    409: { description: 'Report is unavailable or expired' },
+  },
+});
+reportOperation(
+  'post',
+  '/runs/{id}/regenerate',
+  'Queue an immutable corrected revision',
+  z.object({ reason: z.string().min(8).max(500) }),
+);
+reportOperation('post', '/runs/{id}/retry', 'Retry failed generation');
+reportOperation('post', '/runs/{id}/cancel', 'Cancel generation and pending deliveries');
+reportOperation(
+  'patch',
+  '/runs/{id}/hold',
+  'Set or release a retention hold',
+  z.object({ hold: z.boolean(), reason: z.string().min(8).max(500) }),
+);
+reportOperation(
+  'get',
+  '/schedules',
+  'List owner schedules',
+  undefined,
+  z.object({ propertyId: z.string().uuid().optional() }),
+);
+reportOperation(
+  'post',
+  '/schedules/preview',
+  'Preview the next three calendar periods and deliveries',
+  ReportScheduleSchema,
+);
+reportOperation(
+  'post',
+  '/schedules',
+  'Create one of the six calendar schedules',
+  ReportScheduleSchema,
+);
+reportOperation(
+  'put',
+  '/schedules/{id}',
+  'Update schedule with optimistic revision control',
+  ReportScheduleUpdateSchema,
+);
+reportOperation(
+  'post',
+  '/schedules/{id}/pause',
+  'Pause even when recipients or email are unavailable',
+  z.object({ revision: z.number().int() }),
+);
+reportOperation(
+  'delete',
+  '/schedules/{id}',
+  'Delete a paused schedule without deleting report history',
+  z.object({ revision: z.number().int() }),
+);
+reportOperation(
+  'get',
+  '/properties/{propertyId}/recipients',
+  'List recipient permissions and eligible active staff',
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/recipients',
+  'Grant scoped report access and notification channels',
+  ReportRecipientSchema,
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/recipients/self',
+  'Create the owner’s recipient record',
+);
+reportOperation('delete', '/recipients/{id}', 'Revoke access and cancel pending deliveries');
+reportOperation(
+  'post',
+  '/recipients/{id}/suppression',
+  'Suppress or restore email with an audited reason',
+  z.object({ suppressed: z.boolean(), reason: z.string().min(8).max(500) }),
+);
+reportOperation(
+  'post',
+  '/recipients/{id}/verification',
+  'Send an address-bound recipient verification code',
+);
+reportOperation(
+  'post',
+  '/recipients/{id}/verify',
+  'Verify own recipient email',
+  ReportVerificationSchema,
+);
+reportOperation(
+  'patch',
+  '/recipients/{id}/preferences',
+  'Change own report notification preferences',
+  z.object({ emailEnabled: z.boolean(), inAppEnabled: z.boolean() }),
+);
+reportOperation(
+  'get',
+  '/properties/{propertyId}/channel',
+  'Read redacted email and private storage status',
+);
+reportOperation(
+  'put',
+  '/properties/{propertyId}/channel',
+  'Save encrypted SMTP configuration',
+  ReportEmailSchema,
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/channel/test',
+  'Send a connection test to the owner account email',
+  EmailConnectionTestSchema,
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/channel/verify',
+  'Confirm receipt of the connection test',
+  ReportVerificationSchema,
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/channel/webhook-secret',
+  'Rotate the signed email-event adapter secret',
+);
+reportOperation(
+  'post',
+  '/properties/{propertyId}/storage/test',
+  'Verify private encrypted put/get/delete',
+);
+reportOperation(
+  'get',
+  '/deliveries',
+  'Search channel delivery history',
+  undefined,
+  ReportQuerySchema,
+);
+reportOperation(
+  'post',
+  '/deliveries/{id}/retry',
+  'Retry after explicitly acknowledging ambiguous SMTP duplication',
+  z.object({ acknowledgeUnknown: z.boolean() }),
+);
+reportOperation('get', '/inbox', 'Current user’s authorized report notifications and preferences');
+reportOperation('post', '/inbox/read', 'Mark own report notifications as read');
+reportOperation('post', '/inbox/{id}/read', 'Mark one own notification as read');
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/reports/email-events/{propertyId}',
+  tags: ['Reports'],
+  summary:
+    'Receive adapter-signed delivered/bounced/complained events with five-minute replay protection',
+  request: {
+    params: z.object({ propertyId: z.string().uuid() }),
+    headers: z.object({ 'x-hotelqr-report-signature': z.string() }),
+    body: { content: { 'application/json': { schema: ReportWebhookSchema } } },
+  },
+  responses: {
+    201: { description: 'Event accepted or already processed' },
+    403: { description: 'Invalid or expired signature' },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/reports/provider-events/{propertyId}/{provider}',
+  tags: ['Reports'],
+  summary: 'Receive Resend raw-body Svix signatures or Brevo Bearer-authenticated delivery events',
+  request: {
+    params: z.object({ propertyId: z.string().uuid(), provider: z.enum(['resend', 'brevo']) }),
+    headers: z.object({
+      authorization: z.string().optional(),
+      'svix-id': z.string().optional(),
+      'svix-timestamp': z.string().optional(),
+      'svix-signature': z.string().optional(),
+    }),
+    body: { content: { 'application/json': { schema: z.record(z.string(), z.unknown()) } } },
+  },
+  responses: {
+    200: { description: 'Event received or already processed' },
+    403: { description: 'Invalid signature or provider authentication' },
+  },
+});
+
+for (const [method, suffix, schema, summary] of [
+  ['get', '', undefined, 'Read public SMS configuration; credentials are never returned'],
+  ['put', '', SaveSmsChannelSchema, 'Save encrypted SMS settings with revision checks'],
+  ['post', '/test', SmsTestSchema, 'Send an owner-requested SMS receipt verification'],
+  ['post', '/verify', SmsVerifySchema, 'Confirm SMS receipt before enabling delivery'],
+] as const)
+  registry.registerPath({
+    method,
+    path: '/api/v1/admin/properties/{id}/notifications/sms' + suffix,
+    tags: ['Notifications'],
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ id: z.string().uuid() }),
+      ...(schema ? { body: { content: { 'application/json': { schema } } } } : {}),
+    },
+    summary,
+    responses: {
+      200: { description: 'SMS settings or verification result' },
+      400: { description: 'Invalid or unverified connection' },
+      403: { description: 'Hotel owner access required' },
+      409: { description: 'Settings revision conflict or test cooldown' },
+    },
+  });
+
+for (const [method, suffix, schema, summary] of [
+  [
+    'get',
+    'catalogue',
+    undefined,
+    'List supported notification events, staff email recipients and push readiness',
+  ],
+  ['get', 'templates', undefined, 'Read locale-specific system defaults and published templates'],
+  [
+    'put',
+    'templates',
+    SaveNotificationTemplateSchema,
+    'Publish a notification template with revision checks',
+  ],
+  [
+    'post',
+    'templates/preview',
+    PreviewNotificationTemplateSchema,
+    'Preview a draft using fictional data without sending',
+  ],
+  [
+    'post',
+    'templates/reset',
+    SaveNotificationTemplateSchema,
+    'Restore the system template with an audited new revision',
+  ],
+  ['get', 'rules', undefined, 'Read event-to-channel routing and verified staff recipients'],
+  [
+    'put',
+    'rules',
+    SaveNotificationRuleSchema,
+    'Save an audited event rule with optimistic revision checks',
+  ],
+  ['get', 'history', undefined, 'Page the unified email, SMS and push delivery ledger'],
+  [
+    'get',
+    'history/{delivery}',
+    undefined,
+    'Inspect a scoped delivery and retained encrypted snapshot',
+  ],
+  [
+    'post',
+    'history/{delivery}/retry',
+    NotificationRetrySchema,
+    'Retry an eligible delivery after duplicate-risk acknowledgement',
+  ],
+] as const)
+  registry.registerPath({
+    method,
+    path: '/api/v1/admin/properties/{id}/notifications/' + suffix,
+    tags: ['Notifications'],
+    summary,
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({
+        id: z.string().uuid(),
+        ...(suffix.includes('{delivery}')
+          ? { delivery: z.string().regex(/^[nr]:[a-f0-9-]{36}$/) }
+          : {}),
+      }),
+      ...(suffix === 'history' ? { query: NotificationHistoryQuerySchema } : {}),
+      ...(schema ? { body: { content: { 'application/json': { schema } } } } : {}),
+    },
+    responses: {
+      200: { description: 'Notification centre result' },
+      400: { description: 'Invalid template, routing or filter input' },
+      403: { description: 'Hotel owner access required' },
+      404: { description: 'Scoped resource not found' },
+      409: {
+        description:
+          'Revision conflict, ineligible retry or duplicate-risk acknowledgement required',
+      },
+    },
+  });
 
 export const openApiDocument = new OpenApiGeneratorV3(registry.definitions).generateDocument({
   openapi: '3.0.3',

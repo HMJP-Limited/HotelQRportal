@@ -19,7 +19,7 @@ test('gallery shows real lazy-loaded artwork and distinguishes active design fro
     if (r.url().includes('/qr-design/preview')) requests.push(r.url());
   });
   await page.goto(route);
-  await expect(page.getByRole('radio')).toHaveCount(15);
+  await expect(page.getByRole('radio')).toHaveCount(25);
   await expect(
     page.getByRole('img', { name: 'Signature Evergreen room card preview', exact: true }),
   ).toBeVisible();
@@ -91,9 +91,65 @@ test('search and quick filters find active and selected designs without changing
   await page.getByRole('searchbox', { name: 'Find a QR card design' }).fill('no matching card');
   await expect(page.getByRole('heading', { name: 'No matching designs' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear design search' }).click();
-  await expect(page.getByRole('radio')).toHaveCount(15);
+  await expect(page.getByRole('radio')).toHaveCount(25);
   await expect(page.getByRole('radio', { name: /15\. Palm Pavilion/ })).toBeChecked();
   expect(f.attempts).toHaveLength(0);
+});
+
+test('classic collection exposes all ten additions without changing the active original design', async ({
+  page,
+}) => {
+  const f = await studioFixture(page);
+  f.state.design = 'palm_pavilion';
+  await page.goto(route);
+  await expect(page.getByRole('radio', { name: /15\. Palm Pavilion/ })).toBeChecked();
+  await expect(page.locator('.qr-printing__overview')).toContainText('25');
+  const collection = page.getByRole('combobox', { name: 'Design collection' });
+  await collection.selectOption('classic');
+  await expect(page.getByRole('radio')).toHaveCount(10);
+  for (const name of [
+    '16. Imperial Crest',
+    '17. Porcelain Court',
+    '18. Regency Ribbon',
+    '19. Royal Meridian',
+    '20. Heritage Ledger',
+    '21. Pearl Salon',
+    '22. Botanical Conservatory',
+    '23. Grand Colonnade',
+    '24. Onyx Atelier',
+    '25. Silk Residence',
+  ]) {
+    const choice = page.getByRole('radio', { name: new RegExp('^' + name.replace('.', '\\.')) });
+    await expect(choice).toHaveCount(1);
+  }
+  await page.getByRole('radio', { name: /22\. Botanical Conservatory/ }).check();
+  await expect(page.locator('.qr-printing__selection')).toContainText(
+    'Currently active: Palm Pavilion',
+  );
+  await page.getByLabel('Preview destination', { exact: true }).selectOption('table');
+  await expect(
+    page.getByRole('img', { name: 'Botanical Conservatory table card preview', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('img', { name: 'Botanical Conservatory table card preview', exact: true }),
+  ).toHaveAttribute('height', '594');
+  await printTab(page).click();
+  await expect(page.getByRole('tabpanel', { name: 'Print & export' })).toContainText('6,993 px');
+  await designTab(page).click();
+  expect(f.attempts).toHaveLength(0);
+  await collection.selectOption('original');
+  await expect(page.getByRole('radio')).toHaveCount(15);
+  await expect(page.getByRole('radio', { name: /15\. Palm Pavilion/ })).not.toBeChecked();
+  await expect(page.locator('.qr-printing__overview')).toContainText('Palm Pavilion');
+  await collection.selectOption('classic');
+  await expect(page.getByRole('radio', { name: /22\. Botanical Conservatory/ })).toBeChecked();
+  await save(page).click();
+  await expect(page.locator('.studio-success')).toContainText('Active QR design saved');
+  expect(f.attempts[0].body).toEqual({ design: 'botanical_conservatory', expectedRevision: 0 });
+  await printTab(page).click();
+  await expect(page.getByRole('tabpanel', { name: 'Print & export' })).toContainText('7,016 px');
+  await page.reload();
+  await expect(page.getByRole('radio', { name: /22\. Botanical Conservatory/ })).toBeChecked();
 });
 
 test('saving disables duplicate requests and retains the selected design during activation', async ({
@@ -150,7 +206,7 @@ test('unavailable settings offer recovery and never show a fabricated active des
   await expect(page.locator('.qr-printing__overview')).toHaveCount(0);
   f.failRead(false);
   await page.getByRole('button', { name: 'Retry design settings' }).click();
-  await expect(page.getByRole('radio')).toHaveCount(15);
+  await expect(page.getByRole('radio')).toHaveCount(25);
   await expect(page.locator('.qr-printing__overview')).toContainText('Signature Evergreen');
   expect(f.attempts).toHaveLength(0);
 });
@@ -202,9 +258,10 @@ test('both printing sections and preview fit desktop tablet phone and landscape 
   ]) {
     await page.setViewportSize({ width, height });
     await designTab(page).click();
-    await page.getByRole('radio', { name: /3\. Midnight Brass/ }).check();
+    await page.getByRole('radio', { name: /22\. Botanical Conservatory/ }).check();
     for (const control of [
       page.getByLabel('Preview destination', { exact: true }),
+      page.getByRole('combobox', { name: 'Design collection' }),
       page.getByRole('searchbox', { name: 'Find a QR card design' }),
     ]) {
       await control.focus();
@@ -220,7 +277,7 @@ test('both printing sections and preview fit desktop tablet phone and landscape 
         .toBe(true);
     }
     await expect(
-      page.getByRole('img', { name: 'Midnight Brass room card preview', exact: true }),
+      page.getByRole('img', { name: 'Botanical Conservatory room card preview', exact: true }),
     ).toBeVisible();
     await expect(page.locator('.qr-printing__preview')).toBeVisible();
     expect(

@@ -25,7 +25,7 @@ import { usePolicyEditor } from './policy-editor.js';
 import { PolicyCard, PolicyConflict, PolicyForm, PolicySaveBar, PolicyScope } from './policy-ui.js';
 import { AdminDialog } from './dialog.js';
 
-type Policy = { standard: AllergenStandard; tags: AllergenTag[] };
+type Policy = { enabled: boolean; standard: AllergenStandard; tags: AllergenTag[] };
 export const allergenLabels: Record<AllergenTag, string> = {
   gluten: 'Gluten',
   crustaceans: 'Crustaceans',
@@ -53,16 +53,19 @@ const standards = {
   },
 } as const;
 const read = (property: Property): Policy => ({
+  enabled: property.allergensEnabled !== false,
   standard: property.allergenStandard,
   tags: [...property.allergenTags],
 });
 const equal = (a: Policy, b: Policy) =>
+  a.enabled === b.enabled &&
   a.standard === b.standard &&
   a.tags.length === b.tags.length &&
   a.tags.every((tag) => b.tags.includes(tag));
 const patch = (result: unknown, submitted: Policy): Partial<Property> => {
   const parsed = result && typeof result === 'object' ? (result as Partial<Property>) : {};
   return {
+    allergensEnabled: parsed.allergensEnabled ?? submitted.enabled,
     allergenStandard: parsed.allergenStandard ?? submitted.standard,
     allergenTags: parsed.allergenTags ?? submitted.tags,
   };
@@ -93,6 +96,7 @@ export function AllergenSettings() {
   function select(standard: AllergenStandard) {
     if (draft.standard === 'custom') remembered.current = draft.tags;
     editor.change({
+      ...draft,
       standard,
       tags:
         standard === 'eu14'
@@ -140,7 +144,9 @@ export function AllergenSettings() {
                 : 'Complete preset · selection locked'}
             </p>
           </div>
-          <span className="policy-badge">{saved.tags.length} included</span>
+          <span className="policy-badge">
+            {saved.enabled ? 'Feature enabled' : 'Feature disabled'}
+          </span>
         </section>
         <section className="policy-stat">
           <ListChecks aria-hidden="true" />
@@ -186,6 +192,23 @@ export function AllergenSettings() {
           </div>
         )}
         <fieldset className="policy-fields" disabled={busy}>
+          <section className="policy-card">
+            <label className="policy-check">
+              <input
+                type="checkbox"
+                checked={draft.enabled}
+                onChange={(event) =>
+                  editor.change({ ...draft, enabled: event.currentTarget.checked })
+                }
+              />
+              Enable the hotel allergen feature
+            </label>
+            <p>
+              When disabled, guest allergen information, filtering, conflict checks, confirmations
+              and allergy chat are disabled across this hotel. Saved allergen data and exclusions
+              are retained for reactivation.
+            </p>
+          </section>
           <div className="policy-layout">
             <div className="policy-sections">
               <PolicyCard
@@ -343,7 +366,8 @@ export function AllergenSettings() {
                 <h2>{standards[saved.standard].title}</h2>
                 <p>
                   {saved.tags.length} structured{' '}
-                  {saved.tags.length === 1 ? 'allergen' : 'allergens'} enabled
+                  {saved.tags.length === 1 ? 'allergen' : 'allergens'} saved · feature{' '}
+                  {saved.enabled ? 'enabled' : 'disabled'}
                 </p>
                 <div className="policy-chips">
                   {saved.tags.map((tag) => (

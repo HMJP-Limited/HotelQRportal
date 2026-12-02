@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import sharp from 'sharp';
 import { QR_CARD_DESIGNS, QR_IMAGE_EXPORT, QR_PAPER_SIZES } from '@hotelqr/contracts';
-import { buildQrSvg, rasterizeQrSvg, renderQrImage } from './qr-artwork.js';
+import { buildQrArtwork, buildQrSvg, rasterizeQrSvg, renderQrImage } from './qr-artwork.js';
 import { buildQrPdf } from './qr-pdf.js';
 
 describe('QR production artwork', () => {
@@ -21,8 +21,10 @@ describe('QR production artwork', () => {
   it.each(QR_CARD_DESIGNS)(
     'renders $name offline as SVG and full-resolution PNG/JPEG',
     async ({ id }) => {
-      const svg = await buildQrSvg(card, brand, id);
-      expect(svg).toContain('viewBox="0 0 420 592"');
+      const { svg, width, height } = await buildQrArtwork(card, brand, id);
+      expect(width).toBe(420);
+      expect(height).toBe(QR_CARD_DESIGNS.findIndex((design) => design.id === id) < 15 ? 592 : 594);
+      expect(svg).toContain(`viewBox="0 0 ${width} ${height}"`);
       expect(svg).not.toMatch(/<script|<text|@font-face|(?:href|src)=/);
       const png = await rasterizeQrSvg(svg, 840);
       expect(png.subarray(1, 4).toString()).toBe('PNG');
@@ -31,7 +33,10 @@ describe('QR production artwork', () => {
         expect(metadata).toMatchObject({
           format,
           width: QR_IMAGE_EXPORT.width,
-          height: QR_IMAGE_EXPORT.height,
+          height:
+            height === 592
+              ? QR_IMAGE_EXPORT.height
+              : Math.round((QR_IMAGE_EXPORT.width * height) / width),
           density: QR_IMAGE_EXPORT.dpi,
           hasAlpha: false,
         });

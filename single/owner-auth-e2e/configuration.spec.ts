@@ -162,7 +162,7 @@ test('feature search and area filters make the full hub easy to browse', async (
   await page.getByRole('button', { name: 'Clear configuration search' }).click();
   await page.getByRole('button', { name: 'Payments', exact: true }).click();
   await expect(features.locator('.config-group')).toHaveCount(1);
-  await expect(features.locator('.config-group-links > a')).toHaveCount(4);
+  await expect(features.locator('.config-group-links > a')).toHaveCount(8);
   await page.getByLabel('Search configuration features').fill('not-a-real-feature');
   await expect(
     page.getByRole('heading', { name: 'No matching configuration features' }),
@@ -311,7 +311,7 @@ test('feature cards, search, counters and guide fit phone, tablet, landscape and
       `${width}px page overflow`,
     ).toBe(true);
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-configuration-hub/configuration-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`configuration-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.getByRole('button', { name: 'Setup guide', exact: true }).click();

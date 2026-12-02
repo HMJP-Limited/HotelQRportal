@@ -1,0 +1,44 @@
+import { NotificationCoreModule } from '../notification/notification-core.module.js';
+import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { AuthModule } from '../auth/auth.module.js';
+import { AuditModule } from '../audit/audit.module.js';
+import { ReportsController } from './reports.controller.js';
+import { ReportsService } from './reports.service.js';
+import { ReportPermissions } from './report-permissions.js';
+import { ReportStorage, ReportCrypto } from './report-storage.js';
+import { ReportMail } from './report-mail.js';
+import { ReportRenderer } from './report-renderer.js';
+import {
+  ReportJobs,
+  ReportTickProcessor,
+  ReportGenerationProcessor,
+  ReportDeliveryProcessor,
+} from './report-jobs.js';
+@Module({
+  imports: [
+    NotificationCoreModule,
+    AuthModule,
+    AuditModule,
+    BullModule.registerQueue(
+      { name: 'reports-tick' },
+      { name: 'report-generation' },
+      { name: 'report-delivery' },
+    ),
+  ],
+  controllers: [ReportsController],
+  exports: [ReportsService],
+  providers: [
+    ReportsService,
+    ReportPermissions,
+    ReportCrypto,
+    ReportStorage,
+    ReportMail,
+    ReportRenderer,
+    ReportJobs,
+    ReportTickProcessor,
+    ReportGenerationProcessor,
+    ReportDeliveryProcessor,
+  ],
+})
+export class ReportsModule {}

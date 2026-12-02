@@ -70,14 +70,28 @@ export class AllergyChatService {
   }
 
   private async requireGuestOrder(orderId: string, guestSessionId: string) {
-    const order = await this.prisma.order.findFirst({ where: { id: orderId, guestSessionId } });
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, guestSessionId },
+      include: { property: { select: { allergensEnabled: true } } },
+    });
     if (!order) throw new NotFoundException('Order not found');
+    if (order.property?.allergensEnabled === false)
+      throw new ConflictException({
+        error: { code: 'ALLERGENS_DISABLED', message: 'The hotel allergen feature is disabled' },
+      });
     return order;
   }
 
   private async requireOrder(orderId: string) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { property: { select: { allergensEnabled: true } } },
+    });
     if (!order) throw new NotFoundException('Order not found');
+    if (order.property?.allergensEnabled === false)
+      throw new ConflictException({
+        error: { code: 'ALLERGENS_DISABLED', message: 'The hotel allergen feature is disabled' },
+      });
     return order;
   }
 

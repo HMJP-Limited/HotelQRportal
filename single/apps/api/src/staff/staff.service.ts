@@ -5,6 +5,7 @@ import type { DeliveryExceptionInput } from '@hotelqr/contracts';
 import { OrderService } from '../order/order.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { AuditService } from '../audit/audit.service.js';
+import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { NotificationService } from '../notification/notification.service.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
@@ -57,7 +58,13 @@ export class StaffService {
   async getWaiterBoard(outletId: string) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { id: true, propertyId: true, nameI18n: true, isAcceptingOrders: true },
+      select: {
+        id: true,
+        propertyId: true,
+        nameI18n: true,
+        isAcceptingOrders: true,
+        property: { select: { allergensEnabled: true } },
+      },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const [orders, tables, requests] = await Promise.all([
@@ -119,7 +126,15 @@ export class StaffService {
         orderBy: { createdAt: 'asc' },
       }),
     ]);
-    return { outlet, orders, tables, requests, generatedAt: new Date().toISOString() };
+    return {
+      outlet,
+      orders: orders.map((order) =>
+        this.allergenView(order, outlet.property?.allergensEnabled !== false),
+      ),
+      tables,
+      requests,
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   // ─── Kitchen KDS (FR-KT-001..010) ───
@@ -128,11 +143,11 @@ export class StaffService {
   async getKdsTickets(outletId: string, actor?: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { propertyId: true },
+      select: { propertyId: true, property: { select: { allergensEnabled: true } } },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
-    return this.prisma.order.findMany({
+    const tickets = await this.prisma.order.findMany({
       where: {
         outletId,
         isSynthetic: false,
@@ -162,6 +177,9 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    return tickets.map((ticket) =>
+      this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+    );
   }
 
   async setDaypartOverride(outletId: string, daypart: string, expiresAtValue: string) {
@@ -213,10 +231,6 @@ export class StaffService {
         orderId,
         etaSeconds: dbOrder.deliveryEtaSeconds ?? 0,
       });
-      void this.notifications.sendSmsToGuest(
-        dbOrder.guestSessionId,
-        `Order ${dbOrder.number} confirmed. Estimated time ${Math.ceil((dbOrder.deliveryEtaSeconds ?? 0) / 60)} minutes.`,
-      );
     }
 
     if (dbOrder) this.realtime.emitOrderUpdated(dbOrder.outletId, order);
@@ -278,10 +292,6 @@ export class StaffService {
           dbOrder.propertyId,
           dbOrder.outletId,
           { orderId, status: 'cancelled', revision: dbOrder.revision },
-        );
-        void this.notifications.sendSmsToGuest(
-          dbOrder.guestSessionId,
-          `Order ${dbOrder.number} could not be fulfilled: ${reason}`,
         );
       }
     }
@@ -348,18 +358,6 @@ export class StaffService {
         include: { items: true },
       });
       this.realtime.emitTicketReady(order.outletId, readyTicket);
-      if (order.guestSessionId) {
-        void this.notifications.sendSmsToGuest(
-          order.guestSessionId,
-          `Order ${order.number} is ready for delivery.`,
-        );
-        void this.notifications.sendPushNotification(order.guestSessionId, {
-          title: 'Your order is ready',
-          body: 'The kitchen has finished preparing your order.',
-          orderId,
-          type: 'order.ready',
-        });
-      }
     }
     if (order) this.realtime.emitOrderUpdated(order.outletId, result);
 
@@ -533,7 +531,7 @@ export class StaffService {
     const now = new Date();
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
-      select: { propertyId: true },
+      select: { propertyId: true, property: { select: { allergensEnabled: true } } },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const [tickets, shifts] = await Promise.all([
@@ -595,6 +593,7 @@ export class StaffService {
     }
 
     return tickets
+      .map((ticket) => this.allergenView(ticket, outlet.property?.allergensEnabled !== false))
       .map((ticket) => ({
         ...ticket,
         routeGroup: this.routeKey(ticket),
@@ -616,6 +615,26 @@ export class StaffService {
       .map((ticket, index) => ({ ...ticket, routeRank: index + 1 }));
   }
 
+  private allergenView<T extends { items: Array<{ menuItemSnapshot: Prisma.JsonValue }> }>(
+    ticket: T,
+    enabled: boolean,
+  ) {
+    return {
+      ...ticket,
+      allergensEnabled: enabled,
+      items: enabled
+        ? ticket.items
+        : ticket.items.map((item) => ({
+            ...item,
+            menuItemSnapshot: {
+              ...(item.menuItemSnapshot as Prisma.JsonObject),
+              allergenTags: [],
+              allergenAcknowledgements: [],
+            },
+          })),
+    };
+  }
+
   private routeKey(ticket: {
     room: { floor: string | null; section: string | null } | null;
     table: { section: string | null } | null;
@@ -630,6 +649,10 @@ export class StaffService {
   }
 
   async getReplacementItems(outletId: string) {
+    const outlet = await this.prisma.outlet.findUnique({
+      where: { id: outletId },
+      select: { property: { select: { allergensEnabled: true } } },
+    });
     const items = await this.prisma.outletMenuItem.findMany({
       where: {
         outletId,
@@ -645,7 +668,7 @@ export class StaffService {
       return {
         id: item.id,
         name: names.en ?? Object.values(names)[0] ?? 'Menu item',
-        allergenTags: item.menuItem.allergenTags,
+        allergenTags: outlet?.property.allergensEnabled === false ? [] : item.menuItem.allergenTags,
       };
     });
   }
@@ -698,16 +721,6 @@ export class StaffService {
         revision: order.revision,
       });
       this.realtime.emitRunnerAtDoor(order.guestSessionId, { orderId });
-      void this.notifications.sendSmsToGuest(
-        order.guestSessionId,
-        `Order ${order.number} is on the way. Your runner is approaching.`,
-      );
-      void this.notifications.sendPushNotification(order.guestSessionId, {
-        title: 'Your order is on the way',
-        body: 'Your runner is approaching.',
-        orderId,
-        type: 'runner.at_door',
-      });
     }
     return result;
   }
@@ -733,12 +746,6 @@ export class StaffService {
         orderId,
         status: 'delivered',
         revision: order.revision,
-      });
-      void this.notifications.sendPushNotification(order.guestSessionId, {
-        title: 'Order delivered',
-        body: 'Thank you. You can now add a tip from your order tracker.',
-        orderId,
-        type: 'tip.prompt',
       });
     }
 
@@ -782,7 +789,7 @@ export class StaffService {
   ) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      include: { items: true },
+      include: { items: true, property: { select: { allergensEnabled: true } } },
     });
     if (!order || !['ready', 'out_for_delivery', 'partial_void'].includes(order.status)) {
       throw new BadRequestException('Delivery exceptions require an active runner ticket');
@@ -825,7 +832,8 @@ export class StaffService {
       }
       const acknowledgements = new Set(input.allergenAcknowledgements);
       const unacknowledged = substitute.menuItem.allergenTags.filter(
-        (allergen) => !acknowledgements.has(allergen as never),
+        (allergen) =>
+          order.property?.allergensEnabled !== false && !acknowledgements.has(allergen as never),
       );
       if (unacknowledged.length) {
         throw new BadRequestException({
@@ -842,9 +850,11 @@ export class StaffService {
         name: names.en ?? Object.values(names)[0] ?? 'Replacement item',
         priceMinor: substitute.priceMinor,
         currency: substitute.currency,
-        allergenTags: substitute.menuItem.allergenTags,
+        allergenTags:
+          order.property?.allergensEnabled === false ? [] : substitute.menuItem.allergenTags,
         dietaryTags: substitute.menuItem.dietaryTags,
-        allergenAcknowledgements: input.allergenAcknowledgements,
+        allergenAcknowledgements:
+          order.property?.allergensEnabled === false ? [] : input.allergenAcknowledgements,
       };
     }
 
@@ -937,15 +947,6 @@ export class StaffService {
         updatedOrder.outletId,
         { orderId, status: updatedOrder.status, revision: updatedOrder.revision },
       );
-      void this.notifications.sendPushNotification(updatedOrder.guestSessionId, {
-        title: input.type === 'missing' ? 'Order adjustment' : 'Item substituted',
-        body:
-          input.type === 'missing'
-            ? 'A missing item was removed and the related charge is being refunded.'
-            : 'Your runner recorded an agreed replacement item.',
-        orderId,
-        type: `delivery.${input.type}`,
-      });
     }
     await this.audit.log({
       actorId,
@@ -1031,9 +1032,18 @@ export class StaffService {
           await this.pms.postFolio(exception.orderId);
         }
       }
-      return await this.prisma.deliveryException.update({
-        where: { id },
-        data: { status: 'completed', executionError: null, completedAt: new Date() },
+      return await this.prisma.$transaction(async (tx) => {
+        const result = await tx.deliveryException.update({
+          where: { id },
+          data: { status: 'completed', executionError: null, completedAt: new Date() },
+        });
+        await enqueueOrderNotification(
+          tx,
+          exception.order,
+          'delivery-exception:' + exception.id,
+          exception.type === 'missing' ? 'delivery.missing' : 'delivery.substituted',
+        );
+        return result;
       });
     } catch (error) {
       await this.prisma.deliveryException.update({

@@ -299,6 +299,7 @@ export class CartService {
               include: {
                 menuItem: {
                   include: {
+                    modifierGroups: { include: { options: true } },
                     translations: {
                       where: { status: 'approved' },
                       orderBy: { version: 'desc' },
@@ -337,11 +338,38 @@ export class CartService {
         outletMenuItemId: item.outletMenuItemId,
         quantity: item.quantity,
         selectedModifiers: item.selectedModifiers,
+        allergenTags:
+          cart.outlet.property.allergensEnabled === false
+            ? []
+            : item.outletMenuItem.menuItem.allergenTags,
+        allergenDisclosure:
+          cart.outlet.property.allergensEnabled === false
+            ? null
+            : translatedDisclosure(
+                item.outletMenuItem.menuItem.translations,
+                cart.guestSession.deviceLanguage,
+              ),
+        modifierGroups: item.outletMenuItem.menuItem.modifierGroups.map((group) => ({
+          id: group.id,
+          name: localisedName(group.nameI18n, cart.guestSession.deviceLanguage),
+          type: group.type,
+          min: group.min,
+          max: group.max,
+          options: group.options.map((option) => ({
+            id: option.id,
+            name: localisedName(option.nameI18n, cart.guestSession.deviceLanguage),
+            priceDeltaMinor: String(option.priceDeltaMinor),
+            allergenTags:
+              cart.outlet.property.allergensEnabled === false ? [] : option.allergenTags,
+          })),
+        })),
         notes: item.notes,
-        allergenAcknowledgements: item.allergenAcknowledgements,
+        allergenAcknowledgements:
+          cart.outlet.property.allergensEnabled === false ? [] : item.allergenAcknowledgements,
         unitPriceMinor: String(item.unitPriceMinor),
         linePriceMinor: String(item.linePriceMinor),
-        allergenConflictWarnings: item.allergenWarnings,
+        allergenConflictWarnings:
+          cart.outlet.property.allergensEnabled === false ? [] : item.allergenWarnings,
       })),
       totals: this.pricing.computeTotals(
         cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
@@ -443,7 +471,11 @@ export class CartService {
     }
 
     const conflicts = [...selectedAllergens]
-      .filter((tag) => preferences.allergenExclusions.includes(tag as never))
+      .filter(
+        (tag) =>
+          menuItem.outlet.property.allergensEnabled !== false &&
+          preferences.allergenExclusions.includes(tag as never),
+      )
       .sort();
     const acknowledgementSet = new Set(acknowledgements);
     const accepted = conflicts.filter((tag) => acknowledgementSet.has(tag));
@@ -510,5 +542,17 @@ function translatedName(translations: Array<{ language: string; name: string }>,
     translations.find((translation) => translation.language === language)?.name ??
     translations.find((translation) => translation.language === language.split('-')[0])?.name ??
     translations.find((translation) => translation.language === 'en')?.name
+  );
+}
+
+function translatedDisclosure(
+  translations: { language: string; allergenDisclosure: string | null }[],
+  language: string,
+) {
+  return (
+    (
+      translations.find((value) => value.language === language) ??
+      translations.find((value) => value.language === 'en')
+    )?.allergenDisclosure ?? null
   );
 }

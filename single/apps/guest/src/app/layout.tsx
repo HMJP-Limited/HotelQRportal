@@ -9,21 +9,33 @@ import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
 import { guestPropertyContext } from './lib/api';
 import { guestBrandContext } from './lib/brand-context';
+import { guestPublicBrandFor, guestPublicAppearance } from './lib/public-branding';
 import { PwaRegistrar } from './pwa-registrar';
 import './guest-designs.css';
+import './guest-entry.css';
+import './guest-menu.css';
+import './guest-item.css';
+import './guest-cart.css';
+import './guest-checkout.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const context = await guestBrandContext();
+  const publicBrand = await guestPublicBrandFor(context);
   const identity = context?.branding.brandKit;
-  const title = identity?.displayName ?? context?.propertyName ?? 'Hotel QR Ordering';
+  const title =
+    identity?.displayName ?? context?.propertyName ?? publicBrand?.hotelName ?? 'Hotel QR Ordering';
+  const icon =
+    publicBrand?.faviconUrl ??
+    context?.branding.faviconUrl ??
+    publicBrand?.iconUrl ??
+    context?.branding.iconUrl;
+  const apple = publicBrand?.iconUrl ?? context?.branding.iconUrl ?? icon;
   return {
     title,
     description: identity?.tagline || 'Scan. Order. Enjoy.',
     manifest: '/brand-manifest',
     appleWebApp: { capable: true, title, statusBarStyle: 'black-translucent' },
-    ...(context?.branding.iconUrl
-      ? { icons: { icon: context.branding.iconUrl, apple: context.branding.iconUrl } }
-      : {}),
+    ...(icon ? { icons: { icon, apple: apple ?? icon } } : {}),
   };
 }
 
@@ -45,9 +57,22 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       // An expired session is handled by the destination page; retain the safe default theme here.
     }
   }
-  const presentation = context?.presentation ?? GuestPresentationSchema.parse({});
+  const appearance = context ? null : await guestPublicAppearance();
+  let presentation =
+    context?.presentation ??
+    GuestPresentationSchema.parse({
+      design: appearance?.design,
+      colourMode: appearance?.colourMode,
+      density: appearance?.density,
+    });
+  if (preview.success)
+    presentation = { ...presentation, design: preview.data, colourMode: 'preset' };
+  const headingFont = context?.branding.brandKit?.headingFont ?? appearance?.headingFont;
+  const bodyFont = context?.branding.brandKit?.bodyFont ?? appearance?.bodyFont;
   const palette =
-    presentation.colourMode === 'preset' ? GUEST_DESIGNS[presentation.design] : context?.branding;
+    presentation.colourMode === 'preset'
+      ? GUEST_DESIGNS[presentation.design]
+      : (context?.branding ?? appearance?.palette);
   const style = palette
     ? ({
         '--brand': palette.primaryColor,
@@ -57,31 +82,31 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         '--surface': palette.surfaceColor,
         '--guest-image-fit': presentation.imageFit,
         '--brand-heading-font':
-          context?.branding.brandKit?.headingFont === 'inter'
+          headingFont === 'inter'
             ? '"Brand Inter", system-ui, sans-serif'
-            : context?.branding.brandKit?.headingFont
+            : headingFont
               ? '"Brand Cormorant Garamond", Georgia, serif'
               : undefined,
         '--brand-body-font':
-          context?.branding.brandKit?.bodyFont === 'cormorant_garamond'
+          bodyFont === 'cormorant_garamond'
             ? '"Brand Cormorant Garamond", Georgia, serif'
-            : context?.branding.brandKit?.bodyFont
+            : bodyFont
               ? '"Brand Inter", system-ui, sans-serif'
               : undefined,
       } as CSSProperties)
     : undefined;
   return (
     <html
-      lang={context?.locale ?? 'en'}
-      dir={textDirection(context?.locale ?? 'en')}
+      lang={context?.locale ?? appearance?.locale ?? 'en'}
+      dir={textDirection(context?.locale ?? appearance?.locale ?? 'en')}
       style={style}
-      data-guest-design={context ? presentation.design : undefined}
+      data-guest-design={presentation.design}
       data-guest-density={presentation.density}
       data-guest-image-aspect={presentation.imageAspect}
     >
       <body>
         <PwaRegistrar />
-        {context && preview.success ? (
+        {(context || appearance) && preview.success ? (
           <aside className="guest-preview-banner" aria-label="Design preview">
             <span>Preview: {GUEST_DESIGNS[preview.data].name}</span>
             <a href="/designs">All 10 designs</a>

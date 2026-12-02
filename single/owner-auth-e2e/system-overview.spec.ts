@@ -243,7 +243,7 @@ test('layout fits all screen sizes and meets dashboard accessibility checks', as
       el.scrollLeft = el.scrollWidth;
     });
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-system-overview/overview-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`overview-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.locator('.sys-table-scroll').evaluate((el) => {

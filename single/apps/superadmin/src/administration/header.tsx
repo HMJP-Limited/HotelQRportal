@@ -14,6 +14,8 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
+import { ReportInbox } from '@hotelqr/report-ui';
+import { ownerApi } from '../api.js';
 import { navigationGroups, workspaceItems, type OwnerSection } from './navigation-data.js';
 
 interface HeaderActivity {
@@ -212,6 +214,7 @@ export function OwnerHeader({
         </nav>
       </div>
       <div className="owner-header__actions">
+        <ReportInbox request={ownerApi} hrefBase="/reports/library" />
         <span
           className={`owner-header__sync${refreshError || !online ? ' is-warning' : ''}`}
           role="status"

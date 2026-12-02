@@ -8,6 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type {
+  AssistedDraft,
+  AssistedPlacement,
   GuestDietaryPreferences,
   OrderReviewInput,
   PlaceOrderInput,
@@ -18,8 +20,17 @@ import {
   reserveOrderStock,
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
-import { buildReceiptPdf } from './receipt-pdf.js';
-import { createHash } from 'node:crypto';
+import { enqueueOrderNotification } from '../notification/notification-outbox.js';
+import { buildReceiptPdf, type ReceiptPaper } from './receipt-pdf.js';
+import {
+  BrandIdentitySchema,
+  DEFAULT_RECEIPT_PRINT,
+  ReceiptPrintValuesSchema,
+} from '@hotelqr/contracts';
+import sharp from 'sharp';
+import { createHash, randomUUID } from 'node:crypto';
+import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
+import { assistedOutletScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -31,7 +42,7 @@ import { RoomChargeService } from '../pms/room-charge.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { PrinterService } from '../printer/printer.service.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
-import type { GuestSessionData } from '../common/decorators/request.decorators.js';
+import type { GuestSessionData, StaffUserData } from '../common/decorators/request.decorators.js';
 
 /** Valid order status transitions per 04-user-flows.md §3. */
 export const VALID_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -70,6 +81,7 @@ export class OrderService {
     @Optional() private readonly realtime?: RealtimeGateway,
     @Optional() private readonly loyalty?: LoyaltyService,
     @Optional() private readonly printers?: PrinterService,
+    @Optional() private readonly assistedPolicy?: AssistedPaymentPolicy,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
@@ -237,6 +249,7 @@ export class OrderService {
             revision: newRevision,
           },
         });
+        await enqueueOrderNotification(tx, { ...order, status: newStatus, revision: newRevision });
         if (newStatus === 'delivered') {
           await settleOrderStock(tx, orderId, 'fulfill', actorId);
           await this.loyalty?.awardOrder(tx, orderId);
@@ -364,11 +377,58 @@ export class OrderService {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
+        property: {
+          select: {
+            firsProviderConfig: { select: { mode: true } },
+            receiptPrintDesign: true,
+            receiptPrintPaper: true,
+            receiptPrintMarginMm: true,
+          },
+        },
         items: true,
         payments: true,
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
+    this.assertReceiptIssuable(order, guestSessionId);
+    return {
+      ...this.formatOrderResponse({
+        ...order,
+        firsRecords: order.firsRecords.filter(
+          (record) => record.invoiceRevision === order.financialRevision,
+        ),
+      }),
+      printing: this.receiptPrintValues(order.property),
+    };
+  }
+
+  private receiptPrintValues(property?: {
+    receiptPrintDesign?: string;
+    receiptPrintPaper?: string;
+    receiptPrintMarginMm?: number;
+  }) {
+    const parsed = ReceiptPrintValuesSchema.safeParse({
+      design: property?.receiptPrintDesign ?? DEFAULT_RECEIPT_PRINT.design,
+      paper: property?.receiptPrintPaper ?? DEFAULT_RECEIPT_PRINT.paper,
+      thermalMarginMm: property?.receiptPrintMarginMm ?? DEFAULT_RECEIPT_PRINT.thermalMarginMm,
+    });
+    return parsed.success ? parsed.data : DEFAULT_RECEIPT_PRINT;
+  }
+
+  private assertReceiptIssuable<
+    T extends {
+      guestSessionId: string | null;
+      status: string;
+      invoiceType: string;
+      financialRevision: number;
+      firsRecords: Array<{
+        status: string;
+        clearanceOverrideAt: Date | null;
+        invoiceRevision: number;
+      }>;
+      property?: { firsProviderConfig?: { mode: string } | null };
+    },
+  >(order: T | null, guestSessionId: string): asserts order is T {
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
     if (order.status === 'cart_pending') {
       throw new ConflictException({
@@ -380,10 +440,10 @@ export class OrderService {
     }
     const firs = order.firsRecords[0];
     if (
-      this.firsMode !== 'disabled' &&
+      (order.property?.firsProviderConfig?.mode ?? this.firsMode) !== 'disabled' &&
       order.invoiceType !== 'b2c' &&
-      firs?.status !== 'cleared' &&
-      !firs?.clearanceOverrideAt
+      (firs?.invoiceRevision !== order.financialRevision ||
+        (firs?.status !== 'cleared' && !firs?.clearanceOverrideAt))
     ) {
       throw new ConflictException({
         error: {
@@ -392,18 +452,130 @@ export class OrderService {
         },
       });
     }
-    return this.formatOrderResponse(order);
   }
 
-  async getReceiptPdf(orderId: string, guestSessionId: string) {
-    const receipt = await this.getReceipt(orderId, guestSessionId);
-    const order = await this.prisma.order.findUniqueOrThrow({
-      where: { id: orderId },
-      select: { property: { select: { name: true } } },
+  async getReceiptPdf(orderId: string, guestSessionId: string, paper?: ReceiptPaper) {
+    // Prisma relation includes can execute multiple statements: retain one financial snapshot.
+    const order = await this.prisma.$transaction(
+      (tx) =>
+        tx.order.findUnique({
+          where: { id: orderId },
+          include: {
+            property: {
+              include: {
+                brandAssets: { where: { kind: 'logo' } },
+                firsProviderConfig: { select: { mode: true } },
+              },
+            },
+            outlet: { select: { nameI18n: true } },
+            room: { select: { number: true } },
+            table: { select: { label: true } },
+            items: true,
+            payments: { orderBy: { createdAt: 'asc' } },
+            pmsPostings: { where: { status: 'posted' } },
+            firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+          },
+        }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    this.assertReceiptIssuable(order, guestSessionId);
+    const printing = this.receiptPrintValues(order.property);
+    const selectedPaper = paper ?? printing.paper;
+    const receipt = this.formatOrderResponse({
+      ...order,
+      firsRecords: order.firsRecords.filter(
+        (record) => record.invoiceRevision === order.financialRevision,
+      ),
     });
+    const brand = objectRecord(order.property.branding);
+    const identity = BrandIdentitySchema.safeParse({
+      displayName: order.property.name,
+      ...objectRecord((brand.brandKit ?? null) as Prisma.JsonValue),
+    });
+    const hotel = identity.success
+      ? identity.data
+      : BrandIdentitySchema.parse({ displayName: order.property.name });
+    let logo: Uint8Array | undefined;
+    const asset = order.property.brandAssets[0];
+    if (asset && asset.data.byteLength <= 2_000_000) {
+      try {
+        logo = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+          .resize({ width: 1200, withoutEnlargement: true })
+          .png()
+          .toBuffer();
+      } catch {
+        /* Use the hotel name when stored artwork is unreadable. */
+      }
+    }
     return {
-      bytes: await buildReceiptPdf(receipt, order.property.name),
-      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`,
+      bytes: await buildReceiptPdf(receipt, hotel.displayName, {
+        design: printing.design,
+        paper: selectedPaper,
+        thermalMarginMm: printing.thermalMarginMm,
+        hotel: {
+          address: hotel.address,
+          phone: hotel.phone,
+          email: hotel.email ?? undefined,
+          website: hotel.websiteUrl ?? undefined,
+          logo,
+        },
+        placedAt: order.placedAt,
+        timeZone: order.property.timeZone,
+        outlet: String(
+          objectRecord(order.outlet.nameI18n).en ??
+            Object.values(objectRecord(order.outlet.nameI18n))[0] ??
+            'Outlet',
+        ),
+        destination: order.room
+          ? `Room ${order.room.number}`
+          : order.table
+            ? `Table ${order.table.label}`
+            : 'Pickup',
+        paymentMethod: order.paymentMethod,
+        billing: { name: order.buyerName, tin: order.buyerTin, kind: order.invoiceType },
+        financialRevision: order.financialRevision,
+        firsSandbox: order.firsRecords.find(
+          (record) => record.invoiceRevision === order.financialRevision,
+        )?.sandbox,
+        firsRevisionPending:
+          order.firsRecords.length > 0 &&
+          !order.firsRecords.some((record) => record.invoiceRevision === order.financialRevision),
+        synthetic: order.isSynthetic,
+        postedToRoomMinor: String(
+          order.pmsPostings.reduce((sum, entry) => sum + entry.amountMinor, 0),
+        ),
+        items: order.items.map((item) => {
+          const snapshot = objectRecord(item.menuItemSnapshot);
+          const named = Array.isArray(snapshot.modifierDescriptions)
+            ? snapshot.modifierDescriptions.filter(
+                (value): value is string => typeof value === 'string',
+              )
+            : [];
+          const legacy = Array.isArray(snapshot.modifiers) ? snapshot.modifiers : [];
+          return {
+            id: item.id,
+            unitMinor: String(item.unitPriceMinor),
+            status: item.status,
+            notes: typeof snapshot.notes === 'string' ? snapshot.notes : undefined,
+            modifiers: named.length
+              ? named
+              : legacy.length
+                ? [`${legacy.length} selected option(s); historical labels unavailable`]
+                : [],
+          };
+        }),
+        payments: order.payments.map((entry) => ({
+          method: entry.method,
+          provider: entry.provider,
+          reference: entry.providerRef,
+          status: entry.status,
+          amountMinor: String(entry.amountMinor),
+          refundedMinor: String(entry.refundedAmountMinor ?? 0),
+          capturedAt: entry.capturedAt,
+          currency: entry.currency,
+        })),
+      }),
+      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
     };
   }
 
@@ -490,6 +662,146 @@ export class OrderService {
     });
   }
 
+  async assistedOrder(actor: StaffUserData, draft: AssistedDraft | AssistedPlacement) {
+    const placement = 'requestId' in draft ? draft : null;
+    const key = 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
+    const hash = canonicalHash(draft);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await this.prisma.$transaction(
+          async (tx) => {
+            const outlet = await tx.outlet.findFirst({
+              where: { ...assistedOutletScope(actor), id: draft.outletId },
+              select: { id: true, propertyId: true },
+            });
+            if (!outlet) throw new NotFoundException('Outlet unavailable');
+            const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
+            if (prior) {
+              this.assertRequestHash(prior.idempotencyRequestHash, hash);
+              return prior;
+            }
+            const dest = draft.destination;
+            const roomId = dest.kind === 'room' ? dest.id : null;
+            const tableId = dest.kind === 'table' ? dest.id : null;
+            if (
+              roomId &&
+              !(await tx.room.count({ where: { id: roomId, propertyId: outlet.propertyId } }))
+            )
+              throw new BadRequestException('Choose a room at this property');
+            if (tableId && !(await tx.table.count({ where: { id: tableId, outletId: outlet.id } })))
+              throw new BadRequestException('Choose a table at this outlet');
+            const method = draft.payment?.method ?? 'cash_on_delivery';
+            let stay: { stayId: string; verification: string } | undefined;
+            if (method !== 'cash_on_delivery') {
+              const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
+              if (method === 'card' && !allowed?.card)
+                throw new ConflictException('Card payments are unavailable at this outlet');
+              if (draft.payment?.method === 'room_charge') {
+                if (!allowed?.roomCharge || !roomId)
+                  throw new ConflictException('Room charges require an eligible room destination');
+                stay = await this.roomCharges.assistedVerification(
+                  tx,
+                  roomId,
+                  actor.id,
+                  outlet.id,
+                  'checkoutId' in draft.payment ? draft.payment.checkoutId : placement!.requestId,
+                  canonicalHash(draft.items),
+                  draft.payment,
+                );
+              }
+            }
+            const ids = [...new Set(draft.items.map((item) => item.outletMenuItemId))];
+            if (
+              (await tx.outletMenuItem.count({
+                where: { id: { in: ids }, outletId: outlet.id },
+              })) !== ids.length
+            )
+              throw new BadRequestException('Choose items from this outlet');
+            if (
+              draft.items.reduce((sum, item) => sum + item.quantity * item.unitPriceMinor, 0) >
+              2147483647
+            )
+              throw new BadRequestException('Order exceeds the supported total');
+            // Internal fulfilment context for existing kitchen, runner and receipt readers.
+            // No guest credential is issued for a staff-assisted order.
+            const context = await tx.guestSession.create({
+              data: {
+                outletId: outlet.id,
+                roomId,
+                tableId,
+                qrToken: 'staff-assisted',
+                signedTokenHash: canonicalHash(randomUUID()),
+              },
+            });
+            const cart = await tx.cart.create({
+              data: {
+                guestSessionId: context.id,
+                outletId: outlet.id,
+                items: {
+                  create: draft.items.map((item) => ({
+                    ...item,
+                    linePriceMinor: item.quantity * item.unitPriceMinor,
+                  })),
+                },
+              },
+            });
+            const order = await this.createOrder(
+              tx,
+              context.id,
+              {
+                cartId: cart.id,
+                paymentMethod: method,
+                scheduledFor: null,
+                buyer: null,
+                notify: null,
+                allergenAcknowledgements: [],
+                roomCharge: null,
+              },
+              key,
+              hash,
+              stay?.stayId ?? null,
+              {
+                actor,
+                expectedTotal: placement?.expectedTotalMinor,
+                verification: stay?.verification,
+              },
+            );
+            return order;
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
+        );
+        // Both dispatchers deduplicate by order ID, including retries after a disconnect.
+        const posting =
+          result.paymentMethod === 'room_charge'
+            ? await this.pmsService.postFolio(result.id)
+            : null;
+        if (result.status === 'placed') {
+          await this.realtime?.publishPlacedOrder(result.id);
+          await this.printers?.enqueueOrder(result.id);
+        }
+        const { id, number, totalMinor, currency } = result;
+        return {
+          id,
+          number,
+          totalMinor,
+          currency,
+          placedBy: actor.name,
+          paymentMethod: result.paymentMethod,
+          status: result.status,
+          folioPosted: Boolean(posting && 'status' in posting && posting.status === 'posted'),
+        };
+      } catch (error) {
+        if (error instanceof AssistedReview) return error.quote;
+        if (
+          attempt >= 4 ||
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          !['P2034', 'P2002'].includes(error.code)
+        )
+          throw error;
+      }
+    }
+  }
+
   private async createOrder(
     tx: Prisma.TransactionClient,
     guestSessionId: string,
@@ -497,6 +809,7 @@ export class OrderService {
     idempotencyKey: string,
     requestHash: string,
     verifiedStayId: string | null,
+    assisted?: { actor: StaffUserData; expectedTotal: number | undefined; verification?: string },
   ) {
     const duplicate = await tx.order.findUnique({
       where: { idempotencyKey },
@@ -607,7 +920,11 @@ export class OrderService {
         cartItem.selectedModifiers as SelectedModifier[],
       );
       const conflicts = [...new Set([...menuItem.menuItem.allergenTags, ...selected.allergens])]
-        .filter((tag) => preferences.allergenExclusions.includes(tag as never))
+        .filter(
+          (tag) =>
+            cart.outlet.property.allergensEnabled !== false &&
+            preferences.allergenExclusions.includes(tag as never),
+        )
         .sort();
       const storedAcknowledgements = new Set(cartItem.allergenAcknowledgements);
       if (
@@ -644,10 +961,25 @@ export class OrderService {
         menuItemSnapshot: {
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
           imageUrl: menuItem.menuItem.imageUrl,
-          allergenTags: menuItem.menuItem.allergenTags,
+          allergenTags:
+            cart.outlet.property.allergensEnabled === false ? [] : menuItem.menuItem.allergenTags,
           dietaryTags: menuItem.menuItem.dietaryTags,
           modifiers: cartItem.selectedModifiers,
-          allergenAcknowledgements: cartItem.allergenAcknowledgements,
+          modifierDescriptions: (cartItem.selectedModifiers as SelectedModifier[]).map(
+            (selected) => {
+              const group = menuItem.menuItem.modifierGroups.find(
+                (entry) => entry.id === selected.groupId,
+              )!;
+              const option = group.options.find((entry) => entry.id === selected.optionId)!;
+              const labels = objectRecord(option.nameI18n);
+              const label = labels[language] ?? labels[language.split('-')[0]!] ?? labels.en;
+              return `${selected.qty} × ${typeof label === 'string' ? label : 'Selected option'}`;
+            },
+          ),
+          allergenAcknowledgements:
+            cart.outlet.property.allergensEnabled === false
+              ? []
+              : cartItem.allergenAcknowledgements,
           price: cartItem.unitPriceMinor,
           costPriceMinor: menuItem.menuItem.costPriceMinor,
           costCurrency: cart.outlet.property.baseCurrency,
@@ -674,6 +1006,18 @@ export class OrderService {
       this.cartConflict('MAX_ORDER', `Maximum order is ${maxOrder} minor units`);
     }
 
+    if (assisted) {
+      if (Number(totals.total) > 2147483647)
+        throw new BadRequestException('Order exceeds the supported total');
+      if (assisted.expectedTotal === undefined)
+        throw new AssistedReview({
+          ...totals,
+          currency: cart.outlet.property.baseCurrency,
+          verification: assisted.verification,
+        });
+      if (Number(totals.total) !== assisted.expectedTotal)
+        this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
+    }
     const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
     await tx.$executeRaw(Prisma.sql`
       SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
@@ -747,8 +1091,9 @@ export class OrderService {
         orderId: order.id,
         fromStatus: null,
         toStatus: initialStatus,
-        actorType: 'guest',
-        actorId: guestSessionId,
+        actorType: assisted ? 'staff' : 'guest',
+        actorId: assisted?.actor.id ?? guestSessionId,
+        note: assisted ? 'Placed on behalf of guest by ' + assisted.actor.name : undefined,
         revision: 1,
       },
     });
@@ -1022,4 +1367,16 @@ function localDatePart(date: Date, timeZone: string) {
   const value = (type: Intl.DateTimeFormatPartTypes) =>
     parts.find((part) => part.type === type)?.value;
   return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+// Returning the review through a transaction rollback also discards its temporary cart and context.
+class AssistedReview extends Error {
+  constructor(
+    readonly quote: ReturnType<PricingService['computeTotals']> & {
+      currency: string;
+      verification?: string;
+    },
+  ) {
+    super('Review complete');
+  }
 }

@@ -33,6 +33,7 @@ grows large enough to justify a single shared cluster) lives at
 | 16  | [`16-staff-authentication.md`](16-staff-authentication.md)   | Four staff-auth themes, passkeys, shared-terminal badges, configuration, security invariants, and operations.           |
 | 17  | [`17-staff-management.md`](17-staff-management.md)           | Staff invitations, profiles, scoped roles, credential recovery, sessions, suspension, and offboarding.                  |
 | 18  | [`18-restaurant-operations.md`](18-restaurant-operations.md) | Independent waiter/kitchen/bar apps, menu categories, table operations, expenses, budgets, and cash closeout.           |
+| 19  | [`19-reporting-system.md`](19-reporting-system.md)           | Proposed scheduled reports, period definitions, report library, formats, delivery channels and release criteria.        |
 
 > **Drift maintenance.** The requirements, features, user flows, data model, API contracts,
 > and security baseline are substantially the same across both deployment variants; this

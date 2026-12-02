@@ -16,6 +16,7 @@ import type {
   ProviderWebhookEvent,
   PspAdapter,
 } from '../payment/psp.adapters.js';
+import { MenuService } from '../menu/menu.service.js';
 import { SessionService } from '../session/session.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
@@ -860,6 +861,71 @@ describe('M-2 allergen-safe cart → idempotent order → append-only ledger', (
     expect(session).toMatchObject({ notifyPhoneEnc: null, notifyPhonePurgeAt: null });
     expect(state).toMatchObject([{ scope: 'sms', granted: false, version: 'retention-expiry-v1' }]);
     expect(expiryRecords).toBe(1);
+  });
+
+  it('hotel-wide allergen off bypasses menu filtering, cart restrictions and checkout acknowledgements, then restores retained data', async () => {
+    await sessionService.updatePreferences(guestSessionId, {
+      allergenExclusions: ['milk', 'peanuts'],
+      dietaryRequirements: [],
+    });
+    await prisma.property.update({ where: { id: propertyId }, data: { allergensEnabled: false } });
+    const current = await cartService.addItem(guestSessionId, outletId, {
+      outletMenuItemId,
+      quantity: 1,
+      selectedModifiers: selectedModifiers(),
+      notes: null,
+      allergenAcknowledgements: [],
+    });
+    expect(current.items[0].allergenConflictWarnings).toEqual([]);
+    expect(
+      (await cartService.validateCart(current.cartId, guestSessionId))
+        .requiredAllergenAcknowledgements,
+    ).toEqual([]);
+    const menu = new MenuService(prisma, config);
+    const menuView = await menu.getOutletMenu(
+      {
+        id: guestSessionId,
+        propertyId,
+        outletId,
+        roomId: null,
+        tableId: null,
+        deviceLanguage: 'en',
+        displayCurrency: null,
+      },
+      'en',
+      ['peanuts'],
+    );
+    expect(menuView.items.find((item) => item.id === outletMenuItemId)?.allergenTags).toEqual([]);
+    const preferences = await sessionService.updatePreferences(guestSessionId, {
+      allergenExclusions: [],
+      dietaryRequirements: [],
+    });
+    expect(preferences.allergenExclusions).toEqual(['milk', 'peanuts']);
+    const placed = await orderService.placeOrder(
+      guestSessionId,
+      { ...placeInput([]), cartId: current.cartId, notify: null },
+      'allergens-off-' + marker,
+    );
+    const saved = await prisma.orderItem.findFirstOrThrow({ where: { orderId: placed.order.id } });
+    expect(saved.menuItemSnapshot).toMatchObject({
+      allergenTags: [],
+      allergenAcknowledgements: [],
+    });
+    expect(
+      (await prisma.menuItem.findUniqueOrThrow({ where: { id: menuItemId } })).allergenTags,
+    ).toEqual(['peanuts']);
+    await prisma.property.update({ where: { id: propertyId }, data: { allergensEnabled: true } });
+    await expect(
+      exceptionBody(() =>
+        cartService.addItem(guestSessionId, outletId, {
+          outletMenuItemId,
+          quantity: 1,
+          selectedModifiers: selectedModifiers(),
+          notes: null,
+          allergenAcknowledgements: [],
+        }),
+      ),
+    ).resolves.toMatchObject({ error: { code: 'ALLERGEN_ACK_REQUIRED' } });
   });
 
   afterAll(async () => {

@@ -1,6 +1,8 @@
 import { cookies } from 'next/headers';
 import { GUEST_DESIGNS, GuestDesignSchema, MenuResponseSchema } from '@hotelqr/contracts';
 import { guestApi, guestPropertyContext } from '../lib/api';
+import { GuestLogo } from '../components/guest-logo';
+import { guestPublicBranding, guestLogoBrand } from '../lib/public-branding';
 import { GuestImage } from '../components/guest-image';
 
 export const dynamic = 'force-dynamic';
@@ -8,6 +10,7 @@ export const dynamic = 'force-dynamic';
 export default async function DesignGallery() {
   const sid = (await cookies()).get('sid')?.value;
   const context = sid ? await guestPropertyContext(sid).catch(() => null) : null;
+  const brand = context ? await guestLogoBrand(context) : await guestPublicBranding();
   const menu = sid
     ? await guestApi('/menu', sid)
         .then((value) => MenuResponseSchema.parse(value))
@@ -21,6 +24,8 @@ export default async function DesignGallery() {
   return (
     <main className="guest-shell guest-design-gallery">
       <header>
+        {brand && <GuestLogo brand={brand} />}
+
         <span className="eyebrow eyebrow--dark">{context?.propertyName ?? 'HotelQR'}</span>
         <h1>Try all ten ordering designs</h1>
         <p>

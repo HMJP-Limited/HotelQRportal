@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { QR_CARD_DESIGNS, QrDesignPreviewSchema, QrDesignSettingsSchema } from '@hotelqr/contracts';
+import {
+  getQrArtworkSize,
+  QR_CARD_DESIGNS,
+  QrDesignPreviewSchema,
+  QrDesignSettingsSchema,
+} from '@hotelqr/contracts';
 import type { QrCardDesign } from '@hotelqr/contracts';
 import './qr-design-settings.css';
 
@@ -144,7 +149,7 @@ function Settings({ propertyId, request }: { propertyId: string; request: Reques
               <img
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.data.svg)}`}
                 width="420"
-                height="592"
+                height={getQrArtworkSize(selected).height}
                 alt={`${QR_CARD_DESIGNS.find((d) => d.id === selected)?.name} ${type} card preview`}
               />
             )}

@@ -1,10 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { EventEmitter, once } from 'node:events';
+import { createServer } from 'node:http';
 
 const appRequire = createRequire(new URL('../apps/mobile/package.json', import.meta.url));
 const expoRequire = createRequire(appRequire.resolve('expo/package.json'));
 const configRequire = createRequire(expoRequire.resolve('@expo/config/package.json'));
+const apiRequire = createRequire(new URL('../apps/api/package.json', import.meta.url));
+const socketRequire = createRequire(apiRequire.resolve('socket.io'));
 
 test('Expo config merges use the maintained implementation and reject prototype keys', () => {
   const factory = configRequire('deepmerge');
@@ -37,3 +41,55 @@ test('Lighthouse can load the maintained Chrome launcher API on the committed No
   assert.equal(typeof launcher.launch, 'function');
   assert.equal(typeof launcher.Launcher.getInstallations, 'function');
 });
+
+test('Engine.IO tolerates a reset on an unrelated upgrade request', async () => {
+  const { Server } = socketRequire('engine.io');
+  const http = createServer();
+  const engine = new Server();
+  engine.attach(http, { destroyUpgradeTimeout: 1 });
+  const socket = new EventEmitter();
+  socket.writable = false;
+  try {
+    http.emit('upgrade', { url: '/unrelated-upgrade', headers: {} }, socket, Buffer.alloc(0));
+    // GHSA-v775-f652-7rv6: this reset must not become an uncaught error event.
+    assert.doesNotThrow(() =>
+      socket.emit('error', Object.assign(new Error('connection reset'), { code: 'ECONNRESET' })),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  } finally {
+    engine.close();
+  }
+});
+
+test(
+  'Socket.IO retains websocket handshake and acknowledgement compatibility',
+  { timeout: 5000 },
+  async () => {
+    const { Server } = apiRequire('socket.io');
+    const { io: connect } = apiRequire('socket.io-client');
+    const http = createServer();
+    const server = new Server(http);
+    let client;
+    try {
+      server.on('connection', (socket) =>
+        socket.on('receipt-probe', (value, reply) => reply(value)),
+      );
+      http.listen(0, '127.0.0.1');
+      await once(http, 'listening');
+      client = connect(`http://127.0.0.1:${http.address().port}`, {
+        transports: ['websocket'],
+        reconnection: false,
+        timeout: 2000,
+      });
+      await Promise.race([
+        once(client, 'connect'),
+        once(client, 'connect_error').then(([error]) => Promise.reject(error)),
+      ]);
+      const reply = await client.timeout(2000).emitWithAck('receipt-probe', 'connection-ok');
+      assert.equal(reply, 'connection-ok');
+    } finally {
+      client?.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  },
+);

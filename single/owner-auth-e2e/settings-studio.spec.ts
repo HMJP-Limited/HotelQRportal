@@ -143,7 +143,7 @@ test('QR gallery preserves all designs, filters, real preview modes and activati
 }) => {
   const f = await studioFixture(page);
   await page.goto('/settings/qr-designs');
-  await expect(page.locator('.qr-design-choice')).toHaveCount(15);
+  await expect(page.locator('.qr-design-choice')).toHaveCount(25);
   await page.getByRole('searchbox', { name: 'Find a QR card design' }).fill('Midnight Brass');
   await expect(page.locator('.qr-design-choice')).toHaveCount(1);
   await page.getByRole('radio', { name: /3. Midnight Brass/ }).check();
@@ -359,7 +359,7 @@ for (const [path, title] of [
         await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
       await page.evaluate(() => scrollTo(0, 0));
       await page.screenshot({
-        path: `/srv/hotelqr-provisioning/20261110-settings-studio/${path}-${test.info().project.name}-${width}.png`,
+        path: test.info().outputPath(`${path}-${test.info().project.name}-${width}.png`),
         fullPage: width === 1440,
       });
     }

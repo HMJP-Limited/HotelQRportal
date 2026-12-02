@@ -248,7 +248,9 @@ export function KitchenTicket({
           )}
         </div>
       )}
-      {canSupport && <KitchenAllergyChat orderId={ticket.id} />}
+      {canSupport && ticket.allergensEnabled !== false && (
+        <KitchenAllergyChat orderId={ticket.id} />
+      )}
       <footer>
         {canAdvance ? (
           <>

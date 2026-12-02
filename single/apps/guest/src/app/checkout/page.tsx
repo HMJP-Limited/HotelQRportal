@@ -1,53 +1,56 @@
-import { CartResponseSchema } from '@hotelqr/contracts';
+import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { guestApi, guestPropertyContext } from '../lib/api';
-import { CartTotals } from '../cart/cart-totals';
-import { GuestImage } from '../components/guest-image';
+import { guestApi, GuestApiError, guestPropertyContext } from '../lib/api';
+import { guestLogoBrand } from '../lib/public-branding';
+import { GuestLogo } from '../components/guest-logo';
 import { GuestLocation } from '../components/guest-location';
-import { displayMoney } from '../lib/display-money';
+import { CheckoutSummary } from './order-summary';
 import { CheckoutForm } from './checkout-form';
-
 export const dynamic = 'force-dynamic';
-
 export default async function CheckoutPage() {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
-  const [cart, context] = await Promise.all([
-    guestApi('/cart', sid).then((value) => CartResponseSchema.parse(value)),
-    guestPropertyContext(sid),
-  ]);
-  if (cart.items.length === 0) redirect('/cart');
+  let cart, context;
+  try {
+    [cart, context] = await Promise.all([
+      guestApi('/cart', sid).then((value) => CartResponseSchema.parse(value)),
+      guestPropertyContext(sid),
+    ]);
+  } catch (error) {
+    if (error instanceof GuestApiError && error.status === 401) redirect('/');
+    throw error;
+  }
+  if (!cart.items.length) redirect('/cart');
+  const brand = await guestLogoBrand(context);
   return (
-    <main className="guest-shell commerce-shell">
-      <Link className="back-link" href="/cart">
-        ← Back to cart
-      </Link>
-      <header className="commerce-heading">
-        <span className="eyebrow eyebrow--dark">Review & confirm</span>
-        <h1>Checkout</h1>
+    <main
+      className="guest-shell commerce-shell guest-checkout"
+      lang={context.locale}
+      dir={textDirection(context.locale)}
+      data-sticky-checkout={context.presentation?.stickyBasket ?? true}
+    >
+      <header className="guest-checkout-header">
+        <Link className="back-link" href="/cart">
+          {context.locale === 'ar' ? '→' : '←'} Back to cart
+        </Link>
+        <GuestLogo brand={brand} />
+        <span>Review & confirm</span>
       </header>
-      <GuestLocation context={context} />
-      <details className="checkout-summary" open>
-        <summary>
-          Order summary ({cart.items.reduce((sum, item) => sum + item.quantity, 0)} items)
-        </summary>
-        {cart.items.map((item) => (
-          <div className="checkout-summary__line" key={item.id}>
-            <GuestImage src={item.imageUrl} alt={item.name} className="commerce-item-photo" />
-            <div>
-              <strong>
-                {item.quantity} × {item.name}
-              </strong>
-              {item.notes ? <small>{item.notes}</small> : null}
-            </div>
-            <strong>{displayMoney(item.linePriceMinor, context)}</strong>
-          </div>
-        ))}
-      </details>
-      <CartTotals cart={cart} context={context} />
-      <CheckoutForm cart={cart} context={context} />
+      <div className="guest-checkout-heading">
+        <div>
+          <span className="checkout-eyebrow">One last look</span>
+          <h1>Checkout</h1>
+          <p>Choose how to pay, confirm your details and review your order.</p>
+        </div>
+        <GuestLocation context={context} />
+      </div>
+      <CheckoutForm
+        cart={cart}
+        context={context}
+        summary={<CheckoutSummary cart={cart} context={context} />}
+      />
     </main>
   );
 }

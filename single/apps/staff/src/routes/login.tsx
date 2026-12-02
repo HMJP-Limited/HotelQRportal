@@ -1,3 +1,4 @@
+import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -39,6 +40,11 @@ function previewTheme(): AuthTheme | null {
 function LoginPage() {
   const { t } = useStaffI18n();
   const navigate = useNavigate();
+  const finishNavigation = async () => {
+    const report = consumeReportLink('staff');
+    if (report) window.location.assign(report);
+    else await navigate({ to: '/' });
+  };
   const queryTheme = previewTheme();
   const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? 'aura');
   // Load enabled methods before mounting inputs, including theme previews.
@@ -173,7 +179,7 @@ function LoginPage() {
         setRecoveryCodes(body.recoveryCodes);
         return;
       }
-      await navigate({ to: '/' });
+      await finishNavigation();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('login.failed'));
     } finally {
@@ -199,7 +205,7 @@ function LoginPage() {
       setRecoveryCodes(body.recoveryCodes);
       return;
     }
-    await navigate({ to: '/' });
+    await finishNavigation();
   };
 
   const signInWithPasskey = async () => {
@@ -305,7 +311,7 @@ function LoginPage() {
         hotelName={hotelName}
         codes={recoveryCodes}
         theme={theme}
-        onContinue={() => void navigate({ to: '/' })}
+        onContinue={() => void finishNavigation()}
       />
     );
   }

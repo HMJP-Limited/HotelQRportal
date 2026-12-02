@@ -21,8 +21,10 @@ import {
 } from 'lucide-react';
 import {
   QR_CARD_DESIGNS,
+  QR_CLASSIC_CARD_DESIGNS,
   QR_PAPER_SIZES,
-  QR_IMAGE_EXPORT,
+  getQrArtworkSize,
+  getQrImageExport,
   QrDesignSettingsSchema,
   QrDesignPreviewSchema,
   type QrCardDesign,
@@ -38,6 +40,8 @@ import './administration/qr-printing.css';
 type Destination = 'room' | 'table';
 type Tab = 'design' | 'printing';
 type Filter = 'all' | 'active' | 'selected';
+type Collection = 'all' | 'original' | 'classic';
+const classicDesignIds = new Set<QrCardDesign>(QR_CLASSIC_CARD_DESIGNS.map((design) => design.id));
 function previewQuery(propertyId: string, design: QrCardDesign, type: Destination) {
   return {
     queryKey: ['qr-design-preview', propertyId, design, type],
@@ -84,7 +88,13 @@ function DesignArtwork({ propertyId, design }: { propertyId: string; design: QrC
   return (
     <span className="qr-printing__thumbnail" ref={ref} aria-hidden="true">
       {preview.data ? (
-        <img src={imageSource(preview.data.svg)} width="420" height="592" alt="" decoding="async" />
+        <img
+          src={imageSource(preview.data.svg)}
+          width="420"
+          height={getQrArtworkSize(design).height}
+          alt=""
+          decoding="async"
+        />
       ) : (
         <span className="qr-printing__thumbnail-placeholder">
           <QrCode />
@@ -123,6 +133,7 @@ export function QrCardDesignsPage({
     [type, setType] = useState<Destination>('room'),
     [tab, setTab] = useState<Tab>('design'),
     [filter, setFilter] = useState<Filter>('all'),
+    [collection, setCollection] = useState<Collection>('all'),
     [query, setQuery] = useState(''),
     [expanded, setExpanded] = useState(false),
     [notice, setNotice] = useState(''),
@@ -142,6 +153,7 @@ export function QrCardDesignsPage({
   const conflict = dirty && draft?.revision !== settings.data?.revision;
   const active = QR_CARD_DESIGNS.find((design) => design.id === settings.data?.activeDesign),
     chosen = QR_CARD_DESIGNS.find((design) => design.id === selected)!;
+  const imageExport = getQrImageExport(settings.data?.activeDesign ?? selected);
   const preview = useQuery({
     ...previewQuery(propertyId, selected, type),
     enabled: Boolean(settings.data),
@@ -228,6 +240,7 @@ export function QrCardDesignsPage({
   }
   const visible = QR_CARD_DESIGNS.filter(
     (design) =>
+      (collection === 'all' || classicDesignIds.has(design.id) === (collection === 'classic')) &&
       (filter === 'all' ||
         design.id === (filter === 'active' ? settings.data?.activeDesign : selected)) &&
       `${design.name} ${design.description}`.toLowerCase().includes(query.trim().toLowerCase()),
@@ -237,7 +250,7 @@ export function QrCardDesignsPage({
       <img
         src={imageSource(preview.data.svg)}
         width="420"
-        height="592"
+        height={getQrArtworkSize(selected).height}
         alt={`${chosen.name} ${type} card preview`}
       />
     ) : null;
@@ -397,20 +410,37 @@ export function QrCardDesignsPage({
                   <div>
                     <span className="qr-printing__eyebrow">01 / Design</span>
                     <h2>Find your hotel’s look</h2>
-                    <p>Select a card to preview it. Activate it when you’re ready.</p>
+                    <p>
+                      Explore 15 original designs and 10 classic additions. Preview your choice
+                      before activating it.
+                    </p>
                   </div>
                 </header>
                 <div className="qr-printing__toolbar">
-                  <label className="policy-search studio-library-search">
-                    <Search aria-hidden="true" />
-                    <input
-                      type="search"
-                      aria-label="Find a QR card design"
-                      placeholder="Search designs or colours…"
-                      value={query}
-                      onChange={(event) => setQuery(event.target.value)}
-                    />
-                  </label>
+                  <div className="qr-printing__search-row">
+                    <label className="policy-search studio-library-search">
+                      <Search aria-hidden="true" />
+                      <input
+                        type="search"
+                        aria-label="Find a QR card design"
+                        placeholder="Search designs or colours…"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                      />
+                    </label>
+                    <label className="qr-printing__collection studio-field">
+                      Collection
+                      <select
+                        aria-label="Design collection"
+                        value={collection}
+                        onChange={(event) => setCollection(event.target.value as Collection)}
+                      >
+                        <option value="all">All collections · 25</option>
+                        <option value="original">Original designs · 1–15</option>
+                        <option value="classic">Classic collection · 16–25</option>
+                      </select>
+                    </label>
+                  </div>
                   <div
                     className="qr-printing__filters"
                     role="group"
@@ -495,6 +525,7 @@ export function QrCardDesignsPage({
                       onClick={() => {
                         setQuery('');
                         setFilter('all');
+                        setCollection('all');
                       }}
                     >
                       Clear design search
@@ -565,7 +596,8 @@ export function QrCardDesignsPage({
                 <div className="qr-printing__preview-note">
                   <ShieldCheck aria-hidden="true" />
                   <p>
-                    Changing the design updates new downloads. Existing printed QR links stay valid.
+                    Changing the design updates new QR downloads. Existing printed links stay valid.
+                    Staff ID cards and reports keep their own settings.
                   </p>
                 </div>
               </aside>
@@ -674,8 +706,8 @@ export function QrCardDesignsPage({
                     ))}
                   </dl>
                   <p className="qr-printing__supporting">
-                    PNG and JPEG: {QR_IMAGE_EXPORT.width.toLocaleString('en')} ×{' '}
-                    {QR_IMAGE_EXPORT.height.toLocaleString('en')} px at {QR_IMAGE_EXPORT.dpi} dpi.
+                    PNG and JPEG: {imageExport.width.toLocaleString('en')} ×{' '}
+                    {imageExport.height.toLocaleString('en')} px at {imageExport.dpi} dpi.
                   </p>
                 </PolicyCard>
                 <div className="qr-printing__checklist">

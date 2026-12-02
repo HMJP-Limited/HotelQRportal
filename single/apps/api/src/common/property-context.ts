@@ -14,6 +14,7 @@ interface PropertyPresentation {
   branding: unknown;
   currencyDisplay: unknown;
   reservationUrl: string | null;
+  allergensEnabled?: boolean;
 }
 
 const regionCurrency: Record<string, CurrencyCode> = {
@@ -63,6 +64,7 @@ export function resolvePropertyContext(
   return {
     propertyId: property.id,
     propertyName: property.name,
+    allergensEnabled: property.allergensEnabled !== false,
     locale: property.locale,
     baseCurrency,
     displayCurrency,

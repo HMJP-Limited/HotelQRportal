@@ -35,6 +35,7 @@ export interface WorkspaceData {
   firsConfig: Query<FirsProviderConfigInput>;
   mutate: ReturnType<typeof useMutation<unknown, Error, MutationInput>>;
   savedVersion: number;
+  setScopeProtection?: (value: { dirty: boolean; busy: boolean }) => void;
   submit: (handler: (form: FormData) => void) => (event: FormEvent<HTMLFormElement>) => void;
 }
 export const WorkspaceContext = createContext<WorkspaceData | null>(null);

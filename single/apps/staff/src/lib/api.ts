@@ -1,3 +1,4 @@
+import { rememberReportLink } from '@hotelqr/report-ui/report-link';
 import { accessToken, clearSession, hasSessionHint, updateAccessToken } from './auth.js';
 
 export class ApiError extends Error {
@@ -78,6 +79,7 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
           );
         }
       } else if (challenge?.error?.code === 'SSO_REAUTH_REQUIRED') {
+        rememberReportLink('staff');
         clearSession();
         window.location.assign('/login');
       }
@@ -94,6 +96,7 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
     const body = (await response.json().catch(() => null)) as any;
     const message = body?.error?.message ?? body?.message ?? `Request failed (${response.status})`;
     if (response.status === 401) {
+      rememberReportLink('staff');
       clearSession();
       window.location.assign('/login');
     }

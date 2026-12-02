@@ -1,15 +1,21 @@
 import Link from 'next/link';
 import { MenuPhotoCredits } from '../../photo-credits';
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { redirect, notFound } from 'next/navigation';
 import type { LanguageTag, MenuItemDetail } from '@hotelqr/contracts';
 import {
+  GuestPresentationSchema,
   isRtlLanguage,
   LanguageTagSchema,
   MenuItemDetailSchema,
   textDirection,
 } from '@hotelqr/contracts';
-import { guestApi, GuestApiError } from '../../../lib/api';
+import { guestApi, GuestApiError, guestPropertyContext } from '../../../lib/api';
+import { GuestLogo } from '../../../components/guest-logo';
+import { GuestLocation } from '../../../components/guest-location';
+import { guestLogoBrand } from '../../../lib/public-branding';
+import { menuTagLabel } from '../../../lib/guest-copy';
+import { itemCopy } from '../item-copy';
 import { guestCopy } from '../../../lib/guest-copy';
 import { GuestImage } from '../../../components/guest-image';
 import { AddToCartForm } from './add-to-cart-form';
@@ -40,70 +46,116 @@ export default async function ItemPage({
     item = parsed.data;
   } catch (error) {
     if (error instanceof GuestApiError && error.status === 401) redirect('/');
+    if (error instanceof GuestApiError && error.status === 404) notFound();
     throw error;
   }
 
-  const copy = guestCopy(language);
+  const context = await guestPropertyContext(sid);
+  item = { ...item, context };
+  const brand = await guestLogoBrand(context);
+  const presentation = context.presentation ?? GuestPresentationSchema.parse({});
+  const copy = guestCopy(language),
+    detailCopy = itemCopy(language);
   return (
-    <main className="guest-shell item-shell" lang={language} dir={textDirection(language)}>
-      <Link className="back-link" href={`/menu?lang=${language}`}>
-        {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
-      </Link>
-      <GuestImage
-        className="item-hero"
-        src={item.imageUrl}
-        alt={item.name}
-        unavailable={copy.photoUnavailable}
-        loading="eager"
-      />
-      <article className="item-detail">
-        <div className="menu-card__heading">
-          <h1>{item.name}</h1>
-          <span className="price-stack">
-            <strong>{displayMoney(item.priceMinor, item.context, language)}</strong>
-            {item.priceMinor !== item.regularPriceMinor ? (
-              <del>{displayMoney(item.regularPriceMinor, item.context, language)}</del>
-            ) : null}
-          </span>
-        </div>
-        {item.promotion ? (
-          <p className="promotion-badge">
-            {copy.promotion}: {item.promotion.name}
-          </p>
-        ) : null}
-        {!item.available ? <p className="unavailable-badge">{copy.unavailable}</p> : null}
-        {rateDisclosure(item.context) ? (
-          <p className="currency-disclosure">{rateDisclosure(item.context)}</p>
-        ) : null}
-        {item.description ? <p className="item-description">{item.description}</p> : null}
-        {item.allergenDisclosure ? (
-          <section className="allergen-disclosure" aria-labelledby="allergen-heading">
-            <h2 id="allergen-heading">{copy.allergens}</h2>
-            <p>{item.allergenDisclosure}</p>
-          </section>
-        ) : null}
-        <AddToCartForm item={item} />
-        {item.recommendations.length ? (
-          <section className="recommendations" aria-labelledby="recommendations-heading">
-            <h2 id="recommendations-heading">{copy.youMayAlsoLike}</h2>
-            <div className="recommendation-grid">
-              {item.recommendations.map((recommendation) => (
-                <Link
-                  key={`${recommendation.type}-${recommendation.item.id}`}
-                  href={`/menu/item/${recommendation.item.id}?lang=${language}`}
-                >
-                  <span>{copy[recommendation.type]}</span>
-                  <strong>{recommendation.item.name}</strong>
-                  <small>
-                    {displayMoney(recommendation.item.priceMinor, item.context, language)}
-                  </small>
-                </Link>
-              ))}
+    <main
+      className="guest-shell item-shell guest-item"
+      data-sticky-action={presentation.stickyBasket}
+      lang={language}
+      dir={textDirection(language)}
+    >
+      <header className="guest-item-header">
+        <Link className="back-link" href={`/menu?lang=${language}`}>
+          {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
+        </Link>
+        <GuestLogo brand={brand} />
+        <Link className="guest-item-cart" href="/cart">
+          {copy.cart} <span aria-hidden="true">↗</span>
+        </Link>
+      </header>
+      <div className="guest-item-layout">
+        <section className="guest-item-overview" aria-labelledby="item-heading">
+          <GuestImage
+            className="item-hero"
+            src={item.imageUrl}
+            alt={item.name}
+            unavailable={copy.photoUnavailable}
+            loading="eager"
+          />
+          <div className="guest-item-description">
+            <div className="guest-item-eyebrow">{item.category?.name ?? detailCopy.details}</div>
+            <h1 id="item-heading">{item.name}</h1>
+            <div className="guest-item-price">
+              <strong>{displayMoney(item.priceMinor, context, language)}</strong>
+              {item.priceMinor !== item.regularPriceMinor && (
+                <del>{displayMoney(item.regularPriceMinor, context, language)}</del>
+              )}
+              <span>{detailCopy.priceEach}</span>
             </div>
-          </section>
-        ) : null}
-      </article>
-      {item.imageUrl ? <MenuPhotoCredits language={language} /> : null}
+            <div className="guest-item-badges">
+              {item.promotion && (
+                <span className="promotion-badge">
+                  {copy.promotion}: {item.promotion.name}
+                </span>
+              )}
+              {(!item.available || item.is86d) && (
+                <span className="unavailable-badge">{copy.unavailable}</span>
+              )}
+              {presentation.showDietaryTags &&
+                item.dietaryTags.map((tag) => (
+                  <span className="guest-item-dietary" key={tag}>
+                    {menuTagLabel(tag, language)}
+                  </span>
+                ))}
+            </div>
+            {item.description && <p className="item-description">{item.description}</p>}
+            <GuestLocation context={context} language={language} />
+            {rateDisclosure(context) && (
+              <p className="currency-disclosure">{rateDisclosure(context)}</p>
+            )}
+            {context.allergensEnabled !== false && (
+              <section className="guest-item-allergens" aria-labelledby="allergen-heading">
+                <h2 id="allergen-heading">{copy.allergens}</h2>
+                {item.allergenTags.length > 0 && (
+                  <ul>
+                    {item.allergenTags.map((tag) => (
+                      <li key={tag}>{menuTagLabel(tag, language)}</li>
+                    ))}
+                  </ul>
+                )}
+                {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
+                <p>{item.allergenTags.length ? detailCopy.allergenHint : detailCopy.noAllergens}</p>
+              </section>
+            )}
+          </div>
+        </section>
+        <AddToCartForm key={item.id} item={item} language={language} />
+      </div>
+      {item.recommendations.length > 0 && (
+        <section className="guest-item-recommendations" aria-labelledby="recommendations-heading">
+          <div>
+            <span className="guest-item-eyebrow">{detailCopy.recommendations}</span>
+            <h2 id="recommendations-heading">{copy.youMayAlsoLike}</h2>
+          </div>
+          <div className="recommendation-grid">
+            {item.recommendations.map((recommendation) => (
+              <Link
+                key={`${recommendation.type}-${recommendation.item.id}`}
+                href={`/menu/item/${recommendation.item.id}?lang=${language}`}
+              >
+                <GuestImage
+                  src={recommendation.item.imageUrl}
+                  alt=""
+                  unavailable={copy.photoUnavailable}
+                />
+                <span>{copy[recommendation.type]}</span>
+                <strong>{recommendation.item.name}</strong>
+                <small>{displayMoney(recommendation.item.priceMinor, context, language)}</small>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+      {item.imageUrl && <MenuPhotoCredits language={language} />}
     </main>
   );
 }

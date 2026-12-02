@@ -17,7 +17,10 @@ export class MenuService {
 
   /** Guest-bound menu resolved to language, property time zone, and active daypart. */
   async getOutletMenu(
-    session: GuestSessionData,
+    session: Pick<
+      GuestSessionData,
+      'propertyId' | 'outletId' | 'deviceLanguage' | 'displayCurrency'
+    >,
     language: LanguageTag,
     filterAllergens: string[] = [],
     dietaryFilter: string[] = [],
@@ -68,9 +71,20 @@ export class MenuService {
         const windows = parseItemDayparts(item.availabilityWindows);
         return windows.includes('all_day') || windows.includes(daypart);
       })
-      .filter((item) => !filterAllergens.some((tag) => item.menuItem.allergenTags.includes(tag)))
+      .filter(
+        (item) =>
+          outlet.property.allergensEnabled === false ||
+          !filterAllergens.some((tag) => item.menuItem.allergenTags.includes(tag)),
+      )
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
-      .map((item) => this.formatItem(item, resolvedLanguage, outlet.property.timeZone));
+      .map((item) =>
+        this.formatItem(
+          item,
+          resolvedLanguage,
+          outlet.property.timeZone,
+          outlet.property.allergensEnabled !== false,
+        ),
+      );
 
     const categories = await this.prisma.menuCategory.findMany({
       where: { propertyId: outlet.propertyId, isActive: true },
@@ -203,7 +217,12 @@ export class MenuService {
         ),
       }));
     return {
-      ...this.formatItem(item, resolvedLanguage, item.outlet.property.timeZone),
+      ...this.formatItem(
+        item,
+        resolvedLanguage,
+        item.outlet.property.timeZone,
+        item.outlet.property.allergensEnabled !== false,
+      ),
       recommendations,
       available:
         item.isAvailable &&
@@ -221,9 +240,14 @@ export class MenuService {
     };
   }
 
-  private formatItem(item: any, language: LanguageTag, timeZone: string) {
+  private formatItem(item: any, language: LanguageTag, timeZone: string, allergensEnabled = true) {
     const translation = this.translation(item.menuItem.translations, language);
-    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    const promotion = resolvePromotion(
+      item.promotions ?? [],
+      timeZone,
+      new Date(),
+      item.priceMinor,
+    );
     const description =
       translation?.description ?? this.localised(item.menuItem.baseDescI18n, language, null);
     const packageSize = item.menuItem.packageSize?.trim();
@@ -236,7 +260,7 @@ export class MenuService {
       menuItemId: item.menuItem.id,
       name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),
       description: guestDescription,
-      allergenDisclosure: translation?.allergenDisclosure ?? null,
+      allergenDisclosure: allergensEnabled ? (translation?.allergenDisclosure ?? null) : null,
       priceMinor: String(promotion?.priceMinor ?? item.priceMinor),
       regularPriceMinor: String(item.priceMinor),
       promotion: promotion
@@ -248,7 +272,7 @@ export class MenuService {
         : null,
       currency: item.currency,
       imageUrl: item.menuItem.imageUrl,
-      allergenTags: item.menuItem.allergenTags,
+      allergenTags: allergensEnabled ? item.menuItem.allergenTags : [],
       dietaryTags: item.menuItem.dietaryTags,
       category: item.menuItem.category?.isActive
         ? {
@@ -276,7 +300,7 @@ export class MenuService {
           id: option.id,
           name: this.localised(option.nameI18n, language, 'Option'),
           priceDeltaMinor: String(option.priceDeltaMinor),
-          allergenTags: option.allergenTags,
+          allergenTags: allergensEnabled ? option.allergenTags : [],
         })),
       })),
       recommendations: [],
@@ -285,7 +309,12 @@ export class MenuService {
 
   private formatRecommendation(item: any, language: LanguageTag, timeZone: string) {
     const translation = this.translation(item.menuItem.translations, language);
-    const promotion = resolvePromotion(item.promotions ?? [], timeZone);
+    const promotion = resolvePromotion(
+      item.promotions ?? [],
+      timeZone,
+      new Date(),
+      item.priceMinor,
+    );
     return {
       id: item.id,
       name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),

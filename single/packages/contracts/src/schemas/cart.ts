@@ -1,6 +1,6 @@
 import { z, partialWithoutDefaults } from '../zod.js';
 import { MoneyMinorSchema } from './money.js';
-import { AllergenTagSchema } from './menu.js';
+import { AllergenTagSchema, ModifierGroupSchema } from './menu.js';
 
 export const SelectedModifierSchema = z.object({
   groupId: z.string().uuid(),
@@ -27,6 +27,10 @@ export const CartItemSchema = CartItemInputSchema.extend({
   id: z.string().uuid(),
   name: z.string().min(1),
   imageUrl: z.string().url().nullable().optional(),
+  // Current configuration metadata is display-only; PATCH and checkout revalidate it.
+  modifierGroups: z.array(ModifierGroupSchema).optional(),
+  allergenTags: z.array(AllergenTagSchema).optional(),
+  allergenDisclosure: z.string().nullable().optional(),
   unitPriceMinor: MoneyMinorSchema,
   linePriceMinor: MoneyMinorSchema,
   allergenConflictWarnings: z.array(AllergenTagSchema).default([]),

@@ -282,7 +282,7 @@ test('board, outlet controls and drawer fit phone, tablet, landscape and desktop
       `${width}px page overflow`,
     ).toBe(true);
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-live-operations/operations-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`operations-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.getByRole('button', { name: 'View order HQ-001', exact: true }).click();

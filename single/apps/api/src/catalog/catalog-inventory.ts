@@ -2,14 +2,32 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { MenuItem, OutletMenuItem, Prisma, StockBalance } from '@prisma/client';
 
 export function canSellProduct(
-  item: Pick<MenuItem, 'isActive' | 'reviewRequired' | 'catalogManaged' | 'catalogOutletId'>,
+  item: Pick<MenuItem, 'isActive' | 'reviewRequired' | 'catalogManaged' | 'catalogOutletId'> &
+    Partial<Pick<MenuItem, 'catalogAssignmentMode' | 'catalogOutletIds'>>,
   outletId: string,
 ) {
-  return (
-    item.isActive &&
-    !item.reviewRequired &&
-    (!item.catalogManaged || !item.catalogOutletId || item.catalogOutletId === outletId)
-  );
+  return item.isActive && !item.reviewRequired && productAssignedToOutlet(item, outletId);
+}
+
+/** Assignment is independent from an outlet's temporary pause/availability. */
+export function productAssignedToOutlet(
+  item: Pick<MenuItem, 'catalogManaged' | 'catalogOutletId'> &
+    Partial<Pick<MenuItem, 'catalogAssignmentMode' | 'catalogOutletIds'>>,
+  outletId: string,
+) {
+  return item.catalogAssignmentMode === 'selected'
+    ? Boolean(item.catalogOutletIds?.includes(outletId))
+    : !item.catalogManaged || !item.catalogOutletId || item.catalogOutletId === outletId;
+}
+
+export function productPriceMode(
+  item: Pick<MenuItem, 'catalogManaged'>,
+  binding: Pick<OutletMenuItem, 'priceOverrideMinor'> &
+    Partial<Pick<OutletMenuItem, 'priceSource'>>,
+): 'default' | 'custom' {
+  if (binding.priceSource === 'default' || binding.priceSource === 'custom')
+    return binding.priceSource;
+  return item.catalogManaged && binding.priceOverrideMinor === null ? 'default' : 'custom';
 }
 
 export function availableStock(
@@ -24,12 +42,15 @@ export function availableStock(
 }
 
 /** Copy the default only into inheriting outlets. Explicit price overrides survive edits. */
-export async function syncProductOutlets(tx: Prisma.TransactionClient, item: MenuItem) {
-  if (!item.catalogManaged) return;
-  if (item.basePriceMinor === null)
+export async function syncProductOutlets(
+  tx: Prisma.TransactionClient,
+  item: MenuItem,
+  options: { createMissing?: boolean } = {},
+) {
+  if (item.catalogManaged && item.basePriceMinor === null)
     throw new BadRequestException('Enter a shared selling price for this product');
   const property = await tx.property.findUniqueOrThrow({ where: { id: item.propertyId } });
-  if (item.catalogOutletId) {
+  if (item.catalogAssignmentMode !== 'selected' && item.catalogOutletId) {
     const target = await tx.outlet.findFirst({
       where: { id: item.catalogOutletId, propertyId: item.propertyId, status: 'active' },
     });
@@ -39,37 +60,37 @@ export async function syncProductOutlets(tx: Prisma.TransactionClient, item: Men
   const outlets = await tx.outlet.findMany({
     where: { propertyId: item.propertyId, status: 'active' },
   });
-  const allowed = outlets.filter(
-    (outlet) => !item.catalogOutletId || item.catalogOutletId === outlet.id,
-  );
-  await tx.outletMenuItem.updateMany({
-    where: { menuItemId: item.id, outletId: { notIn: allowed.map((outlet) => outlet.id) } },
-    data: { isAvailable: false, revision: { increment: 1 } },
-  });
-  for (const outlet of allowed) {
+  const allowed = outlets.filter((outlet) => productAssignedToOutlet(item, outlet.id));
+  // Assignment and global product publication are enforced by canSellProduct.
+  // Neither operation overwrites an outlet's independent pause state.
+  for (const outlet of item.catalogManaged && options.createMissing ? allowed : []) {
     await tx.outletMenuItem.upsert({
       where: { outletId_menuItemId: { outletId: outlet.id, menuItemId: item.id } },
       create: {
         outletId: outlet.id,
         menuItemId: item.id,
-        priceMinor: item.basePriceMinor,
+        priceMinor: item.basePriceMinor!,
         currency: property.baseCurrency,
         kitchenStation: item.kitchenStation,
         availabilityWindows: ['all_day'],
-        isAvailable: item.isActive && !item.reviewRequired,
+        isAvailable: true,
       },
-      update: {
-        isAvailable: item.isActive && !item.reviewRequired,
-        kitchenStation: item.kitchenStation,
-        currency: property.baseCurrency,
-        revision: { increment: 1 },
-      },
+      update: {},
     });
   }
-  await tx.outletMenuItem.updateMany({
-    where: { menuItemId: item.id, priceOverrideMinor: null },
-    data: { priceMinor: item.basePriceMinor },
-  });
+  if (item.basePriceMinor !== null)
+    await tx.outletMenuItem.updateMany({
+      where: {
+        menuItemId: item.id,
+        currency: property.baseCurrency,
+        priceMinor: { not: item.basePriceMinor },
+        OR: [
+          { priceSource: 'default' },
+          ...(item.catalogManaged ? [{ priceSource: 'legacy', priceOverrideMinor: null }] : []),
+        ],
+      },
+      data: { priceMinor: item.basePriceMinor, revision: { increment: 1 } },
+    });
 }
 
 /** Reserve in the checkout transaction; serializable retries cannot oversell the shared pool. */

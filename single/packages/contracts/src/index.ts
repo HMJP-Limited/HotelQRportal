@@ -48,3 +48,12 @@ export * from './schemas/system-overview.js';
 export * from './schemas/operations-board.js';
 
 export * from './schemas/system-finance.js';
+
+export * from './staff-permissions.js';
+
+export * from './schemas/reports.js';
+
+export * from './schemas/notification-settings.js';
+export * from './schemas/notification-centre.js';
+export * from './schemas/receipt-printing.js';
+export * from './schemas/assisted-order.js';

@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { guestLogoBrand } from '../lib/public-branding';
+import { GuestLogo } from '../components/guest-logo';
 import { MenuPhotoCredits } from './photo-credits';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -28,20 +30,28 @@ import { MenuBrowser } from './menu-browser';
 export const dynamic = 'force-dynamic';
 
 interface MenuPageProps {
-  searchParams: Promise<{ lang?: string; filter?: string | string[]; dietary?: string | string[] }>;
+  searchParams: Promise<{
+    lang?: string;
+    filter?: string | string[];
+    dietary?: string | string[];
+    q?: string;
+    category?: string;
+  }>;
 }
 
 export default async function MenuPage({ searchParams }: MenuPageProps) {
   const [params, cookieStore] = await Promise.all([searchParams, cookies()]);
   const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
+  const context = await guestPropertyContext(sid);
   const query = new URLSearchParams();
   if (params.lang && LanguageTagSchema.safeParse(params.lang).success)
     query.set('lang', params.lang);
-  const filterQuery = queryList(params.filter),
-    dietaryQuery = queryList(params.dietary);
-  if (filterQuery) query.set('filter', filterQuery);
-  if (dietaryQuery) query.set('dietary', dietaryQuery);
+  const selectedAllergens =
+    context.allergensEnabled === false ? [] : validList(params.filter, AllergenTagSchema);
+  const selectedDietary = validList(params.dietary, DietaryTagSchema);
+  if (selectedAllergens.length) query.set('filter', selectedAllergens.join(','));
+  if (selectedDietary.length) query.set('dietary', selectedDietary.join(','));
   let menu: MenuResponse;
   try {
     menu = MenuResponseSchema.parse(await guestApi(`/menu?${query}`, sid));
@@ -49,23 +59,21 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
     if (error instanceof GuestApiError && error.status === 401) redirect('/');
     throw error;
   }
-  const [context, cart] = await Promise.all([
-    guestPropertyContext(sid),
+  const [cart] = await Promise.all([
     guestApi('/cart', sid)
       .then((value) => CartResponseSchema.parse(value))
       .catch(() => null),
   ]);
   // Share the request's session context with the root layout, including outlet design and location.
   menu = { ...menu, context };
+  const logoBrand = await guestLogoBrand(context);
   const presentation = context.presentation ?? GuestPresentationSchema.parse({});
   const copy = guestCopy(menu.language),
     welcome = guestWelcome(presentation, menu);
-  const selectedAllergens = validList(params.filter, AllergenTagSchema);
-  const selectedDietary = validList(params.dietary, DietaryTagSchema);
   const quantity = cart?.items.reduce((sum, item) => sum + item.quantity, 0);
   return (
     <main
-      className="guest-shell menu-shell"
+      className="guest-shell menu-shell guest-menu"
       lang={menu.language}
       dir={textDirection(menu.language)}
       data-sticky-basket={presentation.stickyBasket}
@@ -83,20 +91,12 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       >
         <div className="menu-hero__topline">
           <div className="property-mark">
-            {context.branding.logoUrl ? (
-              <img
-                src={context.branding.logoUrl}
-                alt=""
-                width="120"
-                height="44"
-                style={{ objectFit: 'contain' }}
-              />
-            ) : null}
+            <GuestLogo brand={logoBrand} />
             <span className="eyebrow">
               {context.branding.brandKit?.displayName ?? context.propertyName} · {menu.outletName}
             </span>
           </div>
-          <div className="menu-preferences">
+          <div className="menu-preferences" role="group" aria-label={copy.menuPreferences}>
             <CurrencySwitcher
               currency={context.displayCurrency}
               currencies={context.displayCurrencies}
@@ -136,50 +136,14 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           </span>
         </section>
       ) : null}
-      <details
-        className="filter-panel"
-        open={selectedAllergens.length + selectedDietary.length > 0}
-      >
-        <summary>{copy.filters}</summary>
-        <form method="get" className="filter-form">
-          {params.lang ? <input type="hidden" name="lang" value={params.lang} /> : null}
-          <fieldset>
-            <legend>{copy.dietaryPreferences}</legend>
-            <div className="chip-grid">
-              {DietaryTagSchema.options.map((tag) => (
-                <FilterChip
-                  key={tag}
-                  name="dietary"
-                  value={tag}
-                  checked={selectedDietary.includes(tag)}
-                />
-              ))}
-            </div>
-          </fieldset>
-          <fieldset>
-            <legend>{copy.excludeAllergens}</legend>
-            <div className="chip-grid">
-              {menu.allergenPolicy.tags.map((tag) => (
-                <FilterChip
-                  key={tag}
-                  name="filter"
-                  value={tag}
-                  checked={selectedAllergens.includes(tag)}
-                />
-              ))}
-            </div>
-          </fieldset>
-          <div className="filter-actions">
-            <button type="submit" className="primary-button">
-              {copy.applyFilters}
-            </button>
-            <Link href={params.lang ? `/menu?lang=${encodeURIComponent(params.lang)}` : '/menu'}>
-              {copy.clear}
-            </Link>
-          </div>
-        </form>
-      </details>
-      <MenuBrowser menu={menu} presentation={presentation} />
+      <MenuBrowser
+        menu={menu}
+        presentation={presentation}
+        allergens={selectedAllergens}
+        dietary={selectedDietary}
+        initialSearch={typeof params.q === 'string' ? params.q.slice(0, 100) : ''}
+        initialCategory={typeof params.category === 'string' ? params.category : ''}
+      />
       {menu.items.some((item) => item.imageUrl) ? (
         <MenuPhotoCredits language={menu.language} />
       ) : null}
@@ -206,15 +170,6 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   );
 }
 
-function FilterChip({ name, value, checked }: { name: string; value: string; checked: boolean }) {
-  return (
-    <label className="filter-chip">
-      <input type="checkbox" name={name} value={value} defaultChecked={checked} />
-      <span>{value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())}</span>
-    </label>
-  );
-}
-
 function queryList(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value : [value ?? ''])
     .flatMap((entry) => entry.split(','))
@@ -227,10 +182,14 @@ function validList<T extends string>(
   value: string | string[] | undefined,
   schema: { safeParse: (input: unknown) => { success: boolean; data?: T } },
 ): T[] {
-  return queryList(value)
-    .split(',')
-    .flatMap((entry) => {
-      const parsed = schema.safeParse(entry);
-      return parsed.success && parsed.data ? [parsed.data] : [];
-    });
+  return [
+    ...new Set(
+      queryList(value)
+        .split(',')
+        .flatMap((entry) => {
+          const parsed = schema.safeParse(entry);
+          return parsed.success && parsed.data ? [parsed.data] : [];
+        }),
+    ),
+  ];
 }

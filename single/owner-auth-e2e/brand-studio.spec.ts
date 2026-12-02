@@ -239,7 +239,7 @@ test('brand workspace and scrolling editors fit all supported screen sizes witho
       `${width}px overflow`,
     ).toBe(true);
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-brand-studio/brand-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`brand-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.getByRole('button', { name: edit, exact: true }).click();
@@ -274,7 +274,7 @@ test('brand workspace and scrolling editors fit all supported screen sizes witho
     }
     if ([1440, 390, 320].includes(width))
       await page.screenshot({
-        path: `/srv/hotelqr-provisioning/20261109-brand-studio/editor-${test.info().project.name}-${width}.png`,
+        path: test.info().outputPath(`editor-${test.info().project.name}-${width}.png`),
       });
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);

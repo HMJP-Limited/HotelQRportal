@@ -1,3 +1,14 @@
+import {
+  NotificationTemplatesPage,
+  NotificationRulesPage,
+  NotificationHistoryPage,
+} from './administration/notification-centre.js';
+import { consumeReportLink, rememberReportLink } from '@hotelqr/report-ui/report-link';
+import { NotificationChannelsPage } from './administration/notification-layout.js';
+import { SmsSettingsPage } from './administration/notification-sms.js';
+import { WebhookSettingsPage } from './administration/notification-webhooks.js';
+import { EmailSettingsPage } from './administration/notification-email.js';
+import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
 import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
 import { SystemFinancePage } from './administration/system-finance.js';
@@ -13,6 +24,7 @@ import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 import { BrandSettingsPage } from './administration/brand-settings.js';
 import { PortalAppearancePage } from './portal-appearance.js';
 import { QrCardDesignsPage } from './qr-card-designs.js';
+import { ReceiptPrintingPage } from './receipt-printing.js';
 import {
   isHotelSuperAdmin,
   ownerIdentity,
@@ -26,6 +38,7 @@ import { OwnerHeader } from './administration/header.js';
 import { adminPages, type OwnerSection as Section } from './administration/navigation-data.js';
 import { OwnerAccountSecurity } from './administration/account-security.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
+import { AccessGroupsPage } from './administration/access-groups.js';
 import { TeamPage } from './administration/team.js';
 import { AuditPage } from './administration/audit.js';
 import { PrivacyPage } from './administration/privacy.js';
@@ -116,6 +129,9 @@ function OwnerAccess({
 }: {
   onAuthenticated: (identity: HotelSuperAdminIdentity) => void;
 }) {
+  useEffect(() => {
+    rememberReportLink('owner');
+  }, []);
   const [createdEmail, setCreatedEmail] = useState('');
   const setup = useQuery({
     queryKey: ['hotel-owner-setup'],
@@ -472,7 +488,7 @@ function OwnerLogin({
         setRecoveryCodes(body.recoveryCodes);
         return;
       }
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', consumeReportLink('owner') ?? '/');
       onAuthenticated(body.user);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Sign-in failed');
@@ -499,7 +515,7 @@ function OwnerLogin({
           onClick={() => {
             const identity = ownerIdentity();
             if (identity) {
-              window.history.replaceState({}, '', '/');
+              window.history.replaceState({}, '', consumeReportLink('owner') ?? '/');
               onAuthenticated(identity);
             }
           }}
@@ -834,7 +850,59 @@ function HotelCommandCenter({
             {section === 'audit' || section === 'access/audit' ? (
               <AuditPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'notifications/templates' ? (
+              <NotificationTemplatesPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            ) : null}
+            {section === 'notifications/rules' ? (
+              <NotificationRulesPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/history' ? (
+              <NotificationHistoryPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            ) : null}
+            {section === 'notifications/channels' ? (
+              <NotificationChannelsPage
+                key={propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            ) : null}
+            {section === 'notifications/sms' ? (
+              <SmsSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/webhooks' ? (
+              <WebhookSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'notifications/email' ? (
+              <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section.startsWith('reports/') ? (
+              <ReportsPage
+                key={`${section}-${propertyId}`}
+                page={section.split('/')[1]}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            ) : null}
+            {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
+            {section === 'settings/receipts' ? (
+              <ReceiptPrintingPage
+                key={propertyId}
+                propertyId={propertyId}
+                propertyName={
+                  overview.data.properties.find((property) => property.id === propertyId)?.name ??
+                  'Selected hotel'
+                }
+              />
+            ) : null}
             {section === 'settings/qr-designs' ? (
               <QrCardDesignsPage
                 key={propertyId}
@@ -938,6 +1006,10 @@ function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) 
 
 function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path === 'reports/channels') {
+    window.history.replaceState({}, '', '/notifications/email');
+    return 'notifications/email';
+  }
   if (path in adminPages) return path as keyof typeof adminPages;
   const value = path.split('/')[0];
   return ['operations', 'team', 'finance', 'configuration', 'audit'].includes(value ?? '')

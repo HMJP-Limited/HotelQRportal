@@ -17,6 +17,10 @@ import { CatalogService } from '../catalog/catalog.service.js';
 import { CatalogController, ProductImageController } from '../catalog/catalog.controller.js';
 import { BrandController, BrandAssetController } from './brand.controller.js';
 import { BrandService } from './brand.service.js';
+import { ReceiptPrintingController } from './receipt-printing.controller.js';
+import { ReceiptPrintingService } from './receipt-printing.service.js';
+import { ProductWorkspaceController } from '../catalog/product-workspace.controller.js';
+import { ProductWorkspaceService } from '../catalog/product-workspace.service.js';
 
 @Module({
   imports: [AuthModule, AuditModule],
@@ -26,10 +30,14 @@ import { BrandService } from './brand.service.js';
     ProductImageController,
     BrandController,
     BrandAssetController,
+    ReceiptPrintingController,
+    ProductWorkspaceController,
   ],
   providers: [
     QrDesignService,
     BrandService,
+    ReceiptPrintingService,
+    ProductWorkspaceService,
     CatalogService,
     AdminPropertyService,
     AdminOutletService,

@@ -12,12 +12,14 @@ export function LiveOrderTracker({
   initialRevision,
   etaSeconds,
   servicesEnabled = true,
+  allergensEnabled = true,
 }: {
   orderId: string;
   initialStatus: string;
   initialRevision: number;
   etaSeconds: number;
   servicesEnabled?: boolean;
+  allergensEnabled?: boolean;
 }) {
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
@@ -35,10 +37,11 @@ export function LiveOrderTracker({
   const [chatState, setChatState] = useState('');
 
   useEffect(() => {
+    if (!allergensEnabled) return;
     void guestClient<AllergyMessage[]>(`orders/${orderId}/allergy-chat`)
       .then(setMessages)
       .catch(() => undefined);
-  }, [orderId]);
+  }, [orderId, allergensEnabled]);
 
   useEffect(() => {
     let latestRevision = initialRevision;
@@ -258,7 +261,8 @@ export function LiveOrderTracker({
           </>
         ) : null}
       </div>
-      {['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length ? (
+      {allergensEnabled &&
+      (['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length) ? (
         <details className="allergy-chat">
           <summary>Allergy clarification {messages.length ? `(${messages.length})` : ''}</summary>
           <div className="allergy-chat__messages" aria-live="polite">

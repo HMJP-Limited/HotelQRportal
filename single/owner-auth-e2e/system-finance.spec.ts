@@ -267,7 +267,7 @@ test('financial page, large amounts and report-basis drawer fit every supported 
       `${width}px page overflow`,
     ).toBe(true);
     await page.screenshot({
-      path: `/srv/hotelqr-provisioning/20261109-system-finance/finance-${test.info().project.name}-${width}.png`,
+      path: test.info().outputPath(`finance-${test.info().project.name}-${width}.png`),
       fullPage: width === 1440,
     });
     await page.getByRole('button', { name: 'Report basis', exact: true }).click();

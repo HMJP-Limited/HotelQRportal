@@ -105,6 +105,7 @@ export function ManagementWorkspace({
   const [savedVersion, setSavedVersion] = useState(0);
   const [notice, setNotice] = useState('');
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [scopeProtection, setScopeProtection] = useState({ dirty: false, busy: false });
   const needsOutlet = ['destinations', 'menu', 'qr'].includes(page);
   const needsOutlets = needsOutlet || page === 'outlets' || page === 'dishes';
   const needsDishes = page === 'dishes' || page === 'menu';
@@ -243,8 +244,12 @@ export function ManagementWorkspace({
         ]
       : managementPages[page];
   function changeScope(kind: 'property' | 'outlet', value: string) {
+    if (mutate.isPending || scopeProtection.busy) return;
+    if (scopeProtection.dirty && !window.confirm('Discard unsaved product workspace changes?'))
+      return;
     if (settingsDirty && !window.confirm('Discard unsaved settings?')) return;
     setSettingsDirty(false);
+    setScopeProtection({ dirty: false, busy: false });
     try {
       sessionStorage.setItem(scopeKey + '.' + kind, value);
     } catch {
@@ -296,7 +301,7 @@ export function ManagementWorkspace({
           <select
             aria-label="Property"
             value={propertyId}
-            disabled={mutate.isPending || properties.isLoading}
+            disabled={mutate.isPending || scopeProtection.busy || properties.isLoading}
             onChange={(event) => changeScope('property', event.target.value)}
           >
             {properties.data?.map((property) => (
@@ -312,7 +317,7 @@ export function ManagementWorkspace({
             <select
               aria-label="Outlet"
               value={outletId}
-              disabled={mutate.isPending || outlets.isLoading}
+              disabled={mutate.isPending || scopeProtection.busy || outlets.isLoading}
               onChange={(event) => changeScope('outlet', event.target.value)}
             >
               <option value="">Select outlet</option>
@@ -372,6 +377,7 @@ export function ManagementWorkspace({
             firsConfig,
             mutate,
             savedVersion,
+            setScopeProtection,
             submit: (handler) => (event) => {
               event.preventDefault();
               if (!mutate.isPending) handler(new FormData(event.currentTarget));

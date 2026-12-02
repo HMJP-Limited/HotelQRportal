@@ -61,6 +61,8 @@ for (const enrollment of [true, false]) {
               recoveryCodes: ['fixture-code-1', 'fixture-code-2'],
             };
           }
+        } else if (path.endsWith('/reports/inbox')) {
+          body = { items: [], unread: 0, recipients: [] };
         } else if (path.endsWith('/superadmin/overview')) {
           body = {
             generatedAt: new Date().toISOString(),

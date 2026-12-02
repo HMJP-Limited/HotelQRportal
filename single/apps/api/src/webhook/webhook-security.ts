@@ -50,7 +50,7 @@ export async function assertSafeWebhookUrl(value: string) {
 /** Resolve, validate, and pin the connection to the checked address to prevent DNS rebinding. */
 export async function postSafeWebhook(
   value: string,
-  body: string,
+  body: string | Buffer,
   headers: Record<string, string>,
 ) {
   const { url, address } = await resolveSafeWebhookUrl(value);

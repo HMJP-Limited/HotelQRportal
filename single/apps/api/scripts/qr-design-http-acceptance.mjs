@@ -12,6 +12,7 @@ import { PrismaClient } from '@prisma/client';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import sharp from 'sharp';
 import { unzipSync } from 'fflate';
+import { QR_CARD_DESIGNS } from '@hotelqr/contracts';
 import { AdminController } from '../dist/admin/admin.controller.js';
 import { AdminQrService } from '../dist/admin/admin.services.js';
 import { QrDesignService } from '../dist/admin/qr-design.service.js';
@@ -254,13 +255,7 @@ try {
     );
   }
   let revision = 1;
-  for (const design of [
-    'cobalt_atelier',
-    'dew_afterglow',
-    'rose_quartz',
-    'monochrome_studio',
-    'palm_pavilion',
-  ]) {
+  for (const { id: design } of QR_CARD_DESIGNS.slice(10)) {
     response = await server.inject({
       method: 'POST',
       url: path,
@@ -409,7 +404,7 @@ try {
     `Real HTTP streamed ZIP: first bytes in ${firstByteMs} ms; complete JPEG archive verified.`,
   );
   console.log(
-    'QR HTTP acceptance passed: real JWT/role guards, validation, full-resolution PNG/JPEG/SVG downloads, and persisted designs 11–15 with one full-page design on A4/A5/A6 PDF sheets.',
+    'QR HTTP acceptance passed: real JWT/role guards, validation, full-resolution PNG/JPEG/SVG downloads, and persisted designs 11–25 with one full-page design on A4/A5/A6 PDF sheets.',
   );
 } finally {
   await app.close();

@@ -14,7 +14,7 @@
 			SecRule REQUEST_URI "@streq /api/v1/staff/auth-appearance" "id:100013,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			# Authenticated administration uses REST update and revocation methods.
 			# Authorization and all request-body CRS checks remain enforced.
-			SecRule REQUEST_URI "@rx ^/api/v1/(?:admin|superadmin)/" "id:100014,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
+			SecRule REQUEST_URI "@rx ^/api/v1/(?:admin|superadmin|reports)/" "id:100014,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
 			# Portraits are validated as bounded JPEG/PNG data URLs and decoded by Sharp.
 			# Only this binary field bypasses text-attack matching; other fields stay inspected.
 			SecRule REQUEST_URI "@rx ^/api/v1/admin/staff/[0-9a-fA-F-]{36}/profile$" "id:100015,phase:1,pass,nolog,t:none,chain"
