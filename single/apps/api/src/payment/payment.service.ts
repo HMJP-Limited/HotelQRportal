@@ -87,6 +87,7 @@ export class PaymentService {
     input: CreatePaymentIntentInput,
     guestSessionId: string,
     idempotencyKey: string,
+    assisted = false,
   ): Promise<PaymentIntentResponse> {
     const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
@@ -249,10 +250,15 @@ export class PaymentService {
         amountMinor: requestedMinor,
         currency: order.currency,
         email: input.email,
-        callbackUrl: new URL(
-          `/payment/return?orderId=${encodeURIComponent(order.id)}`,
-          this.guestOrigin,
-        ).toString(),
+        callbackUrl: assisted
+          ? new URL(
+              '/api/v1/staff/assisted-orders/payment-return',
+              this.config.getOrThrow<string>('staff.publicOrigin'),
+            ).toString()
+          : new URL(
+              `/payment/return?orderId=${encodeURIComponent(order.id)}`,
+              this.guestOrigin,
+            ).toString(),
         channels: input.channels ?? ['card', 'bank', 'ussd', 'bank_transfer'],
       });
       const response = PaymentIntentResponseSchema.parse({
@@ -286,6 +292,25 @@ export class PaymentService {
         error: { code: 'PSP_UNAVAILABLE', message: 'Hosted checkout could not be initialized' },
       });
     }
+  }
+
+  async assistedCheckout(orderId: string, guestSessionId: string, email: string) {
+    const ledger = await this.prisma.payment.findMany({
+      where: { orderId },
+      select: { id: true, status: true },
+    });
+    const pending = ledger.find((p) => p.status === 'pending');
+    if (pending) {
+      const record = await this.prisma.idempotencyRecord.findFirst({
+        where: {
+          scope: 'payment-intent:' + guestSessionId + ':' + orderId,
+          resourceId: pending.id,
+        },
+      });
+      if (record?.response) return PaymentIntentResponseSchema.parse(record.response);
+    }
+    const key = 'assisted-card-' + ledger.filter((p) => p.status === 'failed').length;
+    return this.createIntent({ orderId, email, channels: ['card'] }, guestSessionId, key, true);
   }
 
   /** Verify the raw signature, then independently re-query money before ledger capture. */

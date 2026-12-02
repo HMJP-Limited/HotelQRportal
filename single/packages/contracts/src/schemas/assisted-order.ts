@@ -6,10 +6,29 @@ const destination = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('room'), id: z.string().uuid() }).strict(),
   z.object({ kind: z.literal('table'), id: z.string().uuid() }).strict(),
 ]);
+const cash = z.object({ method: z.literal('cash_on_delivery') }).strict();
+const card = z.object({ method: z.literal('card') }).strict();
+const room = z.object({ method: z.literal('room_charge') });
+const reviewPayment = z.discriminatedUnion('method', [
+  cash,
+  card,
+  room
+    .extend({ guestName: z.string().trim().min(2).max(200), checkoutId: z.string().uuid() })
+    .strict(),
+]);
+const placementPayment = z.discriminatedUnion('method', [
+  cash,
+  card,
+  room.extend({ verification: z.string().regex(/^\d{13}\.[a-zA-Z0-9_-]{43}$/) }).strict(),
+]);
+export const AssistedCardInputSchema = z
+  .object({ email: z.string().trim().email().max(254) })
+  .strict();
 export const AssistedDraftSchema = z
   .object({
     outletId: z.string().uuid(),
     destination,
+    payment: reviewPayment.optional(),
     items: z
       .array(
         z
@@ -27,6 +46,7 @@ export const AssistedDraftSchema = z
   })
   .strict();
 export const AssistedPlacementSchema = AssistedDraftSchema.extend({
+  payment: placementPayment.optional(),
   requestId: z.string().uuid(),
   expectedTotalMinor: z.number().int().min(0).max(2147483647),
 });

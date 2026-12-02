@@ -1,3 +1,4 @@
+import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { AssistedOrderController } from './assisted.controller.js';
 import { MenuModule } from '../menu/menu.module.js';
 import { Module } from '@nestjs/common';
@@ -23,7 +24,7 @@ import { PaymentModule } from '../payment/payment.module.js';
     PaymentModule,
   ],
   controllers: [OrderController, AssistedOrderController],
-  providers: [OrderService],
+  providers: [OrderService, AssistedPaymentPolicy],
   exports: [OrderService],
 })
 export class OrderModule {}
