@@ -36,6 +36,7 @@
     "@fastify/cookie": "^11.1.2",
     "@hotelqr/contracts": "workspace:*",
     "@js-temporal/polyfill": "0.5.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/bullmq": "^12.0.0",
     "@nestjs/common": "^11.2.3",
     "@nestjs/config": "^12.0.0",

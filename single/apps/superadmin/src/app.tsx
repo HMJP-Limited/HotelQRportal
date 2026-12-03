@@ -895,7 +895,9 @@ function HotelCommandCenter({
             {section === 'access/timeouts' && (
               <StaffTimeouts key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}
-            {section === 'access/staff-mcp' && <StaffMcpPlan navigate={navigate} />}
+            {section === 'access/staff-mcp' && (
+              <StaffMcpPlan navigate={navigate} propertyId={propertyId} />
+            )}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section === 'settings/receipts' ? (

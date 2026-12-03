@@ -444,7 +444,7 @@ export class OrderService {
       }>;
       property?: { firsProviderConfig?: { mode: string } | null };
     },
-  >(order: T | null, guestSessionId: string): asserts order is T {
+  >(order: T | null, guestSessionId: string | null): asserts order is T {
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
     if (order.status === 'cart_pending') {
       throw new ConflictException({
@@ -471,11 +471,32 @@ export class OrderService {
   }
 
   async getReceiptPdf(orderId: string, guestSessionId: string, paper?: ReceiptPaper) {
+    return this.renderAuthorizedReceipt(orderId, { guestSessionId }, paper);
+  }
+
+  async getStaffReceiptPdf(
+    orderId: string,
+    outletId: string,
+    actor: StaffUserData,
+    paper?: ReceiptPaper,
+  ) {
+    return this.renderAuthorizedReceipt(
+      orderId,
+      { outletId, outlet: assistedOutletScope(actor), isSynthetic: false },
+      paper,
+    );
+  }
+
+  private async renderAuthorizedReceipt(
+    orderId: string,
+    scope: Prisma.OrderWhereInput,
+    paper?: ReceiptPaper,
+  ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
     const order = await this.prisma.$transaction(
       (tx) =>
         tx.order.findUnique({
-          where: { id: orderId },
+          where: { id: orderId, AND: [scope] },
           include: {
             property: {
               include: {
@@ -497,7 +518,12 @@ export class OrderService {
         }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    this.assertReceiptIssuable(order, guestSessionId);
+    this.assertReceiptIssuable(
+      order,
+      typeof scope.guestSessionId === 'string'
+        ? scope.guestSessionId
+        : (order?.guestSessionId ?? null),
+    );
     const printing = this.receiptPrintValues(order.property);
     const selectedPaper = paper ?? printing.paper;
     const receipt = this.formatOrderResponse({

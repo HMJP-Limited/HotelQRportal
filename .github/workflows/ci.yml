@@ -117,6 +117,10 @@ jobs:
     name: Catalog and QR Integration
     runs-on: ubuntu-24.04
     services:
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
       postgres:
         image: postgres:17-alpine
         env:
@@ -150,6 +154,19 @@ jobs:
       - run: pnpm --filter @hotelqr/contracts build
       - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
       - run: pnpm test:integration
+      - name: Exercise staff MCP with scoped OAuth clients
+        env:
+          DATABASE_URL: postgresql://hotelqr:hotelqr@127.0.0.1:5432/hotelqr_mcp_test
+          VALKEY_URL: redis://127.0.0.1:6379
+          STAFF_PUBLIC_ORIGIN: https://staff.example.test
+          STAFF_MCP_ORIGIN: https://mcp.example.test
+          NODE_ENV: test
+        run: |
+          docker exec "${{ job.services.postgres.id }}" createdb -U hotelqr hotelqr_mcp_test
+          pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
+          pnpm --filter @hotelqr/api build
+          node apps/api/scripts/staff-mcp-acceptance.mjs
+
 
   portal-browser:
     name: Portal browser tests / ${{ matrix.suite }}

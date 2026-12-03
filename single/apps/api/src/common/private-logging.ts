@@ -5,6 +5,7 @@ export const privateLogPaths = [
   'req.headers.cookie',
   'req.headers["x-step-up-token"]',
   'req.headers["x-guest-session"]',
+  'req.headers["x-hotelqr-dispatch"]',
   'req.body',
   'res.body',
   'res.headers["set-cookie"]',

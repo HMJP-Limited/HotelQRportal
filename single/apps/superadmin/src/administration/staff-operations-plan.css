@@ -57,3 +57,25 @@
     gap: 0.25rem;
   }
 }
+
+.mcp-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.5rem;
+  padding: 1rem;
+  margin-block: 1rem;
+}
+.mcp-choices label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+}
+.mcp-choices input[type='checkbox'] {
+  width: 1.15rem;
+  min-height: 0;
+  height: 1.15rem;
+}
+.ops-plan code {
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,416 @@
+import { Redis } from 'ioredis';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  HttpException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { PrismaClient, type McpGrant, type McpClient } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
+import { z } from 'zod';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { readStaffTimeouts } from '../auth/staff-timeouts.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+
+export const groups = [
+  'identity',
+  'orders',
+  'ordering',
+  'kitchen',
+  'delivery',
+  'reception',
+  'payments',
+  'catalogue',
+  'management',
+  'finance',
+  'reports',
+  'printing',
+] as const;
+export type Group = (typeof groups)[number];
+export const origin = () =>
+  new URL(process.env.STAFF_MCP_ORIGIN ?? 'https://mcp.ternopildew.com').origin;
+export const resource = () => origin() + '/mcp';
+export const digest = (text: string) => createHash('sha256').update(text).digest('base64url');
+const random = () => randomBytes(32).toString('base64url');
+export const urlSchema = z
+  .url()
+  .max(2048)
+  .refine((value) => {
+    const u = new URL(value);
+    return u.protocol === 'https:' && !u.hash && !u.username && !u.password;
+  }, 'Use an exact HTTPS callback URL.');
+export const roleNames = STAFF_ACCESS_GROUPS.map((r) => r.role);
+export const clientSchema = z
+  .object({
+    name: z.string().trim().min(2).max(100),
+    redirects: z.array(urlSchema).min(1).max(12),
+    roles: z.array(z.enum(roleNames)).min(1).max(roleNames.length),
+    groups: z.array(z.enum(groups)).min(1).max(groups.length),
+    outletIds: z.array(z.uuid()).max(200),
+  })
+  .strict();
+const authorize = z.object({
+  response_type: z.literal('code'),
+  client_id: z.uuid(),
+  redirect_uri: urlSchema,
+  state: z.string().max(1024).optional(),
+  code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  code_challenge_method: z.literal('S256'),
+  resource: z.url().optional(),
+  scope: z.string().max(300).optional(),
+});
+export type McpAccess = {
+  actor: StaffUserData;
+  grant: McpGrant;
+  client: McpClient;
+  reportsAllowed: boolean;
+  groups: string[];
+};
+function valid<T>(value: T | null | undefined): T {
+  if (!value) throw new ForbiddenException('MCP access is unavailable');
+  return value;
+}
+@Injectable()
+export class McpAccessService {
+  private readonly cache: Redis;
+  private housekeeping?: NodeJS.Timeout;
+  constructor(
+    readonly db: PrismaClient,
+    private jwt: JwtAuthGuard,
+    private config: ConfigService,
+  ) {
+    this.cache = new Redis(config.getOrThrow<string>('valkey.url'), {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 1000,
+    });
+    this.cache.on('error', () => {});
+  }
+  onModuleInit() {
+    this.housekeeping = setInterval(() => {
+      void this.cleanup().catch(() =>
+        Logger.warn('MCP expiry cleanup deferred', 'McpAccessService'),
+      );
+    }, 60000);
+    this.housekeeping.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.housekeeping);
+    this.cache.disconnect();
+  }
+  private async cleanup() {
+    const now = new Date();
+    await this.db.mcpCommand.updateMany({
+      where: { status: 'pending', expiresAt: { lte: now } },
+      data: { status: 'expired' },
+    });
+    await this.db.mcpCommand.updateMany({
+      where: { status: 'processing', expiresAt: { lt: new Date(Date.now() - 900000) } },
+      data: { status: 'needs_review' },
+    });
+    await this.db.mcpGrant.deleteMany({
+      where: { expiresAt: { lt: new Date(Date.now() - 7 * 86400000) } },
+    });
+  }
+  async throttle(a: McpAccess) {
+    let counts: number[];
+    try {
+      counts = (await this.cache.eval(
+        "local out={} for i,key in ipairs(KEYS) do local n=redis.call('INCR',key) if n==1 then redis.call('EXPIRE',key,60) end out[i]=n end return out",
+        2,
+        'mcp:rate:client:' + a.client.id,
+        'mcp:rate:user:' + a.actor.id,
+      )) as number[];
+    } catch {
+      throw new ServiceUnavailableException('MCP throttling service unavailable');
+    }
+    if (counts[0]! > 600 || counts[1]! > 120)
+      throw new HttpException('MCP request limit reached. Retry in one minute.', 429);
+  }
+  async cacheActionLinks(command: string, values: Record<string, unknown>) {
+    await this.cache.set('mcp:action-link:' + command, JSON.stringify(values), 'EX', 300);
+  }
+  async actionLinks(command: string) {
+    const data = await this.cache.get('mcp:action-link:' + command);
+    return data ? JSON.parse(data) : undefined;
+  }
+  quote(g: string, data: string) {
+    return this.jwt.signJwt(
+      { sub: g, type: 'mcp_order_quote', digest: digest(data), requestId: randomUUID() },
+      300,
+    );
+  }
+  verifyQuote(token: string, g: string, data: string) {
+    try {
+      const p = this.jwt.verifyJwt(token) as {
+        type?: string;
+        sub: string;
+        digest?: string;
+        requestId?: string;
+      };
+      if (p.type === 'mcp_order_quote' && p.sub === g && p.digest === digest(data) && p.requestId)
+        return p.requestId;
+    } catch {
+      /* Invalid and expired signatures receive the same response below. */
+    }
+    throw new BadRequestException('Request a fresh quote for these items and prices.');
+  }
+
+  async client(id: string) {
+    const c = valid(await this.db.mcpClient.findUnique({ where: { id } }));
+    valid(
+      c.enabled &&
+        (await this.db.mcpPolicy.findUnique({ where: { propertyId: c.propertyId } }))?.enabled,
+    );
+    return c;
+  }
+  async begin(query: unknown) {
+    const result = authorize.safeParse(query);
+    if (!result.success) throw new BadRequestException('Invalid authorization request');
+    const q = result.data,
+      c = await this.client(q.client_id);
+    valid(c.redirects.includes(q.redirect_uri) && (!q.resource || q.resource === resource()));
+    const scopes = q.scope ? q.scope.split(' ').filter(Boolean) : c.groups;
+    valid(scopes.length && scopes.every((s) => c.groups.includes(s)));
+    const request = this.jwt.signJwt(
+      {
+        sub: c.id,
+        type: 'mcp_consent',
+        redirect: q.redirect_uri,
+        state: q.state ?? '',
+        challenge: q.code_challenge,
+        scopes,
+      },
+      300,
+    );
+    return new URL(
+      '/?mcp_connect=' + encodeURIComponent(request),
+      this.config.getOrThrow<string>('staff.publicOrigin'),
+    ).toString();
+  }
+  private unpack(token: string) {
+    try {
+      const p = this.jwt.verifyJwt(token) as ReturnType<JwtAuthGuard['verifyJwt']> & {
+        redirect: string;
+        state: string;
+        challenge: string;
+        scopes: string[];
+      };
+      if (p.type === 'mcp_consent') return p;
+    } catch {
+      /* Invalid and expired signatures receive the same response below. */
+    }
+    throw new BadRequestException('The connection request expired. Start again in your assistant.');
+  }
+  async preview(actor: StaffUserData, request: string) {
+    const p = this.unpack(request),
+      c = await this.client(p.sub);
+    valid(c.redirects.includes(p.redirect) && p.scopes.every((s) => c.groups.includes(s)));
+    const roles = actor.roles.filter(
+      (r) =>
+        r.propertyId === c.propertyId &&
+        c.roles.includes(r.role) &&
+        (r.role !== 'group_admin' || !r.outletId),
+    );
+    valid(roles.length);
+    const whole = roles.some((r) => !r.outletId);
+    const outlets = await this.db.outlet.findMany({
+      where: {
+        propertyId: c.propertyId,
+        status: 'active',
+        AND: [
+          whole ? {} : { id: { in: roles.flatMap((r) => (r.outletId ? [r.outletId] : [])) } },
+          c.outletIds.length ? { id: { in: c.outletIds } } : {},
+        ],
+      },
+      select: { id: true, nameI18n: true },
+      orderBy: { id: 'asc' },
+    });
+    return {
+      client: c.name,
+      redirect: p.redirect,
+      groups: p.scopes,
+      propertyWide: whole && !c.outletIds.length,
+      outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en?: string }).en ?? o.id })),
+    };
+  }
+  async consent(actor: StaffUserData, request: string, outletId: string | null, allow: boolean) {
+    const p = this.unpack(request),
+      view = await this.preview(actor, request),
+      redirect = new URL(view.redirect);
+    if (p.state) redirect.searchParams.set('state', p.state);
+    redirect.searchParams.set('iss', origin());
+    if (!allow) {
+      redirect.searchParams.set('error', 'access_denied');
+      return { redirect: redirect.href };
+    }
+    valid(outletId ? view.outlets.some((o) => o.id === outletId) : view.propertyWide);
+    const c = await this.client(p.sub);
+    const user = valid(
+      await this.db.user.findUnique({
+        where: { id: actor.id },
+        select: { authVersion: true, status: true },
+      }),
+    );
+    valid(user.status === 'active');
+    const { policy } = await readStaffTimeouts(this.db, c.propertyId);
+    const code = random(),
+      now = Date.now();
+    await this.db.mcpGrant.create({
+      data: {
+        clientId: c.id,
+        propertyId: c.propertyId,
+        userId: actor.id,
+        authVersion: user.authVersion,
+        outletId,
+        groups: p.scopes,
+        codeHash: digest(code),
+        redirect: p.redirect,
+        challenge: p.challenge,
+        codeUntil: new Date(now + 90000),
+        expiresAt: new Date(now + policy.loginHours * 3600000),
+      },
+    });
+    redirect.searchParams.set('code', code);
+    return { redirect: redirect.href };
+  }
+  async scope(g: McpGrant): Promise<McpAccess> {
+    valid(!g.revokedAt && g.expiresAt.getTime() > Date.now());
+    const c = await this.client(g.clientId);
+    valid(
+      c.propertyId === g.propertyId &&
+        (!c.outletIds.length || (g.outletId && c.outletIds.includes(g.outletId))),
+    );
+    const u = valid(
+      await this.db.user.findUnique({
+        where: { id: g.userId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          status: true,
+          propertyId: true,
+          authVersion: true,
+          roleAssignments: true,
+        },
+      }),
+    );
+    valid(u.authVersion === g.authVersion && u.status === 'active');
+    const roles = u.roleAssignments
+      .filter(
+        (r) =>
+          c.roles.includes(r.role) &&
+          r.propertyId === g.propertyId &&
+          (!r.outletId || r.outletId === g.outletId) &&
+          (r.role !== 'group_admin' || !r.outletId),
+      )
+      .map((r) => ({ role: r.role, propertyId: r.propertyId, outletId: r.outletId ?? undefined }));
+    valid(roles.length);
+    const currentGroups = g.groups.filter((s) => c.groups.includes(s));
+    const reportsAllowed =
+      currentGroups.includes('reports') &&
+      !!(await this.db.reportRecipient.findFirst({
+        where: { propertyId: g.propertyId, userId: u.id, revokedAt: null },
+        select: { id: true },
+      }));
+    return {
+      client: c,
+      grant: g,
+      groups: currentGroups,
+      reportsAllowed,
+      actor: { id: u.id, name: u.name, email: u.email, propertyId: g.propertyId, roles },
+    };
+  }
+  async bearer(header: string | undefined) {
+    if (!header?.startsWith('Bearer ') || header.length > 160) throw new UnauthorizedException();
+    const grant = await this.db.mcpGrant.findUnique({
+      where: { accessHash: digest(header.slice(7)) },
+    });
+    if (!grant?.accessUntil || grant.accessUntil.getTime() <= Date.now())
+      throw new UnauthorizedException();
+    return this.scope(grant);
+  }
+  async exchange(body: Record<string, string>) {
+    const invalid = () => new BadRequestException('invalid_grant');
+    if (body.resource && body.resource !== resource()) throw invalid();
+    let grant: McpGrant | null;
+    let where: { refreshHash: string } | { codeHash: string };
+    const now = new Date();
+    if (
+      body.grant_type === 'authorization_code' &&
+      /^[A-Za-z0-9._~-]{43,128}$/.test(body.code_verifier ?? '')
+    ) {
+      where = { codeHash: digest(body.code ?? '') };
+      grant = await this.db.mcpGrant.findUnique({ where });
+      if (
+        !grant ||
+        grant.codeUntil <= now ||
+        grant.redirect !== body.redirect_uri ||
+        grant.challenge !== digest(body.code_verifier!)
+      )
+        throw invalid();
+    } else if (body.grant_type === 'refresh_token') {
+      let id: string;
+      try {
+        const p = this.jwt.verifyJwt(body.refresh_token ?? '');
+        if (p.type !== 'mcp_refresh') throw invalid();
+        id = p.sub;
+      } catch {
+        throw invalid();
+      }
+      grant = await this.db.mcpGrant.findUnique({ where: { id } });
+      where = { refreshHash: digest(body.refresh_token!) };
+      if (grant && grant.clientId === body.client_id && grant.refreshHash !== where.refreshHash) {
+        await this.db.mcpGrant.updateMany({
+          where: { id, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        throw invalid();
+      }
+    } else throw invalid();
+    if (!grant || grant.clientId !== body.client_id) throw invalid();
+    let access: McpAccess;
+    try {
+      access = await this.scope(grant);
+    } catch {
+      throw invalid();
+    }
+    const seconds = Math.floor((grant.expiresAt.getTime() - Date.now()) / 1000);
+    if (seconds < 1) throw invalid();
+    const ttl = Math.min(seconds, 600),
+      token = random(),
+      refresh = this.jwt.signJwt(
+        { sub: grant.id, type: 'mcp_refresh', nonce: randomUUID() },
+        seconds,
+      );
+    const updated = await this.db.mcpGrant.updateMany({
+      where: { id: grant.id, ...where, revokedAt: null, expiresAt: { gt: now } },
+      data: {
+        codeHash: null,
+        accessHash: digest(token),
+        accessUntil: new Date(now.getTime() + ttl * 1000),
+        refreshHash: digest(refresh),
+        lastUsedAt: now,
+      },
+    });
+    if (!updated.count) throw invalid();
+    return {
+      access_token: token,
+      token_type: 'Bearer',
+      expires_in: ttl,
+      refresh_token: refresh,
+      scope: access.groups.join(' '),
+    };
+  }
+  async revoke(clientId: string, token: string) {
+    const hash = digest(token);
+    await this.db.mcpGrant.updateMany({
+      where: { clientId, revokedAt: null, OR: [{ refreshHash: hash }, { accessHash: hash }] },
+      data: { revokedAt: new Date() },
+    });
+  }
+}

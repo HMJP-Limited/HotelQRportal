@@ -10,5 +10,6 @@ import { AuthModule } from '../auth/auth.module.js';
   imports: [CartModule, PrismaModule, RealtimeModule, AuthModule],
   controllers: [ServiceController, StaffServiceRequestController],
   providers: [ServiceCallService],
+  exports: [ServiceCallService],
 })
 export class ServiceModule {}

@@ -1150,3 +1150,41 @@
 :dir(rtl) .staff-topbar__breadcrumb > svg {
   transform: rotate(180deg);
 }
+
+.staff-mcp-dialog {
+  color: var(--text, CanvasText);
+  background: var(--surface, Canvas);
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: 85dvh;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  overflow: auto;
+}
+.staff-mcp-dialog::backdrop {
+  background: #121c27aa;
+}
+.staff-mcp-dialog label,
+.staff-mcp-dialog select,
+.staff-mcp-dialog input {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem;
+}
+.staff-mcp-dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+.staff-mcp-dialog button,
+.staff-mcp-dialog select,
+.staff-mcp-dialog input {
+  min-height: 44px;
+}
+.staff-mcp-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+}

@@ -46,3 +46,26 @@ node scripts/portal-route-smoke.mjs https://staff.ternopildew.ltd.ng https://qr-
 
 This checks login pages/assets, setup JSON, unauthenticated owner access (401), missing API routes
 (404), and malformed login rejection (400). It does not replace authenticated MFA/browser acceptance.
+
+For the staff MCP, publish `mcp.ternopildew.com` on this tunnel with HTTP origin
+`http://hotelqrportal-edge:3004`. Preserve the incoming Host header. The
+connector URL is `https://mcp.ternopildew.com/mcp`. Register the client's exact
+HTTPS OAuth redirect URI in QR Admin under Access & Audit → Staff Operations MCP.
+
+Use the client ID shown after registration with the same callback URI in the
+MCP client. Select authorization code with S256 PKCE. The HotelQR issuer is
+`https://mcp.ternopildew.com` and the protected resource is the full connector
+URL including `/mcp`. The client discovers the endpoints from
+`/.well-known/oauth-authorization-server`. Staff complete consent on the staff
+portal and choose their outlet. Financial actions that require step-up use the
+existing staff MFA flow.
+
+Owners can edit a client, revoke one staff connection, or disable all MCP access
+for a property on the same QR Admin page. Editing a client invalidates its
+existing connections. To investigate a write, use its command ID, the recent
+activity list, and the native order or financial record. For a command marked
+`needs_review`, reconcile the native record before requesting another action.
+If the cache or a payment provider is unavailable, the portals remain the
+operational entry points. Confirm the provider's recorded outcome before
+retrying any collection. On rollback, restore the previous API and edge images
+together. The additive MCP database migration can remain in place.

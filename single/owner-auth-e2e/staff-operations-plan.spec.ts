@@ -3,6 +3,20 @@ import { adminFixture } from './administration-fixture.js';
 
 test('owners can review staff timeouts and the proposed operational tools', async ({ page }) => {
   const fixture = await adminFixture(page);
+  await page.route('**/superadmin/staff-mcp/*', (route) =>
+    route.fulfill({
+      json: {
+        enabled: false,
+        endpoint: 'https://mcp.example.test/mcp',
+        outlets: [],
+        groups: ['orders'],
+        roles: ['waiter'],
+        clients: [],
+        grants: [],
+        history: [],
+      },
+    }),
+  );
   let saved = {
     policy: { idleMinutes: 15, loginHours: 12, inviteHours: 48, resetHours: 2 },
     revision: 0,
@@ -38,10 +52,16 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
       .getByRole('navigation', { name: 'Access and audit pages' })
       .getByRole('link', { name: 'Staff Operations MCP' })
       .click();
-  await expect(page.getByRole('heading', { name: 'Proposal awaiting approval' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Enable connector' })).toBeVisible();
+  await page.getByText('Register client', { exact: true }).first().click();
+  await expect(page.getByLabel('Exact HTTPS callback URL')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await expect(page.getByRole('heading', { name: 'Capability catalogue' })).toBeVisible();
   await page.locator('summary').filter({ hasText: 'Assisted ordering' }).click();
   await expect(page.getByText('search_menu · quote_order · place_assisted_order')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Decisions for the owner' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pilot and rollout choices' })).toBeVisible();
   for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(

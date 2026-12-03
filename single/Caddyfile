@@ -156,3 +156,24 @@
 		file_server
 	}
 }
+
+# Dedicated Cloudflare Tunnel origin. Only the MCP protocol and OAuth discovery are public here.
+:3004 {
+	@connector {
+		host {$MCP_HOST:mcp.ternopildew.com}
+		path /mcp /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/authorize /oauth/token /oauth/revoke
+	}
+	header {
+		-Server
+		Cache-Control "no-store"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	handle @connector {
+		request_body {
+			max_size 512KB
+		}
+		reverse_proxy {$API_UPSTREAM:hotelqrportal-api:3001}
+	}
+	respond 404
+}

@@ -1,3 +1,4 @@
+import { McpControls } from './mcp-controls.js';
 import { TimeoutEditor } from './timeout-editor.js';
 import { AccessPage, type AccessNavigation } from './access-ui.js';
 import './staff-operations-plan.css';
@@ -169,11 +170,11 @@ const requirements = [
   ],
   [
     'Integration administration',
-    'Plan an owner console with per-client grants, enabled tool groups, outlet restrictions, connected users, last use, revoke and an emergency disable switch. Log staff, client, property, outlet, action, approval, outcome and correlation ID. Reuse notification delivery history and redact secrets from logs.',
+    'Manage per-client grants, enabled tool groups, outlet restrictions, connected users, last use, revoke and an emergency disable switch. Log staff, client, property, outlet, action, approval, outcome and correlation ID. Reuse notification delivery history and redact secrets from logs.',
   ],
   [
     'Delivery dependencies',
-    'Choose an authorization provider and pilot client, inventory the native controller and permission for each tool, and version the tool schemas alongside HotelQR contracts. Add storage for client grants, idempotency results and approval receipts with retention dates. Run contract tests against a dedicated fixture database before enabling any hotel.',
+    'HotelQR issues its own OAuth tokens. Register an exact HTTPS callback for each client. Access tokens last up to ten minutes, refresh tokens rotate, and grants expire at the hotel’s maximum login duration. Editing a client or disabling the connector revokes its grants.',
   ],
   [
     'Reliability and support',
@@ -199,27 +200,26 @@ const stages = [
   ],
 ];
 
-export function StaffMcpPlan({ navigate }: { navigate: AccessNavigation }) {
+export function StaffMcpPlan({
+  navigate,
+  propertyId,
+}: {
+  navigate: AccessNavigation;
+  propertyId: string;
+}) {
   return (
     <AccessPage
       section="access/staff-mcp"
       navigate={navigate}
       title="Staff Operations MCP"
-      description="Specification for connecting approved assistants to HotelQR through the Model Context Protocol."
+      description="Connect approved assistants to HotelQR through the Model Context Protocol."
     >
-      <section className="staff-panel ops-plan">
-        <h2>Proposal awaiting approval</h2>
-        <p>
-          Begin with read access to one outlet. Add order and delivery actions after staff verify
-          the results against the portal. Introduce payments, pricing and financial approvals last.
-          The capabilities below describe planned work.
-        </p>
-      </section>
+      <McpControls key={propertyId} propertyId={propertyId} />
       <section className="staff-panel ops-plan">
         <h2>Capability catalogue</h2>
         <p>
-          Open a capability to review its intended users, behaviour and proposed tools. Final
-          permissions must match the server-side rules for each action.
+          Open a capability to review its intended users, behaviour and proposed tools. Each
+          connection uses the current server-side role and outlet permissions.
         </p>
         {features.map(([name, roles, scope, tools, phase]) => (
           <details key={name}>
@@ -275,7 +275,7 @@ export function StaffMcpPlan({ navigate }: { navigate: AccessNavigation }) {
         ))}
       </section>
       <section className="staff-panel ops-plan">
-        <h2>Decisions for the owner</h2>
+        <h2>Pilot and rollout choices</h2>
         <ul>
           <li>Select the first client, pilot outlet and staff roles with access.</li>
           <li>

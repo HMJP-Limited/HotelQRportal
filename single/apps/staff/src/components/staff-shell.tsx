@@ -1,3 +1,4 @@
+import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
 import { Link, useRouterState } from '@tanstack/react-router';
@@ -298,6 +299,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   );
   return (
     <div className="staff-shell staff-shell--fixed">
+      <McpDialog />
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content

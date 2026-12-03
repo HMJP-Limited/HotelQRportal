@@ -31,6 +31,18 @@ export async function bootstrap() {
   await app.register(cookie);
   const fastify = app.getHttpAdapter().getInstance();
   configureBrandUploadLimit(fastify);
+  if (!fastify.hasContentTypeParser('application/x-www-form-urlencoded')) {
+    fastify.addContentTypeParser(
+      'application/x-www-form-urlencoded',
+      { parseAs: 'string', bodyLimit: 16384 },
+      (_req, body, done) => {
+        const params = new URLSearchParams(String(body));
+        if ([...params.keys()].some((k) => params.getAll(k).length !== 1))
+          return done(new Error('Duplicate form parameter'));
+        done(null, Object.fromEntries(params));
+      },
+    );
+  }
   fastify.addHook('onRequest', (request, reply, done) =>
     correlationMiddleware(request.raw, reply.raw, () =>
       tenantContextMiddleware(request.raw, reply.raw, done),

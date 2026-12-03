@@ -1,3 +1,4 @@
+import { nativeActor } from '../../mcp/native-context.js';
 import { sessionDeadline } from '../staff-timeouts.js';
 import {
   CanActivate,
@@ -48,6 +49,12 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest();
+    const delegated = nativeActor(request);
+    if (delegated && delegated.propertyId) {
+      activateTenantScope([delegated.propertyId]);
+      request.user = delegated;
+      return true;
+    }
     const authHeader = request.headers['authorization'];
 
     if (!authHeader?.startsWith('Bearer ')) {

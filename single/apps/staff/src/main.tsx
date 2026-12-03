@@ -1,3 +1,4 @@
+import { captureMcpIntent } from './components/mcp-dialog.js';
 import { HotelBrandProvider } from '@hotelqr/auth-ui/brand';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -41,6 +42,7 @@ const queryClient = new QueryClient({
   },
 });
 
+captureMcpIntent();
 initializeStaffAppearance();
 
 const router = createRouter({

@@ -1,3 +1,4 @@
+import { StaffMcpModule } from './mcp/mcp.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
@@ -87,6 +88,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     PrismaModule,
     // Sprint M-1
     AuthModule,
+    StaffMcpModule,
     SessionModule,
     MenuModule,
     CartModule,

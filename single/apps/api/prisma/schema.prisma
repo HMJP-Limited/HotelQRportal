@@ -2167,3 +2167,70 @@ model SettlementLine {
   @@index([outletId,createdAt])
   @@map("settlement_lines")
 }
+
+model McpPolicy {
+  propertyId String @id
+  enabled Boolean @default(false)
+  @@map("mcp_policies")
+}
+
+model McpClient {
+  id String @id @default(uuid())
+  propertyId String
+  name String
+  redirects String[]
+  roles String[]
+  groups String[]
+  outletIds String[]
+  enabled Boolean @default(true)
+  createdAt DateTime @default(now())
+  grants McpGrant[]
+  @@index([propertyId])
+  @@map("mcp_clients")
+}
+
+model McpGrant {
+  id String @id @default(uuid())
+  propertyId String
+  clientId String
+  client McpClient @relation(fields:[clientId],references:[id],onDelete:Cascade)
+  userId String
+  authVersion Int
+  outletId String?
+  groups String[]
+  codeHash String? @unique
+  challenge String
+  redirect String
+  codeUntil DateTime
+  accessHash String? @unique
+  accessUntil DateTime?
+  refreshHash String? @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  lastUsedAt DateTime?
+  createdAt DateTime @default(now())
+  commands McpCommand[]
+  @@index([propertyId,userId])
+  @@index([expiresAt])
+  @@map("mcp_grants")
+}
+
+model McpCommand {
+  id String @id @default(uuid())
+  propertyId String
+  grantId String
+  grant McpGrant @relation(fields:[grantId],references:[id],onDelete:Cascade)
+  userId String
+  tool String
+  key String
+  input Json
+  digest String
+  preview Json
+  status String @default("pending")
+  result Json?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  @@unique([grantId,key])
+  @@index([propertyId,userId,status])
+  @@map("mcp_commands")
+}

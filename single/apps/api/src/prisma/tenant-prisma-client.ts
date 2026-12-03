@@ -4,6 +4,10 @@ import { addTenantProperty, currentTenantScope } from './tenant-context.js';
 type Where = Record<string, unknown>;
 
 const directPropertyModels = new Set([
+  'McpPolicy',
+  'McpClient',
+  'McpGrant',
+  'McpCommand',
   'NotificationTemplate',
   'NotificationRule',
   'NotificationEvent',
