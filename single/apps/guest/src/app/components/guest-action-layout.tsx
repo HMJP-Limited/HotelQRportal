@@ -75,7 +75,7 @@ export function GuestPageAction({
   const show = language === 'ar' ? 'إظهار' : 'Show';
 
   return createPortal(
-    <div className="guest-action-bar">
+    <div className="guest-action-bar" data-expanded={open}>
       <div id={id} className="guest-action-controls" hidden={!open}>
         {children}
       </div>

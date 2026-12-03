@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GuestClientError, guestClient } from '../lib/guest-client';
 import { displayMoney } from '../lib/display-money';
+import { MenuIcon } from '../menu/menu-icon';
 import { menuTagLabel } from '../lib/guest-copy';
 import { GuestImage } from '../components/guest-image';
 import { CartTotals } from './cart-totals';
@@ -445,25 +446,36 @@ export function CartActions({
             >
               {copy.reload}
             </button>
-            <p className="guest-action-hint">{copy.checkoutHint}</p>
-            <GuestPageAction language={context.locale} label={copy.checkout}>
-              <div className="guest-cart-checkout">
-                <div>
-                  <span>{copy.total}</span>
-                  <strong>
-                    {displayMoney(cart.totals.total, context).replace(/\u00a0/g, ' ')}
-                  </strong>
+            <div className="guest-cart-next-step">
+              <p className="guest-action-hint">{copy.checkoutHint}</p>
+              <GuestPageAction language={context.locale} label={copy.checkout}>
+                <div className="guest-cart-checkout">
+                  <div>
+                    <span className="guest-cart-total-label">
+                      <MenuIcon name="basket" /> {copy.total}
+                    </span>
+                    <strong>
+                      {displayMoney(cart.totals.total, context).replace(/\u00a0/g, ' ')}
+                    </strong>
+                  </div>
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={locked || stale || !!editor || !!removing}
+                    onClick={() => void checkout()}
+                  >
+                    <span>{checking ? copy.checking : copy.checkout}</span>
+                    <span className="guest-cart-checkout-icon" aria-hidden="true">
+                      {checking ? (
+                        <i className="guest-cart-checkout-spinner" />
+                      ) : (
+                        <MenuIcon name="arrow" />
+                      )}
+                    </span>
+                  </button>
                 </div>
-                <button
-                  className="primary-button"
-                  type="button"
-                  disabled={locked || stale || !!editor || !!removing}
-                  onClick={() => void checkout()}
-                >
-                  {checking ? copy.checking : copy.checkout}
-                </button>
-              </div>
-            </GuestPageAction>
+              </GuestPageAction>
+            </div>
           </aside>
         </div>
       )}

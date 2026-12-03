@@ -346,10 +346,16 @@ html[data-guest-design] .guest-cart .guest-cart-line {
   font-size: 13px;
   cursor: pointer;
 }
-.guest-cart-checkout {
+.guest-cart-next-step {
   margin-top: 20px;
-  padding-top: 20px;
+  padding-top: 16px;
   border-top: 1px solid var(--line);
+}
+.guest-cart-next-step .guest-action-hint {
+  margin: 0;
+}
+.guest-cart-checkout {
+  margin-top: 12px;
 }
 .guest-cart-checkout > div {
   display: none;
@@ -377,12 +383,45 @@ html[data-guest-design] .guest-cart .guest-cart-line {
 }
 .guest-cart-checkout .primary-button {
   width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+  border-radius: var(--guest-radius);
+  padding-block: 9px;
+  padding-inline: 16px 10px;
 }
-.guest-cart-checkout > p {
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--muted);
-  margin: 12px 0 0;
+.guest-cart-checkout-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.guest-cart-checkout-icon svg {
+  width: 17px;
+  height: 17px;
+}
+.guest-cart[dir='rtl'] .guest-cart-checkout-icon svg {
+  transform: scaleX(-1);
+}
+.guest-cart-checkout-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .guest-cart-checkout-spinner {
+    animation: guest-cart-spin 0.8s linear infinite;
+  }
+  @keyframes guest-cart-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
 }
 .guest-cart-error {
   padding: 16px;
