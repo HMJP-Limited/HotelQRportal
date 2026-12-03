@@ -305,6 +305,14 @@ try {
   console.log(
     'Quoted and placed fixture order at approved outlet; recorded waiter attribution and declined reuse of the quote by another account.',
   );
+  const invalidForm = await http.inject({
+    method: 'POST',
+    url: '/oauth/token',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    payload: 'grant_type=authorization_code&code=invalid',
+  });
+  assert.equal(invalidForm.statusCode, 400);
+  assert.equal(invalidForm.json().error, 'invalid_grant');
   const address = http.server.address();
   const live = new Client({ name: 'HotelQR acceptance client', version: '1' });
   await live.connect(
