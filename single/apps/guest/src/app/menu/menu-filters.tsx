@@ -23,6 +23,7 @@ export function menuFilterHref(
   return `/menu?${params}`;
 }
 export function MenuFilters({
+  disabled,
   language,
   allergens,
   dietary,
@@ -30,6 +31,7 @@ export function MenuFilters({
   query,
   category,
 }: {
+  disabled: boolean;
   language: LanguageTag;
   allergens: AllergenTag[];
   dietary: DietaryTag[];
@@ -59,6 +61,7 @@ export function MenuFilters({
   return (
     <>
       <button
+        disabled={disabled}
         className="menu-filter-trigger"
         ref={trigger}
         type="button"

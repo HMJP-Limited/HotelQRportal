@@ -3,12 +3,14 @@ import { useId, useRef, useState } from 'react';
 import { MenuIcon } from './menu-icon';
 
 export function CategoryPicker({
+  disabled,
   language,
   options,
   counts,
   selected,
   select,
 }: {
+  disabled: boolean;
   language: string;
   options: { id: string; name: string }[];
   counts: Record<string, number>;
@@ -28,6 +30,7 @@ export function CategoryPicker({
   return (
     <>
       <button
+        disabled={disabled}
         className="menu-categories-trigger"
         type="button"
         aria-label={label}
@@ -70,6 +73,12 @@ export function CategoryPicker({
           </button>
         </header>
         <input
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              dialog.current?.close();
+            }
+          }}
           ref={field}
           type="search"
           aria-label={search}

@@ -327,7 +327,7 @@ test('Arabic, display currency, hidden sticky actions, legacy metadata and sessi
   expect(
     await page.locator('.guest-cart-checkout').evaluate((el) => getComputedStyle(el).position),
   ).toBe('static');
-  await expect(page.locator('.currency-disclosure')).toContainText('charged in NGN');
+  await expect(page.locator('.currency-disclosure')).toContainText('سيتم الدفع بعملة NGN');
   await expect(page.locator('.totals-card .total-row')).toContainText('4');
   await page.route('**/guest-api/cart/items/**', (route) =>
     route.fulfill({

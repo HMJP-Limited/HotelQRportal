@@ -52,6 +52,8 @@ export function MenuBrowser({
   initialSearch?: string;
   initialCategory?: string;
 }) {
+  const [interactive, setInteractive] = useState(false);
+  useEffect(() => setInteractive(true), []);
   const wide = useSyncExternalStore(subscribeToWidth, isDesktop, serverWidth);
   const [query, setQuery] = useState(initialSearch);
   const [category, setCategory] = useState(
@@ -274,7 +276,7 @@ export function MenuBrowser({
             <button
               type="button"
               aria-haspopup="dialog"
-              disabled={busy}
+              disabled={!interactive || busy}
               title={copy.viewDetails}
               aria-label={copy.viewDetails + ' · ' + item.name}
               onClick={() => {
@@ -288,7 +290,7 @@ export function MenuBrowser({
               <div className="menu-stepper">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={!interactive || busy}
                   aria-label={labels.decrease + ' · ' + item.name}
                   onClick={() => void changeQuantity(lines[0], -1)}
                 >
@@ -297,7 +299,7 @@ export function MenuBrowser({
                 <output aria-live="polite">{qty}</output>
                 <button
                   type="button"
-                  disabled={busy || menu.paused || !item.available || qty >= 99}
+                  disabled={!interactive || busy || menu.paused || !item.available || qty >= 99}
                   aria-label={labels.increase + ' · ' + item.name}
                   onClick={() => void changeQuantity(lines[0], 1)}
                 >
@@ -324,7 +326,7 @@ export function MenuBrowser({
             ) : (
               <button
                 type="button"
-                disabled={busy || menu.paused || !item.available}
+                disabled={!interactive || busy || menu.paused || !item.available}
                 title={labels.add}
                 aria-label={labels.add + ' · ' + item.name}
                 onClick={() => void quickAdd(item)}
@@ -460,6 +462,7 @@ export function MenuBrowser({
             </div>
           ) : null}
           <CategoryPicker
+            disabled={!interactive}
             language={menu.language}
             options={categoryOptions}
             counts={categoryCounts}
@@ -467,6 +470,7 @@ export function MenuBrowser({
             select={navigate}
           />
           <MenuFilters
+            disabled={!interactive}
             language={menu.language}
             allergens={allergens}
             dietary={dietary}

@@ -26,13 +26,7 @@ export function CartTotals({
           {cart.serviceChargeBasis?.type === 'percent'
             ? ' (' + cart.serviceChargeBasis.percent + '%)'
             : cart.serviceChargeBasis?.type === 'fixed'
-              ? ' (' +
-                (context.locale === 'ar'
-                  ? 'ثابت'
-                  : context.locale === 'pcm'
-                    ? 'fixed fee'
-                    : 'fixed fee') +
-                ')'
+              ? ' (' + (context.locale === 'ar' ? 'ثابت' : 'fixed fee') + ')'
               : ''}
         </dt>
         <dd>{displayMoney(cart.totals.serviceCharge, context)}</dd>
