@@ -108,6 +108,14 @@ export class RolesGuard implements CanActivate {
       return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
 
+    if (/\/menu-items\/:id/.test(route) && params.id) {
+      const menuItem = await this.prisma.menuItem.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true },
+      });
+      return menuItem;
+    }
+
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
@@ -260,14 +268,6 @@ export class RolesGuard implements CanActivate {
         select: { order: { select: { propertyId: true, outletId: true } } },
       });
       return record?.order ?? null;
-    }
-
-    if (/\/menu-items\/:id/.test(route) && params.id) {
-      const menuItem = await this.prisma.menuItem.findUnique({
-        where: { id: String(params.id) },
-        select: { propertyId: true },
-      });
-      return menuItem;
     }
 
     if (/\/qr\/:id/.test(route) && params.id) {

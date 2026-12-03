@@ -1,3 +1,4 @@
+import { gallery } from '../catalog/gallery.js';
 import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -272,6 +273,8 @@ export class MenuService {
         : null,
       currency: item.currency,
       imageUrl: item.menuItem.imageUrl,
+      photos: gallery(item.menuItem).map(({ url, alt }) => ({ url, alt })),
+      photoFit: item.menuItem.imageFit,
       allergenTags: allergensEnabled ? item.menuItem.allergenTags : [],
       dietaryTags: item.menuItem.dietaryTags,
       category: item.menuItem.category?.isActive

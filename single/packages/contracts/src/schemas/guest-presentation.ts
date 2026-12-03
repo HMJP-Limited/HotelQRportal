@@ -15,9 +15,27 @@ export const GuestDesignSchema = z.enum([
 ]);
 export type GuestDesign = z.infer<typeof GuestDesignSchema>;
 
+export const LanguageSwitcherDesignSchema = z.enum([
+  'sheet',
+  'dropdown',
+  'native',
+  'tabs',
+  'inline',
+  'search',
+]);
+export const LANGUAGE_SWITCHERS = {
+  sheet: 'Compact globe and sheet',
+  dropdown: 'Named dropdown',
+  native: 'Device picker',
+  tabs: 'Language tabs',
+  inline: 'Expandable language row',
+  search: 'Searchable picker',
+} as const;
+
 export const GuestPresentationSchema = z
   .object({
     design: GuestDesignSchema.default('express'),
+    languageSwitcher: LanguageSwitcherDesignSchema.default('sheet'),
     colourMode: z.enum(['hotel', 'preset']).default('hotel'),
     density: z.enum(['comfortable', 'compact']).default('comfortable'),
     imageAspect: z.enum(['auto', 'square', 'landscape']).default('auto'),

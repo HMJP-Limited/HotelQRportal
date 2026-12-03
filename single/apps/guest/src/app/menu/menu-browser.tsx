@@ -17,6 +17,7 @@ import type {
   GuestPresentation,
   MenuResponse,
 } from '@hotelqr/contracts';
+import { ProductGallery } from '../components/product-gallery';
 import { GuestImage } from '../components/guest-image';
 import { MenuFilters, menuFilterHref } from './menu-filters';
 import { CategoryPicker } from './category-picker';
@@ -239,6 +240,16 @@ export function MenuBrowser({
       !lines[0].notes &&
       !lines[0].selectedModifiers.length &&
       !item.modifierGroups.length;
+    const requiresOptions = item.modifierGroups.some((group) => group.min > 0);
+    const actionLabel = requiresOptions
+      ? menu.language === 'ar'
+        ? 'اختر الخيارات'
+        : menu.language === 'pcm'
+          ? 'Pick options'
+          : 'Choose options'
+      : menu.language === 'ar'
+        ? 'أضف'
+        : 'Add';
     const href = `/menu/item/${item.id}?lang=${encodeURIComponent(menu.language)}`;
     return (
       <article
@@ -249,7 +260,8 @@ export function MenuBrowser({
         <Link className="menu-card__photo-link" href={href} aria-label={item.name}>
           <GuestImage
             src={item.imageUrl}
-            alt=""
+            alt={item.photos?.[0]?.alt || ''}
+            fit={item.photoFit}
             unavailable={copy.photoUnavailable}
             loading={index < 2 ? 'eager' : 'lazy'}
             className="menu-card__image"
@@ -267,7 +279,9 @@ export function MenuBrowser({
               {copy.promotion}: {item.promotion.name}
             </span>
           ) : null}
-          {presentation.showDescriptions && item.description ? <p>{item.description}</p> : null}
+          {presentation.showDescriptions && item.description ? (
+            <p className="product-excerpt">{item.description}</p>
+          ) : null}
           {tags(item)}
           {menu.context.allergensEnabled !== false && item.allergenDisclosure && (
             <p className="menu-card__allergen-note">{item.allergenDisclosure}</p>
@@ -278,13 +292,23 @@ export function MenuBrowser({
               aria-haspopup="dialog"
               disabled={!interactive || busy}
               title={copy.viewDetails}
-              aria-label={copy.viewDetails + ' · ' + item.name}
+              aria-label={
+                copy.viewDetails +
+                ' · ' +
+                item.name +
+                ((item.photos?.length ?? 0) > 1
+                  ? ' · ' + item.photos!.length + (menu.language === 'ar' ? ' صور' : ' photos')
+                  : '')
+              }
               onClick={() => {
                 setNotice('');
                 setPreview({ item, conflicts: [] });
               }}
             >
               <MenuIcon name="eye" />
+              {(item.photos?.length ?? 0) > 1 && (
+                <span className="photo-total">{item.photos!.length}</span>
+              )}
             </button>
             {qty && editable ? (
               <div className="menu-stepper">
@@ -327,11 +351,17 @@ export function MenuBrowser({
               <button
                 type="button"
                 disabled={!interactive || busy || menu.paused || !item.available}
+                className="product-add"
                 title={labels.add}
-                aria-label={labels.add + ' · ' + item.name}
+                aria-label={
+                  (requiresOptions ? actionLabel + ' · ' + labels.add : labels.add) +
+                  ' · ' +
+                  item.name
+                }
                 onClick={() => void quickAdd(item)}
               >
                 <MenuIcon name="cartPlus" />
+                <span>{actionLabel}</span>
               </button>
             )}
           </div>
@@ -394,9 +424,10 @@ export function MenuBrowser({
             </header>
             <div className="menu-preview-content">
               {preview.item.imageUrl && (
-                <GuestImage
-                  src={preview.item.imageUrl}
-                  alt={preview.item.name}
+                <ProductGallery
+                  key={preview.item.id}
+                  item={preview.item}
+                  language={menu.language}
                   unavailable={copy.photoUnavailable}
                 />
               )}

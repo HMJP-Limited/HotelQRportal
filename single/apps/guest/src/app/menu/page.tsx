@@ -104,7 +104,11 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
                   currency={context.displayCurrency}
                   currencies={context.displayCurrencies}
                 />
-                <LanguageSwitcher language={menu.language} languages={menu.languages} />
+                <LanguageSwitcher
+                  design={presentation.languageSwitcher}
+                  language={menu.language}
+                  languages={menu.languages}
+                />
               </div>
             </div>
             <GuestLocation context={context} language={menu.language} />

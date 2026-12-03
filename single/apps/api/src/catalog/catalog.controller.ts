@@ -13,11 +13,13 @@ import { Throttle } from '@nestjs/throttler';
 import type { FastifyReply } from 'fastify';
 import { readFile } from 'node:fs/promises';
 import {
+  ProductGalleryUpdateSchema,
   ProductImageUploadSchema,
   ProductOutletSettingsSchema,
   StockAdjustmentSchema,
 } from '@hotelqr/contracts';
 import type {
+  ProductGalleryUpdate,
   ProductImageUpload,
   ProductOutletSettings,
   StockAdjustment,
@@ -55,6 +57,15 @@ export class CatalogController {
   ) {
     return this.catalog.outletSettings(id, input, user.id);
   }
+  @Put('gallery')
+  updateGallery(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ProductGalleryUpdateSchema)) input: ProductGalleryUpdate,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return this.catalog.updateGallery(id, input, user.id);
+  }
+
   @Post('image')
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   uploadImage(

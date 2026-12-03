@@ -162,12 +162,11 @@ test(
       assert.equal(imageSourceUrl, images[1].sourceUrl);
       assert.equal(revision, missing.revision + 1);
       assert.equal(
-        (await prisma.productImage.findUniqueOrThrow({ where: { menuItemId: existing.id } }))
-          .sha256,
+        (await prisma.productImage.findFirstOrThrow({ where: { menuItemId: existing.id } })).sha256,
         hash(oldData),
       );
       assert.equal(
-        (await prisma.productImage.findUniqueOrThrow({ where: { menuItemId: missing.id } })).sha256,
+        (await prisma.productImage.findFirstOrThrow({ where: { menuItemId: missing.id } })).sha256,
         hash(data),
       );
       assert.deepEqual(

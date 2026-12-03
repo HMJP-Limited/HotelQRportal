@@ -1,5 +1,7 @@
+import { LanguagePicker } from '../../../guest/src/app/menu/language-picker';
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
+  LANGUAGE_SWITCHERS,
   GUEST_DESIGNS,
   GuestDesignSchema,
   GuestExperienceConfigSchema,
@@ -316,6 +318,24 @@ export function GuestExperienceForm({
                     </select>
                   </label>
                   <label>
+                    Language switcher
+                    <select
+                      value={settings.languageSwitcher}
+                      onChange={(event) =>
+                        change(
+                          'languageSwitcher',
+                          event.target.value as GuestPresentation['languageSwitcher'],
+                        )
+                      }
+                    >
+                      {Object.entries(LANGUAGE_SWITCHERS).map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
                     Photo ratio
                     <select
                       aria-label="Photo ratio"
@@ -496,6 +516,12 @@ export function GuestExperienceForm({
                 <span>{property.name}</span>
                 <small>{scope ? 'Outlet design' : 'Hotel default'}</small>
               </header>
+              <LanguagePicker
+                design={shown.languageSwitcher}
+                language={language}
+                languages={Array.from(new Set<LanguageTag>([language, 'en', 'pcm', 'ar']))}
+                onChange={setLanguage}
+              />
               <div className="guest-design-preview-copy">
                 <h3>{copy?.heading || preset.heading}</h3>
                 <p>{copy?.subheading || preset.subheading}</p>

@@ -1444,3 +1444,96 @@ body:has(> .guest-menu[data-sticky-basket='true']) {
     min-width: 0;
   }
 }
+
+.guest-menu .menu-card__heading {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.guest-menu .menu-card__body {
+  display: flex;
+  flex-direction: column;
+}
+.guest-menu .product-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.guest-menu .menu-quick-actions {
+  margin-block-start: auto;
+  padding-block-start: 8px;
+}
+.guest-menu .product-add {
+  flex: 1 1 4rem;
+  max-width: 12rem;
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.85rem;
+  padding: 5px 8px;
+  line-height: 1.15;
+}
+.guest-menu .menu-quick-actions button:has(.photo-total) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.photo-total {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.product-gallery {
+  min-width: 0;
+}
+.product-gallery-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding-block: 6px;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+.product-gallery-nav button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: inherit;
+  cursor: pointer;
+}
+.product-gallery-nav button:disabled {
+  opacity: 0.4;
+}
+@media (max-width: 767px) {
+  .guest-menu .hq-language[data-picker='tabs'] .hq-language-options {
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .guest-menu .hq-language[data-picker='tabs'] button {
+    flex: none;
+  }
+  .guest-menu .menu-quick-actions .product-add {
+    min-width: 44px;
+  }
+}
+.guest-menu .menu-quick-actions .product-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 1;
+}
+.guest-menu .product-add svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.menu-preview-content .product-gallery .guest-image {
+  width: 100%;
+  aspect-ratio: 4/3;
+  max-height: 40dvh;
+}

@@ -1,3 +1,4 @@
+import { gallery, galleryFields } from '../catalog/gallery.js';
 import {
   BadRequestException,
   ConflictException,
@@ -632,7 +633,20 @@ export class AdminMenuItemService {
         );
       const updated = await tx.menuItem.updateMany({
         where: { id, revision: expectedRevision ?? item.revision },
-        data: { ...changes, revision: { increment: 1 } } as any,
+        data: {
+          ...changes,
+          ...(changes.imageUrl !== undefined && changes.imageUrl !== item.imageUrl
+            ? galleryFields([
+                ...(changes.imageUrl
+                  ? [{ url: changes.imageUrl, alt: '', sourceUrl: changes.imageSourceUrl ?? null }]
+                  : []),
+                ...gallery(item).filter(
+                  (p) => p.url !== item.imageUrl && p.url !== changes.imageUrl,
+                ),
+              ])
+            : {}),
+          revision: { increment: 1 },
+        } as any,
       });
       if (updated.count !== 1)
         throw new ConflictException('This product changed. Refresh before saving.');
@@ -659,8 +673,6 @@ export class AdminMenuItemService {
           (!item.catalogManaged && result.catalogManaged) ||
           item.catalogOutletId !== result.catalogOutletId,
       });
-      if (changes.imageUrl === null)
-        await tx.productImage.deleteMany({ where: { menuItemId: id } });
       if (result.stockTracked)
         await tx.stockBalance.upsert({
           where: { menuItemId_locationKey: { menuItemId: id, locationKey: 'shared' } },

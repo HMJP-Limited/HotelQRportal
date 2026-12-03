@@ -18,6 +18,7 @@ import { guestLogoBrand } from '../../../lib/public-branding';
 import { menuTagLabel } from '../../../lib/guest-copy';
 import { itemCopy } from '../item-copy';
 import { guestCopy } from '../../../lib/guest-copy';
+import { ProductGallery } from '../../../components/product-gallery';
 import { GuestImage } from '../../../components/guest-image';
 import { AddToCartForm } from './add-to-cart-form';
 import { displayMoney, rateDisclosure } from '../../../lib/display-money';
@@ -76,12 +77,12 @@ export default async function ItemPage({
         </header>
         <div className="guest-item-layout">
           <section className="guest-item-overview" aria-labelledby="item-heading">
-            <GuestImage
+            <ProductGallery
+              key={item.id}
               className="item-hero"
-              src={item.imageUrl}
-              alt={item.name}
+              item={item}
+              language={language}
               unavailable={copy.photoUnavailable}
-              loading="eager"
             />
             <div className="guest-item-description">
               <div className="guest-item-eyebrow">{item.category?.name ?? detailCopy.details}</div>

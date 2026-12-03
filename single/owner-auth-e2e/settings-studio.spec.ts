@@ -191,6 +191,11 @@ test('guest controls preserve all designs, outlet inheritance, features and mult
   await page.getByRole('radio', { name: /Boutique/ }).check();
   await page.getByLabel('Colours', { exact: true }).selectOption('preset');
   await page.getByLabel('Spacing', { exact: true }).selectOption('compact');
+  const picker = page.getByRole('combobox', { name: 'Language switcher', exact: true });
+  for (const design of ['native', 'inline', 'tabs', 'dropdown', 'sheet', 'search']) {
+    await picker.selectOption(design);
+    await expect(page.locator('.hq-language')).toHaveAttribute('data-picker', design);
+  }
   await page.getByLabel('Photo ratio', { exact: true }).selectOption('landscape');
   await page.getByLabel('Photo fit', { exact: true }).selectOption('contain');
   await page.getByLabel('Featured dish', { exact: true }).selectOption(f.items[1].id);
@@ -204,6 +209,7 @@ test('guest controls preserve all designs, outlet inheritance, features and mult
     design: 'boutique',
     density: 'compact',
     colourMode: 'preset',
+    languageSwitcher: 'search',
     imageAspect: 'landscape',
     imageFit: 'contain',
     showSearch: false,

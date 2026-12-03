@@ -215,6 +215,15 @@ export function menuFixture(base) {
       regularPriceMinor: String(i === 0 ? 250000 : price),
       promotion: i === 0 ? { id: uuid(1, '8'), name: 'Chef’s offer', endsAt: null } : null,
       currency: 'NGN',
+      ...(i === 0 && options.gallery
+        ? {
+            photos: [
+              { url: 'https://menu.fixture.test/photo-1.svg', alt: 'Front of the dish' },
+              { url: 'https://menu.fixture.test/second-view.svg', alt: 'Side of the dish' },
+            ],
+            photoFit: 'contain',
+          }
+        : {}),
       imageUrl: i === 7 ? null : `https://menu.fixture.test/photo-${i + 1}.svg`,
       allergenTags: allergens,
       dietaryTags: dietary,

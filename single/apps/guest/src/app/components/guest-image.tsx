@@ -5,12 +5,14 @@ import { useState } from 'react';
 export function GuestImage({
   src,
   alt,
+  fit,
   className = '',
   loading = 'lazy',
   unavailable = 'Photo unavailable',
 }: {
   src?: string | null;
   alt: string;
+  fit?: 'cover' | 'contain' | null;
   className?: string;
   loading?: 'eager' | 'lazy';
   unavailable?: string;
@@ -33,6 +35,7 @@ export function GuestImage({
         <img
           src={src}
           alt={alt}
+          style={fit ? { objectFit: fit } : undefined}
           width="640"
           height="640"
           loading={loading}

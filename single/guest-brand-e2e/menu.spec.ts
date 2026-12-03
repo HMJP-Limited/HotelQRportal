@@ -308,11 +308,15 @@ test('closing the order panel frees the footer and language changes keep the men
     (await dock.boundingBox())!.y + 1,
   );
   await page.getByRole('searchbox').fill('rice');
-  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('ar');
+  await page.getByRole('button', { name: /^Language ·/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Language', exact: true })
+    .getByRole('button', { name: 'العربية', exact: true })
+    .click();
   await expect(page.locator('.guest-menu')).toHaveAttribute('dir', 'rtl');
   await expect(page).toHaveURL(/q=rice/);
   await page.reload();
-  await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveValue('ar');
+  await expect(page.getByRole('button', { name: 'اللغة · العربية' })).toBeVisible();
 });
 
 test('category search and inline quantities stay in sync with a dismissed basket', async ({
@@ -339,4 +343,57 @@ test('category search and inline quantities stay in sync with a dismissed basket
   await product.getByRole('button', { name: /Decrease/ }).click();
   await expect(product.getByRole('button', { name: /Add to cart/ })).toBeVisible();
   await expect(dock).toBeHidden();
+});
+
+test('all language switchers change the session language and retain menu search', async ({
+  page,
+}) => {
+  for (const [index, design] of [
+    'sheet',
+    'dropdown',
+    'native',
+    'tabs',
+    'inline',
+    'search',
+  ].entries()) {
+    await configure(page, { presentation: { languageSwitcher: design } });
+    await page.setViewportSize({ width: index % 2 ? 1280 : 320, height: 820 });
+    await page.goto('/menu?lang=en&q=rice');
+    const picker = page.locator('.hq-language');
+    await expect(picker).toHaveAttribute('data-picker', design);
+    if (design === 'native') await picker.getByRole('combobox').selectOption('ar');
+    else {
+      if (design !== 'tabs') await picker.getByRole('button', { name: /^Language ·/ }).click();
+      if (design === 'search') await picker.getByRole('searchbox').fill('ar');
+      await picker.getByRole('button', { name: 'العربية', exact: true }).click();
+    }
+    await expect(page.locator('.guest-menu')).toHaveAttribute('dir', 'rtl');
+    await expect(page).toHaveURL(/q=rice/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+});
+
+test('extra photos load when browsed and are shared by quick view and item details', async ({
+  page,
+}) => {
+  await configure(page, { gallery: true });
+  let extraRequests = 0;
+  page.on('request', (req) => {
+    if (req.url().includes('second-view.svg')) extraRequests++;
+  });
+  await page.goto('/menu');
+  const card = page.locator('article.menu-card').first();
+  await expect(card.getByRole('button', { name: /2 photos/ })).toBeEnabled();
+  expect(extraRequests).toBe(0);
+  await card.getByRole('button', { name: /2 photos/ }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Next photo' }).click();
+  await expect(dialog.getByAltText('Side of the dish')).toBeVisible();
+  expect(extraRequests).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await card.locator('.menu-card__photo-link').click();
+  await page.getByRole('button', { name: 'Next photo' }).click();
+  await expect(page.getByAltText('Side of the dish')).toBeVisible();
 });

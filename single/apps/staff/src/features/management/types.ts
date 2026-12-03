@@ -65,6 +65,9 @@ export interface MenuItem {
   reviewRequired?: boolean;
   reviewNote?: string | null;
   imageUrl?: string | null;
+  imageAlt?: string;
+  galleryPhotos?: { url: string; alt: string }[];
+  imageFit?: 'contain' | 'cover' | null;
   imageSourceUrl?: string | null;
   catalogManaged?: boolean;
   catalogOutletId?: string | null;

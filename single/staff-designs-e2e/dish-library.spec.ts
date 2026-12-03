@@ -263,10 +263,14 @@ test('translation drafts survive language switching and save reviewed versions',
   );
   await close(page);
 });
-test('photo processing blocks dismissal and removal requires confirmation', async ({ page }) => {
+test('photo processing blocks dismissal and removal requires saving the gallery', async ({
+  page,
+}) => {
   const f = await dishFixture(page);
   await ready(page);
   await page.getByLabel('Search products').fill('SKU-001');
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByRole('button', { name: 'Images', exact: true }).click();
   const buffer = await png(page);
   await page.evaluate(() => {
     const original = window.createImageBitmap;
@@ -292,15 +296,15 @@ test('photo processing blocks dismissal and removal requires confirmation', asyn
   expect(Buffer.from(f.writes[0].body.data, 'base64').subarray(0, 4).toString('ascii')).toBe(
     'RIFF',
   );
-  await page.getByRole('button', { name: 'Replace image', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Remove image', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage photos', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove photo', exact: true }).click();
   d = page.getByRole('dialog').last();
   expect(f.writes).toHaveLength(1);
-  await d.getByRole('button', { name: 'Confirm remove image', exact: true }).click();
+  await d.getByRole('button', { name: 'Save gallery changes', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(f.writes[1].body).toMatchObject({
-    imageUrl: null,
-    imageSourceUrl: null,
+    photos: [],
+    imageFit: null,
     expectedRevision: 1,
   });
 });

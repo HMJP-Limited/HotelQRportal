@@ -144,6 +144,8 @@ export const OutletMenuItemSchema = z.object({
     .nullable(),
   currency: CurrencyCodeSchema,
   imageUrl: z.string().url().nullable(),
+  photos: z.array(z.object({ url: z.string(), alt: z.string() })).optional(),
+  photoFit: z.enum(['cover', 'contain']).nullable().optional(),
   allergenTags: z.array(AllergenTagSchema),
   dietaryTags: z.array(DietaryTagSchema),
   category: z

@@ -625,7 +625,10 @@ model MenuItem {
   modifierGroups  ModifierGroup[]
   outletMenuItems OutletMenuItem[]
   stockBalances  StockBalance[]
-  productImage   ProductImage?
+  productImages  ProductImage[]
+  galleryPhotos Json @default("[]")
+  imageAlt String @default("")
+  imageFit String?
 
   @@unique([propertyId, sku])
   @@index([propertyId, categoryId, isActive])
@@ -782,13 +785,14 @@ model StockReservation {
 model ProductImage {
   id          String @id @default(uuid())
   propertyId  String
-  menuItemId  String @unique
+  menuItemId  String
   sha256      String
   data        Bytes
   createdAt   DateTime @default(now())
   menuItem    MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
 
   @@index([propertyId])
+  @@unique([menuItemId, sha256])
   @@map("product_images")
 }
 

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useWorkspace } from './context.js';
-import { Drawer, ConfirmButton, formatMoney } from './ui.js';
+import { Drawer, formatMoney } from './ui.js';
 import { Panel, QueryNotice, SearchField, useOnline } from '../operations/ui.js';
 import type { MenuItem, StockBalance } from './types.js';
 import { catalogueGroups, productCatalogueGroup, type CatalogueGroup } from './catalogue-groups.js';
@@ -87,12 +87,12 @@ function ImageEditor({ item, disabled }: { item: MenuItem; disabled: boolean }) 
     <Drawer
       modern
       title={`Image: ${productName(item)}`}
-      trigger={item.imageUrl ? 'Replace image' : 'Add image'}
+      trigger={item.imageUrl ? 'Manage photos' : 'Add image'}
       disabled={disabled}
       busy={busy}
     >
       <div className="dish-editor">
-        <ProductImageForm item={item} onBusyChange={setBusy} />
+        <ProductImageForm key={item.id + ':' + item.revision} item={item} onBusyChange={setBusy} />
       </div>
     </Drawer>
   );
@@ -1175,7 +1175,45 @@ function ProductImageForm({
     [preview, setPreview] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
-    [sourceUrl, setSourceUrl] = useState(item.imageSourceUrl ?? '');
+    [sourceUrl, setSourceUrl] = useState('');
+  const original = [
+    ...(item.imageUrl ? [{ url: item.imageUrl, alt: item.imageAlt ?? '' }] : []),
+    ...(item.galleryPhotos ?? []).map(({ url, alt }) => ({ url, alt })),
+  ];
+  const [photos, setPhotos] = useState(original),
+    [fit, setFit] = useState(item.imageFit ?? ''),
+    [target, setTarget] = useState(original.length < 5 ? 'append' : original[0].url);
+  const dirty =
+    JSON.stringify(original) !== JSON.stringify(photos) || fit !== (item.imageFit ?? '');
+  function movePhoto(index: number, to: number) {
+    const next = [...photos];
+    next.splice(to, 0, ...next.splice(index, 1));
+    setPhotos(next);
+  }
+  async function saveGallery() {
+    if (processing.current || !online) return;
+    processing.current = true;
+    setBusy(true);
+    onBusyChange(true);
+    setError('');
+    try {
+      await mutate.mutateAsync({
+        path: `/api/v1/admin/menu-items/${item.id}/gallery`,
+        method: 'PUT',
+        body: {
+          expectedRevision: baseline.revision ?? 0,
+          imageFit: fit || null,
+          photos,
+        },
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save gallery.');
+    } finally {
+      processing.current = false;
+      setBusy(false);
+      onBusyChange(false);
+    }
+  }
   const processing = useRef(false);
   useEffect(() => {
     if (!file) {
@@ -1191,7 +1229,7 @@ function ProductImageForm({
       className="catalog-form"
       onSubmit={async (event) => {
         event.preventDefault();
-        if (!file || processing.current || mutate.isPending || !online) return;
+        if (dirty || !file || processing.current || mutate.isPending || !online) return;
         processing.current = true;
         setBusy(true);
         onBusyChange(true);
@@ -1203,6 +1241,8 @@ function ProductImageForm({
           const data = await imageBase64(file),
             body = ProductImageUploadSchema.safeParse({
               data,
+              append: target === 'append',
+              replaceUrl: target === 'append' ? undefined : target,
               sourceUrl: source || null,
               expectedRevision: baseline.revision ?? 0,
             });
@@ -1220,7 +1260,95 @@ function ProductImageForm({
         }
       }}
     >
-      {(preview || productImageUrl(item.imageUrl)) && (
+      <fieldset
+        className="shared-photo-editor span-2"
+        disabled={busy || mutate.isPending || !online}
+      >
+        <legend>Product gallery · {photos.length}/5</legend>
+        {photos.map((photo, index) => (
+          <div className="shared-photo-row" key={photo.url}>
+            <img src={productImageUrl(photo.url)} alt={photo.alt || productName(item)} />
+            <label>
+              {index === 0 ? 'Cover photo' : 'Photo ' + (index + 1)} · Alt text
+              <input
+                maxLength={200}
+                value={photo.alt}
+                onChange={(event) =>
+                  setPhotos(
+                    photos.map((p, i) => (index === i ? { ...p, alt: event.target.value } : p)),
+                  )
+                }
+              />
+            </label>
+            <div className="shared-photo-tools">
+              {index > 0 && (
+                <button type="button" onClick={() => movePhoto(index, 0)}>
+                  Set as cover
+                </button>
+              )}
+              {index > 1 && (
+                <button type="button" onClick={() => movePhoto(index, index - 1)}>
+                  Move earlier
+                </button>
+              )}
+              {index < photos.length - 1 && (
+                <button type="button" onClick={() => movePhoto(index, index + 1)}>
+                  Move later
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPhotos(photos.filter((p) => p.url !== photo.url))}
+              >
+                Remove photo
+              </button>
+            </div>
+          </div>
+        ))}
+        <label>
+          Photo framing
+          <select value={fit} onChange={(e) => setFit(e.target.value)}>
+            <option value="">Use the menu design setting</option>
+            <option value="contain">Show whole product</option>
+            <option value="cover">Fill frame</option>
+          </select>
+        </label>
+        {dirty && (
+          <div className="shared-photo-tools">
+            <button type="button" onClick={() => void saveGallery()}>
+              Save gallery changes
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPhotos(original);
+                setFit(item.imageFit ?? '');
+              }}
+            >
+              Discard edits
+            </button>
+          </div>
+        )}
+      </fieldset>
+      <label className="span-2">
+        Upload destination
+        <select
+          value={target}
+          disabled={dirty || busy}
+          onChange={(e) => {
+            setTarget(e.target.value);
+            setSourceUrl('');
+          }}
+        >
+          {original.length < 5 && <option value="append">Add a photo</option>}
+          {original.map((p, i) => (
+            <option key={p.url} value={p.url}>
+              {i === 0 ? 'Replace cover photo' : 'Replace photo ' + (i + 1)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {preview && (
         <img
           className="catalogue-image-preview span-2"
           src={preview || productImageUrl(item.imageUrl)}
@@ -1289,7 +1417,7 @@ function ProductImageForm({
       </label>
       {file && (
         <p className="span-2 dish-editor__help">
-          Selected: {file.name}. Save to replace the current image.
+          Selected: {file.name}. Save to upload this photo.
         </p>
       )}
       {error && (
@@ -1302,29 +1430,9 @@ function ProductImageForm({
           Preparing and saving image…
         </p>
       )}
-      <button disabled={busy || mutate.isPending || !file || !online}>
+      <button disabled={dirty || busy || mutate.isPending || !file || !online}>
         {busy ? 'Preparing image…' : 'Save image'}
       </button>
-      {item.imageUrl && (
-        <ConfirmButton
-          title={`Remove image: ${productName(item)}`}
-          label="Remove image"
-          description="Remove this product photo from the shared library and assigned outlets? The product itself is kept."
-          modern
-          disabled={busy || mutate.isPending || !online}
-          action={() =>
-            mutate.mutate({
-              path: `/api/v1/admin/menu-items/${item.id}`,
-              method: 'PUT',
-              body: {
-                imageUrl: null,
-                imageSourceUrl: null,
-                expectedRevision: baseline.revision ?? 0,
-              },
-            })
-          }
-        />
-      )}
     </form>
   );
 }

@@ -378,9 +378,26 @@ export type ProductWorkspaceOutlet = z.infer<typeof ProductWorkspaceOutletSchema
 export type ProductWorkspaceProduct = z.infer<typeof ProductWorkspaceProductSchema>;
 export type ProductWorkspaceUpdate = z.infer<typeof ProductWorkspaceUpdateSchema>;
 
+export const ProductGalleryUpdateSchema = z
+  .object({
+    expectedRevision: z.number().int().nonnegative(),
+    imageFit: z.enum(['contain', 'cover']).nullable(),
+    photos: z
+      .array(z.object({ url: z.string().min(1), alt: z.string().trim().max(200) }).strict())
+      .max(5)
+      .refine(
+        (photos) => new Set(photos.map((photo) => photo.url)).size === photos.length,
+        'Duplicate photo',
+      ),
+  })
+  .strict();
+export type ProductGalleryUpdate = z.infer<typeof ProductGalleryUpdateSchema>;
+
 export const ProductImageUploadSchema = z
   .object({
     data: z.string().min(1).max(950000),
+    append: z.boolean().optional(),
+    replaceUrl: z.string().optional(),
     sourceUrl: z
       .string()
       .url()

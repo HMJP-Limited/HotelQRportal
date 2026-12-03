@@ -107,7 +107,7 @@ try {
           'Product changed during import; retry after reviewing the latest catalogue',
         );
         await tx.productImage.upsert({
-          where: { menuItemId: item.id },
+          where: { menuItemId_sha256: { menuItemId: item.id, sha256: entry.sha256 } },
           create: { propertyId, menuItemId: item.id, sha256: entry.sha256, data },
           update: { sha256: entry.sha256, data },
         });

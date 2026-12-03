@@ -5,6 +5,7 @@ import {
   UpdateMenuItemSchema,
   ProductOutletSettingsSchema,
   StockAdjustmentSchema,
+  ProductGalleryUpdateSchema,
   ProductImageUploadSchema,
   CreateMenuItemTranslationSchema,
 } from '../packages/contracts/src/index.js';
@@ -226,6 +227,17 @@ export async function dishFixture(page: Page, theme = 'slate_operations', role =
         status: 409,
         json: { error: { message: 'This product changed. Refresh before saving.' } },
       });
+    if (path.endsWith('/gallery')) {
+      const { photos, imageFit } = ProductGalleryUpdateSchema.parse(body);
+      Object.assign(item, {
+        imageUrl: photos[0]?.url ?? null,
+        imageAlt: photos[0]?.alt ?? '',
+        galleryPhotos: photos.slice(1),
+        imageFit,
+        revision: (item.revision ?? 0) + 1,
+      });
+      return route.fulfill({ json: { revision: item.revision } });
+    }
     if (path.endsWith('/image')) {
       ProductImageUploadSchema.parse(body);
       item.imageUrl = `data:image/webp;base64,${body.data}`;

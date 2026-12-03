@@ -572,8 +572,11 @@ export function ProductStudio({
             {tab === 'media' && (
               <div className="product-studio__media">
                 <div>{renderThumbnail(item)}</div>
-                <h3>Product image</h3>
-                <p>One image is shared across this product’s assigned outlets.</p>
+                <h3>Product gallery</h3>
+                <p>
+                  The cover appears on the menu. Add up to four more photos for guests to browse in
+                  Quick View and item details across every assigned outlet.
+                </p>
                 {renderMedia(item)}
               </div>
             )}

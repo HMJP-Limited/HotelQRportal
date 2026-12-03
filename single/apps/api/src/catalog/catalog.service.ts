@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient, Prisma } from '@prisma/client';
 import type {
+  ProductGalleryUpdate,
   ProductImageUpload,
   ProductOutletSettings,
   StockAdjustment,
@@ -15,6 +16,8 @@ import type {
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { expireUnpaidStock, productAssignedToOutlet } from './catalog-inventory.js';
+
+import { gallery, galleryFields } from './gallery.js';
 
 @Injectable()
 export class CatalogService {
@@ -251,6 +254,39 @@ export class CatalogService {
     }
   }
 
+  async updateGallery(id: string, input: ProductGalleryUpdate, actorId: string) {
+    const item = await this.product(id);
+    const current = gallery(item);
+    const photos = input.photos.map(({ url, alt }) => {
+      const photo = current.find((entry) => entry.url === url);
+      if (!photo) throw new ConflictException('Photo changed. Refresh the product.');
+      return { ...photo, alt };
+    });
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.menuItem.updateMany({
+        where: { id, revision: input.expectedRevision },
+        data: {
+          ...galleryFields(photos),
+          imageFit: input.imageFit,
+          revision: { increment: 1 },
+        },
+      });
+      if (!updated.count) throw new ConflictException('Product changed. Refresh before saving.');
+      await tx.auditLog.create({
+        data: {
+          propertyId: item.propertyId,
+          actorId,
+          actorType: 'staff',
+          action: 'catalog.gallery.updated',
+          targetType: 'menu_item',
+          targetId: id,
+          after: { count: photos.length },
+        },
+      });
+      return { revision: input.expectedRevision + 1 };
+    });
+  }
+
   async uploadImage(id: string, input: ProductImageUpload, actorId: string) {
     const item = await this.product(id);
     if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.data))
@@ -276,15 +312,29 @@ export class CatalogService {
     const sha256 = createHash('sha256').update(data).digest('hex');
     const origin = (this.config.get<string>('hotel.guestOrigin') ?? '').replace(/\/$/, '');
     const imageUrl = `${origin}/api/v1/catalog/images/${item.id}/${sha256}.webp`;
+    const photos = gallery(item);
+    if (item.revision !== input.expectedRevision)
+      throw new ConflictException('Product changed. Refresh before uploading.');
+    const index =
+      input.append || !photos.length
+        ? photos.length
+        : input.replaceUrl
+          ? photos.findIndex((photo) => photo.url === input.replaceUrl)
+          : 0;
+    if (index < 0) throw new ConflictException('Photo changed. Refresh before replacing.');
+    if (index >= 5) throw new BadRequestException('Each product supports five photos.');
+    if (photos.some((photo, i) => i !== index && photo.url === imageUrl))
+      throw new BadRequestException('This photo is already in the gallery.');
+    photos[index] = { url: imageUrl, alt: '', sourceUrl: input.sourceUrl ?? null };
     return this.prisma.$transaction(async (tx) => {
       const changed = await tx.menuItem.updateMany({
         where: { id, revision: input.expectedRevision },
-        data: { imageUrl, imageSourceUrl: input.sourceUrl ?? null, revision: { increment: 1 } },
+        data: { ...galleryFields(photos), revision: { increment: 1 } },
       });
       if (changed.count !== 1)
         throw new ConflictException('Product changed. Refresh before replacing its image.');
       await tx.productImage.upsert({
-        where: { menuItemId: id },
+        where: { menuItemId_sha256: { menuItemId: id, sha256 } },
         create: { propertyId: item.propertyId, menuItemId: id, sha256, data },
         update: { sha256, data },
       });
