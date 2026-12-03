@@ -65,7 +65,11 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         await customer.goto(process.env.E2E_MENU_URL!);
         await expect(customer.locator('html')).toHaveAttribute('data-guest-design', design);
         await expect(customer.getByRole('heading', { level: 1 })).toHaveText(`Welcome · ${design}`);
-        await expect(customer.locator('.guest-basket-bar')).toBeVisible();
+        await expect(
+          customer
+            .getByRole('button', { name: /Show order summary/ })
+            .or(customer.locator('.guest-basket-bar:visible')),
+        ).toBeVisible();
         if (process.env.E2E_DESIGN_SCREENSHOTS) {
           await mkdir(process.env.E2E_DESIGN_SCREENSHOTS, { recursive: true });
           await customer.screenshot({
@@ -107,7 +111,7 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         await expect(customer.locator('.total-row dd')).toHaveText(total);
         await expect(customer.locator('.checkout-summary img')).toHaveAttribute('src', photoUrl);
         await customer.getByRole('radio', { name: 'Cash on delivery', exact: true }).check();
-        await customer.getByRole('button', { name: 'Place order', exact: true }).click();
+        await customer.getByRole('button', { name: /^Place order · / }).click();
         await expect(customer).toHaveURL(/\/orders\/[0-9a-f-]+$/);
         await expect(customer.locator('.order-line--with-photo img')).toHaveAttribute(
           'src',

@@ -1,4 +1,5 @@
-import { checkoutLabels, PlaceOrderResponseSchema } from '@hotelqr/contracts';
+import { guestText } from '../../lib/journey-copy';
+import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -7,6 +8,7 @@ import { displayMoney, rateDisclosure } from '../../lib/display-money';
 import { GuestImage } from '../../components/guest-image';
 import { GuestLocation } from '../../components/guest-location';
 import { PaymentRetry } from './payment-retry';
+import { ManualPayment } from '../../components/manual-payment';
 import { LiveOrderTracker } from './live-order-tracker';
 
 export const dynamic = 'force-dynamic';
@@ -21,29 +23,35 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     ),
     guestPropertyContext(sid),
   ]);
+  const t = guestText(context.locale);
   return (
-    <main className="guest-shell commerce-shell">
+    <main
+      lang={context.locale}
+      dir={context.locale === 'ar' ? 'rtl' : 'ltr'}
+      className="guest-shell commerce-shell"
+    >
       <header className="commerce-heading">
-        <h1>Order {result.order.number}</h1>
+        <h1>
+          {t('Order')} {result.order.number}
+        </h1>
       </header>
       <GuestLocation context={context} />
       {(result.order.paymentMethod === 'manual_transfer' ||
         result.order.paymentMethod === 'manual_pos') &&
         result.payment &&
         !['cancelled', 'voided'].includes(result.status) && (
-          <section className="order-card">
-            <h2>{checkoutLabels[result.order.paymentMethod]}</h2>
-            {result.payment.outstandingMinor === '0' ? (
-              <p>Balance settled.</p>
-            ) : (
-              <p>
-                {displayMoney(result.payment.outstandingMinor, context)} outstanding. Give staff
-                your order number so they can match your payment.
-              </p>
-            )}
-          </section>
+          <ManualPayment
+            key={result.order.id}
+            method={result.order.paymentMethod}
+            context={context}
+            account={result.order.transferAccount}
+            collection={result.order.posCollection}
+            order={result.order}
+            amount={result.payment.outstandingMinor}
+          />
         )}
       <LiveOrderTracker
+        language={context.locale}
         orderId={result.order.id}
         initialStatus={result.status}
         initialRevision={result.order.revision}
@@ -72,7 +80,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           </div>
         ))}
         <div className="order-line order-line--total">
-          <span>Total</span>
+          <span>{t('Total')}</span>
           <strong>{displayMoney(result.order.totalsMinor.total, context)}</strong>
         </div>
       </section>
@@ -81,19 +89,27 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       ) : null}
       {result.firs ? (
         <section className="firs-card">
-          <span className="eyebrow eyebrow--dark">FIRS e-invoice</span>
-          <p>Status: {humanise(result.firs.status)}</p>
-          <p>Invoice: {result.firs.invoiceNumber}</p>
-          {result.firs.firsReference ? <p>Reference: {result.firs.firsReference}</p> : null}
+          <span className="eyebrow eyebrow--dark">{t('FIRS e-invoice')}</span>
+          <p>
+            {t('Status:')} {humanise(result.firs.status)}
+          </p>
+          <p>
+            {t('Invoice:')} {result.firs.invoiceNumber}
+          </p>
+          {result.firs.firsReference ? (
+            <p>
+              {t('Reference:')} {result.firs.firsReference}
+            </p>
+          ) : null}
         </section>
       ) : null}
       {result.status !== 'cart_pending' ? (
         <Link className="primary-link" href={`/orders/${result.order.id}/receipt`}>
-          View receipt
+          {t('View receipt')}{' '}
         </Link>
       ) : null}
       <Link className="secondary-link" href="/menu">
-        Back to menu
+        {t('Back to menu')}{' '}
       </Link>
     </main>
   );

@@ -21,7 +21,20 @@ export function CartTotals({
         <dd>{displayMoney(cart.totals.ofWhichVat, context)}</dd>
       </div>
       <div>
-        <dt>{copy.service}</dt>
+        <dt>
+          {copy.service}
+          {cart.serviceChargeBasis?.type === 'percent'
+            ? ' (' + cart.serviceChargeBasis.percent + '%)'
+            : cart.serviceChargeBasis?.type === 'fixed'
+              ? ' (' +
+                (context.locale === 'ar'
+                  ? 'ثابت'
+                  : context.locale === 'pcm'
+                    ? 'fixed fee'
+                    : 'fixed fee') +
+                ')'
+              : ''}
+        </dt>
         <dd>{displayMoney(cart.totals.serviceCharge, context)}</dd>
       </div>
       {cart.totals.gratuity !== null && (

@@ -1,16 +1,26 @@
 'use client';
 
+import { firstItemAdded } from '../lib/order-metrics';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AllergenTagSchema } from '@hotelqr/contracts';
 import { GuestClientError, guestClient } from '../lib/guest-client';
 import { AddToCartForm } from './item/[id]/add-to-cart-form';
+import { journeyError } from '../lib/journey-copy';
 import { itemCopy } from './item/item-copy';
-import type { AllergenTag, DietaryTag, GuestPresentation, MenuResponse } from '@hotelqr/contracts';
+import type {
+  CartItem,
+  CartResponse,
+  AllergenTag,
+  DietaryTag,
+  GuestPresentation,
+  MenuResponse,
+} from '@hotelqr/contracts';
 import { GuestImage } from '../components/guest-image';
 import { MenuFilters, menuFilterHref } from './menu-filters';
-import { ReopenOrderPanel } from './order-dock';
+import { CategoryPicker } from './category-picker';
+import { ReopenOrderPanel, useOrderPanel } from './order-dock';
 import { MenuIcon } from './menu-icon';
 import { guestCopy, menuTagLabel } from '../lib/guest-copy';
 import { displayMoney } from '../lib/display-money';
@@ -73,6 +83,33 @@ export function MenuBrowser({
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ item: MenuItem; conflicts: AllergenTag[] } | null>(null);
   const [notice, setNotice] = useState('');
+  const { cart, setCart } = useOrderPanel();
+  const linesByProduct = new Map<string, CartItem[]>();
+  for (const line of cart?.items ?? []) {
+    const lines = linesByProduct.get(line.outletMenuItemId) ?? [];
+    lines.push(line);
+    linesByProduct.set(line.outletMenuItemId, lines);
+  }
+  async function changeQuantity(line: CartItem, delta: number) {
+    if (adding.current) return;
+    const quantity = line.quantity + delta;
+    adding.current = true;
+    setBusy(true);
+    setNotice('');
+    try {
+      const next = await guestClient<CartResponse>(
+        'cart/items/' + line.id,
+        quantity ? { method: 'PATCH', body: JSON.stringify({ quantity }) } : { method: 'DELETE' },
+      );
+      setCart(next);
+    } catch (error) {
+      setNotice(journeyError(menu.language, error));
+      router.refresh();
+    } finally {
+      adding.current = false;
+      setBusy(false);
+    }
+  }
   const labels = itemCopy(menu.language);
   const closePreview = () => dialog.current?.close();
   useEffect(() => {
@@ -85,7 +122,11 @@ export function MenuBrowser({
   }, [notice]);
   function added(item: MenuItem) {
     setNotice(
-      menu.language === 'ar' ? 'أضيف إلى السلة · ' + item.name : item.name + ' added to cart.',
+      menu.language === 'ar'
+        ? 'أضيف إلى السلة · ' + item.name
+        : menu.language === 'pcm'
+          ? item.name + ' don enter your basket.'
+          : item.name + ' added to cart.',
     );
   }
   async function quickAdd(item: MenuItem) {
@@ -98,7 +139,7 @@ export function MenuBrowser({
     adding.current = true;
     setBusy(true);
     try {
-      await guestClient('cart/items', {
+      const next = await guestClient<CartResponse>('cart/items', {
         method: 'POST',
         body: JSON.stringify({
           outletMenuItemId: item.id,
@@ -108,15 +149,16 @@ export function MenuBrowser({
           allergenAcknowledgements: [],
         }),
       });
+      setCart(next);
+      firstItemAdded(next.cartId);
       added(item);
-      router.refresh();
     } catch (e) {
       if (e instanceof GuestClientError && e.code === 'ALLERGEN_ACK_REQUIRED') {
         const tags = AllergenTagSchema.array().safeParse(
           (e.details as { conflicts?: unknown } | undefined)?.conflicts,
         );
         setPreview({ item, conflicts: tags.success ? tags.data : [] });
-      } else setNotice(e instanceof GuestClientError ? e.message : labels.failure);
+      } else setNotice(journeyError(menu.language, e));
     } finally {
       adding.current = false;
       setBusy(false);
@@ -149,6 +191,12 @@ export function MenuBrowser({
     ...(uncategorised ? [{ id: 'more', name: copy.more }] : []),
   ];
 
+  const matching = searchMenu(menu.items, query);
+  const categoryCounts: Record<string, number> = { all: matching.length };
+  for (const item of matching) {
+    const key = item.category?.id ?? 'more';
+    categoryCounts[key] = (categoryCounts[key] ?? 0) + 1;
+  }
   function price(item: MenuItem) {
     return (
       <span className="price-stack">
@@ -182,6 +230,13 @@ export function MenuBrowser({
   }
 
   function card(item: MenuItem, index: number, spotlight = false) {
+    const lines = linesByProduct.get(item.id) ?? [];
+    const qty = lines.reduce((sum, l) => sum + l.quantity, 0);
+    const editable =
+      lines.length === 1 &&
+      !lines[0].notes &&
+      !lines[0].selectedModifiers.length &&
+      !item.modifierGroups.length;
     const href = `/menu/item/${item.id}?lang=${encodeURIComponent(menu.language)}`;
     return (
       <article
@@ -229,15 +284,54 @@ export function MenuBrowser({
             >
               <MenuIcon name="eye" />
             </button>
-            <button
-              type="button"
-              disabled={busy || menu.paused || !item.available}
-              title={labels.add}
-              aria-label={labels.add + ' · ' + item.name}
-              onClick={() => void quickAdd(item)}
-            >
-              <MenuIcon name="cartPlus" />
-            </button>
+            {qty && editable ? (
+              <div className="menu-stepper">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={labels.decrease + ' · ' + item.name}
+                  onClick={() => void changeQuantity(lines[0], -1)}
+                >
+                  −
+                </button>
+                <output aria-live="polite">{qty}</output>
+                <button
+                  type="button"
+                  disabled={busy || menu.paused || !item.available || qty >= 99}
+                  aria-label={labels.increase + ' · ' + item.name}
+                  onClick={() => void changeQuantity(lines[0], 1)}
+                >
+                  +
+                </button>
+              </div>
+            ) : qty ? (
+              <Link
+                className="menu-edit-choices"
+                href={
+                  '/cart' +
+                  (lines.length === 1 ? '?edit=' + encodeURIComponent(lines[0].id) : '') +
+                  '#cart-line-' +
+                  lines[0].id
+                }
+              >
+                {menu.language === 'ar'
+                  ? 'تعديل الخيارات'
+                  : menu.language === 'pcm'
+                    ? 'Change choices'
+                    : 'Edit choices'}{' '}
+                ({qty})
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled={busy || menu.paused || !item.available}
+                title={labels.add}
+                aria-label={labels.add + ' · ' + item.name}
+                onClick={() => void quickAdd(item)}
+              >
+                <MenuIcon name="cartPlus" />
+              </button>
+            )}
           </div>
         </div>
       </article>
@@ -257,15 +351,7 @@ export function MenuBrowser({
           onClick={() => navigate(entry.id)}
         >
           <span>{entry.name}</span>
-          <small aria-hidden="true">
-            {
-              searchMenu(menu.items, query).filter(
-                (item) =>
-                  entry.id === 'all' ||
-                  (entry.id === 'more' ? !item.category : item.category?.id === entry.id),
-              ).length
-            }
-          </small>
+          <small aria-hidden="true">{categoryCounts[entry.id] ?? 0}</small>
         </button>
       ))}
     </nav>
@@ -343,7 +429,8 @@ export function MenuBrowser({
                 }}
                 language={menu.language}
                 initialConflicts={preview.conflicts}
-                onAdded={() => {
+                onAdded={(cart) => {
+                  setCart(cart);
                   added(preview.item);
                   closePreview();
                 }}
@@ -372,6 +459,13 @@ export function MenuBrowser({
               )}
             </div>
           ) : null}
+          <CategoryPicker
+            language={menu.language}
+            options={categoryOptions}
+            counts={categoryCounts}
+            selected={category}
+            select={navigate}
+          />
           <MenuFilters
             language={menu.language}
             allergens={allergens}
@@ -382,7 +476,7 @@ export function MenuBrowser({
             query={query}
             category={category}
           />
-          <ReopenOrderPanel language={menu.language} />
+          {presentation.stickyBasket && <ReopenOrderPanel language={menu.language} />}
         </div>
         {allergens.length + dietary.length > 0 && (
           <div className="menu-active-filters" aria-label={copy.activeFilters}>

@@ -320,7 +320,15 @@ export class CartService {
       });
     }
 
+    const policy = this.pricing.policyFrom(cart.outlet.property, cart.outletId);
     return {
+      serviceChargeBasis:
+        policy.fixedChargeMinor !== undefined
+          ? { type: 'fixed' as const, minor: String(policy.fixedChargeMinor) }
+          : {
+              type: 'percent' as const,
+              percent: Number((Number(policy.serviceChargeRate) * 100).toFixed(6)),
+            },
       cartId: cart.id,
       currency: cart.outlet.property.baseCurrency,
       items: cart.items.map((item) => ({
@@ -373,7 +381,7 @@ export class CartService {
       })),
       totals: this.pricing.computeTotals(
         cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
-        this.pricing.policyFrom(cart.outlet.property, cart.outletId),
+        policy,
       ),
     };
   }

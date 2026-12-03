@@ -187,7 +187,10 @@ test('room charge and cash checkout require their fields and never start hosted 
   page,
 }) => {
   for (const method of ['room_charge', 'cash_on_delivery']) {
-    await configure(page);
+    await configure(page, {
+      location:
+        method === 'room_charge' ? { type: 'room', label: '204' } : { type: 'table', label: '12' },
+    });
     await page.goto('/checkout');
     await acknowledge(page);
     await page.locator(`input[value="${method}"]`).check();
@@ -198,7 +201,7 @@ test('room charge and cash checkout require their fields and never start hosted 
     await page.route('**/orders/80000000-0000-4000-8000-000000000001', (r) =>
       r.fulfill({ body: 'Saved order' }),
     );
-    await page.getByRole('button', { name: 'Place order', exact: true }).click();
+    await page.getByRole('button', { name: /^Place order · / }).click();
     await expect(page).toHaveURL(/orders\/80000000/);
     const requests = await writes(page);
     expect(requests.filter((r: any) => r.path === '/api/v1/payments/intent')).toHaveLength(0);
@@ -207,4 +210,31 @@ test('room charge and cash checkout require their fields and never start hosted 
     if (method === 'room_charge')
       expect(order.body.roomCharge).toEqual({ roomNumber: '204', guestName: 'Fixture Guest' });
   }
+});
+
+test('manual transfer and POS show the approved instructions and exact charge in Pidgin', async ({
+  page,
+}) => {
+  await configure(page, {
+    locale: 'pcm',
+    checkoutMethods: ['manual_transfer', 'manual_pos'],
+    transferAccount: {
+      bankName: 'Demo bank',
+      accountName: 'Fixture hotel',
+      accountNumber: '0001234567',
+    },
+    posCollection: 'at_cashier',
+  });
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto('/checkout');
+  await expect(page.getByRole('heading', { name: 'Finish your order' })).toBeVisible();
+  await expect(page.locator('.manual-payment-info')).toContainText('0001234567');
+  await expect(page.locator('.checkout-submit-panel button')).toContainText('9,150.00');
+  await page.locator('input[value="manual_pos"]').check();
+  await expect(page.locator('.manual-payment-info')).toContainText(/cashier/i);
+  await expect(page.locator('.manual-payment-info')).not.toContainText('0001234567');
+  await expect(page.locator('.order-destination')).toContainText('Table 12');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
 });

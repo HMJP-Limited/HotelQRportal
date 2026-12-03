@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers';
+import { guestPropertyContext } from '../../lib/api';
 import { PaymentReturn } from './payment-return';
 
 export default async function PaymentReturnPage({
@@ -5,5 +7,7 @@ export default async function PaymentReturnPage({
 }: {
   searchParams: Promise<{ orderId?: string }>;
 }) {
-  return <PaymentReturn orderId={(await searchParams).orderId} />;
+  const sid = (await cookies()).get('sid')?.value;
+  const locale = sid ? (await guestPropertyContext(sid).catch(() => null))?.locale : 'en';
+  return <PaymentReturn language={locale ?? 'en'} orderId={(await searchParams).orderId} />;
 }

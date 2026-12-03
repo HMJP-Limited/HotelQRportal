@@ -121,7 +121,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
         await guest.getByRole('link', { name: 'Continue to checkout', exact: true }).click();
         await expect(guest.locator('.total-row dd')).toHaveText(total);
         await guest.getByRole('radio', { name: 'Cash on delivery', exact: true }).check();
-        await guest.getByRole('button', { name: 'Place order', exact: true }).click();
+        await guest.getByRole('button', { name: /^Place order · / }).click();
         await expect(guest).toHaveURL(/\/orders\/[0-9a-f-]+$/);
         await expect(guest.locator('.order-line--with-photo')).toContainText(
           `${design} preview test`,

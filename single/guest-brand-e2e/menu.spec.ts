@@ -47,7 +47,7 @@ test('populated menus and filter drawers fit every active design at seven screen
       await page.goto('/menu');
       await expect(page.locator('html')).toHaveAttribute('data-guest-design', design);
       await expect(page.locator('.menu-card').first()).toBeVisible();
-      await expect(page.locator('.guest-basket-bar')).toBeVisible();
+      await expect(page.locator('.guest-basket-bar')).toBeHidden();
       if (width <= 767) {
         const cards = page.locator('.menu-card');
         const first = await cards.nth(0).boundingBox();
@@ -296,6 +296,8 @@ test('closing the order panel frees the footer and language changes keep the men
   await page.goto('/menu');
   const menu = page.locator('.guest-menu-scroll');
   const dock = page.locator('.order-dock');
+  await expect(dock).toBeHidden();
+  await page.getByRole('button', { name: /^Show order summary/ }).click();
   const openHeight = await menu.evaluate((el) => el.clientHeight);
   await page.getByRole('button', { name: 'Hide order summary' }).click();
   await expect(dock).toBeHidden();
@@ -311,4 +313,30 @@ test('closing the order panel frees the footer and language changes keep the men
   await expect(page).toHaveURL(/q=rice/);
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveValue('ar');
+});
+
+test('category search and inline quantities stay in sync with a dismissed basket', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/menu');
+  const dock = page.locator('.order-dock');
+  await expect(dock).toBeHidden();
+  await page.getByRole('button', { name: 'Categories', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: 'Categories' });
+  await chooser.getByRole('searchbox').fill('dri');
+  await chooser.getByRole('button', { name: /Drinks/ }).click();
+  const product = page.locator('.menu-card').filter({ hasText: 'Citrus cooler' }).first();
+  await product.getByRole('button', { name: /Add to cart/ }).click();
+  await expect(dock).toContainText('(1)');
+  await product.getByRole('button', { name: /Increase/ }).click();
+  await expect(dock).toContainText('(2)');
+  await page.getByRole('button', { name: 'Hide order summary' }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Show order summary (2)' })).toBeVisible();
+  await product.getByRole('button', { name: /Decrease/ }).click();
+  await expect(page.getByRole('button', { name: 'Show order summary (1)' })).toBeVisible();
+  await product.getByRole('button', { name: /Decrease/ }).click();
+  await expect(product.getByRole('button', { name: /Add to cart/ })).toBeVisible();
+  await expect(dock).toBeHidden();
 });

@@ -117,6 +117,11 @@ export class SessionService {
         session.outletId,
       ),
       locale: language,
+      outletName: this.localisedName(session.outlet.nameI18n, language),
+      posCollection: session.outlet.property.posCollection,
+      transferAccount: session.outlet.property.checkoutMethods.includes('manual_transfer')
+        ? session.outlet.property.transferAccount
+        : null,
       location: session.room
         ? { type: 'room' as const, label: session.room.number }
         : session.table

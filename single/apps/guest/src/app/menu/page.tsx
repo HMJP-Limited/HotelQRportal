@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { guestLogoBrand } from '../lib/public-branding';
 import { GuestLogo } from '../components/guest-logo';
 import { MenuPhotoCredits } from './photo-credits';
@@ -26,7 +25,7 @@ import { CurrencySwitcher } from './currency-switcher';
 import { ServiceRequests } from './service-requests';
 import { ReservationHandoff } from './reservation-handoff';
 import { MenuBrowser } from './menu-browser';
-import { OrderDock, OrderPanelProvider } from './order-dock';
+import { MenuBasketLink, OrderDock, OrderPanelProvider } from './order-dock';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +70,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   const presentation = context.presentation ?? GuestPresentationSchema.parse({});
   const copy = guestCopy(menu.language),
     welcome = guestWelcome(presentation, menu);
-  const quantity = cart?.items.reduce((sum, item) => sum + item.quantity, 0);
+
   return (
     <main
       className="guest-shell menu-shell guest-menu"
@@ -79,7 +78,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       dir={textDirection(menu.language)}
       data-sticky-basket={presentation.stickyBasket}
     >
-      <OrderPanelProvider>
+      <OrderPanelProvider initialCart={cart}>
         <div className="guest-menu-scroll">
           <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
           <header
@@ -126,10 +125,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             {welcome.subheading ? <p className="guest-menu-welcome">{welcome.subheading}</p> : null}
             <div className="guest-menu-meta">
               <span className="daypart-pill">{copy[menu.daypart]}</span>
-              <Link className="hero-cart-link" href="/cart">
-                {copy.cart}
-                {quantity !== undefined ? ` (${quantity})` : ''}
-              </Link>
+              <MenuBasketLink label={copy.cart} />
             </div>
           </header>
           {rateDisclosure(context) ? (
@@ -159,12 +155,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             <ReservationHandoff label={copy.bookAnotherStay} guidance={copy.bookingHandoff} />
           ) : null}
         </div>
-        <OrderDock
-          language={menu.language}
-          sticky={presentation.stickyBasket}
-          quantity={quantity}
-          total={cart ? displayMoney(cart.totals.total, context, menu.language) : undefined}
-        />
+        <OrderDock language={menu.language} sticky={presentation.stickyBasket} context={context} />
       </OrderPanelProvider>
     </main>
   );

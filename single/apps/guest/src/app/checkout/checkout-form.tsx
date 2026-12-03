@@ -1,5 +1,7 @@
 'use client';
 
+import { checkoutMetric } from '../lib/order-metrics';
+import { guestText, journeyError } from '../lib/journey-copy';
 import type {
   CartResponse,
   GuestPropertyContext,
@@ -17,7 +19,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { menuTagLabel } from '../lib/guest-copy';
 import { GuestClientError, guestClient } from '../lib/guest-client';
-import { displayMoney, rateDisclosure } from '../lib/display-money';
+import { ManualPayment } from '../components/manual-payment';
+import { GuestLocation } from '../components/guest-location';
+import { chargeMoney, displayMoney, rateDisclosure } from '../lib/display-money';
 import { createRequestId } from '../lib/request-id';
 
 export function CheckoutForm({
@@ -29,6 +33,7 @@ export function CheckoutForm({
   context: GuestPropertyContext;
   summary: ReactNode;
 }) {
+  const t = guestText(context.locale);
   const router = useRouter();
   const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
     (m) => m !== 'room_charge' || context.location?.type === 'room',
@@ -79,7 +84,7 @@ export function CheckoutForm({
     if (inFlight.current || !methods.includes(method)) return;
     setError('');
     if (!placedOrder.current && warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
-      setError('Confirm every allergen warning again at checkout.');
+      setError(t('Confirm every allergen warning again at checkout.'));
       return;
     }
     if (
@@ -90,10 +95,13 @@ export function CheckoutForm({
         Math.round(Number(firstPaymentAmount) * 100) >= Number(cart.totals.total))
     ) {
       setError(
-        'Enter a first payment greater than zero and less than the order total, using the charge currency.',
+        t(
+          'Enter a first payment greater than zero and less than the order total, using the charge currency.',
+        ),
       );
       return;
     }
+    checkoutMetric(cart.cartId, 'checkout_submitted', method);
     inFlight.current = true;
     setBusy(true);
     orderKey.current ??= createRequestId();
@@ -125,6 +133,7 @@ export function CheckoutForm({
             }),
           }),
         );
+        checkoutMetric(cart.cartId, 'order_saved', method);
         placedOrder.current = placed;
         setPendingOrder(placed.order.id);
         try {
@@ -176,10 +185,14 @@ export function CheckoutForm({
       } else if (!placedOrder.current) setOrderUncertain(true);
       setError(
         caught instanceof GuestClientError
-          ? caught.message
+          ? journeyError(context.locale, caught)
           : placedOrder.current
-            ? 'Your order is saved, but payment could not be started. Retry payment or open the saved order.'
-            : 'We could not confirm the checkout response. Retry with the same request, or check your order history.',
+            ? t(
+                'Your order is saved, but payment could not be started. Retry payment or open the saved order.',
+              )
+            : t(
+                'We could not confirm the checkout response. Retry with the same request, or check your order history.',
+              ),
       );
     } finally {
       if (!navigating) {
@@ -199,19 +212,20 @@ export function CheckoutForm({
         <fieldset className="checkout-lock" disabled={busy || !!pendingOrder || orderUncertain}>
           {warningItems.length > 0 ? (
             <fieldset className="allergen-confirmation">
-              <legend>Final allergen acknowledgement</legend>
+              <legend>{t('Final allergen acknowledgement')}</legend>
               {warningItems.map((item) => (
                 <label key={item.id}>
                   <input
                     type="checkbox"
                     checked={acknowledgedItems.includes(item.id)}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
                       setAcknowledgedItems((current) =>
-                        event.currentTarget.checked
+                        checked
                           ? [...current, item.id]
                           : current.filter((value) => value !== item.id),
-                      )
-                    }
+                      );
+                    }}
                   />
                   {item.name}:{' '}
                   {item.allergenConflictWarnings
@@ -224,10 +238,10 @@ export function CheckoutForm({
 
           <fieldset className="payment-options">
             <legend>
-              <span className="checkout-step">01</span> How would you like to pay?
+              <span className="checkout-step">01</span> {t('How would you like to pay?')}{' '}
             </legend>
             {!methods.length && (
-              <p role="status">Payments are unavailable. Please contact hotel staff.</p>
+              <p role="status">{t('Payments are unavailable. Please contact hotel staff.')}</p>
             )}
             {methods.map((value) => (
               <label key={value}>
@@ -241,27 +255,25 @@ export function CheckoutForm({
                     setSplitPayment(false);
                   }}
                 />
-                {checkoutLabels[value]}
+                {t(checkoutLabels[value])}
               </label>
             ))}
           </fieldset>
 
-          {method === 'manual_transfer' && (
-            <p>
-              Ask staff for the hotel’s verified bank details. Use your order number as the
-              reference. Staff will confirm payment when the credit arrives.
-            </p>
-          )}
-          {method === 'manual_pos' && (
-            <p>
-              Pay on the hotel’s physical terminal. Staff will match the approved terminal receipt
-              to your order.
-            </p>
+          {(method === 'manual_transfer' || method === 'manual_pos') && (
+            <ManualPayment
+              method={method}
+              context={context}
+              amount={cart.totals.total}
+              beforePoints={useLoyalty}
+              account={context.transferAccount}
+              collection={context.posCollection}
+            />
           )}
           {methods.includes('card') && method === 'card' ? (
             <div className="field-grid">
               <label className="field-label field-grid__wide">
-                Email for the hosted payment
+                {t('Email for the hosted payment')}{' '}
                 <input
                   type="email"
                   required
@@ -275,11 +287,11 @@ export function CheckoutForm({
                   checked={splitPayment}
                   onChange={(event) => setSplitPayment(event.currentTarget.checked)}
                 />
-                Split this payment across cards or bank methods
+                {t('Split this payment across cards or bank methods')}{' '}
               </label>
               {splitPayment ? (
                 <label className="field-label field-grid__wide">
-                  Amount for the first payment ({context.baseCurrency})
+                  {t('Amount for the first payment')} ({context.baseCurrency})
                   <input
                     type="number"
                     inputMode="decimal"
@@ -291,7 +303,9 @@ export function CheckoutForm({
                     onChange={(event) => setFirstPaymentAmount(event.currentTarget.value)}
                   />
                   <small>
-                    The order reaches the kitchen only after all payment parts are verified.
+                    {t(
+                      'The order reaches the kitchen only after all payment parts are verified.',
+                    )}{' '}
                   </small>
                 </label>
               ) : null}
@@ -300,7 +314,7 @@ export function CheckoutForm({
           {method === 'room_charge' ? (
             <div className="field-grid">
               <label className="field-label">
-                Room number
+                {t('Room number')}{' '}
                 <input
                   required
                   value={roomNumber}
@@ -308,7 +322,7 @@ export function CheckoutForm({
                 />
               </label>
               <label className="field-label">
-                Guest name on the room
+                {t('Guest name on the room')}{' '}
                 <input
                   required
                   value={guestName}
@@ -320,7 +334,7 @@ export function CheckoutForm({
 
           <section className="checkout-extras">
             <h2>
-              <span className="checkout-step">02</span> Delivery & billing
+              <span className="checkout-step">02</span> {t('Delivery & billing')}{' '}
             </h2>
             <div className="checkout-extras__body">
               <section className="checkout-option-block">
@@ -331,11 +345,11 @@ export function CheckoutForm({
                     checked={schedule}
                     onChange={(event) => setSchedule(event.currentTarget.checked)}
                   />
-                  Schedule delivery for later
+                  {t('Schedule delivery for later')}{' '}
                 </label>
                 {schedule ? (
                   <label className="field-label">
-                    Delivery date and time
+                    {t('Delivery date and time')}{' '}
                     <input
                       type="datetime-local"
                       required
@@ -343,7 +357,7 @@ export function CheckoutForm({
                       onChange={(event) => setScheduledFor(event.currentTarget.value)}
                     />
                     <small>
-                      Available up to 30 days ahead and subject to that daypart&apos;s menu.
+                      {t("Available up to 30 days ahead and subject to that daypart's menu.")}{' '}
                     </small>
                   </label>
                 ) : null}
@@ -356,12 +370,12 @@ export function CheckoutForm({
                     checked={useLoyalty}
                     onChange={(event) => setUseLoyalty(event.currentTarget.checked)}
                   />
-                  Redeem loyalty points
+                  {t('Redeem loyalty points')}{' '}
                 </label>
                 {useLoyalty ? (
                   <div className="field-grid">
                     <label className="field-label">
-                      Membership code
+                      {t('Membership code')}{' '}
                       <input
                         required
                         autoComplete="off"
@@ -370,7 +384,7 @@ export function CheckoutForm({
                       />
                     </label>
                     <label className="field-label">
-                      Loyalty PIN
+                      {t('Loyalty PIN')}{' '}
                       <input
                         required
                         type="password"
@@ -381,7 +395,7 @@ export function CheckoutForm({
                       />
                     </label>
                     <label className="field-label field-grid__wide">
-                      Points to redeem
+                      {t('Points to redeem')}{' '}
                       <input
                         required
                         type="number"
@@ -391,7 +405,9 @@ export function CheckoutForm({
                         value={redeemPoints}
                         onChange={(event) => setRedeemPoints(event.currentTarget.value)}
                       />
-                      <small>Points are verified and reserved only when you place the order.</small>
+                      <small>
+                        {t('Points are verified and reserved only when you place the order.')}
+                      </small>
                     </label>
                   </div>
                 ) : null}
@@ -404,24 +420,24 @@ export function CheckoutForm({
                     checked={business}
                     onChange={(event) => setBusiness(event.currentTarget.checked)}
                   />
-                  Bill a company or government entity
+                  {t('Bill a company or government entity')}{' '}
                 </label>
                 {business ? (
                   <div className="field-grid">
                     <label className="field-label">
-                      Buyer type
+                      {t('Buyer type')}{' '}
                       <select
                         value={buyerKind}
                         onChange={(event) =>
                           setBuyerKind(event.currentTarget.value as 'b2b' | 'b2g')
                         }
                       >
-                        <option value="b2b">Business</option>
-                        <option value="b2g">Government</option>
+                        <option value="b2b">{t('Business')}</option>
+                        <option value="b2g">{t('Government')}</option>
                       </select>
                     </label>
                     <label className="field-label">
-                      Buyer TIN
+                      {t('Buyer TIN')}{' '}
                       <input
                         required
                         value={buyerTin}
@@ -429,7 +445,7 @@ export function CheckoutForm({
                       />
                     </label>
                     <label className="field-label field-grid__wide">
-                      Legal buyer name
+                      {t('Legal buyer name')}{' '}
                       <input
                         required
                         value={buyerName}
@@ -447,11 +463,11 @@ export function CheckoutForm({
                     checked={smsOptIn}
                     onChange={(event) => setSmsOptIn(event.currentTarget.checked)}
                   />
-                  Send order updates by SMS (optional)
+                  {t('Send order updates by SMS (optional)')}{' '}
                 </label>
                 {smsOptIn ? (
                   <label className="field-label">
-                    Mobile number, including country code
+                    {t('Mobile number, including country code')}{' '}
                     <input
                       required
                       pattern="\+\d{6,15}"
@@ -467,7 +483,7 @@ export function CheckoutForm({
         </fieldset>
         {pendingOrder && method === 'card' && (
           <label className="field-label">
-            Email for payment retry
+            {t('Email for payment retry')}{' '}
             <input
               type="email"
               required
@@ -480,9 +496,15 @@ export function CheckoutForm({
       </div>
       <aside className="guest-checkout-review">
         {summary}
+
+        <div className="order-destination">
+          <strong>{context.outletName ?? context.propertyName}</strong>
+          <GuestLocation context={context} />
+          <span>{methods.includes(method) && t(checkoutLabels[method])}</span>
+        </div>
         <div className="checkout-submit-panel">
           <div className="checkout-total">
-            <span>Order total</span>
+            <span>{t('Order total')}</span>
             <strong>{displayMoney(cart.totals.total, context)}</strong>
           </div>
           {rateDisclosure(context) ? (
@@ -491,7 +513,9 @@ export function CheckoutForm({
           {error ? (
             <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>
               {error}
-              {pendingOrder && <Link href={`/orders/${pendingOrder}`}>Open saved order</Link>}
+              {pendingOrder && (
+                <Link href={`/orders/${pendingOrder}`}>{t('Open saved order')}</Link>
+              )}
             </div>
           ) : null}
           <button
@@ -501,16 +525,23 @@ export function CheckoutForm({
           >
             {busy
               ? pendingOrder
-                ? 'Starting payment…'
-                : 'Confirming your order…'
+                ? t('Starting payment…')
+                : t('Confirming your order…')
               : pendingOrder
-                ? 'Retry secure payment'
+                ? t('Retry secure payment')
                 : method === 'card'
-                  ? 'Continue to secure payment'
-                  : 'Place order'}
+                  ? t('Continue to secure payment') +
+                    ' · ' +
+                    chargeMoney(
+                      splitPayment && Number(firstPaymentAmount) > 0
+                        ? String(Math.round(Number(firstPaymentAmount) * 100))
+                        : cart.totals.total,
+                      context,
+                    )
+                  : t('Place order') + ' · ' + chargeMoney(cart.totals.total, context)}
           </button>
         </div>
-        <p className="privacy-copy">SMS updates are optional.</p>
+        <p className="privacy-copy">{t('SMS updates are optional.')}</p>
       </aside>
     </form>
   );

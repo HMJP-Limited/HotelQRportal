@@ -44,6 +44,41 @@ const english = {
   recommendations: 'Something to go with it',
 };
 export function itemCopy(language: LanguageTag): typeof english {
+  if (language === 'pcm')
+    return {
+      ...english,
+      details: 'See item details',
+      customise: 'Choose how you want am',
+      customiseHint: 'Pick your options and how many you want.',
+      quantity: 'How many',
+      decrease: 'Reduce quantity',
+      increase: 'Add one more',
+      quantityHint: 'Choose from 1 to 99.',
+      quantityError: 'Enter whole number from 1 to 99.',
+      notes: 'Note for kitchen',
+      notesHint: 'Tell kitchen wetin you want. Staff go confirm wetin dem fit do.',
+      notesPlaceholder: 'For example, put sauce for side',
+      subtotal: 'Total for this item',
+      totalHint: 'Extras dey inside. Check final price and stock for your basket.',
+      add: 'Add to basket',
+      adding: 'We dey add am…',
+      unavailable: 'E no dey available now',
+      reviewChoices: 'Check your choices before you add this item.',
+      groupError: 'Check how many options you fit pick here.',
+      allergenHint: 'Ingredients fit change. Tell the hotel about your allergy before you order.',
+      noAllergens:
+        'No allergen dey listed here. Kitchen no fit promise say food go free from allergens.',
+      optionAllergens: 'Wetin dey inside',
+      acknowledgement: 'Confirm allergy warning',
+      conflictHint:
+        'Wetin you avoid dey this item. Kitchen no fit promise say food go free from allergens.',
+      acknowledge: 'I don see the allergy warning:',
+      acknowledgeError: 'Confirm each allergy warning before you add am.',
+      conflictError: 'Check the allergy warning below and try again.',
+      failure: 'We no fit add am. Try again.',
+      sessionExpired: 'Your session don end. Scan the hotel QR code again.',
+      recommendations: 'Wetin fit go with am',
+    };
   if (language === 'ar')
     return {
       details: 'تفاصيل الصنف',

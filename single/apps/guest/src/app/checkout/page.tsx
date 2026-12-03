@@ -1,3 +1,4 @@
+import { guestText } from '../lib/journey-copy';
 import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
@@ -23,6 +24,7 @@ export default async function CheckoutPage() {
     throw error;
   }
   if (!cart.items.length) redirect('/cart');
+  const t = guestText(context.locale);
   const brand = await guestLogoBrand(context);
   return (
     <main
@@ -33,16 +35,16 @@ export default async function CheckoutPage() {
     >
       <header className="guest-checkout-header">
         <Link className="back-link" href="/cart">
-          {context.locale === 'ar' ? '→' : '←'} Back to cart
+          {context.locale === 'ar' ? '→' : '←'} {t('Back to cart')}{' '}
         </Link>
         <GuestLogo brand={brand} />
-        <span>Review & confirm</span>
+        <span>{t('Review & confirm')}</span>
       </header>
       <div className="guest-checkout-heading">
         <div>
-          <span className="checkout-eyebrow">One last look</span>
-          <h1>Checkout</h1>
-          <p>Choose how to pay, confirm your details and review your order.</p>
+          <span className="checkout-eyebrow">{t('One last look')}</span>
+          <h1>{t('Checkout')}</h1>
+          <p>{t('Choose how to pay, confirm your details and review your order.')}</p>
         </div>
         <GuestLocation context={context} />
       </div>

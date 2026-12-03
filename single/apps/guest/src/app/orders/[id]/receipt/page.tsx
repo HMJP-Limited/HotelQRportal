@@ -1,3 +1,4 @@
+import { guestText } from '../../../lib/journey-copy';
 import {
   DEFAULT_RECEIPT_PRINT,
   PlaceOrderResponseSchema,
@@ -16,6 +17,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   const [{ id }, cookieStore] = await Promise.all([params, cookies()]);
   const sid = cookieStore.get('sid')?.value;
   if (!sid) redirect('/');
+  const context = await guestPropertyContext(sid);
+  const t = guestText(context.locale);
   let result;
   try {
     result = PlaceOrderResponseSchema.extend({
@@ -24,24 +27,34 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   } catch (error) {
     if (error instanceof GuestApiError && error.status === 409) {
       return (
-        <main className="guest-shell centre-state">
+        <main
+          lang={context.locale}
+          dir={context.locale === 'ar' ? 'rtl' : 'ltr'}
+          className="guest-shell centre-state"
+        >
           <div className="centre-state__icon">!</div>
-          <h1>Receipt pending</h1>
-          <p>Payment or FIRS clearance is still pending. Your order remains visible and safe.</p>
-          <Link href={`/orders/${id}`}>Return to order</Link>
+          <h1>{t('Receipt pending')}</h1>
+          <p>
+            {t('Payment or FIRS clearance is still pending. Your order remains visible and safe.')}
+          </p>
+          <Link href={`/orders/${id}`}>{t('Return to order')}</Link>
         </main>
       );
     }
     throw error;
   }
-  const context = await guestPropertyContext(sid);
+
   return (
-    <main className="guest-shell receipt-shell">
+    <main
+      lang={context.locale}
+      dir={context.locale === 'ar' ? 'rtl' : 'ltr'}
+      className="guest-shell receipt-shell"
+    >
       <Link className="back-link" href={`/orders/${result.order.id}`}>
-        ← Order status
+        {context.locale === 'ar' ? '→' : '←'} {t('Order status')}{' '}
       </Link>
       <article className="receipt-card">
-        <span className="eyebrow eyebrow--dark">Receipt</span>
+        <span className="eyebrow eyebrow--dark">{t('Receipt')}</span>
         <h1>{result.order.number}</h1>
         {result.order.items.map((item) => (
           <div className="order-line" key={item.id}>
@@ -53,25 +66,25 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         ))}
         <dl className="receipt-totals">
           <div>
-            <dt>Items (VAT included)</dt>
+            <dt>{t('Items (VAT included)')}</dt>
             <dd>{displayMoney(result.order.totalsMinor.itemsSubtotal, context)}</dd>
           </div>
           <div>
-            <dt>of which VAT</dt>
+            <dt>{t('of which VAT')}</dt>
             <dd>{displayMoney(result.order.totalsMinor.ofWhichVat, context)}</dd>
           </div>
           <div>
-            <dt>Service charge</dt>
+            <dt>{t('Service charge')}</dt>
             <dd>{displayMoney(result.order.totalsMinor.serviceCharge, context)}</dd>
           </div>
           {result.order.totalsMinor.gratuity ? (
             <div>
-              <dt>Gratuity</dt>
+              <dt>{t('Gratuity')}</dt>
               <dd>{displayMoney(result.order.totalsMinor.gratuity, context)}</dd>
             </div>
           ) : null}
           <div className="total-row">
-            <dt>Total</dt>
+            <dt>{t('Total')}</dt>
             <dd>{displayMoney(result.order.totalsMinor.total, context)}</dd>
           </div>
         </dl>
@@ -80,20 +93,32 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         ) : null}
         {result.firs ? (
           <section className="receipt-firs">
-            <h2>FIRS e-invoice</h2>
-            <p>Hotel TIN: {result.firs.merchantTin}</p>
+            <h2>{t('FIRS e-invoice')}</h2>
+            <p>
+              {t('Hotel TIN:')} {result.firs.merchantTin}
+            </p>
             {result.firs.buyer ? (
               <>
-                <p>Buyer: {result.firs.buyer.name}</p>
-                <p>Buyer TIN: {result.firs.buyer.tin}</p>
+                <p>
+                  {t('Buyer:')} {result.firs.buyer.name}
+                </p>
+                <p>
+                  {t('Buyer TIN:')} {result.firs.buyer.tin}
+                </p>
               </>
             ) : null}
-            <p>Invoice: {result.firs.invoiceNumber}</p>
-            {result.firs.firsReference ? <p>Reference: {result.firs.firsReference}</p> : null}
+            <p>
+              {t('Invoice:')} {result.firs.invoiceNumber}
+            </p>
+            {result.firs.firsReference ? (
+              <p>
+                {t('Reference:')} {result.firs.firsReference}
+              </p>
+            ) : null}
             {result.firs.firsQr ? (
               <img
                 src={result.firs.firsQr}
-                alt="FIRS invoice verification QR"
+                alt={t('FIRS invoice verification QR')}
                 width="180"
                 height="180"
               />
@@ -105,19 +130,21 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           action={`/guest-api/orders/${encodeURIComponent(result.order.id)}/receipt.pdf`}
           method="get"
         >
-          <label htmlFor="receipt-paper">Receipt paper size</label>
+          <label htmlFor="receipt-paper">{t('Receipt paper size')}</label>
           <select id="receipt-paper" name="paper" defaultValue={result.printing.paper}>
             {Object.entries(RECEIPT_PAPERS).map(([value, paper]) => (
               <option key={value} value={value}>
                 {paper.label}
-                {value === result.printing.paper ? ' · hotel default' : ''}
+                {value === result.printing.paper ? ' · ' + t('hotel default') : ''}
               </option>
             ))}
           </select>
           <button type="submit" className="primary-link">
-            Download receipt PDF
+            {t('Download receipt PDF')}{' '}
           </button>
-          <p>Print at actual size (100%) and select matching paper in your printer settings.</p>
+          <p>
+            {t('Print at actual size (100%) and select matching paper in your printer settings.')}
+          </p>
         </form>
       </article>
     </main>

@@ -31,6 +31,23 @@ export function rateDisclosure(context: GuestPropertyContext) {
     ? new Intl.DateTimeFormat(context.locale, { dateStyle: 'medium' }).format(
         new Date(context.displayRateUpdatedAt),
       )
-    : 'recently';
+    : context.locale === 'ar'
+      ? 'مؤخراً'
+      : context.locale === 'pcm'
+        ? 'no long ago'
+        : 'recently';
+  if (context.locale === 'pcm')
+    return `Na estimate for ${context.displayCurrency}. You go pay for ${context.baseCurrency}. Last rate update: ${updated}.`;
+  if (context.locale === 'ar')
+    return `قيمة تقديرية بعملة ${context.displayCurrency}. سيتم الدفع بعملة ${context.baseCurrency}. آخر تحديث للسعر: ${updated}.`;
   return `Estimated in ${context.displayCurrency}; you will be charged in ${context.baseCurrency}. Rate updated ${updated}.`;
+}
+
+// Payment instructions always use the currency the hotel actually collects.
+export function chargeMoney(minor: string, context: GuestPropertyContext) {
+  return displayMoney(minor, {
+    ...context,
+    displayCurrency: context.baseCurrency,
+    displayRate: '1',
+  });
 }

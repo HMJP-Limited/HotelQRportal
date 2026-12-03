@@ -50,6 +50,8 @@ model Property {
   currencyDisplay     Json?
   retentionPolicy     Json?
   checkoutMethods String[] @default(["card","room_charge","cash_on_delivery"])
+  posCollection String?
+  transferAccount Json?
   checkoutMethodsRevision Int @default(0)
   allergensEnabled    Boolean @default(true)
   allergenStandard    String   @default("eu14")
@@ -966,6 +968,8 @@ model Order {
   subtotalMinor          Int
   taxMinor               Int
   serviceChargeMinor     Int
+  posCollection String?
+  transferAccount Json?
   serviceChargeIsFixed Boolean @default(false)
   tipMinor               Int?
   totalMinor             Int

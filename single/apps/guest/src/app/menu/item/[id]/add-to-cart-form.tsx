@@ -1,5 +1,7 @@
 'use client';
 
+import { journeyError } from '../../../lib/journey-copy';
+import { firstItemAdded } from '../../../lib/order-metrics';
 import {
   AllergenTagSchema,
   type AllergenTag,
@@ -7,6 +9,7 @@ import {
   type MenuItemDetail,
   type SelectedModifier,
 } from '@hotelqr/contracts';
+import type { CartResponse } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { GuestClientError, guestClient } from '../../../lib/guest-client';
@@ -22,7 +25,7 @@ export function AddToCartForm({
 }: {
   item: MenuItemDetail;
   language?: LanguageTag;
-  onAdded?: () => void;
+  onAdded?: (cart: CartResponse) => void;
   initialConflicts?: AllergenTag[];
 }) {
   const router = useRouter(),
@@ -113,7 +116,7 @@ export function AddToCartForm({
     inFlight.current = true;
     setBusy(true);
     try {
-      await guestClient('cart/items', {
+      const cart = await guestClient<CartResponse>('cart/items', {
         method: 'POST',
         body: JSON.stringify({
           outletMenuItemId: item.id,
@@ -123,9 +126,12 @@ export function AddToCartForm({
           allergenAcknowledgements: acknowledged,
         }),
       });
-      if (onAdded) onAdded();
-      else router.push('/cart');
-      router.refresh();
+      firstItemAdded(cart.cartId);
+      if (onAdded) onAdded(cart);
+      else {
+        router.push('/cart');
+        router.refresh();
+      }
     } catch (caught) {
       if (caught instanceof GuestClientError && caught.code === 'ALLERGEN_ACK_REQUIRED') {
         const values = AllergenTagSchema.array().safeParse(
@@ -142,7 +148,7 @@ export function AddToCartForm({
           sessionExpired
             ? copy.sessionExpired
             : caught instanceof Error
-              ? caught.message
+              ? journeyError(language, caught)
               : copy.failure,
         );
         focus('error');

@@ -1,5 +1,6 @@
 'use client';
 
+import { guestText, journeyError } from '../../lib/journey-copy';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
@@ -8,6 +9,7 @@ import type { AllergyMessage } from '@hotelqr/contracts';
 
 export function LiveOrderTracker({
   orderId,
+  language,
   initialStatus,
   initialRevision,
   etaSeconds,
@@ -15,12 +17,14 @@ export function LiveOrderTracker({
   allergensEnabled = true,
 }: {
   orderId: string;
+  language: string;
   initialStatus: string;
   initialRevision: number;
   etaSeconds: number;
   servicesEnabled?: boolean;
   allergensEnabled?: boolean;
 }) {
+  const t = guestText(language);
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
   const [revision, setRevision] = useState(initialRevision);
@@ -105,14 +109,14 @@ export function LiveOrderTracker({
 
   async function enablePush() {
     try {
-      setPushState('Enabling…');
+      setPushState(t('Enabling…'));
       const key = await guestClient<{ enabled: boolean; publicKey: string }>(
         'notifications/push-key',
       );
-      if (!key.enabled) throw new Error('Push is not configured for this hotel');
+      if (!key.enabled) throw new Error(t('Push is not configured for this hotel'));
       const registration = await navigator.serviceWorker.register('/sw.js');
       const permission = await Notification.requestPermission();
-      if (permission !== 'granted') throw new Error('Notification permission was not granted');
+      if (permission !== 'granted') throw new Error(t('Notification permission was not granted'));
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: decodeKey(key.publicKey),
@@ -121,64 +125,66 @@ export function LiveOrderTracker({
         method: 'POST',
         body: JSON.stringify(subscription.toJSON()),
       });
-      setPushState('Order alerts enabled');
+      setPushState(t('Order alerts enabled'));
     } catch (error) {
-      setPushState((error as Error).message);
+      setPushState(journeyError(language, error));
     }
   }
 
   async function cancelOrder() {
     try {
-      setActionState('Cancelling…');
+      setActionState(t('Cancelling…'));
       const result = await guestClient<{ status: string }>(`orders/${orderId}/cancel`, {
         method: 'POST',
       });
       setStatus(result.status);
-      setActionState('Order cancelled');
+      setActionState(t('Order cancelled'));
     } catch (error) {
-      setActionState(error instanceof Error ? error.message : 'Cancellation failed');
+      setActionState(journeyError(language, error));
     }
   }
 
   async function repeatOrder() {
     try {
-      setActionState('Rebuilding your cart…');
+      setActionState(t('Rebuilding your cart…'));
       await guestClient(`orders/${orderId}/repeat`, { method: 'POST' });
       router.push('/cart');
       router.refresh();
     } catch (error) {
-      setActionState(error instanceof Error ? error.message : 'Order could not be repeated');
+      setActionState(journeyError(language, error));
     }
   }
 
   async function requestService(type: 'call' | 'bill-request') {
     try {
-      setActionState('Sending request…');
+      setActionState(t('Sending request…'));
       await guestClient(`service/${type}`, { method: 'POST' });
-      setActionState(type === 'call' ? 'A team member has been called' : 'Your bill was requested');
+      setActionState(
+        type === 'call' ? t('A team member has been called') : t('Your bill was requested'),
+      );
     } catch (error) {
-      setActionState(error instanceof Error ? error.message : 'Request failed');
+      setActionState(journeyError(language, error));
     }
   }
 
   async function submitReview(event: React.FormEvent) {
     event.preventDefault();
     try {
-      setActionState('Saving feedback…');
+      setActionState(t('Saving feedback…'));
       await guestClient(`orders/${orderId}/review`, {
         method: 'PATCH',
         body: JSON.stringify({ rating, feedback: feedback.trim() || null }),
       });
-      setActionState('Thank you for your feedback');
+      setActionState(t('Thank you for your feedback'));
     } catch (error) {
-      setActionState(error instanceof Error ? error.message : 'Feedback could not be saved');
+      setActionState(journeyError(language, error));
     }
   }
 
   async function sendAllergyMessage(event: React.FormEvent) {
     event.preventDefault();
     if (!chatBody.trim()) return;
-    setChatState('Sending…');
+    setChatState(t('Sending…'));
     try {
       const message = await guestClient<AllergyMessage>(`orders/${orderId}/allergy-chat`, {
         method: 'POST',
@@ -188,9 +194,9 @@ export function LiveOrderTracker({
         current.some((entry) => entry.id === message.id) ? current : [...current, message],
       );
       setChatBody('');
-      setChatState('Sent');
+      setChatState(t('Sent'));
     } catch (error) {
-      setChatState(error instanceof Error ? error.message : 'Message could not be sent');
+      setChatState(journeyError(language, error));
     }
   }
 
@@ -198,25 +204,40 @@ export function LiveOrderTracker({
     <section className="live-tracker" aria-live="polite" data-revision={revision}>
       <div>
         <span className={`live-dot ${connected ? 'is-connected' : ''}`} />
-        {connected ? 'Live updates connected' : 'Reconnecting…'}
+        {connected ? t('Live updates connected') : t('Reconnecting…')}
       </div>
-      <strong>{humanise(status)}</strong>
+      <strong>
+        {t(
+          (
+            {
+              cart_pending: 'Payment pending',
+              out_for_delivery: 'Out for delivery',
+              completed_with_comp: 'Completed with adjustment',
+              partial_void: 'Partially voided',
+            } as Record<string, string>
+          )[status] ?? humanise(status),
+        )}
+      </strong>
       {progressIndex(status) >= 0 ? (
-        <ol className="guest-order-progress" aria-label="Order progress">
-          {['Order received', 'Preparing your food', 'Ready', 'On the way', 'Delivered'].map(
-            (label, index) => (
-              <li
-                key={label}
-                aria-current={index === progressIndex(status) ? 'step' : undefined}
-                data-complete={index < progressIndex(status)}
-              >
-                <span className="progress-dot" aria-hidden="true">
-                  {index < progressIndex(status) ? '✓' : index + 1}
-                </span>
-                <span>{label}</span>
-              </li>
-            ),
-          )}
+        <ol className="guest-order-progress" aria-label={t('Order progress')}>
+          {[
+            t('Order received'),
+            t('Preparing your food'),
+            t('Ready'),
+            t('On the way'),
+            t('Delivered'),
+          ].map((label, index) => (
+            <li
+              key={label}
+              aria-current={index === progressIndex(status) ? 'step' : undefined}
+              data-complete={index < progressIndex(status)}
+            >
+              <span className="progress-dot" aria-hidden="true">
+                {index < progressIndex(status) ? '✓' : index + 1}
+              </span>
+              <span>{label}</span>
+            </li>
+          ))}
         </ol>
       ) : null}
       {eta > 0 &&
@@ -228,35 +249,37 @@ export function LiveOrderTracker({
         'completed',
         'completed_with_comp',
       ].includes(status) ? (
-        <p>About {Math.ceil(eta / 60)} minutes</p>
+        <p>
+          {t('About')} {Math.ceil(eta / 60)} {t('minutes')}
+        </p>
       ) : null}
-      {atDoor ? <p className="runner-alert">Your runner is approaching.</p> : null}
+      {atDoor ? <p className="runner-alert">{t('Your runner is approaching.')}</p> : null}
       {pushAvailable ? (
         <button type="button" onClick={enablePush}>
-          Enable order alerts
+          {t('Enable order alerts')}{' '}
         </button>
       ) : null}
       {pushState ? <small>{pushState}</small> : null}
       <div className="order-experience-actions">
         {status === 'placed' ? (
           <button type="button" onClick={cancelOrder}>
-            Cancel order
+            {t('Cancel order')}{' '}
           </button>
         ) : null}
         {['delivered', 'completed', 'completed_with_comp', 'cancelled', 'voided'].includes(
           status,
         ) ? (
           <button type="button" onClick={repeatOrder}>
-            Order again
+            {t('Order again')}{' '}
           </button>
         ) : null}
         {servicesEnabled ? (
           <>
             <button type="button" onClick={() => requestService('call')}>
-              Call waiter
+              {t('Call waiter')}{' '}
             </button>
             <button type="button" onClick={() => requestService('bill-request')}>
-              Request bill
+              {t('Request bill')}{' '}
             </button>
           </>
         ) : null}
@@ -264,7 +287,9 @@ export function LiveOrderTracker({
       {allergensEnabled &&
       (['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length) ? (
         <details className="allergy-chat">
-          <summary>Allergy clarification {messages.length ? `(${messages.length})` : ''}</summary>
+          <summary>
+            {t('Allergy clarification')} {messages.length ? `(${messages.length})` : ''}
+          </summary>
           <div className="allergy-chat__messages" aria-live="polite">
             {messages.map((message) => (
               <p key={message.id} data-sender={message.senderType}>
@@ -273,13 +298,13 @@ export function LiveOrderTracker({
               </p>
             ))}
             {!messages.length ? (
-              <small>Ask the kitchen a short question about an allergy on this order.</small>
+              <small>{t('Ask the kitchen a short question about an allergy on this order.')}</small>
             ) : null}
           </div>
           {['placed', 'accepted', 'preparing', 'ready'].includes(status) ? (
             <form onSubmit={sendAllergyMessage}>
               <label>
-                Message to kitchen
+                {t('Message to kitchen')}{' '}
                 <textarea
                   required
                   maxLength={1000}
@@ -287,7 +312,7 @@ export function LiveOrderTracker({
                   onChange={(event) => setChatBody(event.target.value)}
                 />
               </label>
-              <button type="submit">Send message</button>
+              <button type="submit">{t('Send message')}</button>
               {chatState ? <small role="status">{chatState}</small> : null}
             </form>
           ) : null}
@@ -296,24 +321,24 @@ export function LiveOrderTracker({
       {['delivered', 'completed', 'completed_with_comp'].includes(status) ? (
         <form className="order-review" onSubmit={submitReview}>
           <label>
-            Rating
+            {t('Rating')}{' '}
             <select value={rating} onChange={(event) => setRating(Number(event.target.value))}>
               {[5, 4, 3, 2, 1].map((value) => (
                 <option key={value} value={value}>
-                  {value} star{value === 1 ? '' : 's'}
+                  {value} {t(value === 1 ? 'star' : 'stars')}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            Feedback (optional)
+            {t('Feedback (optional)')}{' '}
             <textarea
               maxLength={2000}
               value={feedback}
               onChange={(event) => setFeedback(event.target.value)}
             />
           </label>
-          <button type="submit">Send feedback</button>
+          <button type="submit">{t('Send feedback')}</button>
         </form>
       ) : null}
       {actionState ? <small role="status">{actionState}</small> : null}

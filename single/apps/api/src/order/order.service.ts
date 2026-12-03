@@ -1137,6 +1137,11 @@ export class OrderService {
         subtotalMinor: subtotal,
         taxMinor: Number(totals.ofWhichVat),
         serviceChargeMinor: Number(totals.serviceCharge),
+        posCollection:
+          input.paymentMethod === 'manual_pos' ? cart.outlet.property.posCollection : null,
+        ...(input.paymentMethod === 'manual_transfer' && cart.outlet.property.transferAccount
+          ? { transferAccount: cart.outlet.property.transferAccount as Prisma.InputJsonValue }
+          : {}),
         serviceChargeIsFixed: chargePolicy.fixedChargeMinor !== undefined,
         totalMinor: Number(totals.total),
         currency: cart.outlet.property.baseCurrency,
@@ -1327,6 +1332,8 @@ export class OrderService {
     const credited = sum(order.managerActions);
     return {
       order: {
+        posCollection: order.posCollection,
+        transferAccount: order.transferAccount,
         id: order.id,
         number: order.number,
         paymentMethod: order.paymentMethod,

@@ -1,5 +1,6 @@
 'use client';
 
+import { guestText, journeyError } from '../../lib/journey-copy';
 import { PaymentIntentResponseSchema } from '@hotelqr/contracts';
 import type { GuestPropertyContext } from '@hotelqr/contracts';
 import { useState } from 'react';
@@ -16,6 +17,7 @@ export function PaymentRetry({
   outstandingMinor: string;
   context: GuestPropertyContext;
 }) {
+  const t = guestText(context.locale);
   const [email, setEmail] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
@@ -40,18 +42,20 @@ export function PaymentRetry({
       sessionStorage.setItem('hotelqr-payment-order', orderId);
       window.location.assign(result.checkoutUrl);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Payment could not be started.');
+      setError(journeyError(context.locale, caught));
       setBusy(false);
     }
   }
   return (
     <form className="payment-retry" onSubmit={pay}>
-      <p>Your order is reserved but has not reached the kitchen. Complete payment to place it.</p>
       <p>
-        Outstanding balance: <strong>{displayMoney(outstandingMinor, context)}</strong>
+        {t('Your order is reserved but has not reached the kitchen. Complete payment to place it.')}
+      </p>
+      <p>
+        {t('Outstanding balance:')} <strong>{displayMoney(outstandingMinor, context)}</strong>
       </p>
       <label className="field-label">
-        Email for hosted payment
+        {t('Email for hosted payment')}{' '}
         <input
           type="email"
           required
@@ -60,7 +64,7 @@ export function PaymentRetry({
         />
       </label>
       <label className="field-label">
-        Amount for this payment (leave blank for the full balance)
+        {t('Amount for this payment (leave blank for the full balance)')}{' '}
         <input
           type="number"
           inputMode="decimal"
@@ -77,7 +81,7 @@ export function PaymentRetry({
         </p>
       ) : null}
       <button className="primary-button primary-button--wide" disabled={busy}>
-        {busy ? 'Opening payment…' : 'Pay securely'}
+        {busy ? t('Opening payment…') : t('Pay securely')}
       </button>
     </form>
   );

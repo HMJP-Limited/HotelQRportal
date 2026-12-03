@@ -1,14 +1,22 @@
 'use client';
 
+import { guestText } from '../../lib/journey-copy';
 import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { guestClient } from '../../lib/guest-client';
 
-export function PaymentReturn({ orderId: providedOrderId }: { orderId?: string }) {
+export function PaymentReturn({
+  orderId: providedOrderId,
+  language,
+}: {
+  orderId?: string;
+  language: string;
+}) {
+  const t = guestText(language);
   const [orderId, setOrderId] = useState(providedOrderId ?? '');
   const [status, setStatus] = useState('Verifying your payment…');
-  const [ready, setReady] = useState(false);
+  const [heading, setHeading] = useState('Payment verification');
   useEffect(() => {
     const resolved = providedOrderId ?? sessionStorage.getItem('hotelqr-payment-order') ?? '';
     setOrderId(resolved);
@@ -22,9 +30,19 @@ export function PaymentReturn({ orderId: providedOrderId }: { orderId?: string }
       attempts += 1;
       try {
         const order = PlaceOrderResponseSchema.parse(await guestClient(`orders/${resolved}`));
-        if (order.status !== 'cart_pending') {
-          setReady(true);
-          setStatus('Payment verified. Your order is with the hotel.');
+        if (cancelled) return;
+        if (['cancelled', 'voided'].includes(order.status)) {
+          setStatus('Order cancelled');
+          return;
+        }
+        if (order.status !== 'cart_pending' && order.order.paymentMethod === 'card') {
+          const captured = order.payment?.outstandingMinor === '0';
+          setHeading(captured ? 'Payment confirmed' : 'Payment authorised');
+          setStatus(
+            captured
+              ? 'Payment verified. Your order is with the hotel.'
+              : 'Your bank has authorised payment. Your order is with the hotel.',
+          );
           return;
         }
       } catch {
@@ -42,16 +60,20 @@ export function PaymentReturn({ orderId: providedOrderId }: { orderId?: string }
     };
   }, [providedOrderId]);
   return (
-    <main className="guest-shell centre-state">
+    <main
+      lang={language}
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
+      className="guest-shell centre-state"
+    >
       <div className="payment-spinner" aria-hidden="true">
         ✓
       </div>
-      <h1>{ready ? 'Payment confirmed' : 'Payment verification'}</h1>
-      <p role="status">{status}</p>
+      <h1>{t(heading)}</h1>
+      <p role="status">{t(status)}</p>
       {orderId ? (
-        <Link href={`/orders/${orderId}`}>View order</Link>
+        <Link href={`/orders/${orderId}`}>{t('View order')}</Link>
       ) : (
-        <Link href="/menu">Return to menu</Link>
+        <Link href="/menu">{t('Return to menu')}</Link>
       )}
     </main>
   );

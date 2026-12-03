@@ -40,6 +40,12 @@ export type CartItem = z.infer<typeof CartItemSchema>;
 
 export const CartResponseSchema = z.object({
   cartId: z.string().uuid(),
+  serviceChargeBasis: z
+    .discriminatedUnion('type', [
+      z.object({ type: z.literal('fixed'), minor: MoneyMinorSchema }),
+      z.object({ type: z.literal('percent'), percent: z.number().nonnegative() }),
+    ])
+    .optional(),
   currency: z.string().regex(/^[A-Z]{3}$/),
   items: z.array(CartItemSchema),
   totals: z.object({

@@ -1,3 +1,4 @@
+import { guestText } from '../lib/journey-copy';
 import Link from 'next/link';
 import type { CartResponse, GuestPropertyContext } from '@hotelqr/contracts';
 import { GuestImage } from '../components/guest-image';
@@ -11,18 +12,20 @@ export function CheckoutSummary({
   cart: CartResponse;
   context: GuestPropertyContext;
 }) {
+  const t = guestText(context.locale);
   return (
     <>
       <header className="checkout-summary-heading">
         <div>
-          <span>Review your order</span>
-          <h2>Order summary</h2>
+          <span>{t('Review your order')}</span>
+          <h2>{t('Order summary')}</h2>
         </div>
-        <Link href="/cart">Edit cart</Link>
+        <Link href="/cart">{t('Edit cart')}</Link>
       </header>
       <details className="checkout-summary" open>
         <summary>
-          {cart.items.reduce((sum, item) => sum + item.quantity, 0)} items · view details
+          {cart.items.reduce((sum, item) => sum + item.quantity, 0)}{' '}
+          {t('items · view details')}{' '}
         </summary>
         {cart.items.map((item) => {
           const choices = item.selectedModifiers.flatMap((selected) => {
@@ -35,7 +38,7 @@ export function CheckoutSummary({
                     allergens: option.allergenTags,
                   },
                 ]
-              : [{ name: 'Saved option', allergens: [] }];
+              : [{ name: t('Saved option'), allergens: [] }];
           });
           const allergens = [
             ...new Set([
@@ -60,7 +63,7 @@ export function CheckoutSummary({
                 {item.notes && <p>{item.notes}</p>}
                 {context.allergensEnabled !== false && allergens.length > 0 && (
                   <p className="checkout-allergen-tags">
-                    Contains:{' '}
+                    {t('Contains:')}{' '}
                     {allergens.map((tag) => menuTagLabel(tag, context.locale)).join(' · ')}
                   </p>
                 )}

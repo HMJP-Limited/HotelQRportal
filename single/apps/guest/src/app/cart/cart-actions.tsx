@@ -18,13 +18,16 @@ import { displayMoney } from '../lib/display-money';
 import { menuTagLabel } from '../lib/guest-copy';
 import { GuestImage } from '../components/guest-image';
 import { CartTotals } from './cart-totals';
+import { journeyError } from '../lib/journey-copy';
 import { cartCopy } from './cart-copy';
 import { CartEditor } from './cart-editor';
 import { CartDialog } from './cart-dialog';
 export function CartActions({
+  editLine,
   cart: initialCart,
   context,
 }: {
+  editLine?: string;
   cart: CartResponse;
   context: GuestPropertyContext;
 }) {
@@ -48,13 +51,23 @@ export function CartActions({
       setValidation(null);
     }
   }, [initialCart]);
+  useEffect(() => {
+    if (!editLine) return;
+    const item = initialCart.items.find((line) => line.id === editLine);
+    if (item) setEditor({ item, conflicts: [] });
+    const url = new URL(window.location.href);
+    url.searchParams.delete('edit');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  }, [editLine]);
   function failure(caught: unknown) {
     if (caught instanceof GuestClientError && caught.status === 401) {
       setExpired(true);
       return copy.expired;
     }
     if (!(caught instanceof GuestClientError) || caught.status >= 500) setStale(true);
-    return caught instanceof GuestClientError ? caught.message : copy.updateError;
+    return caught instanceof GuestClientError
+      ? journeyError(context.locale, caught)
+      : copy.updateError;
   }
   async function mutate(itemId: string, body?: UpdateCartItemInput) {
     if (inFlight.current) throw Error(copy.updating);
@@ -285,7 +298,11 @@ export function CartActions({
                   item.allergenAcknowledgements.includes(tag),
                 );
                 return (
-                  <article className="cart-line guest-cart-line" key={item.id}>
+                  <article
+                    className="cart-line guest-cart-line"
+                    id={'cart-line-' + item.id}
+                    key={item.id}
+                  >
                     <GuestImage
                       src={item.imageUrl}
                       alt={item.name}

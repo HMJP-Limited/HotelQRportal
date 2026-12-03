@@ -28,7 +28,7 @@ export const OrderStatusSchema = z.enum([
 ]);
 export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 
-import { PaymentMethodSchema } from './checkout-methods.js';
+import { PaymentMethodSchema, TransferAccountSchema } from './checkout-methods.js';
 export * from './checkout-methods.js';
 
 export const BuyerForB2BSchema = z.object({
@@ -90,6 +90,8 @@ export const OrderSchema = z.object({
   id: z.string().uuid(),
   number: z.string().min(1),
   paymentMethod: PaymentMethodSchema.optional(),
+  posCollection: z.enum(['at_delivery', 'at_cashier']).nullable().optional(),
+  transferAccount: TransferAccountSchema.nullable().optional(),
   status: OrderStatusSchema,
   revision: z.number().int().min(1),
   currency: CurrencyCodeSchema,

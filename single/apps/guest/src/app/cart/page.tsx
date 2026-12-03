@@ -12,7 +12,11 @@ import { rateDisclosure } from '../lib/display-money';
 
 export const dynamic = 'force-dynamic';
 
-export default async function CartPage() {
+export default async function CartPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ edit?: string }>;
+}) {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
   let cart, context;
@@ -49,7 +53,7 @@ export default async function CartPage() {
         </div>
         <GuestLocation context={context} />
       </div>
-      <CartActions cart={cart} context={context} />
+      <CartActions editLine={(await searchParams).edit} cart={cart} context={context} />
       {rateDisclosure(context) && <p className="currency-disclosure">{rateDisclosure(context)}</p>}
     </main>
   );

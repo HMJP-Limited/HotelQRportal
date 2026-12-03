@@ -1,10 +1,20 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard } from 'lucide-react';
-import { checkoutLabels, PaymentMethodSchema, type PaymentMethod } from '@hotelqr/contracts';
+import {
+  checkoutLabels,
+  PaymentMethodSchema,
+  type PaymentMethod,
+  type TransferAccount,
+} from '@hotelqr/contracts';
 import { ownerApi } from '../api.js';
 import { PolicyCard } from './policy-ui.js';
-type Settings = { checkoutMethods: PaymentMethod[]; checkoutMethodsRevision: number };
+type Settings = {
+  posCollection: 'at_delivery' | 'at_cashier' | null;
+  transferAccount: TransferAccount | null;
+  checkoutMethods: PaymentMethod[];
+  checkoutMethodsRevision: number;
+};
 
 export function CheckoutMethods({ propertyId }: { propertyId: string }) {
   const path = '/api/v1/admin/properties/' + propertyId + '/checkout-methods';
@@ -68,6 +78,75 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
               </div>
             ))}
           </fieldset>
+          <fieldset disabled={busy}>
+            <legend>Bank transfer instructions for guests</legend>
+            <p>
+              Publish the hotel’s verified Nigerian receiving account. Changes require MFA and apply
+              to new orders.
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={!!current.transferAccount}
+                onChange={(e) =>
+                  setDraft({
+                    ...current,
+                    transferAccount: e.target.checked
+                      ? { bankName: '', accountName: '', accountNumber: '' }
+                      : null,
+                  })
+                }
+              />{' '}
+              Show approved receiving account
+            </label>
+            {current.transferAccount && (
+              <div className="field-grid">
+                {(
+                  [
+                    ['bankName', 'Bank name'],
+                    ['accountName', 'Account holder'],
+                    ['accountNumber', 'Account number'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <label key={field}>
+                    {label}
+                    <input
+                      required
+                      maxLength={field === 'accountNumber' ? 10 : field === 'bankName' ? 100 : 140}
+                      pattern={field === 'accountNumber' ? '[0-9]{10}' : undefined}
+                      inputMode={field === 'accountNumber' ? 'numeric' : 'text'}
+                      value={current.transferAccount![field]}
+                      onChange={(e) =>
+                        setDraft({
+                          ...current,
+                          transferAccount: { ...current.transferAccount!, [field]: e.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </fieldset>
+          <label>
+            POS terminal collection
+            <select
+              disabled={busy}
+              value={current.posCollection ?? ''}
+              onChange={(e) =>
+                setDraft({
+                  ...current,
+                  posCollection: (e.target.value as Settings['posCollection']) || null,
+                })
+              }
+            >
+              <option value="">Confirm with outlet staff</option>
+              <option value="at_delivery">Staff bring the terminal at delivery</option>
+              <option value="at_cashier">
+                Guest pays at the outlet cashier after placing the order
+              </option>
+            </select>
+          </label>
           {!current.checkoutMethods.length && (
             <p role="status">
               Saving this selection will pause new orders at checkout for every outlet.
