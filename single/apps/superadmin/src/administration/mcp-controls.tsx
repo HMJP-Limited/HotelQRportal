@@ -64,23 +64,24 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
         <li>
           <strong>Find the callback in ChatGPT</strong>
           <p>
-            On ChatGPT web, open Plugins, select + and choose Add custom MCP server. In the older
+            On ChatGPT web, open Plugins, select Add and choose Add custom MCP server. In the older
             workspace interface, open Settings → Apps → Create.
           </p>
           <p>Choose OAuth and enter the MCP server URL shown here.</p>
           <code>{endpoint}</code>
           <p>
-            Open the server’s management page and copy its full production redirect URI. Paste it
-            into <b>Exact HTTPS callback URL</b> here, including the complete path. Each connection
-            can have its own callback ID.
+            Open <b>Advanced OAuth settings</b> and select <b>User-Defined OAuth Client</b>. Use the
+            copy icon beside <b>Callback URL</b>, directly above OAuth client ID. Paste the full
+            value into <b>Exact HTTPS callback URL</b> here. Keep ChatGPT open while you register
+            the client.
           </p>
         </li>
         <li>
           <strong>Choose who can connect</strong>
           <p>
-            Name the client <b>ChatGPT</b>. Start with <b>identity</b> and <b>orders</b>
-            to check access. Select each staff role taking part. Select outlets to narrow access, or
-            leave them empty to use each staff member’s assigned outlets.
+            Name the client <b>ChatGPT</b>. Start with <b>identity</b> and <b>orders</b> to check
+            access. Select each staff role taking part. Select outlets to narrow access, or leave
+            them empty to use each staff member’s assigned outlets.
           </p>
           <p>
             Choose Register client and complete owner verification. Check that Connector access is
@@ -90,9 +91,11 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
         <li>
           <strong>Finish pairing</strong>
           <p>
-            Expand ChatGPT under Approved clients. Paste its Client ID into the manual OAuth
-            configuration in ChatGPT. HotelQR uses a public client with S256 PKCE. Leave the client
-            secret empty. Finish setup and connect with your own HotelQR staff account.
+            After registration, copy the issued ID into <b>OAuth client ID</b> in ChatGPT. You can
+            find it again under Approved clients → ChatGPT. Leave <b>OAuth client secret</b> empty
+            and set <b>Token endpoint auth method</b> to <b>none</b>. Under Scopes, request only the
+            groups you selected here. For the initial check, use identity and orders. Choose{' '}
+            <b>Create as a plugin</b> and sign in with your HotelQR staff account.
           </p>
         </li>
       </ol>
@@ -143,6 +146,7 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
 
 export function McpControls({ propertyId }: { propertyId: string }) {
   const [editing, setEditing] = useState<Client | null>(null);
+  const [issuedId, setIssuedId] = useState('');
   const formPanel = useRef<HTMLDetailsElement>(null);
   const base = '/api/v1/superadmin/staff-mcp/' + propertyId;
   const query = useQuery({ queryKey: [base], queryFn: () => ownerApi<State>(base) });
@@ -155,11 +159,12 @@ export function McpControls({ propertyId }: { propertyId: string }) {
     [confirm, setConfirmation] = useState('');
   const save = useAccessMutation(
     async (v: { path?: string; method: string; body?: unknown }) =>
-      ownerApi(base + (v.path ?? ''), {
+      ownerApi<{ id?: string }>(base + (v.path ?? ''), {
         method: v.method,
         body: v.body === undefined ? undefined : JSON.stringify(v.body),
       }),
-    async (_, v) => {
+    async (result, v) => {
+      setIssuedId(v.method === 'POST' && v.path === '/clients' ? (result.id ?? '') : '');
       await query.refetch();
       info('MCP settings saved.');
       setConfirmation('');
@@ -240,6 +245,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
               <button
                 disabled={save.isPending}
                 onClick={() => {
+                  setIssuedId('');
                   setEditing(c);
                   setName(c.name);
                   setRedirect(c.redirects[0] ?? '');
@@ -358,6 +364,17 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                 >
                   Cancel edit
                 </button>
+              )}
+              {issuedId && (
+                <label className="mcp-issued-id">
+                  OAuth client ID
+                  <input
+                    readOnly
+                    value={issuedId}
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <small>Copy this ID into ChatGPT to finish setup.</small>
+                </label>
               )}
             </form>
             <RegistrationGuide endpoint={data.endpoint} />

@@ -82,6 +82,21 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
   await guide.getByText('Verify access for each role', { exact: true }).click();
   await expect(guide.getByText(/Use get_my_scope/)).toBeVisible();
   expect(fixture.writes).toHaveLength(0);
+  const issuedId = '55555555-5555-4555-8555-555555555555';
+  await page.route('**/superadmin/staff-mcp/*/clients', async (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON().redirects).toEqual([
+      'https://chatgpt.com/connector/oauth/fixture',
+    ]);
+    await route.fulfill({ json: { id: issuedId } });
+  });
+  await page.getByLabel('Client name', { exact: true }).fill('ChatGPT');
+  await page
+    .getByLabel('Exact HTTPS callback URL')
+    .fill('https://chatgpt.com/connector/oauth/fixture');
+  await page.getByRole('checkbox', { name: 'Bar team', exact: true }).check();
+  await page.getByRole('button', { name: 'Register client', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: /OAuth client ID/ })).toHaveValue(issuedId);
 });
 
 test('an unattended signed-in browser warns and returns to login while background requests continue', async ({

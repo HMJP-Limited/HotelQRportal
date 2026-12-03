@@ -129,3 +129,11 @@
   gap: 0.4rem 1rem;
   font-size: 0.85rem;
 }
+
+.mcp-issued-id {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1rem;
+  background: var(--staff-good-bg);
+  border-radius: 8px;
+}
