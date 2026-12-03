@@ -148,10 +148,14 @@ main[data-guest-action-docked] > .guest-action-scroll {
 .guest-cart .guest-action-slot .primary-button {
   color: var(--brand);
   background: var(--brand-foreground);
+  gap: 6px;
   padding: 7px 8px;
-  padding-inline-start: 12px;
   border-radius: max(6px, calc(var(--guest-radius) - 4px));
   line-height: 1.25;
+}
+.guest-cart .guest-action-slot .guest-cart-checkout-icon {
+  width: 22px;
+  height: 22px;
 }
 .guest-cart .guest-action-toggle {
   border: 0;
