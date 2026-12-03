@@ -63,12 +63,13 @@ test('destinations require confirmation and dish edits use the existing record',
   expect(f.writes).toHaveLength(0);
   await page.keyboard.press('Escape');
   await navigate(page, 'Product Catalogue', 'All Products');
-  await page.getByRole('button', { name: 'Edit product', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Product name')).toHaveValue('Jollof rice');
-  await dialog.getByLabel('Product name').fill('Smoky jollof');
-  await dialog.getByRole('button', { name: 'Save product' }).click();
-  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open Product Studio' }).click();
+  await page.getByRole('button', { name: 'Product details', exact: true }).click();
+  const editor = page.locator('.dish-editor');
+  await expect(editor.getByLabel('Product name')).toHaveValue('Jollof rice');
+  await editor.getByLabel('Product name').fill('Smoky jollof');
+  await editor.getByRole('button', { name: 'Save product' }).click();
+  await expect.poll(() => f.writes.length).toBe(1);
   expect(f.writes[0]).toMatchObject({
     method: 'PUT',
     path: `/api/v1/admin/menu-items/${dishId}`,

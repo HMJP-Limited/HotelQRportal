@@ -2,7 +2,7 @@ import { type Page, expect } from '@playwright/test';
 export const propertyId = '11111111-1111-4111-8111-111111111111',
   staffId = '33333333-3333-4333-8333-333333333333',
   cardId = '44444444-4444-4444-8444-444444444444';
-export async function adminFixture(page: Page) {
+export async function adminFixture(page: Page, role = 'group_admin') {
   const writes: Array<{ path: string; method: string; body: any }> = [];
   let requiresProof = true;
   let resetFails = true;
@@ -84,7 +84,7 @@ export async function adminFixture(page: Page) {
   };
   const cards: any[] = [];
   await page.addInitScript(
-    ({ propertyId }) => {
+    ({ propertyId, role }) => {
       sessionStorage.setItem('hotelqr.owner.access', 'fixture-owner-token');
       localStorage.setItem(
         'hotelqr.owner.user',
@@ -92,17 +92,40 @@ export async function adminFixture(page: Page) {
           id: 'fixture-owner',
           name: 'Hotel Owner',
           email: 'owner@example.test',
-          roles: [{ role: 'group_admin', propertyId }],
+          roles: [{ role, propertyId }],
         }),
       );
     },
-    { propertyId },
+    { propertyId, role },
   );
   await page.route('**/api/**', async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname,
       method = request.method();
+    if (path.endsWith('/auth/setup/status'))
+      return route.fulfill({
+        json: { setupAvailable: false, setupConfigured: true, hotelName: property.name },
+      });
+    if (path.endsWith('/checkout-methods'))
+      return route.fulfill({
+        json: {
+          checkoutMethods: ['cash_on_delivery'],
+          checkoutMethodsRevision: 0,
+          posCollection: null,
+          transferAccount: null,
+        },
+      });
+    if (path.endsWith('/service-charges'))
+      return route.fulfill({
+        json: {
+          currency: 'NGN',
+          defaultPercent: 10,
+          revision: 0,
+          outlets: [],
+          plan: { outlets: {}, specialRates: [] },
+        },
+      });
     if (path.endsWith('/mfa/step-up'))
       return route.fulfill({ json: { stepUpToken: 'fresh-proof' } });
     if (method !== 'GET') {

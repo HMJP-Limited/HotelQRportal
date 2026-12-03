@@ -78,7 +78,9 @@ export function AccessPage({
           aria-label="Access & Audit page"
           value={section}
           onChange={(event) => {
-            const target = event.target.value as AccessSection;
+            const match = accessPages.find(([id]) => id === event.target.value);
+            if (!match) return;
+            const [target] = match;
             if (navigate) navigate(target);
             else if (canLeaveAccess()) window.location.assign(`/${target}`);
           }}

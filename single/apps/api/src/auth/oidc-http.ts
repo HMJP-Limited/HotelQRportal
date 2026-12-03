@@ -71,18 +71,16 @@ export async function oidcFetch(value: string, init: RequestInit = {}): Promise<
     if (init.body && !headers['content-length'])
       headers['content-length'] = String(Buffer.byteLength(String(init.body)));
     const req = request(
-      url,
       {
+        protocol: 'https:',
+        hostname: target.address,
+        port: 443,
+        family: target.family,
+        servername: url.hostname,
+        path: url.pathname + url.search,
+        agent: false,
         method: init.method ?? 'GET',
-        headers,
-        lookup: ((
-          _hostname: string,
-          options: { all?: boolean },
-          callback: (...args: unknown[]) => void,
-        ) =>
-          options.all
-            ? callback(null, [target])
-            : callback(null, target.address, target.family)) as never,
+        headers: { ...headers, host: url.host },
         timeout: 10_000,
       },
       (res) => {

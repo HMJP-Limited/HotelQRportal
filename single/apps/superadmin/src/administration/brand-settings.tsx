@@ -1,3 +1,4 @@
+import { useRasterPreview } from '@hotelqr/auth-ui/raster-preview';
 import {
   createContext,
   useContext,
@@ -166,7 +167,8 @@ function Drawer({
 
 function imagePath(url: string) {
   const parsed = new URL(url, window.location.origin);
-  return parsed.pathname.startsWith('/api/v1/brand-assets/') ? parsed.pathname : url;
+  if (parsed.pathname.startsWith('/api/v1/brand-assets/')) return parsed.pathname;
+  return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined;
 }
 
 function BrandSettingsContent() {
@@ -439,20 +441,11 @@ function BrandIdentityForm({
 function BrandAssetForm({ brand, kind }: { brand: BrandSettings; kind: BrandAssetKind }) {
   const { propertyId, mutate, setPreparing } = useWorkspace();
   const [file, setFile] = useState<File | null>(null),
-    [preview, setPreview] = useState(''),
     [error, setError] = useState(''),
     [reading, setReading] = useState(false);
   const asset = brand.assets.find((value) => value.kind === kind),
     guide = BRAND_ASSET_GUIDE[kind];
-  useEffect(() => {
-    if (!file) {
-      setPreview('');
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  const preview = useRasterPreview(file);
   function select(event: ChangeEvent<HTMLInputElement>) {
     const next = event.target.files?.[0] ?? null;
     setError('');

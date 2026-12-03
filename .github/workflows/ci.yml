@@ -151,6 +151,28 @@ jobs:
       - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
       - run: pnpm test:integration
 
+  portal-browser:
+    name: Portal browser tests / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [owner-auth, staff-workspaces, auth-responsive]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: single/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo run build --filter=@hotelqr/staff --filter=@hotelqr/superadmin
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test --config ${{ matrix.suite }}.playwright.config.ts
+
   guest-performance:
     name: Guest 4G Performance Budget
     runs-on: ubuntu-24.04
@@ -205,12 +227,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - name: Verify owner sign-in and authenticator steps
-        run: pnpm exec playwright test --config owner-auth.playwright.config.ts
-      - name: Verify staff management workspaces
-        run: pnpm exec playwright test --config staff-workspaces.playwright.config.ts
-      - name: Verify responsive authentication themes and steps
-        run: pnpm exec playwright test --config auth-responsive.playwright.config.ts
       - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
       - run: pnpm --filter @hotelqr/api bootstrap:admin
       - name: Create menu performance fixture

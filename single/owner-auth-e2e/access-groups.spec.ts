@@ -1,6 +1,11 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
+import {
+  STAFF_ACCESS_GROUPS,
+  STAFF_ACTION_ACCESS,
+  STAFF_PORTAL_PAGES,
+} from '../packages/contracts/src/staff-permissions.js';
 import { adminFixture } from './administration-fixture.js';
 
 test('compares page and action access, opens group details, and downloads the full matrix', async ({
@@ -61,7 +66,10 @@ test('compares page and action access, opens group details, and downloads the fu
   const csv = await readFile((await download.path())!, 'utf8');
   expect(csv).toContain('Approve / reject expenses');
   expect(csv).toContain('Front desk');
-  expect(csv.split('\r\n')).toHaveLength(257);
+  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 1;
+  expect(csv.split('\r\n')).toHaveLength(1 + STAFF_ACCESS_GROUPS.length * rowsPerGroup);
+  expect(csv).toContain('"front_desk","Staff page","Place an order","Allowed"');
+  expect(csv).toContain('"runner","Staff page","Place an order","Restricted"');
   expect(fixture.writes).toEqual([]);
 });
 

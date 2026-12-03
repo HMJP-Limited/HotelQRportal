@@ -1,3 +1,4 @@
+import { useRasterPreview } from '@hotelqr/auth-ui/raster-preview';
 import { StoreOperations } from './store-operations.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -1172,7 +1173,6 @@ function ProductImageForm({
     online = useOnline();
   const [baseline] = useState(item),
     [file, setFile] = useState<File | null>(null),
-    [preview, setPreview] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [sourceUrl, setSourceUrl] = useState('');
@@ -1215,15 +1215,7 @@ function ProductImageForm({
     }
   }
   const processing = useRef(false);
-  useEffect(() => {
-    if (!file) {
-      setPreview('');
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  const preview = useRasterPreview(file);
   return (
     <form
       className="catalog-form"
@@ -1351,7 +1343,7 @@ function ProductImageForm({
       {preview && (
         <img
           className="catalogue-image-preview span-2"
-          src={preview || productImageUrl(item.imageUrl)}
+          src={preview}
           alt={`Preview of ${productName(item)}`}
         />
       )}

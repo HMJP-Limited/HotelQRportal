@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/staff-auth-theme-settings.tsx",
+    "./raster-preview": "./src/use-raster-preview.ts",
     "./brand": "./src/hotel-brand.tsx"
   },
   "dependencies": {

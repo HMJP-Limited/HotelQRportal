@@ -106,7 +106,8 @@ describe('QR production artwork', () => {
         expect(y! + d!).toBeGreaterThanOrEqual(page.getHeight() - 0.001);
       }
     },
-    20_000,
+    // Each case rasterizes four full-resolution pages on the CI runner.
+    60_000,
   );
   it('outlines untrusted markup without executing it', async () => {
     const svg = await buildQrSvg(

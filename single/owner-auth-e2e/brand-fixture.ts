@@ -35,12 +35,7 @@ export const initial = () => ({
 export const image = readFileSync('config/hotel/brand-assets/seal-icon.png');
 
 export async function brandFixture(page: Page, role = 'group_admin') {
-  await adminFixture(page);
-  if (role !== 'group_admin')
-    await page.addInitScript(() => {
-      localStorage.removeItem('hotelqr.owner.user');
-      sessionStorage.removeItem('hotelqr.owner.access');
-    });
+  await adminFixture(page, role);
   let reads = 0;
   let readFailure = false,
     saveFailure = false,

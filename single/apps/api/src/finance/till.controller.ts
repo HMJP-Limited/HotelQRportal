@@ -1,6 +1,7 @@
 import { assertNoPendingCorrection } from './bill-balance.js';
 import { billPayments, dueOnBill, billNetDue } from './bill-balance.js';
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -78,6 +79,10 @@ export class TillController {
     @Query('number') number?: string,
     @Query('cursor') cursor?: string,
   ) {
+    if (number !== undefined && typeof number !== 'string')
+      throw new BadRequestException('Order number must be a single text value.');
+    if (cursor !== undefined && !z.string().uuid().safeParse(cursor).success)
+      throw new BadRequestException('Enter a valid order cursor.');
     const outlet = await this.outlet(id, actor);
     const day = await this.db.businessDay.findFirst({
       where: { outletId: id, status: 'open' },

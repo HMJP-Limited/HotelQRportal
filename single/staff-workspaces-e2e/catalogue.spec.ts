@@ -108,7 +108,7 @@ test('product images can be previewed, resized and uploaded from the dashboard',
   await page.goto('/management/dishes');
   await page.getByRole('button', { name: 'Open Product Studio' }).click();
   await page.getByRole('button', { name: 'Images', exact: true }).click();
-  await page.getByRole('button', { name: /^(Add|Replace) image$/ }).click();
+  await page.getByRole('button', { name: /^(Add image|Manage photos)$/ }).click();
   const dialog = page.getByRole('dialog');
   const encoded = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -148,8 +148,10 @@ test('replacing a photo clears its old source and supports another replacement',
   await page.getByRole('button', { name: 'Open Product Studio' }).click();
   await page.getByRole('button', { name: 'Images', exact: true }).click();
   const upload = async (source?: string) => {
-    await page.getByRole('button', { name: /^(Add|Replace) image$/ }).click();
+    await page.getByRole('button', { name: /^(Add image|Manage photos)$/ }).click();
     const dialog = page.getByRole('dialog');
+    if (!source)
+      await dialog.getByLabel('Upload destination').selectOption({ label: 'Replace cover photo' });
     const encoded = await page.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 32;
@@ -170,6 +172,7 @@ test('replacing a photo clears its old source and supports another replacement',
   await upload('https://hotel.example.test/first-photo');
   await upload();
   expect(f.writes[0].body.sourceUrl).toBe('https://hotel.example.test/first-photo');
+  expect(f.writes[1].body.replaceUrl).toBeTruthy();
   expect(f.writes[1].body.sourceUrl).toBeNull();
   expect(f.writes[1].body.expectedRevision).toBe(1);
 });

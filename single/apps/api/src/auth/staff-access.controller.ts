@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -19,6 +20,8 @@ import {
   CorporateSsoConfigSchema,
   StaffBadgePinSchema,
   StaffBadgePolicySchema,
+  StaffIdDesignSchema,
+  StaffIdOrientationSchema,
   StaffIdExportSchema,
   StaffIdIssueSchema,
   type CorporateSsoConfig,
@@ -165,8 +168,8 @@ export class StaffAccessController {
     @Query(
       new ZodValidationPipe(
         z.object({
-          design: z.string(),
-          orientation: z.string(),
+          design: StaffIdDesignSchema,
+          orientation: StaffIdOrientationSchema,
           side: z.enum(['front', 'back']).default('front'),
         }),
       ),
@@ -174,9 +177,21 @@ export class StaffAccessController {
     query: { design: string; orientation: string; side: 'front' | 'back' },
     @Res() reply: FastifyReply,
   ) {
+    const design = StaffIdDesignSchema.options.find((value) => value === query.design);
+    const orientation = StaffIdOrientationSchema.options.find(
+      (value) => value === query.orientation,
+    );
+    if (!design || !orientation) throw new BadRequestException('Unknown staff card layout');
+    const svg = await this.cards.preview(
+      design,
+      orientation,
+      query.side === 'back' ? 'back' : 'front',
+    );
     return reply
       .header('Content-Type', 'image/svg+xml')
+      .header('Content-Security-Policy', "default-src 'none'; sandbox")
+      .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'no-store')
-      .send(await this.cards.preview(query.design, query.orientation, query.side));
+      .send(Buffer.from(svg, 'utf8'));
   }
 }
