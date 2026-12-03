@@ -1,3 +1,4 @@
+import { GuestActionLayout } from '../../../components/guest-action-layout';
 import Link from 'next/link';
 import { MenuPhotoCredits } from '../../photo-credits';
 import { cookies } from 'next/headers';
@@ -63,99 +64,103 @@ export default async function ItemPage({
       lang={language}
       dir={textDirection(language)}
     >
-      <header className="guest-item-header">
-        <Link className="back-link" href={`/menu?lang=${language}`}>
-          {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
-        </Link>
-        <GuestLogo brand={brand} />
-        <Link className="guest-item-cart" href="/cart">
-          {copy.cart} <span aria-hidden="true">↗</span>
-        </Link>
-      </header>
-      <div className="guest-item-layout">
-        <section className="guest-item-overview" aria-labelledby="item-heading">
-          <GuestImage
-            className="item-hero"
-            src={item.imageUrl}
-            alt={item.name}
-            unavailable={copy.photoUnavailable}
-            loading="eager"
-          />
-          <div className="guest-item-description">
-            <div className="guest-item-eyebrow">{item.category?.name ?? detailCopy.details}</div>
-            <h1 id="item-heading">{item.name}</h1>
-            <div className="guest-item-price">
-              <strong>{displayMoney(item.priceMinor, context, language)}</strong>
-              {item.priceMinor !== item.regularPriceMinor && (
-                <del>{displayMoney(item.regularPriceMinor, context, language)}</del>
-              )}
-              <span>{detailCopy.priceEach}</span>
-            </div>
-            <div className="guest-item-badges">
-              {item.promotion && (
-                <span className="promotion-badge">
-                  {copy.promotion}: {item.promotion.name}
-                </span>
-              )}
-              {(!item.available || item.is86d) && (
-                <span className="unavailable-badge">{copy.unavailable}</span>
-              )}
-              {presentation.showDietaryTags &&
-                item.dietaryTags.map((tag) => (
-                  <span className="guest-item-dietary" key={tag}>
-                    {menuTagLabel(tag, language)}
-                  </span>
-                ))}
-            </div>
-            {item.description && <p className="item-description">{item.description}</p>}
-            <GuestLocation context={context} language={language} />
-            {rateDisclosure(context) && (
-              <p className="currency-disclosure">{rateDisclosure(context)}</p>
-            )}
-            {context.allergensEnabled !== false && (
-              <section className="guest-item-allergens" aria-labelledby="allergen-heading">
-                <h2 id="allergen-heading">{copy.allergens}</h2>
-                {item.allergenTags.length > 0 && (
-                  <ul>
-                    {item.allergenTags.map((tag) => (
-                      <li key={tag}>{menuTagLabel(tag, language)}</li>
-                    ))}
-                  </ul>
+      <GuestActionLayout enabled={presentation.stickyBasket} maxWidth={850}>
+        <header className="guest-item-header">
+          <Link className="back-link" href={`/menu?lang=${language}`}>
+            {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
+          </Link>
+          <GuestLogo brand={brand} />
+          <Link className="guest-item-cart" href="/cart">
+            {copy.cart} <span aria-hidden="true">↗</span>
+          </Link>
+        </header>
+        <div className="guest-item-layout">
+          <section className="guest-item-overview" aria-labelledby="item-heading">
+            <GuestImage
+              className="item-hero"
+              src={item.imageUrl}
+              alt={item.name}
+              unavailable={copy.photoUnavailable}
+              loading="eager"
+            />
+            <div className="guest-item-description">
+              <div className="guest-item-eyebrow">{item.category?.name ?? detailCopy.details}</div>
+              <h1 id="item-heading">{item.name}</h1>
+              <div className="guest-item-price">
+                <strong>{displayMoney(item.priceMinor, context, language)}</strong>
+                {item.priceMinor !== item.regularPriceMinor && (
+                  <del>{displayMoney(item.regularPriceMinor, context, language)}</del>
                 )}
-                {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
-                <p>{item.allergenTags.length ? detailCopy.allergenHint : detailCopy.noAllergens}</p>
-              </section>
-            )}
-          </div>
-        </section>
-        <AddToCartForm key={item.id} item={item} language={language} />
-      </div>
-      {item.recommendations.length > 0 && (
-        <section className="guest-item-recommendations" aria-labelledby="recommendations-heading">
-          <div>
-            <span className="guest-item-eyebrow">{detailCopy.recommendations}</span>
-            <h2 id="recommendations-heading">{copy.youMayAlsoLike}</h2>
-          </div>
-          <div className="recommendation-grid">
-            {item.recommendations.map((recommendation) => (
-              <Link
-                key={`${recommendation.type}-${recommendation.item.id}`}
-                href={`/menu/item/${recommendation.item.id}?lang=${language}`}
-              >
-                <GuestImage
-                  src={recommendation.item.imageUrl}
-                  alt=""
-                  unavailable={copy.photoUnavailable}
-                />
-                <span>{copy[recommendation.type]}</span>
-                <strong>{recommendation.item.name}</strong>
-                <small>{displayMoney(recommendation.item.priceMinor, context, language)}</small>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-      {item.imageUrl && <MenuPhotoCredits language={language} />}
+                <span>{detailCopy.priceEach}</span>
+              </div>
+              <div className="guest-item-badges">
+                {item.promotion && (
+                  <span className="promotion-badge">
+                    {copy.promotion}: {item.promotion.name}
+                  </span>
+                )}
+                {(!item.available || item.is86d) && (
+                  <span className="unavailable-badge">{copy.unavailable}</span>
+                )}
+                {presentation.showDietaryTags &&
+                  item.dietaryTags.map((tag) => (
+                    <span className="guest-item-dietary" key={tag}>
+                      {menuTagLabel(tag, language)}
+                    </span>
+                  ))}
+              </div>
+              {item.description && <p className="item-description">{item.description}</p>}
+              <GuestLocation context={context} language={language} />
+              {rateDisclosure(context) && (
+                <p className="currency-disclosure">{rateDisclosure(context)}</p>
+              )}
+              {context.allergensEnabled !== false && (
+                <section className="guest-item-allergens" aria-labelledby="allergen-heading">
+                  <h2 id="allergen-heading">{copy.allergens}</h2>
+                  {item.allergenTags.length > 0 && (
+                    <ul>
+                      {item.allergenTags.map((tag) => (
+                        <li key={tag}>{menuTagLabel(tag, language)}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {item.allergenDisclosure && <p>{item.allergenDisclosure}</p>}
+                  <p>
+                    {item.allergenTags.length ? detailCopy.allergenHint : detailCopy.noAllergens}
+                  </p>
+                </section>
+              )}
+            </div>
+          </section>
+          <AddToCartForm key={item.id} item={item} language={language} />
+        </div>
+        {item.recommendations.length > 0 && (
+          <section className="guest-item-recommendations" aria-labelledby="recommendations-heading">
+            <div>
+              <span className="guest-item-eyebrow">{detailCopy.recommendations}</span>
+              <h2 id="recommendations-heading">{copy.youMayAlsoLike}</h2>
+            </div>
+            <div className="recommendation-grid">
+              {item.recommendations.map((recommendation) => (
+                <Link
+                  key={`${recommendation.type}-${recommendation.item.id}`}
+                  href={`/menu/item/${recommendation.item.id}?lang=${language}`}
+                >
+                  <GuestImage
+                    src={recommendation.item.imageUrl}
+                    alt=""
+                    unavailable={copy.photoUnavailable}
+                  />
+                  <span>{copy[recommendation.type]}</span>
+                  <strong>{recommendation.item.name}</strong>
+                  <small>{displayMoney(recommendation.item.priceMinor, context, language)}</small>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )}
+        {item.imageUrl && <MenuPhotoCredits language={language} />}
+      </GuestActionLayout>
     </main>
   );
 }

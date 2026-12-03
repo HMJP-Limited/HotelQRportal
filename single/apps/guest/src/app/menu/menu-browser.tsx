@@ -361,18 +361,6 @@ export function MenuBrowser({
 
   return (
     <section className="guest-menu-browser" aria-label={copy.menu} ref={root}>
-      {notice && (
-        <div className="menu-action-feedback" role="status">
-          {notice} <Link href="/cart">{copy.cart}</Link>{' '}
-          <button
-            type="button"
-            aria-label={menu.language === 'ar' ? 'إغلاق' : 'Dismiss'}
-            onClick={() => setNotice('')}
-          >
-            <MenuIcon name="close" />
-          </button>
-        </div>
-      )}
       <dialog
         ref={dialog}
         className="menu-preview"
@@ -442,6 +430,19 @@ export function MenuBrowser({
         )}
       </dialog>
       <div className="menu-discovery" ref={discovery}>
+        {notice && (
+          <div className="menu-action-feedback" role="status">
+            {notice} <Link href="/cart">{copy.cart}</Link>{' '}
+            <button
+              type="button"
+              aria-label={menu.language === 'ar' ? 'إغلاق' : 'Dismiss'}
+              onClick={() => setNotice('')}
+            >
+              <MenuIcon name="close" />
+            </button>
+          </div>
+        )}
+
         <div className="menu-toolbar" data-search={presentation.showSearch}>
           {presentation.showSearch ? (
             <div className="guest-menu-search">

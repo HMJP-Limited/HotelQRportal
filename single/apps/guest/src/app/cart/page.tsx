@@ -1,3 +1,4 @@
+import { GuestActionLayout } from '../components/guest-action-layout';
 import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
@@ -38,23 +39,27 @@ export default async function CartPage({
       dir={textDirection(context.locale)}
       data-sticky-checkout={context.presentation?.stickyBasket ?? true}
     >
-      <header className="guest-cart-header">
-        <Link className="back-link" href={`/menu?lang=${context.locale}`}>
-          {context.locale === 'ar' ? '→' : '←'} {copy.continueBrowsing}
-        </Link>
-        <GuestLogo brand={brand} />
-        <span className="guest-cart-header-label">{copy.eyebrow}</span>
-      </header>
-      <div className="guest-cart-heading">
-        <div>
-          <span className="guest-cart-eyebrow">{copy.eyebrow}</span>
-          <h1 tabIndex={-1}>{copy.title}</h1>
-          <p>{copy.intro}</p>
+      <GuestActionLayout enabled={context.presentation?.stickyBasket ?? true} maxWidth={950}>
+        <header className="guest-cart-header">
+          <Link className="back-link" href={`/menu?lang=${context.locale}`}>
+            {context.locale === 'ar' ? '→' : '←'} {copy.continueBrowsing}
+          </Link>
+          <GuestLogo brand={brand} />
+          <span className="guest-cart-header-label">{copy.eyebrow}</span>
+        </header>
+        <div className="guest-cart-heading">
+          <div>
+            <span className="guest-cart-eyebrow">{copy.eyebrow}</span>
+            <h1 tabIndex={-1}>{copy.title}</h1>
+            <p>{copy.intro}</p>
+          </div>
+          <GuestLocation context={context} />
         </div>
-        <GuestLocation context={context} />
-      </div>
-      <CartActions editLine={(await searchParams).edit} cart={cart} context={context} />
-      {rateDisclosure(context) && <p className="currency-disclosure">{rateDisclosure(context)}</p>}
+        <CartActions editLine={(await searchParams).edit} cart={cart} context={context} />
+        {rateDisclosure(context) && (
+          <p className="currency-disclosure">{rateDisclosure(context)}</p>
+        )}
+      </GuestActionLayout>
     </main>
   );
 }

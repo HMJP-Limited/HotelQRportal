@@ -1,4 +1,5 @@
 'use client';
+import { GuestPageAction } from '../components/guest-action-layout';
 
 import { checkoutMetric } from '../lib/order-metrics';
 import { guestText, journeyError } from '../lib/journey-copy';
@@ -15,7 +16,7 @@ import {
   PlaceOrderResponseSchema,
 } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { menuTagLabel } from '../lib/guest-copy';
 import { GuestClientError, guestClient } from '../lib/guest-client';
@@ -33,6 +34,7 @@ export function CheckoutForm({
   context: GuestPropertyContext;
   summary: ReactNode;
 }) {
+  const formId = useId();
   const t = guestText(context.locale);
   const router = useRouter();
   const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
@@ -204,6 +206,7 @@ export function CheckoutForm({
 
   return (
     <form
+      id={formId}
       className="commerce-form checkout-form guest-checkout-form"
       onSubmit={submit}
       aria-busy={busy}
@@ -502,45 +505,46 @@ export function CheckoutForm({
           <GuestLocation context={context} />
           <span>{methods.includes(method) && t(checkoutLabels[method])}</span>
         </div>
-        <div className="checkout-submit-panel">
-          <div className="checkout-total">
-            <span>{t('Order total')}</span>
-            <strong>{displayMoney(cart.totals.total, context)}</strong>
-          </div>
-          {rateDisclosure(context) ? (
-            <p className="currency-disclosure">{rateDisclosure(context)}</p>
-          ) : null}
-          {error ? (
-            <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>
-              {error}
-              {pendingOrder && (
-                <Link href={`/orders/${pendingOrder}`}>{t('Open saved order')}</Link>
-              )}
-            </div>
-          ) : null}
-          <button
-            className="primary-button primary-button--wide"
-            disabled={busy || !methods.includes(method)}
-            type="submit"
-          >
-            {busy
-              ? pendingOrder
-                ? t('Starting payment…')
-                : t('Confirming your order…')
-              : pendingOrder
-                ? t('Retry secure payment')
-                : method === 'card'
-                  ? t('Continue to secure payment') +
-                    ' · ' +
-                    chargeMoney(
-                      splitPayment && Number(firstPaymentAmount) > 0
-                        ? String(Math.round(Number(firstPaymentAmount) * 100))
-                        : cart.totals.total,
-                      context,
-                    )
-                  : t('Place order') + ' · ' + chargeMoney(cart.totals.total, context)}
-          </button>
+        <div className="checkout-total">
+          <span>{t('Order total')}</span>
+          <strong>{displayMoney(cart.totals.total, context)}</strong>
         </div>
+        {rateDisclosure(context) ? (
+          <p className="currency-disclosure">{rateDisclosure(context)}</p>
+        ) : null}
+        {error ? (
+          <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>
+            {error}
+            {pendingOrder && <Link href={`/orders/${pendingOrder}`}>{t('Open saved order')}</Link>}
+          </div>
+        ) : null}
+        <GuestPageAction language={context.locale} label={t('Review & confirm')}>
+          <div className="checkout-submit-panel">
+            <button
+              className="primary-button primary-button--wide"
+              disabled={busy || !methods.includes(method)}
+              type="submit"
+              form={formId}
+            >
+              {busy
+                ? pendingOrder
+                  ? t('Starting payment…')
+                  : t('Confirming your order…')
+                : pendingOrder
+                  ? t('Retry secure payment')
+                  : method === 'card'
+                    ? t('Continue to secure payment') +
+                      ' · ' +
+                      chargeMoney(
+                        splitPayment && Number(firstPaymentAmount) > 0
+                          ? String(Math.round(Number(firstPaymentAmount) * 100))
+                          : cart.totals.total,
+                        context,
+                      )
+                    : t('Place order') + ' · ' + chargeMoney(cart.totals.total, context)}
+            </button>
+          </div>
+        </GuestPageAction>
         <p className="privacy-copy">{t('SMS updates are optional.')}</p>
       </aside>
     </form>

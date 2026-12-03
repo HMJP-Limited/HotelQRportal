@@ -665,8 +665,6 @@ html[dir='rtl'] .guest-cart-dialog {
   text-align: end;
 }
 .guest-cart-dialog footer {
-  position: sticky;
-  bottom: -24px;
   display: flex;
   justify-content: end;
   gap: 12px;
@@ -806,54 +804,8 @@ html[data-guest-density='compact'] .guest-cart-summary {
   .guest-cart-removal {
     padding: 16px;
   }
-  .guest-cart-dialog footer {
-    bottom: -16px;
-  }
   .guest-cart-option > small {
     max-width: 72px;
-  }
-}
-@media (max-width: 950px) and (min-height: 501px) {
-  .guest-cart[data-sticky-checkout='true']:has(.guest-cart-layout) {
-    padding-bottom: 180px;
-  }
-  .guest-cart[data-sticky-checkout='true'] .guest-cart-checkout {
-    position: fixed;
-    inset-inline: 16px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    z-index: 5;
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 12px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-    gap: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--paper);
-    box-shadow: 0 10px 32px #0001;
-  }
-  .guest-cart[data-sticky-checkout='true'] .guest-cart-checkout > div {
-    display: grid;
-    gap: 4px;
-    align-content: center;
-  }
-  .guest-cart-checkout > div > span {
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .guest-cart-checkout > div > strong {
-    font-size: 17px;
-    overflow-wrap: anywhere;
-  }
-  .guest-cart[data-sticky-checkout='true'] .guest-cart-checkout > p {
-    grid-column: 1/-1;
-    margin: 0;
-    font-size: 10px;
-  }
-  .guest-cart article,
-  .guest-cart button {
-    scroll-margin-block: 150px;
   }
 }
 @media (max-height: 500px) {

@@ -1,3 +1,4 @@
+import { checkActionLayout } from './action-layout';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const origin = 'http://127.0.0.1:3310',
@@ -63,10 +64,11 @@ test('item details preserve every design across seven viewports with accessible 
         expect(
           await page.locator('.guest-item').evaluate((el) => el.getBoundingClientRect().width),
         ).toBeGreaterThan(1100);
+      await checkActionLayout(page, width <= 768);
       const actionPosition = await page
         .locator('.guest-item-action')
         .evaluate((el) => getComputedStyle(el).position);
-      expect(actionPosition).toBe(width <= 850 && width !== 844 ? 'fixed' : 'static');
+      expect(actionPosition).toBe('static');
       await page.getByLabel('Quantity', { exact: true }).scrollIntoViewIfNeeded();
       await expect(page.getByLabel('Quantity', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: /^Add to cart/ }).scrollIntoViewIfNeeded();
@@ -96,6 +98,7 @@ test('item details preserve every design across seven viewports with accessible 
 test('required and optional choices, limit controls and quantity update the submitted configuration', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(path);
   await page.getByRole('button', { name: /^Add to cart/ }).click();
   await expect(page.locator('.guest-item-error')).toContainText('highlighted');

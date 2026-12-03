@@ -1,4 +1,5 @@
 'use client';
+import { GuestPageAction } from '../components/guest-action-layout';
 import {
   AllergenTagSchema,
   CartResponseSchema,
@@ -444,21 +445,23 @@ export function CartActions({
             >
               {copy.reload}
             </button>
-            <div className="guest-cart-checkout">
-              <div>
-                <span>{copy.total}</span>
-                <strong>{displayMoney(cart.totals.total, context)}</strong>
+            <GuestPageAction language={context.locale} label={copy.checkout}>
+              <div className="guest-cart-checkout">
+                <div>
+                  <span>{copy.total}</span>
+                  <strong>{displayMoney(cart.totals.total, context)}</strong>
+                </div>
+                <button
+                  className="primary-button"
+                  type="button"
+                  disabled={locked || stale || !!editor || !!removing}
+                  onClick={() => void checkout()}
+                >
+                  {checking ? copy.checking : copy.checkout}
+                </button>
+                <p>{copy.checkoutHint}</p>
               </div>
-              <button
-                className="primary-button"
-                type="button"
-                disabled={locked || stale || !!editor || !!removing}
-                onClick={() => void checkout()}
-              >
-                {checking ? copy.checking : copy.checkout}
-              </button>
-              <p>{copy.checkoutHint}</p>
-            </div>
+            </GuestPageAction>
           </aside>
         </div>
       )}

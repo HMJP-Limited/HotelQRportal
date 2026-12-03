@@ -469,39 +469,6 @@ html[data-guest-density='compact'] .guest-checkout-review {
     font-size: 21px;
   }
 }
-@media (max-width: 950px) and (min-height: 501px) {
-  .guest-checkout[data-sticky-checkout='true'] {
-    padding-bottom: 40px !important;
-  }
-  .guest-checkout[data-sticky-checkout='true'] .checkout-submit-panel {
-    position: sticky;
-    inset-inline: auto;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    z-index: 5;
-    max-width: 720px;
-    margin: 18px auto 0;
-    width: 100%;
-    padding: 14px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--paper);
-    box-shadow: 0 12px 32px #0001;
-  }
-  .guest-checkout .checkout-submit-panel .form-error {
-    max-height: 110px;
-    overflow: auto;
-  }
-  .guest-checkout .checkout-total {
-    margin-bottom: 10px;
-  }
-  .guest-checkout .checkout-submit-panel .currency-disclosure {
-    font-size: 10px;
-    margin: 0 0 10px;
-  }
-  .guest-checkout .checkout-submit-panel .primary-button {
-    min-height: 48px;
-  }
-}
 @media (max-height: 500px) {
   .guest-checkout-review {
     position: static;

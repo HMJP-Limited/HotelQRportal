@@ -1,3 +1,4 @@
+import { checkActionLayout } from './action-layout';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const origin = 'http://127.0.0.1:3310',
@@ -67,6 +68,7 @@ test('checkout respects all ten designs at seven widths with accessible payment 
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         design + ' ' + width,
       ).toBe(true);
+      await checkActionLayout(page, width <= 768);
       await expect(page.getByRole('heading', { name: 'Order summary' })).toBeVisible();
       await expect(page.locator('.totals-card')).toContainText('NGN 9,150.00');
       await expect(page.getByLabel('Bill a company or government entity')).toBeVisible();
@@ -94,6 +96,7 @@ test('checkout respects all ten designs at seven widths with accessible payment 
 test('card checkout retains billing, SMS consent, split charge currency, loyalty and scheduling', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await configure(page, { currency: 'USD' });
   await page.goto('/checkout');
   await acknowledge(page);

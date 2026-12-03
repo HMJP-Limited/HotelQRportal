@@ -17,6 +17,7 @@ import './guest-menu.css';
 import './guest-item.css';
 import './guest-cart.css';
 import './guest-checkout.css';
+import './guest-actions.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const context = await guestBrandContext();

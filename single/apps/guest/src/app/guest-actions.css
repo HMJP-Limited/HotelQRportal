@@ -1,0 +1,102 @@
+.guest-action-scroll {
+  display: contents;
+}
+.guest-action-slot:empty {
+  display: none;
+}
+
+/* An inline action becomes a separate grid row only while it has a mounted footer. */
+body:has(> main > .guest-action-slot:not(:empty)) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+html[data-guest-design] main.guest-shell:has(> .guest-action-slot:not(:empty)) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  margin-block: 0;
+  padding: 0;
+}
+main:has(> .guest-action-slot:not(:empty)) > .guest-action-scroll {
+  display: block;
+  overflow: auto;
+  min-width: 0;
+  padding: clamp(14px, 3vw, 24px);
+  scroll-padding-block: 12px;
+}
+.guest-action-slot {
+  max-height: 40dvh;
+  overflow: auto;
+  padding: 6px max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom))
+    max(10px, env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+.guest-action-bar {
+  max-width: 800px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.guest-action-controls {
+  min-width: 0;
+  flex: 1;
+}
+.guest-action-slot :is(.guest-cart-checkout, .guest-item-action, .checkout-submit-panel) {
+  display: grid;
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 3px 8px;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.guest-action-slot :is(.guest-cart-checkout > div, .guest-item-subtotal) {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.guest-action-slot :is(.guest-cart-checkout > div, .guest-item-subtotal) > span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.guest-action-slot :is(.guest-cart-checkout > div, .guest-item-subtotal) > strong {
+  text-align: start;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.guest-action-slot .checkout-submit-panel {
+  display: block;
+}
+.guest-action-slot .primary-button {
+  padding: 8px;
+  min-height: 44px;
+}
+.guest-action-slot :is(.guest-item-action, .guest-cart-checkout) > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.guest-action-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 10px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+}

@@ -1,4 +1,5 @@
 'use client';
+import { GuestPageAction } from '../../../components/guest-action-layout';
 
 import { journeyError } from '../../../lib/journey-copy';
 import { firstItemAdded } from '../../../lib/order-metrics';
@@ -159,6 +160,7 @@ export function AddToCartForm({
   }
   return (
     <form
+      id={`${id}-form`}
       className="commerce-form guest-item-form"
       onSubmit={submit}
       noValidate
@@ -365,20 +367,23 @@ export function AddToCartForm({
           {expired && <a href="/">{copy.sessionExpired}</a>}
         </div>
       )}
-      <footer className="guest-item-action">
-        <div className="guest-item-subtotal" role="status" aria-live="polite" aria-atomic="true">
-          <span>{copy.subtotal}</span>
-          <strong>{subtotal}</strong>
-        </div>
-        <button
-          className="primary-button primary-button--wide"
-          type="submit"
-          disabled={busy || blocked || expired}
-        >
-          {busy ? copy.adding : blocked ? copy.unavailable : `${copy.add} · ${subtotal}`}
-        </button>
-        <p>{copy.totalHint}</p>
-      </footer>
+      <GuestPageAction language={language} label={copy.add}>
+        <footer className="guest-item-action">
+          <div className="guest-item-subtotal" role="status" aria-live="polite" aria-atomic="true">
+            <span>{copy.subtotal}</span>
+            <strong>{subtotal}</strong>
+          </div>
+          <button
+            className="primary-button primary-button--wide"
+            type="submit"
+            form={`${id}-form`}
+            disabled={busy || blocked || expired}
+          >
+            {busy ? copy.adding : blocked ? copy.unavailable : `${copy.add} · ${subtotal}`}
+          </button>
+          <p>{copy.totalHint}</p>
+        </footer>
+      </GuestPageAction>
     </form>
   );
 }

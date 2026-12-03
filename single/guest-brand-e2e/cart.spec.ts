@@ -1,3 +1,4 @@
+import { checkActionLayout } from './action-layout';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 const origin = 'http://127.0.0.1:3310',
@@ -69,6 +70,7 @@ test('cart and editor preserve all designs at seven viewports with readable tota
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         design + ' ' + width,
       ).toBe(true);
+      await checkActionLayout(page, width <= 768);
       await expect(page.locator('.totals-card .total-row')).toContainText('NGN 9,150.00');
       await expect(page.locator('.totals-card')).toContainText('Gratuity');
       if (width === 1440)

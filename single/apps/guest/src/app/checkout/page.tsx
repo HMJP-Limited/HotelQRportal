@@ -1,3 +1,4 @@
+import { GuestActionLayout } from '../components/guest-action-layout';
 import { guestText } from '../lib/journey-copy';
 import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
@@ -33,26 +34,28 @@ export default async function CheckoutPage() {
       dir={textDirection(context.locale)}
       data-sticky-checkout={context.presentation?.stickyBasket ?? true}
     >
-      <header className="guest-checkout-header">
-        <Link className="back-link" href="/cart">
-          {context.locale === 'ar' ? '→' : '←'} {t('Back to cart')}{' '}
-        </Link>
-        <GuestLogo brand={brand} />
-        <span>{t('Review & confirm')}</span>
-      </header>
-      <div className="guest-checkout-heading">
-        <div>
-          <span className="checkout-eyebrow">{t('One last look')}</span>
-          <h1>{t('Checkout')}</h1>
-          <p>{t('Choose how to pay, confirm your details and review your order.')}</p>
+      <GuestActionLayout enabled={context.presentation?.stickyBasket ?? true} maxWidth={950}>
+        <header className="guest-checkout-header">
+          <Link className="back-link" href="/cart">
+            {context.locale === 'ar' ? '→' : '←'} {t('Back to cart')}{' '}
+          </Link>
+          <GuestLogo brand={brand} />
+          <span>{t('Review & confirm')}</span>
+        </header>
+        <div className="guest-checkout-heading">
+          <div>
+            <span className="checkout-eyebrow">{t('One last look')}</span>
+            <h1>{t('Checkout')}</h1>
+            <p>{t('Choose how to pay, confirm your details and review your order.')}</p>
+          </div>
+          <GuestLocation context={context} />
         </div>
-        <GuestLocation context={context} />
-      </div>
-      <CheckoutForm
-        cart={cart}
-        context={context}
-        summary={<CheckoutSummary cart={cart} context={context} />}
-      />
+        <CheckoutForm
+          cart={cart}
+          context={context}
+          summary={<CheckoutSummary cart={cart} context={context} />}
+        />
+      </GuestActionLayout>
     </main>
   );
 }
