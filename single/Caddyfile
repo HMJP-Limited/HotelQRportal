@@ -158,7 +158,7 @@
 }
 
 # Dedicated Cloudflare Tunnel origin. Only the MCP protocol and OAuth discovery are public here.
-:3004 {
+:3005 {
 	@connector {
 		host {$MCP_HOST:mcp.ternopildew.com}
 		path /mcp /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/authorize /oauth/token /oauth/revoke

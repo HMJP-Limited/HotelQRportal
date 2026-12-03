@@ -48,7 +48,7 @@ This checks login pages/assets, setup JSON, unauthenticated owner access (401), 
 (404), and malformed login rejection (400). It does not replace authenticated MFA/browser acceptance.
 
 For the staff MCP, publish `mcp.ternopildew.com` on this tunnel with HTTP origin
-`http://hotelqrportal-edge:3004`. Preserve the incoming Host header. The
+`http://hotelqrportal-edge:3005`. Preserve the incoming Host header. The
 connector URL is `https://mcp.ternopildew.com/mcp`. Register the client's exact
 HTTPS OAuth redirect URI in QR Admin under Access & Audit → Staff Operations MCP.
 
