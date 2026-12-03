@@ -338,91 +338,108 @@ export function TeamPage({
           busy={mutation.isPending}
           close={() => setShowInvite(false)}
         >
-          <div className="panel-heading">
-            <div>
-              <h2>New staff invitation</h2>
-              <p>The recipient chooses their own password. The link is displayed once.</p>
-            </div>
-          </div>
-          <form className="team-form-grid" onSubmit={invite}>
-            <label>
-              Full name
-              <input name="name" required maxLength={160} />
-            </label>
-            <label>
-              Work email
-              <input name="email" type="email" required maxLength={320} />
-            </label>
-            <label>
-              Employee number
-              <input name="employeeNumber" maxLength={80} />
-            </label>
-            <label>
-              Job title
-              <input name="jobTitle" maxLength={120} />
-            </label>
-            <label>
-              Department
-              <input name="department" maxLength={120} />
-            </label>
-            <label>
-              Employment type
-              <select aria-label="Employment type" name="employmentType" defaultValue="employee">
-                <option value="employee">Employee</option>
-                <option value="contractor">Contractor</option>
-                <option value="temporary">Temporary</option>
-                <option value="agency">Agency</option>
-              </select>
-            </label>
-            <label>
-              Property
-              <select
-                name="propertyId"
-                value={propertyId}
-                disabled={mutation.isPending}
-                onChange={(event) => {
-                  if (canLeaveAccess()) setPropertyId(event.target.value);
-                }}
-              >
-                {(properties.data ?? []).map((property) => (
-                  <option key={property.id} value={property.id}>
-                    {property.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Initial role
-              <select name="role" defaultValue="front_desk">
-                {roles
-                  .filter((item) => item !== 'group_admin' || canGrantGroup)
-                  .map((item) => (
-                    <option key={item} value={item}>
-                      {roleLabel(item)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Outlet scope
-              <select name="outletId" aria-label="Outlet scope">
-                <option value="">Entire property</option>
-                {(selectedProperty?.outlets ?? []).map((outlet) => (
-                  <option key={outlet.id} value={outlet.id}>
-                    {localName(outlet.nameI18n)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="team-primary" disabled={mutation.isPending}>
-              Create secure invitation
-            </button>
-          </form>
-          {error && (
-            <p role="alert" className="form-error">
-              {error}
+          <form className="staff-invite" onSubmit={invite}>
+            <p className="staff-invite__hint">
+              Share the one-time link with the staff member so they can set their password.
             </p>
-          )}
+            <fieldset>
+              <legend>Staff details</legend>
+              <div className="staff-invite__fields">
+                <label>
+                  Full name
+                  <input name="name" required maxLength={160} />
+                </label>
+                <label>
+                  Work email
+                  <input name="email" type="email" required maxLength={320} />
+                </label>
+                <label>
+                  Employee number
+                  <input name="employeeNumber" maxLength={80} />
+                </label>
+                <label>
+                  Job title
+                  <input name="jobTitle" maxLength={120} />
+                </label>
+                <label>
+                  Department
+                  <input name="department" maxLength={120} />
+                </label>
+                <label>
+                  Employment type
+                  <select
+                    aria-label="Employment type"
+                    name="employmentType"
+                    defaultValue="employee"
+                  >
+                    <option value="employee">Employee</option>
+                    <option value="contractor">Contractor</option>
+                    <option value="temporary">Temporary</option>
+                    <option value="agency">Agency</option>
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Access assignment</legend>
+              <div className="staff-invite__fields">
+                <label>
+                  Property
+                  <select
+                    name="propertyId"
+                    value={propertyId}
+                    disabled={mutation.isPending}
+                    onChange={(event) => {
+                      if (canLeaveAccess()) setPropertyId(event.target.value);
+                    }}
+                  >
+                    {(properties.data ?? []).map((property) => (
+                      <option key={property.id} value={property.id}>
+                        {property.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Initial role
+                  <select name="role" defaultValue="front_desk">
+                    {roles
+                      .filter((item) => item !== 'group_admin' || canGrantGroup)
+                      .map((item) => (
+                        <option key={item} value={item}>
+                          {roleLabel(item)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Outlet scope
+                  <select name="outletId" aria-label="Outlet scope">
+                    <option value="">Entire property</option>
+                    {(selectedProperty?.outlets ?? []).map((outlet) => (
+                      <option key={outlet.id} value={outlet.id}>
+                        {localName(outlet.nameI18n)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            </fieldset>
+            {error && (
+              <p role="alert" className="form-error">
+                {error}
+              </p>
+            )}
+            <div className="staff-invite__actions">
+              <button
+                type="submit"
+                className="team-primary"
+                disabled={mutation.isPending || !selectedProperty}
+              >
+                Create secure invitation
+              </button>
+            </div>
+          </form>
         </AdminDialog>
       ) : null}
 

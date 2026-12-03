@@ -57,6 +57,27 @@ test('staff invitation uses a focused drawer and preserves a one-time activation
   await page.getByRole('button', { name: 'Invite staff member', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Invite staff member' });
   await expect(dialog).toBeVisible();
+  const originalViewport = page.viewportSize()!;
+  for (const width of [320, 390, 768, 1920]) {
+    await page.setViewportSize({ width, height: 720 });
+    const dimensions = await dialog.evaluate((el) => {
+      const bounds = el.getBoundingClientRect();
+      const controls = Array.from(el.querySelectorAll('input, select, button[type=submit]'));
+      return {
+        fits:
+          el.scrollWidth <= el.clientWidth &&
+          controls.every((control) => {
+            const box = control.getBoundingClientRect();
+            return box.left >= bounds.left + 12 && box.right <= bounds.right - 12;
+          }),
+        nameTop: controls[0]!.getBoundingClientRect().top,
+        emailTop: controls[1]!.getBoundingClientRect().top,
+      };
+    });
+    expect(dimensions.fits, 'Drawer field gutters at ' + width).toBe(true);
+    expect(dimensions.nameTop === dimensions.emailTop).toBe(width >= 768);
+  }
+  await page.setViewportSize(originalViewport);
   await dialog.getByLabel('Full name').fill('Sam Jordan');
   await dialog.getByLabel('Work email').fill('sam@example.test');
   await dialog.getByRole('button', { name: 'Create secure invitation' }).click();
