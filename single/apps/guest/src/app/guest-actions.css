@@ -50,7 +50,7 @@ main:has(> .guest-action-slot:not(:empty)) > .guest-action-scroll {
 }
 .guest-action-slot :is(.guest-cart-checkout, .guest-item-action, .checkout-submit-panel) {
   display: grid;
-  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
   align-items: center;
   gap: 3px 8px;
   margin: 0;
@@ -81,9 +81,11 @@ main:has(> .guest-action-slot:not(:empty)) > .guest-action-scroll {
   padding: 8px;
   min-height: 44px;
 }
-.guest-action-slot :is(.guest-item-action, .guest-cart-checkout) > p {
-  grid-column: 1 / -1;
-  margin: 0;
+.guest-action-hint {
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  margin: 12px 0 0;
 }
 .guest-action-toggle {
   display: inline-flex;

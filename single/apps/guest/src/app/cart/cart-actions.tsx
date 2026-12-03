@@ -445,11 +445,14 @@ export function CartActions({
             >
               {copy.reload}
             </button>
+            <p className="guest-action-hint">{copy.checkoutHint}</p>
             <GuestPageAction language={context.locale} label={copy.checkout}>
               <div className="guest-cart-checkout">
                 <div>
                   <span>{copy.total}</span>
-                  <strong>{displayMoney(cart.totals.total, context)}</strong>
+                  <strong>
+                    {displayMoney(cart.totals.total, context).replace(/\u00a0/g, ' ')}
+                  </strong>
                 </div>
                 <button
                   className="primary-button"
@@ -459,7 +462,6 @@ export function CartActions({
                 >
                   {checking ? copy.checking : copy.checkout}
                 </button>
-                <p>{copy.checkoutHint}</p>
               </div>
             </GuestPageAction>
           </aside>

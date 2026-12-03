@@ -367,11 +367,12 @@ export function AddToCartForm({
           {expired && <a href="/">{copy.sessionExpired}</a>}
         </div>
       )}
+      <p className="guest-action-hint">{copy.totalHint}</p>
       <GuestPageAction language={language} label={copy.add}>
         <footer className="guest-item-action">
           <div className="guest-item-subtotal" role="status" aria-live="polite" aria-atomic="true">
             <span>{copy.subtotal}</span>
-            <strong>{subtotal}</strong>
+            <strong>{subtotal.replace(/\u00a0/g, ' ')}</strong>
           </div>
           <button
             className="primary-button primary-button--wide"
@@ -381,7 +382,6 @@ export function AddToCartForm({
           >
             {busy ? copy.adding : blocked ? copy.unavailable : `${copy.add} · ${subtotal}`}
           </button>
-          <p>{copy.totalHint}</p>
         </footer>
       </GuestPageAction>
     </form>
