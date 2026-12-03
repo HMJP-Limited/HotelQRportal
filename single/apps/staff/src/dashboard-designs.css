@@ -185,16 +185,6 @@ html[data-staff-theme='heritage_desk'] .staff-page__header h1 {
 @media (min-width: 901px) {
   html[data-staff-family]:not([data-staff-family='Original themes']) .staff-shell--fixed {
     --staff-topbar-height: 76px;
-    --staff-sidebar-width: 204px;
-  }
-  html[data-staff-family][data-staff-navigation='compact'] .staff-shell--fixed {
-    --staff-sidebar-width: 180px;
-  }
-  html[data-staff-family][data-staff-theme='focus_console'] .staff-shell--fixed {
-    --staff-sidebar-width: 174px;
-  }
-  html[data-staff-family][data-staff-theme='concierge'] .staff-shell--fixed {
-    --staff-sidebar-width: 194px;
   }
   html[data-staff-family][data-staff-navigation='rail'] .staff-shell--fixed {
     --staff-sidebar-width: 72px;

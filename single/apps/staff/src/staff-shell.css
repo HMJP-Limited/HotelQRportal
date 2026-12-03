@@ -1,6 +1,6 @@
 /* Persistent staff workspace chrome. Theme colours continue to come from QR Admin. */
 .staff-shell--fixed {
-  --staff-sidebar-width: 248px;
+  --staff-sidebar-width: 18rem;
   --staff-topbar-height: 80px;
   display: block;
   min-height: 100dvh;
@@ -835,7 +835,7 @@
   inset-inline: 0 auto;
   display: flex;
   flex-direction: column;
-  width: min(300px, 88vw);
+  width: min(320px, calc(100vw - 20px));
   max-width: none;
   height: 100dvh;
   max-height: none;
@@ -989,9 +989,6 @@
   }
 }
 @media (max-width: 1400px) {
-  .staff-shell--fixed {
-    --staff-sidebar-width: 232px;
-  }
   .staff-connection {
     display: none;
   }

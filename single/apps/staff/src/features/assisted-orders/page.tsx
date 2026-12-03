@@ -1,3 +1,18 @@
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  ReceiptText,
+  ShoppingBasket,
+  Store,
+  Wallet,
+  NotebookTabs,
+  Handshake,
+  BedDouble,
+} from 'lucide-react';
 import { Folios } from '../till/folios.js';
 import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
@@ -11,6 +26,14 @@ import { currentUser } from '../../lib/auth.js';
 import { PaymentResult, methodNames, type Receipt, type Method } from './payment-result.js';
 import './style.css';
 
+const toolIcons = {
+  order: BookOpen,
+  cash: Wallet,
+  checks: NotebookTabs,
+  handover: Handshake,
+  folios: BedDouble,
+} as const;
+const perPage = 6;
 const endpoint = '/api/v1/staff/assisted-orders';
 type Outlet = { id: string; name: string; property: string; open: boolean };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
@@ -107,6 +130,7 @@ function ItemEditor({
           });
       }}
     >
+      <h3>{item.name}</h3>
       {item.allergenTags.length > 0 && <small>Contains {item.allergenTags.join(', ')}</small>}
       {item.modifierGroups.map((group) => (
         <fieldset key={group.id}>
@@ -206,6 +230,7 @@ export function AssistedOrders() {
   const [guestName, setGuestName] = useState('');
   const [search, setSearch] = useState('');
   const [itemId, setItem] = useState('');
+  const [page, setPage] = useState(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
@@ -230,6 +255,10 @@ export function AssistedOrders() {
   const item = menu?.items.find((i) => i.id === itemId);
   const filtered =
     menu?.items.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
+  const lastPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
+  const currentPage = Math.min(page, lastPage);
+  const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0);
   const [kind, locationId] = destination.split('/');
   const destinationLabel =
     kind === 'pickup'
@@ -252,6 +281,15 @@ export function AssistedOrders() {
     setMethod('cash_on_delivery');
     setGuestName('');
   };
+  function chooseOutlet(id: string) {
+    setOutlet(id);
+    setDestination('');
+    setItem('');
+    setSearch('');
+    setPage(0);
+    setError('');
+    resetPayment();
+  }
   const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
     destination:
@@ -346,17 +384,21 @@ export function AssistedOrders() {
             ? [['handover', 'Service handover']]
             : []),
           ...(receptionAccess ? [['folios', 'Reception folios']] : []),
-        ].map(([value, label]) => (
-          <button
-            type="button"
-            className={'ops-button' + (view === value ? ' is-primary' : '')}
-            aria-pressed={view === value}
-            key={value}
-            onClick={() => setView(value!)}
-          >
-            {label}
-          </button>
-        ))}
+        ].map(([value, label]) => {
+          const Icon = toolIcons[value as keyof typeof toolIcons];
+          return (
+            <button
+              type="button"
+              className={'ops-button' + (view === value ? ' is-primary' : '')}
+              aria-pressed={view === value}
+              key={value}
+              onClick={() => setView(value!)}
+            >
+              <Icon size={16} aria-hidden />
+              {label}
+            </button>
+          );
+        })}
       </nav>
       {view !== 'order' && view !== 'folios' && (
         <label className="assisted-panel">
@@ -364,12 +406,7 @@ export function AssistedOrders() {
           <select
             value={outletId}
             disabled={Boolean(lines.length || pending)}
-            onChange={(e) => {
-              setOutlet(e.target.value);
-              setDestination('');
-              setItem('');
-              resetPayment();
-            }}
+            onChange={(e) => chooseOutlet(e.target.value)}
           >
             <option value="">Select outlet</option>
             {outlets.data?.map((o) => (
@@ -441,30 +478,56 @@ export function AssistedOrders() {
           ) : (
             <div className="assisted-layout">
               <fieldset disabled={busy || Boolean(quote)} className="assisted-panel">
-                <legend>Order details</legend>
-                <label>
-                  Service outlet
-                  <select
-                    value={outletId}
-                    disabled={lines.length > 0}
-                    onChange={(e) => {
-                      resetPayment();
-                      setOutlet(e.target.value);
-                      setDestination('');
-                      setItem('');
-                      setSearch('');
-                      setError('');
-                    }}
-                  >
-                    <option value="">Select an outlet</option>
+                <legend className="assisted-sr">Order details</legend>
+                <div className="assisted-heading">
+                  <span className="assisted-symbol">
+                    <Store aria-hidden size={21} />
+                  </span>
+                  <div>
+                    <h2>{outletId ? 'Service details' : 'Choose a service outlet'}</h2>
+                    <p>
+                      {outletId
+                        ? 'Set the destination and payment for this order.'
+                        : 'Select where the order will be prepared.'}
+                    </p>
+                  </div>
+                </div>
+                {outletId ? (
+                  <label>
+                    Service outlet
+                    <select
+                      value={outletId}
+                      disabled={lines.length > 0}
+                      onChange={(e) => chooseOutlet(e.target.value)}
+                    >
+                      <option value="">Select an outlet</option>
+                      {outlets.data?.map((o) => (
+                        <option key={o.id} value={o.id} disabled={!o.open}>
+                          {o.property} · {o.name}
+                          {!o.open && ' (paused)'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div className="assisted-choices">
                     {outlets.data?.map((o) => (
-                      <option key={o.id} value={o.id} disabled={!o.open}>
-                        {o.property} · {o.name}
-                        {!o.open ? ' (paused)' : ''}
-                      </option>
+                      <button
+                        key={o.id}
+                        type="button"
+                        className="assisted-choice"
+                        disabled={!o.open}
+                        onClick={() => chooseOutlet(o.id)}
+                      >
+                        <span>
+                          <strong>{o.name}</strong>
+                          <small>{o.property}</small>
+                        </span>
+                        {o.open ? <ChevronRight size={17} aria-hidden /> : <small>Paused</small>}
+                      </button>
                     ))}
-                  </select>
-                </label>
+                  </div>
+                )}
                 {outlets.isLoading && <p>Loading outlets…</p>}
                 {outlets.data?.length === 0 && <p>No outlets are assigned for ordering.</p>}
                 {outlets.error && (
@@ -543,7 +606,17 @@ export function AssistedOrders() {
                       <p>Ordering is paused at this outlet.</p>
                     ) : (
                       <>
-                        <h2>Outlet menu</h2>
+                        <div className="assisted-heading assisted-divider">
+                          <span className="assisted-symbol">
+                            <BookOpen size={21} aria-hidden />
+                          </span>
+                          <div>
+                            <h2>Outlet menu</h2>
+                            <p>
+                              {menu.items.length} products at {outlet?.name}
+                            </p>
+                          </div>
+                        </div>
                         <label>
                           Search products
                           <input
@@ -551,32 +624,82 @@ export function AssistedOrders() {
                             value={search}
                             onChange={(e) => {
                               setSearch(e.target.value);
+                              setPage(0);
                               setItem('');
                             }}
                           />
                         </label>
-                        <label>
-                          Product
-                          <select value={itemId} onChange={(e) => setItem(e.target.value)}>
-                            <option value="">
-                              {filtered.length ? 'Select a product' : 'No matching products'}
-                            </option>
-                            {filtered.map((i) => (
-                              <option key={i.id} value={i.id}>
-                                {i.name} · {money(i.priceMinor, menu.currency)}
-                              </option>
+                        <div className="assisted-choices" aria-label="Products">
+                          {filtered
+                            .slice(currentPage * perPage, (currentPage + 1) * perPage)
+                            .map((product) => (
+                              <button
+                                key={product.id}
+                                type="button"
+                                className="assisted-choice"
+                                aria-pressed={itemId === product.id}
+                                onClick={() => setItem(product.id)}
+                              >
+                                <span>
+                                  <strong>{product.name}</strong>
+                                  <small>{money(product.priceMinor, menu.currency)}</small>
+                                </span>
+                                {itemId === product.id ? (
+                                  <Check size={17} aria-hidden />
+                                ) : (
+                                  <ChevronRight size={17} aria-hidden />
+                                )}
+                              </button>
                             ))}
-                          </select>
-                        </label>
+                        </div>
+                        {!filtered.length && (
+                          <p role="status">
+                            {menu.items.length
+                              ? 'No matching products. Try another search.'
+                              : 'This outlet has no products available to order.'}
+                          </p>
+                        )}
+                        {lastPage > 0 && (
+                          <div className="assisted-paging">
+                            <button
+                              type="button"
+                              className="ops-button"
+                              aria-label="Previous products"
+                              disabled={!currentPage}
+                              onClick={() => {
+                                setPage(currentPage - 1);
+                                setItem('');
+                              }}
+                            >
+                              <ChevronLeft size={17} aria-hidden />
+                            </button>
+                            <small aria-live="polite">
+                              Page {currentPage + 1} of {lastPage + 1}
+                            </small>
+                            <button
+                              type="button"
+                              className="ops-button"
+                              aria-label="Next products"
+                              disabled={currentPage === lastPage}
+                              onClick={() => {
+                                setPage(currentPage + 1);
+                                setItem('');
+                              }}
+                            >
+                              <ChevronRight size={17} aria-hidden />
+                            </button>
+                          </div>
+                        )}
                         {item && (
                           <ItemEditor
                             key={item.id}
                             item={item}
                             currency={menu.currency}
                             onAdd={(line) => {
-                              setLines([...lines, line]);
+                              setLines((previous) => [...previous, line]);
                               setItem('');
                               setSearch('');
+                              setPage(0);
                               setError('');
                             }}
                           />
@@ -585,11 +708,45 @@ export function AssistedOrders() {
                     )}
                   </>
                 )}
+                {quantity > 0 && (
+                  <a className="assisted-summary-link" href="#assisted-summary">
+                    View order summary ({quantity}) <ArrowRight size={16} aria-hidden />
+                  </a>
+                )}
               </fieldset>
-              <section className="assisted-panel" aria-label="Order summary">
-                <h2>{quote ? 'Confirm order' : 'Order summary'}</h2>
-                {destination && <p>{location}</p>}
-                {!lines.length && <p>Items you add will appear here.</p>}
+              <section
+                className="assisted-panel assisted-ticket"
+                id="assisted-summary"
+                aria-label="Order summary"
+              >
+                <div className="assisted-heading">
+                  <span className="assisted-symbol">
+                    <ReceiptText size={21} aria-hidden />
+                  </span>
+                  <div>
+                    <h2>{quote ? 'Confirm order' : 'Order summary'}</h2>
+                    <p aria-live="polite">
+                      {quantity} {quantity === 1 ? 'item' : 'items'}
+                    </p>
+                  </div>
+                </div>
+                {destination && (
+                  <p className="assisted-location">
+                    <MapPin size={16} aria-hidden />
+                    {location}
+                  </p>
+                )}
+                {!lines.length && (
+                  <div className="assisted-empty">
+                    <ShoppingBasket size={26} aria-hidden />
+                    <strong>Your order is empty</strong>
+                    <small>
+                      {outletId
+                        ? 'Choose a menu item and quantity to start the order.'
+                        : 'Choose an outlet to see its menu.'}
+                    </small>
+                  </div>
+                )}
                 <ul>
                   {lines.map((line) => (
                     <li key={line.key}>
@@ -616,6 +773,12 @@ export function AssistedOrders() {
                     </li>
                   ))}
                 </ul>
+                {!quote && quantity > 0 && menu && (
+                  <div className="assisted-subtotal">
+                    <span>Items subtotal</span>
+                    <strong>{money(subtotal, menu.currency)}</strong>
+                  </div>
+                )}
                 {quote ? (
                   <>
                     <dl>
@@ -674,7 +837,7 @@ export function AssistedOrders() {
                     }
                     onClick={() => void review()}
                   >
-                    {busy ? 'Reviewing…' : 'Review order'}
+                    {busy ? 'Reviewing…' : 'Review order'} <ArrowRight size={16} aria-hidden />
                   </button>
                 )}
               </section>
