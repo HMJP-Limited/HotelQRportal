@@ -1,12 +1,12 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { layout, staffFixture } from './helpers.js';
+import { expectHotelIdentity, layout, staffFixture } from './helpers.js';
 
 test('Aura keeps password visibility and security stages clear', async ({ page }, info) => {
   await staffFixture(page);
   await page.goto('/login');
   await expect(page.locator('main')).toHaveAttribute('data-auth-theme', 'aura');
-  await expect(page.locator('.aura-brand strong')).toBeVisible();
+  await expectHotelIdentity(page.locator('.aura-brand'));
   await page.locator('input[name=password]').fill('A-fixture-password1!');
   await page.getByRole('button', { name: 'Show password' }).click();
   await expect(page.locator('input[name=password]')).toHaveAttribute('type', 'text');

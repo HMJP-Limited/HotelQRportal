@@ -165,9 +165,15 @@ test('QR preview and activation errors recover without replacing a changed activ
   const f = await studioFixture(page);
   f.failPreview(true);
   await page.goto('/settings/qr-designs');
-  await expect(page.getByRole('button', { name: 'Retry preview' })).toBeVisible({ timeout: 20000 });
+  const retry = page.getByRole('button', { name: 'Retry preview' });
+  await expect(retry).toBeVisible({ timeout: 20000 });
+  // Scrolling can mount a thumbnail that shares the preview query. Keep failures
+  // enabled until those requests settle, so recovery is triggered by this click.
+  await retry.scrollIntoViewIfNeeded();
+  await expect(retry).toBeInViewport();
+  await expect(retry).toBeEnabled();
   f.failPreview(false);
-  await page.getByRole('button', { name: 'Retry preview' }).click();
+  await retry.click();
   await expect(
     page.getByRole('img', { name: 'Signature Evergreen room card preview' }),
   ).toBeVisible();

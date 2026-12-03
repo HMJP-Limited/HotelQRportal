@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { layout, staffFixture } from './helpers.js';
+import { expectHotelIdentity, layout, staffFixture } from './helpers.js';
 
 const user = {
   id: 'hub-fixture',
@@ -12,9 +12,7 @@ const user = {
 test('Access Hub preview survives company callback URL cleanup', async ({ page }) => {
   await staffFixture(page, 'aura');
   await page.goto('/sso/callback?error=access_denied&theme=access_hub');
-  await expect(page.locator('.hub-brand strong')).toHaveText(
-    'The Grand Riverside Hotel and Conference Centre',
-  );
+  await expectHotelIdentity(page.locator('.hub-brand'));
   await expect(page).toHaveURL(/\/sso\/callback$/);
   await expect(page.locator('main')).toHaveAttribute('data-auth-theme', 'access_hub');
   await expect(page.getByRole('alert')).toContainText('Company sign-in could not be completed.');
@@ -47,9 +45,7 @@ test('Access Hub keeps MFA separate, retries safely and accepts a recovery code'
     });
   });
   await page.goto('/login?theme=access_hub');
-  await expect(
-    page.getByText('The Grand Riverside Hotel and Conference Centre', { exact: true }),
-  ).toBeVisible();
+  await expectHotelIdentity(page.locator('main header'));
   const signIn = async () => {
     if (await page.getByRole('button', { name: /^Work email/ }).count())
       await page.getByRole('button', { name: /^Work email/ }).click();

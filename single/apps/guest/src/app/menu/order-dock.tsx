@@ -50,7 +50,9 @@ export function OrderPanelProvider({
   useEffect(() => {
     try {
       setChoice(sessionStorage.getItem(preference) === 'closed' ? true : null);
-    } catch {}
+    } catch {
+      setChoice(null);
+    }
   }, [preference]);
   const collapsed = choice ?? !cart?.items.length;
   const summaryId = useId();
@@ -61,7 +63,9 @@ export function OrderPanelProvider({
     try {
       if (next) sessionStorage.setItem(preference, 'closed');
       else sessionStorage.removeItem(preference);
-    } catch {}
+    } catch {
+      // The in-memory choice still applies when browser storage is unavailable.
+    }
     requestAnimationFrame(() =>
       (next ? openButton : closeButton).current?.focus({ preventScroll: true }),
     );

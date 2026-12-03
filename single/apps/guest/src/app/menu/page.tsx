@@ -16,7 +16,7 @@ import type { MenuResponse } from '@hotelqr/contracts';
 import { guestApi, GuestApiError, guestPropertyContext } from '../lib/api';
 import { guestCopy } from '../lib/guest-copy';
 import { featuredMenuItem, guestWelcome } from '../lib/guest-presentation';
-import { displayMoney, rateDisclosure } from '../lib/display-money';
+import { rateDisclosure } from '../lib/display-money';
 import { GuestImage } from '../components/guest-image';
 import { GuestLocation } from '../components/guest-location';
 import { LanguageSwitcher } from './language-switcher';
