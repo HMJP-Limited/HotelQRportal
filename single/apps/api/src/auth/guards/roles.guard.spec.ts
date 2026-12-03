@@ -19,6 +19,26 @@ function reflector(requiredRole = 'manager') {
 }
 
 describe('RolesGuard outlet scope', () => {
+  it.each([
+    ['dining', true],
+    ['pool', false],
+  ])('uses the service outlet for a room tender from %s', async (outletId, permitted) => {
+    const db = {
+      outlet: { findUnique: vi.fn().mockResolvedValue({ id: 'dining', propertyId: 'hotel' }) },
+    } as unknown as PrismaClient;
+    const guard = new RolesGuard(reflector('waiter'), db);
+    const result = guard.canActivate(
+      context({
+        routeOptions: { url: '/api/v1/staff/outlets/:outletId/checks/:id/rounds/:orderId/pay' },
+        params: { outletId: 'dining', id: 'check', orderId: 'round' },
+        body: { roomId: 'room' },
+        user: { id: 'server', roles: [{ role: 'waiter', propertyId: 'hotel', outletId }] },
+      }),
+    );
+    if (permitted) await expect(result).resolves.toBe(true);
+    else await expect(result).rejects.toThrow();
+  });
+
   it('treats the hotel group administrator as the scoped staff super admin', async () => {
     const guard = new RolesGuard(reflector('kitchen'), {} as PrismaClient);
     await expect(

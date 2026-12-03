@@ -40,6 +40,18 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
     await Promise.all([control.$disconnect(), tenant.$disconnect()]);
   });
 
+  it('resolves all shift ledger relations for a hotel with no records', async () => {
+    await runWithTenantScope([randomUUID()], async () => {
+      const counts = await Promise.all([
+        tenant.tillShift.count(),
+        tenant.cashCollection.count(),
+        tenant.cashPayout.count(),
+        tenant.diningCheck.count(),
+        tenant.settlementLine.count(),
+      ]);
+      expect(counts).toEqual([0, 0, 0, 0, 0]);
+    });
+  });
   it('intersects direct and relation-owned reads and mutations with the active property scope', async () => {
     const marker = randomUUID().slice(0, 8);
     const [propertyA, propertyB] = await Promise.all([

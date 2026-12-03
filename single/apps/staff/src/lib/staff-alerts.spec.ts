@@ -96,7 +96,11 @@ describe('staff navigation permissions', () => {
       '/kds',
       '/security',
     ]);
-    expect(staffNavigation(identity('front_desk')).map((i) => i.to)).toEqual(['/', '/security']);
+    expect(staffNavigation(identity('front_desk')).map((i) => i.to)).toEqual([
+      '/',
+      '/assisted-orders',
+      '/security',
+    ]);
     const manager = staffNavigation(identity('manager')).map((i) => i.to);
     expect(manager).toContain('/manager');
     expect(manager).not.toContain('/management/dishes');
