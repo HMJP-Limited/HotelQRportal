@@ -1,4 +1,6 @@
 import {
+  PaymentMethodSchema,
+  defaultCheckoutMethods,
   BrandingConfigSchema,
   CurrencyCodeSchema,
   CurrencyDisplayConfigSchema,
@@ -14,6 +16,7 @@ interface PropertyPresentation {
   branding: unknown;
   currencyDisplay: unknown;
   reservationUrl: string | null;
+  checkoutMethods?: string[];
   allergensEnabled?: boolean;
 }
 
@@ -64,6 +67,9 @@ export function resolvePropertyContext(
   return {
     propertyId: property.id,
     propertyName: property.name,
+    checkoutMethods: PaymentMethodSchema.options.filter((m) =>
+      (property.checkoutMethods ?? defaultCheckoutMethods).includes(m),
+    ),
     allergensEnabled: property.allergensEnabled !== false,
     locale: property.locale,
     baseCurrency,

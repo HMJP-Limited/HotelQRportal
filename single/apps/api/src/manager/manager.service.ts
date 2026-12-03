@@ -70,6 +70,15 @@ export class ManagerService {
 
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Order not found');
+    if (
+      order.paymentMethod.startsWith('manual_') &&
+      (await this.prisma.payment.count({
+        where: { orderId, provider: 'hotel_manual', status: 'captured' },
+      }))
+    )
+      throw new ConflictException(
+        'This payment was confirmed manually. Finance must reconcile any bank or terminal reversal before correcting the bill.',
+      );
     const line = input.correctionLineId
       ? await this.prisma.orderItem.findFirst({ where: { id: input.correctionLineId, orderId } })
       : null;
@@ -893,6 +902,8 @@ export class ManagerService {
       });
       if (!order) throw new NotFoundException('Order not found');
 
+      if (order.payments.some((p) => p.provider === 'hotel_manual' && p.status === 'captured'))
+        throw new ConflictException('Reconcile the manual payment reversal with Finance.');
       const mixed = order.paymentMethod === 'cash_on_delivery' && !!order.diningCheckId;
       if (
         mixed &&

@@ -10,6 +10,8 @@ const cash = z.object({ method: z.literal('cash_on_delivery') }).strict();
 const card = z.object({ method: z.literal('card') }).strict();
 const room = z.object({ method: z.literal('room_charge') });
 const reviewPayment = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('manual_transfer') }).strict(),
+  z.object({ method: z.literal('manual_pos') }).strict(),
   cash,
   card,
   room
@@ -17,6 +19,8 @@ const reviewPayment = z.discriminatedUnion('method', [
     .strict(),
 ]);
 const placementPayment = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('manual_transfer') }).strict(),
+  z.object({ method: z.literal('manual_pos') }).strict(),
   cash,
   card,
   room.extend({ verification: z.string().regex(/^\d{13}\.[a-zA-Z0-9_-]{43}$/) }).strict(),

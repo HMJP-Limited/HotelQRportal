@@ -1,3 +1,4 @@
+import { CheckoutMethods } from './checkout-methods.js';
 import { type MouseEvent, type ReactNode } from 'react';
 import {
   AlertCircle,
@@ -282,6 +283,7 @@ export function ConnectionSettings({
         current={isPms ? 'payments/room-charges' : 'payments/providers'}
         navigate={navigate}
       />
+      {!isPms && <CheckoutMethods key={propertyId} propertyId={propertyId} />}
       <div className="studio-summary-grid">
         <StudioSummary
           icon={isPms ? Building2 : CreditCard}

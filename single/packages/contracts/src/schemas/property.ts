@@ -1,3 +1,4 @@
+import { PaymentMethodSchema } from './checkout-methods.js';
 import { z } from '../zod.js';
 import { CurrencyCodeSchema } from './money.js';
 import { BrandIdentitySchema } from './brand-identity.js';
@@ -79,6 +80,7 @@ export type CurrencyDisplayConfig = z.infer<typeof CurrencyDisplayConfigSchema>;
 export const GuestPropertyContextSchema = z.object({
   propertyId: z.string().uuid(),
   propertyName: z.string().min(1),
+  checkoutMethods: PaymentMethodSchema.array().optional(),
   allergensEnabled: z.boolean().default(true),
   locale: z.string().min(2),
   baseCurrency: CurrencyCodeSchema,

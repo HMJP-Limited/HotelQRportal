@@ -6,7 +6,12 @@ import type {
   PaymentMethod,
   PlaceOrderResponse,
 } from '@hotelqr/contracts';
-import { PaymentIntentResponseSchema, PlaceOrderResponseSchema } from '@hotelqr/contracts';
+import {
+  defaultCheckoutMethods,
+  checkoutLabels,
+  PaymentIntentResponseSchema,
+  PlaceOrderResponseSchema,
+} from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
@@ -25,7 +30,10 @@ export function CheckoutForm({
   summary: ReactNode;
 }) {
   const router = useRouter();
-  const [method, setMethod] = useState<PaymentMethod>('card');
+  const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
+    (m) => m !== 'room_charge' || context.location?.type === 'room',
+  );
+  const [method, setMethod] = useState<PaymentMethod>(methods[0] ?? 'card');
   const [roomNumber, setRoomNumber] = useState('');
   const [guestName, setGuestName] = useState('');
   const [business, setBusiness] = useState(false);
@@ -68,7 +76,7 @@ export function CheckoutForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || !methods.includes(method)) return;
     setError('');
     if (!placedOrder.current && warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
       setError('Confirm every allergen warning again at checkout.');
@@ -216,27 +224,39 @@ export function CheckoutForm({
             <legend>
               <span className="checkout-step">01</span> How would you like to pay?
             </legend>
-            {(
-              [
-                ['card', 'Card, USSD or bank transfer'],
-                ['room_charge', 'Charge to my room'],
-                ['cash_on_delivery', 'Cash on delivery'],
-              ] as const
-            ).map(([value, label]) => (
+            {!methods.length && (
+              <p role="status">Payments are unavailable. Please contact hotel staff.</p>
+            )}
+            {methods.map((value) => (
               <label key={value}>
                 <input
                   type="radio"
                   name="payment"
                   value={value}
                   checked={method === value}
-                  onChange={() => setMethod(value)}
+                  onChange={() => {
+                    setMethod(value);
+                    setSplitPayment(false);
+                  }}
                 />
-                {label}
+                {checkoutLabels[value]}
               </label>
             ))}
           </fieldset>
 
-          {method === 'card' ? (
+          {method === 'manual_transfer' && (
+            <p>
+              Ask staff for the hotel’s verified bank details. Use your order number as the
+              reference. Staff will confirm payment when the credit arrives.
+            </p>
+          )}
+          {method === 'manual_pos' && (
+            <p>
+              Pay on the hotel’s physical terminal. Staff will match the approved terminal receipt
+              to your order.
+            </p>
+          )}
+          {methods.includes('card') && method === 'card' ? (
             <div className="field-grid">
               <label className="field-label field-grid__wide">
                 Email for the hosted payment
@@ -472,7 +492,11 @@ export function CheckoutForm({
               {pendingOrder && <Link href={`/orders/${pendingOrder}`}>Open saved order</Link>}
             </div>
           ) : null}
-          <button className="primary-button primary-button--wide" disabled={busy} type="submit">
+          <button
+            className="primary-button primary-button--wide"
+            disabled={busy || !methods.includes(method)}
+            type="submit"
+          >
             {busy
               ? pendingOrder
                 ? 'Starting payment…'
@@ -484,10 +508,7 @@ export function CheckoutForm({
                   : 'Place order'}
           </button>
         </div>
-        <p className="privacy-copy">
-          Payment details stay with the selected payment provider. Your email is relayed and not
-          stored. SMS is opt-in and can be withdrawn.
-        </p>
+        <p className="privacy-copy">SMS updates are optional.</p>
       </aside>
     </form>
   );

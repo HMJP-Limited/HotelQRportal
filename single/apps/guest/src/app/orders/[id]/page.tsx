@@ -1,4 +1,4 @@
-import { PlaceOrderResponseSchema } from '@hotelqr/contracts';
+import { checkoutLabels, PlaceOrderResponseSchema } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -27,6 +27,22 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <h1>Order {result.order.number}</h1>
       </header>
       <GuestLocation context={context} />
+      {(result.order.paymentMethod === 'manual_transfer' ||
+        result.order.paymentMethod === 'manual_pos') &&
+        result.payment &&
+        !['cancelled', 'voided'].includes(result.status) && (
+          <section className="order-card">
+            <h2>{checkoutLabels[result.order.paymentMethod]}</h2>
+            {result.payment.outstandingMinor === '0' ? (
+              <p>Balance settled.</p>
+            ) : (
+              <p>
+                {displayMoney(result.payment.outstandingMinor, context)} outstanding. Give staff
+                your order number so they can match your payment.
+              </p>
+            )}
+          </section>
+        )}
       <LiveOrderTracker
         orderId={result.order.id}
         initialStatus={result.status}

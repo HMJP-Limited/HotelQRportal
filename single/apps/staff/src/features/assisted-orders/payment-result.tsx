@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 
 export const methodNames = {
+  manual_transfer: 'Bank transfer to the hotel',
+  manual_pos: 'Pay by POS terminal',
   cash_on_delivery: 'Cash on delivery',
   card: 'Card payment',
   room_charge: 'Verified room charge',
@@ -35,7 +37,7 @@ export function PaymentResult({ order }: { order: Receipt }) {
       (order.paymentMethod === 'room_charge' && !query.state.data?.folioPosted)
         ? 5000
         : false,
-    enabled: order.paymentMethod !== 'cash_on_delivery',
+    enabled: ['card', 'room_charge'].includes(order.paymentMethod),
   });
   const stage = status.data?.status ?? order.status;
   const state = status.data?.paymentStatus;

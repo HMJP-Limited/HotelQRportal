@@ -47,6 +47,8 @@ model Property {
   receiptPrintRevision Int       @default(0)
   currencyDisplay     Json?
   retentionPolicy     Json?
+  checkoutMethods String[] @default(["card","room_charge","cash_on_delivery"])
+  checkoutMethodsRevision Int @default(0)
   allergensEnabled    Boolean @default(true)
   allergenStandard    String   @default("eu14")
   allergenTags        String[] @default(["gluten", "crustaceans", "eggs", "fish", "peanuts", "soybeans", "milk", "tree_nuts", "celery", "mustard", "sesame", "sulphites", "lupin", "molluscs"])

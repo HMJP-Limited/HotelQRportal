@@ -210,6 +210,14 @@ export class OrderService {
       async (tx) => {
         const order = await tx.order.findUnique({ where: { id: orderId } });
         if (!order) this.orderNotFound();
+        if (
+          newStatus === 'cancelled' &&
+          order.paymentMethod.startsWith('manual_') &&
+          (await tx.payment.count({ where: { orderId, status: 'captured' } }))
+        )
+          throw new ConflictException(
+            'A payment is confirmed. Contact Finance to reconcile the reversal.',
+          );
         if (!isValidOrderTransition(order.status, newStatus)) {
           throw new BadRequestException({
             error: {
@@ -705,7 +713,11 @@ export class OrderService {
           async (tx) => {
             const outlet = await tx.outlet.findFirst({
               where: { ...assistedOutletScope(actor), id: draft.outletId },
-              select: { id: true, propertyId: true },
+              select: {
+                id: true,
+                propertyId: true,
+                property: { select: { checkoutMethods: true } },
+              },
             });
             if (!outlet) throw new NotFoundException('Outlet unavailable');
             const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
@@ -725,7 +737,9 @@ export class OrderService {
               throw new BadRequestException('Choose a table at this outlet');
             const method = draft.payment?.method ?? 'cash_on_delivery';
             let stay: { stayId: string; verification: string } | undefined;
-            if (method !== 'cash_on_delivery') {
+            if (!outlet.property.checkoutMethods.includes(method))
+              throw new ConflictException('This payment method is disabled.');
+            if (method === 'card' || method === 'room_charge') {
               const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
               if (method === 'card' && !allowed?.card)
                 throw new ConflictException('Card payments are unavailable at this outlet');
@@ -865,6 +879,11 @@ export class OrderService {
       throw new BadRequestException({
         error: { code: 'INVALID_CART', message: 'Cart not found or already placed' },
       });
+    }
+    if (!cart.outlet.property.checkoutMethods.includes(input.paymentMethod)) {
+      throw new ConflictException(
+        'This payment method has been disabled. Refresh checkout and choose an available method.',
+      );
     }
     if (cart.items.length === 0) {
       throw new BadRequestException({
@@ -1301,6 +1320,7 @@ export class OrderService {
       order: {
         id: order.id,
         number: order.number,
+        paymentMethod: order.paymentMethod,
         status: order.status,
         revision: order.revision,
         currency: order.currency,

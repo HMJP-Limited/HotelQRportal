@@ -68,7 +68,10 @@ export class AssistedOrderController {
   async context(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string) {
     const outlet = await this.db.outlet.findFirst({
       where: { ...assistedOutletScope(actor), id, status: 'active' },
-      select: { propertyId: true, property: { select: { baseCurrency: true } } },
+      select: {
+        propertyId: true,
+        property: { select: { baseCurrency: true, checkoutMethods: true } },
+      },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
     const [menu, tables, rooms, allowed] = await Promise.all([
@@ -101,13 +104,23 @@ export class AssistedOrderController {
       items: menu.items.filter(
         (item) => item.available && item.currency === outlet.property.baseCurrency,
       ),
+      checkoutMethods: outlet.property.checkoutMethods,
       paused: menu.paused,
       rooms: rooms.map(({ stays, ...room }) => ({
         ...room,
-        roomChargeAvailable: !menu.paused && allowed.roomCharge && stays.length > 0,
+        roomChargeAvailable:
+          !menu.paused &&
+          outlet.property.checkoutMethods.includes('room_charge') &&
+          allowed.roomCharge &&
+          stays.length > 0,
       })),
-      cardAvailable: !menu.paused && allowed.card,
-      bankTransferAvailable: !menu.paused && allowed.card && allowed.provider !== 'stripe',
+      cardAvailable:
+        !menu.paused && outlet.property.checkoutMethods.includes('card') && allowed.card,
+      bankTransferAvailable:
+        !menu.paused &&
+        outlet.property.checkoutMethods.includes('card') &&
+        allowed.card &&
+        allowed.provider !== 'stripe',
       tables,
       currency: outlet.property.baseCurrency,
     };

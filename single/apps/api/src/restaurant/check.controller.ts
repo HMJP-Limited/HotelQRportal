@@ -155,6 +155,12 @@ export class CheckController {
       },
     });
     if (!order?.guestSessionId) throw new NotFoundException('Open round unavailable.');
+    const settings = await this.db.property.findUniqueOrThrow({
+      where: { id: order.propertyId },
+      select: { checkoutMethods: true },
+    });
+    if (!settings.checkoutMethods.includes(input.method === 'room' ? 'room_charge' : 'card'))
+      throw new ConflictException('This payment method is disabled.');
     const policy = await this.policy.forProperty(this.db, order.propertyId);
     if (input.method !== 'room') {
       if (!policy.card || (input.method === 'bank_transfer' && policy.provider === 'stripe'))

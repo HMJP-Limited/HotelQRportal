@@ -1,5 +1,6 @@
 import { Folios } from '../till/folios.js';
 import { Handover } from '../till/handover.js';
+import { ManualPayments } from '../till/manual-payments.js';
 import { TableChecks } from '../till/checks.js';
 import { TillPanel } from '../till/panel.js';
 import { useEffect, useRef, useState } from 'react';
@@ -30,6 +31,7 @@ type Item = {
 type Context = {
   paused: boolean;
   currency: string;
+  checkoutMethods?: Method[];
   cardAvailable: boolean;
   bankTransferAvailable?: boolean;
   rooms: { id: string; number: string; roomChargeAvailable: boolean }[];
@@ -239,11 +241,13 @@ export function AssistedOrders() {
   const eligibleRoom =
     kind === 'room' && menu?.rooms.some((r) => r.id === locationId && r.roomChargeAvailable);
   const methods: Method[] = [
-    'cash_on_delivery',
+    ...(menu?.checkoutMethods ?? (['cash_on_delivery'] as Method[])).filter(
+      (m) => !['card', 'room_charge'].includes(m),
+    ),
     ...(menu?.cardAvailable ? ['card' as const] : []),
     ...(eligibleRoom ? ['room_charge' as const] : []),
   ];
-  const selected = methods.includes(method) ? method : 'cash_on_delivery';
+  const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
   const resetPayment = () => {
     setMethod('cash_on_delivery');
     setGuestName('');
@@ -336,7 +340,7 @@ export function AssistedOrders() {
       <nav className="assisted-tabs" aria-label="Staff ordering tools">
         {[
           ['order', 'Place an order'],
-          ['cash', 'Cashier till'],
+          ['cash', 'Cashier & payments'],
           ['checks', 'Table checks'],
           ...(user.roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
             ? [['handover', 'Service handover']]
@@ -397,6 +401,11 @@ export function AssistedOrders() {
                 {receipt.paymentMethod === 'cash_on_delivery' ? ' · cash payment' : ''}
               </p>
               <PaymentResult key={receipt.id} order={receipt} />
+              {receipt.paymentMethod.startsWith('manual_') && (
+                <button className="ops-button" onClick={() => setView('cash')}>
+                  Review manual payments
+                </button>
+              )}
               {receipt.paymentMethod === 'cash_on_delivery' && (
                 <button className="ops-button is-primary" onClick={() => setView('cash')}>
                   Collect cash
@@ -509,6 +518,7 @@ export function AssistedOrders() {
                               setGuestName('');
                             }}
                           >
+                            {!methods.length && <option>No payment methods enabled</option>}
                             {methods.map((m) => (
                               <option key={m} value={m}>
                                 {methodNames[m]}
@@ -659,6 +669,7 @@ export function AssistedOrders() {
                       !lines.length ||
                       !menu ||
                       menu.paused ||
+                      !methods.length ||
                       (selected === 'room_charge' && guestName.trim().length < 2)
                     }
                     onClick={() => void review()}
@@ -682,7 +693,12 @@ export function AssistedOrders() {
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {view === 'cash' && outletId && <TillPanel key={outletId} outletId={outletId} />}
+      {view === 'cash' && outletId && (
+        <>
+          <ManualPayments key={'manual' + outletId} outletId={outletId} />
+          <TillPanel key={outletId} outletId={outletId} />
+        </>
+      )}
       {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (
         <section className="assisted-panel">
           <h2>Your orders awaiting card payment</h2>

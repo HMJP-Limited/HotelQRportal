@@ -28,8 +28,8 @@ export const OrderStatusSchema = z.enum([
 ]);
 export type OrderStatus = z.infer<typeof OrderStatusSchema>;
 
-export const PaymentMethodSchema = z.enum(['room_charge', 'card', 'cash_on_delivery']);
-export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+import { PaymentMethodSchema } from './checkout-methods.js';
+export * from './checkout-methods.js';
 
 export const BuyerForB2BSchema = z.object({
   tin: z.string().min(1).max(20),
@@ -88,6 +88,7 @@ export type OrderItem = z.infer<typeof OrderItemSchema>;
 export const OrderSchema = z.object({
   id: z.string().uuid(),
   number: z.string().min(1),
+  paymentMethod: PaymentMethodSchema.optional(),
   status: OrderStatusSchema,
   revision: z.number().int().min(1),
   currency: CurrencyCodeSchema,

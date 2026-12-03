@@ -1,3 +1,5 @@
+import { CheckoutMethodsController } from './checkout-methods.controller.js';
+import { ManualPaymentsController } from './manual-payments.controller.js';
 import { SettlementController } from './settlement.controller.js';
 import { TillController } from './till.controller.js';
 import { Module } from '@nestjs/common';
@@ -7,7 +9,13 @@ import { FinanceService } from './finance.service.js';
 
 @Module({
   imports: [AuthModule],
-  controllers: [FinanceController, TillController, SettlementController],
+  controllers: [
+    CheckoutMethodsController,
+    ManualPaymentsController,
+    FinanceController,
+    TillController,
+    SettlementController,
+  ],
   providers: [FinanceService],
   exports: [FinanceService],
 })
