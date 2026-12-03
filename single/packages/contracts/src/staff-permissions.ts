@@ -153,7 +153,7 @@ export const STAFF_PORTAL_PAGES = [
   },
   {
     to: '/management/catalogue/red',
-    label: 'Red Menu',
+    label: 'Red Menu · Drinks & Wine',
     description: 'Red Menu products, prices and stock',
     icon: 'menu',
     group: 'Product Catalogue',
@@ -161,7 +161,7 @@ export const STAFF_PORTAL_PAGES = [
   },
   {
     to: '/management/catalogue/blue',
-    label: 'Blue Menu',
+    label: 'Blue Menu · Food & Meals',
     description: 'Blue Menu products, prices and stock',
     icon: 'menu',
     group: 'Product Catalogue',
@@ -169,8 +169,16 @@ export const STAFF_PORTAL_PAGES = [
   },
   {
     to: '/management/catalogue/other',
-    label: 'Other Products',
-    description: 'Products outside the imported menus',
+    label: 'Personal Care & Toiletries',
+    description: 'Toiletries and personal care essentials',
+    icon: 'products',
+    group: 'Product Catalogue',
+    roles: ['property_admin'],
+  },
+  {
+    to: '/management/catalogue/services',
+    label: 'Hotel Services',
+    description: 'Service availability and pricing by outlet',
     icon: 'products',
     group: 'Product Catalogue',
     roles: ['property_admin'],

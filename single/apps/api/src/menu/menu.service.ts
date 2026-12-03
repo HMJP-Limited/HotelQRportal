@@ -66,6 +66,9 @@ export class MenuService {
     });
 
     const items = outletMenuItems
+      .filter(
+        (item) => !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
+      )
       .filter((item) => canSellProduct(item.menuItem, item.outletId))
       .filter((item) => item.availability86s.length === 0)
       .filter((item) => {

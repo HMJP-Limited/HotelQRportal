@@ -19,7 +19,11 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { PricingService } from '../cart/pricing.service.js';
 
 const update = z
-  .object({ revision: z.number().int().nonnegative(), plan: ServiceChargePlanSchema })
+  .object({
+    revision: z.number().int().nonnegative(),
+    plan: ServiceChargePlanSchema,
+    vatPercent: z.number().min(0).max(100).multipleOf(0.01).optional(),
+  })
   .strict();
 @Controller('api/v1/admin/properties/:id/service-charges')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,6 +48,7 @@ export class ServiceChargesController {
     });
     return {
       currency: p.baseCurrency,
+      vatPercent: Number((Number(this.pricing.policyFrom(p).vatRate) * 100).toFixed(4)),
       defaultPercent: Number(this.pricing.policyFrom(p).serviceChargeRate) * 100,
       revision: p.serviceChargeRevision,
       plan: ServiceChargePlanSchema.parse(
@@ -70,14 +75,29 @@ export class ServiceChargesController {
     await this.db.$transaction(async (tx) => {
       const before = await tx.property.findUniqueOrThrow({
         where: { id },
-        select: { outletServiceCharges: true },
+        select: { outletServiceCharges: true, taxConfig: true },
       });
       const ids = Object.keys(body.plan.outlets);
       if ((await tx.outlet.count({ where: { propertyId: id, id: { in: ids } } })) !== ids.length)
         throw new ConflictException('An assigned outlet does not belong to this hotel.');
+      const taxConfig =
+        body.vatPercent === undefined
+          ? undefined
+          : {
+              ...(before.taxConfig &&
+              typeof before.taxConfig === 'object' &&
+              !Array.isArray(before.taxConfig)
+                ? before.taxConfig
+                : {}),
+              vatRate: (body.vatPercent / 100).toFixed(4),
+            };
       const result = await tx.property.updateMany({
         where: { id, serviceChargeRevision: body.revision },
-        data: { outletServiceCharges: body.plan, serviceChargeRevision: { increment: 1 } },
+        data: {
+          ...(taxConfig ? { taxConfig } : {}),
+          outletServiceCharges: body.plan,
+          serviceChargeRevision: { increment: 1 },
+        },
       });
       if (!result.count)
         throw new ConflictException('Settings changed. Reload the saved rates before editing.');
@@ -89,8 +109,8 @@ export class ServiceChargesController {
           action: 'outlet.service_charges.updated',
           targetType: 'property',
           targetId: id,
-          before: before.outletServiceCharges ?? { outlets: {}, specialRates: [] },
-          after: body.plan,
+          before: { plan: before.outletServiceCharges, taxConfig: before.taxConfig },
+          after: { plan: body.plan, taxConfig: taxConfig ?? before.taxConfig },
         },
       });
     });

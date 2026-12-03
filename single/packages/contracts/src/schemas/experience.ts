@@ -25,6 +25,15 @@ export const ServiceRequestTypeSchema = z.enum([
 ]);
 export type ServiceRequestType = z.infer<typeof ServiceRequestTypeSchema>;
 
+export const ServiceOfferSchema = z.object({
+  type: ServiceRequestTypeSchema,
+  available: z.boolean(),
+  priceMinor: z.number().int().nonnegative(),
+  currency: z.string().length(3),
+  outletMenuItemId: z.string().uuid().nullable(),
+});
+export type ServiceOffer = z.infer<typeof ServiceOfferSchema>;
+
 export const CreateServiceRequestSchema = z
   .object({
     type: ServiceRequestTypeSchema,

@@ -579,7 +579,19 @@ export class AdminMenuItemService {
     if (data.reviewRequired && data.isActive)
       throw new BadRequestException('Complete the product review before publishing');
     return this.prisma.$transaction(async (tx) => {
-      const item = await tx.menuItem.create({ data: data as any });
+      const { catalogueGroup, ...fields } = data;
+      const item = await tx.menuItem.create({
+        data: {
+          ...fields,
+          ...(catalogueGroup
+            ? {
+                sourceData: {
+                  source_group: catalogueGroup === 'other' ? 'personal_care' : catalogueGroup,
+                },
+              }
+            : {}),
+        },
+      });
       await syncProductOutlets(tx, item, { createMissing: true });
       if (item.stockTracked)
         await tx.stockBalance.upsert({

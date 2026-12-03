@@ -1,0 +1,111 @@
+/* Keep the hotel lockup and portal signature together on a full-width sidebar. */
+.staff-shell--fixed .staff-brand__logo--full .hotel-logo[data-variant='logo'][data-image='true'] {
+  width: min(224px, 100%);
+  height: 66px;
+}
+.staff-shell--fixed .staff-brand__logo--full:has([data-variant='logo'][data-image='true']) {
+  width: 100%;
+}
+.staff-shell--fixed .staff-brand .staff-brand__text small {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--staff-nav-ink);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.staff-brand__text small::before {
+  content: '';
+  width: 18px;
+  height: 2px;
+  background: var(--staff-nav-accent);
+}
+
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card) {
+  --metric-accent: var(--staff-brand);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--staff-ink);
+  border-color: color-mix(in srgb, var(--metric-accent) 32%, var(--staff-line));
+  border-inline-start: 3px solid var(--metric-accent);
+  background: linear-gradient(
+    118deg,
+    var(--staff-paper) 35%,
+    color-mix(in srgb, var(--metric-accent) 14%, var(--staff-paper))
+  );
+}
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :nth-child(2) {
+  --metric-accent: var(--staff-good);
+}
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :nth-child(3) {
+  --metric-accent: var(--staff-warning);
+}
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :nth-child(4) {
+  --metric-accent: color-mix(in srgb, #9868cd 68%, var(--staff-ink));
+}
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card)
+  :is(span, small, strong) {
+  color: var(--staff-ink);
+}
+html[data-staff-theme]
+  .staff-shell--fixed
+  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
+  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card)
+  svg {
+  background: color-mix(in srgb, var(--metric-accent) 13%, var(--staff-paper));
+  color: color-mix(in srgb, var(--metric-accent) 80%, var(--staff-ink));
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 10px;
+}
+:is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card)::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  width: 105px;
+  height: 105px;
+  border-radius: 50%;
+  inset: auto -45px -66px auto;
+  border: 1px solid color-mix(in srgb, var(--metric-accent) 24%, transparent);
+  box-shadow:
+    0 0 0 14px color-mix(in srgb, var(--metric-accent) 5%, transparent),
+    0 0 0 30px color-mix(in srgb, var(--metric-accent) 4%, transparent);
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card),
+  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card)::after {
+    transition: transform 230ms ease-out;
+  }
+  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card):enabled:is(
+      :hover,
+      :focus-visible
+    ) {
+    transform: translateY(-2px);
+  }
+  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card):is(
+      :hover,
+      :focus-visible
+    )::after {
+    transform: scale(1.3) translate(-4px, -3px);
+  }
+}

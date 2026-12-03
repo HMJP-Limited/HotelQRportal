@@ -126,7 +126,7 @@ export function ProductCatalogue({
   useEffect(() => () => setScopeProtection?.({ dirty: false, busy: false }), [setScopeProtection]);
   const allItems = menuItems.data ?? [],
     items = allItems.filter((item) => group === 'all' || productCatalogueGroup(item) === group);
-  const counts = { all: allItems.length, red: 0, blue: 0, other: 0 };
+  const counts = { all: allItems.length, red: 0, blue: 0, other: 0, services: 0, ungrouped: 0 };
   for (const item of allItems) counts[productCatalogueGroup(item)]++;
   const categories = [
     ...new Map([
@@ -206,7 +206,7 @@ export function ProductCatalogue({
           aria-pressed={view === 'products'}
           onClick={() => navigateWorkspace('products')}
         >
-          <Package aria-hidden="true" /> Products
+          <Package aria-hidden="true" /> {group === 'services' ? 'Services' : 'Products'}
         </button>
         <button
           type="button"
@@ -216,7 +216,11 @@ export function ProductCatalogue({
         >
           <Grid2X2 aria-hidden="true" /> Bulk pricing
         </button>
-        <span>One product record for every outlet</span>
+        <span>
+          {group === 'services'
+            ? 'Guest requests and outlet pricing'
+            : 'One product record for every outlet'}
+        </span>
       </nav>
       <QueryNotice query={menuItems} label="Products" />
       <QueryNotice query={outlets} label="Outlets" />
@@ -242,6 +246,59 @@ export function ProductCatalogue({
           renderTranslation={renderTranslation}
           renderThumbnail={(item) => <ProductThumbnail item={item} />}
         />
+      ) : group === 'services' ? (
+        <>
+          <Panel
+            title="Service pricing"
+            description="Set a shared unit price or override it for an individual outlet. Paid requests go through guest checkout."
+          >
+            <div className="hotel-service-list">
+              {items.map((item) => (
+                <article key={item.id}>
+                  <div>
+                    <h3>{productName(item)}</h3>
+                    <small>
+                      {item.isActive ? 'Published' : 'Hidden'} ·{' '}
+                      {item.outletMenuItems?.filter(
+                        (o) => o.isAvailable && productAssigned(item, o.outletId),
+                      ).length ?? 0}{' '}
+                      outlets enabled
+                    </small>
+                  </div>
+                  <strong>
+                    {item.basePriceMinor === 0
+                      ? 'Complimentary'
+                      : item.basePriceMinor == null
+                        ? 'Outlet pricing'
+                        : formatMoney(item.basePriceMinor, currentProperty.baseCurrency) +
+                          ' / ' +
+                          (item.stockUnit || 'request')}
+                  </strong>
+                  <button
+                    type="button"
+                    className="ops-button"
+                    disabled={metadataBlocked}
+                    onClick={() => navigateWorkspace('products', item.id)}
+                    aria-label={'Manage ' + productName(item)}
+                  >
+                    Manage <ArrowUpRight aria-hidden="true" />
+                  </button>
+                </article>
+              ))}
+              {!items.length && <p>No priced services are configured for this hotel.</p>}
+            </div>
+          </Panel>
+          <Panel
+            title="Complimentary assistance"
+            description="These requests go directly to the service team."
+          >
+            <ul>
+              <li>Housekeeping</li>
+              <li>Request the bill</li>
+              <li>Call a team member</li>
+            </ul>
+          </Panel>
+        </>
       ) : (
         <>
           {selectedProductId && (
@@ -286,18 +343,14 @@ export function ProductCatalogue({
             </span>
           </div>
           <Panel
-            title={
-              group === 'all' ? 'Product catalogue' : `${catalogueGroups[group].title} products`
-            }
+            title={group === 'all' ? 'Product catalogue' : catalogueGroups[group].title}
             description="Open a product to manage its details, outlet assignments, prices and stock from one workspace."
             actions={
-              (group === 'all' || group === 'other') && (
-                <Drawer modern title="Create product" disabled={metadataBlocked}>
-                  <div className="dish-editor">
-                    <ProductForm />
-                  </div>
-                </Drawer>
-              )
+              <Drawer modern title="Create product" disabled={metadataBlocked}>
+                <div className="dish-editor">
+                  <ProductForm initialGroup={group} />
+                </div>
+              </Drawer>
             }
           >
             <div className="dish-library__toolbar">
@@ -540,7 +593,15 @@ export function ProductCatalogue({
   );
 }
 
-function ProductForm({ item: initialItem, studio = false }: { item?: MenuItem; studio?: boolean }) {
+function ProductForm({
+  item: initialItem,
+  studio = false,
+  initialGroup = 'all',
+}: {
+  item?: MenuItem;
+  studio?: boolean;
+  initialGroup?: CatalogueGroup;
+}) {
   // A refresh must not silently advance the revision of an open editor.
   const [item] = useState(initialItem);
   const { propertyId, currentProperty, outlets, menuCategories, mutate } = useWorkspace();
@@ -575,7 +636,9 @@ function ProductForm({ item: initialItem, studio = false }: { item?: MenuItem; s
             );
           const categoryId = form.get('categoryId') || null;
           const payload = {
-            ...(item ? { expectedRevision: item.revision ?? 0 } : { propertyId }),
+            ...(item
+              ? { expectedRevision: item.revision ?? 0 }
+              : { propertyId, catalogueGroup: form.get('catalogueGroup') || undefined }),
             sku: String(form.get('sku')).trim(),
             baseNameI18n: { ...item?.baseNameI18n, en: String(form.get('name')).trim() },
             baseDescI18n: {
@@ -631,6 +694,19 @@ function ProductForm({ item: initialItem, studio = false }: { item?: MenuItem; s
       </p>
       <fieldset className="dish-editor__section">
         <legend>Product details</legend>
+        {!item && (
+          <label>
+            Product group
+            <select name="catalogueGroup" defaultValue={initialGroup === 'all' ? '' : initialGroup}>
+              <option value="">Unassigned</option>
+              {(['red', 'blue', 'other'] as const).map((key) => (
+                <option key={key} value={key}>
+                  {catalogueGroups[key].title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="catalog-form">
           <label>
             SKU

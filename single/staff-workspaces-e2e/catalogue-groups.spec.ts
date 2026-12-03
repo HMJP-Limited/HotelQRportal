@@ -77,13 +77,15 @@ async function groupedFixture(page: Page, role = 'group_admin') {
   return { products, writes };
 }
 
-test('menu pages reconcile 93 red, 143 blue and 3 other products', async ({ page }, info) => {
+test('menu pages reconcile 93 drinks, 143 foods and three unassigned products', async ({
+  page,
+}, info) => {
   await groupedFixture(page);
   for (const [path, title, count, review] of [
     ['/management/dishes', 'All Products', 239, 77],
-    ['/management/catalogue/red', 'Red Menu', 93, 40],
-    ['/management/catalogue/blue', 'Blue Menu', 143, 37],
-    ['/management/catalogue/other', 'Other Products', 3, 0],
+    ['/management/catalogue/red', 'Red Menu · Drinks & Wine', 93, 40],
+    ['/management/catalogue/blue', 'Blue Menu · Food & Meals', 143, 37],
+    ['/management/catalogue/other', 'Personal Care & Toiletries', 0, 0],
   ] as const) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
@@ -93,9 +95,9 @@ test('menu pages reconcile 93 red, 143 blue and 3 other products', async ({ page
     const groups = page.getByRole('navigation', { name: 'Catalogue groups' });
     for (const [name, total] of [
       ['All Products', 239],
-      ['Red Menu', 93],
-      ['Blue Menu', 143],
-      ['Other Products', 3],
+      ['Red Menu · Drinks & Wine', 93],
+      ['Blue Menu · Food & Meals', 143],
+      ['Personal Care & Toiletries', 0],
     ] as const)
       await expect(groups.getByRole('link', { name: new RegExp(name) })).toContainText(
         String(total),
@@ -112,6 +114,9 @@ test('menu pages reconcile 93 red, 143 blue and 3 other products', async ({ page
         path: `${process.env.STAFF_CATALOGUE_SCREENSHOTS}/${path.split('/').at(-1)}-${info.project.name}.png`,
       });
   }
+  await page.goto('/management/catalogue/services');
+  await expect(page.getByRole('heading', { name: 'Service pricing', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Complimentary assistance' })).toBeVisible();
   if (info.project.name === 'desktop')
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,

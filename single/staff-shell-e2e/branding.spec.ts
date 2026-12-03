@@ -59,7 +59,7 @@ for (const theme of STAFF_PORTAL_THEMES)
     expect(bounds.width).toBeGreaterThanOrEqual(rail ? 32 : 100);
     expect(bounds.x).toBeGreaterThanOrEqual(box.x - 1);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(box.x + box.width + 1);
-    expect(bounds.height).toBeLessThanOrEqual(54);
+    expect(bounds.height).toBeLessThanOrEqual(rail ? 54 : 66);
     await expect(nav.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
       'aria-current',
       'page',
@@ -67,7 +67,7 @@ for (const theme of STAFF_PORTAL_THEMES)
     await nav.locator('nav').evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
-    await expect(nav.getByRole('link', { name: 'Other Products', exact: true })).toBeInViewport();
+    await expect(nav.getByRole('link', { name: 'Hotel Services', exact: true })).toBeInViewport();
     await expect(
       nav.getByRole('link', { name: 'My account security', exact: true }),
     ).toBeInViewport();

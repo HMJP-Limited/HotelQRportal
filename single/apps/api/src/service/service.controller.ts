@@ -1,6 +1,16 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { CreateServiceRequestSchema } from '@hotelqr/contracts';
 import type { CreateServiceRequest } from '@hotelqr/contracts';
+import { CartService } from '../cart/cart.service.js';
 import { ServiceCallService } from './service.service.js';
 import { GuestSessionGuard } from '../auth/guards/guest-session.guard.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -13,7 +23,41 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 @Controller('api/v1/service')
 @UseGuards(GuestSessionGuard)
 export class ServiceController {
-  constructor(private readonly serviceCall: ServiceCallService) {}
+  constructor(
+    private readonly serviceCall: ServiceCallService,
+    private readonly cart: CartService,
+  ) {}
+
+  @Get('catalogue')
+  catalogue(@GuestSession() session: GuestSessionData) {
+    return this.serviceCall.catalogue(session.propertyId, session.outletId);
+  }
+
+  @Post('cart')
+  async addPaidService(
+    @GuestSession() session: GuestSessionData,
+    @Body(new ZodValidationPipe(CreateServiceRequestSchema)) body: CreateServiceRequest,
+  ) {
+    this.serviceCall.validateTime(body);
+    const offers = await this.catalogue(session);
+    const offer = offers.find((row) => row.type === body.type);
+    if (!offer?.available || !offer.outletMenuItemId || offer.priceMinor <= 0)
+      throw new ConflictException(
+        'Service availability or pricing changed. Reopen Hotel services.',
+      );
+    const notes = [body.details, body.requestedFor && 'Preferred time (UTC): ' + body.requestedFor]
+      .filter(Boolean)
+      .join(' · ');
+    if (notes.length > 500)
+      throw new ConflictException('Shorten the service details before adding to your order.');
+    return this.cart.addItem(session.id, session.outletId, {
+      outletMenuItemId: offer.outletMenuItemId,
+      quantity: body.type === 'towels' ? body.quantity! : 1,
+      notes: notes || null,
+      selectedModifiers: [],
+      allergenAcknowledgements: [],
+    });
+  }
 
   @Post('call')
   callWaiter(@GuestSession() session: GuestSessionData) {

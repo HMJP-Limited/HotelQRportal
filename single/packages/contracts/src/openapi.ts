@@ -148,6 +148,7 @@ import {
   OrderReviewInputSchema,
   OrderReviewSchema,
   ServiceRequestSchema,
+  ServiceOfferSchema,
 } from './schemas/experience.js';
 import {
   AnalyticsRangeSchema,
@@ -1749,6 +1750,32 @@ for (const operation of [
 }
 
 registry.registerPath({
+  method: 'get',
+  path: '/api/v1/service/catalogue',
+  tags: ['guest', 'service'],
+  summary: 'Available guest services and unit prices at the session outlet',
+  responses: {
+    200: {
+      description: 'Guest service offers',
+      content: { 'application/json': { schema: ServiceOfferSchema.array() } },
+    },
+  },
+});
+registry.registerPath({
+  method: 'post',
+  path: '/api/v1/service/cart',
+  tags: ['guest', 'service'],
+  summary: 'Add a priced service to the guest cart for checkout',
+  request: { body: { content: { 'application/json': { schema: CreateServiceRequestSchema } } } },
+  responses: {
+    201: {
+      description: 'Updated cart',
+      content: { 'application/json': { schema: CartResponseSchema } },
+    },
+    409: { description: 'Service unavailable, complimentary, or requested time invalid' },
+  },
+});
+registry.registerPath({
   method: 'post',
   path: '/api/v1/service/requests',
   tags: ['guest', 'service'],
@@ -1761,7 +1788,9 @@ registry.registerPath({
       description: 'Request created or matching active request returned',
       content: { 'application/json': { schema: ServiceRequestSchema } },
     },
-    409: { description: 'Requested appointment time is outside the supported window' },
+    409: {
+      description: 'Service requires checkout, is unavailable or has an invalid appointment time',
+    },
   },
 });
 

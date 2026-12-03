@@ -228,6 +228,7 @@ export const UpdateTableSchema = partialWithoutDefaults(
 export type UpdateTable = z.infer<typeof UpdateTableSchema>;
 
 export const CreateMenuItemSchema = z.object({
+  catalogueGroup: z.enum(['red', 'blue', 'other']).optional(),
   propertyId: z.string().uuid(),
   categoryId: z.string().uuid().nullable().optional(),
   sku: z.string().trim().min(1).max(80),
@@ -268,7 +269,7 @@ export const CreateMenuItemSchema = z.object({
 export type CreateMenuItem = z.infer<typeof CreateMenuItemSchema>;
 
 export const UpdateMenuItemSchema = partialWithoutDefaults(
-  CreateMenuItemSchema.omit({ propertyId: true }),
+  CreateMenuItemSchema.omit({ propertyId: true, catalogueGroup: true }),
 )
   .extend({ expectedRevision: z.number().int().nonnegative().optional() })
   .strict();

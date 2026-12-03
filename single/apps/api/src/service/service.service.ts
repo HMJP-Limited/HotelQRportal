@@ -1,3 +1,7 @@
+import { ServiceRequestTypeSchema } from '@hotelqr/contracts';
+import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { parseItemDayparts, resolveOutletDaypart } from '../menu/daypart.js';
+import { effectivePriceMinor } from '../menu/promotion.js';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { CreateServiceRequest, ServiceRequestType } from '@hotelqr/contracts';
@@ -11,32 +15,80 @@ export class ServiceCallService {
     private readonly gateway: RealtimeGateway,
   ) {}
 
+  async catalogue(propertyId: string, outletId: string) {
+    const outlet = await this.prisma.outlet.findFirstOrThrow({
+      where: { id: outletId, propertyId },
+      include: { property: true },
+    });
+    const types = ['towels', 'concierge', 'spa'] as const;
+    const services = await this.prisma.menuItem.findMany({
+      where: {
+        propertyId,
+        OR: types.map((type) => ({ sourceData: { path: ['hotelService'], equals: type } })),
+      },
+      include: {
+        stockBalances: true,
+        outletMenuItems: {
+          where: { outletId },
+          include: {
+            promotions: true,
+            availability86s: {
+              where: { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+            },
+          },
+        },
+      },
+    });
+    const daypart = resolveOutletDaypart(outlet, outlet.property.timeZone);
+    return ServiceRequestTypeSchema.options.map((type) => {
+      const item = services.find(
+        (i) => (i.sourceData as { hotelService: string }).hotelService === type,
+      );
+      const binding = item?.outletMenuItems[0];
+      const windows = parseItemDayparts(binding?.availabilityWindows);
+      const priceMinor = binding ? effectivePriceMinor(binding, outlet.property.timeZone) : 0;
+      const available =
+        !item ||
+        Boolean(
+          binding &&
+          binding.isAvailable &&
+          canSellProduct(item, outletId) &&
+          !binding.availability86s.length &&
+          (availableStock(item, binding) ?? 1) > 0 &&
+          (windows.includes('all_day') || windows.includes(daypart)) &&
+          (!priceMinor || outlet.isAcceptingOrders),
+        );
+      return {
+        type,
+        priceMinor,
+        currency: binding?.currency ?? outlet.property.baseCurrency,
+        available,
+        outletMenuItemId: binding?.id ?? null,
+      };
+    });
+  }
+
   async create(sessionId: string, input: CreateServiceRequest | ServiceRequestType) {
     const requestInput: CreateServiceRequest =
       typeof input === 'string'
         ? { type: input, details: null, quantity: null, requestedFor: null }
         : input;
     const { type } = requestInput;
-    if (requestInput.requestedFor) {
-      const requestedFor = new Date(requestInput.requestedFor);
-      if (
-        requestedFor.getTime() < Date.now() + 15 * 60_000 ||
-        requestedFor.getTime() > Date.now() + 90 * 86_400_000
-      ) {
-        throw new ConflictException({
-          error: {
-            code: 'INVALID_SERVICE_TIME',
-            message: 'Preferred time must be 15 minutes to 90 days from now',
-          },
-        });
-      }
-    }
+    this.validateTime(requestInput);
     const session = await this.prisma.guestSession.findUnique({
       where: { id: sessionId },
       include: { outlet: true, room: true, table: true },
     });
     if (!session) throw new NotFoundException('Session not found');
 
+    if (type === 'towels' || type === 'concierge' || type === 'spa') {
+      const offers = await this.catalogue(session.outlet.propertyId, session.outletId);
+      const offer = offers.find((row) => row.type === type)!;
+      if (!offer.available)
+        throw new ConflictException('This service is unavailable at this outlet.');
+      if (offer.priceMinor > 0)
+        throw new ConflictException('Add this paid service to your order and check out.');
+    }
     const existing = await this.prisma.serviceRequest.findFirst({
       where: { guestSessionId: sessionId, type, status: { in: ['open', 'claimed'] } },
       orderBy: { createdAt: 'desc' },
@@ -77,6 +129,23 @@ export class ServiceCallService {
       });
       if (!raced) throw error;
       return this.response(raced);
+    }
+  }
+
+  validateTime(requestInput: CreateServiceRequest) {
+    if (requestInput.requestedFor) {
+      const requestedFor = new Date(requestInput.requestedFor);
+      if (
+        requestedFor.getTime() < Date.now() + 15 * 60_000 ||
+        requestedFor.getTime() > Date.now() + 90 * 86_400_000
+      ) {
+        throw new ConflictException({
+          error: {
+            code: 'INVALID_SERVICE_TIME',
+            message: 'Preferred time must be 15 minutes to 90 days from now',
+          },
+        });
+      }
     }
   }
 

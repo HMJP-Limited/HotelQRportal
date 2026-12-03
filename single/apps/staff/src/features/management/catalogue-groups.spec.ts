@@ -24,10 +24,18 @@ describe('catalogue menu grouping', () => {
   it('supports older imports without provenance and keeps manual products accessible', () => {
     expect(productCatalogueGroup({ sku: 'TDH-RED-002' })).toBe('red');
     expect(productCatalogueGroup({ sku: 'TDH-BLUE-160' })).toBe('blue');
-    expect(productCatalogueGroup({ sku: 'PERF-JOLLOF' })).toBe('other');
+    expect(productCatalogueGroup({ sku: 'PERF-JOLLOF' })).toBe('ungrouped');
+  });
+  it('recognises managed personal care products and hotel services independently of SKU', () => {
+    expect(productCatalogueGroup({ sku: 'T', sourceData: { source_group: 'personal_care' } })).toBe(
+      'other',
+    );
+    expect(productCatalogueGroup({ sku: 'T', sourceData: { hotelService: 'towels' } })).toBe(
+      'services',
+    );
   });
   it('handles incomplete metadata without losing products', () => {
     for (const sourceData of [null, [], false, 'blue', { datasetId: 123, source_group: 'unknown' }])
-      expect(productCatalogueGroup({ sku: 'MANUAL-001', sourceData })).toBe('other');
+      expect(productCatalogueGroup({ sku: 'MANUAL-001', sourceData })).toBe('ungrouped');
   });
 });

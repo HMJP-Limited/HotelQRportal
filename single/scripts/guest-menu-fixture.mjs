@@ -293,6 +293,19 @@ export function menuFixture(base) {
       send(res, { ok: true });
       return;
     }
+    if (url.pathname === '/api/v1/service/catalogue') {
+      send(
+        res,
+        ['waiter', 'bill', 'housekeeping', 'towels', 'concierge', 'spa'].map((type) => ({
+          type,
+          available: true,
+          priceMinor: 0,
+          currency: 'NGN',
+          outletMenuItemId: null,
+        })),
+      );
+      return;
+    }
     if (url.pathname === '/fixture/requests') {
       send(res, requests);
       return;
@@ -584,7 +597,8 @@ export function menuFixture(base) {
       (options.rich && req.method !== 'GET' && url.pathname.startsWith('/api/v1/cart/items/'));
     const menuRead =
       options.rich &&
-      (url.pathname === '/api/v1/session/context' ||
+      (url.pathname === '/api/v1/service/catalogue' ||
+        url.pathname === '/api/v1/session/context' ||
         url.pathname === '/api/v1/cart' ||
         url.pathname.startsWith('/api/v1/menu'));
     if (!publicFixture && !mutation && !menuRead) return false;

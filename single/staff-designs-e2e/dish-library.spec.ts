@@ -424,7 +424,7 @@ for (const theme of STAFF_PORTAL_THEMES)
     for (const [name, count] of [
       ['Red Menu', 15],
       ['Blue Menu', 15],
-      ['Other Products', 15],
+      ['Personal Care & Toiletries', 0],
     ] as const) {
       await page
         .getByRole('navigation', { name: 'Catalogue groups' })

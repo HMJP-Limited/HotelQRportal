@@ -13,6 +13,7 @@ import { useSettingsGuard } from './settings-studio.js';
 type Settings = {
   currency: string;
   defaultPercent: number;
+  vatPercent: number;
   revision: number;
   plan: ServiceChargePlan;
   outlets: { id: string; name: string }[];
@@ -55,7 +56,7 @@ export function OutletServiceCharges({ propertyId }: { propertyId: string }) {
   }
   return (
     <PolicyCard
-      title="Outlet service charges"
+      title="VAT and outlet service charges"
       description="Set the automatic charge on new guest and staff orders. Percentage charges use the subtotal before VAT."
       icon={Receipt}
     >
@@ -73,11 +74,17 @@ export function OutletServiceCharges({ propertyId }: { propertyId: string }) {
             try {
               const result = await ownerApi<Settings>(path, {
                 method: 'PUT',
-                body: JSON.stringify({ revision: draft.revision, plan: draft.plan }),
+                body: JSON.stringify({
+                  revision: draft.revision,
+                  plan: draft.plan,
+                  ...(draft.vatPercent !== saved.data?.vatPercent
+                    ? { vatPercent: draft.vatPercent }
+                    : {}),
+                }),
               });
               client.setQueryData(key, result);
               setDraft(null);
-              setFeedback('Service charges saved.');
+              setFeedback('VAT and service charges saved.');
             } catch (error) {
               setFeedback(error instanceof Error ? error.message : 'Could not save rates.');
             } finally {
@@ -85,6 +92,28 @@ export function OutletServiceCharges({ propertyId }: { propertyId: string }) {
             }
           }}
         >
+          <fieldset className="charge-editor" disabled={busy}>
+            <legend>Hotel VAT</legend>
+            <label>
+              VAT included in item prices (%)
+              <input
+                type="number"
+                step=".01"
+                required
+                min="0"
+                max="100"
+                value={Number.isFinite(current.vatPercent) ? current.vatPercent : ''}
+                onChange={(event) => {
+                  setDraft({ ...current, vatPercent: event.target.valueAsNumber });
+                  setFeedback('');
+                }}
+              />
+            </label>
+            <p>
+              This rate applies across the hotel. Checkout shows the VAT portion of the item
+              subtotal.
+            </p>
+          </fieldset>
           <fieldset className="charge-editor" disabled={busy}>
             <legend>Standard rates by outlet</legend>
             <p>
@@ -240,7 +269,7 @@ export function OutletServiceCharges({ propertyId }: { propertyId: string }) {
             </button>
           </fieldset>
           <button type="submit" className="primary-button" disabled={!draft || busy}>
-            Save service charges
+            Save VAT and service charges
           </button>
           {draft && (
             <button

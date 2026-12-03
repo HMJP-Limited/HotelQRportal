@@ -121,6 +121,7 @@ export async function adminFixture(page: Page, role = 'group_admin') {
         json: {
           currency: 'NGN',
           defaultPercent: 10,
+          vatPercent: 7.5,
           revision: 0,
           outlets: [],
           plan: { outlets: {}, specialRates: [] },

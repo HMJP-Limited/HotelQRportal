@@ -1,6 +1,12 @@
 'use client';
 
-import { ServiceRequestSchema, type ServiceRequestType } from '@hotelqr/contracts';
+import {
+  ServiceRequestSchema,
+  ServiceOfferSchema,
+  type ServiceOffer,
+  type ServiceRequestType,
+} from '@hotelqr/contracts';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { guestClient } from '../lib/guest-client';
 
@@ -21,23 +27,51 @@ export function ServiceRequests() {
   const [state, setState] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const router = useRouter();
+  const [offers, setOffers] = useState<ServiceOffer[]>([]);
+  const [loading, setLoading] = useState(false);
+  const selected = offers.find((o) => o.type === type);
+  const paid = !!selected && selected.priceMinor > 0;
+  const money = (minor: number) =>
+    new Intl.NumberFormat(undefined, { style: 'currency', currency: selected!.currency }).format(
+      minor / 100,
+    );
+  async function loadOffers() {
+    setLoading(true);
+    setState('');
+    try {
+      setOffers(ServiceOfferSchema.array().parse(await guestClient('service/catalogue')));
+    } catch {
+      setOffers([]);
+      setState('Service prices could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (!selected?.available || busy || loading) return;
     setBusy(true);
     setState('Sending request…');
     try {
-      const request = ServiceRequestSchema.parse(
-        await guestClient('service/requests', {
-          method: 'POST',
-          body: JSON.stringify({
-            type,
-            details: details.trim() || null,
-            quantity: type === 'towels' ? Number(quantity) : null,
-            requestedFor:
-              type === 'spa' && requestedFor ? new Date(requestedFor).toISOString() : null,
-          }),
+      const init = {
+        method: 'POST',
+        body: JSON.stringify({
+          type,
+          details: needsDetails ? details.trim() || null : null,
+          quantity: type === 'towels' ? Number(quantity) : null,
+          requestedFor:
+            type === 'spa' && requestedFor ? new Date(requestedFor).toISOString() : null,
         }),
-      );
+      };
+      if (paid) {
+        await guestClient('service/cart', init);
+        setState('Added to your order.');
+        router.push('/cart');
+        router.refresh();
+        return;
+      }
+      const request = ServiceRequestSchema.parse(await guestClient('service/requests', init));
       setState(
         request.status === 'claimed'
           ? 'Your request is already assigned to a team member.'
@@ -52,14 +86,22 @@ export function ServiceRequests() {
 
   const needsDetails = ['housekeeping', 'concierge', 'spa'].includes(type);
   return (
-    <details className="service-menu-panel">
+    <details
+      className="service-menu-panel"
+      onToggle={(event) => {
+        if (event.currentTarget.open) void loadOffers();
+      }}
+    >
       <summary>Hotel services</summary>
       <form onSubmit={submit}>
         <label className="field-label">
           What can we help with?
           <select
             value={type}
-            onChange={(event) => setType(event.target.value as ServiceRequestType)}
+            onChange={(event) => {
+              setType(event.target.value as ServiceRequestType);
+              setState('');
+            }}
           >
             {Object.entries(serviceLabels).map(([value, label]) => (
               <option key={value} value={value}>
@@ -88,7 +130,7 @@ export function ServiceRequests() {
             <textarea
               required={type === 'concierge' || type === 'spa'}
               minLength={3}
-              maxLength={1000}
+              maxLength={paid ? 450 : 1000}
               value={details}
               onChange={(event) => setDetails(event.target.value)}
             />
@@ -106,8 +148,31 @@ export function ServiceRequests() {
             <small>The hotel will confirm availability after receiving your request.</small>
           </label>
         ) : null}
-        <button className="primary-button" disabled={busy} type="submit">
-          {busy ? 'Sending…' : 'Send request'}
+        <p aria-live="polite">
+          {loading
+            ? 'Checking availability…'
+            : selected
+              ? !selected.available
+                ? 'Unavailable at this outlet'
+                : paid
+                  ? money(selected.priceMinor) +
+                    ' each · ' +
+                    money(selected.priceMinor * (type === 'towels' ? Number(quantity) : 1)) +
+                    ' before checkout charges'
+                  : 'Complimentary service'
+              : ''}
+        </p>
+        {!selected && !loading && (
+          <button type="button" onClick={loadOffers}>
+            Reload services
+          </button>
+        )}
+        <button
+          className="primary-button"
+          disabled={busy || loading || !selected?.available}
+          type="submit"
+        >
+          {busy ? 'Please wait…' : paid ? 'Add to order and review cart' : 'Send request'}
         </button>
         {state ? <p role="status">{state}</p> : null}
       </form>

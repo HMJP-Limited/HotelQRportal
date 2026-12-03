@@ -1,3 +1,7 @@
+import { ConfigService } from '@nestjs/config';
+import { CartService } from '../cart/cart.service.js';
+import { PricingService } from '../cart/pricing.service.js';
+import { ServiceController } from './service.controller.js';
 import { ConflictException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -164,6 +168,59 @@ describe('V1 durable, section-routed guest service requests', () => {
     });
     expect(duplicateTowels.id).toBe(towels.id);
     await expect(service.list(outletId)).resolves.toHaveLength(6);
+  });
+
+  it('bills each towel in the outlet cart and protects the complimentary request route', async () => {
+    const item = await prisma.menuItem.create({
+      data: {
+        propertyId,
+        sku: 'TEST-TOWELS',
+        baseNameI18n: { en: 'Fresh towels' },
+        baseDescI18n: {},
+        sourceData: { hotelService: 'towels' },
+        outletMenuItems: { create: { outletId, priceMinor: 100000 } },
+      },
+    });
+    try {
+      const session = {
+        id: sessionId,
+        propertyId,
+        outletId,
+        roomId,
+        tableId: null,
+        deviceLanguage: 'en',
+        displayCurrency: null,
+      };
+      const input = { type: 'towels', quantity: 2, details: null, requestedFor: null } as const;
+      const controller = new ServiceController(
+        service,
+        new CartService(prisma, new PricingService(new ConfigService())),
+      );
+      await expect(service.create(sessionId, input)).rejects.toThrow('paid service');
+      const cart = await controller.addPaidService(session, input);
+      expect(cart.items[0]).toMatchObject({
+        name: 'Fresh towels',
+        quantity: 2,
+        unitPriceMinor: '100000',
+        linePriceMinor: '200000',
+      });
+      const offers = await controller.catalogue(session);
+      expect(offers.find((o) => o.type === 'bill')).toMatchObject({
+        priceMinor: 0,
+        available: true,
+      });
+      await prisma.outletMenuItem.updateMany({
+        where: { menuItemId: item.id },
+        data: { isAvailable: false },
+      });
+      await expect(controller.addPaidService(session, input)).rejects.toThrow();
+      await expect(service.create(sessionId, input)).rejects.toThrow('unavailable');
+    } finally {
+      await prisma.cartItem.deleteMany({ where: { cart: { guestSessionId: sessionId } } });
+      await prisma.cart.deleteMany({ where: { guestSessionId: sessionId } });
+      await prisma.outletMenuItem.deleteMany({ where: { menuItemId: item.id } });
+      await prisma.menuItem.delete({ where: { id: item.id } });
+    }
   });
 
   afterAll(async () => {
