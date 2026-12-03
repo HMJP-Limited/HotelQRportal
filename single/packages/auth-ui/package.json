@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/staff-auth-theme-settings.tsx",
     "./raster-preview": "./src/use-raster-preview.ts",
-    "./brand": "./src/hotel-brand.tsx"
+    "./brand": "./src/hotel-brand.tsx",
+    "./order-chime": "./src/use-order-chime.ts"
   },
   "dependencies": {
     "@hotelqr/contracts": "workspace:*"

@@ -192,6 +192,13 @@ const phrases: Record<string, readonly [string, string]> = {
   'Feedback (optional)': ['Wetin you think (optional)', 'ملاحظات (اختياري)'],
   'Send feedback': ['Send your feedback', 'إرسال الملاحظات'],
   'Enabling…': ['E dey turn on…', 'جارٍ التفعيل…'],
+  'Order status updated': ['Your order status don change', 'تم تحديث حالة طلبك'],
+  'Enable order sounds': ['Turn on order sound', 'تفعيل صوت تحديثات الطلب'],
+  'Mute order sounds': ['Mute order sound', 'كتم صوت تحديثات الطلب'],
+  'Sound could not start. Check your browser audio settings.': [
+    'Sound no start. Check your browser sound settings.',
+    'تعذّر تشغيل الصوت. تحقّق من إعدادات الصوت في المتصفح.',
+  ],
   'Order alerts enabled': ['Order alerts don dey on', 'تم تفعيل تنبيهات الطلب'],
   'Saving feedback…': ['We dey save your feedback…', 'جارٍ حفظ الملاحظات…'],
   'Thank you for your feedback': ['Thank you for telling us', 'شكراً لملاحظاتك'],

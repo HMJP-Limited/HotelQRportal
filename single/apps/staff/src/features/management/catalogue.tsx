@@ -21,6 +21,7 @@ import {
   CheckCheck,
   ArrowUpRight,
   Grid2X2,
+  Table2,
 } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { useWorkspace } from './context.js';
@@ -101,6 +102,14 @@ function ImageEditor({ item, disabled }: { item: MenuItem; disabled: boolean }) 
 const pageSizeOptions = ['10', '20', '50', '100', 'all'];
 const pageSizeKey = 'hotelqr.staff.catalogue.pageSize';
 
+function savedLayout(): 'grid' | 'table' {
+  try {
+    return localStorage.getItem('hotelqr.staff.catalogue.layout') === 'table' ? 'table' : 'grid';
+  } catch {
+    return 'grid';
+  }
+}
+
 function savedPageSize() {
   try {
     const size = localStorage.getItem(pageSizeKey);
@@ -128,6 +137,7 @@ export function ProductCatalogue({
     [sort, setSort] = useState('recent'),
     [page, setPage] = useState(0),
     [pageSize, setPageSize] = useState(savedPageSize),
+    [layout, setLayout] = useState(savedLayout),
     [view, setView] = useState<'products' | 'bulk'>('products'),
     [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
       new URLSearchParams(window.location.search).get('product'),
@@ -220,6 +230,119 @@ export function ProductCatalogue({
   }
   const selectedProduct = allItems.find((item) => item.id === selectedProductId);
   if (!menuItems.data) return <QueryNotice query={menuItems} label="Products" />;
+  const Row = layout === 'table' ? 'tr' : 'li';
+  const Cell = layout === 'table' ? 'td' : 'div';
+  const records =
+    !selectedProduct && view === 'products' && group !== 'services'
+      ? filtered.slice(start, end).map((item) => {
+          const name = productName(item),
+            shared = item.stockBalances?.find((b) => b.locationKey === 'shared');
+          return (
+            <Row key={item.id}>
+              <Cell>
+                <div className="catalogue-product">
+                  <ProductThumbnail item={item} />
+                  <div>
+                    <h3>{name}</h3>
+                    <span className="dish-library__sku">{item.sku}</span>
+                    <small>
+                      {labelName(item.category?.nameI18n) || 'Uncategorised'}
+                      {item.brand ? ` · ${item.brand}` : ''}
+                      {item.packageSize ? ` · ${item.packageSize}` : ''}
+                    </small>
+                    <div className="dish-library__badges">
+                      <span
+                        className={`ops-badge ${item.isActive ? 'is-delivered' : 'is-pending'}`}
+                      >
+                        {item.isActive ? 'Published' : 'Hidden'}
+                      </span>
+                      {item.reviewRequired && (
+                        <span className="ops-badge is-delayed">Needs review</span>
+                      )}
+                    </div>
+                    <small>
+                      {(outlets.data ?? []).filter((o) => productAssigned(item, o.id)).length}{' '}
+                      assigned outlets
+                      {item.basePriceMinor == null
+                        ? ' · Outlet prices retained'
+                        : ' · Shared product'}
+                    </small>
+                  </div>
+                </div>
+              </Cell>
+              <Cell>
+                <dl className="dish-library__price">
+                  <div>
+                    <dt>Selling price</dt>
+                    <dd>
+                      {item.basePriceMinor == null
+                        ? 'Not set'
+                        : formatMoney(item.basePriceMinor, currentProperty.baseCurrency)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Cost price</dt>
+                    <dd>
+                      {item.costPriceMinor == null
+                        ? 'Not set'
+                        : formatMoney(item.costPriceMinor, currentProperty.baseCurrency)}
+                    </dd>
+                  </div>
+                </dl>
+              </Cell>
+              <Cell>
+                <div className="dish-library__stock">
+                  <Package aria-hidden="true" />
+                  <strong>
+                    {item.stockTracked
+                      ? `${shared ? shared.onHand - shared.reserved : 0} ${item.stockUnit ?? 'unit'} available`
+                      : 'Stock tracking off'}
+                  </strong>
+                  <small>
+                    {item.stockTracked
+                      ? `Shared stock · ${shared?.reserved ?? 0} reserved`
+                      : 'Confirm an opening count to enable tracking'}
+                  </small>
+                  {!!item.stockBalances?.filter((b) => b.locationKey !== 'shared').length && (
+                    <small>
+                      {item.stockBalances.filter((b) => b.locationKey !== 'shared').length} separate
+                      outlet balances
+                    </small>
+                  )}
+                </div>
+              </Cell>
+              {(item.reviewNote || layout === 'table') && (
+                <Cell>
+                  {item.reviewNote ? (
+                    <details className="dish-library__review">
+                      <summary>Review notes</summary>
+                      <p>{item.reviewNote}</p>
+                    </details>
+                  ) : (
+                    '—'
+                  )}
+                </Cell>
+              )}
+              <Cell className="catalogue-action-cell">
+                <div
+                  className="management-row-actions dish-library__actions"
+                  role="group"
+                  aria-label={`Actions for ${name}`}
+                >
+                  <button
+                    type="button"
+                    className="ops-button primary"
+                    disabled={metadataBlocked}
+                    onClick={() => navigateWorkspace('products', item.id)}
+                  >
+                    Open Product Studio <ArrowUpRight aria-hidden="true" />
+                  </button>
+                </div>
+              </Cell>
+            </Row>
+          );
+        })
+      : null;
   return (
     <div className="dish-library">
       <nav className="product-workspace-nav" aria-label="Product workspace views">
@@ -474,6 +597,31 @@ export function ProductCatalogue({
                   <SlidersHorizontal aria-hidden="true" /> Clear filters
                 </button>
               )}
+              <div role="group" aria-label="Product layout" className="catalogue-layout-switch">
+                {(['grid', 'table'] as const).map((next) => (
+                  <button
+                    type="button"
+                    className="ops-button"
+                    key={next}
+                    aria-pressed={layout === next}
+                    onClick={() => {
+                      setLayout(next);
+                      try {
+                        localStorage.setItem('hotelqr.staff.catalogue.layout', next);
+                      } catch {
+                        /* Current visit only. */
+                      }
+                    }}
+                  >
+                    {next === 'grid' ? (
+                      <Grid2X2 aria-hidden="true" />
+                    ) : (
+                      <Table2 aria-hidden="true" />
+                    )}
+                    {next === 'grid' ? 'Grid' : 'Table'}
+                  </button>
+                ))}
+              </div>
               <label className="catalogue-page-size">
                 Items per page
                 <select
@@ -497,102 +645,31 @@ export function ProductCatalogue({
                 </select>
               </label>
             </div>
-            <ul className="catalogue-records dish-library__records" aria-label="Product records">
-              {filtered.slice(start, end).map((item) => {
-                const name = productName(item),
-                  shared = item.stockBalances?.find((b) => b.locationKey === 'shared');
-                return (
-                  <li key={item.id}>
-                    <div className="catalogue-product">
-                      <ProductThumbnail item={item} />
-                      <div>
-                        <h3>{name}</h3>
-                        <span className="dish-library__sku">{item.sku}</span>
-                        <small>
-                          {labelName(item.category?.nameI18n) || 'Uncategorised'}
-                          {item.brand ? ` · ${item.brand}` : ''}
-                          {item.packageSize ? ` · ${item.packageSize}` : ''}
-                        </small>
-                        <div className="dish-library__badges">
-                          <span
-                            className={`ops-badge ${item.isActive ? 'is-delivered' : 'is-pending'}`}
-                          >
-                            {item.isActive ? 'Published' : 'Hidden'}
-                          </span>
-                          {item.reviewRequired && (
-                            <span className="ops-badge is-delayed">Needs review</span>
-                          )}
-                        </div>
-                        <small>
-                          {(outlets.data ?? []).filter((o) => productAssigned(item, o.id)).length}{' '}
-                          assigned outlets
-                          {item.basePriceMinor == null
-                            ? ' · Outlet prices retained'
-                            : ' · Shared product'}
-                        </small>
-                      </div>
-                    </div>
-                    <dl className="dish-library__price">
-                      <div>
-                        <dt>Selling price</dt>
-                        <dd>
-                          {item.basePriceMinor == null
-                            ? 'Not set'
-                            : formatMoney(item.basePriceMinor, currentProperty.baseCurrency)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Cost price</dt>
-                        <dd>
-                          {item.costPriceMinor == null
-                            ? 'Not set'
-                            : formatMoney(item.costPriceMinor, currentProperty.baseCurrency)}
-                        </dd>
-                      </div>
-                    </dl>
-                    <div className="dish-library__stock">
-                      <Package aria-hidden="true" />
-                      <strong>
-                        {item.stockTracked
-                          ? `${shared ? shared.onHand - shared.reserved : 0} ${item.stockUnit ?? 'unit'} available`
-                          : 'Stock tracking off'}
-                      </strong>
-                      <small>
-                        {item.stockTracked
-                          ? `Shared stock · ${shared?.reserved ?? 0} reserved`
-                          : 'Confirm an opening count to enable tracking'}
-                      </small>
-                      {!!item.stockBalances?.filter((b) => b.locationKey !== 'shared').length && (
-                        <small>
-                          {item.stockBalances.filter((b) => b.locationKey !== 'shared').length}{' '}
-                          separate outlet balances
-                        </small>
-                      )}
-                    </div>
-                    {item.reviewNote && (
-                      <details className="dish-library__review">
-                        <summary>Review notes</summary>
-                        <p>{item.reviewNote}</p>
-                      </details>
-                    )}
-                    <div
-                      className="management-row-actions dish-library__actions"
-                      role="group"
-                      aria-label={`Actions for ${name}`}
-                    >
-                      <button
-                        type="button"
-                        className="ops-button primary"
-                        disabled={metadataBlocked}
-                        onClick={() => navigateWorkspace('products', item.id)}
-                      >
-                        Open Product Studio <ArrowUpRight aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            {layout === 'table' ? (
+              <div
+                className="catalogue-table-scroll"
+                role="region"
+                aria-label="Product table"
+                tabIndex={0}
+              >
+                <table className="catalogue-table">
+                  <thead>
+                    <tr>
+                      {['Product', 'Pricing', 'Stock', 'Review notes', 'Actions'].map((label) => (
+                        <th key={label} scope="col">
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>{records}</tbody>
+                </table>
+              </div>
+            ) : (
+              <ul className="catalogue-records dish-library__records" aria-label="Product records">
+                {records}
+              </ul>
+            )}
             {!filtered.length && (
               <div className="ops-empty">
                 <SearchIcon aria-hidden="true" />

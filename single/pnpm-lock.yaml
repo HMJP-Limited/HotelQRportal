@@ -324,6 +324,9 @@ importers:
 
   apps/guest:
     dependencies:
+      '@hotelqr/auth-ui':
+        specifier: workspace:*
+        version: link:../../packages/auth-ui
       '@hotelqr/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

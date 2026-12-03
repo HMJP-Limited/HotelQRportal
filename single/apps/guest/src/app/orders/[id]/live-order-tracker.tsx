@@ -1,5 +1,6 @@
 'use client';
 
+import { useGuestOrderSounds } from '../../components/guest-order-sounds';
 import { guestText, journeyError } from '../../lib/journey-copy';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -26,6 +27,9 @@ export function LiveOrderTracker({
 }) {
   const t = guestText(language);
   const router = useRouter();
+  const sound = useGuestOrderSounds();
+  const observe = sound.observe;
+  const [statusChanged, setStatusChanged] = useState(false);
   const [status, setStatus] = useState(initialStatus);
   const [revision, setRevision] = useState(initialRevision);
   const [eta, setEta] = useState(etaSeconds);
@@ -49,6 +53,26 @@ export function LiveOrderTracker({
 
   useEffect(() => {
     let latestRevision = initialRevision;
+    let latestStatus = initialStatus;
+    let active = true;
+    let polling = false;
+    let lastSync = Date.now();
+    function applyUpdate(update: { revision?: number; status?: string; etaSeconds?: number }) {
+      if (!active || typeof update.revision !== 'number' || update.revision < latestRevision)
+        return;
+      if (update.revision > latestRevision && update.status && update.status !== latestStatus) {
+        setStatusChanged(true);
+      }
+      lastSync = Date.now();
+      latestRevision = update.revision;
+      setRevision(latestRevision);
+      if (update.status) {
+        observe({ id: orderId, revision: latestRevision, status: update.status });
+        latestStatus = update.status;
+        setStatus(update.status);
+      }
+      if (typeof update.etaSeconds === 'number') setEta(update.etaSeconds);
+    }
     const socket = io(realtimeNamespace(), {
       transports: ['websocket'],
       reconnection: true,
@@ -60,15 +84,7 @@ export function LiveOrderTracker({
         'order.subscribe',
         { orderId, sinceRevision: latestRevision },
         (response: { data?: { status?: string; revision?: number; etaSeconds?: number } }) => {
-          if (
-            typeof response.data?.revision === 'number' &&
-            response.data.revision >= latestRevision
-          ) {
-            if (response.data.status) setStatus(response.data.status);
-            if (typeof response.data.etaSeconds === 'number') setEta(response.data.etaSeconds);
-            latestRevision = response.data.revision;
-            setRevision(response.data.revision);
-          }
+          if (response?.data) applyUpdate(response.data);
         },
       );
     });
@@ -76,11 +92,7 @@ export function LiveOrderTracker({
     socket.on(
       'order.status',
       (event: { orderId: string; status: string; revision: number; etaSeconds?: number }) => {
-        if (event.orderId !== orderId || event.revision <= latestRevision) return;
-        latestRevision = event.revision;
-        setRevision(event.revision);
-        setStatus(event.status);
-        if (typeof event.etaSeconds === 'number') setEta(event.etaSeconds);
+        if (event.orderId === orderId) applyUpdate(event);
       },
     );
     socket.on('order.eta', (event: { orderId: string; etaSeconds: number }) => {
@@ -95,10 +107,37 @@ export function LiveOrderTracker({
         current.some((entry) => entry.id === message.id) ? current : [...current, message],
       );
     });
+    async function reconcileOrder() {
+      if (polling || !navigator.onLine || document.hidden) return;
+      if (['cancelled', 'voided', 'completed', 'completed_with_comp'].includes(latestStatus))
+        return;
+      if (socket.connected && Date.now() - lastSync < 60000) return;
+      polling = true;
+      try {
+        const snapshot = await guestClient<{
+          order: { id: string; revision: number };
+          status: string;
+          etaSeconds: number;
+        }>(`orders/${encodeURIComponent(orderId)}`);
+        if (snapshot.order.id === orderId)
+          applyUpdate({ ...snapshot, revision: snapshot.order.revision });
+      } catch {
+        // Retry on the next poll or socket reconnect.
+      } finally {
+        polling = false;
+      }
+    }
+    const timer = window.setInterval(reconcileOrder, 15000);
+    window.addEventListener('online', reconcileOrder);
+    document.addEventListener('visibilitychange', reconcileOrder);
     return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', reconcileOrder);
+      document.removeEventListener('visibilitychange', reconcileOrder);
       socket.disconnect();
     };
-  }, [initialRevision, orderId]);
+  }, [initialStatus, initialRevision, orderId, observe]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
@@ -110,17 +149,20 @@ export function LiveOrderTracker({
   async function enablePush() {
     try {
       setPushState(t('Enabling…'));
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') throw new Error(t('Notification permission was not granted'));
       const key = await guestClient<{ enabled: boolean; publicKey: string }>(
         'notifications/push-key',
       );
       if (!key.enabled) throw new Error(t('Push is not configured for this hotel'));
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') throw new Error(t('Notification permission was not granted'));
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: decodeKey(key.publicKey),
-      });
+      await navigator.serviceWorker.register('/sw.js');
+      const registration = await navigator.serviceWorker.ready;
+      const subscription =
+        (await registration.pushManager.getSubscription()) ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeKey(key.publicKey),
+        }));
       await guestClient('notifications/push-subscriptions', {
         method: 'POST',
         body: JSON.stringify(subscription.toJSON()),
@@ -206,6 +248,7 @@ export function LiveOrderTracker({
         <span className={`live-dot ${connected ? 'is-connected' : ''}`} />
         {connected ? t('Live updates connected') : t('Reconnecting…')}
       </div>
+      {statusChanged && <small>{t('Order status updated')}</small>}
       <strong>
         {t(
           (
@@ -254,6 +297,18 @@ export function LiveOrderTracker({
         </p>
       ) : null}
       {atDoor ? <p className="runner-alert">{t('Your runner is approaching.')}</p> : null}
+      <button
+        type="button"
+        aria-pressed={sound.enabledFor === orderId}
+        onClick={() => sound.toggle({ id: orderId, status, revision })}
+      >
+        {t(sound.enabledFor === orderId ? 'Mute order sounds' : 'Enable order sounds')}
+      </button>
+      {sound.failed && (
+        <small role="status">
+          {t('Sound could not start. Check your browser audio settings.')}
+        </small>
+      )}
       {pushAvailable ? (
         <button type="button" onClick={enablePush}>
           {t('Enable order alerts')}{' '}

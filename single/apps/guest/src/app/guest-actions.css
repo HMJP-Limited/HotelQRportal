@@ -183,3 +183,23 @@ main[data-guest-action-docked] > .guest-action-scroll {
     background: color-mix(in srgb, currentColor 20%, transparent);
   }
 }
+.guest-order-update {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0.7rem 1rem;
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+.guest-order-update a,
+.guest-order-update button {
+  color: inherit;
+}
+.guest-order-update button {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+}

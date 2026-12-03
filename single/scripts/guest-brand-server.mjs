@@ -102,7 +102,29 @@ const server = createServer((req, res) => {
       items: [],
       context,
     };
-  else if (req.url === '/api/v1/cart')
+  else if (req.url === '/api/v1/orders/99999999-9999-4999-8999-999999999999') {
+    body = {
+      order: {
+        id: '99999999-9999-4999-8999-999999999999',
+        number: 'TEST-1',
+        revision: 1,
+        status: 'placed',
+        currency: 'NGN',
+        scheduledFor: null,
+        items: [],
+        totalsMinor: {
+          itemsSubtotal: '100',
+          ofWhichVat: '0',
+          serviceCharge: '0',
+          gratuity: null,
+          total: '100',
+        },
+      },
+      firs: null,
+      status: 'placed',
+      etaSeconds: 0,
+    };
+  } else if (req.url === '/api/v1/cart')
     body = {
       cartId: outletId,
       currency: 'NGN',

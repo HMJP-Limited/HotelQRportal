@@ -659,3 +659,60 @@
     grid-row: 1 / span 2;
   }
 }
+
+.catalogue-layout-switch {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.dish-library .catalogue-layout-switch button[aria-pressed='true'] {
+  background: var(--staff-brand);
+  border-color: var(--staff-brand);
+  color: var(--staff-on-brand);
+}
+.dish-library .catalogue-page-size {
+  margin-inline-start: 0;
+}
+.catalogue-action-cell {
+  margin-top: auto;
+}
+.catalogue-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+}
+.catalogue-table {
+  width: 100%;
+  min-width: 48rem;
+  border-collapse: collapse;
+  color: var(--staff-ink);
+  background: var(--staff-paper);
+}
+.catalogue-table th,
+.catalogue-table td {
+  text-align: start;
+  vertical-align: top;
+  padding: 12px;
+  border-bottom: 1px solid var(--staff-line);
+}
+.catalogue-table th {
+  background: var(--staff-subtle);
+}
+.catalogue-table th:first-child {
+  width: 32%;
+}
+.catalogue-table tr:last-child td {
+  border-bottom: 0;
+}
+.dish-library .catalogue-table .dish-library__price {
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+}
+.dish-library .catalogue-table .dish-library__stock {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}

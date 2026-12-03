@@ -23,6 +23,8 @@ export interface AlertOrder {
   outletId?: string;
   sla?: string;
   placedAt?: string;
+  kdsNotifiedAt?: string | null;
+  releaseAt?: string | null;
   readyAt?: string | null;
   scheduledFor?: string | null;
 }

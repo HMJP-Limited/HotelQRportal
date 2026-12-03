@@ -181,6 +181,34 @@ test('product grid pages through filtered items and remembers the chosen size', 
   );
 });
 
+test('grid and table retain the same filtered page and remember the layout', async ({ page }) => {
+  await groupedFixture(page);
+  await page.goto('/management/catalogue/blue');
+  await page.getByLabel('Items per page').selectOption('10');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  const names = await page.locator('.catalogue-records h3').allTextContents();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const table = page.getByRole('table');
+  await expect(table.locator('tbody tr')).toHaveCount(10);
+  expect(await table.locator('h3').allTextContents()).toEqual(names);
+  await page.getByLabel('Items per page').selectOption('all');
+  await expect(table.locator('tbody tr')).toHaveCount(143);
+  await page.getByLabel('Search products').fill('Oatmeal');
+  await expect(table.locator('tbody tr')).toHaveCount(2);
+  await table.getByRole('button', { name: 'Open Product Studio' }).first().click();
+  await page.getByRole('button', { name: 'All products', exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+  await page.getByRole('button', { name: 'Grid', exact: true }).click();
+  await expect(page.locator('.catalogue-records > li')).toHaveCount(143);
+});
+
 test('editing a product SKU and cost preserves its imported menu membership', async ({ page }) => {
   const f = await groupedFixture(page);
   await page.goto('/management/catalogue/red');

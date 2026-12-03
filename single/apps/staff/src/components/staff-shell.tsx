@@ -506,6 +506,22 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                 </>
               ) : (
                 <>
+                  {alerts.canHearOrders && (
+                    <div className="staff-alert-toolbar">
+                      <button
+                        type="button"
+                        aria-pressed={alerts.sound.enabled}
+                        onClick={() => void alerts.sound.toggle()}
+                      >
+                        {alerts.sound.enabled ? 'Mute new order sound' : 'Enable new order sound'}
+                      </button>
+                      {alerts.sound.failed && (
+                        <small role="status">
+                          Sound could not start. Check this browser’s audio settings and try again.
+                        </small>
+                      )}
+                    </div>
+                  )}
                   <div className="staff-alert-toolbar">
                     <span>{alerts.unread} unread</span>
                     <button

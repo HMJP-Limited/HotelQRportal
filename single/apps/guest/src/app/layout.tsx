@@ -10,6 +10,7 @@ import { WebVitalsReporter } from './web-vitals-reporter';
 import { guestPropertyContext } from './lib/api';
 import { guestBrandContext } from './lib/brand-context';
 import { guestPublicBrandFor, guestPublicAppearance } from './lib/public-branding';
+import { GuestOrderSounds } from './components/guest-order-sounds';
 import { PwaRegistrar } from './pwa-registrar';
 import './guest-designs.css';
 import './guest-entry.css';
@@ -114,7 +115,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <a href="/designs/hotel">Use hotel design</a>
           </aside>
         ) : null}
-        {children}
+        <GuestOrderSounds language={context?.locale ?? appearance?.locale ?? 'en'}>
+          {children}
+        </GuestOrderSounds>
         <WebVitalsReporter />
       </body>
     </html>

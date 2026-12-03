@@ -21,6 +21,12 @@ for (const theme of STAFF_PORTAL_THEMES) {
       expect(overflow).toBe(false);
       if (width === 1440) expect(columns).toBeGreaterThan(1);
       if (width === 320) expect(columns).toBe(1);
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(45);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      await page.getByRole('button', { name: 'Grid', exact: true }).click();
     }
   });
 }

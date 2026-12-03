@@ -12,6 +12,7 @@
     "clean": "rimraf .next coverage"
   },
   "dependencies": {
+    "@hotelqr/auth-ui": "workspace:*",
     "@hotelqr/contracts": "workspace:*",
     "@tanstack/react-query": "^5.59.0",
     "next": "15.5.28",

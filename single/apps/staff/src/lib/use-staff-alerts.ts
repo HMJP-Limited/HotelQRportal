@@ -1,5 +1,7 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useOrderChime } from '@hotelqr/auth-ui/order-chime';
+import { connectStaffRealtime } from './realtime.js';
 import { api } from './api.js';
 import type { StaffIdentity } from './auth.js';
 import { hasStaffRole, isHotelOwner } from './staff-navigation.js';
@@ -14,6 +16,7 @@ import {
 } from './staff-alerts.js';
 
 export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets: AlertOutlet[]) {
+  const sound = useOrderChime();
   const propertyWide =
     isHotelOwner(user) ||
     user.roles.some(
@@ -33,6 +36,7 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
     enabled: Boolean(propertyId && propertyWide),
     staleTime: 15_000,
     refetchInterval: 30_000,
+    refetchIntervalInBackground: sound.enabled,
     refetchOnWindowFocus: true,
     retry: 1,
   });
@@ -65,11 +69,71 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
           `/api/v1/staff/outlet/${outlet.id}/${kind === 'kds' ? 'kds' : 'ready-queue'}`,
         ),
       staleTime: 15_000,
-      refetchInterval: 30_000,
+      refetchInterval: sound.enabled && kind === 'kds' ? 10000 : 30000,
+      refetchIntervalInBackground: sound.enabled && kind === 'kds',
       refetchOnWindowFocus: true,
       retry: 1,
     })),
   });
+  const client = useQueryClient();
+  const kitchenOutletIds = (
+    propertyWide
+      ? outlets.map((o) => o.id)
+      : targets.filter((t) => t.kind === 'kds').map((t) => t.outlet.id)
+  )
+    .sort()
+    .join(',');
+  const soundWindow = useRef({ since: 0, ids: new Set<string>() });
+  const playOnce = useCallback(
+    (id: string) => {
+      const { ids } = soundWindow.current;
+      if (ids.has(id)) return;
+      ids.add(id);
+      if (ids.size > 2000) ids.delete(ids.values().next().value!);
+      sound.play();
+    },
+    [sound.play],
+  );
+  useEffect(() => {
+    if (!sound.enabled || !kitchenOutletIds) return;
+    soundWindow.current = { since: Date.now(), ids: new Set() };
+    const allowed = new Set(kitchenOutletIds.split(','));
+    const socket = connectStaffRealtime();
+    socket.on('order.new', (order: AlertOrder) => {
+      if (!order?.id || !order.outletId || !allowed.has(order.outletId)) return;
+      if (propertyWide) playOnce(order.id);
+      void client.invalidateQueries({ queryKey: ['kds', order.outletId] });
+      void client.invalidateQueries({ queryKey: ['dashboard-live', user.id, propertyId] });
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [sound.enabled, kitchenOutletIds, client, propertyId, user.id, propertyWide, playOnce]);
+  // The same scoped queues cover staff working in polling mode. A newly opened
+  // workspace never rings for the backlog, and a socket event wins only once.
+  useEffect(() => {
+    if (!sound.enabled || !kitchenOutletIds) return;
+    const allowed = new Set(kitchenOutletIds.split(','));
+    const inspect = (order: AlertOrder) => {
+      if (
+        ['placed', 'accepted', 'preparing'].includes(order.status) &&
+        Math.max(
+          ...[order.placedAt, order.kdsNotifiedAt, order.releaseAt].map((time) =>
+            time ? Date.parse(time) || 0 : 0,
+          ),
+        ) >= Math.max(soundWindow.current.since, Date.now() - 90_000)
+      )
+        playOnce(order.id);
+    };
+    if (propertyWide) {
+      for (const order of board.data?.activeOrders ?? [])
+        if (allowed.has(order.outletId)) inspect(order);
+    } else {
+      queues.forEach((q, index) => {
+        if (targets[index]?.kind === 'kds') q.data?.forEach(inspect);
+      });
+    }
+  }, [sound.enabled, kitchenOutletIds, board.data, propertyWide, queues, targets, playOnce]);
   const alerts: StaffAlert[] = [];
   if (propertyWide)
     for (const order of board.data?.activeOrders ?? []) {
@@ -123,6 +187,8 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
   const queries = propertyWide && propertyId ? [board] : queues;
   return {
     alerts: sorted,
+    canHearOrders: Boolean(kitchenOutletIds),
+    sound,
     unread: sorted.filter((a) => !readIds.includes(a.id)).length,
     isRead: (id: string) => readIds.includes(id),
     markRead,
