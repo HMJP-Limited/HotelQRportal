@@ -17,7 +17,7 @@ function RootLayout() {
   }, [publicPage, pathname]);
   if (publicPage) return <Outlet />;
   return (
-    <StaffShell user={user}>
+    <StaffShell key={user.id} user={user}>
       <Outlet />
     </StaffShell>
   );

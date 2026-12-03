@@ -34,27 +34,36 @@ export function useOrderChime() {
     }
   }, []);
   useEffect(() => close, [close]);
-  async function toggle() {
+  const stop = useCallback(() => {
+    close();
+    setEnabled(false);
     setFailed(false);
-    if (audio.current?.state === 'running') {
-      close();
-      setEnabled(false);
-      return;
-    }
-    try {
-      const context = audio.current ?? new AudioContext();
-      audio.current = context;
-      context.onstatechange = () => setEnabled(context.state === 'running');
-      await context.resume();
-      if (audio.current === context) {
-        setEnabled(context.state === 'running');
-        play();
+  }, [close]);
+  const start = useCallback(
+    async (preview = false) => {
+      setFailed(false);
+      let context: AudioContext | null = null;
+      try {
+        context = audio.current ?? new AudioContext();
+        audio.current = context;
+        context.onstatechange = () => setEnabled(audio.current?.state === 'running');
+        if (context.state !== 'running') await context.resume();
+        if (audio.current === context) {
+          setEnabled(context.state === 'running');
+          if (preview) play();
+        }
+      } catch {
+        if (audio.current !== context) return;
+        close();
+        setEnabled(false);
+        setFailed(true);
       }
-    } catch {
-      close();
-      setEnabled(false);
-      setFailed(true);
-    }
+    },
+    [close, play],
+  );
+  async function toggle() {
+    if (audio.current?.state === 'running') stop();
+    else await start(true);
   }
-  return { enabled, failed, toggle, play };
+  return { enabled, failed, toggle, play, start, stop };
 }

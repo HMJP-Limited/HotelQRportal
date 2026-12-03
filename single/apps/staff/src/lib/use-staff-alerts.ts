@@ -1,6 +1,6 @@
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useOrderChime } from '@hotelqr/auth-ui/order-chime';
+import { useStaffOrderSound } from './use-staff-order-sound.js';
 import { connectStaffRealtime } from './realtime.js';
 import { api } from './api.js';
 import type { StaffIdentity } from './auth.js';
@@ -16,7 +16,7 @@ import {
 } from './staff-alerts.js';
 
 export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets: AlertOutlet[]) {
-  const sound = useOrderChime();
+  const sound = useStaffOrderSound(user.id);
   const propertyWide =
     isHotelOwner(user) ||
     user.roles.some(

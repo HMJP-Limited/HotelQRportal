@@ -62,3 +62,31 @@ test('bar polling skips the existing queue and only rings once for a newly visib
   await expect(refresh).toBeEnabled();
   expect(await sound.notes()).toBe(4);
 });
+
+test('new order sound restores silently after refresh and remembers mute', async ({ page }) => {
+  await fixture(page);
+  const sound = await soundFixture(page);
+  await page.goto('/management/dishes');
+  const bell = page.getByRole('button', { name: /^Notifications/ });
+  await bell.click();
+  await page.getByRole('button', { name: 'Enable new order sound' }).click();
+  await expect.poll(sound.notes).toBe(2);
+
+  await page.reload();
+  await bell.click();
+  const mute = page.getByRole('button', { name: 'Mute new order sound' });
+  await expect(mute).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('New order sound enabled', { exact: true })).toBeVisible();
+  expect(await sound.notes()).toBe(0);
+  await sound.emit('order.new', { id: 'after-refresh', outletId });
+  await expect.poll(sound.notes).toBe(2);
+
+  await mute.click();
+  await page.reload();
+  await bell.click();
+  await expect(page.getByRole('button', { name: 'Enable new order sound' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  expect(await sound.notes()).toBe(0);
+});
