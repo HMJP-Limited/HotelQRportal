@@ -76,11 +76,12 @@ export class TillController {
   async dashboard(
     @Param('outletId', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
-    @Query('number') number?: string,
+    @Query('number') rawNumber?: unknown,
     @Query('cursor') cursor?: string,
   ) {
-    if (number !== undefined && typeof number !== 'string')
-      throw new BadRequestException('Order number must be a single text value.');
+    const filter = z.string().optional().safeParse(rawNumber);
+    if (!filter.success) throw new BadRequestException('Order number must be a single text value.');
+    const searchNumber = filter.data?.substring(0, 80);
     if (cursor !== undefined && !z.string().uuid().safeParse(cursor).success)
       throw new BadRequestException('Enter a valid order cursor.');
     const outlet = await this.outlet(id, actor);
@@ -110,7 +111,7 @@ export class TillController {
         ...(legacy?.closedAt
           ? { OR: [{ deliveredAt: null }, { deliveredAt: { gt: legacy.closedAt } }] }
           : {}),
-        ...(number ? { number: { contains: number.slice(0, 80), mode: 'insensitive' } } : {}),
+        ...(searchNumber ? { number: { contains: searchNumber, mode: 'insensitive' } } : {}),
       },
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: 41,

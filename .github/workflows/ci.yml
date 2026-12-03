@@ -206,6 +206,9 @@ jobs:
       GUEST_ORIGIN: https://hotelqr-ci-guest:3443
       API_URL: http://hotelqr-ci-api:3001
       E2E_GUEST_BASE_URL: https://hotelqr-ci-guest:3443
+      E2E_OWNER_BASE_URL: https://hotelqr-ci-owner:3443
+      STAFF_PUBLIC_ORIGIN: https://hotelqr-ci-staff:3443
+      SUPERADMIN_PUBLIC_ORIGIN: https://hotelqr-ci-owner:3443
       E2E_STAFF_BASE_URL: https://hotelqr-ci-staff:3443
       E2E_ALLOW_INSECURE_TLS: "true"
       HOST: 0.0.0.0
@@ -215,7 +218,7 @@ jobs:
       - name: Register named CI service domains
         run: |
           runner_ip=$(hostname -I | awk '{print $1}')
-          echo "$runner_ip hotelqr-ci-postgres hotelqr-ci-valkey hotelqr-ci-api hotelqr-ci-guest hotelqr-ci-staff hotelqr-ci-edge" | sudo tee -a /etc/hosts >/dev/null
+          echo "$runner_ip hotelqr-ci-postgres hotelqr-ci-valkey hotelqr-ci-api hotelqr-ci-guest hotelqr-ci-staff hotelqr-ci-owner hotelqr-ci-edge" | sudo tee -a /etc/hosts >/dev/null
       - uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -228,16 +231,17 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm --filter @hotelqr/api exec prisma migrate deploy --schema prisma/schema.prisma
-      - run: pnpm --filter @hotelqr/api bootstrap:admin
       - name: Create menu performance fixture
         run: |
           menu_url=$(pnpm --filter @hotelqr/api --silent seed:performance | tail -n 1)
           echo "LHCI_MENU_URL=$menu_url" >> "$GITHUB_ENV"
+      - run: pnpm --filter @hotelqr/api bootstrap:admin
       - name: Start guest and API
         run: |
           nohup pnpm --filter @hotelqr/api start > /tmp/hotelqr-api.log 2>&1 &
           nohup pnpm --filter @hotelqr/guest start > /tmp/hotelqr-guest.log 2>&1 &
           nohup pnpm --filter @hotelqr/staff preview --host 0.0.0.0 > /tmp/hotelqr-staff.log 2>&1 &
+          nohup pnpm --filter @hotelqr/superadmin exec vite preview --host 0.0.0.0 --port 3003 > /tmp/hotelqr-owner.log 2>&1 &
           attempts=0
           until curl --fail --silent http://hotelqr-ci-api:3001/health/ready >/dev/null && \
                 curl --fail --silent http://hotelqr-ci-guest:3000/ >/dev/null && \
@@ -253,8 +257,10 @@ jobs:
         run: |
           docker build --target edge-builder --tag hotelqr/edge-builder:ci .
           docker run --detach --name hotelqr-browser-edge \
+            --add-host api:host-gateway \
             --add-host guest:host-gateway \
             --add-host staff:host-gateway \
+            --add-host owner:host-gateway \
             --publish 3443:443 \
             --volume "$PWD/config/security/Caddyfile.browser-ci:/etc/caddy/Caddyfile:ro" \
             hotelqr/edge-builder:ci \

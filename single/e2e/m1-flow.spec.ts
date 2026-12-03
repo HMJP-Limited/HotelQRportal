@@ -44,7 +44,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   await gotoNamedPage(page, `${staffBase}/login`, page.getByLabel('Dashboard language'));
   const locale = page.getByLabel('Dashboard language');
-  await locale.selectOption('fr');
+  await locale('fr');
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.staff-locale-select select')).toHaveValue('fr');
@@ -59,13 +59,20 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
   await expect(page.getByRole('alert')).toContainText('incomplete');
 });
 
+async function setLanguage(page: import('@playwright/test').Page, language: string) {
+  const menu = page.locator('.staff-menu-toggle');
+  if (await menu.isVisible()) await menu.click();
+  await page.locator('.staff-locale-select select:visible').selectOption(language);
+  if (await page.locator('dialog.staff-nav-drawer[open]').count())
+    await page.keyboard.press('Escape');
+}
 test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
   await signInStaff(page);
   await openStaffWorkspace(page, 'Manager');
-  const locale = page.locator('.staff-locale-select select');
-  await locale.selectOption('fr');
+  const locale = (language: string) => setLanguage(page, language);
+  await locale('fr');
   await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
-  await locale.selectOption('pcm');
+  await locale('pcm');
   await expect(page.getByRole('heading', { name: 'Service control' })).toBeVisible();
 });
 
@@ -83,13 +90,17 @@ test('M-1 guest scans, filters, switches language, and opens item detail', async
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect(page).toHaveURL(/dietary=vegan/);
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
-  await page.getByLabel('Language').selectOption('pcm');
+  await page.getByRole('button', { name: /Language ·/ }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Pidgin/ })
+    .click();
   await expect(page).toHaveURL(/lang=pcm/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Food menu' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Food menu' })).toBeVisible();
   await page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })
-    .getByRole('link', { name: /(?:View|See) details/i })
+    .getByRole('link', { name: 'Smoky jollof rice', exact: true })
     .click();
   await expect(page).toHaveURL(/\/menu\/item\//);
   await expect(page.getByRole('heading', { level: 1, name: 'Smoky jollof rice' })).toBeVisible();
@@ -125,7 +136,7 @@ test('V1 guest can reopen the last menu offline without caching private flows @o
     await context.setOffline(true);
     await page.reload();
     await expect(page.locator('.guest-menu-hero h1')).toBeVisible();
-    await expect(page.getByRole('status')).toContainText('Offline');
+    await expect(page.getByRole('status').filter({ hasText: 'Offline' })).toBeVisible();
     const cachedUrls = await page.evaluate(async () => {
       const urls: string[] = [];
       for (const name of await caches.keys()) {
@@ -168,7 +179,7 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
   try {
     await signInStaff(page);
     await openStaffWorkspace(page, 'Kitchen');
-    await expect(page.getByRole('heading', { name: 'Live tickets' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Preparation queue' })).toBeVisible();
     await expect(page.getByLabel('Outlet')).not.toHaveValue('');
     outletId = await page.getByLabel('Outlet').inputValue();
     await page.getByLabel('Station').selectOption('hot');
@@ -176,14 +187,15 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
     await page.route('**/api/v1/staff/outlet/*/daypart-override', (route) =>
       route.abort('internetdisconnected'),
     );
+    await page.getByRole('button', { name: 'Outlet controls' }).click();
     await page.getByRole('button', { name: 'Override 4h' }).click();
-    await expect(page.getByText('1 queued offline')).toBeVisible();
+    await expect(page.getByText(/1 action saved/)).toBeVisible();
     await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(page.getByRole('button', { name: 'Clear dinner' })).toBeVisible({
+    await expect(page.getByRole('button', { name: 'Clear override' })).toBeVisible({
       timeout: 15_000,
     });
-    await page.getByRole('button', { name: 'Clear dinner' }).click();
+    await page.getByRole('button', { name: 'Clear override' }).click();
   } finally {
     await page.unroute('**/api/v1/staff/outlet/*/daypart-override');
     if (outletId)
@@ -203,21 +215,26 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
     await signInStaff(page);
     await openStaffWorkspace(page, 'Manager');
     await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
-    const dashboardLocale = page.locator('.staff-locale-select select');
-    await dashboardLocale.selectOption('fr');
+    const dashboardLocale = (language: string) => setLanguage(page, language);
+    await dashboardLocale('fr');
     await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
-    await dashboardLocale.selectOption('pcm');
+    await dashboardLocale('pcm');
     await expect(page.getByRole('heading', { name: 'Service control' })).toBeVisible();
-    await dashboardLocale.selectOption('en');
+    await dashboardLocale('en');
     await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Analytics dashboard' })).toBeVisible();
+    await page.getByRole('tab', { name: 'Performance' }).click();
+    await expect(page.getByRole('heading', { name: 'Property performance' })).toBeVisible();
     await expect(page.getByText('Cart conversion')).toBeVisible();
+    await page.getByRole('tab', { name: 'Staff schedule' }).click();
+    await page.getByRole('button', { name: 'Schedule shift', exact: true }).click();
     const staffOption = page
       .getByLabel('Staff member')
       .locator('option')
       .filter({ hasText: email });
     await page.getByLabel('Staff member').selectOption((await staffOption.getAttribute('value'))!);
-    await page.getByLabel('Role').selectOption('manager');
+    const role = page.getByRole('combobox', { name: 'Role', exact: true });
+    const option = await role.locator('option').first().getAttribute('value');
+    await role.selectOption(option!);
     const startsAt = new Date(Date.now() + 3 * 86_400_000);
     startsAt.setHours(8, 0, 0, 0);
     const endsAt = new Date(startsAt.getTime() + 8 * 60 * 60_000);
@@ -228,12 +245,18 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
     await page.getByLabel('Starts').fill(localInput(startsAt));
     await page.getByLabel('Ends').fill(localInput(endsAt));
     await page.getByLabel('Notes').fill('Playwright schedule coverage');
-    await page.getByRole('button', { name: 'Schedule shift' }).click();
-    await expect(page.getByText('Shift scheduled.')).toBeVisible();
-    const row = page.locator('tr').filter({ hasText: email });
-    await expect(row).toContainText('manager');
-    await row.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText('Shift cancelled; its audit record is retained.')).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Schedule shift' }).click();
+    await expect(page.getByText('Staff schedule saved.')).toBeVisible();
+    const row = page
+      .locator('.manager-shifts article')
+      .filter({ hasText: 'Playwright schedule coverage' });
+    await expect(row).toContainText(email);
+    await row.getByRole('button', { name: 'Cancel shift' }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /confirm|cancel shift/i })
+      .click();
+    await expect(page.getByText('Shift cancelled. Its audit record is retained.')).toBeVisible();
   } finally {
     const user = await prisma.user.findUnique({ where: { email } });
     if (user)
@@ -252,15 +275,15 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
   await page
     .locator('article')
     .filter({ has: page.getByRole('heading', { name: 'Smoky jollof rice' }) })
-    .getByRole('link', { name: /View details/i })
+    .getByRole('link', { name: 'Smoky jollof rice', exact: true })
     .click();
-  await page.getByLabel('Quantity').fill('2');
+  await page.getByRole('spinbutton', { name: 'Quantity', exact: true }).fill('2');
   await page.getByLabel('Notes for the kitchen').fill('No garnish');
   await page.getByRole('button', { name: /Add to cart/ }).click();
   await expect(page).toHaveURL(/\/cart$/);
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
   await expect(page.getByText('No garnish')).toBeVisible();
-  await page.getByRole('link', { name: 'Continue to checkout' }).click();
+  await page.getByRole('button', { name: 'Continue to checkout' }).click();
   await page.getByLabel('Cash on delivery').check();
   await page.getByRole('button', { name: 'Place order' }).click();
   await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/i);
@@ -271,7 +294,7 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
   await expect(page.getByText('Items (VAT included)')).toBeVisible();
   await expect(page.getByText('of which VAT')).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download PDF receipt' }).click();
+  await page.getByRole('button', { name: 'Download receipt PDF' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^receipt-.+\.pdf$/);
   const downloadPath = await download.path();

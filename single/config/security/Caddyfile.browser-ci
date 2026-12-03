@@ -7,10 +7,20 @@
 # secure-context APIs are exercised on the same named domains used by CI.
 https://hotelqr-ci-guest {
 	tls internal
-	reverse_proxy {$GUEST_UPSTREAM:guest:3000}
+	handle /socket.io/* {
+		reverse_proxy {$API_UPSTREAM:api:3001}
+	}
+	handle {
+		reverse_proxy {$GUEST_UPSTREAM:guest:3000}
+	}
 }
 
 https://hotelqr-ci-staff {
 	tls internal
 	reverse_proxy {$STAFF_UPSTREAM:staff:3002}
+}
+
+https://hotelqr-ci-owner {
+	tls internal
+	reverse_proxy {$OWNER_UPSTREAM:owner:3003}
 }

@@ -71,8 +71,16 @@ for (const design of STAFF_PORTAL_THEMES) {
         else await expect(page.locator('.staff-sidebar')).toBeHidden();
         await fits();
       }
+      if (!desktop) {
+        await page.getByRole('button', { name: 'Menu', exact: true }).click();
+        const drawer = page.getByRole('dialog', { name: 'Staff navigation' });
+        await expect(drawer).toHaveCSS('width', '320px');
+        await drawer.getByRole('button', { name: 'Close navigation' }).click();
+      }
       await page.getByRole('button', { name: /Palm Court/ }).click();
-      await page.getByRole('combobox', { name: 'Destination', exact: true }).selectOption('table/4');
+      await page
+        .getByRole('combobox', { name: 'Destination', exact: true })
+        .selectOption('table/4');
       await page.getByRole('button', { name: 'Next products' }).click();
       await page.getByLabel('Search products').fill('Dish 6');
       await page.getByRole('button', { name: /Dish 6/ }).click();

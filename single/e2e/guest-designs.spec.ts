@@ -1,3 +1,4 @@
+import { signInOwner } from './support/owner-auth.js';
 import { expect as baseExpect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdir } from 'node:fs/promises';
@@ -14,7 +15,7 @@ const designs = [
   'mosaic',
   'resort',
 ] as const;
-import { fixtureStaffMfaCode, signInStaff } from './support/staff-auth.js';
+import { signInStaff } from './support/staff-auth.js';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -37,14 +38,24 @@ test('all ten admin designs persist through a real guest order, photos, totals a
     route.fulfill({ path: 'e2e/fixtures/guest-designs/jollof.jpg', contentType: 'image/jpeg' }),
   );
   await signInStaff(page);
-  await page.getByRole('link', { name: 'Catalog & QR', exact: true }).click();
-  const editor = page.locator('#guest-ordering-design');
-  await expect(editor.getByRole('heading', { name: 'Customer ordering design' })).toBeVisible();
-  const photoRow = page.getByRole('row').filter({ hasText: 'PERF-JOLLOF' }).first();
-  await photoRow.getByLabel(/Photo URL/).fill(photoUrl);
-  await photoRow.getByRole('button', { name: 'Save photo' }).click();
-  await expect(photoRow.locator('img')).toHaveAttribute('src', photoUrl);
-  const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const owner = await page.context().newPage();
+  await signInOwner(owner);
+  await owner.goto(`${process.env.E2E_OWNER_BASE_URL}/settings/guest-ordering`);
+  const editor = owner.locator('#guest-ordering-design');
+  await owner.getByRole('button', { name: 'Edit photo for Smoky jollof rice' }).click();
+  const photoDialog = owner.getByRole('dialog', { name: 'Edit dish photo' });
+  const imageField = photoDialog.getByLabel('Photo URL for Smoky jollof rice');
+  if ((await imageField.inputValue()) === photoUrl) {
+    await photoDialog.getByRole('button', { name: 'Cancel' }).click();
+  } else {
+    await imageField.fill(photoUrl);
+    await photoDialog.getByRole('button', { name: 'Save photo' }).click();
+  }
+  await expect(photoDialog).toBeHidden();
+  const guest = await browser.newContext({
+    ignoreHTTPSErrors: process.env.E2E_ALLOW_INSECURE_TLS === 'true',
+    viewport: { width: 390, height: 844 },
+  });
   await guest.route(photoUrl, (route) =>
     route.fulfill({ path: 'e2e/fixtures/guest-designs/jollof.jpg', contentType: 'image/jpeg' }),
   );
@@ -55,7 +66,7 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         await editor.locator(`input[name="guest-design"][value="${design}"]`).check();
         await editor.getByLabel('Colours', { exact: true }).selectOption('preset');
         await editor.getByLabel('Welcome heading', { exact: true }).fill(`Welcome · ${design}`);
-        const save = page.waitForResponse(
+        const save = owner.waitForResponse(
           (response) =>
             response.url().endsWith('/guest-experience') && response.request().method() === 'PUT',
         );
@@ -98,7 +109,7 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         expect(
           await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         ).toBe(true);
-        await customer.getByRole('link', { name: /View details/ }).click();
+        await customer.locator('.menu-card__photo-link').click();
         await expect(customer.locator('.item-hero img')).toHaveAttribute('src', photoUrl);
         await customer.getByLabel('Notes for the kitchen').fill(`Design ${design} · no garnish`);
         await customer.getByRole('button', { name: /Add to cart/ }).click();
@@ -107,8 +118,8 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         await customer.getByRole('button', { name: 'Increase Smoky jollof rice' }).click();
         await expect(customer.locator('output')).toHaveText('2');
         const total = await customer.locator('.total-row dd').innerText();
-        await customer.getByRole('link', { name: 'Continue to checkout' }).click();
-        await expect(customer.locator('.total-row dd')).toHaveText(total);
+        await customer.getByRole('button', { name: 'Continue to checkout' }).click();
+        await expect(customer.locator('.checkout-total strong')).toHaveText(total);
         await expect(customer.locator('.checkout-summary img')).toHaveAttribute('src', photoUrl);
         await customer.getByRole('radio', { name: 'Cash on delivery', exact: true }).check();
         await customer.getByRole('button', { name: /^Place order · / }).click();
@@ -165,7 +176,8 @@ test('all ten admin designs persist through a real guest order, photos, totals a
     await customer.reload();
     await expect(customer.locator('html')).toHaveAttribute('data-guest-design', 'resort');
     if (process.env.E2E_GUEST_ARABIC === 'true') {
-      await customer.getByLabel('Language', { exact: true }).selectOption('ar');
+      await customer.getByRole('button', { name: /Language ·/ }).click();
+      await customer.getByRole('dialog').locator('button:has([lang=ar])').click();
       await expect(customer.locator('html')).toHaveAttribute('dir', 'rtl');
       expect(
         await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -225,21 +237,8 @@ test('Hotel Super Admin can use the shared design editor and manage dish photos'
   );
   test.setTimeout(120_000);
   await signInStaff(page);
-  await page.goto(`${process.env.E2E_OWNER_BASE_URL}/login`);
-  await page.getByLabel('Owner email', { exact: true }).fill(process.env.BOOTSTRAP_ADMIN_EMAIL!);
-  await page.getByLabel('Password', { exact: true }).fill(process.env.BOOTSTRAP_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Continue securely', exact: true }).click();
-  await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
-  await page
-    .locator('input[name="mfaCode"]')
-    .fill(
-      await fixtureStaffMfaCode(
-        process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL!,
-        process.env.BOOTSTRAP_ADMIN_EMAIL!,
-      ),
-    );
-  await page.getByRole('button', { name: 'Continue securely', exact: true }).click();
-  await page.getByRole('button', { name: 'Hotel configuration', exact: true }).click();
+  await signInOwner(page);
+  await page.goto(`${process.env.E2E_OWNER_BASE_URL}/settings/guest-ordering`);
   const editor = page.locator('#guest-ordering-design');
   await expect(editor.locator('input[name="guest-design"]')).toHaveCount(10);
   await editor.locator('input[value="boutique"]').check();
@@ -247,16 +246,14 @@ test('Hotel Super Admin can use the shared design editor and manage dish photos'
   await expect(editor.getByRole('status')).toContainText('Guest design saved');
   await page.reload();
   await expect(editor.locator('input[value="boutique"]')).toBeChecked();
-  await page.getByText('Manage dish photos', { exact: true }).click();
-  const photo = page.getByLabel('Photo URL for Smoky jollof rice', { exact: true });
+  await page.getByRole('button', { name: 'Edit photo for Smoky jollof rice' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit dish photo' });
+  const photo = dialog.getByLabel('Photo URL for Smoky jollof rice', { exact: true });
   await expect(photo).toHaveValue(photoUrl);
   await photo.fill('');
-  await photo
-    .locator('..')
-    .locator('..')
-    .getByRole('button', { name: 'Save photo', exact: true })
-    .click();
-  await expect(page.locator('.owner-menu-photos').getByText('No photo configured')).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Save photo' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/No photo configured/)).toHaveCount(3);
   if (process.env.E2E_DESIGN_SCREENSHOTS)
     await editor.screenshot({
       scale: 'css',

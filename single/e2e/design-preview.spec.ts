@@ -1,6 +1,7 @@
+import { signInOwner } from './support/owner-auth.js';
 import { test, expect as baseExpect } from '@playwright/test';
 import { PrismaClient } from '@prisma/client';
-import { fixtureStaffMfaCode, signInStaff } from './support/staff-auth.js';
+import { signInStaff } from './support/staff-auth.js';
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 const designs = [
@@ -29,24 +30,8 @@ test('live design gallery preserves hotel settings through ten complete ordering
   if (!process.env.E2E_MENU_URL || !process.env.E2E_OWNER_BASE_URL)
     throw new Error('Fixture guest QR and owner origins are required');
   await signInStaff(page);
-  await page.goto(`${process.env.E2E_OWNER_BASE_URL}/login`);
-  await page.locator('input[name="email"]').fill(process.env.BOOTSTRAP_ADMIN_EMAIL!);
-  await page.locator('input[name="password"]').fill(process.env.BOOTSTRAP_ADMIN_PASSWORD!);
-  await page.getByRole('button', { name: 'Continue securely', exact: true }).click();
-  await expect(page.locator('input[name="mfaCode"]')).toBeVisible();
-  await page
-    .locator('input[name="mfaCode"]')
-    .fill(
-      await fixtureStaffMfaCode(
-        process.env.E2E_DATABASE_URL ?? process.env.DATABASE_URL!,
-        process.env.BOOTSTRAP_ADMIN_EMAIL!,
-      ),
-    );
-  await page.getByRole('button', { name: /^(Continue securely|Verify and sign in)$/ }).click();
-  await page.waitForURL((url) => !url.pathname.includes('login'));
-  await page.goto(
-    `${process.env.E2E_OWNER_BASE_URL}${process.env.E2E_OWNER_DESIGN_ROUTE ?? '/configuration'}`,
-  );
+  await signInOwner(page);
+  await page.goto(`${process.env.E2E_OWNER_BASE_URL}/settings/guest-ordering`);
   const editor = page.locator('#guest-ordering-design');
   await expect(editor.locator('input[name="guest-design"]')).toHaveCount(10);
   for (const design of designs) {
@@ -75,19 +60,23 @@ test('live design gallery preserves hotel settings through ten complete ordering
   await page.route(photoUrl, (route) =>
     route.fulfill({ path: 'e2e/fixtures/guest-designs/jollof.jpg', contentType: 'image/jpeg' }),
   );
-  await page.getByText('Manage dish photos', { exact: true }).click();
-  const photoInput = page.getByLabel('Photo URL for Smoky jollof rice', { exact: true });
-  await photoInput.fill(photoUrl);
-  await photoInput
-    .locator('..')
-    .locator('..')
-    .getByRole('button', { name: 'Save photo', exact: true })
-    .click();
-  await expect(photoInput).toHaveValue(photoUrl);
+  await page.getByRole('button', { name: 'Edit photo for Smoky jollof rice' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edit dish photo' });
+  const imageField = dialog.getByLabel('Photo URL for Smoky jollof rice');
+  if ((await imageField.inputValue()) === photoUrl) {
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  } else {
+    await imageField.fill(photoUrl);
+    await dialog.getByRole('button', { name: 'Save photo' }).click();
+  }
+  await expect(dialog).toBeHidden();
   const saved = await prisma.menuItem.findUniqueOrThrow({ where: { id: item.id } });
   expect(saved.dietaryTags).toEqual(item.dietaryTags);
   expect(saved.baseDescI18n).toEqual(item.baseDescI18n);
-  const customer = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const customer = await browser.newContext({
+    ignoreHTTPSErrors: process.env.E2E_ALLOW_INSECURE_TLS === 'true',
+    viewport: { width: 390, height: 844 },
+  });
   await customer.route(photoUrl, (route) =>
     route.fulfill({ path: 'e2e/fixtures/guest-designs/jollof.jpg', contentType: 'image/jpeg' }),
   );
@@ -109,7 +98,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
         );
         await guest.getByLabel('Search menu', { exact: true }).fill('jollof');
         await expect(guest.locator('.menu-card img')).toHaveAttribute('src', photoUrl);
-        await guest.getByRole('link', { name: /View details/ }).click();
+        await guest.locator('.menu-card__photo-link').click();
         await guest.getByLabel('Notes for the kitchen').fill(`${design} preview test`);
         await guest.getByRole('button', { name: /Add to cart/ }).click();
         await expect(guest.locator('.cart-line img')).toHaveAttribute('src', photoUrl);
@@ -118,8 +107,8 @@ test('live design gallery preserves hotel settings through ten complete ordering
           .click();
         await expect(guest.locator('output')).toHaveText('2');
         const total = await guest.locator('.total-row dd').innerText();
-        await guest.getByRole('link', { name: 'Continue to checkout', exact: true }).click();
-        await expect(guest.locator('.total-row dd')).toHaveText(total);
+        await guest.getByRole('button', { name: 'Continue to checkout', exact: true }).click();
+        await expect(guest.locator('.checkout-total strong')).toHaveText(total);
         await guest.getByRole('radio', { name: 'Cash on delivery', exact: true }).check();
         await guest.getByRole('button', { name: /^Place order · / }).click();
         await expect(guest).toHaveURL(/\/orders\/[0-9a-f-]+$/);

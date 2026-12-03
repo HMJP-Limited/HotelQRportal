@@ -53,12 +53,6 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
     ),
     pages = Math.max(1, Math.ceil(visible.length / 9)),
     currentPage = Math.min(page, pages - 1);
-  async function guestRequest<T>(path: string, init?: RequestInit): Promise<T> {
-    const result = await ownerApi<T>(path, init);
-    if (init?.method === 'PUT' && path.endsWith('/guest-experience'))
-      client.setQueryData(['owner-guest-property', propertyId], result);
-    return result;
-  }
   const name = (item: Item) =>
     item.baseNameI18n[property.data?.locale ?? 'en'] ??
     item.baseNameI18n.en ??
@@ -122,7 +116,7 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
             property={property.data}
             outlets={property.data.outlets}
             items={items}
-            request={guestRequest}
+            request={ownerApi}
             onDirtyChange={setDirty}
             onBusyChange={setBusy}
             onSaved={async () => {

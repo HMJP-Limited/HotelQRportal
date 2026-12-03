@@ -26,7 +26,7 @@ export async function gotoNamedPage(page: Page, url: string, ready?: Locator) {
 }
 
 export async function openStaffWorkspace(page: Page, name: string) {
-  const menu = page.getByRole('button', { name: /^Menu [−+]/ });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
   if ((await menu.isVisible()) && (await menu.getAttribute('aria-expanded')) === 'false')
     await menu.click();
   const group = [
@@ -42,6 +42,7 @@ export async function openStaffWorkspace(page: Page, name: string) {
       ? 'Access & accountability'
       : 'Operations';
   const button = page.getByRole('button', { name: group, exact: true });
-  if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
-  await page.getByRole('link', { name, exact: true }).click();
+  const link = page.getByRole('link', { name, exact: true });
+  if (!(await link.isVisible()) && (await button.isVisible())) await button.click();
+  await link.click();
 }
