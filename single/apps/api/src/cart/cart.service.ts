@@ -373,7 +373,7 @@ export class CartService {
       })),
       totals: this.pricing.computeTotals(
         cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
-        this.pricing.policyFrom(cart.outlet.property),
+        this.pricing.policyFrom(cart.outlet.property, cart.outletId),
       ),
     };
   }

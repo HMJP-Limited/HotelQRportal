@@ -1,3 +1,4 @@
+import { OutletServiceCharges } from './outlet-service-charges.js';
 import { CheckoutMethods } from './checkout-methods.js';
 import { type MouseEvent, type ReactNode } from 'react';
 import {
@@ -284,6 +285,7 @@ export function ConnectionSettings({
         navigate={navigate}
       />
       {!isPms && <CheckoutMethods key={propertyId} propertyId={propertyId} />}
+      {!isPms && <OutletServiceCharges key={'fees-' + propertyId} propertyId={propertyId} />}
       <div className="studio-summary-grid">
         <StudioSummary
           icon={isPms ? Building2 : CreditCard}

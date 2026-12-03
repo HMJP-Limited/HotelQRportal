@@ -34,6 +34,8 @@ model Property {
   locale              String   @default("en-NG")
   taxConfig           Json?
   serviceChargePolicy Json?
+  outletServiceCharges Json?
+  serviceChargeRevision Int @default(0)
   gratuityPolicy      Json?
   branding            Json?
   brandRevision       Int       @default(0)
@@ -964,6 +966,7 @@ model Order {
   subtotalMinor          Int
   taxMinor               Int
   serviceChargeMinor     Int
+  serviceChargeIsFixed Boolean @default(false)
   tipMinor               Int?
   totalMinor             Int
   currency               String    @default("NGN")

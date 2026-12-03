@@ -1,9 +1,11 @@
 export function MenuIcon({
   name,
 }: {
-  name: 'search' | 'filter' | 'close' | 'arrow' | 'basket' | 'check' | 'minus';
+  name: 'search' | 'filter' | 'close' | 'arrow' | 'basket' | 'check' | 'minus' | 'eye' | 'cartPlus';
 }) {
   const path = {
+    eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
+    cartPlus: 'M2 4h3l3 12h10l3-9h-5m-6 0h5m-2.5-2.5v5M9 20h.01M17 20h.01',
     search: 'm20 20-5-5M3 9a6 6 0 1 0 12 0A6 6 0 0 0 3 9',
     filter: 'M4 7h16M7 12h10M10 17h4',
     close: 'm6 6 12 12M6 18 18 6',

@@ -1047,10 +1047,18 @@ export class OrderService {
       });
     }
 
+    const chargePolicy = this.pricing.policyFrom(cart.outlet.property, cart.outletId);
     const totals = this.pricing.computeTotals(
       orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
-      this.pricing.policyFrom(cart.outlet.property),
+      chargePolicy,
     );
+    if (Number(totals.total) > 2147483647)
+      this.cartConflict('ORDER_TOTAL_LIMIT', 'The order exceeds the maximum supported total.');
+    if (input.expectedTotalMinor !== undefined && input.expectedTotalMinor !== Number(totals.total))
+      this.cartConflict(
+        'TOTAL_CHANGED',
+        'The total has changed. Review the updated service charge and order total.',
+      );
     const subtotal = Number(totals.itemsSubtotal);
     const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
     const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
@@ -1129,6 +1137,7 @@ export class OrderService {
         subtotalMinor: subtotal,
         taxMinor: Number(totals.ofWhichVat),
         serviceChargeMinor: Number(totals.serviceCharge),
+        serviceChargeIsFixed: chargePolicy.fixedChargeMinor !== undefined,
         totalMinor: Number(totals.total),
         currency: cart.outlet.property.baseCurrency,
         paymentMethod: input.paymentMethod,

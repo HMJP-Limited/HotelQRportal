@@ -1,3 +1,5 @@
+import { CartModule } from '../cart/cart.module.js';
+import { ServiceChargesController } from './service-charges.controller.js';
 import { CheckoutMethodsController } from './checkout-methods.controller.js';
 import { ManualPaymentsController } from './manual-payments.controller.js';
 import { SettlementController } from './settlement.controller.js';
@@ -8,8 +10,9 @@ import { FinanceController } from './finance.controller.js';
 import { FinanceService } from './finance.service.js';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, CartModule],
   controllers: [
+    ServiceChargesController,
     CheckoutMethodsController,
     ManualPaymentsController,
     FinanceController,

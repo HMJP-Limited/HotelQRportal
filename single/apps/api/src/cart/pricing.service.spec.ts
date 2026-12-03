@@ -55,3 +55,41 @@ describe('FR-CO-003 pricing', () => {
     });
   });
 });
+
+describe('outlet service charge selection', () => {
+  const pricing = createPricing();
+  const outletId = '66666666-6666-4666-8666-666666666666',
+    id = '77777777-7777-4777-8777-777777777777';
+  function calculate(
+    enabled: boolean,
+    specialEnabled: boolean,
+    type: 'fixed' | 'percent',
+    lines = [{ linePriceMinor: 10750 }],
+  ) {
+    const property = {
+      taxConfig: null,
+      serviceChargePolicy: null,
+      outletServiceCharges: {
+        outlets: { [outletId]: { enabled, percentBps: 750, specialRateId: id } },
+        specialRates: [
+          {
+            id,
+            name: 'Evening service',
+            enabled: specialEnabled,
+            rate: { type, value: type === 'fixed' ? 50000 : 1250 },
+          },
+        ],
+      },
+    };
+    return pricing.computeTotals(lines, pricing.policyFrom(property, outletId)).serviceCharge;
+  }
+  it('prioritizes the outlet switch, then the active special rate, then the standard rate', () => {
+    expect(calculate(false, true, 'fixed')).toBe('0');
+    expect(calculate(true, false, 'fixed')).toBe('750');
+    expect(calculate(true, true, 'percent')).toBe('1250');
+    expect(
+      calculate(true, true, 'fixed', [{ linePriceMinor: 10750 }, { linePriceMinor: 10750 }]),
+    ).toBe('50000');
+    expect(calculate(true, true, 'fixed', [])).toBe('0');
+  });
+});

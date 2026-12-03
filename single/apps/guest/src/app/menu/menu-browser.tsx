@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { AllergenTagSchema } from '@hotelqr/contracts';
+import { GuestClientError, guestClient } from '../lib/guest-client';
+import { AddToCartForm } from './item/[id]/add-to-cart-form';
+import { itemCopy } from './item/item-copy';
 import type { AllergenTag, DietaryTag, GuestPresentation, MenuResponse } from '@hotelqr/contracts';
 import { GuestImage } from '../components/guest-image';
 import { MenuFilters, menuFilterHref } from './menu-filters';
@@ -51,6 +56,56 @@ export function MenuBrowser({
   }, [query, category, menu.language, allergens.join(','), dietary.join(',')]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const copy = guestCopy(menu.language);
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const adding = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ item: MenuItem; conflicts: AllergenTag[] } | null>(null);
+  const [notice, setNotice] = useState('');
+  const labels = itemCopy(menu.language);
+  const closePreview = () => dialog.current?.close();
+  useEffect(() => {
+    if (preview && !dialog.current?.open) dialog.current?.showModal();
+  }, [preview]);
+  function added(item: MenuItem) {
+    setNotice(
+      menu.language === 'ar' ? 'أضيف إلى السلة · ' + item.name : item.name + ' added to cart.',
+    );
+  }
+  async function quickAdd(item: MenuItem) {
+    if (adding.current || menu.paused || !item.available) return;
+    setNotice('');
+    if (item.modifierGroups.some((g) => g.min > 0)) {
+      setPreview({ item, conflicts: [] });
+      return;
+    }
+    adding.current = true;
+    setBusy(true);
+    try {
+      await guestClient('cart/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          outletMenuItemId: item.id,
+          quantity: 1,
+          selectedModifiers: [],
+          notes: null,
+          allergenAcknowledgements: [],
+        }),
+      });
+      added(item);
+      router.refresh();
+    } catch (e) {
+      if (e instanceof GuestClientError && e.code === 'ALLERGEN_ACK_REQUIRED') {
+        const tags = AllergenTagSchema.array().safeParse(
+          (e.details as { conflicts?: unknown } | undefined)?.conflicts,
+        );
+        setPreview({ item, conflicts: tags.success ? tags.data : [] });
+      } else setNotice(e instanceof GuestClientError ? e.message : labels.failure);
+    } finally {
+      adding.current = false;
+      setBusy(false);
+    }
+  }
   const categories = menu.categories.filter((entry) =>
     menu.items.some((item) => item.category?.id === entry.id),
   );
@@ -144,14 +199,30 @@ export function MenuBrowser({
           {menu.context.allergensEnabled !== false && item.allergenDisclosure && (
             <p className="menu-card__allergen-note">{item.allergenDisclosure}</p>
           )}
-          <Link
-            className="detail-link"
-            href={href}
-            aria-label={`${copy.viewDetails} · ${item.name}`}
-          >
-            {copy.viewDetails}
-            <MenuIcon name="arrow" />
-          </Link>
+          <div className="menu-quick-actions">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              disabled={busy}
+              title={copy.viewDetails}
+              aria-label={copy.viewDetails + ' · ' + item.name}
+              onClick={() => {
+                setNotice('');
+                setPreview({ item, conflicts: [] });
+              }}
+            >
+              <MenuIcon name="eye" />
+            </button>
+            <button
+              type="button"
+              disabled={busy || menu.paused || !item.available}
+              title={labels.add}
+              aria-label={labels.add + ' · ' + item.name}
+              onClick={() => void quickAdd(item)}
+            >
+              <MenuIcon name="cartPlus" />
+            </button>
+          </div>
         </div>
       </article>
     );
@@ -186,6 +257,85 @@ export function MenuBrowser({
 
   return (
     <section className="guest-menu-browser" aria-label={copy.menu} ref={root}>
+      {notice && (
+        <div className="menu-action-feedback" role="status">
+          {notice} <Link href="/cart">{copy.cart}</Link>{' '}
+          <button
+            type="button"
+            aria-label={menu.language === 'ar' ? 'إغلاق' : 'Dismiss'}
+            onClick={() => setNotice('')}
+          >
+            <MenuIcon name="close" />
+          </button>
+        </div>
+      )}
+      <dialog
+        ref={dialog}
+        className="menu-preview"
+        aria-labelledby="menu-preview-title"
+        onClose={() => setPreview(null)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            const r = e.currentTarget.getBoundingClientRect();
+            if (
+              e.clientX < r.left ||
+              e.clientX > r.right ||
+              e.clientY < r.top ||
+              e.clientY > r.bottom
+            )
+              closePreview();
+          }
+        }}
+      >
+        {preview && (
+          <>
+            <header>
+              <h2 id="menu-preview-title">{preview.item.name}</h2>
+              <button
+                type="button"
+                autoFocus
+                aria-label={menu.language === 'ar' ? 'إغلاق' : 'Close quick view'}
+                onClick={closePreview}
+              >
+                <MenuIcon name="close" />
+              </button>
+            </header>
+            <div className="menu-preview-content">
+              {preview.item.imageUrl && (
+                <GuestImage
+                  src={preview.item.imageUrl}
+                  alt={preview.item.name}
+                  unavailable={copy.photoUnavailable}
+                />
+              )}
+              {price(preview.item)}
+              {preview.item.description && <p>{preview.item.description}</p>}
+              {tags(preview.item)}
+              {menu.context.allergensEnabled !== false && (
+                <p>
+                  {preview.item.allergenDisclosure ||
+                    (preview.item.allergenTags.length ? labels.allergenHint : labels.noAllergens)}
+                </p>
+              )}
+              <AddToCartForm
+                key={preview.item.id}
+                item={{
+                  ...preview.item,
+                  context: menu.context,
+                  is86d: false,
+                  available: preview.item.available && !menu.paused,
+                }}
+                language={menu.language}
+                initialConflicts={preview.conflicts}
+                onAdded={() => {
+                  added(preview.item);
+                  closePreview();
+                }}
+              />
+            </div>
+          </>
+        )}
+      </dialog>
       <div className="menu-discovery" ref={discovery}>
         <div className="menu-toolbar" data-search={presentation.showSearch}>
           {presentation.showSearch ? (

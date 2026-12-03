@@ -1,3 +1,4 @@
+import { ServiceChargePlanSchema } from '@hotelqr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -50,16 +51,19 @@ export class PricingService {
     const ofWhichVat = itemsSubtotal - taxExclusiveBase;
 
     // serviceCharge is additive, computed on the tax-exclusive base
-    const serviceCharge = roundHalfUp(
-      BigInt(taxExclusiveBase) * serviceNumerator,
-      serviceDenominator,
-    );
+    const serviceCharge =
+      policy.fixedChargeMinor !== undefined
+        ? lines.length
+          ? policy.fixedChargeMinor
+          : 0
+        : roundHalfUp(BigInt(taxExclusiveBase) * serviceNumerator, serviceDenominator);
 
     // total = itemsSubtotal + serviceCharge + gratuity
     // (gratuity is 0 until the guest tips after delivery)
     const gratuity = 0;
     const total = itemsSubtotal + serviceCharge + gratuity;
 
+    assertMoney(total);
     return {
       itemsSubtotal: String(itemsSubtotal),
       ofWhichVat: String(ofWhichVat),
@@ -91,19 +95,42 @@ export class PricingService {
     return { unitPriceMinor, linePriceMinor };
   }
 
-  policyFrom(property: { taxConfig: unknown; serviceChargePolicy: unknown }): PricingPolicy {
+  policyFrom(
+    property: { taxConfig: unknown; serviceChargePolicy: unknown; outletServiceCharges?: unknown },
+    outletId?: string,
+  ): PricingPolicy {
+    const plan =
+      outletId && property.outletServiceCharges
+        ? ServiceChargePlanSchema.parse(property.outletServiceCharges)
+        : null;
+    const outlet = outletId ? plan?.outlets[outletId] : undefined;
+    const special = outlet?.enabled
+      ? plan?.specialRates.find((r) => r.id === outlet.specialRateId && r.enabled)?.rate
+      : undefined;
+    const override =
+      outlet?.enabled === false
+        ? 0
+        : special?.type === 'percent'
+          ? special.value
+          : outlet?.percentBps;
+
     return {
       vatRate: policyRate(property.taxConfig, ['vatRate', 'rate'], this.defaultPolicy.vatRate),
-      serviceChargeRate: policyRate(
-        property.serviceChargePolicy,
-        ['serviceChargeRate', 'rate'],
-        this.defaultPolicy.serviceChargeRate,
-      ),
+      ...(special?.type === 'fixed' ? { fixedChargeMinor: special.value } : {}),
+      serviceChargeRate:
+        override != null
+          ? override / 10000
+          : policyRate(
+              property.serviceChargePolicy,
+              ['serviceChargeRate', 'rate'],
+              this.defaultPolicy.serviceChargeRate,
+            ),
     };
   }
 }
 
 export interface PricingPolicy {
+  fixedChargeMinor?: number;
   vatRate: number | string;
   serviceChargeRate: number | string;
 }

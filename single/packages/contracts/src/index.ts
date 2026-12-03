@@ -57,3 +57,4 @@ export * from './schemas/notification-settings.js';
 export * from './schemas/notification-centre.js';
 export * from './schemas/receipt-printing.js';
 export * from './schemas/assisted-order.js';
+export * from './schemas/service-charges.js';

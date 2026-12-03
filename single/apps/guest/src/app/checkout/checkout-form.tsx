@@ -108,6 +108,7 @@ export function CheckoutForm({
             signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               cartId: cart.cartId,
+              expectedTotalMinor: Number(cart.totals.total),
               paymentMethod: method,
               scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
               allergenAcknowledgements: context.allergensEnabled === false ? [] : acknowledgedItems,
@@ -158,6 +159,7 @@ export function CheckoutForm({
       router.push(`/orders/${placed.order.id}`);
       router.refresh();
     } catch (caught) {
+      if (caught instanceof GuestClientError && caught.code === 'TOTAL_CHANGED') router.refresh();
       if (
         caught instanceof GuestClientError &&
         caught.status < 500 &&

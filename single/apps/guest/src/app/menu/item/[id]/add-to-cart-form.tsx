@@ -17,9 +17,13 @@ import { itemCopy } from '../item-copy';
 export function AddToCartForm({
   item,
   language = 'en',
+  onAdded,
+  initialConflicts = [],
 }: {
   item: MenuItemDetail;
   language?: LanguageTag;
+  onAdded?: () => void;
+  initialConflicts?: AllergenTag[];
 }) {
   const router = useRouter(),
     id = useId(),
@@ -27,7 +31,7 @@ export function AddToCartForm({
   const [quantity, setQuantity] = useState('1');
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState('');
-  const [conflicts, setConflicts] = useState<AllergenTag[]>([]);
+  const [conflicts, setConflicts] = useState<AllergenTag[]>(initialConflicts);
   const [acknowledged, setAcknowledged] = useState<AllergenTag[]>([]);
   const [error, setError] = useState('');
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
@@ -119,7 +123,8 @@ export function AddToCartForm({
           allergenAcknowledgements: acknowledged,
         }),
       });
-      router.push('/cart');
+      if (onAdded) onAdded();
+      else router.push('/cart');
       router.refresh();
     } catch (caught) {
       if (caught instanceof GuestClientError && caught.code === 'ALLERGEN_ACK_REQUIRED') {

@@ -964,6 +964,7 @@ export class StaffService {
       subtotalMinor: number;
       taxMinor: number;
       serviceChargeMinor: number;
+      serviceChargeIsFixed?: boolean;
       tipMinor: number | null;
       totalMinor: number;
     },
@@ -972,7 +973,10 @@ export class StaffService {
     const subtotalMinor = Math.max(0, order.subtotalMinor - item.linePriceMinor);
     const ratio = order.subtotalMinor > 0 ? subtotalMinor / order.subtotalMinor : 0;
     const taxMinor = Math.round(order.taxMinor * ratio);
-    const serviceChargeMinor = Math.round(order.serviceChargeMinor * ratio);
+    const serviceChargeMinor =
+      order.serviceChargeIsFixed && subtotalMinor > 0
+        ? order.serviceChargeMinor
+        : Math.round(order.serviceChargeMinor * ratio);
     const totalMinor = subtotalMinor + serviceChargeMinor + (order.tipMinor ?? 0);
     return {
       subtotalMinor,
