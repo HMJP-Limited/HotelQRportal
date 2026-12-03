@@ -99,6 +99,15 @@ export class RolesGuard implements CanActivate {
       return { propertyId: String(params.id) };
     }
 
+    if (/\/outlets\/:outletId(?:\/|$)/.test(route) && params.outletId) {
+      const outlet = await this.prisma.outlet.findUnique({
+        where: { id: String(params.outletId) },
+        select: { id: true, propertyId: true },
+      });
+      if (!outlet) throw new ForbiddenException('Outlet unavailable');
+      return { propertyId: outlet.propertyId, outletId: outlet.id };
+    }
+
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
