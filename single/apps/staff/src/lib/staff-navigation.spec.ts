@@ -1,3 +1,4 @@
+import { STAFF_PORTAL_PAGES } from '@hotelqr/contracts';
 import { describe, expect, it } from 'vitest';
 import { staffNavigation, isHotelOwner, staffRoleLabel } from './staff-navigation.js';
 import type { StaffIdentity } from './auth.js';
@@ -30,7 +31,7 @@ describe('staff navigation access policy', () => {
     expect(visible).not.toContain('/runner');
   });
   it('only unrestricted owners inherit all pages; unknown and outlet-scoped owner roles do not', () => {
-    expect(paths(user('group_admin'))).toHaveLength(17);
+    expect(paths(user('group_admin'))).toEqual(STAFF_PORTAL_PAGES.map((page) => page.to));
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
     expect(paths(user('unknown'))).toEqual(['/', '/security']);
