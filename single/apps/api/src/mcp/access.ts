@@ -54,9 +54,31 @@ export const clientSchema = z
     outletIds: z.array(z.uuid()).max(200),
   })
   .strict();
+export const chatGptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
+const chatGptConnection = /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/;
+const uuid = z.uuid();
+const dynamicId = (id: string, redirect: string) => 'dcr_' + id + '_' + digest(redirect);
+function allowedCallback(client: McpClient, redirect: string, dynamic: boolean) {
+  return (
+    client.redirects.includes(redirect) ||
+    (dynamic &&
+      chatGptConnection.test(redirect) &&
+      new URL(redirect).href === redirect &&
+      client.redirects.includes(chatGptCallback))
+  );
+}
+const registration = z.object({
+  redirect_uris: z.tuple([urlSchema]),
+  token_endpoint_auth_method: z.literal('none').optional(),
+  response_types: z.array(z.literal('code')).min(1).optional(),
+  grant_types: z
+    .array(z.enum(['authorization_code', 'refresh_token']))
+    .min(1)
+    .optional(),
+});
 const authorize = z.object({
   response_type: z.literal('code'),
-  client_id: z.uuid(),
+  client_id: z.string().max(100),
   redirect_uri: urlSchema,
   state: z.string().max(1024).optional(),
   code_challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
@@ -168,18 +190,69 @@ export class McpAccessService {
     );
     return c;
   }
+  async register(metadata: unknown) {
+    const input = registration.safeParse(metadata);
+    if (
+      !input.success ||
+      (input.data.grant_types && !input.data.grant_types.includes('authorization_code'))
+    )
+      throw new BadRequestException('invalid_client_metadata');
+    const [redirect] = input.data.redirect_uris;
+    const pinned =
+      this.config.get<string>('staff.authPropertyId') ||
+      this.config.get<string>('sso.defaultPropertyId');
+    if (!pinned && this.config.get<string>('deploymentMode') !== 'single')
+      throw new ForbiddenException();
+    const policies = await this.db.mcpPolicy.findMany({
+      where: { enabled: true, ...(pinned ? { propertyId: pinned } : {}) },
+      select: { propertyId: true },
+      take: 2,
+    });
+    if (policies.length !== 1) throw new ForbiddenException();
+    const matches = await this.db.mcpClient.findMany({
+      where: {
+        propertyId: policies[0]!.propertyId,
+        enabled: true,
+        redirects: {
+          hasSome: chatGptConnection.test(redirect) ? [redirect, chatGptCallback] : [redirect],
+        },
+      },
+      take: 2,
+    });
+    const [c] = matches;
+    if (matches.length !== 1 || !c || !allowedCallback(c, redirect, true))
+      throw new BadRequestException('invalid_redirect_uri');
+    return {
+      client_id: dynamicId(c.id, redirect),
+      client_name: c.name,
+      redirect_uris: [redirect],
+      token_endpoint_auth_method: 'none',
+      response_types: ['code'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      scope: c.groups.join(' '),
+    };
+  }
   async begin(query: unknown) {
     const result = authorize.safeParse(query);
     if (!result.success) throw new BadRequestException('Invalid authorization request');
-    const q = result.data,
-      c = await this.client(q.client_id);
-    valid(c.redirects.includes(q.redirect_uri) && (!q.resource || q.resource === resource()));
-    const scopes = q.scope ? q.scope.split(' ').filter(Boolean) : c.groups;
+    const q = result.data;
+    const dynamic = q.client_id.startsWith('dcr_');
+    const id = dynamic ? q.client_id.slice(4, 40) : q.client_id;
+    valid(
+      uuid.safeParse(id).success && (!dynamic || q.client_id === dynamicId(id, q.redirect_uri)),
+    );
+    const c = await this.client(id);
+    valid(
+      allowedCallback(c, q.redirect_uri, dynamic) && (!q.resource || q.resource === resource()),
+    );
+    const requested = q.scope ? q.scope.split(' ').filter(Boolean) : c.groups;
+    const scopes = dynamic ? c.groups.filter((s) => requested.includes(s)) : requested;
     valid(scopes.length && scopes.every((s) => c.groups.includes(s)));
     const request = this.jwt.signJwt(
       {
         sub: c.id,
         type: 'mcp_consent',
+        oauthClientId: q.client_id,
         redirect: q.redirect_uri,
         state: q.state ?? '',
         challenge: q.code_challenge,
@@ -197,6 +270,7 @@ export class McpAccessService {
       const p = this.jwt.verifyJwt(token) as ReturnType<JwtAuthGuard['verifyJwt']> & {
         redirect: string;
         state: string;
+        oauthClientId?: string;
         challenge: string;
         scopes: string[];
       };
@@ -209,7 +283,10 @@ export class McpAccessService {
   async preview(actor: StaffUserData, request: string) {
     const p = this.unpack(request),
       c = await this.client(p.sub);
-    valid(c.redirects.includes(p.redirect) && p.scopes.every((s) => c.groups.includes(s)));
+    valid(
+      allowedCallback(c, p.redirect, p.oauthClientId === dynamicId(c.id, p.redirect)) &&
+        p.scopes.every((s) => c.groups.includes(s)),
+    );
     const roles = actor.roles.filter(
       (r) =>
         r.propertyId === c.propertyId &&
@@ -263,6 +340,7 @@ export class McpAccessService {
     await this.db.mcpGrant.create({
       data: {
         clientId: c.id,
+        oauthClientId: p.oauthClientId ?? c.id,
         propertyId: c.propertyId,
         userId: actor.id,
         authVersion: user.authVersion,
@@ -364,7 +442,11 @@ export class McpAccessService {
       }
       grant = await this.db.mcpGrant.findUnique({ where: { id } });
       where = { refreshHash: digest(body.refresh_token!) };
-      if (grant && grant.clientId === body.client_id && grant.refreshHash !== where.refreshHash) {
+      if (
+        grant &&
+        (grant.oauthClientId ?? grant.clientId) === body.client_id &&
+        grant.refreshHash !== where.refreshHash
+      ) {
         await this.db.mcpGrant.updateMany({
           where: { id, revokedAt: null },
           data: { revokedAt: now },
@@ -372,7 +454,7 @@ export class McpAccessService {
         throw invalid();
       }
     } else throw invalid();
-    if (!grant || grant.clientId !== body.client_id) throw invalid();
+    if (!grant || (grant.oauthClientId ?? grant.clientId) !== body.client_id) throw invalid();
     let access: McpAccess;
     try {
       access = await this.scope(grant);
@@ -409,7 +491,13 @@ export class McpAccessService {
   async revoke(clientId: string, token: string) {
     const hash = digest(token);
     await this.db.mcpGrant.updateMany({
-      where: { clientId, revokedAt: null, OR: [{ refreshHash: hash }, { accessHash: hash }] },
+      where: {
+        revokedAt: null,
+        AND: [
+          { OR: [{ oauthClientId: clientId }, { oauthClientId: null, clientId }] },
+          { OR: [{ refreshHash: hash }, { accessHash: hash }] },
+        ],
+      },
       data: { revokedAt: new Date() },
     });
   }

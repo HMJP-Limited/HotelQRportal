@@ -49,11 +49,20 @@ This checks login pages/assets, setup JSON, unauthenticated owner access (401), 
 
 For the staff MCP, publish `mcp.ternopildew.com` on this tunnel with HTTP origin
 `http://hotelqrportal-edge:3005`. Preserve the incoming Host header. The
-connector URL is `https://mcp.ternopildew.com/mcp`. Register the client's exact
-HTTPS OAuth redirect URI in QR Admin under Access & Audit → Staff Operations MCP.
+connector URL is `https://mcp.ternopildew.com/mcp`. Staff paste the endpoint into ChatGPT and choose OAuth.
+Discovery advertises dynamic client registration at `/oauth/register`. After staff
+sign in and consent on the staff portal, the browser returns to the requesting
+client. Connections use authorization code with S256 PKCE.
 
-Use the client ID shown after registration with the same callback URI in the
-MCP client. Select authorization code with S256 PKCE. The HotelQR issuer is
+QR Admin → Access & Audit → Staff Operations MCP controls the property policy.
+For a first enabled connector, ChatGPT starts with identity and order lookup,
+subject to each staff member’s assigned role and outlet. Owners can edit the
+profile or revoke it. Previously configured clients retain their settings.
+Dynamic registration binds a public client ID to an approved callback. HotelQR
+supports ChatGPT’s stable callback and its connection-specific callbacks for
+the approved ChatGPT profile. Other HTTPS clients use their exact approved URL.
+For shared deployments, pin the issuer’s property using `STAFF_AUTH_PROPERTY_ID`.
+ The HotelQR issuer is
 `https://mcp.ternopildew.com` and the protected resource is the full connector
 URL including `/mcp`. The client discovers the endpoints from
 `/.well-known/oauth-authorization-server`. Staff complete consent on the staff

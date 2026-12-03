@@ -1,6 +1,9 @@
 // Run only after migrating a disposable loopback database and starting a disposable Valkey.
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import cookie from '@fastify/cookie';
+import { ConfigService } from '@nestjs/config';
+import { hashPassword } from '../dist/auth/password.js';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { PrismaClient } from '@prisma/client';
@@ -23,6 +26,7 @@ const app = await NestFactory.create(AppModule, new FastifyAdapter(), {
 });
 const http = app.getHttpAdapter().getInstance();
 http.addHook('onRequest', (req, rep, done) => tenantContextMiddleware(req.raw, rep.raw, done));
+await app.register(cookie);
 await app.listen(0, '127.0.0.1');
 await http.ready();
 const jwt = app.get(JwtAuthGuard);
@@ -67,6 +71,7 @@ const denied = async (t, name, args) => {
 try {
   const hotel = await db.property.create({ data: { name: 'MCP ' + prefix } }),
     foreign = await db.property.create({ data: { name: 'Foreign ' + prefix } });
+  app.get(ConfigService).set('staff.authPropertyId', hotel.id);
   const outlet = async (p) =>
     db.outlet.create({
       data: { propertyId: p.id, nameI18n: { en: 'Outlet ' + uuid() }, type: 'restaurant' },
@@ -124,13 +129,19 @@ try {
       outletIds: [],
     }),
   );
-  async function connect(account, scope = groups.join(' '), outletId = one.id) {
+  async function connect(
+    account,
+    scope = groups.join(' '),
+    outletId = one.id,
+    clientId = client.id,
+    callback = redirect,
+  ) {
     const verifier = randomBytes(40).toString('base64url'),
       challenge = createHash('sha256').update(verifier).digest('base64url');
     const q = {
       response_type: 'code',
-      client_id: client.id,
-      redirect_uri: redirect,
+      client_id: clientId,
+      redirect_uri: callback,
       state: uuid(),
       code_challenge: challenge,
       code_challenge_method: 'S256',
@@ -139,24 +150,38 @@ try {
     };
     const start = await call('GET', '/oauth/authorize?' + new URLSearchParams(q));
     assert.equal(start.statusCode, 302, start.payload);
+    assert.equal(new URL(start.headers.location).origin, process.env.STAFF_PUBLIC_ORIGIN);
     const req = new URL(start.headers.location).searchParams.get('mcp_connect');
+    const preview = success(
+      await call('POST', '/api/v1/staff/mcp/connection', account.headers, { request: req }),
+    );
+    assert.equal(preview.redirect, callback);
     const input = { request: req, outletId, allow: true };
     const consent = await call('POST', '/api/v1/staff/mcp/consent', account.headers, input);
     const link = new URL(success(consent).redirect);
+    assert.equal(link.origin + link.pathname, callback);
+    assert.equal(link.searchParams.get('iss'), process.env.STAFF_MCP_ORIGIN);
     assert.equal(link.searchParams.get('state'), q.state);
     const payload = {
       grant_type: 'authorization_code',
       code: link.searchParams.get('code'),
       code_verifier: verifier,
-      redirect_uri: redirect,
+      redirect_uri: callback,
       resource,
-      client_id: client.id,
+      client_id: clientId,
     };
     assert.equal(
       (await call('POST', '/oauth/token', {}, { ...payload, code_verifier: 'a'.repeat(43) }))
         .statusCode,
       400,
     );
+    if (clientId.startsWith('dcr_')) {
+      assert.equal(
+        (await call('POST', '/oauth/token', {}, { ...payload, client_id: clientId.slice(4, 40) }))
+          .statusCode,
+        400,
+      );
+    }
     const tokens = success(await call('POST', '/oauth/token', {}, payload));
     assert.equal((await call('POST', '/oauth/token', {}, payload)).statusCode, 400);
     return tokens;
@@ -210,6 +235,111 @@ try {
     order(two, 'placed'),
     order(three, 'placed'),
   ]);
+  const issuer = success(await call('GET', '/.well-known/oauth-authorization-server'));
+  assert.equal(issuer.registration_endpoint, process.env.STAFF_MCP_ORIGIN + '/oauth/register');
+  const callback = 'https://chatgpt.com/connector_platform_oauth_redirect';
+  const register = (url) =>
+    call(
+      'POST',
+      '/oauth/register',
+      {},
+      { redirect_uris: [url], token_endpoint_auth_method: 'none' },
+    );
+  assert.equal((await register('https://unapproved.example.test/return')).statusCode, 400);
+  const automatic = success(await register(callback));
+  assert.equal(automatic.scope, 'identity orders');
+  assert.equal(success(await register(callback)).client_id, automatic.client_id);
+  const perConnection = 'https://chatgpt.com/connector/oauth/fixture_123';
+  const alternate = success(await register(perConnection));
+  assert.notEqual(alternate.client_id, automatic.client_id);
+  assert.equal((await register(perConnection + '?next=https://example.test')).statusCode, 400);
+  const badAuth = await call(
+    'GET',
+    '/oauth/authorize?' +
+      new URLSearchParams({
+        response_type: 'code',
+        client_id: automatic.client_id,
+        redirect_uri: perConnection,
+        code_challenge: 'a'.repeat(43),
+        code_challenge_method: 'S256',
+        resource,
+      }),
+  );
+  assert.equal(badAuth.statusCode, 403);
+  const password = randomBytes(30).toString('base64url');
+  await db.user.update({
+    where: { id: people.waiter.id },
+    data: { passwordHash: await hashPassword(password) },
+  });
+  const login = success(
+    await call('POST', '/api/v1/auth/login', {}, { email: people.waiter.email, password }),
+  );
+  const waiterSession = { headers: bearer(login.accessToken) };
+  for (const role of roles) {
+    const t = await connect(
+      role === 'waiter' ? waiterSession : people[role],
+      groups.join(' '),
+      one.id,
+      automatic.client_id,
+      callback,
+    );
+    assert.equal(t.scope, 'identity orders');
+    const before = (await tool(t.access_token, 'list_orders', { outletId: one.id })).items;
+    assert.ok(before.every((o) => o.id !== otherOutlet.id && o.id !== otherHotel.id));
+    await denied(t.access_token, 'get_order', { outletId: two.id, orderId: otherOutlet.id });
+    assert.ok(
+      !(await rpc(t.access_token, 'tools/list')).result.tools.some(
+        (x) => x.name === 'place_assisted_order',
+      ),
+    );
+    assert.equal((await tool(t.access_token, 'get_my_scope', {})).roles[0].role, role);
+  }
+  const alternateTokens = await connect(
+    waiterSession,
+    'identity orders',
+    one.id,
+    alternate.client_id,
+    perConnection,
+  );
+  assert.equal(
+    (
+      await call(
+        'POST',
+        '/oauth/token',
+        {},
+        {
+          grant_type: 'refresh_token',
+          client_id: automatic.client_id,
+          refresh_token: alternateTokens.refresh_token,
+        },
+      )
+    ).statusCode,
+    400,
+  );
+  const refreshed = success(
+    await call(
+      'POST',
+      '/oauth/token',
+      {},
+      {
+        grant_type: 'refresh_token',
+        client_id: alternate.client_id,
+        refresh_token: alternateTokens.refresh_token,
+      },
+    ),
+  );
+  success(
+    await call(
+      'POST',
+      '/oauth/revoke',
+      {},
+      { client_id: alternate.client_id, token: refreshed.refresh_token },
+    ),
+  );
+  assert.equal((await call('GET', '/mcp', bearer(refreshed.access_token))).statusCode, 401);
+  console.log(
+    'Dynamic registration, staff password sign-in, both ChatGPT callbacks, eight scoped roles, refresh and revocation passed.',
+  );
   const tokens = {};
   for (const role of roles) {
     const account = people[role];
@@ -404,6 +534,7 @@ try {
   assert.equal(revoked.statusCode, 401);
   success(await call('PUT', base, ownerHeaders, { enabled: false }));
   assert.equal((await call('GET', '/mcp', bearer(tokens.group_admin))).statusCode, 401);
+  assert.equal((await register(callback)).statusCode, 403);
   console.log(
     'OAuth, staff consent, native write approval, replay protection, refresh rotation and emergency disable passed.',
   );

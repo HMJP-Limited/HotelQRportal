@@ -161,7 +161,7 @@
 :3005 {
 	@connector {
 		host {$MCP_HOST:mcp.ternopildew.com}
-		path /mcp /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/authorize /oauth/token /oauth/revoke
+		path /mcp /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server /oauth/register /oauth/authorize /oauth/token /oauth/revoke
 	}
 	header {
 		-Server

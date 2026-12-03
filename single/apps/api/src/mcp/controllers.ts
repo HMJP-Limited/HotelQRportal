@@ -25,7 +25,15 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuthService } from '../auth/auth.service.js';
-import { McpAccessService, clientSchema, groups, roleNames, origin, resource } from './access.js';
+import {
+  McpAccessService,
+  clientSchema,
+  chatGptCallback,
+  groups,
+  roleNames,
+  origin,
+  resource,
+} from './access.js';
 import { McpRuntime } from './runtime.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -50,6 +58,8 @@ export class McpPublicController {
   @Get('.well-known/oauth-authorization-server') issuer() {
     return {
       issuer: origin(),
+      registration_endpoint: origin() + '/oauth/register',
+      authorization_response_iss_parameter_supported: true,
       authorization_endpoint: origin() + '/oauth/authorize',
       token_endpoint: origin() + '/oauth/token',
       revocation_endpoint: origin() + '/oauth/revoke',
@@ -59,6 +69,17 @@ export class McpPublicController {
       token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: groups,
     };
+  }
+  @Post('oauth/register')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  async register(@Body() body: unknown, @Res() reply: FastifyReply) {
+    reply.header('Cache-Control', 'no-store');
+    try {
+      return reply.code(201).send(await this.access.register(body));
+    } catch (e) {
+      if (!(e instanceof BadRequestException)) throw e;
+      return reply.code(400).send({ error: e.message });
+    }
   }
   @Get('oauth/authorize') @Throttle({ default: { limit: 60, ttl: 60000 } }) async authorize(
     @Query() q: unknown,
@@ -282,22 +303,39 @@ export class McpAdminController {
   ) {
     await this.owner(a, p, true, step);
     const db = this.access.db;
-    await db.$transaction([
-      db.mcpPolicy.upsert({
+    await db.$transaction(async (tx) => {
+      await tx.mcpPolicy.upsert({
         where: { propertyId: p },
         create: { propertyId: p, enabled: b.enabled },
         update: b,
-      }),
-      ...(!b.enabled
-        ? [
-            db.mcpGrant.updateMany({
-              where: { propertyId: p, revokedAt: null },
-              data: { revokedAt: new Date() },
-            }),
-          ]
-        : []),
-      this.audit(a, p, 'policy', { enabled: b.enabled }),
-    ]);
+      });
+      if (!b.enabled) {
+        await tx.mcpGrant.updateMany({
+          where: { propertyId: p, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      } else if ((await tx.mcpClient.count({ where: { propertyId: p } })) === 0) {
+        await tx.mcpClient.create({
+          data: {
+            propertyId: p,
+            name: 'ChatGPT',
+            redirects: [chatGptCallback],
+            roles: roleNames,
+            groups: ['identity', 'orders'],
+            outletIds: [],
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: a.id,
+          propertyId: p,
+          action: 'mcp.policy',
+          after: { enabled: b.enabled },
+        },
+      });
+    });
     return b;
   }
   @Post('clients') async add(

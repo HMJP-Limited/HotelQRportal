@@ -174,7 +174,7 @@ const requirements = [
   ],
   [
     'Delivery dependencies',
-    'HotelQR issues its own OAuth tokens. Register an exact HTTPS callback for each client. Access tokens last up to ten minutes, refresh tokens rotate, and grants expire at the hotel’s maximum login duration. Editing a client or disabling the connector revokes its grants.',
+    'HotelQR issues its own OAuth tokens. ChatGPT discovers the registration endpoint, then staff sign in and approve their outlet. Other clients can use an approved HTTPS callback. Access tokens last up to ten minutes, refresh tokens rotate, and grants expire at the hotel’s maximum login duration. Editing a client or disabling the connector revokes its grants.',
   ],
   [
     'Reliability and support',

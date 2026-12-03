@@ -2190,6 +2190,7 @@ model McpClient {
 }
 
 model McpGrant {
+  oauthClientId String?
   id String @id @default(uuid())
   propertyId String
   clientId String

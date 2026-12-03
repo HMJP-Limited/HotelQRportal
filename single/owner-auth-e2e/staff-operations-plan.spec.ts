@@ -53,6 +53,11 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
       .getByRole('link', { name: 'Staff Operations MCP' })
       .click();
   await expect(page.getByRole('button', { name: 'Enable connector' })).toBeVisible();
+  const instructions = page.getByRole('complementary', { name: 'ChatGPT registration guide' });
+  await expect(
+    instructions.getByText('Dynamic Client Registration (DCR)', { exact: true }),
+  ).toBeVisible();
+  await expect(instructions.getByText('Allow connection', { exact: true })).toBeVisible();
   await page.getByText('Register client', { exact: true }).first().click();
   await expect(page.getByLabel('Exact HTTPS callback URL')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

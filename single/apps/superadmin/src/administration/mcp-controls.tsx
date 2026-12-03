@@ -62,40 +62,28 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
       <h3>Connect ChatGPT</h3>
       <ol>
         <li>
-          <strong>Find the callback in ChatGPT</strong>
+          <strong>Enter the server URL</strong>
           <p>
-            On ChatGPT web, open Plugins, select Add and choose Add custom MCP server. In the older
-            workspace interface, open Settings → Apps → Create.
+            In ChatGPT web, open Plugins → Add → Add custom MCP server. Give the plugin a name,
+            paste this endpoint and select OAuth.
           </p>
-          <p>Choose OAuth and enter the MCP server URL shown here.</p>
           <code>{endpoint}</code>
+        </li>
+        <li>
+          <strong>Submit the connection</strong>
           <p>
-            Open <b>Advanced OAuth settings</b> and select <b>User-Defined OAuth Client</b>. Use the
-            copy icon beside <b>Callback URL</b>, directly above OAuth client ID. Paste the full
-            value into <b>Exact HTTPS callback URL</b> here. Keep ChatGPT open while you register
-            the client.
+            ChatGPT discovers HotelQR’s OAuth settings. If a setup method is shown, select
+            <b> Dynamic Client Registration (DCR)</b>. Choose <b>Create as a plugin</b>. HotelQR
+            supplies the client ID automatically.
           </p>
         </li>
         <li>
-          <strong>Choose who can connect</strong>
+          <strong>Sign in and return</strong>
           <p>
-            Name the client <b>ChatGPT</b>. Start with <b>identity</b> and <b>orders</b> to check
-            access. Select each staff role taking part. Select outlets to narrow access, or leave
-            them empty to use each staff member’s assigned outlets.
-          </p>
-          <p>
-            Choose Register client and complete owner verification. Check that Connector access is
-            enabled.
-          </p>
-        </li>
-        <li>
-          <strong>Finish pairing</strong>
-          <p>
-            After registration, copy the issued ID into <b>OAuth client ID</b> in ChatGPT. You can
-            find it again under Approved clients → ChatGPT. Leave <b>OAuth client secret</b> empty
-            and set <b>Token endpoint auth method</b> to <b>none</b>. Under Scopes, request only the
-            groups you selected here. For the initial check, use identity and orders. Choose{' '}
-            <b>Create as a plugin</b> and sign in with your HotelQR staff account.
+            On the staff portal, sign in with your own hotel account and complete any MFA prompt.
+            Review the requested access, select an assigned outlet and choose{' '}
+            <b>Allow connection</b>. The browser returns you to ChatGPT. Select the plugin in a chat
+            to use it.
           </p>
         </li>
       </ol>
@@ -119,9 +107,10 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
       <details>
         <summary>If the connection fails</summary>
         <p>
-          For a callback mismatch, copy the exact URI again from this ChatGPT connection. For denied
-          access, check the connector, selected role, outlet and requested tool groups. After
-          editing a client, reconnect each staff account. Review Recent activity below.
+          If ChatGPT still asks for a client ID, reopen setup to refresh discovery, then choose
+          Dynamic Client Registration in Advanced OAuth settings. For denied access, check Connector
+          access and the roles, tool groups and outlets in the approved client. Reconnect after
+          permission changes. Connected staff and Recent activity show usage.
         </p>
       </details>
       <div className="mcp-guide-links">
@@ -225,161 +214,165 @@ export function McpControls({ propertyId }: { propertyId: string }) {
       </section>
       <section className="staff-panel ops-plan">
         <h2>Approved clients</h2>
-        {data.clients.length ? (
-          data.clients.map((c) => (
-            <details key={c.id}>
-              <summary>{c.name}</summary>
-              <p>
-                Client ID <code>{c.id}</code>
-              </p>
-              <p>
-                {c.groups.join(', ')} ·{' '}
-                {c.outletIds.length ? c.outletIds.map(outlet).join(', ') : 'All permitted outlets'}
-              </p>
-              <p>{c.roles.join(', ')}</p>
-              {c.redirects.map((r) => (
-                <p key={r}>
-                  <code>{r}</code>
+        <div className="mcp-registration-layout">
+          <div className="mcp-approved-clients">
+            {data.clients.length ? (
+              data.clients.map((c) => (
+                <details key={c.id}>
+                  <summary>{c.name}</summary>
+                  <p>
+                    Client ID <code>{c.id}</code>
+                  </p>
+                  <p>
+                    {c.groups.join(', ')} ·{' '}
+                    {c.outletIds.length
+                      ? c.outletIds.map(outlet).join(', ')
+                      : 'All permitted outlets'}
+                  </p>
+                  <p>{c.roles.join(', ')}</p>
+                  {c.redirects.map((r) => (
+                    <p key={r}>
+                      <code>{r}</code>
+                    </p>
+                  ))}
+                  <button
+                    disabled={save.isPending}
+                    onClick={() => {
+                      setIssuedId('');
+                      setEditing(c);
+                      setName(c.name);
+                      setRedirect(c.redirects[0] ?? '');
+                      setGroups(c.groups);
+                      setRoles(c.roles);
+                      setOutlets(c.outletIds);
+                      if (formPanel.current) {
+                        formPanel.current.open = true;
+                        formPanel.current.scrollIntoView({ block: 'center' });
+                      }
+                    }}
+                  >
+                    Edit client
+                  </button>
+                  <button
+                    disabled={save.isPending}
+                    onClick={() =>
+                      confirm === c.id
+                        ? void save.run({ method: 'DELETE', path: '/clients/' + c.id })
+                        : setConfirmation(c.id)
+                    }
+                  >
+                    {confirm === c.id ? 'Confirm client revocation' : 'Revoke client'}
+                  </button>
+                </details>
+              ))
+            ) : (
+              <p>Enable the connector to start with ChatGPT, or register an approved client.</p>
+            )}
+            <details ref={formPanel}>
+              <summary>{editing ? 'Edit client' : 'Register client'}</summary>
+              {editing && (
+                <p>
+                  Saving these permissions revokes existing connections for this client. Staff will
+                  sign in again.
                 </p>
-              ))}
-              <button
-                disabled={save.isPending}
-                onClick={() => {
-                  setIssuedId('');
-                  setEditing(c);
-                  setName(c.name);
-                  setRedirect(c.redirects[0] ?? '');
-                  setGroups(c.groups);
-                  setRoles(c.roles);
-                  setOutlets(c.outletIds);
-                  if (formPanel.current) {
-                    formPanel.current.open = true;
-                    formPanel.current.scrollIntoView({ block: 'center' });
-                  }
+              )}
+              <form
+                className="access-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void save.run({
+                    method: editing ? 'PUT' : 'POST',
+                    path: editing ? '/clients/' + editing.id : '/clients',
+                    body: {
+                      name,
+                      redirects: [redirect.trim(), ...(editing?.redirects.slice(1) ?? [])],
+                      groups,
+                      roles,
+                      outletIds: outlets,
+                    },
+                  });
                 }}
               >
-                Edit client
-              </button>
-              <button
-                disabled={save.isPending}
-                onClick={() =>
-                  confirm === c.id
-                    ? void save.run({ method: 'DELETE', path: '/clients/' + c.id })
-                    : setConfirmation(c.id)
-                }
-              >
-                {confirm === c.id ? 'Confirm client revocation' : 'Revoke client'}
-              </button>
-            </details>
-          ))
-        ) : (
-          <p>Register an assistant to allow staff connections.</p>
-        )}
-        <details ref={formPanel}>
-          <summary>{editing ? 'Edit client' : 'Register client'}</summary>
-          {editing && (
-            <p>
-              Saving these permissions revokes existing connections for this client. Staff will sign
-              in again.
-            </p>
-          )}
-          <div className="mcp-registration-layout">
-            <form
-              className="access-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save.run({
-                  method: editing ? 'PUT' : 'POST',
-                  path: editing ? '/clients/' + editing.id : '/clients',
-                  body: {
-                    name,
-                    redirects: [redirect.trim(), ...(editing?.redirects.slice(1) ?? [])],
-                    groups,
-                    roles,
-                    outletIds: outlets,
-                  },
-                });
-              }}
-            >
-              <div className="access-field-grid">
-                <label>
-                  Client name
-                  <input
-                    required
-                    maxLength={100}
-                    minLength={2}
-                    placeholder="ChatGPT"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Exact HTTPS callback URL
-                  <input
-                    required
-                    type="url"
-                    pattern="https://.*"
-                    value={redirect}
-                    onChange={(e) => setRedirect(e.target.value)}
-                  />
-                </label>
-              </div>
-              <Choices
-                title="Tool groups"
-                options={data.groups.map((id) => ({ id, name: id }))}
-                value={groups}
-                change={setGroups}
-              />
-              <Choices
-                title="Staff roles"
-                options={STAFF_ACCESS_GROUPS.map((r) => ({ id: r.role, name: r.name }))}
-                value={roles}
-                change={setRoles}
-              />
-              <Choices
-                title="Restrict outlets (optional)"
-                options={data.outlets.map((o) => ({ id: o.id, name: outlet(o.id) }))}
-                value={outlets}
-                change={setOutlets}
-              />
-              <button
-                type="submit"
-                className="team-primary"
-                disabled={save.isPending || !roles.length || !groups.length}
-              >
-                {editing ? 'Save client settings' : 'Register client'}
-              </button>
-              {editing && (
+                <div className="access-field-grid">
+                  <label>
+                    Client name
+                    <input
+                      required
+                      maxLength={100}
+                      minLength={2}
+                      placeholder="Client name"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Exact HTTPS callback URL
+                    <input
+                      required
+                      type="url"
+                      pattern="https://.*"
+                      value={redirect}
+                      onChange={(e) => setRedirect(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <Choices
+                  title="Tool groups"
+                  options={data.groups.map((id) => ({ id, name: id }))}
+                  value={groups}
+                  change={setGroups}
+                />
+                <Choices
+                  title="Staff roles"
+                  options={STAFF_ACCESS_GROUPS.map((r) => ({ id: r.role, name: r.name }))}
+                  value={roles}
+                  change={setRoles}
+                />
+                <Choices
+                  title="Restrict outlets (optional)"
+                  options={data.outlets.map((o) => ({ id: o.id, name: outlet(o.id) }))}
+                  value={outlets}
+                  change={setOutlets}
+                />
                 <button
-                  type="button"
-                  disabled={save.isPending}
-                  onClick={() => {
-                    setEditing(null);
-                    setName('');
-                    setRedirect('');
-                    setGroups(['identity', 'orders']);
-                    setRoles([]);
-                    setOutlets([]);
-                  }}
+                  type="submit"
+                  className="team-primary"
+                  disabled={save.isPending || !roles.length || !groups.length}
                 >
-                  Cancel edit
+                  {editing ? 'Save client settings' : 'Register client'}
                 </button>
-              )}
-              {issuedId && (
-                <label className="mcp-issued-id">
-                  OAuth client ID
-                  <input
-                    readOnly
-                    value={issuedId}
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                  <small>Copy this ID into ChatGPT to finish setup.</small>
-                </label>
-              )}
-            </form>
-            <RegistrationGuide endpoint={data.endpoint} />
+                {editing && (
+                  <button
+                    type="button"
+                    disabled={save.isPending}
+                    onClick={() => {
+                      setEditing(null);
+                      setName('');
+                      setRedirect('');
+                      setGroups(['identity', 'orders']);
+                      setRoles([]);
+                      setOutlets([]);
+                    }}
+                  >
+                    Cancel edit
+                  </button>
+                )}
+                {issuedId && (
+                  <label className="mcp-issued-id">
+                    OAuth client ID
+                    <input
+                      readOnly
+                      value={issuedId}
+                      onFocus={(event) => event.currentTarget.select()}
+                    />
+                    <small>Use this ID for clients that require manual OAuth setup.</small>
+                  </label>
+                )}
+              </form>
+            </details>
           </div>
-        </details>
+          <RegistrationGuide endpoint={data.endpoint} />
+        </div>
       </section>
       <section className="staff-panel ops-plan">
         <h2>Connected staff</h2>
