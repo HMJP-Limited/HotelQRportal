@@ -238,7 +238,10 @@ export class PaymentService {
         const created = await tx.payment.create({
           data: {
             orderId: order.id,
-            method: 'card',
+            method:
+              input.channels?.length === 1 && input.channels[0] === 'bank_transfer'
+                ? 'bank_transfer'
+                : 'card',
             provider: adapter.provider,
             amountMinor: requestedMinor,
             currency: order.currency,
