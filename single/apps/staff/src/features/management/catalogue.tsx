@@ -98,6 +98,19 @@ function ImageEditor({ item, disabled }: { item: MenuItem; disabled: boolean }) 
     </Drawer>
   );
 }
+const pageSizeOptions = ['10', '20', '50', '100', 'all'];
+const pageSizeKey = 'hotelqr.staff.catalogue.pageSize';
+
+function savedPageSize() {
+  try {
+    const size = localStorage.getItem(pageSizeKey);
+    if (size && pageSizeOptions.includes(size)) return size;
+  } catch {
+    // The grid also works when browser storage is unavailable.
+  }
+  return '20';
+}
+
 export function ProductCatalogue({
   renderTranslation,
   group = 'all',
@@ -114,6 +127,7 @@ export function ProductCatalogue({
     [outlet, setOutlet] = useState('all'),
     [sort, setSort] = useState('recent'),
     [page, setPage] = useState(0),
+    [pageSize, setPageSize] = useState(savedPageSize),
     [view, setView] = useState<'products' | 'bulk'>('products'),
     [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
       new URLSearchParams(window.location.search).get('product'),
@@ -171,8 +185,11 @@ export function ProductCatalogue({
             ? a.sku.localeCompare(b.sku, undefined, { numeric: true })
             : productName(a).localeCompare(productName(b)),
     );
-  const last = Math.max(0, Math.ceil(filtered.length / 20) - 1),
+  const limit = pageSize === 'all' ? Math.max(1, filtered.length) : Number(pageSize),
+    last = Math.max(0, Math.ceil(filtered.length / limit) - 1),
     current = Math.min(page, last),
+    start = current * limit,
+    end = Math.min(start + limit, filtered.length),
     activeFilters = Boolean(search || filter !== 'all' || category !== 'all' || outlet !== 'all');
   const blocked = !online || menuItems.isError || mutate.isPending,
     metadataBlocked =
@@ -181,6 +198,12 @@ export function ProductCatalogue({
       outlets.isError ||
       menuCategories.isPending ||
       menuCategories.isError;
+  const resultStatus = useRef<HTMLSpanElement>(null);
+  function goToPage(next: number) {
+    setPage(next);
+    resultStatus.current?.focus({ preventScroll: true });
+    resultStatus.current?.scrollIntoView({ block: 'start' });
+  }
   function clear() {
     setSearch('');
     setFilter('all');
@@ -439,8 +462,11 @@ export function ProductCatalogue({
               </label>
             </div>
             <div className="dish-library__results">
-              <span role="status">
-                {filtered.length} of {items.length} products
+              <span role="status" ref={resultStatus} tabIndex={-1}>
+                {filtered.length
+                  ? `Showing ${start + 1}–${end} of ${filtered.length} products`
+                  : '0 products'}
+                {activeFilters && ` · ${filtered.length} of ${items.length} match filters`}
                 {group !== 'all' ? ` in ${catalogueGroups[group].title}` : ''}
               </span>
               {activeFilters && (
@@ -448,9 +474,31 @@ export function ProductCatalogue({
                   <SlidersHorizontal aria-hidden="true" /> Clear filters
                 </button>
               )}
+              <label className="catalogue-page-size">
+                Items per page
+                <select
+                  value={pageSize}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setPageSize(value);
+                    setPage(0);
+                    try {
+                      localStorage.setItem(pageSizeKey, value);
+                    } catch {
+                      // Keep the selection for this visit.
+                    }
+                  }}
+                >
+                  {pageSizeOptions.map((size) => (
+                    <option key={size} value={size}>
+                      {size === 'all' ? 'All' : size}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
             <ul className="catalogue-records dish-library__records" aria-label="Product records">
-              {filtered.slice(current * 20, current * 20 + 20).map((item) => {
+              {filtered.slice(start, end).map((item) => {
                 const name = productName(item),
                   shared = item.stockBalances?.find((b) => b.locationKey === 'shared');
                 return (
@@ -561,27 +609,29 @@ export function ProductCatalogue({
                 )}
               </div>
             )}
-            <div className="management-pagination dish-library__pagination">
-              <span>
-                {filtered.length} products · Page {current + 1} of {last + 1}
-              </span>
-              <button
-                type="button"
-                className="ops-button"
-                disabled={!current}
-                onClick={() => setPage(current - 1)}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="ops-button"
-                disabled={current === last}
-                onClick={() => setPage(current + 1)}
-              >
-                Next
-              </button>
-            </div>
+            {last > 0 && (
+              <div className="management-pagination dish-library__pagination">
+                <span>
+                  {filtered.length} products · Page {current + 1} of {last + 1}
+                </span>
+                <button
+                  type="button"
+                  className="ops-button"
+                  disabled={!current}
+                  onClick={() => goToPage(current - 1)}
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="ops-button"
+                  disabled={current === last}
+                  onClick={() => goToPage(current + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </Panel>
           <p className="dish-library__footnote">
             <CheckCheck aria-hidden="true" /> Shared changes apply to assigned outlets. Products

@@ -144,6 +144,43 @@ test('group-specific search, review filters and pagination never mix menus', asy
   await expect(records).toContainText('TDH-BLUE-160');
 });
 
+test('product grid pages through filtered items and remembers the chosen size', async ({
+  page,
+}, info) => {
+  await groupedFixture(page);
+  await page.goto('/management/catalogue/blue');
+  const records = page.locator('.catalogue-records > li');
+  const size = page.getByLabel('Items per page');
+  await expect(records).toHaveCount(20);
+  const columns = await records.evaluateAll((cards) => {
+    const top = cards[0].getBoundingClientRect().top;
+    return cards.filter((card) => Math.abs(card.getBoundingClientRect().top - top) < 1).length;
+  });
+  if (info.project.name === 'desktop') expect(columns).toBeGreaterThan(1);
+  else expect(columns).toBe(1);
+
+  await size.selectOption('100');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(records).toHaveCount(43);
+  await expect(page.locator('.dish-library__results')).toContainText('Showing 101–143 of 143');
+  await size.selectOption('10');
+  await expect(records).toHaveCount(10);
+  await expect(page.locator('.dish-library__results')).toContainText('Showing 1–10 of 143');
+  await size.selectOption('50');
+  await expect(records).toHaveCount(50);
+  await size.selectOption('all');
+  await expect(records).toHaveCount(143);
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('Oatmeal');
+  await expect(records).toHaveCount(2);
+  await page.goto('/management/catalogue/red');
+  await expect(size).toHaveValue('all');
+  await expect(records).toHaveCount(93);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+});
+
 test('editing a product SKU and cost preserves its imported menu membership', async ({ page }) => {
   const f = await groupedFixture(page);
   await page.goto('/management/catalogue/red');
