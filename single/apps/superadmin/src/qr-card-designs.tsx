@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -302,11 +303,7 @@ export function QrCardDesignsPage({
           saving or printing.
         </p>
       )}
-      {settings.isPending && (
-        <div className="studio-availability" role="status">
-          Loading QR design settings…
-        </div>
-      )}
+      {settings.isPending && <LoadingSkeleton label="Loading QR design settings…" />}
       {settings.isError && (
         <div className="studio-availability" role="alert">
           <strong>Design settings are unavailable</strong>

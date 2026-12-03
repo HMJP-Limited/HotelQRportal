@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   ArrowRight,
   BookOpen,
@@ -528,14 +529,16 @@ export function AssistedOrders() {
                     ))}
                   </div>
                 )}
-                {outlets.isLoading && <p>Loading outlets…</p>}
+                {outlets.isLoading && <LoadingSkeleton label="Loading outlets…" />}
                 {outlets.data?.length === 0 && <p>No outlets are assigned for ordering.</p>}
                 {outlets.error && (
                   <button className="ops-button" onClick={() => void outlets.refetch()}>
                     Retry loading outlets
                   </button>
                 )}
-                {context.isFetching && !menu && <p>Loading menu and destinations…</p>}
+                {context.isFetching && !menu && (
+                  <LoadingSkeleton label="Loading menu and destinations…" />
+                )}
                 {context.error && (
                   <button className="ops-button" onClick={() => void context.refetch()}>
                     Retry loading menu

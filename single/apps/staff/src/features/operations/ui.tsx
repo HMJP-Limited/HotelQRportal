@@ -1,6 +1,7 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useBlocker } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Search, X } from 'lucide-react';
 
 export function useOnline() {
   const [online, setOnline] = useState(navigator.onLine);
@@ -123,13 +124,7 @@ export function QueryNotice({
         </button>
       </div>
     );
-  if (query.isPending)
-    return (
-      <p className="ops-empty" role="status">
-        <RefreshCw aria-hidden="true" />
-        Loading {label.toLowerCase()}…
-      </p>
-    );
+  if (query.isPending) return <LoadingSkeleton label={`Loading ${label.toLowerCase()}…`} />;
   return null;
 }
 export function SearchField({

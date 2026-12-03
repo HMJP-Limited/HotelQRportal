@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -413,13 +414,7 @@ export function SystemFinancePage({
                 : 'Awaiting data'}
         </span>
       </div>
-      {!data && !report.isError && (
-        <div className="fin-loading" role="status">
-          <RefreshCw />
-          <h2>Building the financial picture…</h2>
-          <p>Reconciling orders, payments, expenses and cash closeouts.</p>
-        </div>
-      )}
+      {!data && !report.isError && <LoadingSkeleton label="Loading finance overview…" />}
       {data && (
         <>
           <section className="sys-kpis" aria-label="System financial totals">

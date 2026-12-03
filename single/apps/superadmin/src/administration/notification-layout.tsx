@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useId, useState, type ReactNode, type InputHTMLAttributes } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -200,12 +201,7 @@ export function NotificationError({ error }: { error: Error | null }) {
   ) : null;
 }
 export function NotificationLoading({ label = 'Loading saved settings…' }: { label?: string }) {
-  return (
-    <div className="ntf-loading" role="status">
-      <RefreshCw size={20} aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  );
+  return <LoadingSkeleton label={label} />;
 }
 export function NotificationEmpty({
   title,

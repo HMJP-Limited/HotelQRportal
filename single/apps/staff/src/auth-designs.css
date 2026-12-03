@@ -1302,38 +1302,3 @@
   height: 38px;
   color: var(--hq-accent);
 }
-.staff-auth-loading {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 16px;
-  min-height: 100dvh;
-  padding: 24px;
-  background: #f3f5f8;
-  color: #172334;
-  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
-}
-.staff-auth-loading h1 {
-  font-family: inherit;
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: -0.5px;
-  margin: 0;
-}
-.staff-auth-loading p {
-  font-size: 14px;
-  color: #526175;
-  text-align: center;
-}
-.staff-auth-loading__brand {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: #172334;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-}

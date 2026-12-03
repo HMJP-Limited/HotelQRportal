@@ -186,7 +186,8 @@ export function McpControls({ propertyId }: { propertyId: string }) {
         </p>
         <p>
           Staff sign in with their hotel account and approve an outlet. Each connection is limited
-          to the selected client, tool groups and staff roles.
+          to the selected client, tool groups and staff roles.{' '}
+          <a href="#mcp-coverage-title">View feature tables</a>
         </p>
         {confirm === 'disable' ? (
           <div>

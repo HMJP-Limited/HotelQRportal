@@ -16,7 +16,7 @@ test('a stalled deployment check times out and can recover without bypassing own
   });
   await page.goto('/login');
   await expect(
-    page.getByRole('heading', { name: 'Opening the hotel control centre…' }),
+    page.getByRole('status').filter({ hasText: 'Opening the hotel control centre…' }),
   ).toBeVisible();
   await expect(page.getByLabel('Owner email')).toHaveCount(0);
   await page.clock.runFor(10_100);

@@ -14,6 +14,7 @@ for (const theme of ['workspace', 'scan', 'prompt', 'access_hub']) {
     });
     await page.goto(`/login?theme=${theme}`);
     await expect(page.getByRole('status')).toHaveText('Loading secure sign-in options…');
+    await expect(page.locator('.hq-skeleton--form')).toBeVisible();
     await expect(page.locator('input')).toHaveCount(0);
     release();
     await expect(page.locator('main')).toHaveAttribute('data-auth-theme', theme);

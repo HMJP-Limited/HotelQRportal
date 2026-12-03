@@ -1,3 +1,4 @@
+import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { StaffSuperAdminSetupStatusSchema } from '@hotelqr/contracts';
@@ -43,6 +44,7 @@ function StaffSetupHandoffPage() {
   }, []);
 
   const hotelName = state.kind === 'ready' ? state.hotelName : 'HotelQR';
+  if (state.kind === 'loading') return <SignInSkeleton label="Checking hotel setup…" />;
   if (isAuthDesign(presentation.theme))
     return (
       <AuthDesignFrame
@@ -54,7 +56,6 @@ function StaffSetupHandoffPage() {
         stage="setup"
       >
         <div className="staff-setup-closed">
-          {state.kind === 'loading' && <p role="status">Checking hotel setup…</p>}
           {state.kind === 'error' && (
             <p className="staff-auth-error" role="alert">
               {state.message}
@@ -93,7 +94,7 @@ function StaffSetupHandoffPage() {
       <section className="staff-setup-workspace">
         <div className="staff-setup-card">
           <span className="staff-setup-kicker">Ownership boundary</span>
-          <h2>{state.kind === 'loading' ? 'Checking hotel setup…' : 'Staff Portal'}</h2>
+          <h2>Staff Portal</h2>
           {state.kind === 'error' ? <p className="staff-auth-error">{state.message}</p> : null}
           {state.kind === 'ready' && state.setupAvailable ? (
             <div className="staff-setup-closed">

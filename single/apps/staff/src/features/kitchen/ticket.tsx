@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -377,7 +378,7 @@ function KitchenAllergyChat({ orderId }: { orderId: string }) {
       {open && (
         <div className="kitchen-chat-body">
           <div className="kitchen-chat-messages" aria-live="polite">
-            {messages.isPending && <p role="status">Loading messages…</p>}
+            {messages.isPending && <LoadingSkeleton label="Loading messages…" />}
             {messages.isError ? (
               <p className="kitchen-feedback is-error" role="alert">
                 Messages could not be refreshed.{' '}

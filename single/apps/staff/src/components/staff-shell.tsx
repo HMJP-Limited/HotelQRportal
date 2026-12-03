@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
@@ -575,9 +576,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                     </p>
                   )}
                   {(alerts.isLoading || outlets.isPending) && !alerts.alerts.length ? (
-                    <p className="staff-alert-empty" role="status">
-                      Checking service updates…
-                    </p>
+                    <LoadingSkeleton label="Checking service updates…" />
                   ) : !alerts.alerts.length && !alerts.isError && !outlets.isError ? (
                     <div className="staff-alert-empty">
                       <CircleCheck aria-hidden="true" />

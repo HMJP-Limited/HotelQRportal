@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { BadgeCheck, Palette, Printer } from 'lucide-react';
 import {
   AccessPage,
@@ -197,7 +198,7 @@ export function StaffCardManager({
       {cards.isError ? (
         <AccessState error={cards.error} retry={() => void cards.refetch()} />
       ) : cards.isLoading ? (
-        <p role="status">Loading cards…</p>
+        <LoadingSkeleton label="Loading cards…" />
       ) : (
         <ul className="staff-card-list">
           {cards.data?.map((card) => (
@@ -483,7 +484,7 @@ export function StaffCardsPage({
       <section className="staff-panel">
         <h2>Badge sign-in policy</h2>
         {policy.isLoading ? (
-          <p role="status">Loading policy…</p>
+          <LoadingSkeleton label="Loading policy…" />
         ) : policy.error ? (
           <AccessState error={policy.error} retry={() => void policy.refetch()} />
         ) : (
@@ -637,7 +638,7 @@ export function StaffCardsPage({
         {cards.isError ? (
           <AccessState error={cards.error} retry={() => void cards.refetch()} />
         ) : cards.isLoading ? (
-          <p role="status">Loading issued cards…</p>
+          <LoadingSkeleton label="Loading issued cards…" />
         ) : (
           <div className="admin-table-scroll" tabIndex={0} aria-label="Issued staff ID cards">
             <table>

@@ -1,5 +1,5 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import type { ReactNode } from 'react';
-import { RefreshCw } from 'lucide-react';
 import { human } from './types.js';
 export function Status({ value }: { value: string }) {
   return <span className={`manager-status is-${value}`}>{human(value)}</span>;
@@ -30,12 +30,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 export function Loading({ text = 'Loading management data…' }: { text?: string }) {
-  return (
-    <div className="manager-empty" role="status">
-      <RefreshCw aria-hidden="true" />
-      {text}
-    </div>
-  );
+  return <LoadingSkeleton label={text} />;
 }
 export function ReadError({
   text,

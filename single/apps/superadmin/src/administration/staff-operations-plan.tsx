@@ -1,3 +1,4 @@
+import { McpFeatureCoverage } from './mcp-feature-coverage.js';
 import { McpControls } from './mcp-controls.js';
 import { TimeoutEditor } from './timeout-editor.js';
 import { AccessPage, type AccessNavigation } from './access-ui.js';
@@ -68,85 +69,6 @@ export function StaffTimeouts({
   );
 }
 
-const features = [
-  [
-    'Identity and outlet scope',
-    'All staff',
-    'Discover assigned outlets, destinations and permitted actions. A staff member with one outlet should immediately see the right queue.',
-    'get_my_scope · list_outlets · list_destinations',
-    'Read pilot',
-  ],
-  [
-    'Service board and orders',
-    'Staff with order visibility',
-    'Search by order number, outlet, stage and time. Return line quantities, modifiers, service notes, outstanding balance and a freshness timestamp.',
-    'list_orders · get_order · get_service_board',
-    'Read pilot',
-  ],
-  [
-    'Assisted ordering',
-    'Waiter, front desk and authorized managers',
-    'Find products, validate availability and modifiers, resolve the room or table, and quote tax, service charge and eligible payment options. Confirm the quoted order with staff attribution.',
-    'search_menu · quote_order · place_assisted_order',
-    'Service pilot',
-  ],
-  [
-    'Kitchen and bar',
-    'Kitchen and bar teams within their station permissions',
-    'Read the ticket queue and allergen flags, accept tickets, update individual items and mark ready. Respect the separate bar and whole-order permissions.',
-    'list_tickets · accept_ticket · update_ticket_item · mark_order_ready',
-    'Service pilot',
-  ],
-  [
-    'Delivery and hotel requests',
-    'Runner, waiter and eligible supervisors',
-    'Claim a delivery, record handoff or an exception, and handle guest service requests. Fresh towels use the configured unit rate and quantity. Proof files follow the existing protected upload flow.',
-    'list_deliveries · claim_delivery · record_handoff · resolve_service_request',
-    'Service pilot',
-  ],
-  [
-    'Tables, reception and handover',
-    'Authorized front desk, waiters and supervisors',
-    'Inspect table checks, room folios and shift activity. Preview table transfers, merges and check splits. Record unresolved payments and acknowledgements at shift handover.',
-    'list_checks · preview_table_change · apply_table_change · get_folio · submit_handover',
-    'Controlled rollout',
-  ],
-  [
-    'Cashier and payments',
-    'Authorized cashier actions and financial approvers',
-    'Record transfer or terminal evidence, reconcile against the bank credit or approved slip and review outstanding amounts. Use provider checkout or existing verified room-charge flows. Approval follows the existing correction rules.',
-    'get_payment_options · prepare_collection · confirm_collection · request_correction',
-    'Controlled rollout',
-  ],
-  [
-    'Catalogue, stock and outlets',
-    'Property managers and authorized catalogue staff',
-    'Look up shared products, images, outlet prices, stock and menu availability. Preview exact outlet changes before publishing bulk prices or marking items unavailable.',
-    'get_product · list_stock · preview_outlet_prices · publish_outlet_prices · set_availability',
-    'Controlled rollout',
-  ],
-  [
-    'Shift planning and manager approvals',
-    'Shift managers and designated approvers',
-    'Read the scoped staff directory, roster, service exceptions and shift report. Check staff availability before proposing a shift change. Review the reason, amount and affected items for voids, discounts and corrections in the existing approval queue.',
-    'list_shifts · get_shift_report · propose_shift_change · list_manager_actions · decide_manager_action',
-    'Controlled rollout',
-  ],
-  [
-    'Finance and reporting',
-    'Staff with finance permissions or a report grant',
-    'Read scoped totals, budgets and business days. Prepare expense and closeout requests for the designated approver. Deliver existing PDF, XLSX and CSV reports through access-checked downloads.',
-    'get_finance_summary · submit_expense · prepare_closeout · list_my_reports · get_report_download',
-    'Controlled rollout',
-  ],
-  [
-    'Staff alerts and printing',
-    'Subscribed staff and authorized print operators',
-    'Surface actionable alerts and delivery failures, acknowledge alerts and request a receipt, kitchen ticket or QR card through its own print pipeline. Respect the admin-selected design and printer routing.',
-    'list_alerts · acknowledge_alert · request_print · get_print_status',
-    'Controlled rollout',
-  ],
-];
 const requirements = [
   [
     'Connection and identity',
@@ -215,26 +137,7 @@ export function StaffMcpPlan({
       description="Connect approved assistants to HotelQR through the Model Context Protocol."
     >
       <McpControls key={propertyId} propertyId={propertyId} />
-      <section className="staff-panel ops-plan">
-        <h2>Capability catalogue</h2>
-        <p>
-          Open a capability to review its intended users, behaviour and proposed tools. Each
-          connection uses the current server-side role and outlet permissions.
-        </p>
-        {features.map(([name, roles, scope, tools, phase]) => (
-          <details key={name}>
-            <summary>
-              {name}
-              <span>{phase}</span>
-            </summary>
-            <p>
-              <strong>{roles}</strong>
-            </p>
-            <p>{scope}</p>
-            <p className="ops-plan__tools">{tools}</p>
-          </details>
-        ))}
-      </section>
+      <McpFeatureCoverage />
       <section className="staff-panel ops-plan">
         <h2>Implementation contract</h2>
         {requirements.map(([name, body]) => (

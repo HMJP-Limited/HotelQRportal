@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, FileBarChart2, X } from 'lucide-react';
@@ -265,7 +266,7 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
             </p>
           )}
           {query.isLoading ? (
-            <p role="status">Loading report notifications…</p>
+            <LoadingSkeleton label="Loading report notifications…" />
           ) : query.data?.items.length ? (
             <>
               <button

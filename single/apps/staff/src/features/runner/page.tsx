@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreateDeliveryProofUploadSchema } from '@hotelqr/contracts';
@@ -423,9 +424,7 @@ export function RunnerPage() {
         </p>
       )}
       {outlets.isPending ? (
-        <div className="runner-empty" role="status">
-          Loading your outlets…
-        </div>
+        <LoadingSkeleton label="Loading your outlets…" />
       ) : outlets.isError && !outlets.data ? (
         <div className="runner-empty">
           <h2>Outlet information unavailable</h2>
@@ -636,9 +635,7 @@ export function RunnerPage() {
                     )}
                   </div>
                   {queue.isPending ? (
-                    <div className="runner-empty" role="status">
-                      Loading deliveries…
-                    </div>
+                    <LoadingSkeleton label="Loading deliveries…" />
                   ) : (
                     hasQueue && (
                       <>
@@ -819,9 +816,7 @@ export function RunnerPage() {
                     </p>
                   )}
                   {requests.isPending ? (
-                    <div className="runner-empty" role="status">
-                      Loading guest requests…
-                    </div>
+                    <LoadingSkeleton label="Loading guest requests…" />
                   ) : (
                     hasRequests && (
                       <>

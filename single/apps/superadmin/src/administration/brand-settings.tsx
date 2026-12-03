@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useRasterPreview } from '@hotelqr/auth-ui/raster-preview';
 import {
   createContext,
@@ -198,7 +199,7 @@ function BrandSettingsContent() {
       setDownloading(false);
     }
   }
-  if (settings.isPending) return <p role="status">Loading brand settings…</p>;
+  if (settings.isPending) return <LoadingSkeleton label="Loading brand settings…" />;
   if (settings.isError && !settings.data)
     return (
       <div role="alert">
@@ -562,7 +563,7 @@ function BrandQrPreview({
   return (
     <figure aria-busy={preview.isFetching}>
       {preview.isPending ? (
-        <p role="status">Loading QR preview…</p>
+        <LoadingSkeleton label="Loading QR preview…" />
       ) : preview.isError ? (
         <p role="alert">
           Unable to load the QR preview.{' '}

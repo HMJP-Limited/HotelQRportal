@@ -1,5 +1,5 @@
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
-import { HotelLogo } from '@hotelqr/auth-ui/brand';
+import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -296,14 +296,7 @@ function LoginPage() {
     />
   );
 
-  if (!presentationReady)
-    return (
-      <main className="staff-auth-loading" aria-busy="true">
-        <HotelLogo hotelName={hotelName} />
-        <h1>Staff sign in</h1>
-        <p role="status">Loading secure sign-in options…</p>
-      </main>
-    );
+  if (!presentationReady) return <SignInSkeleton label="Loading secure sign-in options…" />;
 
   if (recoveryCodes) {
     return (

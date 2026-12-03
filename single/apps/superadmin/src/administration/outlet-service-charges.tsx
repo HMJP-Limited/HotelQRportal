@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OwnerSection } from './navigation-data.js';
@@ -330,7 +331,7 @@ export function OutletServiceCharges({
           ) : saved.isError ? (
             <button onClick={() => void saved.refetch()}>Retry loading service charges</button>
           ) : (
-            <p>Loading service charges…</p>
+            <LoadingSkeleton label="Loading service charges…" />
           )}
           {feedback && <p role="status">{feedback}</p>}
         </PolicyCard>

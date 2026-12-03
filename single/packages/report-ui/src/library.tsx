@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   CheckCircle2,
   Clock3,
@@ -434,7 +435,7 @@ export function ReportLibrary({
         </p>
       )}
       {list.isLoading ? (
-        <p role="status">Loading reports…</p>
+        <LoadingSkeleton label="Loading reports…" />
       ) : (
         <div className="rpt-table-scroll" role="region" aria-label="Available reports" tabIndex={0}>
           <table className="rpt-responsive-table">
@@ -526,7 +527,7 @@ export function ReportLibrary({
             </button>
           </div>
           {detail.isLoading ? (
-            <p role="status">Loading report…</p>
+            <LoadingSkeleton label="Loading report…" />
           ) : detail.isError ? (
             <p role="alert">
               {detail.error.message}

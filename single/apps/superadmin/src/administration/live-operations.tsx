@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -426,13 +427,7 @@ export function LiveOperationsPage({
             <span>Order value</span>
             <span />
           </div>
-          {!showing && !live.isError && (
-            <div className="ops-loading" role="status">
-              <RefreshCw className="ops-spin" />
-              <strong>Loading the service board…</strong>
-              <span>Checking current orders and outlet availability.</span>
-            </div>
-          )}
+          {!showing && !live.isError && <LoadingSkeleton label="Loading the service board…" />}
           {showing && !showing.orders.length && (
             <div className="ops-empty">
               <ShoppingBag />

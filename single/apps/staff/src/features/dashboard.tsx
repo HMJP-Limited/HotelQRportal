@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -363,7 +364,9 @@ export function DashboardPage() {
       )}
       {(outlets.isLoading ||
         (admin && properties.isLoading) ||
-        (canReadLive && board.isLoading)) && <p role="status">Loading your service overview…</p>}
+        (canReadLive && board.isLoading)) && (
+        <LoadingSkeleton label="Loading your service overview…" />
+      )}
       {canReadLive && (
         <>
           <section
@@ -717,7 +720,7 @@ export function DashboardPage() {
                 {outlets.isError ? (
                   <p className="panel-empty">Outlet availability could not be refreshed.</p>
                 ) : outlets.isPending ? (
-                  <p className="panel-empty">Loading outlet availability…</p>
+                  <LoadingSkeleton label="Loading outlet availability…" />
                 ) : (
                   !propertyOutlets.length && (
                     <p className="panel-empty">No outlets are available in this property.</p>

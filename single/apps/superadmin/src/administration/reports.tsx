@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   Archive,
   ArrowUpRight,
@@ -274,7 +275,7 @@ export function ReportsPage({
               </label>
             </div>
             {schedules.isLoading ? (
-              <p role="status">Loading schedules…</p>
+              <LoadingSkeleton label="Loading schedules…" />
             ) : schedules.isError ? (
               <p role="alert">
                 {schedules.error.message}
@@ -1007,7 +1008,7 @@ function DeliveryHistory({ propertyId }: { propertyId: string }) {
         )}
         <Message error={retry.error} />
         {query.isLoading ? (
-          <p role="status">Loading delivery history…</p>
+          <LoadingSkeleton label="Loading delivery history…" />
         ) : (
           <div
             className="rpt-table-scroll"
@@ -1164,7 +1165,7 @@ function Recipients({
       <Message error={error} />
       <Message error={action.error} />
       <Message error={self.error} />
-      {!data && !error && <p role="status">Loading recipients…</p>}
+      {!data && !error && <LoadingSkeleton label="Loading recipients…" />}
       <div className="rpt-table-scroll" role="region" aria-label="Report recipients" tabIndex={0}>
         <table className="rpt-responsive-table">
           <caption className="rpt-sr-only">Report recipient permissions</caption>

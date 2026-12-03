@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useRef, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
@@ -142,12 +143,7 @@ export function AccessState({
         )}
       </div>
     );
-  if (loading)
-    return (
-      <p className="access-state" role="status">
-        Loading saved records…
-      </p>
-    );
+  if (loading) return <LoadingSkeleton label="Loading saved records…" />;
   return children ? <div className="access-state">{children}</div> : null;
 }
 export function AccessNotice({ notice, error }: { notice?: string; error?: string }) {

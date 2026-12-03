@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -116,7 +117,7 @@ export function ManualPayments({ outletId }: { outletId: string }) {
               Could not load orders. <button onClick={() => void bills.refetch()}>Retry</button>
             </p>
           ) : bills.isLoading ? (
-            <p>Loading orders…</p>
+            <LoadingSkeleton label="Loading orders…" />
           ) : bills.data?.length ? (
             <ul>
               {bills.data.map((b) => (

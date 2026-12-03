@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { adminFixture } from './administration-fixture.js';
 
-test('owners can review staff timeouts and the proposed operational tools', async ({ page }) => {
+test('owners can review staff timeouts and MCP feature coverage', async ({ page }) => {
   const fixture = await adminFixture(page);
   await page.route('**/superadmin/staff-mcp/*', (route) =>
     route.fulfill({
@@ -64,14 +64,22 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
     true,
   );
   await expect(page.getByRole('heading', { name: 'Capability catalogue' })).toBeVisible();
-  await page.locator('summary').filter({ hasText: 'Assisted ordering' }).click();
-  await expect(page.getByText('search_menu · quote_order · place_assisted_order')).toBeVisible();
+  const catalogue = page.getByRole('region', { name: 'Capability catalogue' });
+  await expect(catalogue.locator('table')).toHaveCount(11);
+  await catalogue.getByText('Staff operations and assisted ordering', { exact: true }).click();
+  const ordering = catalogue.getByRole('table', { name: 'Staff operations and assisted ordering' });
+  await expect(ordering.getByRole('rowheader', { name: 'Place an order' })).toBeVisible();
+  await catalogue.getByText('QR Admin payment settings', { exact: true }).click();
+  const payments = catalogue.getByRole('table', { name: 'QR Admin payment settings' });
+  await expect(payments.getByRole('row', { name: /FIRS eInvoicing/ })).toContainText('Portal only');
   await expect(page.getByRole('heading', { name: 'Pilot and rollout choices' })).toBeVisible();
   for (const width of [320, 768, 1440]) {
     await page.setViewportSize({ width, height: 800 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
-      true,
-    );
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth), {
+        message: 'Catalogue width at ' + width,
+      })
+      .toBeLessThanOrEqual(width + 1);
   }
   const guide = page.getByRole('complementary', { name: 'ChatGPT registration guide' });
   await expect(guide.getByText('https://mcp.example.test/mcp', { exact: true })).toBeVisible();

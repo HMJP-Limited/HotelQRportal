@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -55,7 +56,7 @@ export function StaffAppearanceSettings({
         Open staff sessions update within 30 seconds or when they regain focus. Authentication
         themes are managed separately below.
       </p>
-      {appearance.isLoading && <p role="status">Loading the saved theme…</p>}
+      {appearance.isLoading && <LoadingSkeleton label="Loading the saved theme…" />}
       {appearance.isError && (
         <p className="owner-message" role="alert">
           Could not load theme settings.{' '}

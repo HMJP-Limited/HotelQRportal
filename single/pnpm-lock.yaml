@@ -709,6 +709,9 @@ importers:
 
   packages/report-ui:
     dependencies:
+      '@hotelqr/auth-ui':
+        specifier: workspace:^
+        version: link:../auth-ui
       '@hotelqr/contracts':
         specifier: workspace:*
         version: link:../contracts

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CreditCard } from 'lucide-react';
@@ -172,7 +173,7 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
       ) : saved.isError ? (
         <button onClick={() => void saved.refetch()}>Retry loading payment methods</button>
       ) : (
-        <p>Loading checkout methods…</p>
+        <LoadingSkeleton label="Loading checkout methods…" />
       )}
       {feedback && <p role="status">{feedback}</p>}
     </PolicyCard>

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -533,11 +534,7 @@ export function KitchenPage() {
         </p>
       )}
       {outlets.isPending || (outletId && tickets.isPending) ? (
-        <div className="kitchen-empty" role="status">
-          <RefreshCw aria-hidden="true" />
-          <h2>Loading kitchen tickets…</h2>
-          <p>Getting the latest service snapshot.</p>
-        </div>
+        <LoadingSkeleton label="Loading kitchen tickets…" />
       ) : !outlets.isError && !outlets.data?.length ? (
         <div className="kitchen-empty">
           <ChefHat aria-hidden="true" />

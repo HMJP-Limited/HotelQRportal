@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArrowRight, Check, FileArchive, RefreshCw } from 'lucide-react';
@@ -162,9 +163,7 @@ export function FinancialArchives({
           </div>
         )}
         {financialArchives.isLoading ? (
-          <p role="status" className="policy-loading">
-            Loading financial archives…
-          </p>
+          <LoadingSkeleton label="Loading financial archives…" />
         ) : financialArchives.data && list.length === 0 ? (
           <div className="policy-empty">
             <FileArchive aria-hidden="true" />

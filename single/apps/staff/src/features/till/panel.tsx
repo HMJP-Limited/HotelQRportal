@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -115,7 +116,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
       <h2>Cashier till</h2>
       {notice && <p role="status">{notice}</p>}
       {query.isError && <p role="alert">Till unavailable. Check your connection and refresh.</p>}
-      {!data && !query.isError && <p>Loading till…</p>}
+      {!data && !query.isError && <LoadingSkeleton label="Loading till…" />}
       {pending && (
         <div>
           <p>Confirm the result of your last cash collection before taking more cash.</p>

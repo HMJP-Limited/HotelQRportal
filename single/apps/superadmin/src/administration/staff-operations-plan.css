@@ -137,3 +137,74 @@
   background: var(--staff-good-bg);
   border-radius: 8px;
 }
+
+.mcp-coverage {
+  min-width: 0;
+  container-type: inline-size;
+}
+.access-content .mcp-coverage table {
+  width: 100%;
+  min-width: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.access-content .mcp-coverage :is(th, td) {
+  max-width: none;
+  padding: 0.8rem 1rem;
+  vertical-align: top;
+  text-align: start;
+  border-bottom: 1px solid var(--staff-line);
+  overflow-wrap: anywhere;
+}
+.access-content .mcp-coverage tbody th {
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.mcp-coverage thead th {
+  background: var(--staff-soft);
+  color: var(--staff-muted);
+}
+.mcp-coverage thead th:first-child {
+  width: 23%;
+}
+.mcp-coverage__label {
+  display: none;
+}
+@container (max-width: 40rem) {
+  .mcp-coverage table,
+  .mcp-coverage tbody,
+  .mcp-coverage tr,
+  .mcp-coverage td,
+  .mcp-coverage tbody th {
+    display: block;
+  }
+  .mcp-coverage thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .mcp-coverage tbody tr {
+    padding: 0.8rem;
+    border: 1px solid var(--staff-line);
+    border-radius: 0.65rem;
+    margin-bottom: 0.65rem;
+  }
+  .access-content .mcp-coverage :is(td, tbody th) {
+    padding: 0;
+    border: 0;
+  }
+  .mcp-coverage__label {
+    display: block;
+    margin-top: 0.55rem;
+    color: var(--staff-muted);
+    font-size: 0.78rem;
+    font-weight: 600;
+  }
+}

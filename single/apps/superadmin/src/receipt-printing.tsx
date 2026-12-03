@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -222,11 +223,7 @@ export function ReceiptPrintingPage({
           You are offline. Your selection is kept here; reconnect to preview or save.
         </p>
       )}
-      {settings.isPending && (
-        <div className="studio-availability" role="status">
-          Loading receipt settings…
-        </div>
-      )}
+      {settings.isPending && <LoadingSkeleton label="Loading receipt settings…" />}
       {settings.isError && (
         <div className="studio-availability" role="alert">
           <p>Receipt settings could not be loaded. {settings.error.message}</p>

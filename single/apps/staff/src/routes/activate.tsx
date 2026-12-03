@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { createFileRoute, Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -95,7 +96,7 @@ function ActivatePage() {
   const card = (
     <section className="staff-activation__card">
       {loading || presentation.isLoading ? (
-        <p role="status">Checking your secure link…</p>
+        <LoadingSkeleton label="Checking your secure link…" />
       ) : complete ? (
         <div className="staff-activation__complete">
           <span aria-hidden="true">✓</span>

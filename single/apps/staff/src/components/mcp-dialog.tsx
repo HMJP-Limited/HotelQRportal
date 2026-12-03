@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 
@@ -199,7 +200,7 @@ export function McpDialog() {
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      {!connection && !action && !error && <p role="status">Loading request…</p>}
+      {!connection && !action && !error && <LoadingSkeleton label="Loading request…" />}
       <footer>
         {(connection || action?.status === 'pending') && (
           <>

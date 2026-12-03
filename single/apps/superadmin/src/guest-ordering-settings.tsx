@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, ImageIcon, Search, Utensils, Store } from 'lucide-react';
@@ -63,11 +64,7 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
       title="Guest Ordering"
       description="Shape the guest menu, customise each outlet and keep your dish photography up to date."
     >
-      {property.isPending && (
-        <p className="studio-availability" role="status">
-          Loading customer ordering settings…
-        </p>
-      )}
+      {property.isPending && <LoadingSkeleton label="Loading customer ordering settings…" />}
       {property.isError && (
         <div className="studio-availability" role="alert">
           <p>
@@ -110,7 +107,7 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
               </div>
             </div>
           )}
-          {menu.isPending && <p role="status">Loading dishes for previews…</p>}
+          {menu.isPending && <LoadingSkeleton label="Loading dishes for previews…" />}
           <GuestExperienceForm
             studio
             property={property.data}

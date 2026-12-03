@@ -1,3 +1,4 @@
+import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import {
   NotificationTemplatesPage,
@@ -147,7 +148,7 @@ function OwnerAccess({
     staleTime: 0,
   });
 
-  if (setup.isLoading) return <AuthState title="Opening the hotel control centre…" />;
+  if (setup.isLoading) return <SignInSkeleton label="Opening the hotel control centre…" />;
   if (setup.isError || !setup.data) {
     return (
       <AuthState
@@ -792,7 +793,7 @@ function HotelCommandCenter({
             onSignOut();
           }}
         />
-        {overview.isLoading ? <PageState>Loading the hotel command view…</PageState> : null}
+        {overview.isLoading ? <LoadingSkeleton label="Loading the hotel command view…" /> : null}
         {overview.isError ? (
           <PageState tone="error">
             The hotel command view could not load. Any displayed snapshot may be out of date.{' '}
@@ -946,7 +947,7 @@ function HotelCommandCenter({
               />
             ) : null}
             {section === 'settings/guest-ordering' ? (
-              <Suspense fallback={<p role="status">Loading customer ordering settings…</p>}>
+              <Suspense fallback={<LoadingSkeleton label="Loading customer ordering settings…" />}>
                 <GuestOrderingSettings key={propertyId} propertyId={propertyId} />
               </Suspense>
             ) : null}

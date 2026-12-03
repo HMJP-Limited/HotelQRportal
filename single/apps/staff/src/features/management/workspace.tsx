@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
@@ -354,7 +355,7 @@ export function ManagementWorkspace({
           </button>
         </div>
       ) : loading ? (
-        <p role="status">Loading {metadata[1].toLowerCase()}…</p>
+        <LoadingSkeleton label={`Loading ${metadata[1].toLowerCase()}…`} />
       ) : !currentProperty ? (
         <p className="panel-empty">No properties are available for your account.</p>
       ) : needsOutlet && page !== 'destinations' && !outletId ? (

@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PropertyIntegrationConfig, FirsProviderConfigInput } from '@hotelqr/contracts';
@@ -169,9 +170,7 @@ export function AdminSettingsWorkspace({
           <button onClick={() => void failed.refetch()}>Retry loading</button>
         </section>
       ) : loading ? (
-        <p className="general-availability" role="status">
-          Loading settings…
-        </p>
+        <LoadingSkeleton label="Loading settings…" />
       ) : property.data ? (
         <WorkspaceContext.Provider
           value={{
