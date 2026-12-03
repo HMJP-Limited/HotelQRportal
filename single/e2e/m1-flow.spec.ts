@@ -43,8 +43,7 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
 }) => {
   const staffBase = process.env.E2E_STAFF_BASE_URL ?? 'http://hotelqrportal-staff:3002';
   await gotoNamedPage(page, `${staffBase}/login`, page.getByLabel('Dashboard language'));
-  const locale = page.getByLabel('Dashboard language');
-  await locale('fr');
+  await page.getByLabel('Dashboard language').selectOption('fr');
   await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible();
   await page.reload();
   await expect(page.locator('.staff-locale-select select')).toHaveValue('fr');
