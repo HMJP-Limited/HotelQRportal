@@ -75,7 +75,9 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         await expect(editor.getByRole('status')).toContainText('Guest design saved');
         await customer.goto(process.env.E2E_MENU_URL!);
         await expect(customer.locator('html')).toHaveAttribute('data-guest-design', design);
-        await expect(customer.getByRole('heading', { level: 1 })).toContainText(`Welcome · ${design}`);
+        await expect(customer.getByRole('heading', { level: 1 })).toContainText(
+          `Welcome · ${design}`,
+        );
         await expect(
           customer
             .getByRole('button', { name: /Show order summary/ })

@@ -98,7 +98,8 @@ test('live design gallery preserves hotel settings through ten complete ordering
         );
         await guest.getByLabel('Search menu', { exact: true }).fill('jollof');
         await expect(guest.locator('.menu-card img')).toHaveAttribute('src', photoUrl);
-        await guest.locator('.menu-card__photo-link').click();
+        await guest.getByRole('link', { name: 'Smoky jollof rice', exact: true }).press('Enter');
+        await expect(guest).toHaveURL(/\/menu\/item\//);
         await guest.getByLabel('Notes for the kitchen').fill(`${design} preview test`);
         await guest.getByRole('button', { name: /Add to cart/ }).click();
         await expect(guest.locator('.cart-line img')).toHaveAttribute('src', photoUrl);

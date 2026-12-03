@@ -19,6 +19,8 @@ test.afterEach(async ({ page }) => {
   const token = (await page.context().cookies()).find((cookie) => cookie.name === 'sid')?.value;
   const sessionId = token?.split('.')[2];
   if (!sessionId || !/^[0-9a-f-]{36}$/i.test(sessionId)) return;
+  // Stop menu polling before cleaning up this browser session and its cart.
+  await page.context().close();
   const orderIds = (
     await prisma.order.findMany({ where: { guestSessionId: sessionId }, select: { id: true } })
   ).map((order) => order.id);
@@ -179,10 +181,10 @@ test('V1 KDS filters stations and replays an offline daypart action on reconnect
     await signInStaff(page);
     await openStaffWorkspace(page, 'Kitchen');
     await expect(page.getByRole('heading', { name: 'Preparation queue' })).toBeVisible();
-    await expect(page.getByLabel('Outlet')).not.toHaveValue('');
-    outletId = await page.getByLabel('Outlet').inputValue();
-    await page.getByLabel('Station').selectOption('hot');
-    await expect(page.getByLabel('Station')).toHaveValue('hot');
+    await expect(page.getByRole('combobox', { name: 'Outlet', exact: true })).not.toHaveValue('');
+    outletId = await page.getByRole('combobox', { name: 'Outlet', exact: true }).inputValue();
+    await page.getByRole('combobox', { name: 'Station', exact: true }).selectOption('hot');
+    await expect(page.getByRole('combobox', { name: 'Station', exact: true })).toHaveValue('hot');
     await page.route('**/api/v1/staff/outlet/*/daypart-override', (route) =>
       route.abort('internetdisconnected'),
     );
