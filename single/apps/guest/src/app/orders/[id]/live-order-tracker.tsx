@@ -1,5 +1,6 @@
 'use client';
 
+import { MenuIcon } from '../../menu/menu-icon';
 import { useGuestOrderSounds } from '../../components/guest-order-sounds';
 import { guestText, journeyError } from '../../lib/journey-copy';
 import { useEffect, useState } from 'react';
@@ -297,47 +298,64 @@ export function LiveOrderTracker({
         </p>
       ) : null}
       {atDoor ? <p className="runner-alert">{t('Your runner is approaching.')}</p> : null}
-      <button
-        type="button"
-        aria-pressed={sound.enabledFor === orderId}
-        onClick={() => sound.toggle({ id: orderId, status, revision })}
-      >
-        {t(sound.enabledFor === orderId ? 'Mute order sounds' : 'Enable order sounds')}
-      </button>
+      <div className="confirmation-preferences">
+        <button
+          type="button"
+          className="confirm-action confirm-preference"
+          aria-pressed={sound.enabledFor === orderId}
+          onClick={() => sound.toggle({ id: orderId, status, revision })}
+        >
+          <MenuIcon name={sound.enabledFor === orderId ? 'check' : 'sound'} />
+          {t(sound.enabledFor === orderId ? 'Mute order sounds' : 'Enable order sounds')}
+        </button>
+        {pushAvailable && (
+          <button type="button" className="confirm-action confirm-preference" onClick={enablePush}>
+            <MenuIcon name="bell" />
+            {t('Enable order alerts')}
+          </button>
+        )}
+      </div>
       {sound.failed && (
         <small role="status">
           {t('Sound could not start. Check your browser audio settings.')}
         </small>
       )}
-      {pushAvailable ? (
-        <button type="button" onClick={enablePush}>
-          {t('Enable order alerts')}{' '}
-        </button>
-      ) : null}
       {pushState ? <small>{pushState}</small> : null}
       <div className="order-experience-actions">
-        {status === 'placed' ? (
-          <button type="button" onClick={cancelOrder}>
-            {t('Cancel order')}{' '}
-          </button>
-        ) : null}
         {['delivered', 'completed', 'completed_with_comp', 'cancelled', 'voided'].includes(
           status,
         ) ? (
-          <button type="button" onClick={repeatOrder}>
+          <button className="confirm-action confirm-primary" type="button" onClick={repeatOrder}>
+            <MenuIcon name="basket" />
             {t('Order again')}{' '}
           </button>
         ) : null}
         {servicesEnabled ? (
           <>
-            <button type="button" onClick={() => requestService('call')}>
+            <button
+              className="confirm-action confirm-secondary"
+              type="button"
+              onClick={() => requestService('call')}
+            >
+              <MenuIcon name="bell" />
               {t('Call waiter')}{' '}
             </button>
-            <button type="button" onClick={() => requestService('bill-request')}>
+            <button
+              className="confirm-action confirm-secondary"
+              type="button"
+              onClick={() => requestService('bill-request')}
+            >
+              <MenuIcon name="receipt" />
               {t('Request bill')}{' '}
             </button>
           </>
         ) : null}
+        {status === 'placed' && (
+          <button type="button" className="confirm-action confirm-cancel" onClick={cancelOrder}>
+            <MenuIcon name="close" />
+            {t('Cancel order')}
+          </button>
+        )}
       </div>
       {allergensEnabled &&
       (['placed', 'accepted', 'preparing', 'ready'].includes(status) || messages.length) ? (
@@ -367,7 +385,9 @@ export function LiveOrderTracker({
                   onChange={(event) => setChatBody(event.target.value)}
                 />
               </label>
-              <button type="submit">{t('Send message')}</button>
+              <button className="confirm-action confirm-primary" type="submit">
+                {t('Send message')}
+              </button>
               {chatState ? <small role="status">{chatState}</small> : null}
             </form>
           ) : null}
@@ -393,7 +413,9 @@ export function LiveOrderTracker({
               onChange={(event) => setFeedback(event.target.value)}
             />
           </label>
-          <button type="submit">{t('Send feedback')}</button>
+          <button className="confirm-action confirm-primary" type="submit">
+            {t('Send feedback')}
+          </button>
         </form>
       ) : null}
       {actionState ? <small role="status">{actionState}</small> : null}

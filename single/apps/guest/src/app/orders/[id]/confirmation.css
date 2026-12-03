@@ -1,0 +1,78 @@
+.order-confirmation .confirmation-links,
+.order-confirmation .confirmation-preferences,
+.order-confirmation .order-experience-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.order-confirmation .confirmation-links {
+  margin-block: 1.2rem;
+}
+.order-confirmation .confirmation-links > a {
+  flex: 1 1 12rem;
+}
+.order-confirmation .live-tracker .confirmation-preferences {
+  padding-block: 0.6rem;
+  border-block-end: 1px solid var(--line);
+}
+html[data-guest-design] .order-confirmation .confirm-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.65rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--guest-radius, 12px);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.order-confirmation .confirm-action svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+}
+html[data-guest-design] .order-confirmation .confirm-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-foreground);
+}
+html[data-guest-design] .order-confirmation .confirm-preference {
+  border-radius: 2rem;
+  font-size: 0.8rem;
+}
+html[data-guest-design] .order-confirmation .confirm-preference[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 13%, var(--paper));
+}
+html[data-guest-design] .order-confirmation .confirm-cancel {
+  margin-inline-start: auto;
+  background: transparent;
+  color: var(--ink);
+  border-style: dashed;
+}
+.order-confirmation .confirm-cancel svg {
+  color: var(--warning);
+}
+.order-confirmation .confirm-action:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .order-confirmation .confirm-action:hover {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+}
+@media (max-width: 480px) {
+  .order-confirmation .order-experience-actions > .confirm-action {
+    flex: 1 1 8rem;
+  }
+}

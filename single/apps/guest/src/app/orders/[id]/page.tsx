@@ -9,6 +9,8 @@ import { GuestImage } from '../../components/guest-image';
 import { GuestLocation } from '../../components/guest-location';
 import { PaymentRetry } from './payment-retry';
 import { ManualPayment } from '../../components/manual-payment';
+import { MenuIcon } from '../../menu/menu-icon';
+import './confirmation.css';
 import { LiveOrderTracker } from './live-order-tracker';
 
 export const dynamic = 'force-dynamic';
@@ -28,7 +30,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
     <main
       lang={context.locale}
       dir={context.locale === 'ar' ? 'rtl' : 'ltr'}
-      className="guest-shell commerce-shell"
+      className="guest-shell commerce-shell order-confirmation"
     >
       <header className="commerce-heading">
         <h1>
@@ -103,14 +105,21 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           ) : null}
         </section>
       ) : null}
-      {result.status !== 'cart_pending' ? (
-        <Link className="primary-link" href={`/orders/${result.order.id}/receipt`}>
-          {t('View receipt')}{' '}
+      <div className="confirmation-links">
+        {result.status !== 'cart_pending' && (
+          <Link
+            className="confirm-action confirm-primary"
+            href={`/orders/${result.order.id}/receipt`}
+          >
+            <MenuIcon name="receipt" />
+            {t('View receipt')}
+          </Link>
+        )}
+        <Link className="confirm-action confirm-secondary" href="/menu">
+          <MenuIcon name="categories" />
+          {t('Back to menu')}
         </Link>
-      ) : null}
-      <Link className="secondary-link" href="/menu">
-        {t('Back to menu')}{' '}
-      </Link>
+      </div>
     </main>
   );
 }

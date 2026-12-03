@@ -2,6 +2,9 @@ export function MenuIcon({
   name,
 }: {
   name:
+    | 'receipt'
+    | 'bell'
+    | 'sound'
     | 'search'
     | 'filter'
     | 'close'
@@ -16,6 +19,10 @@ export function MenuIcon({
     | 'chevron';
 }) {
   const path = {
+    receipt:
+      'M6 3l2 1.5L10 3l2 1.5L14 3l2 1.5L18 3v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21zM9 8h6M9 12h6M9 16h3',
+    bell: 'M5 17h14l-2-4V9a5 5 0 0 0-10 0v4zM10 20a2 2 0 0 0 4 0',
+    sound: 'M3 9h4l5-4v14l-5-4H3zM15 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12',
     globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c-4 4-4 14 0 18 4-4 4-14 0-18Z',
     chevron: 'm6 9 6 6 6-6',
     eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0',
