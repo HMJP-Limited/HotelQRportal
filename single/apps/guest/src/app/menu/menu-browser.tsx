@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AllergenTagSchema } from '@hotelqr/contracts';
@@ -10,12 +10,22 @@ import { itemCopy } from './item/item-copy';
 import type { AllergenTag, DietaryTag, GuestPresentation, MenuResponse } from '@hotelqr/contracts';
 import { GuestImage } from '../components/guest-image';
 import { MenuFilters, menuFilterHref } from './menu-filters';
+import { ReopenOrderPanel } from './order-dock';
 import { MenuIcon } from './menu-icon';
 import { guestCopy, menuTagLabel } from '../lib/guest-copy';
 import { displayMoney } from '../lib/display-money';
 import { featuredMenuItem, searchMenu } from '../lib/guest-presentation';
 
 type MenuItem = MenuResponse['items'][number];
+
+const desktopSpotlight = '(min-width: 768px)';
+function subscribeToWidth(update: () => void) {
+  const size = window.matchMedia(desktopSpotlight);
+  size.addEventListener('change', update);
+  return () => size.removeEventListener('change', update);
+}
+const isDesktop = () => window.matchMedia(desktopSpotlight).matches;
+const serverWidth = () => false;
 
 export function MenuBrowser({
   menu,
@@ -32,6 +42,7 @@ export function MenuBrowser({
   initialSearch?: string;
   initialCategory?: string;
 }) {
+  const wide = useSyncExternalStore(subscribeToWidth, isDesktop, serverWidth);
   const [query, setQuery] = useState(initialSearch);
   const [category, setCategory] = useState(
     initialCategory === 'more' || menu.categories.some((c) => c.id === initialCategory)
@@ -371,6 +382,7 @@ export function MenuBrowser({
             query={query}
             category={category}
           />
+          <ReopenOrderPanel language={menu.language} />
         </div>
         {allergens.length + dietary.length > 0 && (
           <div className="menu-active-filters" aria-label={copy.activeFilters}>
@@ -461,7 +473,7 @@ export function MenuBrowser({
                 {copy.resetMenu}
               </a>
             </div>
-          ) : presentation.design === 'spotlight' && focused ? (
+          ) : presentation.design === 'spotlight' && wide && focused ? (
             <>
               {card(focused, 0, true)}
               <div className="guest-spotlight-navigation">

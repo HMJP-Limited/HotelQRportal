@@ -48,6 +48,21 @@ test('populated menus and filter drawers fit every active design at seven screen
       await expect(page.locator('html')).toHaveAttribute('data-guest-design', design);
       await expect(page.locator('.menu-card').first()).toBeVisible();
       await expect(page.locator('.guest-basket-bar')).toBeVisible();
+      if (width <= 767) {
+        const cards = page.locator('.menu-card');
+        const first = await cards.nth(0).boundingBox();
+        const second = await cards.nth(1).boundingBox();
+        expect(
+          first &&
+            second &&
+            Math.abs(first.y - second.y) < 1 &&
+            second.x >= first.x + first.width - 1,
+          design,
+        ).toBe(true);
+        expect((await page.locator('.guest-menu-hero').boundingBox())!.height, design).toBeLessThan(
+          160,
+        );
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         `${design} ${width}`,
@@ -141,7 +156,8 @@ test('details retain required customization before adding an item to the basket'
   page,
 }) => {
   await page.goto('/menu');
-  await page.getByRole('link', { name: 'View details · Smoky jollof rice', exact: true }).click();
+  await page.getByRole('link', { name: 'Smoky jollof rice', exact: true }).click();
+  await page.waitForURL('**/menu/item/**');
   await page.getByRole('button', { name: /Add to cart/ }).click();
   await expect(page.locator('.commerce-form').getByRole('alert')).toContainText(
     'Review the highlighted choices',
@@ -271,4 +287,28 @@ test('Arabic menu and filter drawer fit narrow screens and keep declared allerge
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   );
+});
+
+test('closing the order panel frees the footer and language changes keep the menu filters', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/menu');
+  const menu = page.locator('.guest-menu-scroll');
+  const dock = page.locator('.order-dock');
+  const openHeight = await menu.evaluate((el) => el.clientHeight);
+  await page.getByRole('button', { name: 'Hide order summary' }).click();
+  await expect(dock).toBeHidden();
+  expect(await menu.evaluate((el) => el.clientHeight)).toBeGreaterThan(openHeight + 40);
+  await page.getByRole('button', { name: 'Show order summary' }).click();
+  await expect(dock.getByRole('link')).toBeVisible();
+  expect((await menu.boundingBox())!.y + (await menu.boundingBox())!.height).toBeLessThanOrEqual(
+    (await dock.boundingBox())!.y + 1,
+  );
+  await page.getByRole('searchbox').fill('rice');
+  await page.getByRole('combobox', { name: 'Language', exact: true }).selectOption('ar');
+  await expect(page.locator('.guest-menu')).toHaveAttribute('dir', 'rtl');
+  await expect(page).toHaveURL(/q=rice/);
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Language', exact: true })).toHaveValue('ar');
 });

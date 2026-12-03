@@ -1,9 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import type { LanguageTag } from '@hotelqr/contracts';
 import { textDirection } from '@hotelqr/contracts';
+import { MenuIcon } from './menu-icon';
 import { guestClient } from '../lib/guest-client';
 
 const labels: Partial<Record<LanguageTag, string>> = {
@@ -31,6 +32,8 @@ export function LanguageSwitcher({
 }) {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
+  const [navigating, startNavigation] = useTransition();
+  const [selection, setSelection] = useState(language);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,12 +47,14 @@ export function LanguageSwitcher({
     <div className="menu-select-control">
       <label className="language-select">
         <span className="sr-only">Language</span>
+        <MenuIcon name="globe" />
         <select
-          value={language}
-          disabled={!hydrated || busy}
+          value={busy || navigating ? selection : language}
+          disabled={!hydrated || busy || navigating}
           aria-label="Language"
           onChange={async (event) => {
             const selected = event.target.value as LanguageTag;
+            setSelection(selected);
             setBusy(true);
             setError('');
             try {
@@ -59,8 +64,7 @@ export function LanguageSwitcher({
               });
               const url = new URL(window.location.href);
               url.searchParams.set('lang', selected);
-              router.replace(`${url.pathname}${url.search}`);
-              router.refresh();
+              startNavigation(() => router.replace(url.pathname + url.search, { scroll: false }));
             } catch (reason) {
               setError(
                 reason instanceof Error
@@ -78,6 +82,7 @@ export function LanguageSwitcher({
             </option>
           ))}
         </select>
+        <MenuIcon name="chevron" />
       </label>
       {error && <p role="alert">{error}</p>}
     </div>

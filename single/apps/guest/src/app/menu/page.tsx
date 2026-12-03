@@ -26,6 +26,7 @@ import { CurrencySwitcher } from './currency-switcher';
 import { ServiceRequests } from './service-requests';
 import { ReservationHandoff } from './reservation-handoff';
 import { MenuBrowser } from './menu-browser';
+import { OrderDock, OrderPanelProvider } from './order-dock';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,94 +79,93 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       dir={textDirection(menu.language)}
       data-sticky-basket={presentation.stickyBasket}
     >
-      <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
-      <header
-        className="menu-hero guest-menu-hero"
-        style={
-          context.branding.heroImageUrl
-            ? {
-                backgroundImage: `linear-gradient(120deg, color-mix(in srgb, var(--surface) 92%, transparent), color-mix(in srgb, var(--surface) 72%, transparent)), url(${JSON.stringify(context.branding.heroImageUrl)})`,
-              }
-            : undefined
-        }
-      >
-        <div className="menu-hero__topline">
-          <div className="property-mark">
-            <GuestLogo brand={logoBrand} />
-            <span className="eyebrow">
-              {context.branding.brandKit?.displayName ?? context.propertyName} · {menu.outletName}
-            </span>
-          </div>
-          <div className="menu-preferences" role="group" aria-label={copy.menuPreferences}>
-            <CurrencySwitcher
-              currency={context.displayCurrency}
-              currencies={context.displayCurrencies}
-            />
-            <LanguageSwitcher language={menu.language} languages={menu.languages} />
-          </div>
-        </div>
-        <GuestLocation context={context} language={menu.language} />
-        {presentation.design === 'resort' ? (
-          <GuestImage
-            src={featuredMenuItem(menu.items, presentation.featuredMenuItemId)?.imageUrl}
-            alt=""
-            className="guest-resort-photo"
-            unavailable={copy.photoUnavailable}
-            loading="eager"
+      <OrderPanelProvider>
+        <div className="guest-menu-scroll">
+          <PreferenceSync allergens={selectedAllergens} dietary={selectedDietary} />
+          <header
+            className="menu-hero guest-menu-hero"
+            style={
+              context.branding.heroImageUrl
+                ? {
+                    backgroundImage: `linear-gradient(120deg, color-mix(in srgb, var(--surface) 92%, transparent), color-mix(in srgb, var(--surface) 72%, transparent)), url(${JSON.stringify(context.branding.heroImageUrl)})`,
+                  }
+                : undefined
+            }
+          >
+            <div className="menu-hero__topline">
+              <div className="property-mark">
+                <GuestLogo brand={logoBrand} />
+                <span className="eyebrow">
+                  {context.branding.brandKit?.displayName ?? context.propertyName} ·{' '}
+                  {menu.outletName}
+                </span>
+              </div>
+              <div className="menu-preferences" role="group" aria-label={copy.menuPreferences}>
+                <CurrencySwitcher
+                  currency={context.displayCurrency}
+                  currencies={context.displayCurrencies}
+                />
+                <LanguageSwitcher language={menu.language} languages={menu.languages} />
+              </div>
+            </div>
+            <GuestLocation context={context} language={menu.language} />
+            {presentation.design === 'resort' ? (
+              <GuestImage
+                src={featuredMenuItem(menu.items, presentation.featuredMenuItemId)?.imageUrl}
+                alt=""
+                className="guest-resort-photo"
+                unavailable={copy.photoUnavailable}
+                loading="eager"
+              />
+            ) : null}
+            <h1>
+              <span className="desktop-menu-title">{welcome.heading}</span>
+              <span className="mobile-outlet-title">{menu.outletName}</span>
+            </h1>
+            {context.branding.brandKit?.tagline && <p>{context.branding.brandKit.tagline}</p>}
+            {welcome.subheading ? <p className="guest-menu-welcome">{welcome.subheading}</p> : null}
+            <div className="guest-menu-meta">
+              <span className="daypart-pill">{copy[menu.daypart]}</span>
+              <Link className="hero-cart-link" href="/cart">
+                {copy.cart}
+                {quantity !== undefined ? ` (${quantity})` : ''}
+              </Link>
+            </div>
+          </header>
+          {rateDisclosure(context) ? (
+            <p className="currency-disclosure">{rateDisclosure(context)}</p>
+          ) : null}
+          {menu.paused ? (
+            <section className="pause-notice" role="status">
+              <strong>{copy.orderPaused}</strong>
+              <span>
+                {menu.pausedReason}. {copy.menuStillAvailable}
+              </span>
+            </section>
+          ) : null}
+          <MenuBrowser
+            menu={menu}
+            presentation={presentation}
+            allergens={selectedAllergens}
+            dietary={selectedDietary}
+            initialSearch={typeof params.q === 'string' ? params.q.slice(0, 100) : ''}
+            initialCategory={typeof params.category === 'string' ? params.category : ''}
           />
-        ) : null}
-        <h1>{welcome.heading}</h1>
-        {context.branding.brandKit?.tagline && <p>{context.branding.brandKit.tagline}</p>}
-        {welcome.subheading ? <p className="guest-menu-welcome">{welcome.subheading}</p> : null}
-        <div className="guest-menu-meta">
-          <span className="daypart-pill">{copy[menu.daypart]}</span>
-          <Link className="hero-cart-link" href="/cart">
-            {copy.cart}
-            {quantity !== undefined ? ` (${quantity})` : ''}
-          </Link>
+          {menu.items.some((item) => item.imageUrl) ? (
+            <MenuPhotoCredits language={menu.language} />
+          ) : null}
+          {presentation.showServices ? <ServiceRequests /> : null}
+          {presentation.showReservationLink && context.reservationHandoffAvailable ? (
+            <ReservationHandoff label={copy.bookAnotherStay} guidance={copy.bookingHandoff} />
+          ) : null}
         </div>
-      </header>
-      {rateDisclosure(context) ? (
-        <p className="currency-disclosure">{rateDisclosure(context)}</p>
-      ) : null}
-      {menu.paused ? (
-        <section className="pause-notice" role="status">
-          <strong>{copy.orderPaused}</strong>
-          <span>
-            {menu.pausedReason}. {copy.menuStillAvailable}
-          </span>
-        </section>
-      ) : null}
-      <MenuBrowser
-        menu={menu}
-        presentation={presentation}
-        allergens={selectedAllergens}
-        dietary={selectedDietary}
-        initialSearch={typeof params.q === 'string' ? params.q.slice(0, 100) : ''}
-        initialCategory={typeof params.category === 'string' ? params.category : ''}
-      />
-      {menu.items.some((item) => item.imageUrl) ? (
-        <MenuPhotoCredits language={menu.language} />
-      ) : null}
-      {presentation.showServices ? <ServiceRequests /> : null}
-      {presentation.showReservationLink && context.reservationHandoffAvailable ? (
-        <ReservationHandoff label={copy.bookAnotherStay} guidance={copy.bookingHandoff} />
-      ) : null}
-      <Link className="guest-basket-bar" data-sticky={presentation.stickyBasket} href="/cart">
-        <span>
-          {copy.viewOrder}
-          {quantity !== undefined ? ` (${quantity})` : ''}
-          <small>{cart ? copy.totalIncludesCharges : copy.totalAtCheckout}</small>
-        </span>
-        {cart ? (
-          <strong>
-            {displayMoney(cart.totals.total, context, menu.language)}{' '}
-            <span aria-hidden="true">→</span>
-          </strong>
-        ) : (
-          <span aria-hidden="true">→</span>
-        )}
-      </Link>
+        <OrderDock
+          language={menu.language}
+          sticky={presentation.stickyBasket}
+          quantity={quantity}
+          total={cart ? displayMoney(cart.totals.total, context, menu.language) : undefined}
+        />
+      </OrderPanelProvider>
     </main>
   );
 }

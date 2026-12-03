@@ -839,57 +839,6 @@ html[data-guest-density='compact'] .guest-menu .guest-menu-hero {
   .guest-shell.guest-menu {
     padding: 16px 16px 30px;
   }
-  .guest-menu .guest-menu-hero,
-  html[data-guest-density='compact'] .guest-menu .guest-menu-hero {
-    padding: 18px;
-    margin-bottom: 18px;
-  }
-  .guest-menu .menu-hero__topline {
-    gap: 12px;
-    padding-bottom: 14px;
-    margin-bottom: 14px;
-  }
-  .guest-menu .property-mark {
-    flex-basis: 100%;
-    gap: 10px;
-  }
-  .guest-menu .property-mark .guest-hotel-logo {
-    width: min(var(--guest-logo-width, 200px), 200px);
-  }
-  .guest-menu .property-mark .guest-hotel-logo img {
-    height: 46px;
-  }
-  .guest-menu .property-mark .eyebrow {
-    flex: 1 1 100px;
-    max-width: none;
-    font-size: 9px;
-  }
-  .guest-menu .menu-preferences {
-    width: 100%;
-  }
-  .guest-menu .menu-preferences select {
-    font-size: 16px;
-    min-height: 44px;
-    max-width: 100%;
-  }
-  .guest-menu .menu-select-control {
-    max-width: 65%;
-  }
-  .guest-menu .guest-menu-hero h1 {
-    font-size: 30px;
-    letter-spacing: -0.7px;
-  }
-  .guest-menu .guest-menu-hero > p:not(.guest-location) {
-    font-size: 12px;
-  }
-  .guest-menu .guest-menu-meta {
-    margin-top: 16px;
-  }
-  .guest-menu .guest-resort-photo {
-    width: 100px;
-    max-width: 28%;
-    margin-inline-start: 12px;
-  }
   .guest-menu .menu-discovery {
     padding: 10px 0;
     margin-bottom: 20px;
@@ -991,27 +940,6 @@ html[data-guest-density='compact'] .guest-menu .guest-menu-hero {
   }
 }
 @media (max-width: 440px) {
-  html[data-guest-design='bistro'] .guest-menu .menu-list,
-  html[data-guest-design='gallery'] .guest-menu .menu-list,
-  html[data-guest-design='garden'] .guest-menu .menu-list,
-  html[data-guest-design='resort'] .guest-menu .menu-list,
-  html[data-guest-design='mosaic'] .guest-menu .menu-list {
-    grid-template-columns: 1fr;
-  }
-  html[data-guest-design='express'] .guest-menu .menu-card {
-    grid-template-columns: 82px minmax(0, 1fr);
-    padding: 14px;
-    gap: 13px;
-  }
-  html[data-guest-design='boutique'] .guest-menu .menu-card {
-    grid-template-columns: 90px minmax(0, 1fr);
-    gap: 13px;
-  }
-  html[data-guest-design='concierge'] .guest-menu .menu-card {
-    grid-template-columns: minmax(0, 1fr) 86px;
-    padding: 14px;
-    gap: 13px;
-  }
   .guest-menu .menu-toolbar {
     flex-wrap: wrap;
   }
@@ -1159,4 +1087,287 @@ html[data-guest-density='compact'] .guest-menu .guest-menu-hero {
 }
 .menu-action-feedback a {
   text-decoration: underline;
+}
+
+.mobile-outlet-title {
+  display: none;
+}
+.guest-menu .language-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.guest-menu .language-select svg {
+  position: absolute;
+  pointer-events: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+}
+.guest-menu .language-select svg:first-of-type {
+  inset-inline-start: 9px;
+}
+.guest-menu .language-select svg:last-of-type {
+  inset-inline-end: 7px;
+  width: 12px;
+}
+.guest-menu .language-select select {
+  appearance: none;
+  padding-inline: 29px 24px;
+  min-height: 44px;
+  width: auto;
+  max-width: 100%;
+  color: var(--ink);
+  cursor: pointer;
+}
+.guest-menu .language-select select:disabled {
+  cursor: wait;
+}
+
+/* Allocate a footer row outside the scrollport, even when the summary wraps or zooms. */
+body:has(> .guest-menu[data-sticky-basket='true']) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+.guest-shell.guest-menu[data-sticky-basket='true'] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  flex: 1;
+  padding: 0;
+}
+.guest-menu[data-sticky-basket='true'] .guest-menu-scroll {
+  overflow: auto;
+  padding: 24px clamp(16px, 3vw, 36px);
+  scroll-padding-block-start: var(--menu-discovery-height, 140px);
+}
+.guest-menu .order-dock[data-sticky] {
+  position: static;
+  display: flex;
+  margin: 0;
+  padding: 5px 12px max(5px, env(safe-area-inset-bottom));
+  width: 100%;
+  min-height: 0;
+  gap: 8px;
+  border-radius: 0;
+  box-shadow: none;
+  align-items: center;
+}
+.guest-menu .order-dock[data-sticky='false'] {
+  margin-block-start: 20px;
+  border-radius: var(--guest-radius);
+}
+.order-dock .order-dock-link {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.order-dock .order-dock-link[hidden] {
+  display: none;
+}
+.order-dock-link strong {
+  margin-inline-start: auto;
+}
+.order-dock .order-dock-link small {
+  margin: 0;
+}
+.order-dock button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-inline-start: 1px solid currentColor;
+  cursor: pointer;
+}
+/* Closing the panel gives its full row back to the catalogue. */
+.guest-menu .order-dock[hidden] {
+  display: none;
+}
+.guest-menu .menu-reopen-order {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--menu-line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--brand);
+  cursor: pointer;
+}
+.guest-menu .order-dock :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+@media (max-width: 767px) {
+  .guest-shell.guest-menu,
+  .guest-menu[data-sticky-basket='true'] .guest-menu-scroll {
+    padding: 8px 10px 16px;
+  }
+  .guest-shell.guest-menu[data-sticky-basket='true'] {
+    padding: 0;
+  }
+  html[data-guest-density] .guest-menu .guest-menu-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 8px 12px;
+    margin: 0 0 6px;
+  }
+  .guest-menu .menu-hero__topline {
+    grid-column: 1/-1;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 0;
+    margin: 0 0 3px;
+    border: 0;
+  }
+  .guest-menu .property-mark {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .guest-menu .property-mark .guest-hotel-logo {
+    width: min(132px, 100%);
+  }
+  .guest-menu .property-mark .guest-hotel-logo img {
+    height: 36px;
+  }
+  .guest-menu .property-mark .eyebrow,
+  .guest-menu .guest-resort-photo,
+  .guest-menu .guest-menu-hero > p:not(.guest-location),
+  .guest-menu .desktop-menu-title {
+    display: none;
+  }
+  .guest-menu .menu-preferences {
+    width: auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    max-width: 68%;
+  }
+  .guest-menu .menu-select-control {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .guest-menu .menu-preferences select {
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .guest-menu .currency-select select {
+    width: auto;
+    padding-inline: 4px;
+  }
+  .guest-menu .guest-menu-hero h1 {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 20px;
+    margin: 0;
+    line-height: 1.15;
+    letter-spacing: -0.3px;
+  }
+  .mobile-outlet-title {
+    display: inline;
+  }
+  .guest-menu .guest-location {
+    grid-column: 1/-1;
+    grid-row: 3;
+    margin: 0;
+    gap: 4px;
+  }
+  .guest-menu .guest-location > span:first-child {
+    width: auto;
+    height: auto;
+    background: none;
+  }
+  .guest-menu .guest-menu-meta {
+    grid-row: 2;
+    grid-column: 2;
+    margin: 0;
+  }
+  .guest-menu[data-sticky-basket='true'] .hero-cart-link {
+    display: none;
+  }
+  .guest-menu .menu-discovery {
+    padding: 5px 0;
+    margin-bottom: 8px;
+  }
+  .guest-menu .menu-category-nav,
+  .guest-menu .guest-photo-categories {
+    margin-top: 5px;
+  }
+  .guest-menu .guest-menu-results__heading {
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .guest-menu .guest-menu-results__heading h2 {
+    font-size: 18px;
+    margin: 0;
+  }
+  html[data-guest-design] .guest-menu .guest-menu-browser .menu-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  html[data-guest-design] .guest-menu .menu-list > .menu-card:nth-child(n) {
+    display: flex;
+    flex-direction: column;
+    grid-area: auto;
+    min-width: 0;
+    gap: 0;
+    padding: 0;
+    justify-content: flex-start;
+  }
+  html[data-guest-design] .guest-menu .menu-list .menu-card__photo-link {
+    order: 0;
+    align-self: stretch;
+    width: 100%;
+  }
+  html[data-guest-design] .guest-menu .menu-list .menu-card .menu-card__image {
+    height: auto;
+    width: 100%;
+    aspect-ratio: var(--guest-standard-image-ratio, 4/3);
+  }
+  html[data-guest-design] .guest-menu .menu-list .menu-card__body {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+    padding: 9px;
+    overflow-wrap: anywhere;
+  }
+  .guest-menu .menu-list .menu-card__heading {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .guest-menu .menu-list .menu-card__heading h3 {
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  .guest-menu .menu-quick-actions {
+    margin-top: auto;
+    padding-top: 8px;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 440px) {
+  .guest-menu .menu-toolbar {
+    flex-wrap: nowrap;
+  }
+  .guest-menu .guest-menu-search {
+    flex-basis: 0;
+  }
 }
