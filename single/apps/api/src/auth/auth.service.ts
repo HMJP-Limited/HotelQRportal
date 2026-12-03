@@ -1,3 +1,4 @@
+import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -96,15 +97,26 @@ export class AuthService {
         error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required' },
       });
     }
+    const { policy } = await readStaffTimeouts(
+      this.prisma,
+      user.propertyId ?? user.roleAssignments[0]?.propertyId,
+    );
+    const familyId = randomUUID();
+    const now = Date.now();
+    const expiresAt = new Date(now + policy.loginHours * 3_600_000);
+    const idleUntil = new Date(Math.min(expiresAt.getTime(), now + policy.idleMinutes * 60_000));
     const accessToken = this.jwtGuard.signJwt(
       {
         sub: user.id,
         email: user.email,
         type: 'access',
         av: user.authVersion,
+        fid: familyId,
+        idleUntil: idleUntil.getTime(),
+        sessionUntil: expiresAt.getTime(),
         ...(mfaAt ? { mfaAt } : {}),
       },
-      600, // 10 minutes
+      Math.min(600, Math.floor((idleUntil.getTime() - now) / 1000)),
     );
 
     const refreshToken = this.newRefreshToken();
@@ -112,9 +124,12 @@ export class AuthService {
       this.prisma.staffRefreshSession.create({
         data: {
           userId: user.id,
-          familyId: randomUUID(),
+          familyId,
+          id: familyId,
+          idleUntil,
+          idleMinutes: policy.idleMinutes,
           tokenHash: this.hashRefreshToken(refreshToken),
-          expiresAt: new Date(Date.now() + 7 * 86_400_000),
+          expiresAt,
           mfaAt: mfaAt ? new Date(mfaAt) : undefined,
         },
       }),
@@ -297,6 +312,17 @@ export class AuthService {
           });
           return null;
         }
+        // Legacy families have no root with id equal to familyId. They keep the deadline recorded at issue.
+        const root = await tx.staffRefreshSession.findUnique({
+          where: { id: session.familyId },
+          select: { id: true },
+        });
+        const deadline = root ? await sessionDeadline(tx, session.userId, session.familyId) : null;
+        const remaining = Math.floor(
+          (Math.min(deadline?.idleUntil ?? Infinity, session.expiresAt.getTime()) - Date.now()) /
+            1000,
+        );
+        if (remaining <= 0) return null;
         const claimed = await tx.staffRefreshSession.updateMany({
           where: { id: session.id, rotatedAt: null, revokedAt: null },
           data: { rotatedAt: new Date() },
@@ -324,9 +350,16 @@ export class AuthService {
               email: session.user.email,
               type: 'access',
               av: session.user.authVersion,
+              ...(deadline
+                ? {
+                    fid: deadline.familyId,
+                    idleUntil: deadline.idleUntil,
+                    sessionUntil: deadline.expiresAt,
+                  }
+                : {}),
               ...(session.mfaAt ? { mfaAt: session.mfaAt.getTime() } : {}),
             },
-            600,
+            Math.min(600, remaining),
           ),
           refreshToken: nextToken,
           user: {
@@ -346,6 +379,12 @@ export class AuthService {
     } catch {
       return this.invalidRefresh();
     }
+  }
+
+  async clock(user: { id: string; familyId?: string }, activity = false) {
+    return user.familyId
+      ? sessionDeadline(this.prisma, user.id, user.familyId, activity)
+      : { legacy: true };
   }
 
   async logout(refreshToken: string) {

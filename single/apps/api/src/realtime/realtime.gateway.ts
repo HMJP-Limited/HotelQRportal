@@ -1,3 +1,4 @@
+import { sessionDeadline } from '../auth/staff-timeouts.js';
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -86,13 +87,23 @@ export class RealtimeGateway
           throw new Error('Staff live access is temporarily unavailable');
         const payload = this.jwt.verifyJwt(bearer);
         if (payload.type !== 'access') throw new Error('Access token required');
+        const deadline = payload.fid
+          ? await sessionDeadline(this.prisma, payload.sub, payload.fid)
+          : null;
         await client.join([`staff-auth:user:${payload.sub}`, 'staff-auth:all']);
         client.data.staffTokenExpiry = setTimeout(
           () => {
             client.emit('auth.refresh');
             client.disconnect(true);
           },
-          Math.max(0, payload.exp * 1000 - Date.now()),
+          Math.max(
+            0,
+            Math.min(
+              payload.exp * 1000,
+              deadline?.idleUntil ?? Infinity,
+              deadline?.expiresAt ?? Infinity,
+            ) - Date.now(),
+          ),
         );
         client.data.staffTokenExpiry.unref?.();
         const user = await this.prisma.user.findUnique({

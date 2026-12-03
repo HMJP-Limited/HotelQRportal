@@ -11,6 +11,7 @@ import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter } from '@nestjs/platform-fastify';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
+import { AuthService } from '../dist/auth/auth.service.js';
 import { AuthModule } from '../dist/auth/auth.module.js';
 import { JwtAuthGuard } from '../dist/auth/guards/jwt-auth.guard.js';
 import { tenantContextMiddleware } from '../dist/prisma/tenant-context.js';
@@ -103,6 +104,52 @@ try {
     ...owner.headers,
     'x-step-up-token': guard.signJwt({ sub: owner.id, type: 'step_up' }, 300),
   };
+  const timeoutUrl = path + '/timeouts';
+  const defaultTimeouts = await fastify.inject({ url: timeoutUrl, headers: owner.headers });
+  assert.equal(defaultTimeouts.statusCode, 200);
+  assert.deepEqual(defaultTimeouts.json(), {
+    revision: 0,
+    policy: { idleMinutes: 15, loginHours: 12, inviteHours: 48, resetHours: 2 },
+  });
+  const policy = { idleMinutes: 5, loginHours: 8, inviteHours: 36, resetHours: 1 };
+  const update = { method: 'PUT', url: timeoutUrl, payload: { policy, revision: 0 } };
+  for (const user of [runner, administrator, scoped, other])
+    assert.equal(
+      (await fastify.inject({ url: timeoutUrl, headers: user.headers })).statusCode,
+      403,
+    );
+  assert.equal((await fastify.inject({ ...update, headers: owner.headers })).statusCode, 403);
+  assert.equal(
+    (
+      await fastify.inject({
+        ...update,
+        headers,
+        payload: { revision: 0, policy: { ...policy, idleMinutes: 0 } },
+      })
+    ).statusCode,
+    400,
+  );
+  const updated = await fastify.inject({ ...update, headers });
+  assert.equal(updated.statusCode, 200, updated.body);
+  assert.deepEqual(updated.json(), { policy, revision: 1 });
+  assert.equal((await fastify.inject({ ...update, headers })).statusCode, 409);
+  const session = await app.get(AuthService).issueSession(runner.id);
+  const staffHeaders = { authorization: 'Bearer ' + session.accessToken };
+  const clockPath = '/api/v1/auth/session/clock';
+  const clock = await fastify.inject({ url: clockPath, headers: staffHeaders });
+  assert.equal(clock.statusCode, 200, clock.body);
+  const activity = await fastify.inject({
+    method: 'POST',
+    url: '/api/v1/auth/session/activity',
+    headers: staffHeaders,
+  });
+  assert.ok([200, 201].includes(activity.statusCode), activity.body);
+  assert.equal(activity.json().expiresAt, clock.json().expiresAt);
+  await prisma.staffRefreshSession.update({
+    where: { id: clock.json().familyId },
+    data: { idleUntil: new Date(Date.now() - 1) },
+  });
+  assert.equal((await fastify.inject({ url: clockPath, headers: staffHeaders })).statusCode, 401);
   assert.equal(
     (
       await fastify.inject({

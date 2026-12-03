@@ -1,3 +1,4 @@
+import { sessionDeadline } from '../staff-timeouts.js';
 import {
   CanActivate,
   ExecutionContext,
@@ -78,6 +79,7 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      if (payload.fid) await sessionDeadline(this.prisma, user.id, payload.fid);
       const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
       activateTenantScope(tenantScope.propertyIds, tenantScope);
 
@@ -92,6 +94,7 @@ export class JwtAuthGuard implements CanActivate {
           outletId: ra.outletId ?? undefined,
         })),
         mfaAt: payload.mfaAt,
+        familyId: payload.fid,
       };
 
       return true;
@@ -113,6 +116,7 @@ export class JwtAuthGuard implements CanActivate {
     email?: string;
     mfaAt?: number;
     av?: number;
+    fid?: string;
   } {
     const parts = token.split('.');
     if (parts.length !== 3) throw new Error('Malformed JWT');
@@ -144,12 +148,13 @@ export class JwtAuthGuard implements CanActivate {
       email?: string;
       mfaAt?: number;
       av?: number;
+      fid?: string;
     };
 
     if (!payload.sub || !payload.exp || !payload.iat) {
       throw new Error('Incomplete JWT payload');
     }
-    if (payload.exp * 1000 < Date.now()) {
+    if (payload.exp * 1000 <= Date.now()) {
       throw new Error('Token expired');
     }
 
@@ -161,6 +166,7 @@ export class JwtAuthGuard implements CanActivate {
       email?: string;
       mfaAt?: number;
       av?: number;
+      fid?: string;
     };
   }
 

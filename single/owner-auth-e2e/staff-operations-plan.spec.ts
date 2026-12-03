@@ -3,16 +3,34 @@ import { adminFixture } from './administration-fixture.js';
 
 test('owners can review staff timeouts and the proposed operational tools', async ({ page }) => {
   const fixture = await adminFixture(page);
+  let saved = {
+    policy: { idleMinutes: 15, loginHours: 12, inviteHours: 48, resetHours: 2 },
+    revision: 0,
+  };
+  await page.route('**/staff-access/properties/*/timeouts', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const input = route.request().postDataJSON();
+      expect(input.revision).toBe(saved.revision);
+      saved = { policy: input.policy, revision: saved.revision + 1 };
+    }
+    await route.fulfill({ json: saved });
+  });
   await page.goto('/access/timeouts');
   await expect(
     page.getByRole('heading', { name: 'Session & Link Timeouts', exact: true }),
   ).toBeVisible();
+  const idle = page.getByRole('spinbutton', { name: /Idle lock/ });
+  await expect(idle).toHaveValue('15');
+  await expect(page.getByRole('spinbutton', { name: /Maximum login/ })).toHaveValue('12');
+  await expect(page.getByRole('spinbutton', { name: /Invitation expiry/ })).toHaveValue('48');
+  await expect(page.getByRole('spinbutton', { name: /reset expiry/i })).toHaveValue('2');
+  await idle.fill('20');
+  await page.getByRole('button', { name: 'Save timeout settings' }).click();
   await expect(
-    page.locator('.ops-plan__row').filter({ hasText: 'Staff invitation' }),
-  ).toContainText('48 hours');
-  await expect(
-    page.locator('.ops-plan__row').filter({ hasText: 'Idle staff workstation' }),
-  ).toContainText('No inactivity limit');
+    page.getByRole('status').filter({ hasText: 'Timeout settings saved' }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(idle).toHaveValue('20');
   const mobile = page.getByRole('combobox', { name: 'Access & Audit page' });
   if (await mobile.isVisible()) await mobile.selectOption('access/staff-mcp');
   else
@@ -31,4 +49,43 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
     );
   }
   expect(fixture.writes).toHaveLength(0);
+});
+
+test('an unattended signed-in browser warns and returns to login while background requests continue', async ({
+  page,
+}) => {
+  await adminFixture(page);
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  let touches = 0;
+  await page.route('**/auth/session/clock', (route) =>
+    route.fulfill({
+      json: { familyId: 'fixture-family', idleUntil: now + 65000, expiresAt: now + 3600000 },
+    }),
+  );
+  await page.route('**/auth/session/activity', (route) => {
+    touches++;
+    return route.fulfill({
+      json: { familyId: 'fixture-family', idleUntil: now + 180000, expiresAt: now + 3600000 },
+    });
+  });
+  await page.route('**/login', (route) =>
+    route.fulfill({ contentType: 'text/html', body: 'Signed out' }),
+  );
+  await page.goto('/access/staff-mcp');
+  await expect(
+    page.getByRole('heading', { name: 'Staff Operations MCP', exact: true }),
+  ).toBeVisible();
+  await page.clock.fastForward(7000);
+  await expect(page.getByRole('alert').filter({ hasText: 'workstation will lock' })).toBeVisible();
+  expect(touches).toBe(0);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => touches).toBe(1);
+  await expect(page.getByRole('alert').filter({ hasText: 'workstation will lock' })).toBeHidden();
+  await page.clock.fastForward(70000);
+  await expect(
+    page.getByRole('heading', { name: 'Staff Operations MCP', exact: true }),
+  ).toBeVisible();
+  await page.clock.fastForward(120000);
+  await expect(page).toHaveURL(/\/login$/);
 });

@@ -201,7 +201,6 @@ export function TeamPage({
             propertyId: String(form.get('propertyId') ?? ''),
             role: String(form.get('role') ?? ''),
             outletId: nullable(form.get('outletId')),
-            expiresInHours: 48,
           }),
         },
       );
@@ -282,7 +281,7 @@ export function TeamPage({
         `/api/v1/admin/staff/${selected.id}/password-reset`,
         {
           method: 'POST',
-          body: JSON.stringify({ expiresInHours: 2, reason: reason.trim() }),
+          body: JSON.stringify({ reason: reason.trim() }),
         },
       );
       return {

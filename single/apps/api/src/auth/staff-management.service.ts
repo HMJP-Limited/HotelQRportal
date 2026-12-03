@@ -1,3 +1,4 @@
+import { readStaffTimeouts } from './staff-timeouts.js';
 import {
   BadRequestException,
   ConflictException,
@@ -181,10 +182,11 @@ export class StaffManagementService {
       });
       return target;
     });
+    const { policy } = await readStaffTimeouts(this.prisma, input.propertyId);
     const credential = await this.issueCredential(
       user.id,
       'invite',
-      input.expiresInHours,
+      Math.min(input.expiresInHours ?? Infinity, policy.inviteHours),
       actor.id,
     );
     await this.audit.log({
@@ -433,14 +435,23 @@ export class StaffManagementService {
   async issuePasswordReset(
     actor: StaffUserData,
     userId: string,
-    expiresInHours: number,
+    expiresInHours: number | undefined,
     reason: string,
   ) {
     const target = await this.assertCanAdministerUser(actor, userId);
     if (target.status !== 'active') {
       throw new BadRequestException('Only active staff can receive a password reset link');
     }
-    const credential = await this.issueCredential(userId, 'reset', expiresInHours, actor.id);
+    const { policy } = await readStaffTimeouts(
+      this.prisma,
+      target.propertyId ?? target.roleAssignments[0]?.propertyId,
+    );
+    const credential = await this.issueCredential(
+      userId,
+      'reset',
+      Math.min(expiresInHours ?? Infinity, policy.resetHours),
+      actor.id,
+    );
     await this.prisma.$transaction([
       this.prisma.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },

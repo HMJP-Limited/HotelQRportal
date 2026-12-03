@@ -40,6 +40,8 @@ model Property {
   branding            Json?
   brandRevision       Int       @default(0)
   staffPortalTheme    String    @default("slate_operations")
+  staffTimeoutPolicy   Json?
+  staffTimeoutRevision Int @default(0)
   staffAuthTheme      String?
   qrCardDesign        QrCardDesign @default(signature_evergreen)
   qrCardDesignRevision Int       @default(0)
@@ -386,6 +388,8 @@ model MfaEnrollment {
 }
 
 model StaffRefreshSession {
+  idleMinutes Int?
+  idleUntil DateTime?
   id        String    @id @default(uuid())
   userId    String
   familyId  String

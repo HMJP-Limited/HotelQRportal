@@ -1,3 +1,4 @@
+import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
@@ -20,7 +21,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { revokeSession, type StaffIdentity } from '../lib/auth.js';
+import { accessToken, clearSession, revokeSession, type StaffIdentity } from '../lib/auth.js';
 import { StaffLocaleSelect, useStaffI18n } from '../lib/i18n.js';
 import { StaffAppearanceSync, useStaffAppearance } from '../lib/appearance.js';
 import { api } from '../lib/api.js';
@@ -297,6 +298,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   );
   return (
     <div className="staff-shell staff-shell--fixed">
+      <SessionClock request={api} token={accessToken} clear={clearSession} />
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>

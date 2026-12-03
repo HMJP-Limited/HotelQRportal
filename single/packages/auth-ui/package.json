@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/staff-auth-theme-settings.tsx",
     "./raster-preview": "./src/use-raster-preview.ts",
+    "./session-clock": "./src/session-clock.tsx",
     "./brand": "./src/hotel-brand.tsx",
     "./order-chime": "./src/use-order-chime.ts"
   },

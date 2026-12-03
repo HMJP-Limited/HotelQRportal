@@ -1,3 +1,4 @@
+import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import {
   NotificationTemplatesPage,
   NotificationRulesPage,
@@ -30,6 +31,8 @@ import {
   isHotelSuperAdmin,
   ownerIdentity,
   revokeOwnerSession,
+  clearOwnerSession,
+  ownerAccessToken,
   saveOwnerSession,
   type HotelSuperAdminIdentity,
 } from './auth.js';
@@ -729,6 +732,7 @@ function HotelCommandCenter({
 
   return (
     <div className="owner-shell">
+      <SessionClock request={ownerApi} token={ownerAccessToken} clear={clearOwnerSession} />
       <a className="owner-skip-link" href="#owner-main-content">
         Skip to main content
       </a>
@@ -888,7 +892,9 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
-            {section === 'access/timeouts' && <StaffTimeouts navigate={navigate} />}
+            {section === 'access/timeouts' && (
+              <StaffTimeouts key={propertyId} propertyId={propertyId} navigate={navigate} />
+            )}
             {section === 'access/staff-mcp' && <StaffMcpPlan navigate={navigate} />}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}

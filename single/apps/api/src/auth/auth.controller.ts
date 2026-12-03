@@ -156,6 +156,18 @@ export class AuthController {
     );
   }
 
+  @Get('session/clock')
+  @UseGuards(JwtAuthGuard)
+  clock(@CurrentUser() user: StaffUserData) {
+    return this.authService.clock(user);
+  }
+  @Post('session/activity')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(200)
+  activity(@CurrentUser() user: StaffUserData) {
+    return this.authService.clock(user, true);
+  }
+
   @Post('mfa/step-up')
   @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
   @UseGuards(JwtAuthGuard)

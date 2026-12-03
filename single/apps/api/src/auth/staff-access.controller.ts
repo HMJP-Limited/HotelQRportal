@@ -19,6 +19,8 @@ import { z } from 'zod';
 import {
   CorporateSsoConfigSchema,
   StaffBadgePinSchema,
+  SaveStaffTimeoutPolicySchema,
+  type StaffTimeoutPolicy,
   StaffBadgePolicySchema,
   StaffIdDesignSchema,
   StaffIdOrientationSchema,
@@ -70,6 +72,21 @@ export class StaffAccessController {
   }
   @Get('properties/:id') read(@CurrentUser() actor: StaffUserData, @Param('id') id: string) {
     return this.settings.read(actor, id);
+  }
+  @Get('properties/:id/timeouts')
+  timeouts(@CurrentUser() actor: StaffUserData, @Param('id') id: string) {
+    return this.settings.timeoutPolicy(actor, id);
+  }
+  @Put('properties/:id/timeouts')
+  saveTimeouts(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id') id: string,
+    @Headers('x-step-up-token') token: string | undefined,
+    @Body(new ZodValidationPipe(SaveStaffTimeoutPolicySchema))
+    input: { policy: StaffTimeoutPolicy; revision: number },
+  ) {
+    this.step(token, actor);
+    return this.settings.saveTimeouts(actor, id, input.policy, input.revision);
   }
   @Get('properties/:id/cards') propertyCards(
     @CurrentUser() actor: StaffUserData,

@@ -1,3 +1,4 @@
+import { TimeoutEditor } from './timeout-editor.js';
 import { AccessPage, type AccessNavigation } from './access-ui.js';
 import './staff-operations-plan.css';
 
@@ -6,26 +7,6 @@ const timeouts = [
     'Staff access token',
     '10 minutes',
     'The portal requests another token while its refresh session is valid. Staff can continue working.',
-  ],
-  [
-    'Staff refresh session',
-    '7 days from sign-in',
-    'Rotating the refresh token keeps its original deadline. An access token already issued can last until its own expiry.',
-  ],
-  [
-    'Idle staff workstation',
-    'No inactivity limit',
-    'A signed-in workstation currently has no separate timeout based on keyboard, touch or mouse activity.',
-  ],
-  [
-    'Staff invitation',
-    '48 hours',
-    'Staff Management creates a single-use activation link. An administrator shares it securely. The API accepts 1–168 hours per invitation.',
-  ],
-  [
-    'Password reset link',
-    '2 hours',
-    'Staff Management issues a single-use reset link. The API accepts 1–24 hours per reset.',
   ],
   [
     'Sensitive-action verification',
@@ -55,7 +36,13 @@ const timeouts = [
   ],
 ];
 
-export function StaffTimeouts({ navigate }: { navigate: AccessNavigation }) {
+export function StaffTimeouts({
+  navigate,
+  propertyId,
+}: {
+  navigate: AccessNavigation;
+  propertyId: string;
+}) {
   return (
     <AccessPage
       section="access/timeouts"
@@ -63,13 +50,9 @@ export function StaffTimeouts({ navigate }: { navigate: AccessNavigation }) {
       title="Session & Link Timeouts"
       description="Review when staff sessions, credentials and one-time links expire."
     >
+      <TimeoutEditor propertyId={propertyId} />
       <section className="staff-panel ops-plan">
-        <h2>Current behaviour</h2>
-        <p>
-          These are the current release defaults. Staff Management issues invitation and reset
-          links. Account Security lists sessions and allows revocation. Login and link durations
-          currently have no hotel-wide editor.
-        </p>
+        <h2>Other security durations</h2>
         <div className="ops-plan__rows">
           {timeouts.map(([action, duration, effect]) => (
             <div className="ops-plan__row" key={action}>
@@ -79,30 +62,6 @@ export function StaffTimeouts({ navigate }: { navigate: AccessNavigation }) {
             </div>
           ))}
         </div>
-      </section>
-      <section className="staff-panel ops-plan">
-        <h2>Proposed controls for approval</h2>
-        <ul>
-          <li>
-            Give the hotel owner separate settings for idle lock, maximum session length, invitation
-            validity and reset validity. Show units, effective values and who last changed them.
-          </li>
-          <li>
-            Start a shared-terminal pilot with a 15-minute idle lock, a one-minute warning and a
-            12-hour maximum sign-in. Count genuine staff activity. Background polling must never
-            keep an unattended terminal unlocked.
-          </li>
-          <li>
-            Keep the current 48-hour invitation and two-hour reset defaults on migration. Display
-            the exact local expiry before issuing a link. Apply changes to newly issued links and
-            sessions and offer explicit revocation for existing access.
-          </li>
-          <li>
-            Validate bounds on the server, require owner verification to save and audit the old and
-            new values. Test expired links, refresh rotation, multiple tabs and an abandoned cashier
-            workstation before rollout.
-          </li>
-        </ul>
       </section>
     </AccessPage>
   );

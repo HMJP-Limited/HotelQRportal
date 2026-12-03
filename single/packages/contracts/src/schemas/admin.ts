@@ -593,7 +593,7 @@ export const CreateStaffInvitationSchema = z.object({
   propertyId: z.string().uuid(),
   role: StaffRoleSchema,
   outletId: z.string().uuid().nullable().optional(),
-  expiresInHours: z.number().int().min(1).max(168).default(48),
+  expiresInHours: z.number().int().min(1).max(168).optional(),
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
 
@@ -637,7 +637,7 @@ export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
 export type AcceptStaffCredential = z.infer<typeof AcceptStaffCredentialSchema>;
 
 export const IssueStaffPasswordResetSchema = z.object({
-  expiresInHours: z.number().int().min(1).max(24).default(2),
+  expiresInHours: z.number().int().min(1).max(24).optional(),
   reason: z.string().trim().min(8).max(500),
 });
 export type IssueStaffPasswordReset = z.infer<typeof IssueStaffPasswordResetSchema>;
@@ -701,3 +701,25 @@ export const AuditQuerySchema = z
     message: 'Audit end time must not precede start time',
   });
 export type AuditQuery = z.infer<typeof AuditQuerySchema>;
+
+export const StaffTimeoutPolicySchema = z
+  .object({
+    idleMinutes: z.number().int().min(2).max(240),
+    loginHours: z.number().int().min(1).max(168),
+    inviteHours: z.number().int().min(1).max(168),
+    resetHours: z.number().int().min(1).max(24),
+  })
+  .strict();
+export type StaffTimeoutPolicy = z.infer<typeof StaffTimeoutPolicySchema>;
+export const DEFAULT_STAFF_TIMEOUTS: StaffTimeoutPolicy = {
+  idleMinutes: 15,
+  loginHours: 12,
+  inviteHours: 48,
+  resetHours: 2,
+};
+export const SaveStaffTimeoutPolicySchema = z
+  .object({
+    policy: StaffTimeoutPolicySchema,
+    revision: z.number().int().nonnegative(),
+  })
+  .strict();

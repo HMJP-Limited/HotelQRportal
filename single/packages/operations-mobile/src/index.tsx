@@ -171,6 +171,39 @@ export function OperationalApp({ role }: { role: OperationalRole }) {
     [refreshSession],
   );
 
+  const lastTouch = useRef(0);
+  const mobileClock = useRef(0);
+  const syncClock = useCallback(
+    async (activity: boolean) => {
+      const current = sessionRef.current;
+      if (!current) return;
+      if (activity && Date.now() - lastTouch.current < 5000) return;
+      if (activity) lastTouch.current = Date.now();
+      try {
+        const clock = await authorized<{ idleUntil?: number; expiresAt?: number }>(
+          activity ? '/api/v1/auth/session/activity' : '/api/v1/auth/session/clock',
+          activity ? { method: 'POST', body: '{}' } : {},
+        );
+        if (sessionRef.current?.user.id === current.user.id && clock.idleUntil && clock.expiresAt)
+          mobileClock.current = Math.min(clock.idleUntil, clock.expiresAt);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) await persistSession(null);
+      }
+    },
+    [authorized, persistSession],
+  );
+  useEffect(() => {
+    if (!session) {
+      mobileClock.current = 0;
+      return;
+    }
+    void syncClock(false);
+    const timer = setInterval(() => {
+      if (mobileClock.current && Date.now() >= mobileClock.current) void persistSession(null);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [session, persistSession, syncClock]);
+
   const readQueue = useCallback(async () => {
     const stored = await SecureStore.getItemAsync(queueKey);
     const queue = stored ? (JSON.parse(stored) as QueuedAction[]) : [];
@@ -283,7 +316,7 @@ export function OperationalApp({ role }: { role: OperationalRole }) {
   if (!session) return <Login role={role} onSession={persistSession} />;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} onTouchStart={() => void syncClock(true)}>
       <StatusBar barStyle="dark-content" />
       <ScrollView
         contentContainerStyle={styles.page}

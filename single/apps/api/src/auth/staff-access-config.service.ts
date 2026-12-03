@@ -1,4 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import type { StaffTimeoutPolicy } from '@hotelqr/contracts';
+import { readStaffTimeouts } from './staff-timeouts.js';
+import {
+  ConflictException,
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -23,6 +30,43 @@ export class StaffAccessConfigService {
     if (!scope.propertyIds.has(propertyId))
       throw new ForbiddenException('Property is outside your hotel');
   }
+  async timeoutPolicy(actor: StaffUserData, propertyId: string) {
+    await this.assertOwner(actor, propertyId);
+    return readStaffTimeouts(this.prisma, propertyId);
+  }
+  async saveTimeouts(
+    actor: StaffUserData,
+    propertyId: string,
+    policy: StaffTimeoutPolicy,
+    revision: number,
+  ) {
+    await this.assertOwner(actor, propertyId);
+    return this.prisma.$transaction(async (tx) => {
+      const current = await readStaffTimeouts(tx, propertyId);
+      const changed = await tx.property.updateMany({
+        where: { id: propertyId, staffTimeoutRevision: revision },
+        data: { staffTimeoutPolicy: policy, staffTimeoutRevision: { increment: 1 } },
+      });
+      if (!changed.count)
+        throw new ConflictException(
+          'Timeout settings changed. Reload the saved values before editing again.',
+        );
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId,
+          action: 'staff.timeouts.updated',
+          targetType: 'property',
+          targetId: propertyId,
+          before: current.policy,
+          after: policy,
+        },
+      });
+      return { policy, revision: revision + 1 };
+    });
+  }
+
   async publicPropertyId() {
     const anchor =
       this.config.get<string>('staff.authPropertyId') ||
