@@ -67,6 +67,11 @@ export function MenuBrowser({
   useEffect(() => {
     if (preview && !dialog.current?.open) dialog.current?.showModal();
   }, [preview]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 5500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   function added(item: MenuItem) {
     setNotice(
       menu.language === 'ar' ? 'أضيف إلى السلة · ' + item.name : item.name + ' added to cart.',
