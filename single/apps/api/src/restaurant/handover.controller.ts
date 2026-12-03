@@ -96,7 +96,7 @@ export class HandoverController {
           runners.find((r) => r.id === o.claimedByStaff)?.name ??
           (o.claimedByStaff
             ? 'Assigned runner'
-            : o.status === 'ready'
+            : ['ready', 'out_for_delivery'].includes(o.status)
               ? 'Runner team'
               : 'Kitchen team'),
         next: o.deliveryExceptions.length

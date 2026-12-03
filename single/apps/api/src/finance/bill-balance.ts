@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 export const billPayments = {
   cashPayouts: { select: { amountMinor: true } },
@@ -36,4 +37,12 @@ export function billNetDue(order: Prisma.OrderGetPayload<{ include: typeof billP
 
 export function dueOnBill(order: Parameters<typeof billNetDue>[0]) {
   return Math.max(0, billNetDue(order));
+}
+
+export async function assertNoPendingCorrection(tx: Prisma.TransactionClient, orderId: string) {
+  const count = await tx.managerActionRequest.count({
+    where: { orderId, status: { in: ['pending', 'approved', 'executing', 'failed'] } },
+  });
+  if (count)
+    throw new ConflictException('Resolve the receipt correction before accepting another payment.');
 }

@@ -1,3 +1,4 @@
+import { assertNoPendingCorrection } from './bill-balance.js';
 import { billPayments, dueOnBill, billNetDue } from './bill-balance.js';
 import {
   Body,
@@ -208,6 +209,7 @@ export class TillController {
         include: billPayments,
       });
       if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
+      await assertNoPendingCorrection(tx, order.id);
       const legacy =
         order.deliveredAt &&
         (await tx.businessDay.findFirst({

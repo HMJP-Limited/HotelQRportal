@@ -1,3 +1,4 @@
+import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import {
   BadGatewayException,
@@ -166,6 +167,7 @@ export class PaymentService {
         await tx.$executeRaw(Prisma.sql`
           SELECT pg_advisory_xact_lock(hashtext(${order.id}))
         `);
+        if (tablePayment) await assertNoPendingCorrection(tx, order.id);
         const payableOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
         if (['cancelled', 'voided'].includes(payableOrder.status))
           throw new ConflictException({

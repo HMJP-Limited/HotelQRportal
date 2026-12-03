@@ -1,3 +1,4 @@
+import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { AssistedPaymentPolicy } from '../order/assisted-payment-policy.js';
@@ -21,7 +22,7 @@ import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { assistedOutletScope } from '../order/assisted-scope.js';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { billNetDue, billPayments, dueOnBill } from '../finance/bill-balance.js';
 
 const openSchema = z.object({ tableId: z.string().uuid(), requestId: z.string().uuid() }).strict();
 const part = z.discriminatedUnion('method', [
@@ -119,6 +120,14 @@ export class CheckController {
         (await tx.diningCheck.findFirst({ where: { tableId: input.tableId, closedAt: null } }))
       )
         throw new ConflictException('Table already has an open check.');
+      if (
+        await tx.businessDay.count({
+          where: { outletId: id, status: 'open', collectionMode: 'legacy' },
+        })
+      )
+        throw new ConflictException(
+          'Close the existing legacy business day before opening a table check.',
+        );
       return tx.diningCheck.create({
         data: { id: input.requestId, tableId: input.tableId, outletId: id, openedBy: actor.id },
       });
@@ -182,6 +191,7 @@ export class CheckController {
           return { posted: true };
         throw new ConflictException('Posting reference already used.');
       }
+      await assertNoPendingCorrection(tx, orderId);
       const bill = await tx.order.findFirst({
         where: { id: orderId, diningCheck: { id, closedAt: null } },
         include: billPayments,
@@ -253,7 +263,7 @@ export class CheckController {
         include: { orders: { include: billPayments } },
       });
       if (current.closedAt) return { id, closedAt: current.closedAt };
-      if (current.orders.some((o) => dueOnBill(o) > 0 || o.status === 'cart_pending'))
+      if (current.orders.some((o) => billNetDue(o) !== 0 || o.status === 'cart_pending'))
         throw new ConflictException('Settle all rounds before closing the check.');
       return tx.diningCheck.update({
         where: { id },

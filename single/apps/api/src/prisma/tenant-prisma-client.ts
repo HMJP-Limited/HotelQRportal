@@ -148,6 +148,8 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'Table':
     case 'QrToken':
     case 'Cart':
+    case 'DiningCheck':
+    case 'SettlementLine':
     case 'TableMerge':
       return outlet;
     case 'TableMergeMember':
@@ -192,6 +194,8 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'OrderItem':
     case 'DeliveryException':
     case 'OrderEvent':
+    case 'CashCollection':
+    case 'CashPayout':
     case 'Payment':
     case 'PmsPosting':
     case 'FirsInvoiceRecord':
@@ -200,6 +204,7 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
       return { subscription: property };
     case 'ConsentRecord':
       return guestSession;
+    case 'TillShift':
     case 'CashMovement':
       return { businessDay: property };
     default:
