@@ -546,7 +546,11 @@ export function KitchenPage() {
         </div>
       ) : (
         <>
-          <section className="kitchen-metrics" aria-label="Kitchen ticket summary">
+          <section
+            className="kitchen-metrics"
+            data-staff-widgets=""
+            aria-label="Kitchen ticket summary"
+          >
             {[
               {
                 title: 'Active tickets',

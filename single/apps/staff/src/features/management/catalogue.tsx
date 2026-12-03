@@ -307,7 +307,7 @@ export function ProductCatalogue({
               below.
             </p>
           )}
-          <nav className="catalogue-group-nav" aria-label="Catalogue groups">
+          <nav className="catalogue-group-nav" data-staff-widgets="" aria-label="Catalogue groups">
             {(Object.keys(catalogueGroups) as CatalogueGroup[]).map((key) => (
               <Link
                 key={key}
@@ -321,7 +321,7 @@ export function ProductCatalogue({
               </Link>
             ))}
           </nav>
-          <div className="catalogue-summary" aria-label="Catalogue summary">
+          <div className="catalogue-summary" data-staff-widgets="" aria-label="Catalogue summary">
             <span>
               <Package aria-hidden="true" />
               <strong>{items.length}</strong> products<small>In this catalogue group</small>
@@ -1001,7 +1001,7 @@ function ProductStock({ item }: { item: MenuItem }) {
         release it. Financial refunds do not automatically return products to stock.
       </p>
       <QueryNotice query={stock} label="Stock balances" />
-      <div className="catalogue-stock-balances">
+      <div className="catalogue-stock-balances" data-staff-widgets="">
         {stock.data?.map((entry) => (
           <div key={entry.id}>
             <strong>{name(entry.locationKey)}</strong>

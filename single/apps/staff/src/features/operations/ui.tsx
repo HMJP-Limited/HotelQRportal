@@ -50,7 +50,7 @@ export function Summary({
   items: Array<{ label: string; value: ReactNode; detail?: string; icon?: ReactNode }>;
 }) {
   return (
-    <div className="ops-summary">
+    <div className="ops-summary" data-staff-widgets="">
       {items.map((item) => (
         <article key={item.label}>
           <span>

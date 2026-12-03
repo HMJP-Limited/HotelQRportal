@@ -38,6 +38,7 @@ import { OwnerSidebar } from './administration/sidebar.js';
 import { OwnerHeader } from './administration/header.js';
 import { adminPages, type OwnerSection as Section } from './administration/navigation-data.js';
 import { OwnerAccountSecurity } from './administration/account-security.js';
+import { OutletServiceCharges } from './administration/outlet-service-charges.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
 import { AccessGroupsPage } from './administration/access-groups.js';
 import { TeamPage } from './administration/team.js';
@@ -922,6 +923,9 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'payments/vat-service-charges' && (
+              <OutletServiceCharges key={propertyId} propertyId={propertyId} navigate={navigate} />
+            )}
             {section === 'settings/brand' ? (
               <BrandSettingsPage
                 navigate={navigate}

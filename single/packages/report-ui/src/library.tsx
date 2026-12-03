@@ -192,7 +192,7 @@ export function ReportLibrary({
           </button>
         )}
       </div>
-      <div className="rpt-metrics" aria-label="Reports on this page">
+      <div className="rpt-metrics" data-staff-widgets="" aria-label="Reports on this page">
         <section>
           <FileText aria-hidden="true" />
           <span>Reports shown</span>

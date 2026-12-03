@@ -88,7 +88,7 @@ export function ReportPreview({
         ))}
       </div>
       {run.preview?.summary.length ? (
-        <div className="rpt-summary">
+        <div className="rpt-summary" data-staff-widgets="">
           {run.preview.summary.map((item, i) => (
             <section key={i}>
               <span>{item.label.replace(' (minor units)', '')}</span>

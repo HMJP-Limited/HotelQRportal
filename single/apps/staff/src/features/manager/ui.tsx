@@ -10,7 +10,7 @@ export function Stats({
   items: Array<{ label: string; value: ReactNode; detail?: string }>;
 }) {
   return (
-    <div className="manager-stat-grid">
+    <div className="manager-stat-grid" data-staff-widgets="">
       {items.map((item) => (
         <article key={item.label}>
           <span>{item.label}</span>

@@ -386,7 +386,7 @@ export function DashboardPage() {
               · Refreshes every 15 seconds{timeZone ? ` · ${timeZone}` : ''}
             </p>
           </section>
-          <div className="metric-grid">
+          <div className="metric-grid" data-staff-widgets="">
             <Metric
               title="Active orders"
               value={hasSnapshot ? scopedOrders.length : null}
@@ -433,7 +433,7 @@ export function DashboardPage() {
                   : 'Waiting for a snapshot'}
               </span>
             </header>
-            <div className="overview-stage-grid">
+            <div className="overview-stage-grid" data-staff-widgets="">
               {lanes.map((lane) => {
                 const count = scopedOrders.filter(lane.matches).length;
                 return (

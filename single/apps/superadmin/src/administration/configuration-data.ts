@@ -179,6 +179,10 @@ export const configurationGroups = [
     items: [
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(
+        'payments/vat-service-charges',
+        'Manage hotel VAT and compare service charges across outlets.',
+      ),
+      setting(
         'payments/room-charges',
         'Configure room-charge and property-management connections.',
       ),

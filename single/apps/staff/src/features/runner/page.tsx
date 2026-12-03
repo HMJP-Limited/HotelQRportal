@@ -439,7 +439,7 @@ export function RunnerPage() {
         </div>
       ) : (
         <>
-          <section className="runner-metrics" aria-label="Runner summary">
+          <section className="runner-metrics" data-staff-widgets="" aria-label="Runner summary">
             {[
               {
                 title: 'Active queue',

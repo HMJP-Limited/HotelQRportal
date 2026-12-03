@@ -23,89 +23,100 @@
   background: var(--staff-nav-accent);
 }
 
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card) {
-  --metric-accent: var(--staff-brand);
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  color: var(--staff-ink);
-  border-color: color-mix(in srgb, var(--metric-accent) 32%, var(--staff-line));
-  border-inline-start: 3px solid var(--metric-accent);
-  background: linear-gradient(
-    118deg,
-    var(--staff-paper) 35%,
-    color-mix(in srgb, var(--metric-accent) 14%, var(--staff-paper))
-  );
+/* Summary groups opt in at their shared renderer, including report detail dialogs.
+   Keep the portal scope so QR Admin's shared report components retain their design. */
+@media screen {
+  html[data-staff-theme] .staff-shell--fixed [data-staff-widgets] > :nth-child(n) {
+    --metric-accent: var(--staff-brand);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    min-width: 0;
+    color: var(--staff-ink);
+    border-color: color-mix(in srgb, var(--metric-accent) 32%, var(--staff-line));
+    border-inline-start: 3px solid var(--metric-accent);
+    background: linear-gradient(
+      118deg,
+      var(--staff-paper) 35%,
+      color-mix(in srgb, var(--metric-accent) 14%, var(--staff-paper))
+    );
+  }
+  html[data-staff-theme] .staff-shell--fixed [data-staff-widgets] > :nth-child(4n + 2) {
+    --metric-accent: var(--staff-good);
+  }
+  html[data-staff-theme] .staff-shell--fixed [data-staff-widgets] > :nth-child(4n + 3) {
+    --metric-accent: var(--staff-warning);
+  }
+  html[data-staff-theme] .staff-shell--fixed [data-staff-widgets] > :nth-child(4n) {
+    --metric-accent: color-mix(in srgb, #9868cd 68%, var(--staff-ink));
+  }
+  html[data-staff-theme]
+    .staff-shell--fixed
+    [data-staff-widgets]
+    > :nth-child(n)
+    :is(span, small, strong) {
+    color: var(--staff-ink);
+  }
+  html[data-staff-theme] .staff-shell--fixed [data-staff-widgets] > :nth-child(n) svg {
+    background: color-mix(in srgb, var(--metric-accent) 13%, var(--staff-paper));
+    color: color-mix(in srgb, var(--metric-accent) 80%, var(--staff-ink));
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+  .staff-shell--fixed [data-staff-widgets] > ::after {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    width: 105px;
+    height: 105px;
+    border-radius: 50%;
+    inset: auto -45px -66px auto;
+    border: 1px solid color-mix(in srgb, var(--metric-accent) 24%, transparent);
+    box-shadow:
+      0 0 0 14px color-mix(in srgb, var(--metric-accent) 5%, transparent),
+      0 0 0 30px color-mix(in srgb, var(--metric-accent) 4%, transparent);
+  }
+  .staff-shell--fixed .rpt-metrics > section > span {
+    padding-inline-end: 38px;
+    min-height: 32px;
+  }
+  .staff-shell--fixed .overview-stage-summary {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    padding: 10px;
+    border-radius: 8px;
+  }
+  .staff-shell--fixed .overview-stage-summary .overview-stage-track i {
+    background: var(--metric-accent);
+  }
+  .staff-shell--fixed .dish-library .catalogue-group-nav a {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .staff-shell--fixed .ops-card-grid .ops-card-icon {
+    background: var(--staff-soft);
+    color: var(--staff-brand);
+  }
 }
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :nth-child(2) {
-  --metric-accent: var(--staff-good);
-}
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :nth-child(3) {
-  --metric-accent: var(--staff-warning);
-}
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :nth-child(4) {
-  --metric-accent: color-mix(in srgb, #9868cd 68%, var(--staff-ink));
-}
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card)
-  :is(span, small, strong) {
-  color: var(--staff-ink);
-}
-html[data-staff-theme]
-  .staff-shell--fixed
-  :is(.metric-grid, .runner-metrics, .kitchen-metrics, .manager-summary)
-  > :is(.dashboard-metric, .runner-metric, .kitchen-metric, .manager-summary-card)
-  svg {
-  background: color-mix(in srgb, var(--metric-accent) 13%, var(--staff-paper));
-  color: color-mix(in srgb, var(--metric-accent) 80%, var(--staff-ink));
-  width: 32px;
-  height: 32px;
-  padding: 7px;
-  border-radius: 10px;
-}
-:is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card)::after {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  z-index: -1;
-  width: 105px;
-  height: 105px;
-  border-radius: 50%;
-  inset: auto -45px -66px auto;
-  border: 1px solid color-mix(in srgb, var(--metric-accent) 24%, transparent);
-  box-shadow:
-    0 0 0 14px color-mix(in srgb, var(--metric-accent) 5%, transparent),
-    0 0 0 30px color-mix(in srgb, var(--metric-accent) 4%, transparent);
-}
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card),
-  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card)::after {
+@media screen and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .staff-shell--fixed [data-staff-widgets] > *,
+  .staff-shell--fixed [data-staff-widgets] > ::after {
     transition: transform 230ms ease-out;
   }
-  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card):enabled:is(
-      :hover,
-      :focus-visible
-    ) {
+  .staff-shell--fixed
+    [data-staff-widgets]
+    > :is(button:enabled, a[href]):is(:hover, :focus-visible) {
     transform: translateY(-2px);
   }
-  :is(.kitchen-metric, .runner-metric, .dashboard-metric, .manager-summary-card):is(
-      :hover,
-      :focus-visible
-    )::after {
+  .staff-shell--fixed [data-staff-widgets] > :is(:hover, :focus-visible)::after {
     transform: scale(1.3) translate(-4px, -3px);
+  }
+}
+
+@media screen and (max-width: 395px) {
+  .staff-shell--fixed .dish-library .catalogue-group-nav {
+    grid-template-columns: 1fr;
   }
 }

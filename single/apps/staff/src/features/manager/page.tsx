@@ -573,7 +573,11 @@ export function ManagerPage() {
         </Empty>
       ) : (
         <>
-          <section className="manager-summary" aria-label="Management summary">
+          <section
+            className="manager-summary"
+            data-staff-widgets=""
+            aria-label="Management summary"
+          >
             {[
               {
                 label: 'Live orders',
