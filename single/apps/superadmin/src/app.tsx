@@ -40,6 +40,7 @@ import { adminPages, type OwnerSection as Section } from './administration/navig
 import { OwnerAccountSecurity } from './administration/account-security.js';
 import { OutletServiceCharges } from './administration/outlet-service-charges.js';
 import { AdminSettingsWorkspace } from './administration/workspace.js';
+import { StaffMcpPlan, StaffTimeouts } from './administration/staff-operations-plan.js';
 import { AccessGroupsPage } from './administration/access-groups.js';
 import { TeamPage } from './administration/team.js';
 import { AuditPage } from './administration/audit.js';
@@ -887,6 +888,8 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/timeouts' && <StaffTimeouts navigate={navigate} />}
+            {section === 'access/staff-mcp' && <StaffMcpPlan navigate={navigate} />}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section === 'settings/receipts' ? (

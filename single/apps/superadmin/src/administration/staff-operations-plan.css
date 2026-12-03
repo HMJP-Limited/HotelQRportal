@@ -1,0 +1,59 @@
+.access-content .ops-plan {
+  display: grid;
+  gap: 12px;
+}
+.access-content .ops-plan :is(h2, h3, p, ul) {
+  margin: 0;
+}
+.ops-plan ul {
+  padding-inline-start: 1.35rem;
+}
+.ops-plan li {
+  margin-block: 0.5rem;
+  line-height: 1.65;
+}
+.ops-plan details,
+.ops-plan__row {
+  border-top: 1px solid var(--staff-line);
+  padding-block: 0.6rem;
+}
+.ops-plan summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.8;
+  padding: 0.5rem 0;
+}
+.ops-plan summary span {
+  display: inline-block;
+  margin-inline-start: 0.8rem;
+  font-weight: 500;
+  font-size: 0.78rem;
+  color: var(--staff-muted);
+}
+.ops-plan details p + p {
+  margin-block-start: 0.4rem;
+}
+.ops-plan__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.8rem;
+  align-items: baseline;
+}
+.ops-plan__row strong {
+  font-size: 0.9rem;
+  color: var(--staff-brand);
+}
+.ops-plan a {
+  text-decoration: underline;
+  color: var(--staff-brand);
+}
+.ops-plan code,
+.ops-plan__tools {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .ops-plan__row {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+}

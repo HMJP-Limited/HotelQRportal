@@ -1,6 +1,8 @@
 import { useRef, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
+  Clock3,
+  Workflow,
   BadgeCheck,
   FileClock,
   Fingerprint,
@@ -15,6 +17,8 @@ import './access-studio.css';
 
 export const accessPages = [
   ['access/groups', 'Staff Access Groups', Users],
+  ['access/timeouts', 'Session & Link Timeouts', Clock3],
+  ['access/staff-mcp', 'Staff Operations MCP', Workflow],
   ['access/security', 'Account Security', ShieldCheck],
   ['access/staff', 'Staff Management', Users],
   ['access/cards', 'Badge & PIN · ID Cards', BadgeCheck],

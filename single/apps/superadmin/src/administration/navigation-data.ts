@@ -1,5 +1,7 @@
 import {
   Activity,
+  Clock3,
+  Workflow,
   Archive,
   BadgeCheck,
   BookOpen,
@@ -55,6 +57,8 @@ export const adminPages = {
   'payments/vat-service-charges': 'VAT & Service Charges',
   'payments/firs': 'FIRS eInvoicing',
   'payments/room-charges': 'Room Charges & PMS',
+  'access/timeouts': 'Session & Link Timeouts',
+  'access/staff-mcp': 'Staff Operations MCP',
   'access/groups': 'Staff Access Groups',
   'access/security': 'Account Security',
   'access/staff': 'Staff Management',
@@ -137,6 +141,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'payments/vat-service-charges': CircleDollarSign,
   'payments/firs': FileText,
   'payments/room-charges': MapPin,
+  'access/timeouts': Clock3,
+  'access/staff-mcp': Workflow,
   'access/groups': Users,
   'access/security': ShieldCheck,
   'access/staff': Users,
@@ -160,6 +166,10 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/vat-service-charges': 'VAT tax percentage fee outlet rate fixed special',
   'payments/firs': 'tax invoices e-invoicing',
   'payments/room-charges': 'reservation opera pms',
+  'access/timeouts':
+    'staff login idle logout session duration invitation email expiry password reset MFA',
+  'access/staff-mcp':
+    'model context protocol integration tools specification roadmap operations approval',
   'access/groups': 'roles permissions access groups matrix comparison responsibilities',
   'access/cards': 'badge PIN staff employee ID card issuance',
   'access/sso': 'Microsoft Entra Google Workspace Okta sign in',

@@ -216,6 +216,11 @@ export const configurationGroups = [
         'Invite staff, assign roles and maintain employee profiles.',
         'team employees directory',
       ),
+      setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
+      setting(
+        'access/staff-mcp',
+        'Review the staff operations MCP specification and rollout plan.',
+      ),
       setting('access/groups', 'Compare staff groups and the features each group can access.'),
       setting('access/cards', 'Issue staff ID cards and manage badge and PIN access.'),
       setting('access/sso', 'Connect Microsoft Entra ID, Google Workspace or Okta.'),
