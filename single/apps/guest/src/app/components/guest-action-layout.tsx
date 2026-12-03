@@ -1,6 +1,14 @@
 'use client';
 
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 const ActionSlot = createContext<HTMLElement | null>(null);
@@ -50,6 +58,17 @@ export function GuestPageAction({
   const slot = useContext(ActionSlot);
   const [open, setOpen] = useState(true);
   const id = useId();
+  useLayoutEffect(() => {
+    if (!slot) return;
+    const main = slot.parentElement;
+    // Keep the viewport and its scroll region in sync through client-side navigation.
+    main?.setAttribute('data-guest-action-docked', '');
+    document.body.setAttribute('data-guest-action-docked', '');
+    return () => {
+      main?.removeAttribute('data-guest-action-docked');
+      document.body.removeAttribute('data-guest-action-docked');
+    };
+  }, [slot]);
   if (!slot) return children;
 
   const hide = language === 'ar' ? 'إخفاء لوحة الإجراءات' : 'Hide action panel';
