@@ -142,6 +142,8 @@ model FinancialArchive {
 }
 
 model Outlet {
+  diningChecks DiningCheck[]
+  settlementLines SettlementLine[]
   id                   String    @id @default(uuid())
   propertyId           String
   nameI18n             Json
@@ -2105,6 +2107,7 @@ model CashCollection {
 
 
 model DiningCheck {
+  outlet Outlet @relation(fields:[outletId], references:[id], onDelete:Restrict)
   id String @id @default(uuid())
   outletId String
   tableId String
@@ -2132,6 +2135,7 @@ model CashPayout {
   @@map("cash_payouts")
 }
 model SettlementLine {
+  outlet Outlet @relation(fields:[outletId], references:[id], onDelete:Restrict)
   id String @id @default(uuid())
   outletId String
   provider String

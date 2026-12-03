@@ -178,6 +178,16 @@ export class PrinterService {
   }
 
   async dispatchPending(limit = 100) {
+    // A worker can stop after sending and before recording the gateway acknowledgement.
+    // Keep an ambiguous delivery visible for manual verification before another print.
+    await this.prisma.printJob.updateMany({
+      where: { status: 'printing', updatedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
+      data: {
+        status: 'dlq',
+        lastError: 'Printer acknowledgement lost. Check the physical ticket before retrying.',
+        nextAttemptAt: null,
+      },
+    });
     const jobs = await this.prisma.printJob.findMany({
       where: {
         status: { in: ['pending', 'failed'] },
