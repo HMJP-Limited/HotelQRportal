@@ -1,0 +1,39 @@
+import type { Prisma } from '@prisma/client';
+export const billPayments = {
+  cashPayouts: { select: { amountMinor: true } },
+  cashCollections: { select: { amountMinor: true } },
+  payments: {
+    where: {
+      status: {
+        in: ['captured', 'refund_pending', 'refund_unknown', 'refunded', 'refund_initiating'],
+      },
+    },
+    select: { amountMinor: true, refundedAmountMinor: true },
+  },
+  managerActions: { where: { status: 'completed' }, select: { amountMinor: true } },
+  pmsPostings: { where: { status: 'posted' }, select: { amountMinor: true } },
+} satisfies Prisma.OrderInclude;
+
+export function billNetDue(order: Prisma.OrderGetPayload<{ include: typeof billPayments }>) {
+  const collected = order.cashCollections.reduce((sum, c) => sum + c.amountMinor, 0);
+  const captured = order.payments.reduce(
+    (sum, p) => sum + p.amountMinor - (p.refundedAmountMinor ?? 0),
+    0,
+  );
+  const posted = order.pmsPostings.reduce((sum, p) => sum + p.amountMinor, 0);
+  const credit = order.managerActions.reduce((sum, a) => sum + a.amountMinor, 0);
+  const bill = ['cancelled', 'voided', 'expired'].includes(order.status)
+    ? 0
+    : Math.max(0, order.totalMinor - credit);
+  return (
+    bill -
+    collected +
+    order.cashPayouts.reduce((sum, c) => sum + c.amountMinor, 0) -
+    captured -
+    posted
+  );
+}
+
+export function dueOnBill(order: Parameters<typeof billNetDue>[0]) {
+  return Math.max(0, billNetDue(order));
+}

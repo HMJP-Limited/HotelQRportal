@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { Folios } from '../till/folios.js';
+import { Handover } from '../till/handover.js';
+import { TableChecks } from '../till/checks.js';
+import { TillPanel } from '../till/panel.js';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssistedDraft, AssistedPlacement } from '@hotelqr/contracts';
 import { api, ApiError } from '../../lib/api.js';
@@ -27,6 +31,7 @@ type Context = {
   paused: boolean;
   currency: string;
   cardAvailable: boolean;
+  bankTransferAvailable?: boolean;
   rooms: { id: string; number: string; roomChargeAvailable: boolean }[];
   tables: { id: string; label: string }[];
   items: Item[];
@@ -171,11 +176,27 @@ export function AssistedOrders() {
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(storage) ?? 'null');
+      return JSON.parse(localStorage.getItem(storage) ?? sessionStorage.getItem(storage) ?? 'null');
     } catch {
       return null;
     }
   });
+  const [connected, setConnected] = useState(navigator.onLine);
+  const submitting = useRef(false);
+  useEffect(() => {
+    const sync = () => setConnected(navigator.onLine);
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
+  const [view, setView] = useState('order');
+  const receptionAccess = user.roles.some(
+    (r) =>
+      !r.outletId && ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+  );
   const [outletId, setOutlet] = useState('');
   const [destination, setDestination] = useState('');
   const [checkoutId, setCheckoutId] = useState('');
@@ -257,16 +278,28 @@ export function AssistedOrders() {
     }
   }
   async function submit(attempt: Pending) {
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
-      sessionStorage.setItem(storage, JSON.stringify(attempt));
+      const cash = attempt.body.payment?.method === 'cash_on_delivery';
+      (cash ? localStorage : sessionStorage).setItem(storage, JSON.stringify(attempt));
       setPending(attempt);
+      if (!navigator.onLine) {
+        setError(
+          cash
+            ? 'Cash order saved on this device. Send it when the connection returns.'
+            : 'Connect to verify this payment.',
+        );
+        return;
+      }
       const result = await post<Receipt>('', attempt.body);
       setReceipt(result);
       setPlacedAt(attempt.destination);
       resetPayment();
       sessionStorage.removeItem(storage);
+      localStorage.removeItem(storage);
       setPending(null);
       setQuote(null);
       setLines([]);
@@ -276,12 +309,14 @@ export function AssistedOrders() {
     } catch (e) {
       if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) {
         sessionStorage.removeItem(storage);
+        localStorage.removeItem(storage);
         setPending(null);
         setQuote(null);
         void context.refetch();
       }
       setError(message(e));
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -293,281 +328,362 @@ export function AssistedOrders() {
           <p>Take a guest’s order for outlet pickup, table service or room delivery.</p>
         </div>
       </header>
-      {error && (
-        <p role="alert" className="assisted-alert">
-          {error}
+      {!connected && (
+        <p role="status" className="assisted-alert">
+          Offline · kitchen acknowledgement and electronic payments require a connection.
         </p>
       )}
-      {receipt ? (
-        <section className="assisted-panel" role="status">
-          <h2>
-            Order {receipt.number}
-            {receipt.paymentMethod === 'card' ? '' : ' placed'}
-          </h2>
-          <p>{placedAt}</p>
-          <p>
-            {money(receipt.totalMinor, receipt.currency)}
-            {receipt.paymentMethod === 'cash_on_delivery' ? ' due on delivery' : ''}
-          </p>
-          <PaymentResult key={receipt.id} order={receipt} />
-          <button className="ops-button" onClick={() => setReceipt(null)}>
-            Start another order
+      <nav className="assisted-tabs" aria-label="Staff ordering tools">
+        {[
+          ['order', 'Place an order'],
+          ['cash', 'Cashier till'],
+          ['checks', 'Table checks'],
+          ...(user.roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
+            ? [['handover', 'Service handover']]
+            : []),
+          ...(receptionAccess ? [['folios', 'Reception folios']] : []),
+        ].map(([value, label]) => (
+          <button
+            type="button"
+            className={'ops-button' + (view === value ? ' is-primary' : '')}
+            aria-pressed={view === value}
+            key={value}
+            onClick={() => setView(value!)}
+          >
+            {label}
           </button>
-        </section>
-      ) : pending ? (
-        <section className="assisted-panel" aria-live="polite">
-          <h2>{busy ? 'Submitting order…' : 'Confirm order status'}</h2>
-          <p>{pending.destination}</p>
-          {!busy && (
-            <>
-              <p>Retry this submission to retrieve its order number or finish placing it.</p>
-              <button className="ops-button is-primary" onClick={() => void submit(pending)}>
-                Retry same order
-              </button>
-            </>
+        ))}
+      </nav>
+      {view !== 'order' && view !== 'folios' && (
+        <label className="assisted-panel">
+          Service outlet
+          <select
+            value={outletId}
+            disabled={Boolean(lines.length || pending)}
+            onChange={(e) => {
+              setOutlet(e.target.value);
+              setDestination('');
+              setItem('');
+              resetPayment();
+            }}
+          >
+            <option value="">Select outlet</option>
+            {outlets.data?.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {view === 'folios' && receptionAccess && <Folios />}
+      {view === 'handover' && outletId && <Handover key={outletId} outletId={outletId} />}
+      {view === 'order' && (
+        <>
+          {error && (
+            <p role="alert" className="assisted-alert">
+              {error}
+            </p>
           )}
-        </section>
-      ) : (
-        <div className="assisted-layout">
-          <fieldset disabled={busy || Boolean(quote)} className="assisted-panel">
-            <legend>Order details</legend>
-            <label>
-              Service outlet
-              <select
-                value={outletId}
-                disabled={lines.length > 0}
-                onChange={(e) => {
-                  resetPayment();
-                  setOutlet(e.target.value);
-                  setDestination('');
-                  setItem('');
-                  setSearch('');
-                  setError('');
-                }}
-              >
-                <option value="">Select an outlet</option>
-                {outlets.data?.map((o) => (
-                  <option key={o.id} value={o.id} disabled={!o.open}>
-                    {o.property} · {o.name}
-                    {!o.open ? ' (paused)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {outlets.isLoading && <p>Loading outlets…</p>}
-            {outlets.data?.length === 0 && <p>No outlets are assigned for ordering.</p>}
-            {outlets.error && (
-              <button className="ops-button" onClick={() => void outlets.refetch()}>
-                Retry loading outlets
+          {receipt ? (
+            <section className="assisted-panel" role="status">
+              <h2>
+                Order {receipt.number}
+                {receipt.paymentMethod === 'card' ? '' : ' placed'}
+              </h2>
+              <p>{placedAt}</p>
+              <p>
+                {money(receipt.totalMinor, receipt.currency)}
+                {receipt.paymentMethod === 'cash_on_delivery' ? ' · cash payment' : ''}
+              </p>
+              <PaymentResult key={receipt.id} order={receipt} />
+              {receipt.paymentMethod === 'cash_on_delivery' && (
+                <button className="ops-button is-primary" onClick={() => setView('cash')}>
+                  Collect cash
+                </button>
+              )}
+              <button className="ops-button" onClick={() => setReceipt(null)}>
+                Start another order
               </button>
-            )}
-            {context.isFetching && !menu && <p>Loading menu and destinations…</p>}
-            {context.error && (
-              <button className="ops-button" onClick={() => void context.refetch()}>
-                Retry loading menu
-              </button>
-            )}
-            {menu && (
-              <>
-                <label>
-                  Destination
-                  <select
-                    value={destination}
-                    onChange={(e) => {
-                      resetPayment();
-                      setDestination(e.target.value);
-                    }}
-                  >
-                    <option value="">Select a destination</option>
-                    <option value="pickup">Outlet pickup</option>
-                    <optgroup label="Tables">
-                      {menu.tables.map((t) => (
-                        <option key={t.id} value={'table/' + t.id}>
-                          Table {t.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Rooms">
-                      {menu.rooms.map((r) => (
-                        <option key={r.id} value={'room/' + r.id}>
-                          Room {r.number}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </label>
-                {destination && !menu.paused && (
-                  <>
-                    <label>
-                      Payment method
-                      <select
-                        value={selected}
-                        onChange={(e) => {
-                          setMethod(e.target.value as Method);
-                          setGuestName('');
-                        }}
-                      >
-                        {methods.map((m) => (
-                          <option key={m} value={m}>
-                            {methodNames[m]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {selected === 'room_charge' && (
-                      <label>
-                        Registered guest name
-                        <input
-                          autoComplete="off"
-                          maxLength={200}
-                          value={guestName}
-                          onChange={(e) => setGuestName(e.target.value)}
-                        />
-                      </label>
-                    )}
-                  </>
-                )}
-                {menu.paused ? (
-                  <p>Ordering is paused at this outlet.</p>
-                ) : (
-                  <>
-                    <h2>Outlet menu</h2>
-                    <label>
-                      Search products
-                      <input
-                        type="search"
-                        value={search}
-                        onChange={(e) => {
-                          setSearch(e.target.value);
-                          setItem('');
-                        }}
-                      />
-                    </label>
-                    <label>
-                      Product
-                      <select value={itemId} onChange={(e) => setItem(e.target.value)}>
-                        <option value="">
-                          {filtered.length ? 'Select a product' : 'No matching products'}
-                        </option>
-                        {filtered.map((i) => (
-                          <option key={i.id} value={i.id}>
-                            {i.name} · {money(i.priceMinor, menu.currency)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {item && (
-                      <ItemEditor
-                        key={item.id}
-                        item={item}
-                        currency={menu.currency}
-                        onAdd={(line) => {
-                          setLines([...lines, line]);
-                          setItem('');
-                          setSearch('');
-                          setError('');
-                        }}
-                      />
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </fieldset>
-          <section className="assisted-panel" aria-label="Order summary">
-            <h2>{quote ? 'Confirm order' : 'Order summary'}</h2>
-            {destination && <p>{location}</p>}
-            {!lines.length && <p>Items you add will appear here.</p>}
-            <ul>
-              {lines.map((line) => (
-                <li key={line.key}>
-                  <div>
-                    <strong>
-                      {line.quantity} × {line.name}
-                    </strong>
-                    {line.options && <small>{line.options}</small>}
-                    {line.notes && <small>{line.notes}</small>}
-                  </div>
-                  <div>
-                    {money(line.unitPriceMinor * line.quantity, menu?.currency ?? 'NGN')}
-                    {!quote && (
-                      <button
-                        className="ops-button"
-                        disabled={busy}
-                        aria-label={'Remove ' + line.name}
-                        onClick={() => setLines(lines.filter((l) => l.key !== line.key))}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {quote ? (
-              <>
-                <dl>
-                  {[
-                    ['Items', quote.itemsSubtotal],
-                    ['VAT included', quote.ofWhichVat],
-                    ['Service charge', quote.serviceCharge],
-                    ['Total due', quote.total],
-                  ].map(([label, v]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{money(v!, quote.currency)}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p>
-                  {methodNames[method]} · Taken by {user.name}
-                </p>
-                <div className="ops-actions">
-                  <button className="ops-button" disabled={busy} onClick={() => setQuote(null)}>
-                    Edit order
-                  </button>
+            </section>
+          ) : pending ? (
+            <section className="assisted-panel" aria-live="polite">
+              <h2>
+                {busy
+                  ? 'Submitting order…'
+                  : connected
+                    ? 'Confirm order status'
+                    : 'Saved on this device'}
+              </h2>
+              <p>{pending.destination}</p>
+              {!busy && (
+                <>
+                  <p>Retry this submission to retrieve its order number or finish placing it.</p>
                   <button
                     className="ops-button is-primary"
-                    disabled={busy}
-                    onClick={() =>
-                      void submit({
-                        destination: location,
-                        body: {
-                          ...draft(),
-                          payment:
-                            method === 'room_charge'
-                              ? { method, verification: quote.verification! }
-                              : { method },
-                          requestId: checkoutId,
-                          expectedTotalMinor: Number(quote.total),
-                        },
-                      })
-                    }
+                    disabled={!connected}
+                    onClick={() => void submit(pending)}
                   >
-                    Place order
+                    Retry same order
                   </button>
-                </div>
-              </>
-            ) : (
-              <button
-                className="ops-button is-primary"
-                disabled={
-                  busy ||
-                  !destination ||
-                  !lines.length ||
-                  !menu ||
-                  menu.paused ||
-                  (selected === 'room_charge' && guestName.trim().length < 2)
-                }
-                onClick={() => void review()}
-              >
-                {busy ? 'Reviewing…' : 'Review order'}
-              </button>
-            )}
-          </section>
-        </div>
+                </>
+              )}
+            </section>
+          ) : (
+            <div className="assisted-layout">
+              <fieldset disabled={busy || Boolean(quote)} className="assisted-panel">
+                <legend>Order details</legend>
+                <label>
+                  Service outlet
+                  <select
+                    value={outletId}
+                    disabled={lines.length > 0}
+                    onChange={(e) => {
+                      resetPayment();
+                      setOutlet(e.target.value);
+                      setDestination('');
+                      setItem('');
+                      setSearch('');
+                      setError('');
+                    }}
+                  >
+                    <option value="">Select an outlet</option>
+                    {outlets.data?.map((o) => (
+                      <option key={o.id} value={o.id} disabled={!o.open}>
+                        {o.property} · {o.name}
+                        {!o.open ? ' (paused)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {outlets.isLoading && <p>Loading outlets…</p>}
+                {outlets.data?.length === 0 && <p>No outlets are assigned for ordering.</p>}
+                {outlets.error && (
+                  <button className="ops-button" onClick={() => void outlets.refetch()}>
+                    Retry loading outlets
+                  </button>
+                )}
+                {context.isFetching && !menu && <p>Loading menu and destinations…</p>}
+                {context.error && (
+                  <button className="ops-button" onClick={() => void context.refetch()}>
+                    Retry loading menu
+                  </button>
+                )}
+                {menu && (
+                  <>
+                    <label>
+                      Destination
+                      <select
+                        value={destination}
+                        onChange={(e) => {
+                          resetPayment();
+                          setDestination(e.target.value);
+                        }}
+                      >
+                        <option value="">Select a destination</option>
+                        <option value="pickup">Outlet pickup</option>
+                        <optgroup label="Tables">
+                          {menu.tables.map((t) => (
+                            <option key={t.id} value={'table/' + t.id}>
+                              Table {t.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Rooms">
+                          {menu.rooms.map((r) => (
+                            <option key={r.id} value={'room/' + r.id}>
+                              Room {r.number}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </label>
+                    {destination && !menu.paused && (
+                      <>
+                        <label>
+                          Payment method
+                          <select
+                            value={selected}
+                            onChange={(e) => {
+                              setMethod(e.target.value as Method);
+                              setGuestName('');
+                            }}
+                          >
+                            {methods.map((m) => (
+                              <option key={m} value={m}>
+                                {methodNames[m]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {selected === 'room_charge' && (
+                          <label>
+                            Registered guest name
+                            <input
+                              autoComplete="off"
+                              maxLength={200}
+                              value={guestName}
+                              onChange={(e) => setGuestName(e.target.value)}
+                            />
+                          </label>
+                        )}
+                      </>
+                    )}
+                    {menu.paused ? (
+                      <p>Ordering is paused at this outlet.</p>
+                    ) : (
+                      <>
+                        <h2>Outlet menu</h2>
+                        <label>
+                          Search products
+                          <input
+                            type="search"
+                            value={search}
+                            onChange={(e) => {
+                              setSearch(e.target.value);
+                              setItem('');
+                            }}
+                          />
+                        </label>
+                        <label>
+                          Product
+                          <select value={itemId} onChange={(e) => setItem(e.target.value)}>
+                            <option value="">
+                              {filtered.length ? 'Select a product' : 'No matching products'}
+                            </option>
+                            {filtered.map((i) => (
+                              <option key={i.id} value={i.id}>
+                                {i.name} · {money(i.priceMinor, menu.currency)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {item && (
+                          <ItemEditor
+                            key={item.id}
+                            item={item}
+                            currency={menu.currency}
+                            onAdd={(line) => {
+                              setLines([...lines, line]);
+                              setItem('');
+                              setSearch('');
+                              setError('');
+                            }}
+                          />
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+              </fieldset>
+              <section className="assisted-panel" aria-label="Order summary">
+                <h2>{quote ? 'Confirm order' : 'Order summary'}</h2>
+                {destination && <p>{location}</p>}
+                {!lines.length && <p>Items you add will appear here.</p>}
+                <ul>
+                  {lines.map((line) => (
+                    <li key={line.key}>
+                      <div>
+                        <strong>
+                          {line.quantity} × {line.name}
+                        </strong>
+                        {line.options && <small>{line.options}</small>}
+                        {line.notes && <small>{line.notes}</small>}
+                      </div>
+                      <div>
+                        {money(line.unitPriceMinor * line.quantity, menu?.currency ?? 'NGN')}
+                        {!quote && (
+                          <button
+                            className="ops-button"
+                            disabled={busy}
+                            aria-label={'Remove ' + line.name}
+                            onClick={() => setLines(lines.filter((l) => l.key !== line.key))}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                {quote ? (
+                  <>
+                    <dl>
+                      {[
+                        ['Items', quote.itemsSubtotal],
+                        ['VAT included', quote.ofWhichVat],
+                        ['Service charge', quote.serviceCharge],
+                        ['Total due', quote.total],
+                      ].map(([label, v]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{money(v!, quote.currency)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p>
+                      {methodNames[method]} · Taken by {user.name}
+                    </p>
+                    <div className="ops-actions">
+                      <button className="ops-button" disabled={busy} onClick={() => setQuote(null)}>
+                        Edit order
+                      </button>
+                      <button
+                        className="ops-button is-primary"
+                        disabled={busy}
+                        onClick={() =>
+                          void submit({
+                            destination: location,
+                            body: {
+                              ...draft(),
+                              payment:
+                                method === 'room_charge'
+                                  ? { method, verification: quote.verification! }
+                                  : { method },
+                              requestId: checkoutId,
+                              expectedTotalMinor: Number(quote.total),
+                            },
+                          })
+                        }
+                      >
+                        Place order
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    className="ops-button is-primary"
+                    disabled={
+                      busy ||
+                      !destination ||
+                      !lines.length ||
+                      !menu ||
+                      menu.paused ||
+                      (selected === 'room_charge' && guestName.trim().length < 2)
+                    }
+                    onClick={() => void review()}
+                  >
+                    {busy ? 'Reviewing…' : 'Review order'}
+                  </button>
+                )}
+              </section>
+            </div>
+          )}
+        </>
       )}
-      {!pending && !receipt && Boolean(unfinished.data?.length) && (
+      {view === 'checks' && outletId && menu && (
+        <TableChecks
+          key={outletId}
+          outletId={outletId}
+          tables={menu.tables}
+          currency={menu.currency}
+          rooms={menu.rooms.filter((r) => r.roomChargeAvailable)}
+          card={menu.cardAvailable}
+          transfer={!!menu.bankTransferAvailable}
+        />
+      )}
+      {view === 'cash' && outletId && <TillPanel key={outletId} outletId={outletId} />}
+      {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (
         <section className="assisted-panel">
           <h2>Your orders awaiting card payment</h2>
           <ul>

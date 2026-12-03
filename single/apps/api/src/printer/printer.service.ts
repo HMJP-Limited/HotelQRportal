@@ -200,9 +200,9 @@ export class PrinterService {
   async retry(orderId: string, actorId: string) {
     const job = await this.prisma.printJob.findUnique({ where: { orderId } });
     if (!job) return this.enqueueOrder(orderId);
-    if (job.status === 'printed') return job;
-    const reset = await this.prisma.printJob.update({
-      where: { id: job.id },
+    if (!['failed', 'dlq'].includes(job.status)) return job;
+    await this.prisma.printJob.updateMany({
+      where: { id: job.id, status: job.status, attempts: job.attempts, updatedAt: job.updatedAt },
       data: { status: 'pending', attempts: 0, nextAttemptAt: null, lastError: null },
     });
     await this.audit.log({
@@ -213,11 +213,12 @@ export class PrinterService {
       targetType: 'order',
       targetId: orderId,
     });
-    return reset;
+    return this.prisma.printJob.findUniqueOrThrow({ where: { id: job.id } });
   }
 
   private async dispatch(jobId: string) {
     const current = await this.prisma.printJob.findUniqueOrThrow({ where: { id: jobId } });
+    if (!['pending', 'failed'].includes(current.status)) return current;
     const attempts = current.attempts + 1;
     const claimed = await this.prisma.printJob.updateMany({
       where: { id: jobId, status: current.status, attempts: current.attempts },

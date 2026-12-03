@@ -91,7 +91,7 @@ export class AssistedOrderController {
         select: {
           id: true,
           number: true,
-          stays: { where: { checkedOutAt: null }, select: { id: true }, take: 1 },
+          stays: { where: { checkedOutAt: null, canCharge: true }, select: { id: true }, take: 1 },
         },
         orderBy: { number: 'asc' },
       }),
@@ -107,6 +107,7 @@ export class AssistedOrderController {
         roomChargeAvailable: !menu.paused && allowed.roomCharge && stays.length > 0,
       })),
       cardAvailable: !menu.paused && allowed.card,
+      bankTransferAvailable: !menu.paused && allowed.card && allowed.provider !== 'stripe',
       tables,
       currency: outlet.property.baseCurrency,
     };

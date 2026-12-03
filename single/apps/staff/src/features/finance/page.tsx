@@ -1,3 +1,4 @@
+import { Settlements } from '../till/settlements.js';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -756,6 +757,7 @@ export function FinancePage() {
                     </label>
                     <span>{outletName(outlets.data?.find((o) => o.id === cashOutlet))}</span>
                   </div>
+                  {cashOutlet && <Settlements key={cashOutlet} outletId={cashOutlet} />}
                   {!cashOutlet ? (
                     <Empty title="No cash outlet available">
                       Create an outlet before opening a business day.

@@ -1,3 +1,4 @@
+import { StoreController } from '../catalog/store.controller.js';
 import { Module } from '@nestjs/common';
 import { AdminController } from './admin.controller.js';
 import {
@@ -27,6 +28,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
   controllers: [
     AdminController,
     CatalogController,
+    StoreController,
     ProductImageController,
     BrandController,
     BrandAssetController,

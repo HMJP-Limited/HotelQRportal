@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api.js';
+import { currentUser } from '../../lib/auth.js';
+type Room = {
+  id: string;
+  propertyId: string;
+  number: string;
+  stays: { id: string; folioRef: string; canCharge: boolean }[];
+};
+type Charge = {
+  id: string;
+  number: string;
+  outlet: string;
+  status: string;
+  currency: string;
+  totalMinor: number;
+  outstandingMinor: number;
+  items: { name: string; quantity: number; amountMinor: number }[];
+  postings: { id: string; status: string; amountMinor: number }[];
+};
+export function Folios() {
+  const user = currentUser()!;
+  const [roomId, pick] = useState(''),
+    [notice, say] = useState(''),
+    [busy, working] = useState(false),
+    [destination, move] = useState('');
+  const rooms = useQuery({
+    queryKey: ['reception-rooms', user.id],
+    queryFn: () => api<Room[]>('/api/v1/staff/reception/rooms'),
+    refetchInterval: 15000,
+  });
+  const room = rooms.data?.find((r) => r.id === roomId),
+    stay = room?.stays[0];
+  const base = '/api/v1/staff/reception/stays/' + stay?.id;
+  const charges = useQuery({
+    queryKey: ['reception-folio', user.id, stay?.id],
+    enabled: !!stay,
+    queryFn: () => api<Charge[]>(base),
+    refetchInterval: 15000,
+  });
+  async function send(url: string, method: string, body?: unknown) {
+    working(true);
+    say('');
+    try {
+      await api(url, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+      say('Folio updated.');
+      await rooms.refetch();
+      if (stay) await charges.refetch();
+      return true;
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'Could not update folio.');
+      return false;
+    } finally {
+      working(false);
+    }
+  }
+  return (
+    <section className="assisted-panel">
+      <h2>Reception folios</h2>
+      {notice && <p role="status">{notice}</p>}
+      {rooms.isError && <p role="alert">Could not load rooms.</p>}
+      <label>
+        Room
+        <select
+          value={roomId}
+          onChange={(e) => {
+            pick(e.target.value);
+            say('');
+            move('');
+          }}
+        >
+          <option value="">Select a room</option>
+          {rooms.data?.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.number} · {r.stays.length ? 'Occupied' : 'Vacant'}
+            </option>
+          ))}
+        </select>
+      </label>
+      {room && !stay && (
+        <form
+          className="assisted-editor"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            await send('/api/v1/admin/room-stays', 'POST', {
+              roomId,
+              folioRef: f.get('folio'),
+              guestName: f.get('guest'),
+            });
+          }}
+        >
+          <label>
+            Guest name
+            <input name="guest" required autoComplete="off" />
+          </label>
+          <label>
+            Folio reference
+            <input name="folio" required />
+          </label>
+          <button className="ops-button" disabled={busy}>
+            Register stay
+          </button>
+        </form>
+      )}
+      {stay && (
+        <>
+          <strong>
+            {stay.folioRef} · {stay.canCharge ? 'Room charges enabled' : 'Room charges blocked'}
+          </strong>
+          {charges.isError && <p role="alert">Could not load room postings.</p>}
+          {charges.data?.length === 0 && <p>No room charges for this stay.</p>}
+          {charges.data?.map((c) => (
+            <details key={c.id}>
+              <summary>
+                {c.number} · {c.outlet} · {c.currency} {(c.totalMinor / 100).toFixed(2)}
+              </summary>
+              <ul>
+                {c.items.map((i, n) => (
+                  <li key={n}>
+                    {i.quantity} × {i.name}
+                    <span>{(i.amountMinor / 100).toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p>
+                {c.postings.map((p) => p.status).join(', ') || 'Awaiting posting'} · Outstanding{' '}
+                {c.currency} {(c.outstandingMinor / 100).toFixed(2)}
+              </p>
+            </details>
+          ))}
+          <button
+            className="ops-button"
+            disabled={busy}
+            onClick={() =>
+              void send(base, 'POST', { action: 'charging', canCharge: !stay.canCharge })
+            }
+          >
+            {stay.canCharge ? 'Block future room charges' : 'Allow room charges'}
+          </button>
+          <label>
+            Move to vacant room
+            <select value={destination} onChange={(e) => move(e.target.value)}>
+              <option value="">Select destination</option>
+              {rooms.data
+                ?.filter((r) => r.propertyId === room.propertyId && !r.stays.length)
+                .map((r) => (
+                  <option value={r.id} key={r.id}>
+                    {r.number}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <button
+            className="ops-button"
+            disabled={!destination || busy}
+            onClick={async () => {
+              if (
+                await send(base, 'POST', {
+                  action: 'move',
+                  roomId: destination,
+                  requestId: crypto.randomUUID(),
+                })
+              ) {
+                pick(destination);
+                move('');
+              }
+            }}
+          >
+            Move stay
+          </button>
+          <button
+            className="ops-button"
+            disabled={
+              busy || !charges.isSuccess || charges.data.some((c) => c.outstandingMinor > 0)
+            }
+            onClick={() => {
+              if (window.confirm('Check out this stay and stop room charging?'))
+                void send('/api/v1/admin/room-stays/' + roomId, 'DELETE');
+            }}
+          >
+            Check out stay
+          </button>
+        </>
+      )}
+    </section>
+  );
+}

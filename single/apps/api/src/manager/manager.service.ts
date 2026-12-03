@@ -39,7 +39,13 @@ export class ManagerService {
 
   async requestAction(
     orderId: string,
-    input: { action: ManagerAction; reason: string; amountMinor?: number },
+    input: {
+      action: ManagerAction;
+      reason: string;
+      amountMinor?: number;
+      correctionLineId?: string;
+      stockDisposition?: string;
+    },
     idempotencyKey: string,
     user: StaffUserData,
     stepUpVerified = false,
@@ -64,11 +70,38 @@ export class ManagerService {
 
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Order not found');
-    const amountMinor = input.amountMinor ?? order.totalMinor;
+    const line = input.correctionLineId
+      ? await this.prisma.orderItem.findFirst({ where: { id: input.correctionLineId, orderId } })
+      : null;
+    if (
+      input.correctionLineId &&
+      (!line ||
+        !['return', 'discard', 'none'].includes(input.stockDisposition ?? '') ||
+        !['delivered', 'completed', 'completed_with_comp'].includes(order.status))
+    )
+      throw new BadRequestException(
+        'Select a served item on this receipt and a stock disposition.',
+      );
+    if (input.stockDisposition && !line) throw new BadRequestException('Select a receipt item.');
+    if (line && input.amountMinor !== undefined && input.amountMinor !== line.linePriceMinor)
+      throw new BadRequestException('The item amount has changed.');
+    const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? order.totalMinor;
     if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > order.totalMinor) {
       throw new BadRequestException({
         error: { code: 'INVALID_AMOUNT', message: 'Amount must be a positive order amount' },
       });
+    }
+    if (order.diningCheckId && order.paymentMethod === 'cash_on_delivery') {
+      const [cards, rooms] = await Promise.all([
+        this.prisma.payment.count({
+          where: { orderId, provider: { not: 'internal_loyalty' }, status: { not: 'failed' } },
+        }),
+        this.prisma.pmsPosting.count({ where: { orderId, status: 'posted' } }),
+      ]);
+      if ((cards || rooms) && amountMinor !== order.totalMinor)
+        throw new ConflictException(
+          'Mixed-tender bills require a full refund to their original payment methods.',
+        );
     }
     if (order.paymentMethod === 'room_charge' && amountMinor !== order.totalMinor) {
       throw new BadRequestException({
@@ -92,7 +125,9 @@ export class ManagerService {
         prior.orderId !== orderId ||
         prior.action !== action ||
         prior.reason !== reason ||
-        prior.amountMinor !== amountMinor
+        prior.amountMinor !== amountMinor ||
+        prior.correctionLineId !== (input.correctionLineId ?? null) ||
+        prior.stockDisposition !== (input.stockDisposition ?? null)
       ) {
         throw new ConflictException({
           error: { code: 'IDEMPOTENCY_CONFLICT', message: 'Key was used for a different request' },
@@ -106,20 +141,53 @@ export class ManagerService {
       'group_admin',
     ]);
     const needsSecondApproval = amountMinor >= this.approvalThresholdMinor && !canSelfAuthorize;
-    const request = await this.prisma.managerActionRequest.create({
-      data: {
+    const request = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} FOR UPDATE`;
+      const replay = await tx.managerActionRequest.findUnique({ where: { idempotencyKey } });
+      if (replay) {
+        if (
+          replay.orderId === orderId &&
+          replay.action === action &&
+          replay.reason === reason &&
+          replay.amountMinor === amountMinor &&
+          replay.correctionLineId === (input.correctionLineId ?? null) &&
+          replay.stockDisposition === (input.stockDisposition ?? null)
+        )
+          return replay;
+        throw new ConflictException('Request reference already used.');
+      }
+      const active = {
         orderId,
-        propertyId: order.propertyId,
-        action,
-        amountMinor,
-        reason,
-        status: needsSecondApproval ? 'pending' : 'approved',
-        requestedBy: user.id,
-        approvedBy: needsSecondApproval ? null : user.id,
-        approvalReason: needsSecondApproval ? null : 'Within delegated authority',
-        decidedAt: needsSecondApproval ? null : new Date(),
-        idempotencyKey,
-      },
+        status: { in: ['pending', 'approved', 'executing', 'completed', 'failed'] },
+      };
+      if (
+        line &&
+        (await tx.managerActionRequest.count({ where: { ...active, correctionLineId: line.id } }))
+      )
+        throw new ConflictException('A correction already exists for this item.');
+      const allocated = await tx.managerActionRequest.aggregate({
+        where: active,
+        _sum: { amountMinor: true },
+      });
+      if (amountMinor + (allocated._sum.amountMinor ?? 0) > order.totalMinor)
+        throw new ConflictException('Correction exceeds the remaining bill value.');
+      return tx.managerActionRequest.create({
+        data: {
+          orderId,
+          propertyId: order.propertyId,
+          action,
+          amountMinor,
+          correctionLineId: line?.id,
+          stockDisposition: line ? input.stockDisposition : undefined,
+          reason,
+          status: needsSecondApproval ? 'pending' : 'approved',
+          requestedBy: user.id,
+          approvedBy: needsSecondApproval ? null : user.id,
+          approvalReason: needsSecondApproval ? null : 'Within delegated authority',
+          decidedAt: needsSecondApproval ? null : new Date(),
+          idempotencyKey,
+        },
+      });
     });
     await this.audit.log({
       actorId: user.id,
@@ -825,7 +893,22 @@ export class ManagerService {
       });
       if (!order) throw new NotFoundException('Order not found');
 
-      if (order.paymentMethod === 'card') {
+      const mixed = order.paymentMethod === 'cash_on_delivery' && !!order.diningCheckId;
+      if (
+        mixed &&
+        order.payments.some((p) =>
+          [
+            'pending',
+            'initializing',
+            'authorised',
+            'refund_unknown',
+            'refund_initiating',
+            'refund_pending',
+          ].includes(p.status),
+        )
+      )
+        throw new ConflictException('Resolve pending payments before refunding the check.');
+      if (order.paymentMethod === 'card' || mixed) {
         let remaining = request.amountMinor;
         for (const payment of order.payments.filter(
           (entry) => entry.provider !== 'internal_loyalty',
@@ -860,7 +943,7 @@ export class ManagerService {
           );
           remaining = 0;
         }
-        if (remaining > 0) {
+        if (remaining > 0 && !mixed) {
           throw new ConflictException({
             error: {
               code: 'CAPTURED_FUNDS_INSUFFICIENT',
@@ -869,7 +952,11 @@ export class ManagerService {
           });
         }
       }
-      if (order.paymentMethod === 'room_charge') {
+      if (
+        order.paymentMethod === 'room_charge' ||
+        (mixed &&
+          (await this.prisma.pmsPosting.count({ where: { orderId: order.id, status: 'posted' } })))
+      ) {
         const reversal = await this.pms.reverseFolio(order.id);
         if ('reversed' in reversal && reversal.reversed === 0) {
           throw new ConflictException({
@@ -900,6 +987,32 @@ export class ManagerService {
             'release',
             request.approvedBy ?? request.requestedBy,
           );
+        if (request.correctionLineId && request.stockDisposition === 'return') {
+          const sold = await tx.stockReservation.findFirst({
+            where: {
+              orderItemId: request.correctionLineId,
+              orderId: order.id,
+              status: 'fulfilled',
+            },
+          });
+          if (sold) {
+            await tx.stockBalance.update({
+              where: { id: sold.balanceId },
+              data: { onHand: { increment: sold.quantity }, revision: { increment: 1 } },
+            });
+            await tx.stockMovement.create({
+              data: {
+                propertyId: order.propertyId,
+                balanceId: sold.balanceId,
+                kind: 'return',
+                quantity: sold.quantity,
+                reason: request.reason,
+                actorId: request.approvedBy ?? request.requestedBy,
+                eventKey: 'receipt-return:' + request.id,
+              },
+            });
+          }
+        }
         const updated = await tx.order.updateMany({
           where: { id: order.id, revision: order.revision },
           data: {

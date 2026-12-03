@@ -1,3 +1,4 @@
+import { TillController } from '../finance/till.controller.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
@@ -205,6 +206,44 @@ describe.sequential('restaurant operations, finance, and immutable closeout', ()
         },
       },
     });
+    const tills = new TillController(prisma);
+    const unpaid = await finance.businessDaySummary(day.id, admin);
+    expect(unpaid.cashSalesMinor).toBe(0);
+    const shift = await tills.open(outletId, admin, {
+      registerName: 'Counter',
+      openingMinor: 1000,
+    });
+    const second = await tills.open(outletId, manager, { registerName: 'Bar', openingMinor: 500 });
+    const first = {
+      requestId: randomUUID(),
+      shiftId: shift.id,
+      orderId: sale.id,
+      amountMinor: 3000,
+      tenderedMinor: 5000,
+    };
+    const attempts = await Promise.all([
+      tills.collect(outletId, admin, first),
+      tills.collect(outletId, admin, first),
+    ]);
+    expect(attempts[0].id).toBe(attempts[1].id);
+    await expect(
+      tills.collect(outletId, manager, { ...first, requestId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 404 });
+    const remainder = { ...first, shiftId: second.id, amountMinor: 2000, tenderedMinor: 2000 };
+    const race = await Promise.allSettled(
+      [1, 2].map(() => tills.collect(outletId, manager, { ...remainder, requestId: randomUUID() })),
+    );
+    expect(race.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
+    expect((await tills.dashboard(outletId, admin, sale.number)).orders[0]?.dueMinor).toBe(0);
+    await expect(
+      finance.closeBusinessDay(day.id, { countedClosingCashMinor: 0 }, admin),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      (await tills.close(outletId, shift.id, admin, { countedMinor: 4000 })).expectedMinor,
+    ).toBe(4000);
+    expect(
+      (await tills.close(outletId, second.id, manager, { countedMinor: 2400 })).expectedMinor,
+    ).toBe(2500);
     expect(sale.id).toBeTruthy();
     const expense = await finance.createExpense(
       {

@@ -363,6 +363,10 @@ export class OrderService {
         items: true,
         events: { orderBy: { createdAt: 'asc' } },
         payments: true,
+        cashCollections: true,
+        cashPayouts: true,
+        managerActions: { where: { status: 'completed' } },
+        pmsPostings: { where: { status: 'posted' } },
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
@@ -387,6 +391,10 @@ export class OrderService {
         },
         items: true,
         payments: true,
+        cashCollections: true,
+        cashPayouts: true,
+        managerActions: { where: { status: 'completed' } },
+        pmsPostings: { where: { status: 'posted' } },
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
@@ -472,6 +480,9 @@ export class OrderService {
             table: { select: { label: true } },
             items: true,
             payments: { orderBy: { createdAt: 'asc' } },
+            cashCollections: true,
+            cashPayouts: true,
+            managerActions: { where: { status: 'completed' } },
             pmsPostings: { where: { status: 'posted' } },
             firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
           },
@@ -564,16 +575,38 @@ export class OrderService {
                 : [],
           };
         }),
-        payments: order.payments.map((entry) => ({
-          method: entry.method,
-          provider: entry.provider,
-          reference: entry.providerRef,
-          status: entry.status,
-          amountMinor: String(entry.amountMinor),
-          refundedMinor: String(entry.refundedAmountMinor ?? 0),
-          capturedAt: entry.capturedAt,
-          currency: entry.currency,
-        })),
+        payments: [
+          ...order.payments.map((entry) => ({
+            method: entry.method,
+            provider: entry.provider,
+            reference: entry.providerRef,
+            status: entry.status,
+            amountMinor: String(entry.amountMinor),
+            refundedMinor: String(entry.refundedAmountMinor ?? 0),
+            capturedAt: entry.capturedAt,
+            currency: entry.currency,
+          })),
+          ...(order.cashCollections ?? []).map((c) => ({
+            method: 'cash',
+            provider: 'Cashier till',
+            reference: c.id,
+            status: 'captured',
+            amountMinor: String(c.amountMinor),
+            refundedMinor: '0',
+            currency: order.currency,
+            capturedAt: c.collectedAt,
+          })),
+          ...(order.cashPayouts ?? []).map((p) => ({
+            method: 'cash',
+            provider: 'Cashier till',
+            reference: p.id,
+            status: 'refunded',
+            amountMinor: '0',
+            refundedMinor: String(p.amountMinor),
+            currency: order.currency,
+            capturedAt: p.createdAt,
+          })),
+        ],
       }),
       fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
     };
@@ -848,10 +881,13 @@ export class OrderService {
     }
 
     if (input.paymentMethod === 'room_charge') {
+      if (cart.guestSession.roomId)
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id=${cart.guestSession.roomId} FOR UPDATE`;
       const activeStay = verifiedStayId
         ? await tx.roomStay.findFirst({
             where: {
               id: verifiedStayId,
+              canCharge: true,
               roomId: cart.guestSession.roomId ?? undefined,
               checkedOutAt: null,
             },
@@ -1045,6 +1081,16 @@ export class OrderService {
       input.paymentMethod === 'card' && (redemption?.valueMinor ?? 0) < Number(totals.total)
         ? 'cart_pending'
         : 'placed';
+    const tableId = cart.guestSession.tableId;
+    let diningCheckId: string | null = null;
+    if (tableId && !input.scheduledFor) {
+      await tx.$queryRaw`SELECT id FROM tables WHERE id=${tableId} FOR UPDATE`;
+      const check = await tx.diningCheck.findFirst({
+        where: { tableId, outletId: cart.outletId, closedAt: null },
+        select: { id: true },
+      });
+      diningCheckId = check?.id ?? null;
+    }
     const order = await tx.order.create({
       data: {
         propertyId: cart.outlet.propertyId,
@@ -1052,7 +1098,8 @@ export class OrderService {
         guestSessionId,
         roomId: cart.guestSession.roomId,
         roomStayId: verifiedStayId,
-        tableId: cart.guestSession.tableId,
+        tableId,
+        diningCheckId,
         number: orderNumber,
         status: initialStatus,
         placedAt: new Date(),
@@ -1246,6 +1293,10 @@ export class OrderService {
         ),
       )
       .reduce((sum, entry) => sum + entry.amountMinor - (entry.refundedAmountMinor ?? 0), 0);
+    const sum = (rows?: { amountMinor: number }[]) =>
+      rows?.reduce((total, entry) => total + entry.amountMinor, 0) ?? 0;
+    const paid = (capturedMinor ?? 0) + sum(order.cashCollections) - sum(order.cashPayouts);
+    const credited = sum(order.managerActions);
     return {
       order: {
         id: order.id,
@@ -1295,9 +1346,11 @@ export class OrderService {
         capturedMinor === undefined
           ? null
           : {
-              capturedMinor: String(capturedMinor),
-              outstandingMinor: String(Math.max(0, order.totalMinor - capturedMinor)),
-              partCount: paymentLedger?.length ?? 0,
+              capturedMinor: String(paid),
+              outstandingMinor: String(
+                Math.max(0, order.totalMinor - paid - credited - sum(order.pmsPostings)),
+              ),
+              partCount: (paymentLedger?.length ?? 0) + (order.cashCollections?.length ?? 0),
             },
     };
   }

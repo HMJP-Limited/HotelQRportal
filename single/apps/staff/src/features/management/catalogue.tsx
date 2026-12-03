@@ -1,3 +1,4 @@
+import { StoreOperations } from './store-operations.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -1078,6 +1079,19 @@ function ProductStock({ item }: { item: MenuItem }) {
           Refresh stock
         </button>
       </form>
+      {stock.data && (
+        <StoreOperations
+          id={item.id}
+          balances={stock.data}
+          locations={[
+            { key: 'shared', name: 'Shared stock' },
+            ...(item.outletMenuItems ?? [])
+              .filter((b) => b.stockMode === 'outlet')
+              .map((b) => ({ key: b.outletId, name: name(b.outletId) })),
+          ]}
+          onSave={() => stock.refetch()}
+        />
+      )}
       {!!balance?.movements?.length && (
         <div className="catalogue-history">
           <h3>Recent movements</h3>

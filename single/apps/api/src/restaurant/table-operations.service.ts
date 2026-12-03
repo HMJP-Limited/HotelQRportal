@@ -155,9 +155,22 @@ export class TableOperationsService {
     if (order.tableId === destination.id)
       throw new ConflictException('Order is already at this table');
     const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tables WHERE id IN (${order.tableId},${destination.id}) ORDER BY id FOR UPDATE`;
+      const targetCheck = await tx.diningCheck.findFirst({
+        where: { tableId: destination.id, closedAt: null },
+        select: { id: true },
+      });
+      if (order.diningCheckId && !targetCheck)
+        throw new ConflictException(
+          'Open a check at the destination table before moving this round.',
+        );
       const changed = await tx.order.updateMany({
         where: { id: orderId, revision: order.revision, tableId: order.tableId },
-        data: { tableId: destination.id, revision: { increment: 1 } },
+        data: {
+          tableId: destination.id,
+          diningCheckId: targetCheck?.id ?? null,
+          revision: { increment: 1 },
+        },
       });
       if (changed.count !== 1) throw new ConflictException('Order changed; refresh and retry');
       await tx.orderLocationEvent.create({

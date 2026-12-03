@@ -88,6 +88,13 @@ export type Preview = {
   cashSalesMinor: number;
   movementNetMinor: number;
   expectedClosingCashMinor: number;
+  shifts?: Array<{
+    id: string;
+    registerName: string;
+    collectedMinor: number;
+    countedMinor: number | null;
+    expectedMinor: number | null;
+  }>;
   cashOrders: Array<{ id: string; number: string; totalMinor: number }>;
   movements: Array<{
     id: string;

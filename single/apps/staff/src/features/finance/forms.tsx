@@ -410,13 +410,32 @@ export function FinanceForm({
                 ))}
               </ul>
             )}
-            <h3>Completed cash orders</h3>
+            {!!preview.data.shifts?.length && (
+              <>
+                <h3>Cashier shifts</h3>
+                <ul className="ops-records">
+                  {preview.data.shifts.map((s) => (
+                    <li key={s.id}>
+                      <strong>{s.registerName}</strong>
+                      <span>
+                        Collected {money(s.collectedMinor, preview.data!.currency)} ·{' '}
+                        {s.countedMinor === null || s.expectedMinor === null
+                          ? 'Open'
+                          : 'Variance ' +
+                            money(s.countedMinor - s.expectedMinor, preview.data!.currency)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <h3>Cash attributed to bills</h3>
             {!preview.data.cashOrders.length ? (
-              <p>No completed cash sales in this business day.</p>
+              <p>No cash attributed to bills in this business day.</p>
             ) : (
               <ul className="ops-records">
-                {preview.data.cashOrders.map((o) => (
-                  <li key={o.id}>
+                {preview.data.cashOrders.map((o, index) => (
+                  <li key={o.id + String(index)}>
                     <strong>#{o.number}</strong>
                     <span>{money(o.totalMinor, preview.data.currency)}</span>
                   </li>

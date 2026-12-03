@@ -1,4 +1,10 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import {
+  ForbiddenException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaClient, type Prisma } from '@prisma/client';
@@ -16,12 +22,45 @@ export class RoomChargeService {
     private readonly config?: ConfigService,
   ) {}
 
+  private permit(propertyId: string, user: StaffUserData) {
+    if (
+      !user.roles.some(
+        (r) =>
+          r.propertyId === propertyId &&
+          ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+      )
+    )
+      throw new ForbiddenException('Room outside assigned property');
+  }
+
+  private async unresolved(tx: Prisma.TransactionClient, roomId: string) {
+    const stay = await tx.roomStay.findFirst({ where: { roomId, checkedOutAt: null } });
+    if (!stay) return;
+    const root = stay.folioGroupId ?? stay.id;
+    const orders = await tx.order.findMany({
+      where: {
+        roomStay: { OR: [{ id: root }, { folioGroupId: root }] },
+        paymentMethod: 'room_charge',
+        isSynthetic: false,
+        status: { notIn: ['cancelled', 'voided', 'expired'] },
+      },
+      include: billPayments,
+    });
+    if (orders.some((o) => dueOnBill(o) > 0))
+      throw new ConflictException(
+        'Resolve outstanding room postings before checking out or replacing the stay.',
+      );
+  }
+
   /** Replace the active occupancy record without persisting the guest name itself. */
   async syncStay(input: SyncRoomStay, user: StaffUserData) {
     const room = await this.prisma.room.findUnique({ where: { id: input.roomId } });
     if (!room) throw new NotFoundException('Room not found');
+    this.permit(room.propertyId, user);
     const now = new Date();
     const stay = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
+      await this.unresolved(tx, room.id);
       await tx.roomStay.updateMany({
         where: { roomId: room.id, checkedOutAt: null },
         data: { checkedOutAt: now },
@@ -51,10 +90,15 @@ export class RoomChargeService {
   async checkout(roomId: string, user: StaffUserData) {
     const room = await this.prisma.room.findUnique({ where: { id: roomId } });
     if (!room) throw new NotFoundException('Room not found');
+    this.permit(room.propertyId, user);
     const now = new Date();
-    const result = await this.prisma.roomStay.updateMany({
-      where: { roomId, checkedOutAt: null },
-      data: { checkedOutAt: now },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
+      await this.unresolved(tx, room.id);
+      return tx.roomStay.updateMany({
+        where: { roomId, checkedOutAt: null },
+        data: { checkedOutAt: now },
+      });
     });
     await this.audit.log({
       actorId: user.id,
@@ -79,13 +123,14 @@ export class RoomChargeService {
     return this.matchOccupant(this.prisma, session.room.id, input.guestName);
   }
 
-  private async matchOccupant(db: Prisma.TransactionClient, roomId: string, guestName: string) {
+  async matchOccupant(db: Prisma.TransactionClient, roomId: string, guestName: string) {
     const stay = await db.roomStay.findFirst({
       where: { roomId, checkedOutAt: null },
       orderBy: { checkedInAt: 'desc' },
     });
     const digest = this.encryption.blindIndex('room-charge-guest-name', guestName);
-    if (!stay || stay.guestNameDigest !== digest) return this.verificationFailed();
+    if (!stay || !stay.canCharge || stay.guestNameDigest !== digest)
+      return this.verificationFailed();
     return stay;
   }
 

@@ -91,3 +91,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media print {
+  body:has(.dining-check-print) * {
+    visibility: hidden;
+  }
+  body:has(.dining-check-print) .dining-check-print,
+  body:has(.dining-check-print) .dining-check-print * {
+    visibility: visible;
+  }
+  body:has(.dining-check-print) .dining-check-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    background: white;
+    color: black;
+  }
+}
+.assisted-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

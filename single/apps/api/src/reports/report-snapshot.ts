@@ -1,3 +1,4 @@
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { collectAggregateReport } from './report-aggregate.js';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -379,6 +380,144 @@ export async function collectReportSnapshot(
         varianceMinor: d.varianceMinor === null ? null : String(d.varianceMinor),
       })),
     });
+    const tills = await db.tillShift.findMany({
+      where: { businessDay: { ...scope, businessDate: businessDates } },
+      include: { businessDay: { select: { currency: true, outletId: true, businessDate: true } } },
+      orderBy: { openedAt: 'asc' },
+      take: LIMIT + 1,
+    });
+    if (tills.length > LIMIT)
+      throw new BadRequestException('Too many till shifts. Narrow the period.');
+    add({
+      id: 'cashier-shifts',
+      title: 'Cashier shift reconciliation',
+      columns: [
+        text('date', 'Business date'),
+        text('outlet', 'Outlet'),
+        text('register', 'Till'),
+        text('cashier', 'Cashier ID'),
+        text('state', 'State'),
+        text('currency', 'Currency'),
+        cash('opening', 'Opening float'),
+        cash('expected', 'Expected cash'),
+        cash('counted', 'Counted cash'),
+        cash('variance', 'Variance'),
+      ],
+      rows: tills.map((t) => ({
+        date: t.businessDay.businessDate.toISOString().slice(0, 10),
+        outlet: outletNames.get(t.businessDay.outletId) ?? '',
+        register: t.registerName,
+        cashier: t.cashierId,
+        state: t.closedAt ? 'Closed' : 'Open',
+        currency: t.businessDay.currency,
+        opening: String(t.openingMinor),
+        expected: t.expectedMinor === null ? null : String(t.expectedMinor),
+        counted: t.countedMinor === null ? null : String(t.countedMinor),
+        variance:
+          t.countedMinor === null || t.expectedMinor === null
+            ? null
+            : String(t.countedMinor - t.expectedMinor),
+      })),
+    });
+    const collections = await db.cashCollection.findMany({
+      where: { shift: { businessDay: { ...scope, businessDate: businessDates } } },
+      include: {
+        order: { select: { number: true, currency: true, outletId: true } },
+        shift: { select: { registerName: true } },
+      },
+      orderBy: { collectedAt: 'asc' },
+      take: LIMIT + 1,
+    });
+    if (collections.length > LIMIT)
+      throw new BadRequestException('Too many cash collections. Narrow the period.');
+    add({
+      id: 'cash-collection',
+      title: 'Cash collections by bill',
+      columns: [
+        text('date', 'Collected at'),
+        text('outlet', 'Outlet'),
+        text('register', 'Till'),
+        text('order', 'Order'),
+        text('collector', 'Collector ID'),
+        text('currency', 'Currency'),
+        cash('applied', 'Applied'),
+        cash('received', 'Tendered'),
+        cash('change', 'Change'),
+      ],
+      rows: collections.map((c) => ({
+        date: c.collectedAt.toISOString(),
+        outlet: outletNames.get(c.order.outletId) ?? '',
+        register: c.shift.registerName,
+        order: c.order.number,
+        collector: c.collectorId,
+        currency: c.order.currency,
+        applied: String(c.amountMinor),
+        received: String(c.tenderedMinor),
+        change: String(c.tenderedMinor - c.amountMinor),
+      })),
+    });
+    if (from === to) {
+      const outstanding = await db.order.findMany({
+        where: { ...scope, isSynthetic: false, trackCashCollection: true, placedAt: when },
+        include: billPayments,
+        take: LIMIT + 1,
+        orderBy: { placedAt: 'asc' },
+      });
+      if (outstanding.length > LIMIT)
+        throw new BadRequestException('Too many bills for this shift report. Select an outlet.');
+      add({
+        id: 'shift-bill-exceptions',
+        title: 'Unresolved bills from the business date at report generation',
+        columns: [
+          text('number', 'Order'),
+          text('outlet', 'Outlet'),
+          text('service', 'Service status'),
+          text('method', 'Original payment method'),
+          text('currency', 'Currency'),
+          cash('due', 'Outstanding'),
+        ],
+        rows: outstanding
+          .filter(
+            (o) =>
+              dueOnBill(o) > 0 ||
+              ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'].includes(o.status),
+          )
+          .map((o) => ({
+            number: o.number,
+            outlet: outletNames.get(o.outletId) ?? '',
+            service: o.status,
+            method: o.paymentMethod,
+            currency: o.currency,
+            due: String(dueOnBill(o)),
+          })),
+      });
+      const unmatched = await db.settlementLine.findMany({
+        where: { outletId: { in: outlets.map((o) => o.id) }, createdAt: when, paymentId: null },
+        take: LIMIT + 1,
+      });
+      if (unmatched.length > LIMIT)
+        throw new BadRequestException('Too many settlement exceptions. Select an outlet.');
+      add({
+        id: 'unmatched-deposits',
+        title: 'Unmatched statement entries imported on the business date',
+        columns: [
+          text('outlet', 'Outlet'),
+          text('batch', 'Batch'),
+          text('reference', 'Reference'),
+          text('provider', 'Processor'),
+          text('currency', 'Currency'),
+          cash('gross', 'Gross amount'),
+        ],
+        rows: unmatched.map((l) => ({
+          outlet: outletNames.get(l.outletId) ?? '',
+          batch: l.batch,
+          reference: l.reference,
+          provider: l.provider,
+          currency: l.currency,
+          gross: String(l.amountMinor),
+        })),
+      });
+    }
     const budgets = await db.budget.findMany({
       where: {
         ...scope,

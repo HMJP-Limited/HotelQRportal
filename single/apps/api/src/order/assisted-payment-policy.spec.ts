@@ -21,10 +21,12 @@ describe('assisted payment availability', () => {
   it('uses the selected property and requires its own gateway credentials', async () => {
     const policy = new AssistedPaymentPolicy(new ConfigService(config));
     expect(await policy.forProperty(db('paystack', 'none'), 'property')).toEqual({
+      provider: 'paystack',
       card: true,
       roomCharge: false,
     });
     expect(await policy.forProperty(db('stripe', 'local_ledger'), 'property')).toEqual({
+      provider: 'stripe',
       card: false,
       roomCharge: true,
     });

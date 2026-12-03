@@ -1,3 +1,4 @@
+import { FolioController } from './folio.controller.js';
 import { Module } from '@nestjs/common';
 import { PmsService } from './pms.service.js';
 import { RoomChargeService } from './room-charge.service.js';
@@ -10,7 +11,7 @@ import { ReservationHandoffService } from './reservation-handoff.service.js';
 
 @Module({
   imports: [AuthModule, AuditModule, PrivacyModule],
-  controllers: [RoomStayController, ReservationHandoffController],
+  controllers: [FolioController, RoomStayController, ReservationHandoffController],
   providers: [PmsService, RoomChargeService, ReservationHandoffService],
   exports: [PmsService, RoomChargeService, ReservationHandoffService],
 })

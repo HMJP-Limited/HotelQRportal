@@ -25,6 +25,7 @@ export class AssistedPaymentPolicy {
       usable(webhook, genericWebhook) ||
       Boolean(provider === defaultProvider && genericWebhook?.trim());
     return {
+      provider,
       card:
         ['paystack', 'stripe', 'flutterwave'].includes(provider) &&
         keyReady &&

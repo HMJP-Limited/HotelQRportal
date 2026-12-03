@@ -1,3 +1,4 @@
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import {
   BadGatewayException,
   BadRequestException,
@@ -87,11 +88,16 @@ export class PaymentService {
     input: CreatePaymentIntentInput,
     guestSessionId: string,
     idempotencyKey: string,
-    assisted = false,
+    assisted: boolean | 'open_check' = false,
   ): Promise<PaymentIntentResponse> {
     const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
-    if (order.paymentMethod !== 'card') {
+    const tablePayment =
+      assisted === 'open_check' &&
+      order.paymentMethod === 'cash_on_delivery' &&
+      !!order.diningCheckId &&
+      order.trackCashCollection;
+    if (order.paymentMethod !== 'card' && !tablePayment) {
       throw new BadRequestException({
         error: { code: 'WRONG_METHOD', message: 'Hosted checkout is only for online payments' },
       });
@@ -210,6 +216,22 @@ export class PaymentService {
               details: { outstandingMinor: String(order.totalMinor - freshFundedMinor) },
             },
           });
+        }
+        if (tablePayment) {
+          const bill = await tx.order.findFirst({
+            where: { id: order.id, isSynthetic: false, diningCheck: { closedAt: null } },
+            include: billPayments,
+          });
+          if (
+            !bill ||
+            freshLedger.some((p) =>
+              ['authorised', 'refund_initiating', 'refund_pending', 'refund_unknown'].includes(
+                p.status,
+              ),
+            ) ||
+            requestedMinor > dueOnBill(bill)
+          )
+            throw new ConflictException('This part exceeds the available check balance.');
         }
         const created = await tx.payment.create({
           data: {

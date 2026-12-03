@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import type {
   BusinessDayQuery,
   CloseBusinessDay,
@@ -776,24 +776,28 @@ export class FinanceService {
       ['manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
-    if (day.status !== 'open') return this.calculateBusinessDay(day, day.closedAt ?? new Date());
-    const closedAt = new Date();
-    const summary = await this.calculateBusinessDay(day, closedAt);
-    const varianceMinor = input.countedClosingCashMinor - summary.expectedClosingCashMinor;
-    const changed = await this.prisma.businessDay.updateMany({
-      where: { id, status: 'open', updatedAt: day.updatedAt },
-      data: {
-        status: 'closed',
-        expectedClosingCashMinor: summary.expectedClosingCashMinor,
-        countedClosingCashMinor: input.countedClosingCashMinor,
-        varianceMinor,
-        closedBy: actor.id,
-        closedAt,
-        closingNotes: input.notes ?? null,
-      },
+    const { result, summary } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM business_days WHERE id=${id} FOR UPDATE`;
+      const locked = await tx.businessDay.findUniqueOrThrow({ where: { id } });
+      const closedAt = locked.closedAt ?? new Date();
+      const summary = await this.calculateBusinessDay(locked, closedAt, tx);
+      if (locked.status !== 'open') return { result: locked, summary };
+      if (await tx.tillShift.count({ where: { businessDayId: id, closedAt: null } }))
+        throw new ConflictException('Close all cashier shifts before closing the outlet.');
+      const result = await tx.businessDay.update({
+        where: { id },
+        data: {
+          status: 'closed',
+          expectedClosingCashMinor: summary.expectedClosingCashMinor,
+          countedClosingCashMinor: input.countedClosingCashMinor,
+          varianceMinor: input.countedClosingCashMinor - summary.expectedClosingCashMinor,
+          closedBy: actor.id,
+          closedAt,
+          closingNotes: input.notes ?? null,
+        },
+      });
+      return { result, summary };
     });
-    if (changed.count !== 1) throw new ConflictException('Business day changed; refresh and retry');
-    const result = await this.requireBusinessDay(id);
     await this.log(
       actor,
       day.propertyId,
@@ -804,12 +808,7 @@ export class FinanceService {
       result,
       input.notes ?? undefined,
     );
-    return {
-      ...result,
-      ...summary,
-      countedClosingCashMinor: input.countedClosingCashMinor,
-      varianceMinor,
-    };
+    return { ...result, ...summary };
   }
 
   private async voidExpense(
@@ -871,23 +870,51 @@ export class FinanceService {
   private async calculateBusinessDay(
     day: Awaited<ReturnType<FinanceService['requireBusinessDay']>>,
     at: Date,
+    db: Prisma.TransactionClient = this.prisma,
   ) {
-    const [movements, cashOrders] = await Promise.all([
-      this.prisma.cashMovement.findMany({
+    const [movements, legacyOrders, shifts] = await Promise.all([
+      db.cashMovement.findMany({
         where: { businessDayId: day.id, createdAt: { lte: at } },
         orderBy: { createdAt: 'asc' },
       }),
-      this.prisma.order.findMany({
+      db.order.findMany({
         where: {
           outletId: day.outletId,
           paymentMethod: 'cash_on_delivery',
+          ...(day.collectionMode === 'explicit' ? { trackCashCollection: false } : {}),
           status: { in: COMPLETED_ORDER_STATUSES },
           deliveredAt: { gte: day.openedAt, lte: at },
         },
         select: { id: true, number: true, totalMinor: true, deliveredAt: true },
       }),
+      db.tillShift.findMany({
+        where: { businessDayId: day.id },
+        orderBy: { openedAt: 'asc' },
+        include: {
+          payouts: { where: { createdAt: { lte: at } } },
+          collections: {
+            where: { collectedAt: { lte: at } },
+            include: { order: { select: { number: true } } },
+          },
+        },
+      }),
     ]);
-    const cashSalesMinor = cashOrders.reduce((sum, order) => sum + order.totalMinor, 0);
+    const cashOrders = [
+      ...legacyOrders,
+      ...shifts.flatMap((shift) =>
+        shift.collections.map((collection) => ({
+          id: collection.orderId,
+          number: collection.order.number,
+          totalMinor: collection.amountMinor,
+          collectedAt: collection.collectedAt,
+          collectorId: collection.collectorId,
+          registerName: shift.registerName,
+        })),
+      ),
+    ];
+    const refundMinor = shifts.flatMap((s) => s.payouts).reduce((sum, p) => sum + p.amountMinor, 0);
+    const cashSalesMinor =
+      cashOrders.reduce((sum, order) => sum + order.totalMinor, 0) - refundMinor;
     const movementNetMinor = movements.reduce(
       (sum, movement) => sum + movement.signedAmountMinor,
       0,
@@ -897,8 +924,13 @@ export class FinanceService {
       currency: day.currency,
       openingFloatMinor: day.openingFloatMinor,
       cashSalesMinor,
+      refundMinor,
       movementNetMinor,
       expectedClosingCashMinor: day.openingFloatMinor + cashSalesMinor + movementNetMinor,
+      shifts: shifts.map(({ collections, ...shift }) => ({
+        ...shift,
+        collectedMinor: collections.reduce((total, row) => total + row.amountMinor, 0),
+      })),
       cashOrders,
       movements,
     };
