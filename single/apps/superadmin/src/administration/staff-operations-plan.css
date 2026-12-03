@@ -79,3 +79,53 @@
 .ops-plan code {
   overflow-wrap: anywhere;
 }
+
+.mcp-registration-layout {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.mcp-registration-layout > * {
+  min-width: 0;
+}
+@container (min-width: 58rem) {
+  .mcp-registration-layout > form {
+    grid-area: 1 / 1;
+  }
+  .mcp-registration-guide {
+    grid-area: 1 / 2;
+    width: clamp(18rem, 29cqi, 25rem);
+  }
+}
+.mcp-registration-guide {
+  box-sizing: border-box;
+  padding: clamp(1rem, 2cqi, 1.5rem);
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  background: var(--staff-soft);
+}
+.mcp-registration-guide ol {
+  margin: 0.75rem 0;
+  padding-inline-start: 1.4rem;
+}
+.mcp-registration-guide li {
+  padding-inline-start: 0.25rem;
+}
+.mcp-registration-guide li + li {
+  margin-block-start: 1rem;
+}
+.mcp-registration-guide li::marker {
+  font-weight: 700;
+  color: var(--staff-brand);
+}
+.mcp-registration-guide code {
+  user-select: all;
+}
+.mcp-guide-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  font-size: 0.85rem;
+}

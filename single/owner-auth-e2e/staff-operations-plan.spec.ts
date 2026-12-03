@@ -68,6 +68,19 @@ test('owners can review staff timeouts and the proposed operational tools', asyn
       true,
     );
   }
+  const guide = page.getByRole('complementary', { name: 'ChatGPT registration guide' });
+  await expect(guide.getByText('https://mcp.example.test/mcp', { exact: true })).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const panel = await guide.boundingBox();
+    const form = await page.locator('.mcp-registration-layout form').boundingBox();
+    expect(panel).toBeTruthy();
+    expect(form).toBeTruthy();
+    if (width === 1440) expect(panel!.x).toBeGreaterThanOrEqual(form!.x + form!.width);
+    else expect(panel!.y).toBeGreaterThanOrEqual(form!.y + form!.height);
+  }
+  await guide.getByText('Verify access for each role', { exact: true }).click();
+  await expect(guide.getByText(/Use get_my_scope/)).toBeVisible();
   expect(fixture.writes).toHaveLength(0);
 });
 
