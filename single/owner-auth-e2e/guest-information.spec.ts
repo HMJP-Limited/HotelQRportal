@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { studioFixture } from './studio-fixture.js';
 import { blankGuestCard } from '../packages/contracts/src/schemas/guest-information.js';
 test('owner can edit, reorder, publish, and download the room card', async ({ page, isMobile }) => {
@@ -42,19 +43,31 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await expect(
     page.getByRole('heading', { name: 'Guest information cards', level: 1 }),
   ).toBeVisible();
+  await expect(page.getByLabel('Unit or contact').first()).toHaveValue('Reception');
+  await expect(page.getByRole('button', { name: 'Edit directory', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const contrast = await new AxeBuilder({ page })
+    .include('.guest-card-tabs')
+    .include('.guest-card-editor-nav')
+    .withRules(['color-contrast'])
+    .analyze();
+  expect(contrast.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Card design', exact: true }).click();
   await expect(page.getByRole('radio')).toHaveCount(25);
   await page.getByRole('radio', { name: 'Grand Colonnade' }).check();
   await page.getByRole('button', { name: 'Enlarge', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Close panel' }).click();
-  await page.getByRole('button', { name: 'Directory', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit directory', exact: true }).click();
   await page.getByRole('button', { name: 'Add directory entry' }).click();
   await page.getByLabel('Unit or contact').last().fill('Pool Bar');
   await page.getByLabel('Extension or phone number').last().fill('126');
   await page.getByLabel('Contact type').last().selectOption('whatsapp');
   await page.getByLabel('Print emphasis').last().selectOption('strong');
   await page.getByRole('button', { name: 'Move Pool Bar up' }).click();
-  await page.getByRole('button', { name: 'Notices & fees' }).click();
+  await page.getByRole('button', { name: 'Edit notices & fees' }).click();
   await page.getByRole('button', { name: 'Add notice', exact: true }).click();
   await page.getByLabel('Notice 1', { exact: true }).fill('Fee for smoking in a guest room');
   await page.getByRole('button', { name: 'Add fee', exact: true }).click();
@@ -63,9 +76,9 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await expect(page.getByText('Published. The staff print page now uses this card.')).toBeVisible();
   expect(card.contacts[0]?.number).toBe('126');
   await page.reload();
-  await page.getByRole('button', { name: 'Notices & fees' }).click();
+  await page.getByRole('button', { name: 'Edit notices & fees' }).click();
   await expect(page.getByLabel('Fee amount')).toHaveValue('100000');
-  await page.getByRole('button', { name: 'Directory', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit directory', exact: true }).click();
   await expect(page.getByLabel('Contact type').first()).toHaveValue('whatsapp');
   await expect(page.getByLabel('Print emphasis').first()).toHaveValue('strong');
   await page.getByRole('button', { name: 'Print published card' }).click();

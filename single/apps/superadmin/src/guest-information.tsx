@@ -59,7 +59,7 @@ export function GuestInformationPage({ propertyId }: { propertyId: string }) {
       )}
       <div className="guest-card-tabs">
         <button aria-pressed={tab === 'edit'} onClick={() => setTab('edit')}>
-          <Palette aria-hidden="true" /> Manage card
+          <BookOpen aria-hidden="true" /> Edit card content
         </button>
         <button aria-pressed={tab === 'print'} onClick={() => setTab('print')}>
           <Printer aria-hidden="true" /> Print published card
@@ -145,7 +145,7 @@ function CardEditor({
     return () => clearTimeout(timer);
   }, [draft]);
   useSettingsGuard(dirty, busy);
-  const [section, setSection] = useState<'design' | 'directory' | 'notices'>('design');
+  const [section, setSection] = useState<'design' | 'directory' | 'notices'>('directory');
   const [enlarged, setEnlarged] = useState(false);
   const valid = GuestCardSchema.safeParse(version).success;
   const preview = useQuery({
@@ -240,19 +240,11 @@ function CardEditor({
           <div className="guest-card-editor-nav" role="group" aria-label="Card editor sections">
             <button
               type="button"
-              aria-pressed={section === 'design'}
-              onClick={() => setSection('design')}
-            >
-              <Palette />
-              Design
-            </button>
-            <button
-              type="button"
               aria-pressed={section === 'directory'}
               onClick={() => setSection('directory')}
             >
               <BookOpen />
-              Directory
+              Edit directory
             </button>
             <button
               type="button"
@@ -260,7 +252,15 @@ function CardEditor({
               onClick={() => setSection('notices')}
             >
               <FileText />
-              Notices &amp; fees
+              Edit notices &amp; fees
+            </button>
+            <button
+              type="button"
+              aria-pressed={section === 'design'}
+              onClick={() => setSection('design')}
+            >
+              <Palette />
+              Card design
             </button>
             <button
               type="button"

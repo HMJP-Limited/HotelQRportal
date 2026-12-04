@@ -86,13 +86,21 @@
 }
 .guest-card-editor-nav button {
   flex: 1 1 auto;
-  background: transparent;
-  border-color: transparent;
 }
-.guest-card-editor-nav button[aria-pressed='true'] {
-  border-color: var(--gc-line);
-  background: var(--gc-wash);
+.guest-card-studio :is(.guest-card-tabs, .guest-card-editor-nav) button {
+  color: var(--ink);
+  background: var(--gc-paper);
+  border: 1px solid var(--gc-line);
+}
+.guest-card-studio :is(.guest-card-tabs, .guest-card-editor-nav) button[aria-pressed='true'] {
+  color: var(--gc-paper);
+  background: var(--gc-brand);
+  border-color: var(--gc-brand);
   font-weight: 700;
+}
+.guest-card-studio :is(.guest-card-tabs, .guest-card-editor-nav) button:focus-visible {
+  outline: 2px solid var(--gc-brand);
+  outline-offset: 2px;
 }
 .guest-card-editor-nav .guest-card-mobile-proof {
   display: none;
