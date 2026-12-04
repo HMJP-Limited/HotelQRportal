@@ -12,6 +12,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient, Prisma } from '@prisma/client';
 import type {
+  AcceptStaffCredential,
   CreateStaffInvitation,
   StaffDirectoryQuery,
   UpdateStaffProfile,
@@ -234,7 +235,34 @@ export class StaffManagementService {
 
   async inspectCredential(token: string) {
     const credential = await this.validCredential(token);
+    const user = credential.user;
+    const directoryId = user.staffDirectoryPropertyId ?? user.propertyId;
+    let profile;
+    if (credential.purpose === 'invite') {
+      const [departments, jobTitles] = directoryId
+        ? await Promise.all([
+            this.prisma.staffDepartment.findMany({
+              where: { propertyId: directoryId },
+              select: { name: true },
+              orderBy: { name: 'asc' },
+            }),
+            this.prisma.staffJobTitle.findMany({
+              where: { propertyId: directoryId },
+              select: { name: true },
+              orderBy: { name: 'asc' },
+            }),
+          ])
+        : [[], []];
+      profile = {
+        employeeNumber: user.employeeNumber,
+        department: user.department,
+        jobTitle: user.jobTitle,
+        departments: departments.map((d) => d.name),
+        jobTitles: jobTitles.map((t) => t.name),
+      };
+    }
     return {
+      ...(profile ? { profile } : {}),
       purpose: credential.purpose,
       email: credential.user.email,
       name: credential.user.name,
@@ -243,9 +271,15 @@ export class StaffManagementService {
     };
   }
 
-  async acceptCredential(token: string, password: string) {
+  async acceptCredential(
+    token: string,
+    password: string,
+    profile?: AcceptStaffCredential['profile'],
+  ) {
     this.assertPassword(password);
     const credential = await this.validCredential(token);
+    if (profile && credential.purpose !== 'invite')
+      throw new BadRequestException('Profile details are only accepted on invitations.');
     if (password.toLowerCase().includes(credential.user.email.split('@')[0]!.toLowerCase())) {
       throw new BadRequestException('Password must not contain the email account name');
     }
@@ -256,47 +290,62 @@ export class StaffManagementService {
       throw new UnauthorizedException('Password reset is no longer valid');
     }
     const now = new Date();
-    const claimed = await this.prisma.$transaction(async (tx) => {
-      const consumed = await tx.staffCredentialToken.updateMany({
-        where: {
-          id: credential.id,
-          consumedAt: null,
-          revokedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: { consumedAt: now },
-      });
-      if (consumed.count !== 1) return false;
-      await tx.staffCredentialToken.updateMany({
-        where: {
-          userId: credential.userId,
-          id: { not: credential.id },
-          consumedAt: null,
-          revokedAt: null,
-        },
-        data: { revokedAt: now },
-      });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId: credential.userId, revokedAt: null },
-        data: { revokedAt: now },
-      });
-      await tx.staffAuthThrottle.deleteMany({
-        where: {
-          principalHash: authLookupDigest(`password:${credential.user.email.toLowerCase()}`),
-        },
-      });
-      await tx.user.update({
-        where: { id: credential.userId },
-        data: {
-          passwordHash: await hashPassword(password),
-          authVersion: { increment: 1 },
-          ...(credential.purpose === 'invite'
-            ? { status: 'active', activatedAt: now, suspendedAt: null, deactivatedAt: null }
-            : {}),
-        },
-      });
-      return true;
-    });
+    const claimed = await this.prisma
+      .$transaction(async (tx) => {
+        const consumed = await tx.staffCredentialToken.updateMany({
+          where: {
+            id: credential.id,
+            consumedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: now },
+          },
+          data: { consumedAt: now },
+        });
+        if (consumed.count !== 1) return false;
+        await tx.staffCredentialToken.updateMany({
+          where: {
+            userId: credential.userId,
+            id: { not: credential.id },
+            consumedAt: null,
+            revokedAt: null,
+          },
+          data: { revokedAt: now },
+        });
+        await tx.staffRefreshSession.updateMany({
+          where: { userId: credential.userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.staffAuthThrottle.deleteMany({
+          where: {
+            principalHash: authLookupDigest(`password:${credential.user.email.toLowerCase()}`),
+          },
+        });
+        const activated = await tx.user.update({
+          where: { id: credential.userId },
+          select: { employeeNumber: true, department: true, jobTitle: true },
+          data: {
+            ...(profile ? { name: profile.name } : {}),
+            passwordHash: await hashPassword(password),
+            authVersion: { increment: 1 },
+            ...(credential.purpose === 'invite'
+              ? { status: 'active', activatedAt: now, suspendedAt: null, deactivatedAt: null }
+              : {}),
+          },
+        });
+        if (profile) {
+          const missing: Pick<
+            Prisma.UserUncheckedUpdateInput,
+            'employeeNumber' | 'department' | 'jobTitle'
+          > = {};
+          for (const field of ['employeeNumber', 'department', 'jobTitle'] as const) {
+            if (!activated[field] && profile[field]) missing[field] = profile[field];
+          }
+          if (Object.keys(missing).length)
+            await tx.user.update({ where: { id: credential.userId }, data: missing });
+        }
+        return true;
+      })
+      .catch(handleDirectoryAssignmentError);
     if (!claimed) throw new UnauthorizedException('Credential link was already used');
     const privileged = credential.user.roleAssignments.some((role) =>
       ['manager', 'property_admin', 'group_admin'].includes(role.role),

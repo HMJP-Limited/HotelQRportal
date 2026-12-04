@@ -633,6 +633,15 @@ export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
 
 export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
   password: z.string().min(12).max(256),
+  profile: z
+    .object({
+      name: StaffProfileFields.name,
+      employeeNumber: StaffProfileFields.employeeNumber,
+      department: StaffProfileFields.department,
+      jobTitle: StaffProfileFields.jobTitle,
+    })
+    .strict()
+    .optional(),
 });
 export type AcceptStaffCredential = z.infer<typeof AcceptStaffCredentialSchema>;
 

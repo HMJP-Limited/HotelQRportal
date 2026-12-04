@@ -338,7 +338,7 @@ export class AuthController {
   completeStaffCredential(
     @Body(new ZodValidationPipe(AcceptStaffCredentialSchema)) body: AcceptStaffCredential,
   ) {
-    return this.staffManagement.acceptCredential(body.token, body.password);
+    return this.staffManagement.acceptCredential(body.token, body.password, body.profile);
   }
 
   @UseGuards(JwtAuthGuard)

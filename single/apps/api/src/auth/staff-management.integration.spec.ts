@@ -280,7 +280,7 @@ describe('production staff lifecycle', () => {
       name: 'Invited runner',
       employeeNumber: `RUN-${marker.slice(0, 8)}`,
       jobTitle: 'Room service runner',
-      department: 'Food and beverage',
+      department: null,
       employmentType: 'employee',
       propertyId,
       role: 'front_desk',
@@ -297,13 +297,31 @@ describe('production staff lifecycle', () => {
     const inspected = await service.inspectCredential(rawToken);
     expect(inspected).toMatchObject({ purpose: 'invite', name: 'Invited runner' });
     await expect(
-      service.acceptCredential(rawToken, 'Correct horse battery staple!'),
+      service.acceptCredential(rawToken, 'Correct horse battery staple!', {
+        name: 'Confirmed runner',
+        department: 'Not in this hotel',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(inspected.profile?.departments).toContain('Food and beverage');
+    await expect(
+      service.acceptCredential(rawToken, 'Correct horse battery staple!', {
+        name: 'Confirmed runner',
+        department: 'Food and beverage',
+        jobTitle: 'Accountant',
+        employeeNumber: 'OTHER',
+      }),
     ).resolves.toEqual({ completed: true, purpose: 'invite', mfaEnrollmentRequired: false });
     await expect(
       service.acceptCredential(rawToken, 'Another secure staff passphrase!'),
     ).rejects.toMatchObject({ status: 401 });
     const activated = await prisma.user.findUniqueOrThrow({ where: { id: invitation.user.id } });
-    expect(activated.status).toBe('active');
+    expect(activated).toMatchObject({
+      status: 'active',
+      name: 'Confirmed runner',
+      department: 'Food and beverage',
+      jobTitle: 'Room service runner',
+      employeeNumber: `RUN-${marker.slice(0, 8)}`,
+    });
     expect(activated.activatedAt).toBeInstanceOf(Date);
     expect(await verifyPassword('Correct horse battery staple!', activated.passwordHash!)).toBe(
       true,
@@ -348,6 +366,12 @@ describe('production staff lifecycle', () => {
       initialAuthVersion + 2,
     );
     const resetToken = new URLSearchParams(new URL(reset.resetUrl).hash.slice(1)).get('token')!;
+    expect(await service.inspectCredential(resetToken)).not.toHaveProperty('profile');
+    await expect(
+      service.acceptCredential(resetToken, 'A newly rotated secure passphrase!', {
+        name: 'Changed',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await expect(
       service.acceptCredential(resetToken, 'A newly rotated secure passphrase!'),
     ).resolves.toMatchObject({ completed: true, purpose: 'reset' });

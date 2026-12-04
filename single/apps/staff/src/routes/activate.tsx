@@ -13,6 +13,13 @@ interface CredentialContext {
   name: string;
   expiresAt: string;
   hotelName: string;
+  profile?: {
+    employeeNumber: string | null;
+    department: string | null;
+    jobTitle: string | null;
+    departments: string[];
+    jobTitles: string[];
+  };
 }
 
 function ActivatePage() {
@@ -77,7 +84,20 @@ function ActivatePage() {
       const response = await fetch('/api/v1/auth/credentials/complete', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, password }),
+        body: JSON.stringify({
+          token,
+          password,
+          ...(context?.purpose === 'invite' && context.profile
+            ? {
+                profile: {
+                  name: String(form.get('name') ?? '').trim(),
+                  employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
+                  department: String(form.get('department') ?? '') || undefined,
+                  jobTitle: String(form.get('jobTitle') ?? '') || undefined,
+                },
+              }
+            : {}),
+        }),
       });
       const body = (await response.json()) as {
         mfaEnrollmentRequired?: boolean;
@@ -124,7 +144,51 @@ function ActivatePage() {
               ? `Create the password for ${context.email}. This link works once.`
               : `Resetting ${context.email} will keep all previous sessions signed out.`}
           </p>
-          <form onSubmit={submit}>
+          <form onSubmit={submit} key={token}>
+            {context.purpose === 'invite' && context.profile ? (
+              <>
+                <label>
+                  Full name
+                  <input
+                    name="name"
+                    autoComplete="name"
+                    defaultValue={context.name}
+                    required
+                    maxLength={160}
+                  />
+                </label>
+                <label>
+                  Employee number{!context.profile.employeeNumber && ' (if issued)'}
+                  <input
+                    name="employeeNumber"
+                    maxLength={80}
+                    defaultValue={context.profile.employeeNumber ?? ''}
+                    readOnly={Boolean(context.profile.employeeNumber)}
+                  />
+                </label>
+                {(
+                  [
+                    ['Department', 'department', context.profile.departments],
+                    ['Job title', 'jobTitle', context.profile.jobTitles],
+                  ] as const
+                ).map(([label, key, options]) => (
+                  <label key={key}>
+                    {label}
+                    {context.profile![key] ? (
+                      <input readOnly value={context.profile![key] ?? ''} />
+                    ) : (
+                      <select name={key} defaultValue="">
+                        <option value="">Select if known</option>
+                        {options.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                ))}
+              </>
+            ) : null}
+
             <label>
               New password
               <input
