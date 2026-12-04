@@ -307,7 +307,7 @@ export function DashboardPage() {
         <div className="dashboard-header-actions">
           {quickOutletFilters && canReadLive && (
             <Link
-              className={`staff-secondary ${graphite ? 'graphite-service-link' : 'slate-service-link'}`}
+              className="staff-primary overview-service-link"
               to="/manager"
               search={{
                 outletId:
@@ -316,7 +316,7 @@ export function DashboardPage() {
                     : scopedOutlet,
               }}
             >
-              Open service board <ArrowUpRight aria-hidden="true" />
+              <span>Open service board</span> <ArrowUpRight aria-hidden="true" />
             </Link>
           )}
           {propertyOptions.length > 1 && (

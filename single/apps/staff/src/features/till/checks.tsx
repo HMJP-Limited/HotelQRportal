@@ -324,7 +324,7 @@ function CheckPayment({
       )}
       {notice && <p role="status">{notice}</p>}
       {link && (
-        <a href={link} target="_blank" rel="noopener noreferrer">
+        <a className="ops-button is-primary" href={link} target="_blank" rel="noopener noreferrer">
           Open secure payment
         </a>
       )}

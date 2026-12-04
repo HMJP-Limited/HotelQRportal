@@ -331,7 +331,7 @@ export function ProductCatalogue({
                 >
                   <button
                     type="button"
-                    className="ops-button primary"
+                    className="ops-button is-primary"
                     disabled={metadataBlocked}
                     onClick={() => navigateWorkspace('products', item.id)}
                   >

@@ -816,6 +816,13 @@ html[data-staff-theme='heritage_desk'] .staff-page__header h1 {
   text-transform: uppercase;
   font-weight: 600;
 }
+.dashboard-welcome .overview-service-link {
+  color: var(--staff-ink);
+  background: var(--staff-paper);
+}
+.dashboard-welcome .overview-service-link:hover {
+  background: var(--staff-subtle);
+}
 .dashboard-welcome .dashboard-date,
 .dashboard-welcome .dashboard-refresh {
   color: #fffdf4;

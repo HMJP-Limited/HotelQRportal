@@ -139,29 +139,6 @@ html[data-staff-theme='graphite_night'] .dashboard-page .staff-page__header p {
 html[data-staff-theme='graphite_night'] .dashboard-header-actions {
   flex-wrap: wrap;
 }
-html[data-staff-theme='graphite_night'] .graphite-service-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 9px 13px;
-  border: 1px solid var(--staff-brand);
-  border-radius: 8px;
-  color: var(--staff-on-brand);
-  background: var(--staff-brand);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-}
-html[data-staff-theme='graphite_night'] .graphite-service-link:hover {
-  background: var(--staff-brand-dark);
-}
-.graphite-service-link svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
 html[data-staff-theme='graphite_night'] .dashboard-date,
 html[data-staff-theme='graphite_night'] .dashboard-refresh {
   background: var(--staff-paper);
@@ -468,7 +445,7 @@ html[data-staff-theme='graphite_night'] .dashboard-outlet > .graphite-outlet-vol
     width: 100%;
     gap: 8px;
   }
-  html[data-staff-theme='graphite_night'] .graphite-service-link {
+  html[data-staff-theme='graphite_night'] .overview-service-link {
     min-height: 44px;
     flex: 1;
   }
@@ -520,7 +497,7 @@ html[data-staff-theme='graphite_night'] .dashboard-outlet > .graphite-outlet-vol
   }
 }
 @media (pointer: coarse) {
-  html[data-staff-theme='graphite_night'] .graphite-service-link,
+  html[data-staff-theme='graphite_night'] .overview-service-link,
   html[data-staff-theme='graphite_night'] .dashboard-page .dashboard-filters button,
   html[data-staff-theme='graphite_night'] .dashboard-page .staff-panel button.dashboard-view-order {
     min-height: 44px;

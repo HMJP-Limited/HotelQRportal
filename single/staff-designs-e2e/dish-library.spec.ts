@@ -382,26 +382,31 @@ for (const theme of STAFF_PORTAL_THEMES)
       }
       if (![1440, 390, 320].includes(width)) continue;
       await page.getByLabel('Search products').fill('SKU-001');
+      await page.getByRole('button', { name: 'Open Product Studio' }).click();
+      const studio = page.getByRole('region', { name: /Product Studio:/ });
+      const sections = studio.getByRole('navigation', { name: 'Product sections' });
       for (const action of [
-        'Edit product',
-        'Add image',
+        'Product details',
+        'Images',
         'Stock',
-        'Outlet overrides',
+        'Outlets & prices',
         'Translations',
       ]) {
-        await page.getByRole('button', { name: action, exact: true }).click();
-        const d = page.getByRole('dialog');
-        await expect(d).toBeVisible();
+        const tab = sections.getByRole('button', { name: action, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute('aria-pressed', 'true');
+        await fits(page);
         expect(
-          await d.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+          await studio.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
           `${theme.id} ${action} ${width}px editor overflow`,
         ).toBe(true);
-        if (action === 'Edit product') {
+        if (action === 'Product details') {
           for (const control of [
-            d.getByLabel('SKU', { exact: true }),
-            d.getByLabel('Cost price (GBP)', { exact: true }),
-            d.getByRole('button', { name: 'Save product', exact: true }),
+            studio.getByLabel('SKU', { exact: true }),
+            studio.getByLabel('Cost price (GBP)', { exact: true }),
+            studio.getByRole('button', { name: 'Save product', exact: true }),
           ]) {
+            await control.scrollIntoViewIfNeeded();
             await control.focus();
             await expect(control).toBeInViewport();
             await expect
@@ -416,8 +421,8 @@ for (const theme of STAFF_PORTAL_THEMES)
           }
           if (width === 390) await audit(page);
         }
-        await close(page);
       }
+      await studio.getByRole('button', { name: 'All products', exact: true }).click();
       await page.getByLabel('Search products').fill('');
     }
     await page.setViewportSize({ width: 390, height: 844 });

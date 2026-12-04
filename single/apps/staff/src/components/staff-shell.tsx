@@ -17,6 +17,8 @@ import {
   LogOut,
   Globe,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -56,6 +58,25 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
   const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
+  const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(sidebarPreference) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const sidebarId = useId();
+  const sidebarLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try {
+      localStorage.setItem(sidebarPreference, String(next));
+    } catch {
+      // The toggle still works when browser storage is unavailable.
+    }
+  }
   const [drawerOpen, setDrawerOpen] = useState(false),
     [searchOpen, setSearchOpen] = useState(false),
     [panel, setPanel] = useState<Panel | null>(null);
@@ -302,13 +323,19 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     </>
   );
   return (
-    <div className="staff-shell staff-shell--fixed" data-compact={compact}>
+    <div
+      className="staff-shell staff-shell--fixed"
+      data-compact={compact}
+      data-sidebar-collapsed={sidebarCollapsed}
+    >
       <McpDialog />
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>
-      <aside className="staff-sidebar">{navigation()}</aside>
+      <aside id={sidebarId} className="staff-sidebar">
+        {navigation()}
+      </aside>
       <dialog
         className="staff-nav-drawer"
         ref={drawer}
@@ -347,6 +374,21 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
               }}
             >
               <Menu aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="staff-shell-icon staff-sidebar-toggle"
+              aria-controls={sidebarId}
+              aria-expanded={!sidebarCollapsed}
+              aria-label={sidebarLabel}
+              title={sidebarLabel}
+              onClick={toggleSidebar}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen aria-hidden="true" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" />
+              )}
             </button>
             <div className="staff-topbar__context">
               <div className="staff-topbar__property">

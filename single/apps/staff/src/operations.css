@@ -19,6 +19,7 @@
   line-height: 1.8;
   max-width: 75ch;
 }
+.ops-button,
 .ops-workspace .ops-button,
 .ops-dialog .ops-button,
 .ops-workspace .management-content button,
@@ -49,10 +50,12 @@
   height: 16px;
   flex-shrink: 0;
 }
+.ops-button:hover,
 .ops-workspace .ops-button:hover,
 .ops-dialog .ops-button:hover {
   background: var(--staff-subtle);
 }
+.ops-button.is-primary,
 .ops-workspace .ops-button.is-primary,
 .ops-dialog .ops-button.is-primary,
 .ops-modern-dialog form > button {
@@ -60,6 +63,7 @@
   border-color: var(--staff-brand);
   color: var(--staff-on-brand);
 }
+.ops-button.is-danger,
 .ops-workspace .ops-button.is-danger,
 .ops-dialog .ops-button.is-danger,
 .ops-modern-dialog .danger-link {

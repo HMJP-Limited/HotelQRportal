@@ -134,6 +134,7 @@ async function setup(page: Page, state: { theme: StaffPortalTheme }, role = 'gro
         operatingContributionMinor: 0,
         missingCostLines: 0,
         byCategory: [],
+        daily: [],
         budgets: [],
       },
     }),

@@ -153,29 +153,6 @@ html[data-staff-theme='slate_operations'] .dashboard-page .staff-page__header p 
   font-size: 13px;
   line-height: 1.6;
 }
-html[data-staff-theme='slate_operations'] .slate-service-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 9px 13px;
-  border: 1px solid var(--staff-brand);
-  border-radius: 8px;
-  color: var(--staff-on-brand);
-  background: var(--staff-brand);
-  font-size: 12px;
-  font-weight: 550;
-  text-decoration: none;
-}
-html[data-staff-theme='slate_operations'] .slate-service-link:hover {
-  background: var(--staff-brand-dark);
-}
-.slate-service-link svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
 html[data-staff-theme='slate_operations'] .dashboard-header-actions {
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -424,7 +401,7 @@ html[data-staff-theme='slate_operations'] .dashboard-outlet > .slate-outlet-volu
     gap: 8px;
     width: 100%;
   }
-  html[data-staff-theme='slate_operations'] .slate-service-link {
+  html[data-staff-theme='slate_operations'] .overview-service-link {
     min-height: 44px;
     flex: 1;
   }
@@ -475,7 +452,7 @@ html[data-staff-theme='slate_operations'] .dashboard-outlet > .slate-outlet-volu
   }
 }
 @media (pointer: coarse) {
-  html[data-staff-theme='slate_operations'] .slate-service-link,
+  html[data-staff-theme='slate_operations'] .overview-service-link,
   html[data-staff-theme='slate_operations'] .dashboard-page .dashboard-filters button,
   html[data-staff-theme='slate_operations']
     .dashboard-page
