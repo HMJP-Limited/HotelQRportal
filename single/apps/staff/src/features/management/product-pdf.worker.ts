@@ -22,7 +22,7 @@ async function render(report: ProductDocument) {
   const green = rgb(0.07, 0.24, 0.19),
     grey = rgb(0.28, 0.33, 0.31),
     rule = rgb(0.82, 0.86, 0.84);
-  let page: PDFPage,
+  let page!: PDFPage,
     y = height - margin;
   const wrap = (value: string, size: number, max: number) => {
     const lines: string[] = [];
@@ -105,15 +105,15 @@ async function render(report: ProductDocument) {
   }
   function listCards(section: ProductDocument['sections'][number]) {
     const gap = 10,
-      cardWidth = (bodyWidth - gap) / 2,
-      side = 60,
-      pad = 9;
+      cardWidth = (bodyWidth - gap * 2) / 3,
+      side = 43,
+      pad = 7;
     const textWidth = cardWidth - side - pad * 3;
-    for (let i = 0; i < section.rows.length; i += 2) {
-      const cards = section.rows.slice(i, i + 2).map((row, offset) => {
+    for (let i = 0; i < section.rows.length; i += 3) {
+      const cards = section.rows.slice(i, i + 3).map((row, offset) => {
         const item = report.portraits[i + offset];
         const sku = wrap(item.sku, 8, textWidth),
-          name = wrap(item.name, 12, textWidth),
+          name = wrap(item.name, 10.5, textWidth),
           category = wrap(row[1], 9, textWidth);
         return {
           item,
@@ -122,16 +122,16 @@ async function render(report: ProductDocument) {
           category,
           status: row[2],
           price: row[3],
-          topHeight: Math.max(side, sku.length * 10 + name.length * 15 + category.length * 12 + 4),
+          topHeight: Math.max(side, sku.length * 10 + name.length * 13 + category.length * 12 + 4),
         };
       });
       const topHeight = Math.max(...cards.map((c) => c.topHeight)),
-        h = topHeight + 44;
+        h = topHeight + 38;
       if (y - h < bottom) newPage();
       cards.forEach((card, col) => {
         const x = margin + col * (cardWidth + gap),
           tx = x + side + pad * 2,
-          foot = y - h + 28;
+          foot = y - h + 24;
         page.drawRectangle({
           x,
           y: y - h,
@@ -149,8 +149,8 @@ async function render(report: ProductDocument) {
         }
         baseline -= 3;
         for (const line of card.name) {
-          text(line, tx, baseline, 12, accent);
-          baseline -= 15;
+          text(line, tx, baseline, 10.5, accent);
+          baseline -= 13;
         }
         for (const line of card.category) {
           text(line, tx, baseline, 9, grey);
@@ -162,12 +162,12 @@ async function render(report: ProductDocument) {
           color: rule,
           thickness: 0.5,
         });
-        text(card.status, x + pad, foot - 18, 9, grey);
+        text(card.status, x + pad, foot - 15, 9, grey);
         text(
           card.price,
-          x + cardWidth - pad - font.widthOfTextAtSize(card.price, 14),
-          foot - 19,
-          14,
+          x + cardWidth - pad - font.widthOfTextAtSize(card.price, 12),
+          foot - 16,
+          12,
           accent,
         );
       });
@@ -175,70 +175,90 @@ async function render(report: ProductDocument) {
     }
   }
   newPage();
-  for (const [index, section] of report.sections.entries()) {
-    if (!report.detailed) {
-      listCards(section);
-      continue;
-    }
-    const item = report.portraits[index];
-    const widths = section.widths.map((f) => f * bodyWidth);
-    function header(continued = false) {
-      const side = 54;
-      const lines = wrap(
-        section.title + (continued ? ' (continued)' : ''),
-        15,
-        continued ? bodyWidth : bodyWidth - side - 14,
-      );
-      const headHeight = continued
-        ? lines.length * 19 + 6
-        : Math.max(side, lines.length * 19 + 12) + 10;
-      if (y - bottom < headHeight + 58) newPage();
-      if (!continued) portrait(item, margin, y, side);
-      const tx = continued ? margin : margin + side + 14;
-      let baseline = y - 14;
-      for (const line of lines) {
-        text(line, tx, baseline, 15, accent);
-        baseline -= 19;
-      }
-      y -= headHeight + 8;
-      page.drawRectangle({ x: margin, y: y - 12, width: bodyWidth, height: 20, color: green });
-      let x = margin;
-      section.columns.forEach((column, i) => {
-        text(column, x + 5, y - 6, 9, rgb(1, 1, 1));
-        x += widths[i];
+  if (!report.detailed) listCards(report.sections[0]);
+  else {
+    const gap = 10,
+      cardWidth = (bodyWidth - gap) / 2,
+      pad = 10,
+      side = 41;
+    const labelWidth = (cardWidth - 2 * pad) * 0.36;
+    const freshTop = y;
+    for (let i = 0; i < report.sections.length; i += 2) {
+      const pair = report.sections.slice(i, i + 2).map((section, col) => {
+        const item = report.portraits[i + col];
+        const headingWidth = cardWidth - 3 * pad - side;
+        const heading = wrap(section.title, 12, headingWidth);
+        const sku = wrap(item.sku, 8, headingWidth);
+        const header = 2 * pad + Math.max(side, heading.length * 15 + sku.length * 10);
+        const lines = section.rows
+          .filter(([label]) => label !== 'SKU')
+          .flatMap(([label, value]) => {
+            const left = wrap(label, 8.5, labelWidth - 5);
+            const right = wrap(value, 9, cardWidth - 2 * pad - labelWidth);
+            return Array.from({ length: Math.max(left.length, right.length) }, (_, n) => ({
+              left: left[n] || '',
+              right: right[n] || '',
+              first: n === 0,
+              price: label === 'Base selling price',
+            }));
+          });
+        return { item, heading, sku, header, lines, next: 0, col };
       });
-      y -= 27;
-    }
-    header();
-    for (const row of section.rows) {
-      const cells = row.map((v, i) => wrap(v, 9, widths[i] - 10));
-      const total = Math.max(...cells.map((c) => c.length));
-      // Keep ordinary rows together. Long descriptions may continue onto further pages.
-      if (y - bottom < 12 * (total - 1) + 6 && total < 35) {
-        newPage();
-        header(true);
-      }
-      for (let line = 0; line < total; line++) {
-        if (y < bottom) {
-          newPage();
-          header(true);
+      const lineHeight = 12;
+      const height = Math.max(...pair.map((c) => c.header + lineHeight * c.lines.length + pad));
+      // Keep pairs together whenever they fit a page. Resume oversized records in their own column.
+      if (height > y - bottom && y < freshTop) newPage();
+      while (pair.some((c) => c.next < c.lines.length)) {
+        let used = 0;
+        for (const c of pair) {
+          if (c.next >= c.lines.length) continue;
+          const header = c.header;
+          const count = Math.min(
+            c.lines.length - c.next,
+            Math.floor((y - bottom - header - pad) / lineHeight),
+          );
+          if (count < 1) throw new Error('Insufficient detail card space');
+          const h = header + count * lineHeight + pad;
+          used = Math.max(used, h);
+          const x = margin + c.col * (cardWidth + gap);
+          page.drawRectangle({
+            x,
+            y: y - h,
+            width: cardWidth,
+            height: h,
+            color: paper,
+            borderColor: rule,
+            borderWidth: 0.6,
+          });
+          portrait(c.item, x + pad, y - pad, side);
+          let baseline = y - pad - 8;
+          for (const line of c.sku) {
+            text(line, x + 2 * pad + side, baseline, 8, grey);
+            baseline -= 10;
+          }
+          for (const line of c.heading) {
+            text(line, x + 2 * pad + side, baseline - 2, 12, accent);
+            baseline -= 15;
+          }
+          for (let k = 0; k < count; k++) {
+            const line = c.lines[c.next + k],
+              top = y - header - k * lineHeight;
+            if (line.first)
+              page.drawLine({
+                start: { x: x + pad, y: top },
+                end: { x: x + cardWidth - pad, y: top },
+                color: rule,
+                thickness: 0.35,
+              });
+            text(line.left, x + pad, top - 9, 8.5, grey);
+            text(line.right, x + pad + labelWidth, top - 9, 9, line.price ? accent : green);
+          }
+          c.next += count;
         }
-        let x = margin;
-        cells.forEach((c, i) => {
-          if (c[line]) text(c[line], x + 5, y, 9, grey);
-          x += widths[i];
-        });
-        y -= 12;
+        y -= used + gap;
+        if (pair.some((c) => c.next < c.lines.length)) newPage();
       }
-      page!.drawLine({
-        start: { x: margin, y: y + 5 },
-        end: { x: width - margin, y: y + 5 },
-        thickness: 0.45,
-        color: rule,
-      });
-      y -= 5;
     }
-    y -= 17;
   }
   const pages = doc.getPages();
   for (const p of pages) p.drawText(report.date, { x: margin, y: 23, size: 8, color: grey });

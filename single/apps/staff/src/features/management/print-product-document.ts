@@ -19,13 +19,13 @@ export function printProductDocument(report: ProductDocument) {
     button{float:right;padding:10px 18px;font:inherit;cursor:pointer}
     header{border-top:5px solid var(--accent);padding-block:12px;border-bottom:1px solid #d6c6a9}
     h2,strong{color:var(--accent)}
-    .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
     article{border:1px solid #ced9d3;padding:10px;display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;break-inside:avoid}
     img,.no-photo{width:62px;height:62px;object-fit:contain;background:#faf9f6}
     .no-photo{display:grid;place-items:center;font-size:8pt}
     article strong,article small{display:block;overflow-wrap:anywhere}
     article footer{grid-column:1/-1;display:flex;justify-content:space-between;border-top:1px solid #ced9d3;padding-top:5px}
-    .detail-title{display:flex;align-items:center;gap:12px;break-after:avoid;margin-top:18px}
+    .details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.details section{break-inside:avoid;border:1px solid #ced9d3;padding:8px}.details td,.details th{font-size:9pt;padding:2px 4px}.detail-title{display:flex;align-items:center;gap:12px;break-after:avoid;margin-top:18px}
     @media print{body{padding:0;max-width:none}button{display:none}}
   `;
   doc.head.append(style);
@@ -67,6 +67,8 @@ export function printProductDocument(report: ProductDocument) {
     report.scope + ' · ' + report.count + ' ' + (report.count === 1 ? 'product' : 'products'),
   );
   add(header, 'p', report.date);
+  const details = report.detailed ? add(doc.body, 'div') : undefined;
+  if (details) details.className = 'details';
   for (const [index, section] of report.sections.entries()) {
     if (!report.detailed) {
       add(doc.body, 'h2', section.title + ' · ' + section.columns.at(-1));
@@ -86,11 +88,12 @@ export function printProductDocument(report: ProductDocument) {
       });
       continue;
     }
-    const head = add(doc.body, 'div');
+    const card = add(details!, 'section');
+    const head = add(card, 'div');
     head.className = 'detail-title';
     photo(head, report.portraits[index]);
     add(head, 'h2', section.title);
-    const table = add(doc.body, 'table');
+    const table = add(card, 'table');
     const cols = add(table, 'colgroup');
     for (const fraction of section.widths) add(cols, 'col').style.width = fraction * 100 + '%';
     const headings = add(add(table, 'thead'), 'tr');

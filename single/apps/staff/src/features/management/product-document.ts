@@ -74,23 +74,49 @@ export function productDocument(
         ['Stock tracking', item.stockTracked ? 'Tracked' : 'Off'],
       ].filter((r): r is string[] => !!r[1]);
       const assigned = visibleOutlets.filter((o) => productAssigned(item, o.id));
+      const exceptions: string[][] = [];
+      const notes = new Map<string, string[]>();
       for (const outlet of assigned) {
+        const name = outletLabel(outlet);
         const binding = item.outletMenuItems?.find((b) => b.outletId === outlet.id);
-        rows.push([
-          'Outlet · ' + outletLabel(outlet),
-          binding
-            ? [
-                money(binding.priceMinor, binding.currency),
-                binding.isAvailable ? 'Available' : 'Unavailable',
-                binding.kitchenStation,
-                binding.featured ? 'Featured' : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : 'Assigned · price not configured',
-        ]);
+        if (
+          !binding ||
+          binding.priceMinor == null ||
+          binding.priceMinor !== item.basePriceMinor ||
+          binding.currency !== property.baseCurrency
+        ) {
+          exceptions.push([
+            'Outlet · ' + name,
+            binding ? money(binding.priceMinor, binding.currency) : 'Price not configured',
+          ]);
+        }
+        if (binding) {
+          const note = [
+            !binding.isAvailable && 'Unavailable',
+            binding.featured && 'Featured',
+            binding.kitchenStation !== item.kitchenStation && binding.kitchenStation,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          if (note) notes.set(note, [...(notes.get(note) ?? []), name]);
+        }
       }
       if (!assigned.length) rows.push(['Assigned outlets', 'None']);
+      else {
+        const allOutlets = !outletId && assigned.length === outlets.length;
+        if (!allOutlets) rows.push(['Assigned outlets', assigned.map(outletLabel).join(', ')]);
+        if (!exceptions.length)
+          rows.push([
+            'Outlet pricing',
+            allOutlets ? 'Same price at all outlets' : 'Base price at assigned outlets',
+          ]);
+        else {
+          if (exceptions.length < assigned.length)
+            rows.push(['Outlet pricing', 'Base price except where listed']);
+          rows.push(...exceptions);
+        }
+        for (const [note, names] of notes) rows.push([note, names.join(', ')]);
+      }
       if (item.stockTracked)
         for (const b of item.stockBalances ?? []) {
           const location = visibleOutlets.find((o) => o.id === b.locationKey);
