@@ -548,6 +548,9 @@
   display: none;
 }
 @media (max-width: 1000px) {
+  .owner-topbar.owner-header .owner-sidebar-toggle {
+    display: none;
+  }
   .owner-topbar.owner-header .owner-menu-toggle {
     display: grid;
   }

@@ -9,6 +9,8 @@ import {
   Home,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   ShieldCheck,
   UserRound,
@@ -36,6 +38,8 @@ export function OwnerHeader({
   navigate,
   navOpen,
   openNavigation,
+  sidebarCollapsed,
+  toggleSidebar,
   staffOrigin,
   onRefresh,
   updatedAt,
@@ -51,12 +55,15 @@ export function OwnerHeader({
   navigate: (section: OwnerSection) => void;
   navOpen: boolean;
   openNavigation: () => void;
+  sidebarCollapsed: boolean;
+  toggleSidebar: () => void;
   staffOrigin?: string;
   onRefresh: () => Promise<unknown>;
   updatedAt: number;
   activity: HeaderActivity[];
   signOut: () => Promise<void>;
 }) {
+  const sidebarLabel = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
   const [panel, setPanel] = useState<'account' | 'activity' | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
@@ -165,13 +172,31 @@ export function OwnerHeader({
         title="Open navigation"
         aria-haspopup="dialog"
         aria-expanded={navOpen}
-        aria-controls="owner-navigation"
+        aria-controls="owner-menu-dialog"
         onClick={() => {
           setPanel(null);
           openNavigation();
         }}
       >
         <Menu size={20} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="owner-sidebar-toggle owner-header__icon"
+        aria-label={sidebarLabel}
+        title={sidebarLabel}
+        aria-expanded={!sidebarCollapsed}
+        aria-controls="owner-desktop-sidebar"
+        onClick={() => {
+          setPanel(null);
+          toggleSidebar();
+        }}
+      >
+        {sidebarCollapsed ? (
+          <PanelLeftOpen size={20} aria-hidden="true" />
+        ) : (
+          <PanelLeftClose size={20} aria-hidden="true" />
+        )}
       </button>
       <div className="owner-header__context">
         <div className="owner-header__property">

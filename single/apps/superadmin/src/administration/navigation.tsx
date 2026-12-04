@@ -40,6 +40,7 @@ export function OwnerNavigation({
   return compact ? (
     <dialog
       ref={dialog}
+      id="owner-menu-dialog"
       className="owner-sidebar owner-nav-dialog"
       aria-label="QR Admin menu"
       aria-modal="true"
@@ -85,7 +86,7 @@ export function OwnerNavigation({
       {children}
     </dialog>
   ) : (
-    <aside className="owner-sidebar" aria-label="QR Admin sidebar">
+    <aside id="owner-desktop-sidebar" className="owner-sidebar" aria-label="QR Admin sidebar">
       {children}
     </aside>
   );

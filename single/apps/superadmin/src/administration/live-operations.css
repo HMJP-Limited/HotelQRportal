@@ -73,7 +73,7 @@
   flex-shrink: 0;
   max-width: 380px;
 }
-.ops-top-actions button {
+.ops-top-actions :is(a, button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -93,16 +93,13 @@
   background: #edf4ec;
 }
 .ops-top-actions a {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
   text-decoration: none;
-  color: #216647;
-  font-size: 11px;
-  padding: 8px 3px;
 }
 .ops-top-actions a:hover {
-  text-decoration: underline;
+  background: var(--green-dark);
 }
 .ops-context {
   display: flex;
@@ -1154,7 +1151,7 @@
   }
   .ops-top-actions {
     justify-content: start;
-    max-width: none;
+    max-width: 100%;
     gap: 10px;
   }
   .ops-context {

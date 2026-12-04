@@ -207,3 +207,47 @@ test('navigation respects an unsaved form and account sign-out clears the sessio
   expect(await page.evaluate(() => sessionStorage.getItem('hotelqr.owner.access'))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('hotelqr.owner.user'))).toBeNull();
 });
+
+test('desktop collapse survives navigation and reload, with independent mobile navigation', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings/general');
+  const hide = page.getByRole('button', { name: 'Collapse sidebar' });
+  const show = page.getByRole('button', { name: 'Expand sidebar' });
+  const nav = page.locator('#owner-desktop-sidebar');
+  const main = page.getByRole('main');
+  const originalWidth = (await nav.boundingBox())!.width;
+  await hide.focus();
+  await page.keyboard.press('Enter');
+  await expect(show).toBeFocused();
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav).toBeHidden();
+  await expect(main).toHaveCSS('margin-inline-start', '0px');
+  await page.getByRole('link', { name: 'Command overview', exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(nav).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(show).toBeHidden();
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  await menu.click();
+  const drawer = page.getByRole('dialog', { name: 'QR Admin menu' });
+  await expect(drawer.getByRole('searchbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(menu).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(show).toBeVisible();
+  await page.keyboard.press('Control+k');
+  await expect(nav.getByRole('searchbox')).toBeFocused();
+  await expect(hide).toHaveAttribute('aria-expanded', 'true');
+  await expect(main).toHaveCSS('margin-inline-start', originalWidth + 'px');
+  await hide.click();
+  await show.click();
+  await page.reload();
+  await expect(nav).toBeVisible();
+});

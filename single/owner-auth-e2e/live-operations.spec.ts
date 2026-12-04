@@ -302,3 +302,31 @@ test('board, outlet controls and drawer fit phone, tablet, landscape and desktop
     [],
   );
 });
+
+test('manager workspace action keeps its icon and label aligned at desktop and mobile widths', async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.goto('/operations');
+  const link = page.locator('.ops-top-actions').getByRole('link', { name: 'Manager workspace' });
+  await expect(link).toHaveAttribute('href', 'https://staff.example.test/manager');
+  for (const width of [1440, 1001, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(link).toBeVisible();
+    const fits = await link.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node.firstChild!);
+      const label = range.getBoundingClientRect();
+      const icon = node.querySelector('svg')!.getBoundingClientRect();
+      const button = node.getBoundingClientRect();
+      return (
+        button.height >= 40 &&
+        label.left > button.left &&
+        icon.right < button.right &&
+        Math.abs(label.top + label.height / 2 - icon.top - icon.height / 2) <= 1 &&
+        button.right <= document.documentElement.clientWidth
+      );
+    });
+    expect(fits, `button geometry at ${width}px`).toBe(true);
+  }
+});

@@ -128,7 +128,9 @@ interface OwnerOverview {
 export function App() {
   const [identity, setIdentity] = useState<HotelSuperAdminIdentity | null>(() => ownerIdentity());
   if (!identity) return <OwnerAccess onAuthenticated={setIdentity} />;
-  return <HotelCommandCenter identity={identity} onSignOut={() => setIdentity(null)} />;
+  return (
+    <HotelCommandCenter key={identity.id} identity={identity} onSignOut={() => setIdentity(null)} />
+  );
 }
 
 function OwnerAccess({
@@ -690,6 +692,22 @@ function HotelCommandCenter({
   const queryClient = useQueryClient();
   const [section, setSection] = useState<Section>(() => sectionFromPath());
   const [navOpen, setNavOpen] = useState(false);
+  const preference = `hotelqr.owner.sidebar-collapsed.${identity.id}`;
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(preference) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  function chooseSidebar(collapsed: boolean) {
+    setSidebarCollapsed(collapsed);
+    try {
+      localStorage.setItem(preference, String(collapsed));
+    } catch {
+      // Navigation remains available when this browser cannot store preferences.
+    }
+  }
   const [reportPeriod, setReportPeriod] = useState<OverviewPeriod>('24h');
   const overview = useQuery({
     queryKey: ['owner-overview', reportPeriod],
@@ -732,7 +750,7 @@ function HotelCommandCenter({
   }
 
   return (
-    <div className="owner-shell">
+    <div className="owner-shell" data-sidebar-collapsed={sidebarCollapsed}>
       <SessionClock request={ownerApi} token={ownerAccessToken} clear={clearOwnerSession} />
       <a className="owner-skip-link" href="#owner-main-content">
         Skip to main content
@@ -745,6 +763,8 @@ function HotelCommandCenter({
         }
         identity={identity}
         open={navOpen}
+        collapsed={sidebarCollapsed}
+        expand={() => chooseSidebar(false)}
         onOpen={() => setNavOpen(true)}
         close={() => setNavOpen(false)}
         navigate={navigate}
@@ -772,6 +792,8 @@ function HotelCommandCenter({
           }}
           navigate={navigate}
           navOpen={navOpen}
+          sidebarCollapsed={sidebarCollapsed}
+          toggleSidebar={() => chooseSidebar(!sidebarCollapsed)}
           openNavigation={() => setNavOpen(true)}
           staffOrigin={overview.data?.navigation.staffPortalOrigin}
           onRefresh={async () => {

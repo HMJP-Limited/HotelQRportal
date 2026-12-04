@@ -6,6 +6,12 @@
 .owner-main {
   margin-inline-start: var(--owner-sidebar-width);
 }
+.owner-shell[data-sidebar-collapsed='true'] > aside.owner-sidebar {
+  display: none;
+}
+.owner-shell[data-sidebar-collapsed='true'] {
+  --owner-sidebar-width: 0px;
+}
 .owner-main:focus {
   outline: none;
 }

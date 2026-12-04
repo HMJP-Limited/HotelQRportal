@@ -464,6 +464,41 @@
   font-weight: 650;
   cursor: pointer;
 }
+/* Shared action geometry keeps icons next to labels in narrow panels. */
+.owner-main
+  :where(
+    .primary-button,
+    .rpt-button,
+    .ntf-button,
+    .ops-top-actions > a,
+    .ops-top-actions > button
+  ) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.owner-main
+  :where(.primary-button, .rpt-button, .ntf-button, .ops-top-actions > a, .ops-top-actions > button)
+  > svg {
+  flex: none;
+}
+.owner-main button.primary-button {
+  padding: 0.65rem 1rem;
+  min-height: 44px;
+  color: white;
+  background: var(--green);
+  border: 1px solid var(--green);
+  border-radius: 0.5rem;
+  font-weight: 600;
+}
+.owner-main button.primary-button:hover:not(:disabled) {
+  background: var(--green-dark);
+}
 .admin-workspace button:disabled,
 .staff-page button:disabled,
 .admin-dialog button:disabled {

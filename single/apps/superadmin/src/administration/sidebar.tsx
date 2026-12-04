@@ -34,6 +34,8 @@ export function OwnerSidebar({
   identity,
   open,
   onOpen,
+  collapsed,
+  expand,
   close,
   navigate,
   signOut,
@@ -44,6 +46,8 @@ export function OwnerSidebar({
   identity: { name: string; email: string };
   open: boolean;
   onOpen: () => void;
+  collapsed: boolean;
+  expand: () => void;
   close: () => void;
   navigate: (section: OwnerSection) => void;
   signOut: () => Promise<void>;
@@ -73,7 +77,11 @@ export function OwnerSidebar({
         !document.querySelector('dialog[open]:not(.owner-nav-dialog)')
       ) {
         event.preventDefault();
-        if (window.matchMedia('(max-width: 1000px)').matches && !open) {
+        const mobile = window.matchMedia('(max-width: 1000px)').matches;
+        if (!mobile && collapsed) {
+          focusSearch.current = true;
+          expand();
+        } else if (mobile && !open) {
           focusSearch.current = true;
           onOpen();
         } else search.current?.focus();
@@ -81,13 +89,13 @@ export function OwnerSidebar({
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [onOpen, open]);
+  }, [onOpen, open, collapsed, expand]);
   useEffect(() => {
-    if (open && focusSearch.current) {
+    if (focusSearch.current && search.current?.getClientRects().length) {
       focusSearch.current = false;
       search.current?.focus();
     }
-  }, [open]);
+  }, [open, collapsed]);
   useEffect(() => {
     // Fonts and the managed logo can settle after the first frame. Keep a deep
     // link visible while layout settles, then give scrolling back to the user.
