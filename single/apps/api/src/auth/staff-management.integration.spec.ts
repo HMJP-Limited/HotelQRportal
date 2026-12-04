@@ -1,3 +1,4 @@
+import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -67,6 +68,7 @@ describe('production staff lifecycle', () => {
       config,
       audit,
       new StaffInvitationMail(prisma, mail, ledger),
+      new PhoneEncryptionService(config),
     );
   });
 
@@ -306,6 +308,7 @@ describe('production staff lifecycle', () => {
     await expect(
       service.acceptCredential(rawToken, 'Correct horse battery staple!', {
         name: 'Confirmed runner',
+        phoneNumber: StaffPhoneNumberSchema.parse('0801 234 5678'),
         department: 'Food and beverage',
         jobTitle: 'Accountant',
         employeeNumber: 'OTHER',
@@ -322,6 +325,19 @@ describe('production staff lifecycle', () => {
       jobTitle: 'Room service runner',
       employeeNumber: `RUN-${marker.slice(0, 8)}`,
     });
+    expect(activated.staffPhoneEnc).toMatch(/^enc:v1:/);
+    const contact = async () =>
+      (await service.directory(actor(), { propertyId, search: invitation.user.email, limit: 10 }))
+        .items[0];
+    expect(await contact()).toMatchObject({ phoneNumber: '+2348012345678' });
+    expect(await contact()).not.toHaveProperty('staffPhoneEnc');
+    expect(StaffPhoneNumberSchema.safeParse('abc123').success).toBe(false);
+    await service.updateProfile(actor(), activated.id, {
+      phoneNumber: StaffPhoneNumberSchema.parse('+44 (7700) 900-123'),
+    });
+    expect(await contact()).toMatchObject({ phoneNumber: '+447700900123' });
+    await service.updateProfile(actor(), activated.id, { phoneNumber: null });
+    expect(await contact()).toMatchObject({ phoneNumber: null });
     expect(activated.activatedAt).toBeInstanceOf(Date);
     expect(await verifyPassword('Correct horse battery staple!', activated.passwordHash!)).toBe(
       true,

@@ -359,6 +359,7 @@ model User {
   propertyId          String?
   email               String    @unique
   name                String
+  staffPhoneEnc       String?
   employeeNumber      String?
   jobTitle            String?
   department          String?

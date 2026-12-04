@@ -576,6 +576,21 @@ export const StaffEmploymentTypeSchema = z.enum(['employee', 'contractor', 'temp
 
 export const StaffLifecycleStatusSchema = z.enum(['active', 'suspended', 'inactive']);
 
+export const StaffPhoneNumberSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .transform((value) => value.replace(/[ ()-]/g, ''))
+  .transform((value) => (/^0[1-9]\d{9}$/.test(value) ? '+234' + value.slice(1) : value))
+  .pipe(
+    z
+      .string()
+      .regex(
+        /^\+[1-9]\d{6,14}$/,
+        'Enter an 11-digit Nigerian number or include the international country code.',
+      ),
+  );
+
 const StaffProfileFields = {
   name: z.string().trim().min(1).max(160),
   employeeNumber: z.string().trim().min(1).max(80).nullable().optional(),
@@ -602,6 +617,7 @@ export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
 export const UpdateStaffProfileSchema = partialWithoutDefaults(
   z.object({
     ...StaffProfileFields,
+    phoneNumber: StaffPhoneNumberSchema.nullable().optional(),
     photoDataUrl: z
       .string()
       .max(220_000)
@@ -638,6 +654,7 @@ export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
   profile: z
     .object({
       name: StaffProfileFields.name,
+      phoneNumber: StaffPhoneNumberSchema.optional(),
       employeeNumber: StaffProfileFields.employeeNumber,
       department: StaffProfileFields.department,
       jobTitle: StaffProfileFields.jobTitle,

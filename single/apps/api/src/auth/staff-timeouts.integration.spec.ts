@@ -1,3 +1,4 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
@@ -21,9 +22,15 @@ const mfa = new MfaService(config),
   guard = new JwtAuthGuard(db, new Reflector(), config);
 const auth = new AuthService(db, guard, mfa),
   settings = new StaffAccessConfigService(db, config, mfa);
-const staff = new StaffManagementService(db, config, new AuditService(db), {
-  send: async () => 'email_unavailable',
-});
+const staff = new StaffManagementService(
+  db,
+  config,
+  new AuditService(db),
+  {
+    send: async () => 'email_unavailable',
+  },
+  new PhoneEncryptionService(config),
+);
 const propertyId = randomUUID(),
   id = randomUUID(),
   actor: StaffUserData = {

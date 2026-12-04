@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,7 +9,8 @@ import { AdminPrivacyService } from './admin.services.js';
 
 const prisma = new PrismaClient();
 const marker = randomUUID().slice(0, 8);
-const service = new AdminPrivacyService(prisma, new AuditService(prisma));
+const phones = new PhoneEncryptionService(new ConfigService());
+const service = new AdminPrivacyService(prisma, new AuditService(prisma), phones);
 let propertyId: string;
 let otherPropertyId: string;
 let outletId: string;
@@ -43,6 +46,7 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
           propertyId,
           email: `dsar-${marker}@integration.invalid`,
           name: 'DSAR Subject',
+          staffPhoneEnc: phones.encrypt('+447700900123'),
           passwordHash: 'must-never-be-exported',
           mfaSecret: 'must-never-be-exported',
           ssoSubject: `sso-${marker}`,
@@ -91,6 +95,7 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
     const bundle = await service.exportDsar(subjectId, actor);
     expect(bundle.subject).toMatchObject({
       id: subjectId,
+      phoneNumber: '+447700900123',
       email: `dsar-${marker}@integration.invalid`,
     });
     expect(bundle.activity.auditLogs).toHaveLength(1);
@@ -122,6 +127,7 @@ describe('M-4 NDPA consent register and staff DSAR workflow', () => {
     ]);
     expect(user).toMatchObject({
       status: 'erased',
+      staffPhoneEnc: null,
       propertyId: null,
       name: 'Erased staff user',
       passwordHash: null,

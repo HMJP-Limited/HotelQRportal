@@ -1,3 +1,4 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
@@ -70,9 +71,15 @@ describe('production staff ID card lifecycle', () => {
     });
     encryption = new MfaService(config);
     const audit = new AuditService(prisma),
-      management = new StaffManagementService(prisma, config, audit, {
-        send: async () => 'email_unavailable',
-      });
+      management = new StaffManagementService(
+        prisma,
+        config,
+        audit,
+        {
+          send: async () => 'email_unavailable',
+        },
+        new PhoneEncryptionService(config),
+      );
     policy = new StaffAccessConfigService(prisma, config, encryption);
     cards = new StaffCardsService(prisma, management, policy, encryption);
     const auth = new AuthService(
@@ -281,6 +288,7 @@ describe('production staff ID card lifecycle', () => {
       new ConfigService({ staff: { publicOrigin: 'https://staff.example.com' } }),
       new AuditService(prisma),
       { send: async () => 'email_unavailable' },
+      new PhoneEncryptionService(new ConfigService()),
     );
     await management.unlinkSso(
       actor,
@@ -333,6 +341,7 @@ describe('production staff ID card lifecycle', () => {
       new ConfigService({ staff: { publicOrigin: 'https://staff.example.com' } }),
       new AuditService(prisma),
       { send: async () => 'email_unavailable' },
+      new PhoneEncryptionService(new ConfigService()),
     );
     const results = await Promise.allSettled([
       management.updateStatus(actor, second.id, {

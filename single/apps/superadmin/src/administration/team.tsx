@@ -1,3 +1,4 @@
+import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { StaffClassificationFields, useStaffDirectoryOptions } from './staff-directory-options.js';
 import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
 import {
@@ -49,6 +50,7 @@ interface StaffRecord {
   email: string;
   name: string;
   employeeNumber: string | null;
+  phoneNumber: string | null;
   staffDirectoryPropertyId?: string | null;
   jobTitle: string | null;
   department: string | null;
@@ -283,10 +285,16 @@ export function TeamPage({
     if (!selected) return;
     const form = new FormData(event.currentTarget);
     mutation.run(async () => {
+      const rawPhone = nullable(form.get('phoneNumber'));
+      const parsedPhone = rawPhone ? StaffPhoneNumberSchema.safeParse(rawPhone) : undefined;
+      if (parsedPhone && !parsedPhone.success)
+        throw new Error(parsedPhone.error.issues[0]?.message);
+      const phoneNumber = parsedPhone?.data ?? null;
       await api(`/api/v1/admin/staff/${selected.id}/profile`, {
         method: 'PATCH',
         body: JSON.stringify({
           name: String(form.get('name') ?? ''),
+          ...(phoneNumber !== (selected.phoneNumber ?? null) ? { phoneNumber } : {}),
           employeeNumber: nullable(form.get('employeeNumber')),
           jobTitle: nullable(form.get('jobTitle')),
           department: nullable(form.get('department')),
@@ -724,6 +732,7 @@ export function TeamPage({
                 <dl className="access-detail-values">
                   {[
                     ['Full name', selected.name],
+                    ['Phone number', selected.phoneNumber],
                     ['Employee number', selected.employeeNumber],
                     ['Job title', selected.jobTitle],
                     ['Department', selected.department],
@@ -944,6 +953,15 @@ export function TeamPage({
                           <label>
                             Full name
                             <input name="name" defaultValue={selected.name} required />
+                          </label>
+                          <label>
+                            Phone number
+                            <input
+                              name="phoneNumber"
+                              type="tel"
+                              maxLength={40}
+                              defaultValue={selected.phoneNumber ?? ''}
+                            />
                           </label>
                           <label>
                             Employee number

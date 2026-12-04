@@ -25,6 +25,7 @@ import sharp from 'sharp';
 import { authLookupDigest } from './auth-digest.js';
 import { hashPassword, verifyPassword } from './password.js';
 
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { StaffInvitationMail } from './staff-invitation-mail.js';
 
 type CredentialPurpose = 'invite' | 'reset';
@@ -36,6 +37,7 @@ export class StaffManagementService {
     private readonly config: ConfigService,
     private readonly audit: AuditService,
     @Inject(StaffInvitationMail) private readonly invitationMail: Pick<StaffInvitationMail, 'send'>,
+    private readonly phones: PhoneEncryptionService,
   ) {}
 
   async directory(actor: StaffUserData, query: StaffDirectoryQuery) {
@@ -96,6 +98,7 @@ export class StaffManagementService {
           email: true,
           name: true,
           staffDirectoryPropertyId: true,
+          staffPhoneEnc: true,
           employeeNumber: true,
           jobTitle: true,
           department: true,
@@ -131,7 +134,10 @@ export class StaffManagementService {
     const hasNextPage = records.length > query.limit;
     const items = hasNextPage ? records.slice(0, query.limit) : records;
     return {
-      items,
+      items: items.map(({ staffPhoneEnc, ...record }) => ({
+        ...record,
+        phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
+      })),
       nextCursor: hasNextPage ? (items.at(-1)?.id ?? null) : null,
       totals: Object.fromEntries(totals.map((entry) => [entry.status, entry._count._all])),
     };
@@ -325,6 +331,9 @@ export class StaffManagementService {
           select: { employeeNumber: true, department: true, jobTitle: true },
           data: {
             ...(profile ? { name: profile.name } : {}),
+            staffPhoneEnc: profile?.phoneNumber
+              ? this.phones.encrypt(profile.phoneNumber)
+              : undefined,
             passwordHash: await hashPassword(password),
             authVersion: { increment: 1 },
             ...(credential.purpose === 'invite'
@@ -379,11 +388,13 @@ export class StaffManagementService {
         throw new BadRequestException('Upload a valid JPEG or PNG staff portrait');
       }
     }
+    const { phoneNumber, ...profile } = input;
     const updated = await this.prisma.user
       .update({
         where: { id: userId },
         data: {
-          ...input,
+          ...profile,
+          staffPhoneEnc: phoneNumber ? this.phones.encrypt(phoneNumber) : phoneNumber,
           employeeNumber: input.employeeNumber === undefined ? undefined : input.employeeNumber,
           jobTitle: input.jobTitle === undefined ? undefined : input.jobTitle,
           department: input.department === undefined ? undefined : input.department,

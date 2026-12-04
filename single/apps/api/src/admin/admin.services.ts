@@ -1,3 +1,4 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { gallery, galleryFields } from '../catalog/gallery.js';
 import {
   BadRequestException,
@@ -1618,6 +1619,7 @@ export class AdminPrivacyService {
   constructor(
     private readonly prisma: PrismaClient,
     private readonly audit: AuditService,
+    private readonly phones: PhoneEncryptionService,
   ) {}
 
   async listConsents(propertyId: string, limit = 200, cursor?: string) {
@@ -1656,6 +1658,7 @@ export class AdminPrivacyService {
         email: true,
         name: true,
         status: true,
+        staffPhoneEnc: true,
         ssoSubject: true,
         createdAt: true,
         roleAssignments: true,
@@ -1693,9 +1696,13 @@ export class AdminPrivacyService {
       }),
       this.prisma.consentRecord.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
     ]);
+    const { staffPhoneEnc, ...subject } = user;
     const exportBundle = {
       generatedAt: new Date().toISOString(),
-      subject: user,
+      subject: {
+        ...subject,
+        phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
+      },
       activity: {
         auditLogs,
         orderEvents,
@@ -1788,6 +1795,7 @@ export class AdminPrivacyService {
         data: {
           propertyId: null,
           name: 'Erased staff user',
+          staffPhoneEnc: null,
           email: `${pseudonym.replace(':', '-')}@privacy.invalid`,
           passwordHash: null,
           ssoSubject: null,

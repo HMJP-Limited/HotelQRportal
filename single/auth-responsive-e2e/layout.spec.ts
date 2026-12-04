@@ -187,6 +187,28 @@ test('lockout responses clear retained credentials in both portals', async ({ pa
 
 test('staff invitation, reset, invalid link, setup and SSO states fit', async ({ page }) => {
   await staffFixture(page);
+  await page.route('**/api/v1/auth/credentials/inspect', (route) =>
+    route.fulfill({
+      json: {
+        purpose: 'invite',
+        hotelName,
+        name: 'Fixture staff',
+        email: 'fixture@example.invalid',
+        profile: {
+          employeeNumber: null,
+          department: null,
+          jobTitle: null,
+          departments: [],
+          jobTitles: [],
+        },
+      },
+    }),
+  );
+  let submittedPhone: string | undefined;
+  await page.route('**/api/v1/auth/credentials/complete', (route) => {
+    submittedPhone = route.request().postDataJSON().profile.phoneNumber;
+    return route.fulfill({ json: { completed: true } });
+  });
   await page.goto('/activate#token=fixture');
   await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
   await layout(page, 'invitation');
@@ -208,8 +230,15 @@ test('staff invitation, reset, invalid link, setup and SSO states fit', async ({
   await expect(confirmation).toHaveAttribute('type', 'password');
   await expect(first).toHaveValue('Fixture-password-123!');
   await expect(confirmation).toHaveValue('Fixture-password-123!');
+  const phone = page.getByLabel('Phone number (optional)');
+  await phone.fill('invalid');
+  await page.getByRole('button', { name: /Set password/ }).click();
+  await expect(page.getByRole('alert')).toContainText('country code');
+  expect(submittedPhone).toBeUndefined();
+  await phone.fill('0801 234 5678');
   await page.getByRole('button', { name: /Set password/ }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to the team.' })).toBeVisible();
+  expect(submittedPhone).toBe('+2348012345678');
   await layout(page, 'activation complete');
   await page.route('**/api/v1/auth/credentials/inspect', (route) =>
     route.fulfill({
@@ -227,6 +256,7 @@ test('staff invitation, reset, invalid link, setup and SSO states fit', async ({
   await page.getByRole('button', { name: 'Show password confirmation' }).click();
   await expect(confirmation).toHaveAttribute('type', 'text');
   await expect(first).toHaveAttribute('type', 'password');
+  await expect(phone).toHaveCount(0);
   await layout(page, 'password reset');
   await page.goto('/activate');
   await expect(page.getByRole('heading', { name: 'Ask for a new secure link.' })).toBeVisible();

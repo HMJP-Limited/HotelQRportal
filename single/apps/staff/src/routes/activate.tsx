@@ -1,3 +1,4 @@
+import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { createFileRoute, Link, useRouterState } from '@tanstack/react-router';
@@ -115,6 +116,9 @@ function ActivatePage() {
       return;
     }
     try {
+      const phone = String(form.get('phoneNumber') ?? '').trim();
+      const parsed = phone ? StaffPhoneNumberSchema.safeParse(phone) : undefined;
+      if (parsed && !parsed.success) throw new Error(parsed.error.issues[0]?.message);
       const response = await fetch('/api/v1/auth/credentials/complete', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -125,6 +129,7 @@ function ActivatePage() {
             ? {
                 profile: {
                   name: String(form.get('name') ?? '').trim(),
+                  phoneNumber: parsed?.data,
                   employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
                   department: String(form.get('department') ?? '') || undefined,
                   jobTitle: String(form.get('jobTitle') ?? '') || undefined,
@@ -189,6 +194,16 @@ function ActivatePage() {
                     defaultValue={context.name}
                     required
                     maxLength={160}
+                  />
+                </label>
+                <label>
+                  Phone number (optional)
+                  <input
+                    type="tel"
+                    name="phoneNumber"
+                    autoComplete="tel"
+                    maxLength={40}
+                    placeholder="0801 234 5678 or +234 801 234 5678"
                   />
                 </label>
                 <label>
