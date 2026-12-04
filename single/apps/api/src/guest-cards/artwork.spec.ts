@@ -26,6 +26,18 @@ describe('guest information stationery', () => {
     for (const design of Object.keys(GUEST_CARD_DESIGNS) as GuestCardDesign[]) {
       const pages = guestCardPages({ ...sample, design }, 'Ternopil Dew Hotel & Suite');
       expect(pages).toHaveLength(1);
+      expect(pages).toEqual(
+        guestCardPages(
+          {
+            ...sample,
+            design,
+            title: 'GUEST INFORMATION',
+            directoryHeading: 'HOTEL DIRECTORY',
+            noticeHeading: 'HOUSE NOTICES',
+          },
+          'Ternopil Dew Hotel & Suite',
+        ),
+      );
       seen.add(pages[0]!);
     }
     expect(seen.size).toBe(25);
