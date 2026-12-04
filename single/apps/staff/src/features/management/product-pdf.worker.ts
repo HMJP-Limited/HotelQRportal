@@ -9,7 +9,8 @@ async function render(report: ProductDocument) {
   );
   if (!response.ok) throw new Error('The print font could not be loaded.');
   doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(await response.arrayBuffer(), { subset: true });
+  // Firefox can extract the text but drops glyphs when rendering the fontkit subset of Inter.
+  const font = await doc.embedFont(await response.arrayBuffer());
   const title = report.detailed ? 'Product details' : 'Product list';
   doc.setTitle(report.property + ' · ' + title);
   const [width, height] = PageSizes.A4,
@@ -46,10 +47,11 @@ async function render(report: ProductDocument) {
     return lines;
   };
   function text(value: string, x: number, baseline: number, size: number, color = green) {
-    page.drawText(value, { x, y: baseline, size, font, color });
+    page.drawText(value, { x, y: baseline, size, color });
   }
   function newPage() {
     page = doc.addPage(PageSizes.A4);
+    page.setFont(font);
     y = height - margin;
     for (const line of wrap(report.property, 15, bodyWidth)) {
       text(line, margin, y, 15);
@@ -122,7 +124,6 @@ async function render(report: ProductDocument) {
       y: 24,
       size: 8,
       color: grey,
-      font,
     }),
   );
   return doc.save();
