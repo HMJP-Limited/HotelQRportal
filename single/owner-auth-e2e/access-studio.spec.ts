@@ -544,3 +544,38 @@ for (const [section, title, singular, kind, field] of [
     },
   );
 }
+
+test('profile drawer keeps fields inset and its close button reachable on short screens', async ({
+  page,
+}) => {
+  await accessFixture(page);
+  await page.goto('/access/staff');
+  await tab(page, 'Edit staff profile');
+  const dialog = page.getByRole('dialog');
+  for (const width of [320, 390, 768, 1920]) {
+    await page.setViewportSize({ width, height: 480 });
+    const dimensions = await dialog.evaluate((el) => {
+      const frame = el.getBoundingClientRect();
+      const body = el.querySelector('.admin-drawer-body')!;
+      const boxes = Array.from(body.querySelectorAll('input, select, button'), (field) =>
+        field.getBoundingClientRect(),
+      );
+      const close = el.querySelector('header button')!;
+      const top = close.getBoundingClientRect().top;
+      body.scrollTop = body.scrollHeight;
+      return {
+        aligned: boxes.every((box) => box.left >= frame.left + 12 && box.right <= frame.right - 12),
+        fits: body.scrollWidth <= body.clientWidth && frame.right <= window.innerWidth,
+        headerStable: close.getBoundingClientRect().top === top,
+        saveReachable:
+          body.querySelector('button[type=submit]')!.getBoundingClientRect().bottom <= frame.bottom,
+      };
+    });
+    expect(dimensions, String(width)).toEqual({
+      aligned: true,
+      fits: true,
+      headerStable: true,
+      saveReachable: true,
+    });
+  }
+});

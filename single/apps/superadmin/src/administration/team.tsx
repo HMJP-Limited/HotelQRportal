@@ -159,6 +159,7 @@ export function TeamPage({
     }
   }, [directoryItems, selectedId]);
   const selected = directoryItems.find((item) => item.id === selectedId) ?? null;
+  const portrait = photo === undefined ? selected?.photoDataUrl : photo;
   const selectedProperty = properties.data?.find((property) => property.id === propertyId);
   const roleProperty = properties.data?.find((property) => property.id === rolePropertyId);
 
@@ -879,6 +880,7 @@ export function TeamPage({
               {showProfile && (
                 <AdminDialog
                   title={`Edit profile · ${selected.name}`}
+                  dirty={photo !== undefined ? true : undefined}
                   drawer
                   busy={mutation.isPending}
                   close={() => {
@@ -975,18 +977,28 @@ export function TeamPage({
                               }}
                             />
                           </label>
-                          {(photo ?? selected.photoDataUrl) && (
+                          {portrait && (
                             <img
                               className="staff-portrait"
-                              src={photo ?? selected.photoDataUrl!}
+                              src={portrait}
                               alt={`${selected.name} portrait`}
                             />
                           )}
-                          <button type="button" onClick={() => setPhoto(null)}>
+                        </div>
+                        <div className="staff-profile-actions">
+                          <button
+                            type="button"
+                            className="team-secondary"
+                            disabled={!portrait}
+                            onClick={() => {
+                              photoJob.current++;
+                              setPhoto(null);
+                            }}
+                          >
                             Remove portrait
                           </button>
                           <button
-                            className="team-secondary"
+                            type="submit"
                             disabled={mutation.isPending || !options.data || options.isError}
                           >
                             Save profile

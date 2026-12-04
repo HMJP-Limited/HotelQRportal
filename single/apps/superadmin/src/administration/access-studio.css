@@ -973,24 +973,12 @@
   }
 }
 
-.access-content .admin-dialog--drawer:has(> .staff-invite) {
-  --invite-gutter: clamp(16px, 3vw, 28px);
-  box-sizing: border-box;
+.access-content .admin-dialog--drawer:has(.staff-invite) {
   width: min(38rem, 100%);
-  max-width: 100%;
-  padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.access-content .admin-dialog:has(> .staff-invite) > header {
-  margin: 0;
-  padding: 16px var(--invite-gutter);
-  align-items: center;
 }
 .staff-invite {
   display: grid;
   gap: 24px;
-  padding: 20px var(--invite-gutter) max(24px, env(safe-area-inset-bottom));
 }
 .staff-invite__hint {
   margin: 0;
@@ -1014,13 +1002,25 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   gap: 14px 18px;
 }
+.staff-profile-actions,
 .staff-invite__actions {
   display: flex;
   justify-content: flex-end;
   padding-top: 16px;
   border-top: 1px solid var(--staff-line);
 }
+.staff-profile-actions {
+  gap: 12px;
+}
+.staff-profile-actions .team-secondary {
+  color: var(--staff-text);
+  background: transparent;
+  border: 1px solid var(--staff-line);
+}
 @media (max-width: 480px) {
+  .staff-profile-actions {
+    flex-direction: column;
+  }
   .staff-invite__actions button {
     width: 100%;
   }

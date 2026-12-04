@@ -213,8 +213,7 @@ for (const theme of ['slate_operations', 'graphite_night']) {
     }));
     expect(design.font).toContain('Inter Variable');
     if (testInfo.project.name === 'desktop') {
-      expect(design.sidebarWidth).toBeGreaterThanOrEqual(220);
-      expect(design.sidebarWidth).toBeLessThanOrEqual(280);
+      expect(design.sidebarWidth).toBe(288);
       await expect(page.locator('aside.staff-sidebar')).toHaveCSS('position', 'fixed');
       await expect(page.locator('.staff-topbar')).toHaveCSS('position', 'fixed');
       expect(design.topbarHeight).toBe(80);

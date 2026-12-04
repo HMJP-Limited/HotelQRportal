@@ -68,7 +68,13 @@ export function AdminDialog({
           ×
         </button>
       </header>
-      {children}
+      {drawer ? (
+        <div className="admin-drawer-body" role="region" aria-labelledby={id} tabIndex={0}>
+          {children}
+        </div>
+      ) : (
+        children
+      )}
     </dialog>
   );
 }

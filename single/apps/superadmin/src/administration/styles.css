@@ -671,6 +671,60 @@
   width: 48rem;
   border-radius: 1rem 0 0 1rem;
 }
+/* The frame owns the gutters so bare forms and page-specific drawer bodies align. */
+.admin-dialog.admin-dialog--drawer[open] {
+  --drawer-gutter: clamp(16px, 3vw, 28px);
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.admin-dialog.admin-dialog--drawer[open] > header,
+.admin-drawer-body {
+  box-sizing: border-box;
+  padding-inline: max(var(--drawer-gutter), env(safe-area-inset-left))
+    max(var(--drawer-gutter), env(safe-area-inset-right));
+}
+.admin-dialog.admin-dialog--drawer[open] > header {
+  flex: none;
+  align-items: center;
+  margin: 0;
+  padding-block: max(16px, env(safe-area-inset-top)) 16px;
+  border-bottom: 1px solid var(--staff-line, #dbe5d7);
+}
+.admin-dialog--drawer > header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-dialog--drawer > header button {
+  flex: none;
+}
+.admin-drawer-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-block: 20px max(24px, env(safe-area-inset-bottom));
+  scroll-padding-block: 16px;
+}
+.admin-drawer-body
+  > :is(
+    .access-dialog-body,
+    .ag-detail,
+    .brand-dialog-scroll,
+    .ntf-dialog-content,
+    .policy-dialog-body
+  ) {
+  padding: 0;
+  overflow: visible;
+}
+.admin-drawer-body :is(label, fieldset, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
 .owner-step-up form {
   display: grid;
   gap: 1rem;
