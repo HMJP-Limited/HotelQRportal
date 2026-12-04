@@ -1,0 +1,197 @@
+.guest-card-studio .studio-settings {
+  gap: 20px;
+}
+.guest-card-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  border: 1px solid var(--gc-line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--gc-paper);
+}
+.guest-card-identity {
+  flex: 2 1 270px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: clamp(16px, 2vw, 26px);
+  background: color-mix(in srgb, var(--gc-brand) 9%, var(--gc-paper));
+}
+.guest-card-identity > svg {
+  width: 48px;
+  height: 48px;
+  padding: 11px;
+  border-radius: 12px;
+  background: var(--gc-paper);
+  color: var(--gc-brand);
+}
+.guest-card-identity small,
+.guest-card-proof-heading small {
+  font-size: 0.8rem;
+}
+.guest-card-identity h2 {
+  margin: 4px 0;
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+}
+.guest-card-identity span,
+.guest-card-overview dt {
+  font-size: 0.8rem;
+}
+.guest-card-overview dl {
+  flex: 1 1 225px;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 16px;
+  gap: 18px;
+}
+.guest-card-overview dl div {
+  flex: 1;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--gc-line);
+}
+.guest-card-overview dd {
+  font-weight: 700;
+  font-size: 1.55rem;
+  margin: 2px 0 0;
+}
+.guest-card-studio .guest-card-tabs,
+.guest-card-editor-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+.guest-card-studio .guest-card-tabs button,
+.guest-card-editor-nav button,
+.guest-card-proof-heading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 0.85rem;
+  min-height: 42px;
+}
+.guest-card-tabs svg,
+.guest-card-editor-nav svg {
+  width: 17px;
+  height: 17px;
+}
+.guest-card-editor-nav {
+  padding: 6px;
+  background: var(--gc-paper);
+  border: 1px solid var(--gc-line);
+  border-radius: 12px;
+}
+.guest-card-editor-nav button {
+  flex: 1 1 auto;
+  background: transparent;
+  border-color: transparent;
+}
+.guest-card-editor-nav button[aria-pressed='true'] {
+  border-color: var(--gc-line);
+  background: var(--gc-wash);
+  font-weight: 700;
+}
+.guest-card-editor-nav .guest-card-mobile-proof {
+  display: none;
+}
+.guest-card-studio .guest-card-design-library {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.guest-card-design-library legend {
+  font-weight: 600;
+  padding: 0 0 8px;
+}
+.guest-card-design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 8px;
+  max-height: 23rem;
+  overflow: auto;
+  padding: 3px;
+}
+.guest-card-design-grid .guest-card-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--gc-line);
+  border-radius: 9px;
+  padding: 10px;
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+.guest-card-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.guest-card-choice:has(:checked) {
+  border-color: var(--gc-brand);
+  background: var(--gc-wash);
+}
+.guest-card-choice:has(:focus-visible) {
+  outline: 2px solid var(--gc-brand);
+  outline-offset: 1px;
+}
+.guest-card-swatch {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  height: 37px;
+  border: 2px solid;
+  border-radius: 3px;
+}
+.guest-card-swatch i {
+  width: 50%;
+  height: 35%;
+  border-block: 2px solid;
+}
+.guest-card-choice > svg {
+  flex: none;
+  margin-inline-start: auto;
+}
+.guest-card-studio .guest-card-row {
+  background: var(--gc-wash);
+  border: 1px solid var(--gc-line);
+  border-radius: 10px;
+  padding: 14px;
+}
+.guest-card-save {
+  padding: 14px;
+  background: var(--gc-paper);
+  border: 1px solid var(--gc-line);
+  border-radius: 12px;
+  align-items: center;
+}
+.guest-card-save strong {
+  flex: 1 1 120px;
+  font-size: 0.85rem;
+}
+.guest-card-proof-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.guest-card-studio .guest-card-preview-column {
+  padding: 16px;
+  background: var(--gc-paper);
+  border: 1px solid var(--gc-line);
+  border-radius: 14px;
+}
+.guest-card-enlarged .guest-card-proof {
+  width: min(100%, 600px);
+}
+@media (max-width: 850px) {
+  .guest-card-editor-nav .guest-card-mobile-proof {
+    display: inline-flex;
+  }
+}

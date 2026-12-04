@@ -11,6 +11,10 @@ import {
 } from '@hotelqr/contracts';
 import { GuestCardPrint, CardProof } from '@hotelqr/guest-card-ui';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
+import { BookOpen, Check, Expand, FileText, Palette, Printer } from 'lucide-react';
+import { AdminDialog } from './administration/dialog.js';
+import { StudioPage, useSettingsGuard } from './administration/settings-studio.js';
+import './administration/guest-card-studio.css';
 import { ownerApi, ownerBlob } from './api.js';
 
 export function GuestInformationPage({ propertyId }: { propertyId: string }) {
@@ -21,14 +25,44 @@ export function GuestInformationPage({ propertyId }: { propertyId: string }) {
     queryFn: () => ownerApi<GuestCardSettings>(base),
   });
   return (
-    <main className="guest-card-ui">
-      <h1>Guest information cards</h1>
+    <StudioPage
+      className="guest-card-ui guest-card-studio"
+      title="Guest information cards"
+      eyebrow="Guest stationery"
+      description="Manage the room directory and house notices, then publish the card for staff to print."
+    >
+      {data.data && (
+        <section className="guest-card-overview" aria-label="Published card">
+          <div className="guest-card-identity">
+            <BookOpen aria-hidden="true" />
+            <div>
+              <small>{data.data.propertyName}</small>
+              <h2>{GUEST_CARD_DESIGNS[data.data.card.design][0]}</h2>
+              <span>
+                {data.data.card.contacts.length || data.data.card.notices.length
+                  ? 'Published design'
+                  : 'Default design'}
+              </span>
+            </div>
+          </div>
+          <dl>
+            <div>
+              <dt>Directory entries</dt>
+              <dd>{data.data.card.contacts.length}</dd>
+            </div>
+            <div>
+              <dt>House notices</dt>
+              <dd>{data.data.card.notices.length}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
       <div className="guest-card-tabs">
         <button aria-pressed={tab === 'edit'} onClick={() => setTab('edit')}>
-          Manage card
+          <Palette aria-hidden="true" /> Manage card
         </button>
         <button aria-pressed={tab === 'print'} onClick={() => setTab('print')}>
-          Print published card
+          <Printer aria-hidden="true" /> Print published card
         </button>
       </div>
       <div hidden={tab !== 'edit'}>
@@ -45,7 +79,7 @@ export function GuestInformationPage({ propertyId }: { propertyId: string }) {
       {tab === 'print' && (
         <GuestCardPrint propertyId={propertyId} request={ownerApi} fetchBlob={ownerBlob} />
       )}
-    </main>
+    </StudioPage>
   );
 }
 function RowActions({
@@ -110,15 +144,9 @@ function CardEditor({
     }, 450);
     return () => clearTimeout(timer);
   }, [draft]);
-  useEffect(() => {
-    if (!dirty) return;
-    const prevent = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', prevent);
-    return () => window.removeEventListener('beforeunload', prevent);
-  }, [dirty]);
+  useSettingsGuard(dirty, busy);
+  const [section, setSection] = useState<'design' | 'directory' | 'notices'>('design');
+  const [enlarged, setEnlarged] = useState(false);
   const valid = GuestCardSchema.safeParse(version).success;
   const preview = useQuery({
     queryKey: ['guest-card-draft', propertyId, version, page],
@@ -149,6 +177,14 @@ function CardEditor({
     const parsed = GuestCardSchema.safeParse(draft);
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
+      const field = issue.path[0];
+      setSection(
+        field === 'contacts' || field === 'directoryHeading' || field === 'extensionHeading'
+          ? 'directory'
+          : field === 'notices' || field === 'noticeHeading'
+            ? 'notices'
+            : 'design',
+      );
       setError(issue.path.join(' › ') + ' — ' + issue.message);
       return;
     }
@@ -201,223 +237,278 @@ function CardEditor({
           className="guest-card-edit"
           style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
         >
-          <section className="guest-card-panel">
-            <h2>Card design</h2>
-            <p>{initial.propertyName}</p>
-            <label>
-              Card title
-              <input
-                required
-                maxLength={64}
-                value={draft.title}
-                onChange={(e) => change('title', e.target.value)}
-              />
-            </label>
-            <label>
-              Print design
-              <select
-                value={draft.design}
-                onChange={(e) => change('design', e.target.value as GuestCard['design'])}
-              >
-                {Object.entries(GUEST_CARD_DESIGNS).map(([id, [label]]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </section>
-          <section className="guest-card-panel">
-            <h2>Directory entries</h2>
-            <label>
-              Directory heading
-              <input
-                required
-                maxLength={50}
-                value={draft.directoryHeading}
-                onChange={(e) => change('directoryHeading', e.target.value)}
-              />
-            </label>
-            <label>
-              Extension column heading
-              <input
-                required
-                maxLength={24}
-                value={draft.extensionHeading ?? 'Extension'}
-                onChange={(e) => change('extensionHeading', e.target.value)}
-              />
-            </label>
-            {draft.contacts.map((c, i) => (
-              <div key={i} className="guest-card-row">
-                <div className="guest-card-fields">
-                  {(['label', 'number'] as const).map((k) => (
-                    <label key={k}>
-                      {k === 'label' ? 'Unit or contact' : 'Extension or phone number'}
+          <div className="guest-card-editor-nav" role="group" aria-label="Card editor sections">
+            <button
+              type="button"
+              aria-pressed={section === 'design'}
+              onClick={() => setSection('design')}
+            >
+              <Palette />
+              Design
+            </button>
+            <button
+              type="button"
+              aria-pressed={section === 'directory'}
+              onClick={() => setSection('directory')}
+            >
+              <BookOpen />
+              Directory
+            </button>
+            <button
+              type="button"
+              aria-pressed={section === 'notices'}
+              onClick={() => setSection('notices')}
+            >
+              <FileText />
+              Notices &amp; fees
+            </button>
+            <button
+              type="button"
+              className="guest-card-mobile-proof"
+              disabled={!preview.data || !valid}
+              onClick={() => setEnlarged(true)}
+            >
+              <Expand />
+              Preview
+            </button>
+          </div>
+          {section === 'design' && (
+            <section className="guest-card-panel">
+              <h2>Card design</h2>
+              <label>
+                Card title
+                <input
+                  required
+                  maxLength={64}
+                  value={draft.title}
+                  onChange={(e) => change('title', e.target.value)}
+                />
+              </label>
+              <fieldset className="guest-card-design-library">
+                <legend>Print design</legend>
+                <div className="guest-card-design-grid">
+                  {Object.entries(GUEST_CARD_DESIGNS).map(([id, [label, ink, accent]]) => (
+                    <label key={id} className="guest-card-choice">
                       <input
-                        required
-                        maxLength={k === 'label' ? 64 : 44}
-                        value={c[k]}
+                        type="radio"
+                        name="guest-design"
+                        value={id}
+                        checked={draft.design === id}
+                        onChange={() => change('design', id as GuestCard['design'])}
+                      />
+                      <span
+                        className="guest-card-swatch"
+                        aria-hidden="true"
+                        style={{ backgroundColor: ink, borderColor: accent }}
+                      >
+                        <i style={{ borderColor: accent }} />
+                      </span>
+                      <span>{label}</span>
+                      {draft.design === id && <Check size={16} aria-hidden="true" />}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+          )}
+          {section === 'directory' && (
+            <section className="guest-card-panel">
+              <h2>Directory entries</h2>
+              <label>
+                Directory heading
+                <input
+                  required
+                  maxLength={50}
+                  value={draft.directoryHeading}
+                  onChange={(e) => change('directoryHeading', e.target.value)}
+                />
+              </label>
+              <label>
+                Extension column heading
+                <input
+                  required
+                  maxLength={24}
+                  value={draft.extensionHeading ?? 'Extension'}
+                  onChange={(e) => change('extensionHeading', e.target.value)}
+                />
+              </label>
+              {draft.contacts.map((c, i) => (
+                <div key={i} className="guest-card-row">
+                  <div className="guest-card-fields">
+                    {(['label', 'number'] as const).map((k) => (
+                      <label key={k}>
+                        {k === 'label' ? 'Unit or contact' : 'Extension or phone number'}
+                        <input
+                          required
+                          maxLength={k === 'label' ? 64 : 44}
+                          value={c[k]}
+                          onChange={(e) =>
+                            change(
+                              'contacts',
+                              draft.contacts.map((entry, j) =>
+                                i === j ? { ...entry, [k]: e.target.value } : entry,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <div className="guest-card-fields">
+                    <label>
+                      Contact type
+                      <select
+                        value={guestContactKind(c)}
                         onChange={(e) =>
                           change(
                             'contacts',
                             draft.contacts.map((entry, j) =>
-                              i === j ? { ...entry, [k]: e.target.value } : entry,
+                              j === i
+                                ? { ...entry, kind: e.target.value as NonNullable<typeof c.kind> }
+                                : entry,
                             ),
                           )
                         }
-                      />
+                      >
+                        <option value="extension">Room-phone extension</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="phone">Telephone number</option>
+                      </select>
                     </label>
-                  ))}
-                </div>
-                <div className="guest-card-fields">
-                  <label>
-                    Contact type
-                    <select
-                      value={guestContactKind(c)}
-                      onChange={(e) =>
-                        change(
-                          'contacts',
-                          draft.contacts.map((entry, j) =>
-                            j === i
-                              ? { ...entry, kind: e.target.value as NonNullable<typeof c.kind> }
-                              : entry,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="extension">Room-phone extension</option>
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="phone">Telephone number</option>
-                    </select>
-                  </label>
-                  <label>
-                    Print emphasis
-                    <select
-                      value={guestContactEmphasis(c) ? 'strong' : 'normal'}
-                      onChange={(e) =>
-                        change(
-                          'contacts',
-                          draft.contacts.map((entry, j) =>
-                            j === i ? { ...entry, emphasized: e.target.value === 'strong' } : entry,
-                          ),
-                        )
-                      }
-                    >
-                      <option value="normal">Standard</option>
-                      <option value="strong">Emphasized</option>
-                    </select>
-                  </label>
-                </div>
-                <RowActions
-                  index={i}
-                  total={draft.contacts.length}
-                  name={c.label || 'contact'}
-                  onMove={(n) => change('contacts', rearrange(draft.contacts, i, n))}
-                  onRemove={() => change('contacts', rearrange(draft.contacts, i, 0))}
-                />
-              </div>
-            ))}
-            <button
-              type="button"
-              disabled={draft.contacts.length >= 40}
-              onClick={() => change('contacts', [...draft.contacts, { label: '', number: '' }])}
-            >
-              Add directory entry
-            </button>
-          </section>
-          <section className="guest-card-panel">
-            <h2>House notices and fees</h2>
-            <label>
-              Notices heading
-              <input
-                required
-                maxLength={50}
-                value={draft.noticeHeading}
-                onChange={(e) => change('noticeHeading', e.target.value)}
-              />
-            </label>
-            {draft.notices.map((n, i) => {
-              const update = (v: typeof n) =>
-                change(
-                  'notices',
-                  draft.notices.map((old, j) => (j === i ? v : old)),
-                );
-              return (
-                <div className="guest-card-row" key={i}>
-                  <label>
-                    Notice {i + 1}
-                    <textarea
-                      required
-                      maxLength={260}
-                      value={n.text}
-                      onChange={(e) => update({ ...n, text: e.target.value })}
-                    />
-                  </label>
-                  {n.fee ? (
-                    <>
-                      <div className="guest-card-fields">
-                        <label>
-                          Fee amount
-                          <input
-                            required
-                            type="text"
-                            inputMode="decimal"
-                            maxLength={12}
-                            value={n.fee.amount}
-                            onChange={(e) =>
-                              update({ ...n, fee: { ...n.fee!, amount: e.target.value } })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Currency code
-                          <input
-                            required
-                            pattern="[A-Z]{3}"
-                            maxLength={3}
-                            value={n.fee.currency}
-                            onChange={(e) =>
-                              update({
-                                ...n,
-                                fee: { ...n.fee!, currency: e.target.value.toUpperCase() },
-                              })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <button type="button" onClick={() => update({ text: n.text })}>
-                        Remove fee
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        update({ ...n, fee: { currency: initial.currency, amount: '' } })
-                      }
-                    >
-                      Add fee
-                    </button>
-                  )}
+                    <label>
+                      Print emphasis
+                      <select
+                        value={guestContactEmphasis(c) ? 'strong' : 'normal'}
+                        onChange={(e) =>
+                          change(
+                            'contacts',
+                            draft.contacts.map((entry, j) =>
+                              j === i
+                                ? { ...entry, emphasized: e.target.value === 'strong' }
+                                : entry,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="normal">Standard</option>
+                        <option value="strong">Emphasized</option>
+                      </select>
+                    </label>
+                  </div>
                   <RowActions
                     index={i}
-                    total={draft.notices.length}
-                    name={'notice ' + (i + 1)}
-                    onMove={(d) => change('notices', rearrange(draft.notices, i, d))}
-                    onRemove={() => change('notices', rearrange(draft.notices, i, 0))}
+                    total={draft.contacts.length}
+                    name={c.label || 'contact'}
+                    onMove={(n) => change('contacts', rearrange(draft.contacts, i, n))}
+                    onRemove={() => change('contacts', rearrange(draft.contacts, i, 0))}
                   />
                 </div>
-              );
-            })}
-            <button
-              type="button"
-              disabled={draft.notices.length >= 20}
-              onClick={() => change('notices', [...draft.notices, { text: '' }])}
-            >
-              Add notice
-            </button>
-          </section>
-          <div className="guest-card-actions">
+              ))}
+              <button
+                type="button"
+                disabled={draft.contacts.length >= 40}
+                onClick={() => change('contacts', [...draft.contacts, { label: '', number: '' }])}
+              >
+                Add directory entry
+              </button>
+            </section>
+          )}
+          {section === 'notices' && (
+            <section className="guest-card-panel">
+              <h2>House notices and fees</h2>
+              <label>
+                Notices heading
+                <input
+                  required
+                  maxLength={50}
+                  value={draft.noticeHeading}
+                  onChange={(e) => change('noticeHeading', e.target.value)}
+                />
+              </label>
+              {draft.notices.map((n, i) => {
+                const update = (v: typeof n) =>
+                  change(
+                    'notices',
+                    draft.notices.map((old, j) => (j === i ? v : old)),
+                  );
+                return (
+                  <div className="guest-card-row" key={i}>
+                    <label>
+                      Notice {i + 1}
+                      <textarea
+                        required
+                        maxLength={260}
+                        value={n.text}
+                        onChange={(e) => update({ ...n, text: e.target.value })}
+                      />
+                    </label>
+                    {n.fee ? (
+                      <>
+                        <div className="guest-card-fields">
+                          <label>
+                            Fee amount
+                            <input
+                              required
+                              type="text"
+                              inputMode="decimal"
+                              maxLength={12}
+                              value={n.fee.amount}
+                              onChange={(e) =>
+                                update({ ...n, fee: { ...n.fee!, amount: e.target.value } })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Currency code
+                            <input
+                              required
+                              pattern="[A-Z]{3}"
+                              maxLength={3}
+                              value={n.fee.currency}
+                              onChange={(e) =>
+                                update({
+                                  ...n,
+                                  fee: { ...n.fee!, currency: e.target.value.toUpperCase() },
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
+                        <button type="button" onClick={() => update({ text: n.text })}>
+                          Remove fee
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update({ ...n, fee: { currency: initial.currency, amount: '' } })
+                        }
+                      >
+                        Add fee
+                      </button>
+                    )}
+                    <RowActions
+                      index={i}
+                      total={draft.notices.length}
+                      name={'notice ' + (i + 1)}
+                      onMove={(d) => change('notices', rearrange(draft.notices, i, d))}
+                      onRemove={() => change('notices', rearrange(draft.notices, i, 0))}
+                    />
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                disabled={draft.notices.length >= 20}
+                onClick={() => change('notices', [...draft.notices, { text: '' }])}
+              >
+                Add notice
+              </button>
+            </section>
+          )}
+          <div className="guest-card-actions guest-card-save">
+            <strong>{dirty ? 'Unpublished changes' : 'No pending changes'}</strong>
             <button type="submit" disabled={!dirty}>
               Publish card
             </button>
@@ -430,7 +521,26 @@ function CardEditor({
         {message && <p role="status">{message}</p>}
       </form>
       <aside className="guest-card-preview-column">
-        <h2>{dirty ? 'Draft preview' : 'Card preview'}</h2>
+        <header className="guest-card-proof-heading">
+          <div>
+            <small>{GUEST_CARD_DESIGNS[draft.design][0]}</small>
+            <h2>{dirty ? 'Draft preview' : 'Card preview'}</h2>
+          </div>
+          <button
+            type="button"
+            disabled={!preview.data || !valid}
+            onClick={() => setEnlarged(true)}
+          >
+            <Expand size={16} /> Enlarge
+          </button>
+        </header>
+        {enlarged && preview.data && (
+          <AdminDialog title="Card preview" close={() => setEnlarged(false)}>
+            <div className="guest-card-preview guest-card-enlarged">
+              <CardProof proof={preview.data} />
+            </div>
+          </AdminDialog>
+        )}
         <div className="guest-card-preview">
           {!valid ? (
             <p>Complete the fields to preview this card.</p>

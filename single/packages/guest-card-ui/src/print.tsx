@@ -85,12 +85,14 @@ export function GuestCardPrint({ propertyId, request, fetchBlob }: Props) {
   return (
     <section className="guest-card-ui guest-card-print">
       <div className="guest-card-panel">
-        <h2>Print guest information</h2>
-        {data && (
-          <p>
-            {data.propertyName} · {GUEST_CARD_DESIGNS[data.card.design][0]}
-          </p>
-        )}
+        <header className="guest-card-export-heading">
+          <h2>Print settings</h2>
+          {data && (
+            <p>
+              {data.propertyName} · {GUEST_CARD_DESIGNS[data.card.design][0]}
+            </p>
+          )}
+        </header>
         <label>
           Paper size
           <select
@@ -117,9 +119,13 @@ export function GuestCardPrint({ propertyId, request, fetchBlob }: Props) {
             </select>
           </label>
         )}
-        <p>Print the PDF at actual size. PNG and JPEG download the selected page at 300 dpi.</p>
-        <div className="guest-card-actions">
+        <h3>Download artwork</h3>
+        <p>
+          PDF includes every page at actual size. PNG and JPEG export the selected page at 300 dpi.
+        </p>
+        <div className="guest-card-actions guest-card-export-actions">
           <button
+            className="guest-card-open-pdf"
             type="button"
             disabled={!proof.data || !!busy}
             onClick={() => void file('pdf', true)}
@@ -140,22 +146,32 @@ export function GuestCardPrint({ propertyId, request, fetchBlob }: Props) {
         {(settings.error || proof.error || error) && (
           <p role="alert">{error || settings.error?.message || proof.error?.message}</p>
         )}
-        <button type="button" onClick={() => void refresh()}>
+        <button className="guest-card-refresh" type="button" onClick={() => void refresh()}>
           Reload published card
         </button>
       </div>
-      <div className="guest-card-preview">
-        {proof.data ? (
-          <CardProof proof={proof.data} />
-        ) : (
-          <p role="status">
-            {data && !hasContent
-              ? 'No card has been published for this hotel.'
-              : settings.isError || proof.isError
-                ? 'Preview unavailable.'
-                : 'Preparing the preview…'}
-          </p>
-        )}
+      <div className="guest-card-panel guest-card-output">
+        <header>
+          <h2>Published preview</h2>
+          {proof.data && (
+            <span>
+              Page {proof.data.page} of {proof.data.pages}
+            </span>
+          )}
+        </header>
+        <div className="guest-card-preview">
+          {proof.data ? (
+            <CardProof proof={proof.data} />
+          ) : (
+            <p role="status">
+              {data && !hasContent
+                ? 'No card has been published for this hotel.'
+                : settings.isError || proof.isError
+                  ? 'Preview unavailable.'
+                  : 'Preparing the preview…'}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );

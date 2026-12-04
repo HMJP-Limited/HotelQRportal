@@ -124,3 +124,32 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.guest-card-print .guest-card-export-heading {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--gc-line);
+}
+.guest-card-print .guest-card-open-pdf {
+  flex-basis: 100%;
+  background: var(--gc-brand);
+  color: white;
+}
+.guest-card-print .guest-card-export-actions button {
+  min-height: 44px;
+  flex-grow: 1;
+}
+.guest-card-print .guest-card-refresh {
+  justify-self: start;
+}
+.guest-card-print .guest-card-output header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.guest-card-output header span {
+  font-size: 0.8rem;
+}
