@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   blankGuestCard,
+  guestWhatsAppUrl,
+  WHATSAPP_NOTICE_DESIGNS,
+  type WhatsAppNoticeDesign,
   defaultGuestHeading,
   GUEST_HEADING_FONTS,
   GuestCardSchema,
@@ -12,6 +15,7 @@ import {
 } from '@hotelqr/contracts';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
+import jsQR from 'jsqr';
 import { guestCardLogo, guestCardPages, exportGuestCard } from './artwork.js';
 
 const sample = {
@@ -46,6 +50,60 @@ describe('guest information stationery', () => {
     }
     expect(seen.size).toBe(25);
   });
+  it('only prints chat codes for WhatsApp contacts with international numbers', () => {
+    const settings = { design: 'stripe', showQr: true } as const;
+    for (const number of ['+234 905 031 3992', '00234-905-031-3992']) {
+      expect(guestWhatsAppUrl(number)).toBe('https://wa.me/2349050313992');
+    }
+    for (const number of ['101', '09050313992', '+000000000', 'https://example.com']) {
+      const card = {
+        ...sample,
+        contacts: [{ label: 'WhatsApp', number }],
+        whatsappNotice: settings,
+      };
+      expect(GuestCardSchema.safeParse(card).success).toBe(false);
+      expect(
+        GuestCardSchema.safeParse({ ...card, whatsappNotice: { ...settings, showQr: false } })
+          .success,
+      ).toBe(true);
+    }
+    const original = guestCardPages(sample, 'Hotel')[0];
+    const off = guestCardPages(
+      { ...sample, whatsappNotice: { ...settings, showQr: false } },
+      'Hotel',
+    )[0];
+    expect(off).toBe(original);
+    expect(off).not.toContain('crispEdges');
+    const phoneOnly = {
+      ...sample,
+      contacts: [{ label: 'Outside line', kind: 'phone' as const, number: '+2349050313992' }],
+      whatsappNotice: settings,
+    };
+    expect(guestCardPages(phoneOnly, 'Hotel')[0]).not.toContain('crispEdges');
+  });
+  it('decodes the printed number from all seven WhatsApp designs', async () => {
+    const designs = Object.keys(WHATSAPP_NOTICE_DESIGNS) as WhatsAppNoticeDesign[];
+    const artwork = new Set<string>();
+    for (const [i, design] of designs.entries()) {
+      const pages = guestCardPages(
+        { ...sample, whatsappNotice: { design, showQr: true } },
+        'Hotel',
+      );
+      expect(pages).toHaveLength(1);
+      artwork.add(pages[0]!.replace(/data-whatsapp-design="[^"]+"/g, ''));
+      const bytes = await exportGuestCard(pages, i % 2 ? 'jpeg' : 'png', 'a5', 0);
+      const { data, info } = await sharp(bytes)
+        .resize({ width: 800 })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const decoded = jsQR(new Uint8ClampedArray(data), info.width, info.height, {
+        inversionAttempts: 'dontInvert',
+      });
+      expect(decoded?.data).toBe('https://wa.me/2349050313992');
+    }
+    expect(artwork.size).toBe(7);
+  }, 60000);
   it('embeds real font variants, preserves legacy defaults and applies each heading independently', () => {
     const defaults = {
       title: defaultGuestHeading('title'),

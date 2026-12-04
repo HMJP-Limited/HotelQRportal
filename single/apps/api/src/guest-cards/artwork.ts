@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as fontkit from 'fontkit';
 import { Resvg } from '@resvg/resvg-js';
+import QRCode from 'qrcode';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import {
@@ -8,6 +9,7 @@ import {
   defaultGuestHeading,
   type GuestHeadingStyle,
   guestContactKind,
+  guestWhatsAppUrl,
   guestContactEmphasis,
   type GuestCard,
 } from '@hotelqr/contracts';
@@ -190,6 +192,106 @@ export async function guestCardLogo(data: Uint8Array) {
   return 'data:image/png;base64,' + logo.toString('base64');
 }
 
+function chatQr(url: string, side: number) {
+  const { modules } = QRCode.create(url, { errorCorrectionLevel: 'M' });
+  const extent = modules.size + 8;
+  const path: string[] = [];
+  for (let row = 0; row < modules.size; row++) {
+    for (let col = 0; col < modules.size; col++) {
+      if (modules.get(row, col)) path.push(`M${col + 4} ${row + 4}h1v1h-1z`);
+    }
+  }
+  return `<svg width="${side}" height="${side}" viewBox="0 0 ${extent} ${extent}" shape-rendering="crispEdges"><rect width="${extent}" height="${extent}" fill="white"/><path d="${path.join('')}" fill="black"/></svg>`;
+}
+
+function whatsappNotice(
+  label: string,
+  number: string,
+  emphasized: boolean,
+  settings: GuestCard['whatsappNotice'],
+  dark: string,
+  accent: string,
+) {
+  const design = settings?.design ?? 'stripe';
+  const url = settings?.showQr ? guestWhatsAppUrl(number) : undefined;
+  const side = 60;
+  const end = url ? 294 : design === 'ticket' ? 316 : 360;
+  const hasIcon = ['stripe', 'banner', 'bubble'].includes(design);
+  const x = hasIcon ? 39 : 14;
+  const split = design === 'split';
+  const labelFace = emphasized ? 'strong' : 'body';
+  const labels = lines(label, split ? 98 : end - x, 11.5, labelFace);
+  const formatted = number.replace(/^\+234(\d{3})(\d{3})(\d{4})$/, '+234 $1 $2 $3');
+  const numbers = lines(formatted, split ? end - 132 : end - x, 17, 'strong');
+  const labelHeight = labels.length * 14,
+    numberHeight = numbers.length * 20;
+  const contentHeight = split ? Math.max(labelHeight, numberHeight) : labelHeight + numberHeight;
+  const h = Math.max(contentHeight + 12, url ? side + 10 : 42);
+  const mid = h / 2;
+  let frame: string;
+  switch (design) {
+    case 'stripe':
+      frame = `<rect width="374" height="${h}" rx="5" fill="${dark}" opacity=".08"/><path d="M2 5v${h - 10}" stroke="${dark}" stroke-width="3"/>`;
+      break;
+    case 'banner':
+      frame = `<rect width="374" height="${h}" rx="5" fill="${dark}"/><path d="M9 3H365" stroke="${accent}" stroke-width="1.4"/>`;
+      break;
+    case 'frame':
+      frame = `<g fill="none"><rect x="1" y="1" width="372" height="${h - 2}" stroke="${dark}"/><rect x="4" y="4" width="366" height="${h - 8}" stroke="${accent}"/></g>`;
+      break;
+    case 'ticket': {
+      const stub = url ? 304 : 328;
+      frame = `<rect width="374" height="${h}" rx="7" fill="${accent}" opacity=".28"/><path d="M${stub} 3v${h - 6}" stroke="${dark}" opacity=".55" stroke-dasharray="3 3"/><g fill="#fffdf8"><circle cx="${stub}" cy="0" r="4"/><circle cx="${stub}" cy="${h}" r="4"/></g>`;
+      break;
+    }
+    case 'bubble':
+      frame = `<path d="M14 1h346q13 0 13 13v${h - 33}q0 12-13 12H25l-16 6 3-9Q1 ${h - 12} 1 ${h - 21}V14Q1 1 14 1Z" fill="${dark}" opacity=".12"/>`;
+      break;
+    case 'rule':
+      frame = `<path d="M0 1H374" stroke="${dark}" stroke-width="2"/><path d="M0 ${h - 1}h374" stroke="${accent}"/>`;
+      break;
+    case 'split':
+      frame = `<rect width="374" height="${h}" rx="4" fill="${dark}" opacity=".06"/><rect width="119" height="${h}" rx="4" fill="${dark}"/>`;
+      break;
+  }
+  const labelColour = split || design === 'banner' ? '#fff' : dark;
+  const numberColour = design === 'banner' ? '#fff' : dark;
+  const blockTop = (h - contentHeight) / 2;
+  const numberFirst = design === 'rule';
+  const labelY = split ? mid - labelHeight / 2 : blockTop + (numberFirst ? numberHeight : 0);
+  const numberY = split ? mid - numberHeight / 2 : blockTop + (numberFirst ? 0 : labelHeight);
+  const textX = (v: string, size: number, face: Face) =>
+    design === 'frame' ? (end + x - advance(v, size, face)) / 2 : x;
+  const text =
+    labels
+      .map((v, i) =>
+        ink(v, textX(v, 11.5, labelFace), labelY + 11 + i * 14, 11.5, labelFace, labelColour),
+      )
+      .join('') +
+    numbers
+      .map((v, i) =>
+        ink(
+          v,
+          split ? 132 : textX(v, 17, 'strong'),
+          numberY + 16 + i * 20,
+          17,
+          'strong',
+          numberColour,
+        ),
+      )
+      .join('');
+  const iconX = design === 'ticket' ? 350 : 20;
+  const symbol =
+    hasIcon || (design === 'ticket' && !url)
+      ? `<g transform="translate(${iconX} ${mid})"><circle r="11" fill="${design === 'banner' ? '#fff' : dark}"/><g transform="translate(-8 -8) scale(.8)" fill="none" stroke="${design === 'banner' ? dark : '#fff'}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2 19l1.5-4A8 8 0 1 1 7 19z"/><path d="M7 7c-.8 4 2.5 7 6 7l1-2-2-1-1 1c-1.6-.6-2.6-1.6-3-3l1-1-1-2z"/></g></g>`
+      : '';
+  const qr = url ? `<g transform="translate(308 ${(h - side) / 2})">${chatQr(url, side)}</g>` : '';
+  return {
+    height: h + 2,
+    svg: `<g data-whatsapp-design="${design}">${frame}${symbol}${text}${qr}</g>`,
+  };
+}
+
 export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
   const [, dark, accent, style] = GUEST_CARD_DESIGNS[card.design];
   const centered = (value: string, y: number, size: number, font: Face, color: string) =>
@@ -245,6 +347,9 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     accent +
     '" stroke-width="2"/></g>';
 
+  const hasChatQr =
+    card.whatsappNotice?.showQr &&
+    card.contacts.some((contact) => guestContactKind(contact) === 'whatsapp');
   const pages: string[] = [''];
   let top = bodyTop;
   function nextPage() {
@@ -273,7 +378,13 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
       rows: headings,
       size: sectionSize,
       face: sectionFace,
-    } = fitHeading(heading, directory ? 235 : 318, style, 4, bottom - bodyTop - 64);
+    } = fitHeading(
+      heading,
+      directory ? 235 : 318,
+      style,
+      4,
+      bottom - bodyTop - (direct ? 160 : 64),
+    );
     const sectionLeading = sectionSize + 4;
     const headingHeight = heading
       ? 19 + Math.max(headings.length * sectionLeading, column.length * 13)
@@ -282,18 +393,15 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
       right = notice || direct ? 378 : 388;
     const size = notice ? 12.5 : 13.5;
     const leading = 17.5,
-      rowPadding = notice || direct ? 11 : 8,
+      rowPadding = hasChatQr ? (directory ? 5 : 8) : directory ? 8 : 11,
       endPadding = notice ? 8 : 3;
     const rows = entries.map(({ label, value, emphasized, kind: contactKind }) => {
       const labelFace: Face = emphasized ? 'strong' : 'body';
       const valueFace: Face = emphasized || !directory ? 'strong' : 'body';
-      if (direct && contactKind === 'whatsapp') {
-        // Stack the contact label and number using the full width beside the icon.
-        const labels = lines(label, right - left, 11.5, labelFace);
-        const number = value.replace(/^\+234(\d{3})(\d{3})(\d{4})$/, '+234 $1 $2 $3');
-        const values = [...labels.map(() => ''), ...lines(number, right - left, 17, 'strong')];
-        return { labels, values, labelFace, valueFace, contactKind };
-      }
+      const chat =
+        direct && contactKind === 'whatsapp'
+          ? whatsappNotice(label, value, !!emphasized, card.whatsappNotice, dark, accent)
+          : undefined;
       const valueWidth = Math.min(145, advance(value, size, valueFace));
       const labelWidth = right - left - (value ? valueWidth + 19 : 0);
       return {
@@ -301,7 +409,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
         values: lines(value, 145, size, valueFace),
         labelFace,
         valueFace,
-        contactKind,
+        chat,
       };
     });
     const sectionHeight =
@@ -309,7 +417,9 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
       endPadding +
       rows.reduce(
         (total, row) =>
-          total + Math.max(row.labels.length, row.values.length) * leading + rowPadding,
+          total +
+          (row.chat?.height ??
+            Math.max(row.labels.length, row.values.length) * leading + rowPadding),
         0,
       );
     if (notice && top + sectionHeight > bottom && bodyTop + sectionHeight <= bottom) nextPage();
@@ -318,6 +428,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     while (rowIndex < rows.length) {
       const first = rows[rowIndex]!;
       const firstHeight =
+        first.chat?.height ??
         (Math.max(first.labels.length, first.values.length) - lineOffset) * leading + rowPadding;
       if (top > bodyTop && top + headingHeight + firstHeight + endPadding > bottom) nextPage();
       const sectionTop = top;
@@ -325,12 +436,19 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
         body = '',
         drewRow = false;
       while (rowIndex < rows.length) {
-        const { labels, values, labelFace, valueFace, contactKind } = rows[rowIndex]!;
+        const { labels, values, labelFace, valueFace, chat } = rows[rowIndex]!;
+        if (chat) {
+          if (drewRow && y + chat.height + endPadding > bottom) break;
+          body += `<g transform="translate(23 ${y})">${chat.svg}</g>`;
+          y += chat.height;
+          drewRow = true;
+          rowIndex++;
+          continue;
+        }
         const count = Math.max(labels.length, values.length);
         const available = Math.floor((bottom - y - endPadding - rowPadding) / leading);
         if (available <= 0 || (drewRow && count - lineOffset > available)) break;
         const take = Math.min(count - lineOffset, available);
-        const whatsapp = direct && contactKind === 'whatsapp';
         if (direct) {
           const h = take * leading + rowPadding;
           body +=
@@ -341,17 +459,12 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
             '" rx="5" fill="' +
             dark +
             '" opacity=".08"/>';
-          if (whatsapp) {
-            body += `<path d="M25 ${y + 6}v${h - 14}" stroke="${dark}" stroke-width="3" stroke-linecap="round"/>`;
-          }
           if (lineOffset === 0) {
             const icon =
-              contactKind === 'whatsapp'
-                ? '<circle cx="10" cy="11" r="13" fill="currentColor" stroke="none"/><g stroke="white"><path d="M2 19l1.5-4A8 8 0 1 1 7 19z"/><path d="M7 7c-.8 4 2.5 7 6 7l1-2-2-1-1 1c-1.6-.6-2.6-1.6-3-3l1-1-1-2z"/></g>'
-                : '<path d="M5 3l3 1 1 4-2 2c1 3 3 5 6 6l2-2 4 1 1 3c-1 3-4 3-6 2C8 18 2 12 2 6z"/>';
+              '<path d="M5 3l3 1 1 4-2 2c1 3 3 5 6 6l2-2 4 1 1 3c-1 3-4 3-6 2C8 18 2 12 2 6z"/>';
             body +=
               '<g transform="translate(34 ' +
-              (whatsapp ? y + 10 : y + 3) +
+              (y + 3) +
               ') scale(.82)" fill="none" color="' +
               dark +
               '" stroke="' +
@@ -378,19 +491,19 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
               labels[i]!,
               left,
               baseline,
-              whatsapp ? 11.5 : size,
+              size,
               labelFace,
               notice ? '#ffffff' : '#202b29',
             );
           if (values[i])
             body += ink(
               values[i]!,
-              whatsapp ? left : right,
+              right,
               baseline,
-              whatsapp ? 17 : size,
+              size,
               valueFace,
               notice ? '#ffffff' : dark,
-              !whatsapp,
+              true,
             );
           if (directory && i === count - 1 && labels[i] && values[i]) {
             const from = left + advance(labels[i]!, size, labelFace) + 8;
@@ -452,7 +565,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
           accent +
           '" stroke-width="1"/>';
       pages[pages.length - 1] += '<g data-section="' + kind + '">' + panel + body + '</g>';
-      top = y + endPadding + 12;
+      top = y + endPadding + (hasChatQr ? 9 : 12);
       if (rowIndex < rows.length) nextPage();
     }
   }

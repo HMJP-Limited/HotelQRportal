@@ -7,13 +7,16 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   let card = { ...blankGuestCard(), contacts: [{ label: 'Reception', number: '101' }] },
     revision = 0;
   let exported = '';
+  let draftNotice: typeof card.whatsappNotice;
   let draftTypography: typeof card.typography;
   await page.route(/\/api\/.*\/guest-information(?:[/?]|$)/, async (route) => {
     const url = new URL(route.request().url());
     if (!url.pathname.includes('/api/')) return route.fallback();
     if (url.pathname.endsWith('/preview') || url.pathname.endsWith('/print')) {
-      if (url.pathname.endsWith('/preview'))
+      if (url.pathname.endsWith('/preview')) {
         draftTypography = route.request().postDataJSON().typography;
+        draftNotice = route.request().postDataJSON().whatsappNotice;
+      }
       if (url.searchParams.get('format') === 'pdf') {
         exported = url.searchParams.get('paper') ?? '';
         return route.fulfill({ body: '%PDF-1.7', contentType: 'application/pdf' });
@@ -81,10 +84,23 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await page.getByRole('button', { name: 'Edit directory', exact: true }).click();
   await page.getByRole('button', { name: 'Add directory entry' }).click();
   await page.getByLabel('Unit or contact').last().fill('Pool Bar');
-  await page.getByLabel('Extension or phone number').last().fill('126');
+  await page.getByLabel('Extension or phone number').last().fill('+2349050313992');
   await page.getByLabel('Contact type').last().selectOption('whatsapp');
   await page.getByLabel('Print emphasis').last().selectOption('strong');
   await page.getByRole('button', { name: 'Move Pool Bar up' }).click();
+  const noticeTab = page.getByRole('button', { name: 'WhatsApp notice', exact: true });
+  await noticeTab.click();
+  const toggle = page.getByLabel('Show a scan-to-chat QR code');
+  await expect(toggle).not.toBeChecked();
+  const designs = page.getByLabel('Notice design');
+  await expect(designs.locator('option')).toHaveCount(7);
+  await designs.selectOption('ticket');
+  await toggle.check();
+  await expect.poll(() => draftNotice).toEqual({ design: 'ticket', showQr: true });
+  await toggle.uncheck();
+  await expect.poll(() => draftNotice).toEqual({ design: 'ticket', showQr: false });
+  await toggle.check();
+  expect(card.whatsappNotice).toBeUndefined();
   await page.getByRole('button', { name: 'Edit notices & fees' }).click();
   await page.getByRole('button', { name: 'Add notice', exact: true }).click();
   await page.getByLabel('Notice 1', { exact: true }).fill('Fee for smoking in a guest room');
@@ -92,8 +108,11 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await page.getByLabel('Fee amount').fill('100000');
   await page.getByRole('button', { name: 'Publish card' }).click();
   await expect(page.getByText('Published. The staff print page now uses this card.')).toBeVisible();
-  expect(card.contacts[0]?.number).toBe('126');
+  expect(card.contacts[0]?.number).toBe('+2349050313992');
   await page.reload();
+  await noticeTab.click();
+  await expect(toggle).toBeChecked();
+  await expect(designs).toHaveValue('ticket');
   await page.getByRole('button', { name: 'Card design', exact: true }).click();
   await page.getByLabel('Heading to edit').selectOption('notices');
   await expect(page.getByLabel('Heading size (A5 points)')).toHaveValue('19');

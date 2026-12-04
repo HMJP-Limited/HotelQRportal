@@ -59,44 +59,83 @@ export type GuestHeadingStyle = z.infer<ReturnType<typeof headingStyle>>;
 export function defaultGuestHeading(key: GuestHeading): GuestHeadingStyle {
   return { family: 'barlow-semi-condensed', weight: 700, size: GUEST_HEADING_SIZES[key].default };
 }
-export const GuestCardSchema = z.object({
-  design: z.enum(Object.keys(GUEST_CARD_DESIGNS) as [GuestCardDesign, ...GuestCardDesign[]]),
-  title: field(64),
-  typography: z
-    .object({
-      title: headingStyle('title'),
-      directory: headingStyle('directory'),
-      notices: headingStyle('notices'),
-    })
-    .partial()
-    .optional(),
-  directoryHeading: field(50),
-  noticeHeading: field(50),
-  extensionHeading: field(24).optional(),
-  contacts: z
-    .array(
-      z.object({
-        label: field(64),
-        number: field(44),
-        kind: z.enum(['extension', 'phone', 'whatsapp']).optional(),
-        emphasized: z.boolean().optional(),
-      }),
-    )
-    .max(40),
-  notices: z
-    .array(
-      z.object({
-        text: field(260),
-        fee: z
-          .object({
-            amount: z.string().regex(/^(0|[1-9]\d{0,8})(\.\d{1,2})?$/),
-            currency: z.string().regex(/^[A-Z]{3}$/),
-          })
-          .optional(),
-      }),
-    )
-    .max(20),
-});
+export const WHATSAPP_NOTICE_DESIGNS = {
+  stripe: 'Concierge Stripe',
+  banner: 'Signature Banner',
+  frame: 'Classic Double Frame',
+  ticket: 'Concierge Ticket',
+  bubble: 'Chat Bubble',
+  rule: 'Editorial Rule',
+  split: 'Split Panel',
+} as const;
+export type WhatsAppNoticeDesign = keyof typeof WHATSAPP_NOTICE_DESIGNS;
+export function guestWhatsAppUrl(number: string) {
+  const cleaned = number
+    .trim()
+    .replace(/[\s().-]/g, '')
+    .replace(/^00/, '+');
+  return /^\+[1-9]\d{6,14}$/.test(cleaned) ? 'https://wa.me/' + cleaned.slice(1) : undefined;
+}
+export const GuestCardSchema = z
+  .object({
+    design: z.enum(Object.keys(GUEST_CARD_DESIGNS) as [GuestCardDesign, ...GuestCardDesign[]]),
+    title: field(64),
+    whatsappNotice: z
+      .object({
+        design: z.enum(
+          Object.keys(WHATSAPP_NOTICE_DESIGNS) as [WhatsAppNoticeDesign, ...WhatsAppNoticeDesign[]],
+        ),
+        showQr: z.boolean(),
+      })
+      .optional(),
+    typography: z
+      .object({
+        title: headingStyle('title'),
+        directory: headingStyle('directory'),
+        notices: headingStyle('notices'),
+      })
+      .partial()
+      .optional(),
+    directoryHeading: field(50),
+    noticeHeading: field(50),
+    extensionHeading: field(24).optional(),
+    contacts: z
+      .array(
+        z.object({
+          label: field(64),
+          number: field(44),
+          kind: z.enum(['extension', 'phone', 'whatsapp']).optional(),
+          emphasized: z.boolean().optional(),
+        }),
+      )
+      .max(40),
+    notices: z
+      .array(
+        z.object({
+          text: field(260),
+          fee: z
+            .object({
+              amount: z.string().regex(/^(0|[1-9]\d{0,8})(\.\d{1,2})?$/),
+              currency: z.string().regex(/^[A-Z]{3}$/),
+            })
+            .optional(),
+        }),
+      )
+      .max(20),
+  })
+  .superRefine((card, ctx) => {
+    if (!card.whatsappNotice?.showQr) return;
+    card.contacts.forEach((contact, index) => {
+      if (guestContactKind(contact) === 'whatsapp' && !guestWhatsAppUrl(contact.number)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['contacts', index, 'number'],
+          message:
+            'Use an international WhatsApp number with + and the country code to print a chat QR code.',
+        });
+      }
+    });
+  });
 export type GuestCard = z.infer<typeof GuestCardSchema>;
 type GuestContact = GuestCard['contacts'][number];
 export function guestContactKind(contact: GuestContact): NonNullable<GuestContact['kind']> {

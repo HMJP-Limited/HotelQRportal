@@ -9,6 +9,9 @@ import {
   type GuestHeading,
   type GuestHeadingStyle,
   guestContactKind,
+  guestWhatsAppUrl,
+  WHATSAPP_NOTICE_DESIGNS,
+  type WhatsAppNoticeDesign,
   guestContactEmphasis,
   type GuestCard,
   type GuestCardPreview,
@@ -16,7 +19,7 @@ import {
 } from '@hotelqr/contracts';
 import { GuestCardPrint, CardProof } from '@hotelqr/guest-card-ui';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
-import { BookOpen, Check, Expand, FileText, Palette, Printer } from 'lucide-react';
+import { MessageCircle, BookOpen, Check, Expand, FileText, Palette, Printer } from 'lucide-react';
 import { AdminDialog } from './administration/dialog.js';
 import { StudioPage, useSettingsGuard } from './administration/settings-studio.js';
 import './administration/guest-card-studio.css';
@@ -225,8 +228,12 @@ function CardEditor({
     return () => clearTimeout(timer);
   }, [draft]);
   useSettingsGuard(dirty, busy);
-  const [section, setSection] = useState<'design' | 'directory' | 'notices'>('directory');
+  const [section, setSection] = useState<'design' | 'directory' | 'notices' | 'whatsapp'>(
+    'directory',
+  );
   const [enlarged, setEnlarged] = useState(false);
+  const whatsapp = draft.whatsappNotice ?? { design: 'stripe', showQr: false };
+  const chatContacts = draft.contacts.filter((c) => guestContactKind(c) === 'whatsapp');
   const valid = GuestCardSchema.safeParse(version).success;
   const preview = useQuery({
     queryKey: ['guest-card-draft', propertyId, version, page],
@@ -328,6 +335,13 @@ function CardEditor({
             </button>
             <button
               type="button"
+              aria-pressed={section === 'whatsapp'}
+              onClick={() => setSection('whatsapp')}
+            >
+              <MessageCircle aria-hidden="true" /> WhatsApp notice
+            </button>
+            <button
+              type="button"
               aria-pressed={section === 'notices'}
               onClick={() => setSection('notices')}
             >
@@ -352,6 +366,63 @@ function CardEditor({
               Preview
             </button>
           </div>
+          {section === 'whatsapp' && (
+            <section className="guest-card-panel">
+              <h2>WhatsApp notice</h2>
+              <label>
+                Notice design
+                <select
+                  value={whatsapp.design}
+                  onChange={(e) =>
+                    change('whatsappNotice', {
+                      ...whatsapp,
+                      design: e.target.value as WhatsAppNoticeDesign,
+                    })
+                  }
+                >
+                  {Object.entries(WHATSAPP_NOTICE_DESIGNS).map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="guest-whatsapp-toggle">
+                <input
+                  type="checkbox"
+                  checked={whatsapp.showQr}
+                  onChange={(e) =>
+                    change('whatsappNotice', { ...whatsapp, showQr: e.target.checked })
+                  }
+                />
+                Show a scan-to-chat QR code beside each WhatsApp number
+              </label>
+              {chatContacts.length ? (
+                <ul className="guest-whatsapp-contacts">
+                  {chatContacts.map((c, i) => (
+                    <li key={i}>
+                      <strong>{c.label}</strong>
+                      <span>{c.number}</span>
+                      {whatsapp.showQr && !guestWhatsAppUrl(c.number) && (
+                        <small role="alert">
+                          Add the country code to this number in Edit directory, for example +234
+                          followed by the number.
+                        </small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>
+                  Add a directory entry with the WhatsApp contact type to see the notice on your
+                  card.
+                </p>
+              )}
+              <button type="button" onClick={() => setSection('directory')}>
+                Edit directory contacts
+              </button>
+            </section>
+          )}
           {section === 'design' && (
             <section className="guest-card-panel">
               <h2>Card design</h2>

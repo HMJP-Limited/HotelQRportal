@@ -207,3 +207,29 @@
 .guest-heading-controls .guest-card-fields {
   margin-bottom: 12px;
 }
+
+.guest-card-studio label.guest-whatsapp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.guest-card-studio .guest-whatsapp-toggle input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--gc-brand);
+}
+.guest-whatsapp-contacts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.guest-whatsapp-contacts li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--gc-line);
+  overflow-wrap: anywhere;
+}
