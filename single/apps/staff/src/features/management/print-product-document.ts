@@ -18,6 +18,7 @@ export function printProductDocument(report: ProductDocument) {
     th{background:#e8f0ec;} thead{display:table-header-group} tr{break-inside:avoid}
     button{float:right;padding:10px 18px;font:inherit;cursor:pointer}
     header{border-top:5px solid var(--accent);padding-block:12px;border-bottom:1px solid #d6c6a9}
+    header img{width:140px;height:50px;object-fit:contain;background:white;margin-bottom:8px}
     h2,strong{color:var(--accent)}
     .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
     article{border:1px solid #ced9d3;padding:10px;display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;break-inside:avoid}
@@ -60,6 +61,12 @@ export function printProductDocument(report: ProductDocument) {
   }
   const header = add(doc.body, 'header');
   add(header, 'button', 'Print').onclick = () => view.print();
+  if (report.logoUrl) {
+    const logo = add(header, 'img');
+    logo.alt = report.property + ' logo';
+    logo.src = report.logoUrl;
+    pending.push(logo.decode().catch(() => logo.remove()));
+  }
   add(header, 'h1', report.property);
   add(
     header,
@@ -67,15 +74,14 @@ export function printProductDocument(report: ProductDocument) {
     report.scope + ' · ' + report.count + ' ' + (report.count === 1 ? 'product' : 'products'),
   );
   add(header, 'p', report.date);
-  const details = report.detailed ? add(doc.body, 'div') : undefined;
-  if (details) details.className = 'details';
-  for (const [index, section] of report.sections.entries()) {
+  for (const group of report.categories) {
+    add(doc.body, 'h2', group.name);
     if (!report.detailed) {
-      add(doc.body, 'h2', section.title + ' · ' + section.columns.at(-1));
+      const section = report.sections[0];
       const cards = add(doc.body, 'div');
       cards.className = 'cards';
-      section.rows.forEach((row, i) => {
-        const item = report.portraits[i],
+      section.rows.slice(group.start, group.end).forEach((row, i) => {
+        const item = report.portraits[group.start + i],
           card = add(cards, 'article');
         photo(card, item);
         const description = add(card, 'div');
@@ -88,20 +94,25 @@ export function printProductDocument(report: ProductDocument) {
       });
       continue;
     }
-    const card = add(details!, 'section');
-    const head = add(card, 'div');
-    head.className = 'detail-title';
-    photo(head, report.portraits[index]);
-    add(head, 'h2', section.title);
-    const table = add(card, 'table');
-    const cols = add(table, 'colgroup');
-    for (const fraction of section.widths) add(cols, 'col').style.width = fraction * 100 + '%';
-    const headings = add(add(table, 'thead'), 'tr');
-    for (const label of section.columns) add(headings, 'th', label).scope = 'col';
-    const body = add(table, 'tbody');
-    for (const values of section.rows) {
-      const row = add(body, 'tr');
-      for (const value of values) add(row, 'td', value);
+    const details = add(doc.body, 'div');
+    details.className = 'details';
+    for (let index = group.start; index < group.end; index++) {
+      const section = report.sections[index];
+      const card = add(details, 'section');
+      const head = add(card, 'div');
+      head.className = 'detail-title';
+      photo(head, report.portraits[index]);
+      add(head, 'h2', section.title);
+      const table = add(card, 'table');
+      const cols = add(table, 'colgroup');
+      for (const fraction of section.widths) add(cols, 'col').style.width = fraction * 100 + '%';
+      const headings = add(add(table, 'thead'), 'tr');
+      for (const label of section.columns) add(headings, 'th', label).scope = 'col';
+      const body = add(table, 'tbody');
+      for (const values of section.rows) {
+        const row = add(body, 'tr');
+        for (const value of values) add(row, 'td', value);
+      }
     }
   }
   view.focus();

@@ -11,6 +11,8 @@ export interface ProductPortrait {
 }
 export interface ProductDocument {
   property: string;
+  logoUrl?: string;
+  categories: { name: string; start: number; end: number }[];
   scope: string;
   date: string;
   count: number;
@@ -36,13 +38,31 @@ export function productDocument(
   const label = (values?: Record<string, string> | null) =>
     values?.en || Object.values(values ?? {}).find(Boolean) || '';
   const category = (item: MenuItem) => label(item.category?.nameI18n) || 'Uncategorised';
+  const byCategory = new Map<string, MenuItem[]>();
+  for (const item of items) {
+    const name = category(item).trim() || 'Uncategorised';
+    if (!byCategory.has(name)) byCategory.set(name, []);
+    byCategory.get(name)!.push(item);
+  }
+  const categories: ProductDocument['categories'] = [];
+  const sortedItems: MenuItem[] = [];
+  const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+  for (const name of [...byCategory.keys()].sort(collator.compare)) {
+    const members = byCategory.get(name)!;
+    members.sort(
+      (a, b) =>
+        collator.compare(productLabel(a), productLabel(b)) || collator.compare(a.sku, b.sku),
+    );
+    categories.push({ name, start: sortedItems.length, end: sortedItems.length + members.length });
+    sortedItems.push(...members);
+  }
   const sections: ProductDocument['sections'] = [];
   if (!detailed) {
     sections.push({
       title: 'Product list',
       columns: ['Product / SKU', 'Category', 'Status', outletId ? 'Outlet price' : 'Base price'],
       widths: [0.4, 0.23, 0.15, 0.22],
-      rows: items.map((item) => {
+      rows: sortedItems.map((item) => {
         const binding = item.outletMenuItems?.find((o) => o.outletId === outletId);
         return [
           productLabel(item) + '\n' + item.sku,
@@ -53,7 +73,7 @@ export function productDocument(
       }),
     });
   } else {
-    for (const item of items) {
+    for (const item of sortedItems) {
       const group = productCatalogueGroup(item);
       const rows = [
         ['SKU', item.sku],
@@ -159,7 +179,9 @@ export function productDocument(
   }
   const groups = new Set(items.map(productCatalogueGroup));
   return {
-    portraits: items.map((item) => ({
+    categories,
+    logoUrl: productImageUrl(property.branding?.logoUrl),
+    portraits: sortedItems.map((item) => ({
       name: productLabel(item),
       sku: item.sku,
       url: productImageUrl(item.imageUrl || item.galleryPhotos?.[0]?.url),

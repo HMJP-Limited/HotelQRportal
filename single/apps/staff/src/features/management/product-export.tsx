@@ -62,7 +62,9 @@ export function ProductExport({
       });
       active.current = worker;
       worker.onerror = fail;
-      worker.onmessage = (event: MessageEvent<{ pdf?: Blob; unavailable?: number }>) => {
+      worker.onmessage = (
+        event: MessageEvent<{ pdf?: Blob; unavailable?: number; logoUnavailable?: boolean }>,
+      ) => {
         if (!event.data.pdf) {
           fail();
           return;
@@ -76,10 +78,11 @@ export function ProductExport({
           .slice(0, 100);
         anchor.download = (name || 'catalogue') + '-' + (detailed ? 'details' : 'list') + '.pdf';
         anchor.click();
-        if (event.data.unavailable)
-          setError(
-            `PDF downloaded. Photos unavailable: ${event.data.unavailable}. Retry to refresh them.`,
-          );
+        const warnings = [];
+        if (event.data.logoUnavailable) warnings.push('The hotel logo could not be loaded.');
+        if (event.data.unavailable) warnings.push(`Photos unavailable: ${event.data.unavailable}.`);
+        if (warnings.length)
+          setError('PDF downloaded. ' + warnings.join(' ') + ' Retry to refresh the images.');
         window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
         finish();
       };

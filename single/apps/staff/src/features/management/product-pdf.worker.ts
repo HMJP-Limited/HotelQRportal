@@ -1,6 +1,6 @@
 import { PDFDocument, PageSizes, rgb, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { embedProductPhotos } from './product-pdf-images.js';
+import { embedHotelLogo, embedProductPhotos } from './product-pdf-images.js';
 import type { ProductPortrait, ProductDocument } from './product-document.js';
 
 async function render(report: ProductDocument) {
@@ -13,6 +13,10 @@ async function render(report: ProductDocument) {
   // Firefox can extract the text but drops glyphs when rendering the fontkit subset of Inter.
   const font = await doc.embedFont(await response.arrayBuffer());
   const { images, unavailable } = await embedProductPhotos(doc, report.portraits);
+  const logo = report.logoUrl
+    ? await embedHotelLogo(doc, report.logoUrl).catch(() => undefined)
+    : undefined;
+  const logoUnavailable = Boolean(report.logoUrl && !logo);
   const title = report.detailed ? 'Product details' : 'Product list';
   doc.setTitle(report.property + ' · ' + title);
   const [width, height] = PageSizes.A4,
@@ -63,10 +67,24 @@ async function render(report: ProductDocument) {
   function newPage() {
     page = doc.addPage(PageSizes.A4);
     page.setFont(font);
-    const property = wrap(report.property, 11, bodyWidth),
-      scope = wrap(report.scope, 23, bodyWidth);
+    const headerWidth = bodyWidth - (logo ? 154 : 0);
+    const property = wrap(report.property, 11, headerWidth),
+      scope = wrap(report.scope, 23, headerWidth);
     const band = 54 + property.length * 15 + scope.length * 27;
     page.drawRectangle({ x: 0, y: height - band, width, height: band, color: accent });
+    if (logo) {
+      const w = 140,
+        h = 52,
+        left = width - margin - w,
+        base = height - band / 2 - h / 2;
+      page.drawRectangle({ x: left, y: base, width: w, height: h, color: white });
+      const size = logo.scaleToFit(w - 12, h - 8);
+      page.drawImage(logo, {
+        x: left + (w - size.width) / 2,
+        y: base + (h - size.height) / 2,
+        ...size,
+      });
+    }
     y = height - 25;
     for (const line of property) {
       text(line, margin, y, 11, white);
@@ -103,14 +121,38 @@ async function render(report: ProductDocument) {
     const caption = item.url ? 'Unavailable' : 'No photo';
     text(caption, x + (side - font.widthOfTextAtSize(caption, 7)) / 2, top - side / 2 - 2, 7, grey);
   }
-  function listCards(section: ProductDocument['sections'][number]) {
+  newPage();
+  const freshTop = y;
+  let showHeading = true;
+  function fitRow(category: string, rowHeight: number) {
+    const lines = wrap(category, 11.5, bodyWidth - 16);
+    const headingHeight = 12 + lines.length * 14;
+    if (y < freshTop && y - rowHeight - (showHeading ? headingHeight : 0) < bottom) {
+      newPage();
+      showHeading = true;
+    }
+    if (showHeading) {
+      page.drawRectangle({
+        x: margin,
+        y: y - headingHeight + 4,
+        width: bodyWidth,
+        height: headingHeight - 4,
+        color: rgb(0.94, 0.94, 0.92),
+      });
+      lines.forEach((line, n) => text(line, margin + 8, y - 14 - n * 14, 11.5, accent));
+      y -= headingHeight;
+      showHeading = false;
+    }
+  }
+  function listCards(group: ProductDocument['categories'][number]) {
+    const section = report.sections[0];
     const gap = 10,
       cardWidth = (bodyWidth - gap * 2) / 3,
       side = 43,
       pad = 7;
     const textWidth = cardWidth - side - pad * 3;
-    for (let i = 0; i < section.rows.length; i += 3) {
-      const cards = section.rows.slice(i, i + 3).map((row, offset) => {
+    for (let i = group.start; i < group.end; i += 3) {
+      const cards = section.rows.slice(i, Math.min(i + 3, group.end)).map((row, offset) => {
         const item = report.portraits[i + offset];
         const sku = wrap(item.sku, 8, textWidth),
           name = wrap(item.name, 10.5, textWidth),
@@ -127,7 +169,7 @@ async function render(report: ProductDocument) {
       });
       const topHeight = Math.max(...cards.map((c) => c.topHeight)),
         h = topHeight + 38;
-      if (y - h < bottom) newPage();
+      fitRow(group.name, h);
       cards.forEach((card, col) => {
         const x = margin + col * (cardWidth + gap),
           tx = x + side + pad * 2,
@@ -174,17 +216,14 @@ async function render(report: ProductDocument) {
       y -= h + gap;
     }
   }
-  newPage();
-  if (!report.detailed) listCards(report.sections[0]);
-  else {
+  function detailCards(group: ProductDocument['categories'][number]) {
     const gap = 10,
       cardWidth = (bodyWidth - gap) / 2,
       pad = 10,
       side = 41;
     const labelWidth = (cardWidth - 2 * pad) * 0.36;
-    const freshTop = y;
-    for (let i = 0; i < report.sections.length; i += 2) {
-      const pair = report.sections.slice(i, i + 2).map((section, col) => {
+    for (let i = group.start; i < group.end; i += 2) {
+      const pair = report.sections.slice(i, Math.min(i + 2, group.end)).map((section, col) => {
         const item = report.portraits[i + col];
         const headingWidth = cardWidth - 3 * pad - side;
         const heading = wrap(section.title, 12, headingWidth);
@@ -207,7 +246,7 @@ async function render(report: ProductDocument) {
       const lineHeight = 12;
       const height = Math.max(...pair.map((c) => c.header + lineHeight * c.lines.length + pad));
       // Keep pairs together whenever they fit a page. Resume oversized records in their own column.
-      if (height > y - bottom && y < freshTop) newPage();
+      fitRow(group.name, height);
       while (pair.some((c) => c.next < c.lines.length)) {
         let used = 0;
         for (const c of pair) {
@@ -256,9 +295,18 @@ async function render(report: ProductDocument) {
           c.next += count;
         }
         y -= used + gap;
-        if (pair.some((c) => c.next < c.lines.length)) newPage();
+        if (pair.some((c) => c.next < c.lines.length)) {
+          newPage();
+          showHeading = true;
+          fitRow(group.name, 0);
+        }
       }
     }
+  }
+  for (const group of report.categories) {
+    showHeading = true;
+    if (report.detailed) detailCards(group);
+    else listCards(group);
   }
   const pages = doc.getPages();
   for (const p of pages) p.drawText(report.date, { x: margin, y: 23, size: 8, color: grey });
@@ -273,13 +321,14 @@ async function render(report: ProductDocument) {
       color: grey,
     }),
   );
-  return { bytes: await doc.save(), unavailable };
+  return { bytes: await doc.save(), unavailable, logoUnavailable };
 }
 self.onmessage = async (e: MessageEvent<ProductDocument>) => {
   try {
-    const { bytes, unavailable } = await render(e.data);
+    const { bytes, unavailable, logoUnavailable } = await render(e.data);
     self.postMessage({
       unavailable,
+      logoUnavailable,
       pdf: new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }),
     });
   } catch {

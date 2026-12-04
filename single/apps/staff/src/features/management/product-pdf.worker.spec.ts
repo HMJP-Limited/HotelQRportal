@@ -18,6 +18,7 @@ it('embeds the complete print font so Firefox can draw product names, SKUs and n
         scope: 'Red Menu',
         date: '4 Dec 2026',
         count: 1,
+        categories: [{ name: 'Lager', start: 0, end: 1 }],
         detailed: false,
         portraits: [{ name: 'Goldberg Lager', sku: 'TDH-RED-093', fit: 'contain' }],
         accent: 'red',

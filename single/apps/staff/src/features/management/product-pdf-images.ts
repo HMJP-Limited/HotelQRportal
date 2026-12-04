@@ -15,6 +15,26 @@ async function photoBlob(url: string) {
   return response.blob();
 }
 
+export async function embedHotelLogo(doc: PDFDocument, url: string) {
+  const blob = await photoBlob(url);
+  if (blob.type === 'image/png') return doc.embedPng(await blob.arrayBuffer());
+  if (blob.type === 'image/jpeg') return doc.embedJpg(await blob.arrayBuffer());
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, 600 / bitmap.width, 240 / bitmap.height);
+    const canvas = new OffscreenCanvas(
+      Math.max(1, Math.round(bitmap.width * scale)),
+      Math.max(1, Math.round(bitmap.height * scale)),
+    );
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Logo decoder unavailable');
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return doc.embedPng(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  } finally {
+    bitmap.close();
+  }
+}
+
 // Rasterize only a print-sized thumbnail. Original photographs can be several megapixels.
 async function thumbnail(url: string, fit: ProductPortrait['fit']) {
   const bitmap = await createImageBitmap(await photoBlob(url));

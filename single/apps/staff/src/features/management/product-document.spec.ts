@@ -3,22 +3,43 @@ import { productDocument } from './product-document.js';
 import type { MenuItem, Outlet, Property } from './types.js';
 
 const property = { name: 'Hotel', baseCurrency: 'NGN', timeZone: 'Africa/Lagos' } as Property;
-const outlets = ['Bar', 'Rooms', 'Restaurant'].map((id) => ({
+const outlets: Outlet[] = ['Bar', 'Rooms', 'Restaurant'].map((id) => ({
   id,
   nameI18n: { en: id },
-})) as Outlet[];
-const product = {
+  propertyId: 'hotel',
+  type: 'bar',
+  status: 'active',
+  leadTimeMinutes: 15,
+  minOrderAmount: null,
+  maxOrderAmount: null,
+  _count: { outletMenuItems: 1, tables: 0 },
+}));
+const product: MenuItem = {
+  id: 'test',
+  propertyId: 'hotel',
+  baseDescI18n: {},
+  allergenTags: [],
+  dietaryTags: [],
+  translations: [],
   sku: 'TEST',
   baseNameI18n: { en: 'Water' },
   basePriceMinor: 150000,
   isActive: true,
   outletMenuItems: outlets.map((o) => ({
     outletId: o.id,
+    id: o.id,
+    priceOverrideMinor: null,
+    stockMode: 'shared',
+    revision: 1,
+    kitchenStation: '',
+    availabilityWindows: [],
+    featured: false,
+    sortOrder: 0,
     priceMinor: 150000,
     currency: 'NGN',
     isAvailable: true,
   })),
-} as MenuItem;
+};
 function detail(item: MenuItem, outletId?: string) {
   return productDocument([item], property, outlets, 'Menu', true, outletId).sections[0].rows;
 }
@@ -55,4 +76,46 @@ it('identifies filtered and partially assigned outlets and flags missing binding
   expect(rows).toContainEqual(['Assigned outlets', 'Bar, Rooms']);
   expect(rows).toContainEqual(['Outlet · Rooms', 'Price not configured']);
   expect(rows.flat()).not.toContain('Same price at all outlets');
+});
+
+it('keeps category headings, photos and rows aligned for both export layouts', () => {
+  const members = [
+    ['D', 'Water', 'Drinks'],
+    ['A', 'Stew', 'Meals'],
+    ['C', 'Coffee', 'Drinks'],
+    ['B', 'Bread', ''],
+  ];
+  const items = members.map(
+    ([sku, name, category]) =>
+      ({
+        ...product,
+        sku,
+        baseNameI18n: { en: name },
+        category: { id: category, nameI18n: { en: category } },
+      }) as MenuItem,
+  );
+  for (const detailed of [false, true]) {
+    const report = productDocument(
+      items,
+      {
+        ...property,
+        branding: { logoUrl: 'https://example.test/api/v1/brand-assets/test/logo.png' },
+      },
+      outlets,
+      'Menu',
+      detailed,
+    );
+    expect(report.categories).toEqual([
+      { name: 'Drinks', start: 0, end: 2 },
+      { name: 'Meals', start: 2, end: 3 },
+      { name: 'Uncategorised', start: 3, end: 4 },
+    ]);
+    expect(report.logoUrl).toBe('/api/v1/brand-assets/test/logo.png');
+    expect(report.portraits.map((p) => p.sku)).toEqual(['C', 'D', 'A', 'B']);
+    expect(
+      detailed
+        ? report.sections.map((s) => s.title)
+        : report.sections[0].rows.map((r) => r[0].split('\n')[0]),
+    ).toEqual(['Coffee', 'Water', 'Stew', 'Bread']);
+  }
 });

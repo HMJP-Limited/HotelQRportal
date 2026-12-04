@@ -7,12 +7,10 @@ export function safeHttpUrl(value?: string | null) {
   }
 }
 export function productImageUrl(value?: string | null) {
-  if (value?.startsWith('/api/v1/catalog/images/')) return value;
+  const managed = (path: string) =>
+    path.startsWith('/api/v1/catalog/images/') || path.startsWith('/api/v1/brand-assets/');
+  if (value && managed(value)) return value;
   if (/^data:image\/(png|jpeg|webp);base64,/i.test(value ?? '')) return value!;
   const url = safeHttpUrl(value);
-  return url
-    ? new URL(url).pathname.startsWith('/api/v1/catalog/images/')
-      ? new URL(url).pathname
-      : url
-    : undefined;
+  return url ? (managed(new URL(url).pathname) ? new URL(url).pathname : url) : undefined;
 }
