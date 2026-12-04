@@ -165,6 +165,11 @@ export const configurationGroups = [
         'print paper templates',
       ),
       setting(
+        'settings/guest-information',
+        'Edit the room directory and house notices, choose a design and print guest information cards.',
+        'extensions WhatsApp sticker',
+      ),
+      setting(
         'settings/receipts',
         'Choose the active receipt design, paper size and POS roll margins.',
         'receipt print PDF thermal 58mm 76mm 80mm A4 A5',

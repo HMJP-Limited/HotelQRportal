@@ -118,6 +118,12 @@ export const workspaceItems: OwnerNavItem[] = [
     icon: QrCode,
     keywords: 'QR Card Designs printing artwork templates paper room table scan',
   },
+  {
+    section: 'settings/guest-information',
+    label: adminPages['settings/guest-information'],
+    icon: BookOpen,
+    keywords: 'printing hotel room directory extensions WhatsApp notices fee sticker design',
+  },
 ];
 const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'reports/library': FileText,
@@ -196,8 +202,7 @@ export const navigationGroups = [
     .filter(
       ([section]) =>
         section.startsWith(`${group.id}/`) &&
-        section !== 'access/staff' &&
-        section !== 'settings/qr-designs',
+        !workspaceItems.some((item) => item.section === section),
     )
     .map(([section, label]) => ({
       section: section as keyof typeof adminPages,

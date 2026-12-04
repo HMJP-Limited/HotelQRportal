@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { studioFixture } from './studio-fixture.js';
 import { blankGuestCard } from '../packages/contracts/src/schemas/guest-information.js';
-test('owner can edit, reorder, publish, and download the room card', async ({ page }) => {
+test('owner can edit, reorder, publish, and download the room card', async ({ page, isMobile }) => {
   await studioFixture(page);
   let card = { ...blankGuestCard(), contacts: [{ label: 'Reception', number: '101' }] },
     revision = 0;
@@ -30,7 +30,18 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
     }
     return route.fulfill({ json: { card, revision, propertyName: 'Test Hotel', currency: 'NGN' } });
   });
-  await page.goto('/settings/guest-information');
+  await page.goto('/');
+  if (isMobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: 'Hotel Super Admin navigation' });
+  const cards = nav
+    .locator('.owner-sidebar__workspace')
+    .getByRole('link', { name: 'Guest Information Cards', exact: true });
+  await expect(cards.locator('xpath=preceding-sibling::*[1]')).toHaveText('QR Code Printing');
+  await cards.click();
+  await expect(page).toHaveURL(/\/settings\/guest-information$/);
+  await expect(
+    page.getByRole('heading', { name: 'Guest information cards', level: 1 }),
+  ).toBeVisible();
   await page.getByLabel('Print design').selectOption('grand_colonnade');
   await page.getByRole('button', { name: 'Add directory entry' }).click();
   await page.getByLabel('Unit or contact').last().fill('Pool Bar');
