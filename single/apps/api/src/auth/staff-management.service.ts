@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -23,6 +24,8 @@ import sharp from 'sharp';
 import { authLookupDigest } from './auth-digest.js';
 import { hashPassword, verifyPassword } from './password.js';
 
+import { StaffInvitationMail } from './staff-invitation-mail.js';
+
 type CredentialPurpose = 'invite' | 'reset';
 
 @Injectable()
@@ -31,6 +34,7 @@ export class StaffManagementService {
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    @Inject(StaffInvitationMail) private readonly invitationMail: Pick<StaffInvitationMail, 'send'>,
   ) {}
 
   async directory(actor: StaffUserData, query: StaffDirectoryQuery) {
@@ -148,11 +152,12 @@ export class StaffManagementService {
     }
     if (existing) await this.assertCanAdministerUser(actor, existing.id);
     const now = new Date();
-    const user = await this.prisma
+    const { policy } = await readStaffTimeouts(this.prisma, input.propertyId);
+    const { user, credential } = await this.prisma
       .$transaction(async (tx) => {
         const target = existing
           ? await tx.user.update({
-              where: { id: existing.id },
+              where: { id: existing.id, status: 'invited' },
               data: {
                 propertyId: input.propertyId,
                 name: input.name,
@@ -188,16 +193,16 @@ export class StaffManagementService {
             scope: input.outletId ? 'outlet' : 'property',
           },
         });
-        return target;
+        const credential = await this.storeCredential(
+          tx,
+          target.id,
+          'invite',
+          Math.min(input.expiresInHours ?? Infinity, policy.inviteHours),
+          actor.id,
+        );
+        return { user: target, credential };
       })
       .catch(handleDirectoryAssignmentError);
-    const { policy } = await readStaffTimeouts(this.prisma, input.propertyId);
-    const credential = await this.issueCredential(
-      user.id,
-      'invite',
-      Math.min(input.expiresInHours ?? Infinity, policy.inviteHours),
-      actor.id,
-    );
     await this.audit.log({
       actorId: actor.id,
       actorType: 'staff',
@@ -212,11 +217,18 @@ export class StaffManagementService {
         expiresAt: credential.expiresAt.toISOString(),
       },
     });
+    const delivery = await this.invitationMail.send(
+      input.propertyId,
+      email,
+      user.name,
+      credential.url,
+      credential.expiresAt,
+    );
     return {
       user: { id: user.id, email: user.email, name: user.name, status: user.status },
       activationUrl: credential.url,
       expiresAt: credential.expiresAt,
-      delivery: 'manual_secure_transfer' as const,
+      delivery,
     };
   }
 
@@ -457,11 +469,14 @@ export class StaffManagementService {
       this.prisma,
       target.propertyId ?? target.roleAssignments[0]?.propertyId,
     );
-    const credential = await this.issueCredential(
-      userId,
-      'reset',
-      Math.min(expiresInHours ?? Infinity, policy.resetHours),
-      actor.id,
+    const credential = await this.prisma.$transaction((tx) =>
+      this.storeCredential(
+        tx,
+        userId,
+        'reset',
+        Math.min(expiresInHours ?? Infinity, policy.resetHours),
+        actor.id,
+      ),
     );
     await this.prisma.$transaction([
       this.prisma.staffRefreshSession.updateMany({
@@ -626,7 +641,8 @@ export class StaffManagementService {
     });
   }
 
-  private async issueCredential(
+  private async storeCredential(
+    tx: Prisma.TransactionClient,
     userId: string,
     purpose: CredentialPurpose,
     expiresInHours: number,
@@ -634,15 +650,13 @@ export class StaffManagementService {
   ) {
     const token = `hqs_${purpose}_${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(Date.now() + expiresInHours * 3_600_000);
-    await this.prisma.$transaction([
-      this.prisma.staffCredentialToken.updateMany({
-        where: { userId, purpose, consumedAt: null, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-      this.prisma.staffCredentialToken.create({
-        data: { userId, purpose, tokenHash: digest(token), expiresAt, createdBy: actorId },
-      }),
-    ]);
+    await tx.staffCredentialToken.updateMany({
+      where: { userId, purpose, consumedAt: null, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.staffCredentialToken.create({
+      data: { userId, purpose, tokenHash: digest(token), expiresAt, createdBy: actorId },
+    });
     // Keep bearer material in the URL fragment. Browsers do not send fragments to Cloudflare,
     // reverse proxies, origin access logs, or Referer headers.
     return { token, expiresAt, url: `${this.staffOrigin()}/activate#token=${token}` };

@@ -1,3 +1,7 @@
+import { StaffInvitationMail } from './staff-invitation-mail.js';
+import { NotificationCoreModule } from '../notification/notification-core.module.js';
+import { ReportMail } from '../reports/report-mail.js';
+import { ReportCrypto } from '../reports/report-storage.js';
 import { Module } from '@nestjs/common';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
@@ -21,9 +25,12 @@ import { StaffCardsService } from './staff-cards.service.js';
 import { AuthBrandingService } from './auth-branding.service.js';
 
 @Module({
-  imports: [AuditModule],
+  imports: [AuditModule, NotificationCoreModule],
   controllers: [AuthController, ScimController, StaffAuthThemeController, StaffAccessController],
   providers: [
+    StaffInvitationMail,
+    ReportMail,
+    ReportCrypto,
     AuthBrandingService,
     StaffAccessConfigService,
     StaffCardsService,

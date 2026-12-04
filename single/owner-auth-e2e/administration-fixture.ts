@@ -203,6 +203,7 @@ export async function adminFixture(page: Page, role = 'group_admin') {
       if (path.endsWith('/invitations'))
         return route.fulfill({
           json: {
+            delivery: 'email_accepted',
             activationUrl: 'https://staff.example.test/activate?token=hqs_invite_once',
             expiresAt: new Date(Date.now() + 86400000).toISOString(),
           },

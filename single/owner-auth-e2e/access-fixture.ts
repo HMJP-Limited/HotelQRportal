@@ -169,6 +169,7 @@ export async function accessFixture(page: Page) {
     if (path.endsWith('/invitations'))
       return route.fulfill({
         json: {
+          delivery: 'email_accepted',
           activationUrl: 'https://staff.example.test/activate?token=one-time-only',
           expiresAt: '2026-11-12T11:00:00Z',
         },

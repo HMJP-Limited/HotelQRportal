@@ -99,12 +99,12 @@ export function TeamPage({
     [showRole, setShowRole] = useState(false);
   const [confirmation, setConfirmation] = useState<{
     title: string;
-    operation: () => Promise<{ message: string; link?: SecureLink }>;
+    operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>;
   } | null>(null);
   const photoJob = useRef(0);
   const confirmOperation = (
     title: string,
-    operation: () => Promise<{ message: string; link?: SecureLink }>,
+    operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>,
   ) => setConfirmation({ title, operation });
 
   const signedIn = currentUser();
@@ -185,9 +185,10 @@ export function TeamPage({
     ]);
   };
   const mutation = useAccessMutation(
-    (operation: () => Promise<{ message: string; link?: SecureLink }>) => operation(),
+    (operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>) =>
+      operation(),
     async (result) => {
-      setError('');
+      setError(result.warning ?? '');
       setNotice(result.message);
       if (result.link) setSecureLink(result.link);
       await refresh();
@@ -201,26 +202,40 @@ export function TeamPage({
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     mutation.run(async () => {
-      const response = await api<{ activationUrl: string; expiresAt: string }>(
-        '/api/v1/admin/staff/invitations',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            email: String(form.get('email') ?? ''),
-            name: String(form.get('name') ?? ''),
-            employeeNumber: nullable(form.get('employeeNumber')),
-            jobTitle: nullable(form.get('jobTitle')),
-            department: nullable(form.get('department')),
-            employmentType: String(form.get('employmentType') ?? 'employee'),
-            propertyId: String(form.get('propertyId') ?? ''),
-            role: String(form.get('role') ?? ''),
-            outletId: nullable(form.get('outletId')),
-          }),
-        },
-      );
+      const email = String(form.get('email') ?? '')
+        .trim()
+        .toLowerCase();
+      const response = await api<{
+        activationUrl: string;
+        expiresAt: string;
+        delivery: 'email_accepted' | 'email_failed' | 'email_unconfirmed' | 'email_unavailable';
+      }>('/api/v1/admin/staff/invitations', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          name: String(form.get('name') ?? ''),
+          employeeNumber: nullable(form.get('employeeNumber')),
+          jobTitle: nullable(form.get('jobTitle')),
+          department: nullable(form.get('department')),
+          employmentType: String(form.get('employmentType') ?? 'employee'),
+          propertyId: String(form.get('propertyId') ?? ''),
+          role: String(form.get('role') ?? ''),
+          outletId: nullable(form.get('outletId')),
+        }),
+      });
       setShowInvite(false);
+      if (response.delivery === 'email_accepted') {
+        setSecureLink(null);
+        return { message: 'Invitation email accepted by the provider for ' + email + '.' };
+      }
       return {
-        message: 'Invitation created. Transfer the one-time link through an approved channel.',
+        message: '',
+        warning:
+          response.delivery === 'email_unavailable'
+            ? 'Invitation created. Enable and test this property’s email channel in Notification Settings, or share the link below privately.'
+            : response.delivery === 'email_unconfirmed'
+              ? 'Invitation created. The email provider did not confirm acceptance. Check Delivery History or share the link below privately.'
+              : 'Invitation created, but the email was not sent. Check Delivery History or share the link below privately.',
         link: { kind: 'invitation', url: response.activationUrl, expiresAt: response.expiresAt },
       };
     });
@@ -362,7 +377,7 @@ export function TeamPage({
         >
           <form className="staff-invite" onSubmit={invite}>
             <p className="staff-invite__hint">
-              Share the one-time link with the staff member so they can set their password.
+              We’ll email a one-time activation link to the staff member’s work address.
             </p>
             <fieldset>
               <legend>Staff details</legend>

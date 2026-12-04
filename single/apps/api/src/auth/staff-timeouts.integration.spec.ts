@@ -21,7 +21,9 @@ const mfa = new MfaService(config),
   guard = new JwtAuthGuard(db, new Reflector(), config);
 const auth = new AuthService(db, guard, mfa),
   settings = new StaffAccessConfigService(db, config, mfa);
-const staff = new StaffManagementService(db, config, new AuditService(db));
+const staff = new StaffManagementService(db, config, new AuditService(db), {
+  send: async () => 'email_unavailable',
+});
 const propertyId = randomUUID(),
   id = randomUUID(),
   actor: StaffUserData = {

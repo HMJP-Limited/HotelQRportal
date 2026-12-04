@@ -70,7 +70,9 @@ describe('production staff ID card lifecycle', () => {
     });
     encryption = new MfaService(config);
     const audit = new AuditService(prisma),
-      management = new StaffManagementService(prisma, config, audit);
+      management = new StaffManagementService(prisma, config, audit, {
+        send: async () => 'email_unavailable',
+      });
     policy = new StaffAccessConfigService(prisma, config, encryption);
     cards = new StaffCardsService(prisma, management, policy, encryption);
     const auth = new AuthService(
@@ -278,6 +280,7 @@ describe('production staff ID card lifecycle', () => {
       prisma,
       new ConfigService({ staff: { publicOrigin: 'https://staff.example.com' } }),
       new AuditService(prisma),
+      { send: async () => 'email_unavailable' },
     );
     await management.unlinkSso(
       actor,
@@ -329,6 +332,7 @@ describe('production staff ID card lifecycle', () => {
       prisma,
       new ConfigService({ staff: { publicOrigin: 'https://staff.example.com' } }),
       new AuditService(prisma),
+      { send: async () => 'email_unavailable' },
     );
     const results = await Promise.allSettled([
       management.updateStatus(actor, second.id, {

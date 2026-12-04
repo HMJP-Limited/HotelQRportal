@@ -48,7 +48,7 @@ test('QR Admin owns settings, payments, staff management and audit workspaces', 
       .violations,
   ).toEqual([]);
 });
-test('staff invitation uses a focused drawer and preserves a one-time activation link', async ({
+test('staff invitation uses a focused drawer and confirms provider acceptance', async ({
   page,
 }) => {
   const f = await adminFixture(page);
@@ -82,15 +82,37 @@ test('staff invitation uses a focused drawer and preserves a one-time activation
   await dialog.getByLabel('Work email').fill('sam@example.test');
   await dialog.getByRole('button', { name: 'Create secure invitation' }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.locator('.secure-link-notice')).toContainText(
-    'https://staff.example.test/activate?token=hqs_invite_once',
+  await expect(page.locator('.form-success[role=status]')).toContainText(
+    'Invitation email accepted by the provider for sam@example.test.',
   );
+  await expect(page.locator('.secure-link-notice')).toHaveCount(0);
   expect(f.writes.find((w) => w.path.endsWith('/invitations'))?.body).toMatchObject({
     name: 'Sam Jordan',
     email: 'sam@example.test',
     propertyId,
   });
   await fits(page);
+});
+test('unconfirmed invitation email provides a private fallback link', async ({ page }) => {
+  await adminFixture(page);
+  await page.route('**/api/v1/admin/staff/invitations', (route) =>
+    route.fulfill({
+      status: 201,
+      json: {
+        activationUrl: 'https://staff.example.test/activate#token=fallback',
+        expiresAt: '2026-12-06T09:10:00Z',
+        delivery: 'email_unconfirmed',
+      },
+    }),
+  );
+  await page.goto('/access/staff');
+  await page.getByRole('button', { name: 'Invite staff member', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Invite staff member' });
+  await dialog.getByLabel('Full name').fill('Invited tester');
+  await dialog.getByLabel('Work email').fill('invitee@example.test');
+  await dialog.getByRole('button', { name: 'Create secure invitation' }).click();
+  await expect(page.getByRole('alert')).toContainText('did not confirm acceptance');
+  await expect(page.locator('.secure-link-notice')).toContainText('#token=fallback');
 });
 test('staff ID issuance, protected download, PIN retry and revocation work in dialogs', async ({
   page,

@@ -41,9 +41,11 @@ const eventName = (id: string) =>
   NOTIFICATION_EVENTS.find((e) => e.id === id)?.name ??
   (id === 'system.sms_verification'
     ? 'SMS verification'
-    : id === 'system.email_verification'
-      ? 'Email verification'
-      : id);
+    : id === 'staff.invitation'
+      ? 'Staff invitation'
+      : id === 'system.email_verification'
+        ? 'Email verification'
+        : id);
 const channelName = (id: string) => ({ email: 'Email', sms: 'SMS', push: 'Push' })[id] ?? id;
 const statusName = (id: string) =>
   ({
@@ -725,6 +727,7 @@ export function NotificationHistoryPage({ propertyId, navigate }: Props) {
                 ...NOTIFICATION_EVENTS.map((e) => e.id),
                 'system.email_verification',
                 'system.sms_verification',
+                'staff.invitation',
               ].map((e) => (
                 <option key={e} value={e}>
                   {eventName(e)}

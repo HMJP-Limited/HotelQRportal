@@ -1,8 +1,13 @@
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { StaffDirectoryOptionsController } from '../admin/staff-directory-options.controller.js';
+import { StaffInvitationMail } from './staff-invitation-mail.js';
+import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
+import { ReportMail, ReportEmailError } from '../reports/report-mail.js';
+import { ReportCrypto } from '../reports/report-storage.js';
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { verifyPassword } from './password.js';
@@ -29,6 +34,13 @@ function actor(): StaffUserData {
 describe('production staff lifecycle', () => {
   let service: StaffManagementService;
 
+  const config = new ConfigService({
+    staff: { publicOrigin: 'https://staff.example.invalid' },
+    privacy: { encryptionKey: Buffer.alloc(32, 23).toString('base64') },
+  });
+  const audit = new AuditService(prisma);
+  const ledger = new NotificationLedgerService(prisma, new PhoneEncryptionService(config), audit);
+  const mail = new ReportMail(prisma, new ReportCrypto(config), ledger);
   beforeAll(async () => {
     await prisma.$connect();
     const [property, foreign] = await Promise.all([
@@ -52,11 +64,9 @@ describe('production staff lifecycle', () => {
     userIds.push(admin.id);
     service = new StaffManagementService(
       prisma,
-      new ConfigService({
-        hotel: { brandName: 'Lifecycle Hotel' },
-        staff: { publicOrigin: 'https://staff.example.invalid' },
-      }),
-      new AuditService(prisma),
+      config,
+      audit,
+      new StaffInvitationMail(prisma, mail, ledger),
     );
   });
 
@@ -128,6 +138,70 @@ describe('production staff lifecycle', () => {
       (await directory.list(propertyId, owner)).departments.map((row) => row.id),
     ).not.toContain(department.id);
     expect(await prisma.auditLog.count({ where: { targetId: title.id, propertyId } })).toBe(3);
+  });
+
+  it('emails only the invited address, tracks provider outcomes and keeps links out of delivery history', async () => {
+    const email = 'invitation-mail-' + marker + '@example.invalid';
+    const input = {
+      email,
+      name: 'Invited tester',
+      propertyId,
+      employmentType: 'employee',
+      role: 'runner',
+    } as const;
+    const transport = vi.spyOn(mail, 'send').mockResolvedValue('smtp-receipt');
+    try {
+      const unavailable = await service.invite(actor(), input);
+      userIds.push(unavailable.user.id);
+      expect(unavailable.delivery).toBe('email_unavailable');
+      expect(transport).not.toHaveBeenCalled();
+      await prisma.reportEmailChannel.create({
+        data: {
+          propertyId,
+          enabled: true,
+          provider: 'smtp',
+          fromEmail: 'hotel@example.invalid',
+          testedRevision: 0,
+          testedAt: new Date(),
+        },
+      });
+      const sent = await service.invite(actor(), input);
+      expect(sent.delivery).toBe('email_accepted');
+      expect(transport).toHaveBeenCalledTimes(1);
+      const [channel, recipient, subject, body, messageId] = transport.mock.calls[0];
+      expect(channel.propertyId).toBe(propertyId);
+      expect(recipient).toBe(email);
+      expect(subject).toContain('Staff lifecycle');
+      expect(body).toContain(sent.activationUrl);
+      expect(body).toContain(sent.expiresAt.toUTCString());
+      const accepted = await prisma.notificationDelivery.findFirstOrThrow({
+        where: { propertyId, event: 'staff.invitation', providerMessageId: 'smtp-receipt' },
+        include: { history: true },
+      });
+      expect(accepted.status).toBe('accepted');
+      expect(messageId).toContain(accepted.id);
+      expect(JSON.stringify(accepted)).not.toContain('hqs_invite_');
+      transport
+        .mockRejectedValueOnce(new ReportEmailError('failed'))
+        .mockRejectedValueOnce(new ReportEmailError('unknown'));
+      expect((await service.invite(actor(), input)).delivery).toBe('email_failed');
+      const ambiguous = await service.invite(actor(), input);
+      expect(ambiguous.delivery).toBe('email_unconfirmed');
+      await expect(
+        service.inspectCredential(ambiguous.activationUrl.split('#token=')[1]),
+      ).resolves.toMatchObject({ purpose: 'invite' });
+      await expect(
+        service.inspectCredential(sent.activationUrl.split('#token=')[1]),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(
+        await prisma.notificationDelivery.count({
+          where: { propertyId, event: 'staff.invitation', status: { in: ['failed', 'unknown'] } },
+        }),
+      ).toBe(2);
+    } finally {
+      transport.mockRestore();
+      await prisma.reportEmailChannel.deleteMany({ where: { propertyId } });
+    }
   });
 
   it('prevents cross-property invitation and issues only a hash-stored one-time credential', async () => {
