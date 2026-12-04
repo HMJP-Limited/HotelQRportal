@@ -151,11 +151,18 @@ function frame(style: string, colour: string) {
     '</g>'
   );
 }
+// Crop the padding on uploaded wordmarks before fitting them to the top of the printed card.
+export async function guestCardLogo(data: Uint8Array) {
+  const logo = await sharp(Buffer.from(data))
+    .trim({ threshold: 8 })
+    .resize({ width: 1000, height: 280, fit: 'inside', withoutEnlargement: true })
+    .png()
+    .toBuffer();
+  return 'data:image/png;base64,' + logo.toString('base64');
+}
+
 export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
   const [, dark, accent, style] = GUEST_CARD_DESIGNS[card.design];
-  const l = 30,
-    r = 390,
-    inkColor = '#202b29';
   const face: Face = [
     'gallery_minimal',
     'cobalt_atelier',
@@ -164,92 +171,192 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
   ].includes(card.design)
     ? 'strong'
     : 'heading';
-  const titleSize = face === 'heading' ? 31 : 25;
+  const centered = (value: string, y: number, size: number, font: Face, color: string) =>
+    ink(value, (width - advance(value, size, font)) / 2, y, size, font, color);
+  const titleSize = face === 'heading' ? 30 : 25;
   const title = lines(card.title, 350, titleSize, face);
-  const brand = lines(hotel, 350, 10, 'strong');
-  const startTitle = 22 + brand.length * 13 + 17;
-  const headHeight = startTitle + (title.length - 1) * (titleSize + 2) + 16;
+  const brand = lines(hotel, 350, 16, 'strong');
+  const brandLineHeight = Math.min(20, 82 / Math.max(1, brand.length));
+  const brandHeight = logo ? 85 : 32 + brand.length * brandLineHeight;
+  const motifStart = (width + Math.max(...title.map((s) => advance(s, titleSize, face)))) / 2 + 12;
+  const bandHeight = 19 + title.length * (titleSize + 2);
+  const bodyTop = brandHeight + bandHeight + 14;
+  const bottom = 566;
   const header =
     '<rect width="420" height="594" fill="#fffdf8"/>' +
     frame(style, accent) +
-    '<rect width="420" height="' +
-    headHeight +
+    (logo
+      ? '<image xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="' +
+        logo +
+        '" x="92" y="15" width="236" height="59" preserveAspectRatio="xMidYMid meet"/>'
+      : brand
+          .map((s, i) =>
+            centered(s, 18 + (i + 0.8) * brandLineHeight, brandLineHeight * 0.8, 'strong', dark),
+          )
+          .join('')) +
+    '<g transform="translate(0 ' +
+    brandHeight +
+    ')"><rect width="420" height="' +
+    bandHeight +
     '" fill="' +
     dark +
     '"/>' +
-    '<defs><clipPath id="masthead"><rect width="420" height="' +
-    headHeight +
-    '"/></clipPath></defs><g clip-path="url(#masthead)">' +
+    '<defs><clipPath id="title-band"><rect x="' +
+    motifStart +
+    '" width="420" height="' +
+    bandHeight +
+    '"/></clipPath></defs><g clip-path="url(#title-band)">' +
     ornaments(style, accent) +
     '</g>' +
-    brand.map((s, i) => ink(s, l, 23 + i * 13, 10, 'strong', '#fffdf8')).join('') +
     title
-      .map((s, i) => ink(s, l, startTitle + i * (titleSize + 2), titleSize, face, '#ffffff'))
+      .map((s, i) => centered(s, 10 + titleSize + i * (titleSize + 2), titleSize, face, '#ffffff'))
       .join('') +
     '<path d="M0 ' +
-    headHeight +
+    bandHeight +
     'H420" stroke="' +
     accent +
-    '" stroke-width="3"/>';
-  const content: string[] = [''];
-  let y = headHeight + 24;
-  function put(value: string) {
-    content[content.length - 1] += value;
+    '" stroke-width="2"/></g>';
+
+  const pages: string[] = [''];
+  let top = bodyTop;
+  function nextPage() {
+    pages.push('');
+    top = bodyTop;
   }
-  function page() {
-    content.push('');
-    y = headHeight + 24;
-  }
-  function section(heading: string) {
-    for (const s of lines(heading, r - l, 15, 'strong')) {
-      put(ink(s, l, y + 13, 15, 'strong', dark));
-      y += 19;
-    }
-    y += 5;
-  }
-  function rows(heading: string, entries: { left: string; right: string }[], notice: boolean) {
-    let needsHeading = true;
-    const headingHeight = lines(heading, r - l, 15, 'strong').length * 19 + 5;
-    for (const entry of entries) {
-      const size = notice ? 13 : 14;
-      const left = lines(entry.left, entry.right ? 201 : r - l - 6, size, 'body');
-      const right = lines(entry.right, 143, size, 'strong');
-      const lineCount = Math.max(left.length, right.length);
-      const leading = 19,
-        padding = 16;
-      const block = lineCount * leading + padding;
-      if (content[content.length - 1] && y + block + (needsHeading ? headingHeight : 0) > 552) {
-        page();
-        needsHeading = true;
-      }
-      if (needsHeading) {
-        section(heading);
-        needsHeading = false;
-      }
-      for (let i = 0; i < lineCount; i++) {
-        if (y + leading + padding > 552) {
-          page();
-          section(heading);
+  type Row = { label: string; value: string };
+  function renderSection(kind: 'directory' | 'notices', heading: string, entries: Row[]) {
+    if (!entries.length) return;
+    const notice = kind === 'notices';
+    const headings = lines(heading, 318, 17, 'strong');
+    const headingHeight = 19 + headings.length * 21;
+    const left = notice ? 48 : 32,
+      right = notice ? 378 : 388;
+    const size = notice ? 12.5 : 13.5;
+    const leading = 17.5,
+      rowPadding = notice ? 11 : 8,
+      endPadding = notice ? 8 : 3;
+    const rows = entries.map(({ label, value }) => {
+      const valueWidth = Math.min(145, advance(value, size, 'strong'));
+      const labelWidth = right - left - (value ? valueWidth + 19 : 0);
+      return {
+        labels: lines(label, labelWidth, size, 'body'),
+        values: lines(value, 145, size, 'strong'),
+      };
+    });
+    const sectionHeight =
+      headingHeight +
+      endPadding +
+      rows.reduce(
+        (total, row) =>
+          total + Math.max(row.labels.length, row.values.length) * leading + rowPadding,
+        0,
+      );
+    if (notice && top + sectionHeight > bottom && bodyTop + sectionHeight <= bottom) nextPage();
+    let rowIndex = 0,
+      lineOffset = 0;
+    while (rowIndex < rows.length) {
+      const first = rows[rowIndex]!;
+      const firstHeight =
+        (Math.max(first.labels.length, first.values.length) - lineOffset) * leading + rowPadding;
+      if (top > bodyTop && top + headingHeight + firstHeight + endPadding > bottom) nextPage();
+      const sectionTop = top;
+      let y = top + headingHeight,
+        body = '',
+        drewRow = false;
+      while (rowIndex < rows.length) {
+        const { labels, values } = rows[rowIndex]!;
+        const count = Math.max(labels.length, values.length);
+        const available = Math.floor((bottom - y - endPadding - rowPadding) / leading);
+        if (available <= 0 || (drewRow && count - lineOffset > available)) break;
+        const take = Math.min(count - lineOffset, available);
+        if (notice && values.length) {
+          body +=
+            '<rect x="34" y="' +
+            (y + 1) +
+            '" width="352" height="' +
+            (take * leading + rowPadding - 2) +
+            '" rx="4" fill="#ffffff" opacity=".11"/>';
+        } else if (notice && lineOffset === 0) {
+          body += '<circle cx="38" cy="' + (y + 11) + '" r="2" fill="' + accent + '"/>';
         }
-        if (left[i]) put(ink(left[i]!, l, y + 15, size, 'body', inkColor));
-        if (right[i]) put(ink(right[i]!, r, y + 15, size, 'strong', dark, true));
-        y += leading;
+        for (let i = lineOffset; i < lineOffset + take; i++) {
+          const baseline = y + 14 + (i - lineOffset) * leading;
+          if (labels[i])
+            body += ink(labels[i]!, left, baseline, size, 'body', notice ? '#ffffff' : '#202b29');
+          if (values[i])
+            body += ink(
+              values[i]!,
+              right,
+              baseline,
+              size,
+              'strong',
+              notice ? '#ffffff' : dark,
+              true,
+            );
+          if (!notice && i === count - 1 && labels[i] && values[i]) {
+            const from = left + advance(labels[i]!, size, 'body') + 8;
+            const to = right - advance(values[i]!, size, 'strong') - 8;
+            if (to > from)
+              body +=
+                '<path d="M' +
+                from +
+                ' ' +
+                (baseline - 2) +
+                'H' +
+                to +
+                '" stroke="#b3bab3" stroke-linecap="round" stroke-dasharray=".4 3.2"/>';
+          }
+        }
+        y += take * leading + rowPadding;
+        drewRow = true;
+        lineOffset += take;
+        if (lineOffset === count) {
+          rowIndex++;
+          lineOffset = 0;
+        }
       }
-      y += padding;
-      put('<path d="M30 ' + (y - 5) + 'H390" stroke="#d7d8d0" stroke-width=".7"/>');
+      const panelHeight = y - sectionTop + endPadding;
+      let panel = notice
+        ? '<rect x="23" y="' +
+          sectionTop +
+          '" width="374" height="' +
+          panelHeight +
+          '" rx="8" fill="' +
+          dark +
+          '"/>'
+        : '';
+      const textLeft = notice ? 40 : 32;
+      panel += headings
+        .map((s, i) =>
+          ink(s, textLeft, sectionTop + 22 + i * 21, 17, 'strong', notice ? '#ffffff' : dark),
+        )
+        .join('');
+      panel +=
+        '<path d="M' +
+        textLeft +
+        ' ' +
+        (sectionTop + headingHeight - 7) +
+        'H' +
+        right +
+        '" stroke="' +
+        accent +
+        '" stroke-width="1"/>';
+      pages[pages.length - 1] += '<g data-section="' + kind + '">' + panel + body + '</g>';
+      top = y + endPadding + 12;
+      if (rowIndex < rows.length) nextPage();
     }
-    if (entries.length) y += 14;
   }
-  rows(
+  renderSection(
+    'directory',
     card.directoryHeading,
-    card.contacts.map((c) => ({ left: c.label, right: c.number })),
-    false,
+    card.contacts.map((c) => ({ label: c.label, value: c.number })),
   );
-  rows(
+  renderSection(
+    'notices',
     card.noticeHeading,
     card.notices.map((n) => ({
-      left: n.text,
-      right: n.fee
+      label: n.text,
+      value: n.fee
         ? new Intl.NumberFormat('en-NG', {
             style: 'currency',
             currency: n.fee.currency,
@@ -258,24 +365,13 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
           }).format(Number(n.fee.amount))
         : '',
     })),
-    true,
   );
-  return content.map(
+  return pages.map(
     (body, i) =>
       '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="594" viewBox="0 0 420 594">' +
       header +
       body +
-      '<path d="M30 556H390" stroke="' +
-      accent +
-      '"/>' +
-      (logo
-        ? '<image xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="' +
-          logo +
-          '" x="30" y="560" width="108" height="24" preserveAspectRatio="xMinYMid meet"/>'
-        : '') +
-      (content.length > 1
-        ? ink(i + 1 + ' / ' + content.length, r, 578, 9, 'body', dark, true)
-        : '') +
+      (pages.length > 1 ? ink(i + 1 + ' / ' + pages.length, 388, 580, 9, 'body', dark, true) : '') +
       '</svg>',
   );
 }

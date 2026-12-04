@@ -16,7 +16,6 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import sharp from 'sharp';
 import { PrismaClient } from '@prisma/client';
 import type { FastifyReply } from 'fastify';
 import {
@@ -34,7 +33,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
-import { guestCardPages, exportGuestCard, paperPreview } from './artwork.js';
+import { guestCardLogo, guestCardPages, exportGuestCard, paperPreview } from './artwork.js';
 
 @Controller('api/v1/admin/properties/:id/guest-information')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -119,17 +118,8 @@ export class GuestInformationController {
       where: { propertyId_kind: { propertyId: id, kind: 'logo' } },
       select: { data: true },
     });
-    const logo = asset
-      ? await sharp(Buffer.from(asset.data))
-          .resize({ width: 540, height: 120, fit: 'inside', withoutEnlargement: true })
-          .png()
-          .toBuffer()
-      : null;
-    return guestCardPages(
-      card,
-      propertyName,
-      logo ? 'data:image/png;base64,' + logo.toString('base64') : undefined,
-    );
+    const logo = asset ? await guestCardLogo(asset.data) : undefined;
+    return guestCardPages(card, propertyName, logo);
   }
   private page(pages: string[], page: number) {
     const svg = pages[page - 1];
