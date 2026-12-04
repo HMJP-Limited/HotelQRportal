@@ -22,6 +22,40 @@ interface CredentialContext {
   };
 }
 
+function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'; label: string }) {
+  const [visible, setVisible] = useState(false);
+  const id = 'activation-' + name;
+  const action = visible ? 'Hide' : 'Show';
+  return (
+    <div className="staff-activation__password">
+      <label htmlFor={id}>{label}</label>
+      <div>
+        <input
+          id={id}
+          name={name}
+          type={visible ? 'text' : 'password'}
+          autoComplete="new-password"
+          spellCheck={false}
+          autoCapitalize="none"
+          minLength={12}
+          maxLength={256}
+          required
+        />
+        <button
+          type="button"
+          aria-controls={id}
+          aria-label={
+            action + (name === 'confirmation' ? ' password confirmation' : ' new password')
+          }
+          onClick={() => setVisible((value) => !value)}
+        >
+          {action}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ActivatePage() {
   const presentation = useAuthPresentation();
   const hash = useRouterState({ select: (state) => state.location.hash });
@@ -189,28 +223,8 @@ function ActivatePage() {
               </>
             ) : null}
 
-            <label>
-              New password
-              <input
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={256}
-                required
-              />
-            </label>
-            <label>
-              Confirm password
-              <input
-                name="confirmation"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={256}
-                required
-              />
-            </label>
+            <ActivationPassword name="password" label="New password" />
+            <ActivationPassword name="confirmation" label="Confirm password" />
             <p className="staff-activation__guidance">
               Use at least 12 characters. A memorable multi-word passphrase works well.
             </p>

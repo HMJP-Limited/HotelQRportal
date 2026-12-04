@@ -2692,6 +2692,31 @@ td > span {
   border-radius: 0.8rem;
   font-size: 1rem;
 }
+.staff-activation__password {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.staff-activation__password > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+}
+.staff-activation__password input {
+  min-width: 0;
+}
+.staff-activation__password button {
+  min-width: 3.75rem;
+  min-height: 44px;
+  padding-inline: 0.65rem;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
 .staff-activation__guidance {
   margin: 0;
   color: #737c8d;

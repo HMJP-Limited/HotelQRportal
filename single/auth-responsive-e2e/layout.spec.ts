@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expectHotelIdentity, layout, staffFixture } from './helpers.js';
 
@@ -192,6 +192,22 @@ test('staff invitation, reset, invalid link, setup and SSO states fit', async ({
   await layout(page, 'invitation');
   await page.getByLabel('New password', { exact: true }).fill('Fixture-password-123!');
   await page.getByLabel('Confirm password').fill('Fixture-password-123!');
+  const first = page.getByLabel('New password', { exact: true });
+  const confirmation = page.getByLabel('Confirm password', { exact: true });
+  await expect(first).toHaveAttribute('type', 'password');
+  await expect(confirmation).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show new password' }).click();
+  await expect(first).toHaveAttribute('type', 'text');
+  await expect(confirmation).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password confirmation' }).press('Enter');
+  await expect(confirmation).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide new password' }).click();
+  await expect(first).toHaveAttribute('type', 'password');
+  await expect(confirmation).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide password confirmation' }).click();
+  await expect(confirmation).toHaveAttribute('type', 'password');
+  await expect(first).toHaveValue('Fixture-password-123!');
+  await expect(confirmation).toHaveValue('Fixture-password-123!');
   await page.getByRole('button', { name: /Set password/ }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to the team.' })).toBeVisible();
   await layout(page, 'activation complete');
@@ -207,6 +223,10 @@ test('staff invitation, reset, invalid link, setup and SSO states fit', async ({
   );
   await page.goto('/activate#token=reset-fixture');
   await expect(page.getByRole('heading', { name: 'Choose a new password.' })).toBeVisible();
+  await expect(first).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show password confirmation' }).click();
+  await expect(confirmation).toHaveAttribute('type', 'text');
+  await expect(first).toHaveAttribute('type', 'password');
   await layout(page, 'password reset');
   await page.goto('/activate');
   await expect(page.getByRole('heading', { name: 'Ask for a new secure link.' })).toBeVisible();
