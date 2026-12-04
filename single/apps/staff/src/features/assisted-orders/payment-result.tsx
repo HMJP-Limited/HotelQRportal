@@ -12,6 +12,7 @@ export const methodNames = {
 export type Method = keyof typeof methodNames;
 export type Receipt = {
   id: string;
+  outletId: string;
   number: string;
   totalMinor: number;
   currency: string;

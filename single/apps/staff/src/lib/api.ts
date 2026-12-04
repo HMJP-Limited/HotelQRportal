@@ -174,6 +174,14 @@ function promptForStepUpCode(): Promise<string | null> {
   });
 }
 
+export async function fetchPrintPdf(path: string) {
+  const response = await apiResponse(path);
+  if (!response.headers.get('content-type')?.startsWith('application/pdf')) {
+    throw new Error('The printable document is unavailable. Try again.');
+  }
+  return response.blob();
+}
+
 export async function download(path: string, init: RequestInit = {}) {
   const response = await apiResponse(path, init);
   let blob: Blob;

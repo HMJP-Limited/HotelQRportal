@@ -20,6 +20,7 @@ import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import { connectStaffRealtime } from '../../lib/realtime.js';
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
+import { PrintOrder } from '../assisted-orders/print-order.js';
 import { AdjustmentForm, DecisionForm, ManagerDialog } from './dialogs.js';
 import { ShiftForm } from './schedule.js';
 import { AnalyticsView, ShiftReportView } from './reports.js';
@@ -1362,6 +1363,7 @@ export function ManagerPage() {
                 <dt>Elapsed at snapshot</dt>
                 <dd>{duration(activeOrder.ageSeconds)}</dd>
               </dl>
+              <PrintOrder outletId={activeOrder.outletId} reference={activeOrder.id} />
               <h3>Order items</h3>
               <ul className="manager-item-list">
                 {activeOrder.items.map((item) => (

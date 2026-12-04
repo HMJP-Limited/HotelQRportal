@@ -2,9 +2,6 @@
   display: grid;
   gap: 12px;
 }
-.assisted-cashier-workspace {
-  display: contents;
-}
 
 /* Compact is a staff workspace preference layered over the property's active theme. */
 @media screen {

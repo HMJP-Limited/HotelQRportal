@@ -281,3 +281,57 @@
     flex: none;
   }
 }
+.assisted-outlet-select {
+  margin-bottom: 1rem;
+  border-inline-start: 3px solid var(--staff-brand);
+}
+.assisted-outlet-select select {
+  max-width: 32rem;
+}
+.assisted-cashier-workspace {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+.cashier-manual li {
+  flex-wrap: wrap;
+}
+.cashier-order-identity {
+  flex: 1 1 12rem;
+}
+.cashier-balance {
+  font-variant-numeric: tabular-nums;
+}
+.order-print-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.order-print-action .ops-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.cashier-reprint {
+  align-content: start;
+}
+@container (min-width: 60rem) {
+  .assisted-cashier-workspace {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  .cashier-reprint {
+    grid-column: 1 / -1;
+    grid-template-columns: 1fr auto;
+    align-items: end;
+  }
+  .cashier-reprint > header,
+  .cashier-reprint p {
+    grid-column: 1 / -1;
+  }
+}
+@media print {
+  .dining-check-print .order-print-action {
+    display: none;
+  }
+}

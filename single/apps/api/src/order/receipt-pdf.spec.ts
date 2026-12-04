@@ -161,6 +161,27 @@ describe('receipt printing', () => {
     expect(result.status).toBe('Charged to room');
     expect(receiptSettlement('750000', context, 'NGN').status).toBe('Paid');
   });
+  it.each([true, false])(
+    'prints the correct thermal document and payment status (guest bill: %s)',
+    async (guestBill) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      try {
+        const bytes = await buildReceiptPdf(sample, 'Test Hotel', {
+          ...context,
+          synthetic: false,
+          paper: '58mm',
+          guestBill,
+          payments: guestBill ? [] : context.payments,
+        });
+        const headings = draw.mock.calls.map(([text]) => text);
+        expect(headings).toContain(guestBill ? 'GUEST BILL' : 'ORDER RECEIPT');
+        expect(headings.join(' ')).toContain(guestBill ? 'Balance outstanding' : 'Paid');
+        expect((await PDFDocument.load(bytes)).getPage(0).getWidth()).toBeCloseTo(164.41, 1);
+      } finally {
+        draw.mockRestore();
+      }
+    },
+  );
   it('produces self-contained branded A4 and compact 80 mm PDFs', async () => {
     const a4Bytes = await buildReceiptPdf(sample, 'Ternopil Dew Hotel & Suite', context);
     const rollBytes = await buildReceiptPdf(sample, 'Ternopil Dew Hotel & Suite', {

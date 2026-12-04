@@ -25,6 +25,8 @@ import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
+import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
 import { Route as ManagementBrandRouteImport } from './routes/management.brand'
 import { Route as ManagementDestinationsRouteImport } from './routes/management.destinations'
 import { Route as ManagementDishesRouteImport } from './routes/management.dishes'
@@ -126,6 +128,17 @@ const TeamRoute = TeamRouteImport.update({
   path: '/team',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AssistedOrdersCashierRoute = AssistedOrdersCashierRouteImport.update({
+  id: '/cashier',
+  path: '/cashier',
+  getParentRoute: () => AssistedOrdersRoute,
+} as any)
+const AssistedOrdersTableChecksRoute =
+  AssistedOrdersTableChecksRouteImport.update({
+    id: '/table-checks',
+    path: '/table-checks',
+    getParentRoute: () => AssistedOrdersRoute,
+  } as any)
 const ManagementBrandRoute = ManagementBrandRouteImport.update({
   id: '/management/brand',
   path: '/management/brand',
@@ -232,7 +245,7 @@ const ManagementCatalogueServicesRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
-  '/assisted-orders': typeof AssistedOrdersRoute
+  '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -246,6 +259,8 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
+  '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
@@ -270,7 +285,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
-  '/assisted-orders': typeof AssistedOrdersRoute
+  '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -284,6 +299,8 @@ export interface FileRoutesByTo {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
+  '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
@@ -309,7 +326,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
-  '/assisted-orders': typeof AssistedOrdersRoute
+  '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -323,6 +340,8 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/team': typeof TeamRoute
+  '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
+  '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
@@ -363,6 +382,8 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/assisted-orders/cashier'
+    | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
@@ -401,6 +422,8 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/assisted-orders/cashier'
+    | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
@@ -439,6 +462,8 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/team'
+    | '/assisted-orders/cashier'
+    | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
@@ -464,7 +489,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivateRoute: typeof ActivateRoute
-  AssistedOrdersRoute: typeof AssistedOrdersRoute
+  AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
   CatalogRoute: typeof CatalogRoute
   FinanceRoute: typeof FinanceRoute
@@ -614,6 +639,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/assisted-orders/cashier': {
+      id: '/assisted-orders/cashier'
+      path: '/cashier'
+      fullPath: '/assisted-orders/cashier'
+      preLoaderRoute: typeof AssistedOrdersCashierRouteImport
+      parentRoute: typeof AssistedOrdersRoute
+    }
+    '/assisted-orders/table-checks': {
+      id: '/assisted-orders/table-checks'
+      path: '/table-checks'
+      fullPath: '/assisted-orders/table-checks'
+      preLoaderRoute: typeof AssistedOrdersTableChecksRouteImport
+      parentRoute: typeof AssistedOrdersRoute
+    }
     '/management/brand': {
       id: '/management/brand'
       path: '/management/brand'
@@ -757,10 +796,24 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AssistedOrdersRouteChildren {
+  AssistedOrdersCashierRoute: typeof AssistedOrdersCashierRoute
+  AssistedOrdersTableChecksRoute: typeof AssistedOrdersTableChecksRoute
+}
+
+const AssistedOrdersRouteChildren: AssistedOrdersRouteChildren = {
+  AssistedOrdersCashierRoute: AssistedOrdersCashierRoute,
+  AssistedOrdersTableChecksRoute: AssistedOrdersTableChecksRoute,
+}
+
+const AssistedOrdersRouteWithChildren = AssistedOrdersRoute._addFileChildren(
+  AssistedOrdersRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivateRoute: ActivateRoute,
-  AssistedOrdersRoute: AssistedOrdersRoute,
+  AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
   CatalogRoute: CatalogRoute,
   FinanceRoute: FinanceRoute,

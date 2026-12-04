@@ -4,7 +4,8 @@ import { Prisma } from '@prisma/client';
 import { OrderService } from './order.service.js';
 import { OrderController } from './order.controller.js';
 import { buildReceiptPdf } from './receipt-pdf.js';
-vi.mock('./receipt-pdf.js', () => ({
+vi.mock('./receipt-pdf.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./receipt-pdf.js')>()),
   buildReceiptPdf: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
 }));
 function fixture(change: Record<string, unknown> = {}, firsMode = 'live') {
@@ -109,6 +110,55 @@ describe('receipt snapshot and issuance access', () => {
           }),
         ],
       }),
+    );
+  });
+  it('prints a scoped guest bill before payment, excluding fiscal invoice details', async () => {
+    const actor = {
+      roles: [{ role: 'front_desk', propertyId: 'hotel', outletId: 'bar' }],
+    } as never;
+    const { service, findUnique } = fixture({
+      status: 'cart_pending',
+      invoiceType: 'b2b',
+      payments: [],
+      isSynthetic: false,
+    });
+    expect((await service.getStaffOrderPrint('order-1', 'bar', actor)).fileName).toMatch(/^bill-/);
+    expect(findUnique.mock.calls[0]).toMatchObject([
+      {
+        where: {
+          id: 'order-1',
+          AND: [
+            {
+              outletId: 'bar',
+              isSynthetic: false,
+              outlet: { OR: [{ id: 'bar', propertyId: 'hotel' }] },
+            },
+          ],
+        },
+      },
+    ]);
+    expect(buildReceiptPdf).toHaveBeenLastCalledWith(
+      expect.objectContaining({ firs: null }),
+      expect.any(String),
+      expect.objectContaining({ guestBill: true }),
+    );
+    await expect(
+      fixture({ invoiceType: 'b2b' }).service.getStaffOrderPrint('order-1', 'bar', actor),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it.each([
+    { payments: fixture().order.payments },
+    { payments: [], cashCollections: [{ amountMinor: 5000 }] },
+    { payments: [], pmsPostings: [{ amountMinor: 11000 }] },
+  ])('prints recorded settlements as receipts', async (ledger) => {
+    const { service } = fixture(ledger);
+    expect(
+      (await service.getStaffOrderPrint('order-1', 'bar', { roles: [] } as never)).fileName,
+    ).toMatch(/^receipt-/);
+    expect(buildReceiptPdf).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.any(String),
+      expect.objectContaining({ guestBill: false }),
     );
   });
   it('rejects a receipt owned by another guest without invoking rendering', async () => {

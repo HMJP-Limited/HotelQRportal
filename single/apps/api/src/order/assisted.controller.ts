@@ -9,8 +9,10 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import {
   ASSISTED_ORDER_ROLES,
@@ -133,6 +135,31 @@ export class AssistedOrderController {
     return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to your order</title><main><h1>Return to your order</h1><p>You can close this tab. The staff member taking your order can check its payment status.</p></main></html>';
   }
 
+  @Get('outlets/:outletId/print/:reference')
+  async printOrder(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('reference') reference: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const order = await this.db.order.findFirst({
+      where: {
+        outletId,
+        outlet: assistedOutletScope(actor),
+        isSynthetic: false,
+        OR: [{ id: reference }, { number: reference }],
+      },
+      select: { id: true },
+    });
+    if (!order) throw new NotFoundException('Order unavailable in this outlet');
+    const pdf = await this.orders.getStaffOrderPrint(order.id, outletId, actor);
+    return reply
+      .type('application/pdf')
+      .header('Content-Disposition', `inline; filename="${pdf.fileName}"`)
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(Buffer.from(pdf.bytes));
+  }
   @Get('pending-cards')
   @Header('Cache-Control', 'private, no-store')
   async pendingCards(@CurrentUser() actor: StaffUserData) {
@@ -146,6 +173,7 @@ export class AssistedOrderController {
       select: {
         id: true,
         number: true,
+        outletId: true,
         totalMinor: true,
         currency: true,
         paymentMethod: true,

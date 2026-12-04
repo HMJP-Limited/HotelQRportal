@@ -21,7 +21,7 @@ import {
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { buildReceiptPdf, type ReceiptPaper } from './receipt-pdf.js';
+import { buildReceiptPdf, hasRecordedPayment, type ReceiptPaper } from './receipt-pdf.js';
 import {
   BrandIdentitySchema,
   DEFAULT_RECEIPT_PRINT,
@@ -487,10 +487,24 @@ export class OrderService {
     );
   }
 
+  async getStaffOrderPrint(orderId: string, outletId: string, actor: StaffUserData) {
+    return this.renderAuthorizedReceipt(
+      orderId,
+      {
+        outletId,
+        outlet: assistedOutletScope(actor),
+        isSynthetic: false,
+      },
+      undefined,
+      true,
+    );
+  }
+
   private async renderAuthorizedReceipt(
     orderId: string,
     scope: Prisma.OrderWhereInput,
     paper?: ReceiptPaper,
+    chooseBillOrReceipt = false,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
     const order = await this.prisma.$transaction(
@@ -518,19 +532,33 @@ export class OrderService {
         }),
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
-    this.assertReceiptIssuable(
-      order,
-      typeof scope.guestSessionId === 'string'
-        ? scope.guestSessionId
-        : (order?.guestSessionId ?? null),
-    );
+    if (!order) this.orderNotFound();
+    const recordedPayment =
+      chooseBillOrReceipt &&
+      (order.cashCollections?.some((entry) => entry.amountMinor > 0) ||
+        order.pmsPostings.some((entry) => entry.amountMinor > 0) ||
+        order.payments.some(
+          (entry) =>
+            entry.currency === order.currency &&
+            entry.amountMinor > 0 &&
+            hasRecordedPayment(entry.status),
+        ));
+    const guestBill = chooseBillOrReceipt && !recordedPayment;
+    if (!guestBill) {
+      this.assertReceiptIssuable(
+        order,
+        typeof scope.guestSessionId === 'string'
+          ? scope.guestSessionId
+          : (order?.guestSessionId ?? null),
+      );
+    }
     const printing = this.receiptPrintValues(order.property);
     const selectedPaper = paper ?? printing.paper;
     const receipt = this.formatOrderResponse({
       ...order,
-      firsRecords: order.firsRecords.filter(
-        (record) => record.invoiceRevision === order.financialRevision,
-      ),
+      firsRecords: guestBill
+        ? []
+        : order.firsRecords.filter((record) => record.invoiceRevision === order.financialRevision),
     });
     const brand = objectRecord(order.property.branding);
     const identity = BrandIdentitySchema.safeParse({
@@ -554,6 +582,7 @@ export class OrderService {
     }
     return {
       bytes: await buildReceiptPdf(receipt, hotel.displayName, {
+        guestBill,
         design: printing.design,
         paper: selectedPaper,
         thermalMarginMm: printing.thermalMarginMm,
@@ -642,7 +671,7 @@ export class OrderService {
           })),
         ],
       }),
-      fileName: `receipt-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
+      fileName: `${guestBill ? 'bill' : 'receipt'}-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
     };
   }
 

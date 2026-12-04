@@ -1,3 +1,5 @@
+import { Landmark } from 'lucide-react';
+import { PrintOrder } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +21,7 @@ export function ManualPayments({ outletId }: { outletId: string }) {
     [amount, setAmount] = useState(''),
     [busy, setBusy] = useState(false),
     [message, notify] = useState('');
+  const [confirmed, setConfirmed] = useState<Bill | null>(null);
   const bills = useQuery({
     queryKey: ['manual-bills', outletId, number],
     queryFn: () => api<Bill[]>(path + '?number=' + encodeURIComponent(number)),
@@ -29,9 +32,16 @@ export function ManualPayments({ outletId }: { outletId: string }) {
       b.dueMinor / 100,
     );
   return (
-    <section className="assisted-panel">
-      <h2>Confirm a manual payment</h2>
-      <p>Match the hotel’s bank credit or approved terminal receipt to the order.</p>
+    <section className="assisted-panel cashier-manual">
+      <header className="assisted-heading">
+        <span className="assisted-symbol">
+          <Landmark aria-hidden size={21} />
+        </span>
+        <div>
+          <h2>Confirm a manual payment</h2>
+          <p>Match the hotel’s bank credit or approved terminal receipt to the order.</p>
+        </div>
+      </header>
       {bill ? (
         <form
           onSubmit={async (e) => {
@@ -48,6 +58,7 @@ export function ManualPayments({ outletId }: { outletId: string }) {
                 method: 'POST',
                 body: JSON.stringify({ reference, amountMinor: bill.dueMinor }),
               });
+              setConfirmed(bill);
               notify('Payment confirmed for ' + bill.number + '.');
               select(null);
               await bills.refetch();
@@ -122,10 +133,16 @@ export function ManualPayments({ outletId }: { outletId: string }) {
             <ul>
               {bills.data.map((b) => (
                 <li key={b.id}>
-                  <strong>{b.number}</strong> · {checkoutLabels[b.method]} · {money(b)}{' '}
+                  <div className="cashier-order-identity">
+                    <strong>{b.number}</strong>
+                    <small>{checkoutLabels[b.method]}</small>
+                  </div>
+                  <strong className="cashier-balance">{money(b)}</strong>
+                  <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
                   <button
                     className="ops-button"
                     onClick={() => {
+                      setConfirmed(null);
                       select(b);
                       setAmount('');
                       setReference('');
@@ -143,6 +160,9 @@ export function ManualPayments({ outletId }: { outletId: string }) {
         </>
       )}
       {message && <p role="status">{message}</p>}
+      {confirmed && (
+        <PrintOrder outletId={outletId} reference={confirmed.id} label="Print payment receipt" />
+      )}
     </section>
   );
 }

@@ -11,14 +11,44 @@ const user = (role: string, outletId?: string): StaffIdentity => ({
 const paths = (person: StaffIdentity) => staffNavigation(person).map((item) => item.to);
 describe('staff navigation access policy', () => {
   it.each([
-    ['front_desk', ['/', '/assisted-orders', '/security']],
+    [
+      'front_desk',
+      [
+        '/',
+        '/assisted-orders',
+        '/assisted-orders/cashier',
+        '/assisted-orders/table-checks',
+        '/security',
+      ],
+    ],
     ['kitchen', ['/', '/kds', '/security']],
     ['bar', ['/', '/kds', '/security']],
-    ['waiter', ['/', '/assisted-orders', '/runner', '/security']],
+    [
+      'waiter',
+      [
+        '/',
+        '/assisted-orders',
+        '/assisted-orders/cashier',
+        '/assisted-orders/table-checks',
+        '/runner',
+        '/security',
+      ],
+    ],
     ['runner', ['/', '/runner', '/security']],
     [
       'manager',
-      ['/', '/assisted-orders', '/kds', '/runner', '/manager', '/finance', '/reports', '/security'],
+      [
+        '/',
+        '/assisted-orders',
+        '/assisted-orders/cashier',
+        '/assisted-orders/table-checks',
+        '/kds',
+        '/runner',
+        '/manager',
+        '/finance',
+        '/reports',
+        '/security',
+      ],
     ],
   ])('%s retains its existing pages', (role, expected) => {
     expect(paths(user(role as string))).toEqual(expected);
@@ -39,7 +69,15 @@ describe('staff navigation access policy', () => {
   it('combines assigned roles without treating the account as an owner', () => {
     const person = user('bar');
     person.roles.push(...user('waiter').roles);
-    expect(paths(person)).toEqual(['/', '/assisted-orders', '/kds', '/runner', '/security']);
+    expect(paths(person)).toEqual([
+      '/',
+      '/assisted-orders',
+      '/assisted-orders/cashier',
+      '/assisted-orders/table-checks',
+      '/kds',
+      '/runner',
+      '/security',
+    ]);
     expect(isHotelOwner(person)).toBe(false);
     expect(staffRoleLabel(person)).toBe('Bar team');
   });

@@ -12,6 +12,7 @@ import {
 
 export type { ReceiptPaper } from '@hotelqr/contracts';
 export interface ReceiptPrintContext {
+  guestBill?: boolean;
   paper?: ReceiptPaper;
   design?: ReceiptDesign;
   thermalMarginMm?: number;
@@ -54,6 +55,10 @@ const capturedStates = new Set([
   'refunded',
 ]);
 
+export function hasRecordedPayment(status: string) {
+  return capturedStates.has(status);
+}
+
 /** Integer arithmetic preserves all minor-unit digits; explicit currency codes print reliably. */
 export function receiptMoney(value: string, currency: string) {
   const minor = BigInt(value);
@@ -71,7 +76,7 @@ export function receiptSettlement(
   let pendingRefund = 0n;
   let refundUncertain = false;
   for (const payment of context.payments ?? []) {
-    if (payment.currency !== currency || !capturedStates.has(payment.status)) continue;
+    if (payment.currency !== currency || !hasRecordedPayment(payment.status)) continue;
     captured += BigInt(payment.amountMinor);
     if (['refund_initiating', 'refund_pending', 'refund_unknown'].includes(payment.status)) {
       refundUncertain = true;
@@ -81,9 +86,13 @@ export function receiptSettlement(
   const posted = BigInt(context.postedToRoomMinor ?? '0');
   const balance = BigInt(total) - captured + refunded - posted;
   const known = context.payments !== undefined;
-  const adjusted = ['cancelled', 'voided', 'partial_void', 'completed_with_comp'].includes(
-    orderStatus,
-  );
+  const adjusted = [
+    'expired',
+    'cancelled',
+    'voided',
+    'partial_void',
+    'completed_with_comp',
+  ].includes(orderStatus);
   // Refunds/cancellations require reconciliation; an original order total is not fresh debt.
   const showBalance = known && !adjusted && !refundUncertain && refunded === 0n;
   const status = !known
@@ -158,7 +167,8 @@ export async function buildReceiptPdf(
       .filter((c) => c >= ' ' || c === '\n')
       .map((c) => (c === '\n' || charset.has(c.codePointAt(0)!) ? c : '?'))
       .join('');
-  document.setTitle(`${propertyName} receipt ${receipt.order.number}`);
+  const documentType = context.guestBill ? 'Guest bill' : 'Order receipt';
+  document.setTitle(`${propertyName} ${documentType} ${receipt.order.number}`);
   document.setAuthor(propertyName);
   document.setCreator('HotelQR Receipt Printing');
   const paper = RECEIPT_PAPERS[context.paper ?? 'a4'];
@@ -262,7 +272,7 @@ export async function buildReceiptPdf(
         draw(line, margin, y, bold);
         y -= lineHeight;
       }
-      for (const line of wrap(`Receipt ${receipt.order.number} · continued`, content)) {
+      for (const line of wrap(`${documentType} ${receipt.order.number} · continued`, content)) {
         draw(line, margin, y, regular, size, grey);
         y -= lineHeight;
       }
@@ -459,7 +469,7 @@ export async function buildReceiptPdf(
   };
   const receiptTitle = (align: 'left' | 'center', large = true) => {
     aligned(
-      context.synthetic ? 'SAMPLE · NOT VALID FOR PAYMENT' : 'ORDER RECEIPT',
+      context.synthetic ? 'SAMPLE · NOT VALID FOR PAYMENT' : documentType.toUpperCase(),
       align,
       true,
       thermal ? 7 : 8,

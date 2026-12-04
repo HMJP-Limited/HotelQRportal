@@ -21,6 +21,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { PrintOrder } from './assisted-orders/print-order.js';
+import { staffNavigation } from '../lib/staff-navigation.js';
 import { currentUser } from '../lib/auth.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { useStaffAppearance } from '../lib/appearance.js';
@@ -118,7 +120,7 @@ export function DashboardPage() {
       .filter((r) => ['property_admin', 'manager'].includes(r.role) && !r.outletId)
       .map((r) => r.propertyId),
   );
-  const can = (...allowed: string[]) => owner || roles.some((r) => allowed.includes(r.role));
+
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
@@ -299,9 +301,11 @@ export function DashboardPage() {
           )}
           <h1>{headline}</h1>
           <p>
-            {design.layout === 'board'
-              ? 'Keep every request moving, from acceptance to delivery.'
-              : 'A clear view of your service, from first order to final delivery.'}
+            {!canReadLive && propertyId
+              ? 'Choose a workspace for your shift.'
+              : design.layout === 'board'
+                ? 'Keep every request moving, from acceptance to delivery.'
+                : 'A clear view of your service, from first order to final delivery.'}
           </p>
         </div>
         <div className="dashboard-header-actions">
@@ -783,28 +787,26 @@ export function DashboardPage() {
         </>
       )}
       {!canReadLive && !scopeLoading && !scopeError && propertyId && (
-        <section className="staff-panel">
+        <section className="daily-workspaces">
           <h2>Your daily workspaces</h2>
-          <p>Open your workspace to manage today’s service.</p>
-          <div className="dashboard-links">
-            {can('kitchen', 'bar', 'manager', 'property_admin') && (
-              <Link className="staff-primary" to="/kds">
-                Kitchen
-              </Link>
-            )}
-            {can('runner', 'waiter', 'manager') && (
-              <Link className="staff-primary" to="/runner">
-                Runner
-              </Link>
-            )}
-            {can('manager', 'property_admin') && (
-              <Link className="staff-primary" to="/manager">
-                Manager
-              </Link>
-            )}
-            <Link className="staff-primary" to="/security">
-              Account security
-            </Link>
+          <div className="daily-workspace-grid">
+            {staffNavigation(user!)
+              .filter(
+                (page) =>
+                  page.to !== '/' && (page.group === 'Operations' || page.to === '/security'),
+              )
+              .map(({ to, label, description, icon: Icon }) => (
+                <Link to={to} key={to} aria-label={label} className="daily-workspace-card">
+                  <span className="daily-workspace-icon">
+                    <Icon size={22} aria-hidden />
+                  </span>
+                  <span>
+                    <strong>{label}</strong>
+                    <small>{description}</small>
+                  </span>
+                  <ArrowUpRight size={17} aria-hidden />
+                </Link>
+              ))}
           </div>
         </section>
       )}
@@ -967,6 +969,7 @@ function OrderDetails({
             </li>
           ))}
         </ul>
+        <PrintOrder outletId={order.outletId} reference={order.id} />
         <p>Use the service board for the latest status and order actions.</p>
         <Link
           className="staff-primary"

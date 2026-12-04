@@ -530,3 +530,45 @@ html[data-staff-theme='focus_console'] .staff-overview .dashboard-layout {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.daily-workspaces h2 {
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
+}
+.daily-workspace-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.daily-workspace-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.85rem;
+  padding: 1.2rem;
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  color: var(--staff-ink);
+  background: var(--staff-paper);
+  text-decoration: none;
+}
+.daily-workspace-card:hover,
+.daily-workspace-card:focus-visible {
+  border-color: var(--staff-brand);
+}
+.daily-workspace-icon {
+  display: grid;
+  place-items: center;
+  padding: 0.6rem;
+  border-radius: 0.65rem;
+  color: var(--staff-brand);
+  background: var(--staff-subtle);
+}
+.daily-workspace-card strong,
+.daily-workspace-card small {
+  display: block;
+}
+.daily-workspace-card small {
+  margin-top: 0.35rem;
+  line-height: 1.5;
+  color: var(--staff-muted);
+}

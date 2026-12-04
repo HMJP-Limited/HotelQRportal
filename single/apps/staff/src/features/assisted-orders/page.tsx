@@ -14,6 +14,8 @@ import {
   Handshake,
   BedDouble,
 } from 'lucide-react';
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
+import { PrintOrder, PrintLookup } from './print-order.js';
 import { Folios } from '../till/folios.js';
 import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
@@ -219,11 +221,36 @@ export function AssistedOrders() {
       window.removeEventListener('offline', sync);
     };
   }, []);
-  const [view, setView] = useState('order');
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const receptionAccess = user.roles.some(
     (r) =>
       !r.outletId && ['front_desk', 'manager', 'property_admin', 'group_admin'].includes(r.role),
   );
+  const handoverAccess = user.roles.some((r) =>
+    ['manager', 'property_admin', 'group_admin'].includes(r.role),
+  );
+  const { tool } = useSearch({ from: '/assisted-orders' });
+  const view = pathname.endsWith('/cashier')
+    ? 'cash'
+    : pathname.endsWith('/table-checks')
+      ? 'checks'
+      : tool === 'handover' && handoverAccess
+        ? 'handover'
+        : tool === 'folios' && receptionAccess
+          ? 'folios'
+          : 'order';
+  function setView(next: string) {
+    void navigate({
+      to:
+        next === 'cash'
+          ? '/assisted-orders/cashier'
+          : next === 'checks'
+            ? '/assisted-orders/table-checks'
+            : '/assisted-orders',
+      search: next === 'handover' || next === 'folios' ? { tool: next } : {},
+    });
+  }
   const [outletId, setOutlet] = useState('');
   const [destination, setDestination] = useState('');
   const [checkoutId, setCheckoutId] = useState('');
@@ -244,13 +271,18 @@ export function AssistedOrders() {
   });
   const context = useQuery({
     queryKey: ['assisted-menu', user.id, outletId],
-    enabled: Boolean(outletId),
+    enabled: Boolean(outletId) && ['order', 'checks'].includes(view),
     queryFn: () => api<Context>(endpoint + '/outlets/' + outletId),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
+    enabled: view === 'order',
     queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
   });
+  useEffect(() => {
+    if (!outletId && outlets.data?.length === 1 && (view !== 'order' || outlets.data[0]?.open))
+      setOutlet(outlets.data[0]!.id);
+  }, [outlets.data, outletId, view]);
   const menu = context.data;
   const outlet = outlets.data?.find((o) => o.id === outletId);
   const item = menu?.items.find((i) => i.id === itemId);
@@ -338,7 +370,7 @@ export function AssistedOrders() {
         return;
       }
       const result = await post<Receipt>('', attempt.body);
-      setReceipt(result);
+      setReceipt({ ...result, outletId: attempt.body.outletId });
       setPlacedAt(attempt.destination);
       resetPayment();
       sessionStorage.removeItem(storage);
@@ -367,8 +399,26 @@ export function AssistedOrders() {
     <main className="staff-page ops-workspace assisted-page">
       <header className="staff-page__header">
         <div>
-          <h1>Place an order</h1>
-          <p>Take a guest’s order for outlet pickup, table service or room delivery.</p>
+          <h1>
+            {view === 'cash'
+              ? 'Cashier & payments'
+              : view === 'checks'
+                ? 'Table checks'
+                : view === 'handover'
+                  ? 'Service handover'
+                  : view === 'folios'
+                    ? 'Reception folios'
+                    : 'Place an order'}
+          </h1>
+          <p>
+            {view === 'cash'
+              ? 'Collect payments and print order bills or receipts for your outlet.'
+              : view === 'checks'
+                ? 'Manage open tables, review rounds and settle guest bills.'
+                : view === 'order'
+                  ? 'Take a guest’s order for outlet pickup, table service or room delivery.'
+                  : null}
+          </p>
         </div>
       </header>
       {!connected && (
@@ -381,9 +431,7 @@ export function AssistedOrders() {
           ['order', 'Place an order'],
           ['cash', 'Cashier & payments'],
           ['checks', 'Table checks'],
-          ...(user.roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
-            ? [['handover', 'Service handover']]
-            : []),
+          ...(handoverAccess ? [['handover', 'Service handover']] : []),
           ...(receptionAccess ? [['folios', 'Reception folios']] : []),
         ].map(([value, label]) => {
           const Icon = toolIcons[value as keyof typeof toolIcons];
@@ -402,7 +450,7 @@ export function AssistedOrders() {
         })}
       </nav>
       {view !== 'order' && view !== 'folios' && (
-        <label className="assisted-panel">
+        <label className="assisted-panel assisted-outlet-select">
           Service outlet
           <select
             value={outletId}
@@ -417,6 +465,19 @@ export function AssistedOrders() {
             ))}
           </select>
         </label>
+      )}
+      {view !== 'order' && view !== 'folios' && outlets.isError && (
+        <p role="alert">
+          Could not load outlets. <button onClick={() => void outlets.refetch()}>Retry</button>
+        </p>
+      )}
+      {view === 'checks' && outletId && context.isLoading && (
+        <LoadingSkeleton label="Loading tables…" />
+      )}
+      {view === 'checks' && outletId && context.isError && (
+        <p role="alert">
+          Could not load tables. <button onClick={() => void context.refetch()}>Retry</button>
+        </p>
       )}
       {view === 'folios' && receptionAccess && <Folios />}
       {view === 'handover' && outletId && <Handover key={outletId} outletId={outletId} />}
@@ -439,6 +500,7 @@ export function AssistedOrders() {
                 {receipt.paymentMethod === 'cash_on_delivery' ? ' · cash payment' : ''}
               </p>
               <PaymentResult key={receipt.id} order={receipt} />
+              <PrintOrder outletId={receipt.outletId} reference={receipt.id} />
               {receipt.paymentMethod.startsWith('manual_') && (
                 <button className="ops-button" onClick={() => setView('cash')}>
                   Review manual payments
@@ -863,6 +925,7 @@ export function AssistedOrders() {
         <div className="assisted-cashier-workspace">
           <ManualPayments key={'manual' + outletId} outletId={outletId} />
           <TillPanel key={outletId} outletId={outletId} />
+          <PrintLookup key={'print' + outletId} outletId={outletId} />
         </div>
       )}
       {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (

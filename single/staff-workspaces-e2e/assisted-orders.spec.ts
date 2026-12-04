@@ -102,9 +102,132 @@ for (const design of STAFF_PORTAL_THEMES) {
       await expect(page.getByRole('heading', { name: 'Confirm order' })).toBeVisible();
       await expect(page.getByText('Total due')).toBeVisible();
       await fits();
+      if (design === STAFF_PORTAL_THEMES[0]) {
+        await page.route('**/api/v1/staff/assisted-orders', (route) =>
+          route.fulfill({
+            json: {
+              id: 'placed-one',
+              number: 'PC-123',
+              currency: 'NGN',
+              totalMinor: 275000,
+              status: 'new',
+              placedBy: 'Front desk',
+              paymentMethod: 'cash_on_delivery',
+            },
+          }),
+        );
+        let printed = false;
+        await page.route(prefix + 'outlets/' + outletId + '/print/placed-one', (route) => {
+          printed = true;
+          return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
+        });
+        await page.getByRole('button', { name: 'Place order', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'Order PC-123 placed' })).toBeVisible();
+        await page.getByRole('button', { name: 'Print bill or receipt' }).click();
+        await expect.poll(() => printed).toBe(true);
+        return;
+      }
       await page.getByRole('button', { name: 'Edit order' }).click();
       await page.getByRole('button', { name: 'Remove Dish 6' }).click();
       await expect(page.getByText('Your order is empty')).toBeVisible();
     },
   );
 }
+
+test('front desk can open cashier and table checks directly, print an outstanding bill and print after confirmation', async ({
+  page,
+}) => {
+  await fixture(page, 'front_desk');
+  let paid = false;
+  const printed: boolean[] = [];
+  await page.route('**/assisted-orders/outlets', (route) =>
+    route.fulfill({
+      json: [{ id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+    }),
+  );
+  await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
+    route.fulfill({ json: { currency: 'NGN', tables: [], rooms: [], items: [] } }),
+  );
+  await page.route('**/manual-payments?*', (route) =>
+    route.fulfill({
+      json: paid
+        ? []
+        : [
+            {
+              id: 'bill-one',
+              number: 'PC-0001',
+              currency: 'NGN',
+              method: 'manual_transfer',
+              dueMinor: 150000,
+            },
+          ],
+    }),
+  );
+  await page.route('**/till?*', (route) =>
+    route.fulfill({ json: { day: null, shift: null, orders: [], currency: 'NGN' } }),
+  );
+  await page.route('**/manual-payments/bill-one/confirm', (route) => {
+    paid = true;
+    return route.fulfill({ json: {} });
+  });
+  await page.route('**/assisted-orders/outlets/' + outletId + '/print/bill-one', (route) => {
+    printed.push(paid);
+    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
+  });
+  await page.goto('/assisted-orders/table-checks');
+  await expect(page.getByRole('heading', { name: 'Table checks', level: 1 })).toBeVisible();
+  const nav = page.locator('.staff-sidebar');
+  if (await nav.isVisible()) await nav.getByRole('link', { name: 'Cashier & payments' }).click();
+  else {
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Staff navigation' })
+      .getByRole('link', { name: 'Cashier & payments' })
+      .click();
+  }
+  await expect(page).toHaveURL(/assisted-orders\/cashier$/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Cashier & payments', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Print bill', exact: true }).click();
+  await expect.poll(() => printed.slice()).toEqual([false]);
+  await page.getByRole('button', { name: 'Review payment' }).click();
+  await page.getByLabel('Amount received').fill('1500');
+  await page.getByLabel('Credited bank transaction reference').fill('TEST-0001');
+  await page.getByRole('button', { name: 'Confirm verified payment' }).click();
+  await page.getByRole('button', { name: 'Print payment receipt' }).click();
+  await expect.poll(() => printed.slice()).toEqual([false, true]);
+});
+
+test('front desk daily workspaces and cashier fit every portal design', async ({ page }) => {
+  test.setTimeout(120000);
+  await fixture(page, 'front_desk');
+  let activeTheme = STAFF_PORTAL_THEMES[0]!.id;
+  await page.route('**/api/v1/staff/appearance', (route) =>
+    route.fulfill({ json: { theme: activeTheme } }),
+  );
+  await page.route('**/assisted-orders/outlets', (route) =>
+    route.fulfill({
+      json: [{ id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+    }),
+  );
+  await page.route('**/manual-payments?*', (route) => route.fulfill({ json: [] }));
+  await page.route('**/till?*', (route) =>
+    route.fulfill({ json: { day: null, shift: null, orders: [], currency: 'NGN' } }),
+  );
+  for (const design of STAFF_PORTAL_THEMES) {
+    activeTheme = design.id;
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-staff-theme', design.id);
+    const cards = page.locator('.daily-workspace-grid');
+    await expect(cards.getByRole('link', { name: 'Table checks' })).toBeVisible();
+    await expect(cards.getByRole('link', { name: 'Kitchen' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await cards.getByRole('link', { name: 'Cashier & payments' }).click();
+    await expect(page.getByRole('heading', { name: 'Print an order document' })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+});

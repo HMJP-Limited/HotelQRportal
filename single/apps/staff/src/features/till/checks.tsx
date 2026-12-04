@@ -1,3 +1,4 @@
+import { PrintOrder } from '../assisted-orders/print-order.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -105,6 +106,7 @@ export function TableChecks({
               <p>
                 Round total {money(r.totalMinor)} · Outstanding {money(r.dueMinor)}
               </p>
+              <PrintOrder outletId={outletId} reference={r.id} />
             </div>
           ))}
           <strong>Balance due {money(due)}</strong>

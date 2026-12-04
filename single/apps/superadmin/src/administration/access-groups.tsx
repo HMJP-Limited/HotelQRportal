@@ -51,6 +51,9 @@ const views = {
     label: 'Daily operations',
     columns: [
       pageColumn('/'),
+      pageColumn('/assisted-orders'),
+      pageColumn('/assisted-orders/cashier'),
+      pageColumn('/assisted-orders/table-checks'),
       pageColumn('/kds'),
       pageColumn('/runner'),
       pageColumn('/manager'),

@@ -1,3 +1,5 @@
+import { Wallet } from 'lucide-react';
+import { PrintOrder } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -52,6 +54,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
     [received, tender] = useState(''),
     [notice, announce] = useState(''),
     [busy, working] = useState(false);
+  const [lastCollection, setLastCollection] = useState('');
   const base = '/api/v1/staff/outlets/' + outletId + '/till';
   const query = useQuery({
     queryKey: ['cashier-till', actor.id, outletId, number, cursor],
@@ -100,6 +103,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
     }
     sessionStorage.removeItem(key);
     setPending(null);
+    setLastCollection(input.orderId);
     pick('');
     apply('');
     tender('');
@@ -113,8 +117,16 @@ export function TillPanel({ outletId }: { outletId: string }) {
   }
   return (
     <section className="assisted-panel" aria-label="Cashier till">
-      <h2>Cashier till</h2>
+      <header className="assisted-heading">
+        <span className="assisted-symbol">
+          <Wallet aria-hidden size={21} />
+        </span>
+        <h2>Cashier till</h2>
+      </header>
       {notice && <p role="status">{notice}</p>}
+      {lastCollection && (
+        <PrintOrder outletId={outletId} reference={lastCollection} label="Print payment receipt" />
+      )}
       {query.isError && <p role="alert">Till unavailable. Check your connection and refresh.</p>}
       {!data && !query.isError && <LoadingSkeleton label="Loading till…" />}
       {pending && (
@@ -259,6 +271,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
                 Record refund paid · {money(bill.refundMinor)}
               </button>
             )}
+            {bill && <PrintOrder outletId={outletId} reference={bill.id} />}
             {bill && bill.dueMinor > 0 && (
               <form
                 className="assisted-editor"

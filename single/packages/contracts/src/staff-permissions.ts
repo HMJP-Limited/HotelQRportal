@@ -56,7 +56,8 @@ export const STAFF_ACCESS_GROUPS = [
     name: 'Service team',
     label: 'Service team',
     category: 'Service',
-    description: 'Use the delivery queue and record collection and delivery progress.',
+    description:
+      'Take guest orders, manage cashier payments and table checks, and record delivery progress.',
     scope: 'Assigned properties / outlets; proof uploads and delivery exceptions are restricted.',
   },
   {
@@ -65,7 +66,7 @@ export const STAFF_ACCESS_GROUPS = [
     label: 'Front desk',
     category: 'Service',
     description:
-      'Take guest orders, view service activity and manage personal account security. Additional cash-desk and table-transfer permissions exist at API level.',
+      'Take guest orders, confirm payments, print bills and receipts, and manage table checks.',
     scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
   },
 ] as const;
@@ -92,6 +93,22 @@ export const STAFF_PORTAL_PAGES = [
     label: 'Place an order',
     description: 'Take an order for a guest',
     icon: 'menu',
+    group: 'Operations',
+    roles: ASSISTED_ORDER_ROLES,
+  },
+  {
+    to: '/assisted-orders/cashier',
+    label: 'Cashier & payments',
+    description: 'Confirm payments, collect cash and print bills or receipts',
+    icon: 'finance',
+    group: 'Operations',
+    roles: ASSISTED_ORDER_ROLES,
+  },
+  {
+    to: '/assisted-orders/table-checks',
+    label: 'Table checks',
+    description: 'Review table rounds, outstanding balances and settled checks',
+    icon: 'checks',
     group: 'Operations',
     roles: ASSISTED_ORDER_ROLES,
   },
