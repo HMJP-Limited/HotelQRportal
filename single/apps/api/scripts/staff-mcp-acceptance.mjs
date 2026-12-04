@@ -1,6 +1,6 @@
 // Run only after migrating a disposable loopback database and starting a disposable Valkey.
 import assert from 'node:assert/strict';
-import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, createHmac } from 'node:crypto';
 import cookie from '@fastify/cookie';
 import { ConfigService } from '@nestjs/config';
 import { hashPassword } from '../dist/auth/password.js';
@@ -12,6 +12,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { AppModule } from '../dist/app.module.js';
 import { tenantContextMiddleware } from '../dist/prisma/tenant-context.js';
 import { JwtAuthGuard } from '../dist/auth/guards/jwt-auth.guard.js';
+import { MfaService } from '../dist/auth/mfa.service.js';
+import { ReportMail } from '../dist/reports/report-mail.js';
 import { groups } from '../dist/mcp/access.js';
 
 const url = new URL(process.env.DATABASE_URL);
@@ -19,6 +21,7 @@ assert.equal(url.hostname, '127.0.0.1');
 assert.equal(url.pathname, '/hotelqr_mcp_test');
 assert.equal(new URL(process.env.VALKEY_URL).hostname, '127.0.0.1');
 assert.equal(process.env.STAFF_MCP_ORIGIN, 'https://mcp.example.test');
+process.env.SUPERADMIN_PUBLIC_ORIGIN = 'https://qr-admin.example.test';
 const db = new PrismaClient();
 const app = await NestFactory.create(AppModule, new FastifyAdapter(), {
   logger: false,
@@ -467,6 +470,196 @@ try {
   assert.equal(
     (await call('GET', outletPath + '/checks', people.accountant.headers)).statusCode,
     403,
+  );
+  const prepareInvitation = 'prepare_staff_invitation';
+  const email = uuid() + '@example.invalid';
+  const invitation = {
+    name: 'Fixture Manager',
+    email,
+    role: 'manager',
+    outletId: null,
+    idempotencyKey: uuid(),
+  };
+  const ownerGrant = (await connect(admin, 'identity staff_invitations', null)).access_token;
+  const limitedOwner = (await connect(admin, 'identity', null)).access_token;
+  for (const token of [...Object.values(tokens), limitedOwner]) {
+    const catalogue = (await rpc(token, 'tools/list')).result.tools;
+    assert.ok(!catalogue.some((t) => t.name === prepareInvitation));
+    await denied(token, prepareInvitation, invitation);
+  }
+  await denied(ownerGrant, prepareInvitation, { ...invitation, outletId: three.id });
+  const prepared = await tool(ownerGrant, prepareInvitation, invitation);
+  const reviewPath = base + '/invitations/' + prepared.commandId;
+  assert.equal(prepared.status, 'pending');
+  assert.equal(
+    prepared.confirmationUrl,
+    process.env.SUPERADMIN_PUBLIC_ORIGIN +
+      '/access/staff-mcp?property=' +
+      hotel.id +
+      '&invitation=' +
+      prepared.commandId,
+  );
+  assert.deepEqual(prepared.preview, {
+    name: invitation.name,
+    email,
+    role: 'Shift manager',
+    property: hotel.name,
+    outlet: 'Entire property',
+  });
+  assert.equal(
+    (await tool(ownerGrant, prepareInvitation, invitation)).commandId,
+    prepared.commandId,
+  );
+  await denied(ownerGrant, prepareInvitation, { ...invitation, role: 'cashier' });
+  assert.ok(
+    success(await call('GET', base + '/invitations', admin.headers)).some(
+      (i) => i.id === prepared.commandId,
+    ),
+  );
+  assert.equal((await call('GET', reviewPath, external.headers)).statusCode, 403);
+  assert.equal((await call('GET', reviewPath, people.manager.headers)).statusCode, 403);
+  assert.equal(
+    (
+      await call('POST', '/api/v1/staff/mcp/actions/' + prepared.commandId, ownerHeaders, {
+        approve: true,
+      })
+    ).statusCode,
+    404,
+  );
+  assert.equal(
+    (await call('POST', reviewPath, ownerHeaders, { approve: true, role: 'group_admin' }))
+      .statusCode,
+    400,
+  );
+  for (const headers of [admin.headers, { ...admin.headers, 'x-step-up-token': external.step }]) {
+    const withoutProof = await call('POST', reviewPath, headers, { approve: true });
+    assert.equal(withoutProof.statusCode, 403);
+    assert.equal(withoutProof.json().error.code, 'STEP_UP_REQUIRED');
+  }
+  assert.equal(success(await call('GET', reviewPath, admin.headers)).status, 'pending');
+  const deliveries = { propertyId: hotel.id, event: 'staff.invitation' };
+  assert.equal(await db.user.count({ where: { email } }), 0);
+  assert.equal(await db.notificationDelivery.count({ where: deliveries }), 0);
+  const second = await tool(ownerGrant, prepareInvitation, {
+    ...invitation,
+    idempotencyKey: uuid(),
+  });
+  assert.equal(
+    success(
+      await call('POST', base + '/invitations/' + second.commandId, admin.headers, {
+        approve: false,
+      }),
+    ).status,
+    'declined',
+  );
+  assert.equal(
+    success(
+      await call('POST', base + '/invitations/' + second.commandId, ownerHeaders, {
+        approve: true,
+      }),
+    ).status,
+    'declined',
+  );
+  const expired = await tool(ownerGrant, prepareInvitation, {
+    ...invitation,
+    idempotencyKey: uuid(),
+  });
+  await db.mcpCommand.update({
+    where: { id: expired.commandId },
+    data: { expiresAt: new Date(0) },
+  });
+  assert.equal(
+    (
+      await call('POST', base + '/invitations/' + expired.commandId, ownerHeaders, {
+        approve: true,
+      })
+    ).statusCode,
+    409,
+  );
+  const blockedDuplicate = await tool(ownerGrant, prepareInvitation, {
+    ...invitation,
+    idempotencyKey: uuid(),
+  });
+  await db.reportEmailChannel.create({
+    data: {
+      propertyId: hotel.id,
+      enabled: true,
+      testedAt: new Date(),
+      testedRevision: 0,
+      fromEmail: 'hotel@example.invalid',
+    },
+  });
+  let sent = 0;
+  const originalMail = ReportMail.prototype.send;
+  ReportMail.prototype.send = async (_channel, to, subject, body) => {
+    assert.equal(to, email);
+    assert.ok(subject.includes(hotel.name) && body.includes('/activate#token='));
+    sent++;
+    return 'fixture-message';
+  };
+  // RFC 6238's public test seed, enrolled only in the disposable hotel.
+  const testSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  await db.user.update({
+    where: { id: admin.id },
+    data: { mfaSecret: app.get(MfaService).encrypt(testSecret) },
+  });
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const digest = createHmac('sha1', '12345678901234567890').update(counter).digest();
+  const code = String((digest.readUInt32BE(digest.at(-1) & 15) & 0x7fffffff) % 1000000).padStart(
+    6,
+    '0',
+  );
+  const fresh = success(await call('POST', '/api/v1/auth/mfa/step-up', admin.headers, { code }));
+  const approved = success(
+    await call(
+      'POST',
+      reviewPath,
+      { ...admin.headers, 'x-step-up-token': fresh.stepUpToken },
+      { approve: true },
+    ),
+  );
+  assert.equal(approved.status, 'completed');
+  assert.deepEqual(approved.result, { emailDelivery: 'email_accepted' });
+  assert.equal(
+    success(await call('POST', reviewPath, ownerHeaders, { approve: true })).status,
+    'completed',
+  );
+  const inviteReceipt = await tool(ownerGrant, 'get_command_status', {
+    commandId: prepared.commandId,
+  });
+  assert.deepEqual(inviteReceipt.result, approved.result);
+  assert.ok(
+    !/activationUrl|hqs_invite_|stepUpToken|checkoutUrl/.test(
+      JSON.stringify([inviteReceipt, approved]),
+    ),
+  );
+  assert.ok(
+    (
+      await call('POST', base + '/invitations/' + blockedDuplicate.commandId, ownerHeaders, {
+        approve: true,
+      })
+    ).statusCode >= 400,
+  );
+  await denied(ownerGrant, prepareInvitation, { ...invitation, idempotencyKey: uuid() });
+  const invited = await db.user.findUniqueOrThrow({
+    where: { email },
+    include: { roleAssignments: true },
+  });
+  assert.equal(invited.status, 'invited');
+  assert.deepEqual(
+    invited.roleAssignments.map((r) => [r.role, r.propertyId, r.outletId]),
+    [['manager', hotel.id, null]],
+  );
+  assert.equal(await db.staffCredentialToken.count({ where: { userId: invited.id } }), 1);
+  assert.equal(
+    await db.notificationDelivery.count({ where: { ...deliveries, status: 'accepted' } }),
+    1,
+  );
+  ReportMail.prototype.send = originalMail;
+  assert.equal(sent, 1);
+  console.log(
+    'Owner invitation review, MFA gate, scoped tools, expiry, decline, email handoff and replay verified.',
   );
   const draft = {
     outletId: one.id,

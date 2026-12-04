@@ -615,9 +615,10 @@ export class AdminController {
     @CurrentUser() user: StaffUserData,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
     @Body(new ZodValidationPipe(CreateStaffInvitationSchema)) body: CreateStaffInvitation,
+    @Query('createOnly') createOnly?: string,
   ) {
     this.requireStepUp(stepUpToken, user.id);
-    return this.staffManagement.invite(user, body);
+    return this.staffManagement.invite(user, body, createOnly === 'true');
   }
 
   @Patch('staff/:id/profile')

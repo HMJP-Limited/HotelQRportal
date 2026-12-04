@@ -137,7 +137,7 @@ export class StaffManagementService {
     };
   }
 
-  async invite(actor: StaffUserData, input: CreateStaffInvitation) {
+  async invite(actor: StaffUserData, input: CreateStaffInvitation, createOnly = false) {
     await this.assertPropertyScope(actor, input.propertyId);
     this.assertRoleGrant(actor, input.role);
     if (input.role === 'group_admin' && input.outletId)
@@ -148,7 +148,7 @@ export class StaffManagementService {
       where: { email },
       include: { roleAssignments: true },
     });
-    if (existing && existing.status !== 'invited') {
+    if (existing && (createOnly || existing.status !== 'invited')) {
       throw new ConflictException('A staff identity already uses this email address');
     }
     if (existing) await this.assertCanAdministerUser(actor, existing.id);

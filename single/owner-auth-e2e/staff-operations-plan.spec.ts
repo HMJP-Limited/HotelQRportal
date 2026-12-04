@@ -150,3 +150,67 @@ test('an unattended signed-in browser warns and returns to login while backgroun
   await page.clock.fastForward(120000);
   await expect(page).toHaveURL(/\/login$/);
 });
+
+test('owner reviews an MCP invitation and approves the displayed recipient with MFA', async ({
+  page,
+}) => {
+  await adminFixture(page);
+  const property = '11111111-1111-4111-8111-111111111111';
+  const id = '55555555-5555-4555-8555-555555555555';
+  const preview = {
+    name: 'Fixture Staff',
+    email: 'fixture@example.invalid',
+    role: 'Shift manager',
+    property: 'Fixture Hotel',
+    outlet: 'Entire property',
+  };
+  let status = 'pending';
+  const row = () => ({
+    id,
+    preview,
+    client: 'ChatGPT',
+    status,
+    expiresAt: new Date(Date.now() + 300000).toISOString(),
+    result: status === 'completed' ? { emailDelivery: 'email_accepted' } : null,
+  });
+  await page.route('**/superadmin/staff-mcp/*', (r) =>
+    r.fulfill({
+      json: {
+        enabled: true,
+        endpoint: 'https://mcp.example.test/mcp',
+        outlets: [],
+        groups: ['staff_invitations'],
+        roles: ['group_admin'],
+        clients: [],
+        grants: [],
+        history: [],
+      },
+    }),
+  );
+  await page.route('**/superadmin/staff-mcp/*/invitations', (r) =>
+    r.fulfill({ json: status === 'pending' ? [row()] : [] }),
+  );
+  await page.route('**/superadmin/staff-mcp/*/invitations/' + id, async (r) => {
+    if (r.request().method() === 'POST') {
+      expect(r.request().postDataJSON()).toEqual({ approve: true });
+      if (r.request().headers()['x-step-up-token'] !== 'fixture-proof')
+        return r.fulfill({ status: 403, json: { error: { code: 'STEP_UP_REQUIRED' } } });
+      status = 'completed';
+    }
+    await r.fulfill({ json: row() });
+  });
+  await page.route('**/auth/mfa/step-up', async (r) => {
+    expect(r.request().postDataJSON()).toEqual({ code: '123456' });
+    await r.fulfill({ json: { stepUpToken: 'fixture-proof' } });
+  });
+  await page.goto('/access/staff-mcp?property=' + property + '&invitation=' + id);
+  const panel = page.getByRole('region', { name: 'Staff invitation approvals' });
+  await expect(panel.getByText(preview.email)).toBeVisible();
+  await panel.getByRole('button', { name: 'Approve with MFA and send invitation' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Confirm your identity' });
+  await expect(dialog).toBeVisible();
+  expect(status).toBe('pending');
+  await dialog.getByLabel('Authenticator or recovery code').fill('123456');
+  await dialog.getByRole('button', { name: 'Verify and continue' }).click();
+  await expect(panel.getByRole('status')).toContainText('email provider accepted');
+});

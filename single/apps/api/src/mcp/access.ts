@@ -19,6 +19,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 export const groups = [
   'identity',
+  'staff_invitations',
   'orders',
   'ordering',
   'kitchen',

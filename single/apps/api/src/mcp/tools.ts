@@ -7,6 +7,8 @@ import {
   CASHIER_ROLES,
   requiresCashier,
   CreateStaffShiftSchema,
+  CreateStaffInvitationSchema,
+  STAFF_ACCESS_GROUPS,
   ProductWorkspaceUpdateSchema,
   TransferOrderTableSchema,
   MergeTablesSchema,
@@ -312,6 +314,48 @@ function write<S extends z.ZodType>(
     prepare: (c, i) => fn(c, schema.parse(i)),
   });
 }
+export const invitationTool = 'prepare_staff_invitation';
+write(
+  invitationTool,
+  'staff_invitations',
+  ['group_admin'],
+  'Prepare a new staff invitation for owner review in QR Admin. Specify the exact email, role and outlet (null for the entire property). Approval with MFA sends the invitation email.',
+  CreateStaffInvitationSchema.pick({ name: true, email: true, role: true })
+    .extend({ outletId: id.nullable() })
+    .strict(),
+  async (c, input) => {
+    if (input.role === 'group_admin' && input.outletId)
+      throw new BadRequestException('Hotel owners require entire-property scope.');
+    const existing = await c.db.user.findUnique({
+      where: { email: input.email },
+      select: { id: true },
+    });
+    if (existing)
+      throw new BadRequestException(
+        'This email cannot receive a new invitation. Review Staff Management.',
+      );
+    const property = await c.db.property.findUniqueOrThrow({
+      where: { id: c.property },
+      select: { name: true },
+    });
+    const outlet = input.outletId ? await c.outlet(input.outletId) : null;
+    return {
+      method: 'POST',
+      path: 'admin/staff/invitations?createOnly=true',
+      body: { ...input, propertyId: c.property },
+      preview: {
+        name: input.name,
+        email: input.email,
+        role: STAFF_ACCESS_GROUPS.find((r) => r.role === input.role)!.name,
+        property: property.name,
+        outlet: outlet
+          ? (outlet.nameI18n as Record<string, string>).en || outlet.id
+          : 'Entire property',
+      },
+    };
+  },
+  true,
+);
 read(
   'get_my_scope',
   'identity',

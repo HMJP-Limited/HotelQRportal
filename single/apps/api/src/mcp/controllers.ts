@@ -34,6 +34,7 @@ import {
   origin,
   resource,
 } from './access.js';
+import { invitationTool } from './tools.js';
 import { McpRuntime } from './runtime.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -223,6 +224,7 @@ export class McpStaffController {
 @Roles('group_admin')
 export class McpAdminController {
   constructor(
+    private runtime: McpRuntime,
     private access: McpAccessService,
     private auth: AuthService,
   ) {}
@@ -234,6 +236,47 @@ export class McpAdminController {
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to manage MCP access' },
       });
+  }
+  @Get('invitations')
+  async pendingInvitations(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.owner(actor, propertyId);
+    return this.access.db.mcpCommand.findMany({
+      where: {
+        propertyId,
+        userId: actor.id,
+        tool: invitationTool,
+        status: 'pending',
+        expiresAt: { gt: new Date() },
+        grant: { revokedAt: null, expiresAt: { gt: new Date() }, client: { enabled: true } },
+      },
+      select: { id: true, preview: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+  @Get('invitations/:id')
+  async reviewInvitation(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.owner(actor, p);
+    return this.runtime.review(actor, id, p);
+  }
+  @Post('invitations/:id')
+  async decideInvitation(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(z.object({ approve: z.boolean() }).strict()))
+    body: { approve: boolean },
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    await this.owner(actor, p, body.approve, step);
+    return this.runtime.decide(actor, id, body.approve, step, p);
   }
   @Get() async state(
     @CurrentUser() actor: StaffUserData,

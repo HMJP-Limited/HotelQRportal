@@ -1,19 +1,26 @@
 type Portal = 'owner' | 'staff';
 const key = (portal: Portal) => `hotelqr.${portal}.report-return`;
 
-/** Restrict authentication return targets to canonical, same-portal report links. */
+/** Restrict authentication return targets to canonical, same-portal report and owner invitation links. */
 export function canonicalReportLink(portal: Portal, target: string): string | null {
   const path = portal === 'owner' ? '/reports/library' : '/reports';
   if (!target.startsWith('/') || target.startsWith('//')) return null;
   try {
     const url = new URL(target, 'https://report.invalid');
-    const id = url.searchParams.get('report');
+    const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
     if (
-      url.origin !== 'https://report.invalid' ||
-      url.pathname !== path ||
-      !id ||
-      !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)
-    )
+      portal === 'owner' &&
+      url.origin === 'https://report.invalid' &&
+      url.pathname === '/access/staff-mcp'
+    ) {
+      const property = url.searchParams.get('property'),
+        invitation = url.searchParams.get('invitation');
+      return property && invitation && uuid.test(property) && uuid.test(invitation)
+        ? '/access/staff-mcp?property=' + property + '&invitation=' + invitation
+        : null;
+    }
+    const id = url.searchParams.get('report');
+    if (url.origin !== 'https://report.invalid' || url.pathname !== path || !id || !uuid.test(id))
       return null;
     return `${path}?report=${id}`;
   } catch {

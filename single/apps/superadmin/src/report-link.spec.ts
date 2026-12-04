@@ -28,6 +28,13 @@ describe('report notification sign-in destinations', () => {
       expect(canonicalReportLink('owner', target)).toBeNull();
     }
   });
+  it('returns an owner to the exact invitation and property after login', () => {
+    const link = '/access/staff-mcp?property=' + id + '&invitation=' + id;
+    expect(canonicalReportLink('owner', link + '&extra=discard')).toBe(link);
+    expect(canonicalReportLink('staff', link)).toBeNull();
+    expect(canonicalReportLink('owner', 'https://other.invalid' + link)).toBeNull();
+    expect(canonicalReportLink('owner', link.replace('invitation=', 'invalid='))).toBeNull();
+  });
   it('retains each portal independently and consumes the link once', () => {
     const values = new Map<string, string>();
     const location = { pathname: '/reports/library', search: `?report=${id}` };

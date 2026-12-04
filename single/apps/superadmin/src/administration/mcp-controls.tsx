@@ -1,3 +1,4 @@
+import { McpInvitations } from './mcp-invitations.js';
 import { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
@@ -213,6 +214,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
           </button>
         )}
       </section>
+      <McpInvitations base={base} />
       <section className="staff-panel ops-plan">
         <h2>Approved clients</h2>
         <div className="mcp-registration-layout">
@@ -319,7 +321,10 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                 </div>
                 <Choices
                   title="Tool groups"
-                  options={data.groups.map((id) => ({ id, name: id }))}
+                  options={data.groups.map((id) => ({
+                    id,
+                    name: id === 'staff_invitations' ? 'Staff invitations' : id,
+                  }))}
                   value={groups}
                   change={setGroups}
                 />

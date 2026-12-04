@@ -22,7 +22,7 @@ import {
 import { McpAccessService, digest, resource, type McpAccess } from './access.js';
 import { ServiceCallService } from '../service/service.service.js';
 import { OrderService } from '../order/order.service.js';
-import { ToolContext, toolsFor, McpAttachment } from './tools.js';
+import { ToolContext, toolsFor, invitationTool, McpAttachment } from './tools.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { currentCorrelationId } from '../telemetry/correlation.js';
@@ -42,16 +42,22 @@ function canonical(value: unknown): string {
   );
 }
 function actionable(command: McpCommand) {
+  const pending = command.status === 'pending' && command.expiresAt > new Date();
+  const confirmationUrl = !pending
+    ? undefined
+    : command.tool === invitationTool
+      ? new URL(
+          '/access/staff-mcp?property=' + command.propertyId + '&invitation=' + command.id,
+          process.env.SUPERADMIN_PUBLIC_ORIGIN,
+        ).href
+      : new URL('/?mcp_action=' + command.id, process.env.STAFF_PUBLIC_ORIGIN).href;
   return {
     commandId: command.id,
     status:
       command.status === 'pending' && command.expiresAt <= new Date() ? 'expired' : command.status,
     expiresAt: command.expiresAt,
     result: command.result,
-    confirmationUrl:
-      command.status === 'pending'
-        ? new URL('/?mcp_action=' + command.id, process.env.STAFF_PUBLIC_ORIGIN).href
-        : undefined,
+    confirmationUrl,
   };
 }
 const promptCatalog = [
@@ -121,7 +127,7 @@ export class McpRuntime {
         });
         return {
           ...actionable(row),
-          ...(row.status === 'completed'
+          ...(row.status === 'completed' && row.tool !== invitationTool
             ? { delivery: await this.access.actionLinks(row.id) }
             : {}),
         };
@@ -173,9 +179,15 @@ export class McpRuntime {
       }
     });
   }
-  async inspect(actor: StaffUserData, id: string) {
+  async inspect(actor: StaffUserData, id: string, invitationProperty?: string) {
     const cmd = await this.access.db.mcpCommand.findFirst({
-      where: { id, userId: actor.id },
+      where: {
+        id,
+        userId: actor.id,
+        ...(invitationProperty
+          ? { propertyId: invitationProperty, tool: invitationTool }
+          : { tool: { not: invitationTool } }),
+      },
       include: { grant: true },
     });
     if (!cmd) throw new NotFoundException('Action unavailable');
@@ -184,8 +196,8 @@ export class McpRuntime {
     if (!tool) throw new ForbiddenException('Permission changed');
     return { cmd, access, tool };
   }
-  async review(actor: StaffUserData, id: string) {
-    const { cmd, access } = await this.inspect(actor, id);
+  async review(actor: StaffUserData, id: string, invitationProperty?: string) {
+    const { cmd, access } = await this.inspect(actor, id, invitationProperty);
     return {
       ...actionable(cmd),
       client: access.client.name,
@@ -194,16 +206,22 @@ export class McpRuntime {
       preview: cmd.preview,
     };
   }
-  async decide(actor: StaffUserData, id: string, approve: boolean, step?: string) {
-    const { cmd, access, tool } = await this.inspect(actor, id);
+  async decide(
+    actor: StaffUserData,
+    id: string,
+    approve: boolean,
+    step?: string,
+    invitationProperty?: string,
+  ) {
+    const { cmd, access, tool } = await this.inspect(actor, id, invitationProperty);
     if (cmd.status !== 'pending') return actionable(cmd);
     if (!approve) {
-      await this.access.db.mcpCommand.updateMany({
+      const changed = await this.access.db.mcpCommand.updateMany({
         where: { id, status: 'pending' },
         data: { status: 'declined' },
       });
-      await this.audit(access, tool.name, 'declined', id);
-      return this.review(actor, id);
+      if (changed.count) await this.audit(access, tool.name, 'declined', id);
+      return this.review(actor, id, invitationProperty);
     }
     const ctx = this.ctx(access, cmd.key, step);
     const input = cmd.input as Record<string, unknown>;
@@ -242,25 +260,36 @@ export class McpRuntime {
           ['checkoutUrl', 'proofId', 'requiredHeaders', 'uploadUrl', 'expiresAt'].includes(k),
         ),
       );
-      if (Object.keys(transient).length) await this.access.cacheActionLinks(id, transient);
-      const result = Object.fromEntries(
-        Object.entries(nativeResult ?? {}).filter(
-          ([k, v]) =>
-            [
-              'id',
-              'number',
-              'status',
-              'revision',
-              'currency',
-              'totalMinor',
-              'folioPosted',
-              'amountMinor',
-              'success',
-              'queued',
-              'paymentMethod',
-            ].includes(k) && typeof v !== 'object',
-        ),
-      );
+      if (tool.name !== invitationTool && Object.keys(transient).length)
+        await this.access.cacheActionLinks(id, transient);
+      const result =
+        tool.name === invitationTool
+          ? {
+              emailDelivery:
+                nativeResult &&
+                'delivery' in nativeResult &&
+                typeof nativeResult.delivery === 'string'
+                  ? nativeResult.delivery
+                  : 'email_unconfirmed',
+            }
+          : Object.fromEntries(
+              Object.entries(nativeResult ?? {}).filter(
+                ([k, v]) =>
+                  [
+                    'id',
+                    'number',
+                    'status',
+                    'revision',
+                    'currency',
+                    'totalMinor',
+                    'folioPosted',
+                    'amountMinor',
+                    'success',
+                    'queued',
+                    'paymentMethod',
+                  ].includes(k) && typeof v !== 'object',
+              ),
+            );
       const saved = await this.access.db.mcpCommand.update({
         where: { id },
         data: { status: 'completed', result: json(result) },

@@ -720,8 +720,11 @@ function HotelCommandCenter({
       ),
     refetchInterval: 30_000,
   });
-  const [requestedPropertyId, setPropertyId] = useState(() =>
-    readOwnerPropertyHint(identity.id, identity.roles[0]?.propertyId ?? ''),
+  const [requestedPropertyId, setPropertyId] = useState(
+    () =>
+      (window.location.pathname === '/access/staff-mcp' &&
+        new URLSearchParams(location.search).get('property')) ||
+      readOwnerPropertyHint(identity.id, identity.roles[0]?.propertyId ?? ''),
   );
   const propertyId = overview.data
     ? (overview.data.properties.find((p) => p.id === requestedPropertyId)?.id ??
