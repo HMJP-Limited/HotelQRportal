@@ -83,7 +83,9 @@ test('staff profile drawer protects an unsaved draft and can remove a portrait',
   await page.goto('/access/staff');
   await tab(page, 'Edit staff profile');
   const drawer = page.getByRole('dialog');
-  await drawer.getByLabel('Department', { exact: true }).fill('Front office');
+  await drawer
+    .getByRole('combobox', { name: 'Department', exact: true })
+    .selectOption('Front office');
   page.once('dialog', (dialog) => dialog.dismiss());
   await page.keyboard.press('Escape');
   await expect(drawer).toBeVisible();
@@ -470,4 +472,50 @@ test('staff, audit and erasure drawers fit phones, tablets and short landscape s
     }
   }
   expect(f.attempts).toHaveLength(0);
+});
+
+test('manage directory entries and select the saved job title on an invitation', async ({
+  page,
+}) => {
+  await accessFixture(page);
+  const departments = [{ id: 'desk', name: 'Front office', _count: { users: 1 } }];
+  const jobTitles: typeof departments = [];
+  await page.route(/\/staff-directory-options(?:\/|$)/, async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') return route.fulfill({ json: { departments, jobTitles } });
+    const id = 'test-title';
+    if (req.method() === 'POST')
+      jobTitles.push({ id, name: req.postDataJSON().name, _count: { users: 0 } });
+    if (req.method() === 'PATCH') jobTitles[0].name = req.postDataJSON().name;
+    if (req.method() === 'DELETE') jobTitles.pop();
+    return route.fulfill({ json: { id } });
+  });
+  await page.goto('/access/staff');
+  await tab(page, 'Departments and job titles');
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByRole('button', { name: 'Delete Front office' })).toBeDisabled();
+  await drawer.getByRole('combobox', { name: 'Directory', exact: true }).selectOption('jobTitles');
+  await tab(page, 'Add job title');
+  await drawer.getByLabel('New job title').fill('Butler');
+  await tab(page, 'Save job title');
+  await tab(page, 'Rename Butler');
+  await drawer.getByLabel('Rename job title').fill('Lead butler');
+  await tab(page, 'Save job title');
+  await expect(drawer.getByRole('button', { name: 'Rename Lead butler' })).toBeVisible();
+  expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await tab(page, 'Close panel');
+  await tab(page, 'Invite staff member');
+  await drawer
+    .getByRole('combobox', { name: 'Job title', exact: true })
+    .selectOption('Lead butler');
+  await expect(drawer.getByRole('combobox', { name: 'Job title', exact: true })).toHaveValue(
+    'Lead butler',
+  );
+  page.once('dialog', (d) => d.accept());
+  await tab(page, 'Close panel');
+  await tab(page, 'Departments and job titles');
+  await drawer.getByRole('combobox', { name: 'Directory', exact: true }).selectOption('jobTitles');
+  await tab(page, 'Delete Lead butler');
+  await tab(page, 'Confirm deletion');
+  await expect(drawer.getByText('No entries yet.')).toBeVisible();
 });

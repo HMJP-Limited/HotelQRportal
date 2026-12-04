@@ -9,7 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient, type Prisma } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import type {
   CreateStaffInvitation,
   StaffDirectoryQuery,
@@ -49,6 +49,12 @@ export class StaffManagementService {
           ],
         },
         { OR: [{ propertyId: null }, { propertyId: { in: visiblePropertyIds } }] },
+        {
+          OR: [
+            { staffDirectoryPropertyId: null },
+            { staffDirectoryPropertyId: { in: visiblePropertyIds } },
+          ],
+        },
         { roleAssignments: { none: { propertyId: { notIn: visiblePropertyIds } } } },
       ],
     };
@@ -84,6 +90,7 @@ export class StaffManagementService {
           propertyId: true,
           email: true,
           name: true,
+          staffDirectoryPropertyId: true,
           employeeNumber: true,
           jobTitle: true,
           department: true,
@@ -104,7 +111,7 @@ export class StaffManagementService {
             include: {
               property: { select: { id: true, name: true } },
             },
-            orderBy: { createdAt: 'asc' },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           },
           _count: { select: { passkeys: true, badges: true } },
         },
@@ -141,47 +148,49 @@ export class StaffManagementService {
     }
     if (existing) await this.assertCanAdministerUser(actor, existing.id);
     const now = new Date();
-    const user = await this.prisma.$transaction(async (tx) => {
-      const target = existing
-        ? await tx.user.update({
-            where: { id: existing.id },
-            data: {
-              propertyId: input.propertyId,
-              name: input.name,
-              employeeNumber: input.employeeNumber ?? null,
-              jobTitle: input.jobTitle ?? null,
-              department: input.department ?? null,
-              employmentType: input.employmentType,
-              invitedAt: now,
-            },
-          })
-        : await tx.user.create({
-            data: {
-              propertyId: input.propertyId,
-              email,
-              name: input.name,
-              employeeNumber: input.employeeNumber ?? null,
-              jobTitle: input.jobTitle ?? null,
-              department: input.department ?? null,
-              employmentType: input.employmentType,
-              status: 'invited',
-              invitedAt: now,
-            },
-          });
-      // Reissuing an unaccepted invitation replaces the initial grant instead of accumulating
-      // stale privileges from earlier drafts.
-      if (existing) await tx.roleAssignment.deleteMany({ where: { userId: target.id } });
-      await tx.roleAssignment.create({
-        data: {
-          userId: target.id,
-          propertyId: input.propertyId,
-          role: input.role,
-          outletId: input.outletId ?? null,
-          scope: input.outletId ? 'outlet' : 'property',
-        },
-      });
-      return target;
-    });
+    const user = await this.prisma
+      .$transaction(async (tx) => {
+        const target = existing
+          ? await tx.user.update({
+              where: { id: existing.id },
+              data: {
+                propertyId: input.propertyId,
+                name: input.name,
+                employeeNumber: input.employeeNumber ?? null,
+                jobTitle: input.jobTitle ?? null,
+                department: input.department ?? null,
+                employmentType: input.employmentType,
+                invitedAt: now,
+              },
+            })
+          : await tx.user.create({
+              data: {
+                propertyId: input.propertyId,
+                email,
+                name: input.name,
+                employeeNumber: input.employeeNumber ?? null,
+                jobTitle: input.jobTitle ?? null,
+                department: input.department ?? null,
+                employmentType: input.employmentType,
+                status: 'invited',
+                invitedAt: now,
+              },
+            });
+        // Reissuing an unaccepted invitation replaces the initial grant instead of accumulating
+        // stale privileges from earlier drafts.
+        if (existing) await tx.roleAssignment.deleteMany({ where: { userId: target.id } });
+        await tx.roleAssignment.create({
+          data: {
+            userId: target.id,
+            propertyId: input.propertyId,
+            role: input.role,
+            outletId: input.outletId ?? null,
+            scope: input.outletId ? 'outlet' : 'property',
+          },
+        });
+        return target;
+      })
+      .catch(handleDirectoryAssignmentError);
     const { policy } = await readStaffTimeouts(this.prisma, input.propertyId);
     const credential = await this.issueCredential(
       user.id,
@@ -309,26 +318,28 @@ export class StaffManagementService {
         throw new BadRequestException('Upload a valid JPEG or PNG staff portrait');
       }
     }
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...input,
-        employeeNumber: input.employeeNumber === undefined ? undefined : input.employeeNumber,
-        jobTitle: input.jobTitle === undefined ? undefined : input.jobTitle,
-        department: input.department === undefined ? undefined : input.department,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        employeeNumber: true,
-        jobTitle: true,
-        department: true,
-        employmentType: true,
-        status: true,
-        updatedAt: true,
-      },
-    });
+    const updated = await this.prisma.user
+      .update({
+        where: { id: userId },
+        data: {
+          ...input,
+          employeeNumber: input.employeeNumber === undefined ? undefined : input.employeeNumber,
+          jobTitle: input.jobTitle === undefined ? undefined : input.jobTitle,
+          department: input.department === undefined ? undefined : input.department,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          employeeNumber: true,
+          jobTitle: true,
+          department: true,
+          employmentType: true,
+          status: true,
+          updatedAt: true,
+        },
+      })
+      .catch(handleDirectoryAssignmentError);
     await this.audit.log({
       actorId: actor.id,
       actorType: 'staff',
@@ -700,7 +711,7 @@ export class StaffManagementService {
     if (!outlet) throw new BadRequestException('Role outlet must belong to the selected property');
   }
 
-  private async assertPropertyScope(actor: StaffUserData, propertyId: string) {
+  async assertPropertyScope(actor: StaffUserData, propertyId: string) {
     const visible = await this.visiblePropertyIds(actor);
     if (!visible.includes(propertyId)) {
       throw new ForbiddenException('The property is outside your administration scope');
@@ -716,6 +727,7 @@ export class StaffManagementService {
     const visible = await this.visiblePropertyIds(actor);
     const targetProperties = new Set([
       ...(target.propertyId ? [target.propertyId] : []),
+      ...(target.staffDirectoryPropertyId ? [target.staffDirectoryPropertyId] : []),
       ...target.roleAssignments.map((role) => role.propertyId),
     ]);
     if (!targetProperties.size || [...targetProperties].some((id) => !visible.includes(id))) {
@@ -787,4 +799,13 @@ export class StaffManagementService {
 
 function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function handleDirectoryAssignmentError(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+    throw new ConflictException(
+      'A selected profile or assignment option is no longer available for this property. Refresh the directory and choose again.',
+    );
+  }
+  throw error;
 }

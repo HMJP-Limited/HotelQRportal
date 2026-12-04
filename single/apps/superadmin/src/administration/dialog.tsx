@@ -5,16 +5,19 @@ export function AdminDialog({
   close,
   busy = false,
   drawer = false,
+  dirty: controlledDirty,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   busy?: boolean;
   drawer?: boolean;
+  dirty?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     id = useId();
-  const [dirty, setDirty] = useState(false);
+  const [formDirty, setDirty] = useState(false);
+  const dirty = controlledDirty ?? formDirty;
   const dismiss = () => {
     if (!busy && (!dirty || window.confirm('Discard unsaved changes in this panel?'))) close();
   };

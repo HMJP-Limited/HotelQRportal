@@ -23,6 +23,8 @@ const directPropertyModels = new Set([
   'SmsChannelConfig',
   'ReportWebhookReceipt',
   'StaffAccessConfig',
+  'StaffDepartment',
+  'StaffJobTitle',
   'ReservationHandoff',
   'Outlet',
   'Room',

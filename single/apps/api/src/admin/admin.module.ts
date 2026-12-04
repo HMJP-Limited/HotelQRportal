@@ -1,3 +1,4 @@
+import { StaffDirectoryOptionsController } from './staff-directory-options.controller.js';
 import { StoreController } from '../catalog/store.controller.js';
 import { Module } from '@nestjs/common';
 import { AdminController } from './admin.controller.js';
@@ -26,6 +27,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
 @Module({
   imports: [AuthModule, AuditModule],
   controllers: [
+    StaffDirectoryOptionsController,
     AdminController,
     CatalogController,
     StoreController,

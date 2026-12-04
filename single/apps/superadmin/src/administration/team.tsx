@@ -1,3 +1,8 @@
+import {
+  StaffClassificationFields,
+  StaffDirectoryOptionsDialog,
+  useStaffDirectoryOptions,
+} from './staff-directory-options.js';
 import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
 import {
   AccessPage,
@@ -46,6 +51,7 @@ interface StaffRecord {
   email: string;
   name: string;
   employeeNumber: string | null;
+  staffDirectoryPropertyId?: string | null;
   jobTitle: string | null;
   department: string | null;
   employmentType: string;
@@ -110,6 +116,7 @@ export function TeamPage({
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [manageOptions, setManageOptions] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [secureLink, setSecureLink] = useState<SecureLink | null>(null);
   const [notice, setNotice] = useState('');
@@ -157,6 +164,14 @@ export function TeamPage({
   const selectedProperty = properties.data?.find((property) => property.id === propertyId);
   const roleProperty = properties.data?.find((property) => property.id === rolePropertyId);
 
+  const directoryProperty =
+    showProfile && selected
+      ? (selected.propertyId ??
+        selected.staffDirectoryPropertyId ??
+        selected.roleAssignments[0]?.propertyId ??
+        propertyId)
+      : propertyId;
+  const options = useStaffDirectoryOptions(directoryProperty);
   const sessions = useQuery({
     queryKey: ['managed-staff-sessions', selectedId],
     queryFn: () => api<StaffSession[]>(`/api/v1/admin/staff/${selectedId}/sessions`),
@@ -167,6 +182,7 @@ export function TeamPage({
     await Promise.all([
       client.invalidateQueries({ queryKey: ['staff-directory-management'] }),
       client.invalidateQueries({ queryKey: ['managed-staff-sessions'] }),
+      client.invalidateQueries({ queryKey: ['staff-directory-options'] }),
       client.invalidateQueries({ queryKey: ['admin-users-for-badges'] }),
     ]);
   };
@@ -303,19 +319,37 @@ export function TeamPage({
           <h2>Staff Management</h2>
           <p>Use the directory to select a person and manage a focused task.</p>
         </div>
-        <button
-          type="button"
-          disabled={mutation.isPending}
-          onClick={() => {
-            setError('');
-            mutation.reset();
-            setShowInvite(true);
-          }}
-        >
-          Invite staff member
-        </button>
+        <div className="employment-directory-actions">
+          <button
+            type="button"
+            disabled={mutation.isPending}
+            onClick={() => {
+              setError('');
+              mutation.reset();
+              setShowInvite(true);
+            }}
+          >
+            Invite staff member
+          </button>
+          <button
+            type="button"
+            className="team-secondary"
+            disabled={!selectedProperty || mutation.isPending}
+            onClick={() => setManageOptions(true)}
+          >
+            Departments and job titles
+          </button>
+        </div>
       </div>
 
+      {manageOptions && (
+        <StaffDirectoryOptionsDialog
+          key={propertyId}
+          propertyId={propertyId}
+          propertyName={selectedProperty?.name}
+          close={() => setManageOptions(false)}
+        />
+      )}
       {notice ? (
         <p className="form-success" role="status">
           {notice}
@@ -356,14 +390,15 @@ export function TeamPage({
                   Employee number
                   <input name="employeeNumber" maxLength={80} />
                 </label>
-                <label>
-                  Job title
-                  <input name="jobTitle" maxLength={120} />
-                </label>
-                <label>
-                  Department
-                  <input name="department" maxLength={120} />
-                </label>
+                <StaffClassificationFields key={propertyId} options={options.data} />
+                {options.isError && (
+                  <p role="alert">
+                    Department and job title choices could not load.{' '}
+                    <button type="button" onClick={() => void options.refetch()}>
+                      Retry
+                    </button>
+                  </p>
+                )}
                 <label>
                   Employment type
                   <select
@@ -433,7 +468,9 @@ export function TeamPage({
               <button
                 type="submit"
                 className="team-primary"
-                disabled={mutation.isPending || !selectedProperty}
+                disabled={
+                  mutation.isPending || !selectedProperty || !options.data || options.isError
+                }
               >
                 Create secure invitation
               </button>
@@ -866,14 +903,24 @@ export function TeamPage({
                               defaultValue={selected.employeeNumber ?? ''}
                             />
                           </label>
-                          <label>
-                            Job title
-                            <input name="jobTitle" defaultValue={selected.jobTitle ?? ''} />
-                          </label>
-                          <label>
-                            Department
-                            <input name="department" defaultValue={selected.department ?? ''} />
-                          </label>
+                          {options.data ? (
+                            <StaffClassificationFields
+                              options={options.data}
+                              department={selected.department}
+                              jobTitle={selected.jobTitle}
+                            />
+                          ) : (
+                            <p role="status">
+                              {options.isError
+                                ? 'Department and job title choices could not load.'
+                                : 'Loading department and job title choices…'}{' '}
+                              {options.isError && (
+                                <button type="button" onClick={() => void options.refetch()}>
+                                  Retry
+                                </button>
+                              )}
+                            </p>
+                          )}
                           <label>
                             Employment type
                             <select
@@ -934,7 +981,10 @@ export function TeamPage({
                           <button type="button" onClick={() => setPhoto(null)}>
                             Remove portrait
                           </button>
-                          <button className="team-secondary" disabled={mutation.isPending}>
+                          <button
+                            className="team-secondary"
+                            disabled={mutation.isPending || !options.data || options.isError}
+                          >
                             Save profile
                           </button>
                         </div>

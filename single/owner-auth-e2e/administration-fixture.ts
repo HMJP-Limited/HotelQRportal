@@ -234,6 +234,17 @@ export async function adminFixture(page: Page, role = 'group_admin') {
       return route.fulfill({ json: cards });
     if (path.endsWith(`/staff-access/properties/${propertyId}`))
       return route.fulfill({ json: access });
+    if (path.endsWith('/staff-directory-options'))
+      return route.fulfill({
+        json: {
+          departments: ['Front office', 'Guest services'].map((name) => ({
+            id: name,
+            name,
+            _count: { users: name === 'Guest services' ? 1 : 0 },
+          })),
+          jobTitles: [{ id: 'associate', name: 'Front desk associate', _count: { users: 1 } }],
+        },
+      });
     if (path.endsWith('/admin/staff'))
       return route.fulfill({
         json: {

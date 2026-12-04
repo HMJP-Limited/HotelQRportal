@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { StaffDirectoryOptionsController } from '../admin/staff-directory-options.controller.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { verifyPassword } from './password.js';
@@ -57,6 +58,76 @@ describe('production staff lifecycle', () => {
       }),
       new AuditService(prisma),
     );
+  });
+
+  it('manages property-specific classifications and protects assignments throughout the staff lifecycle', async () => {
+    const directory = new StaffDirectoryOptionsController(prisma, service);
+    const owner = actor();
+    const defaults = await directory.list(propertyId, owner);
+    expect(defaults.departments.map((row) => row.name)).toContain('Housekeeping');
+    expect(defaults.jobTitles.map((row) => row.name)).toContain('Executive chef');
+    await expect(directory.list(foreignPropertyId, owner)).rejects.toMatchObject({ status: 403 });
+
+    const department = await directory.create(
+      propertyId,
+      'departments',
+      { name: 'Butler services' },
+      owner,
+    );
+    const title = await directory.create(propertyId, 'jobTitles', { name: 'Head butler' }, owner);
+    await expect(
+      directory.create(propertyId, 'jobTitles', { name: 'head butler' }, owner),
+    ).rejects.toMatchObject({ status: 409 });
+    const foreign = await prisma.staffDepartment.findFirstOrThrow({
+      where: { propertyId: foreignPropertyId },
+    });
+    await expect(
+      directory.remove(propertyId, 'departments', foreign.id, owner),
+    ).rejects.toMatchObject({ status: 404 });
+    const invitation = await service.invite(owner, {
+      propertyId,
+      name: 'Test butler',
+      email: 'butler-' + marker + '@example.invalid',
+      role: 'runner',
+      employmentType: 'employee',
+      department: department.name,
+      jobTitle: title.name,
+    });
+    const id = invitation.user.id;
+    userIds.push(id);
+    for (const status of ['invited', 'active', 'suspended', 'inactive']) {
+      await prisma.user.update({ where: { id }, data: { status } });
+      await expect(
+        directory.remove(propertyId, 'departments', department.id, owner),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        directory.remove(propertyId, 'jobTitles', title.id, owner),
+      ).rejects.toMatchObject({ status: 409 });
+    }
+    await directory.rename(
+      propertyId,
+      'departments',
+      department.id,
+      { name: 'Butler team' },
+      owner,
+    );
+    await directory.rename(propertyId, 'jobTitles', title.id, { name: 'Lead butler' }, owner);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      department: 'Butler team',
+      jobTitle: 'Lead butler',
+    });
+    const options = await directory.list(propertyId, owner);
+    expect(options.jobTitles.find((row) => row.id === title.id)?._count.users).toBe(1);
+    await expect(
+      service.updateProfile(owner, id, { department: 'Unknown department' }),
+    ).rejects.toMatchObject({ status: 409 });
+    await service.updateProfile(owner, id, { department: 'Guest services', jobTitle: null });
+    await directory.remove(propertyId, 'departments', department.id, owner);
+    await directory.remove(propertyId, 'jobTitles', title.id, owner);
+    expect(
+      (await directory.list(propertyId, owner)).departments.map((row) => row.id),
+    ).not.toContain(department.id);
+    expect(await prisma.auditLog.count({ where: { targetId: title.id, propertyId } })).toBe(3);
   });
 
   it('prevents cross-property invitation and issues only a hash-stored one-time credential', async () => {

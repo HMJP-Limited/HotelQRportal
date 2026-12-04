@@ -10,6 +10,8 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  staffDepartments StaffDepartment[]
+  staffJobTitles StaffJobTitle[]
   notificationTemplates NotificationTemplate[]
   notificationRules NotificationRule[]
   notificationEvents NotificationEvent[]
@@ -320,7 +322,35 @@ model QrToken {
 
 // ─── Staff ───
 
+model StaffDepartment {
+  id         String   @id @default(uuid())
+  propertyId String
+  name       String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  users      User[]
+
+  @@unique([propertyId, name])
+  @@map("staff_departments")
+}
+
+model StaffJobTitle {
+  id         String   @id @default(uuid())
+  propertyId String
+  name       String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  users      User[]
+
+  @@unique([propertyId, name])
+  @@map("staff_job_titles")
+}
+
 model User {
+  staffDirectoryPropertyId String?
+  assignedDepartment StaffDepartment? @relation(fields: [staffDirectoryPropertyId, department], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)
+  assignedJobTitle StaffJobTitle? @relation(fields: [staffDirectoryPropertyId, jobTitle], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)
+  @@index([staffDirectoryPropertyId, department])
+  @@index([staffDirectoryPropertyId, jobTitle])
+
   reportRecipients ReportRecipient[]
   reportNotifications ReportNotification[]
   id                  String    @id @default(uuid())

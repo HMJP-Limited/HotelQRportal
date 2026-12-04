@@ -1025,3 +1025,40 @@
     width: 100%;
   }
 }
+
+.employment-directory,
+.employment-directory__editor {
+  display: grid;
+  gap: 1rem;
+}
+.employment-directory ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.employment-directory li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding-block: 0.7rem;
+  border-bottom: 1px solid var(--staff-line);
+}
+.employment-directory li strong {
+  overflow-wrap: anywhere;
+}
+.employment-directory li small {
+  display: block;
+  color: var(--staff-muted);
+}
+.employment-directory-actions,
+.employment-directory li > div:last-child,
+.employment-directory__editor > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.employment-directory > button {
+  justify-self: start;
+}
