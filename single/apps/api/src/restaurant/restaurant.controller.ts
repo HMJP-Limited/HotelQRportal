@@ -84,7 +84,7 @@ export class RestaurantStaffController {
   constructor(private readonly tables: TableOperationsService) {}
 
   @Post('orders/:id/table-transfer')
-  @Roles('waiter', 'front_desk', 'manager', 'property_admin', 'group_admin')
+  @Roles('cashier', 'waiter', 'front_desk', 'manager', 'property_admin', 'group_admin')
   transferOrder(
     @Param('id') orderId: string,
     @Body(new ZodValidationPipe(TransferOrderTableSchema)) body: TransferOrderTable,

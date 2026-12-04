@@ -26,13 +26,20 @@ describe('RolesGuard outlet scope', () => {
     const db = {
       outlet: { findUnique: vi.fn().mockResolvedValue({ id: 'dining', propertyId: 'hotel' }) },
     } as unknown as PrismaClient;
-    const guard = new RolesGuard(reflector('waiter'), db);
+    const guard = new RolesGuard(reflector('cashier'), db);
     const result = guard.canActivate(
       context({
         routeOptions: { url: '/api/v1/staff/outlets/:outletId/checks/:id/rounds/:orderId/pay' },
         params: { outletId: 'dining', id: 'check', orderId: 'round' },
         body: { roomId: 'room' },
-        user: { id: 'server', roles: [{ role: 'waiter', propertyId: 'hotel', outletId }] },
+        user: {
+          id: 'server',
+          roles: [
+            { role: 'cashier', propertyId: 'hotel', outletId },
+            { role: 'waiter', propertyId: 'hotel', outletId: 'dining' },
+            { role: 'group_admin', propertyId: 'hotel' },
+          ],
+        },
       }),
     );
     if (permitted) await expect(result).resolves.toBe(true);

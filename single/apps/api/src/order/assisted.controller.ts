@@ -53,6 +53,7 @@ export class AssistedOrderController {
         id: true,
         nameI18n: true,
         isAcceptingOrders: true,
+        propertyId: true,
         property: { select: { name: true } },
       },
       orderBy: { id: 'asc' },
@@ -62,6 +63,7 @@ export class AssistedOrderController {
         id: outlet.id,
         name: String((outlet.nameI18n as Record<string, string>)?.en || 'Outlet'),
         property: outlet.property.name,
+        propertyId: outlet.propertyId,
         open: outlet.isAcceptingOrders,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));

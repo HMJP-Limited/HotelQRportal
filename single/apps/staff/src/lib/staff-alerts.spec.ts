@@ -99,7 +99,6 @@ describe('staff navigation permissions', () => {
     expect(staffNavigation(identity('front_desk')).map((i) => i.to)).toEqual([
       '/',
       '/assisted-orders',
-      '/assisted-orders/cashier',
       '/assisted-orders/table-checks',
       '/security',
     ]);

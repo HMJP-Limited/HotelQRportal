@@ -17,15 +17,23 @@ test('compares page and action access, opens group details, and downloads the fu
     page.getByRole('heading', { name: 'Staff Access Groups', exact: true }),
   ).toBeVisible();
   const table = page.getByRole('table');
-  await expect(table.getByRole('row')).toHaveCount(9);
+  await expect(table.getByRole('row')).toHaveCount(1 + STAFF_ACCESS_GROUPS.length);
   const owner = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Hotel owner access details' }) });
   const front = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
-  expect(await owner.locator('td').allTextContents()).toEqual(Array(7).fill('Allowed'));
+  expect(await owner.locator('td').allTextContents()).toEqual([
+    'Allowed',
+    'Allowed',
+    'Restricted',
+    ...Array(7).fill('Allowed'),
+  ]);
   expect(await front.locator('td').allTextContents()).toEqual([
+    'Allowed',
+    'Allowed',
+    'Restricted',
     'Allowed',
     'Restricted',
     'Restricted',
@@ -42,7 +50,7 @@ test('compares page and action access, opens group details, and downloads the fu
   const bar = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Bar team access details' }) });
-  expect((await bar.locator('td').allTextContents()).slice(0, 2)).toEqual([
+  expect((await bar.locator('td').allTextContents()).slice(1, 3)).toEqual([
     'Restricted',
     'Allowed',
   ]);

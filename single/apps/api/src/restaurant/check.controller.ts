@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { CASHIER_ROLES, ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -54,10 +54,10 @@ export class CheckController {
     private readonly policy: AssistedPaymentPolicy,
     private readonly rooms: RoomChargeService,
   ) {}
-  private async scope(id: string, actor: StaffUserData) {
+  private async scope(id: string, actor: StaffUserData, cashierOnly = false) {
     if (
       !(await this.db.outlet.findFirst({
-        where: { id, ...assistedOutletScope(actor) },
+        where: { id, ...assistedOutletScope(actor, cashierOnly) },
         select: { id: true },
       }))
     )
@@ -134,6 +134,7 @@ export class CheckController {
     });
   }
   @Post(':id/rounds/:orderId/pay')
+  @Roles(...CASHIER_ROLES)
   async pay(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -141,7 +142,7 @@ export class CheckController {
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(part)) input: z.infer<typeof part>,
   ) {
-    await this.scope(outletId, actor);
+    await this.scope(outletId, actor, true);
     const order = await this.db.order.findFirst({
       where: {
         id: orderId,

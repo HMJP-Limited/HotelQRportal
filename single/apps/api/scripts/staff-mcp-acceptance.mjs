@@ -86,6 +86,8 @@ try {
     'runner',
     'waiter',
     'front_desk',
+    'accountant',
+    'cashier',
   ];
   async function user(role, propertyId, outletId) {
     const u = await db.user.create({
@@ -284,7 +286,11 @@ try {
       callback,
     );
     assert.equal(t.scope, 'identity orders');
-    const before = (await tool(t.access_token, 'list_orders', { outletId: one.id })).items;
+    const before =
+      role === 'accountant'
+        ? []
+        : (await tool(t.access_token, 'list_orders', { outletId: one.id })).items;
+    if (role === 'accountant') await denied(t.access_token, 'list_orders', { outletId: one.id });
     assert.ok(before.every((o) => o.id !== otherOutlet.id && o.id !== otherHotel.id));
     await denied(t.access_token, 'get_order', { outletId: two.id, orderId: otherOutlet.id });
     assert.ok(
@@ -338,7 +344,7 @@ try {
   );
   assert.equal((await call('GET', '/mcp', bearer(refreshed.access_token))).statusCode, 401);
   console.log(
-    'Dynamic registration, staff password sign-in, both ChatGPT callbacks, eight scoped roles, refresh and revocation passed.',
+    'Dynamic registration, staff password sign-in, both ChatGPT callbacks, ten scoped roles, refresh and revocation passed.',
   );
   const tokens = {};
   for (const role of roles) {
@@ -359,9 +365,33 @@ try {
     );
     assert.equal(
       names.includes('place_assisted_order'),
-      ['waiter', 'front_desk', 'manager', 'property_admin', 'group_admin'].includes(role),
+      ['cashier', 'waiter', 'front_desk', 'manager', 'property_admin', 'group_admin'].includes(
+        role,
+      ),
       role,
     );
+    assert.equal(names.includes('confirm_collection'), role === 'cashier', role);
+    assert.equal(names.includes('apply_check_split'), role === 'cashier', role);
+    if (role === 'accountant') {
+      assert.ok(names.includes('get_finance_summary'));
+      await denied(token, 'list_orders', { outletId: one.id });
+      assert.ok(
+        names.every((n) =>
+          [
+            'get_my_scope',
+            'list_outlets',
+            'get_command_status',
+            'get_finance_summary',
+            'submit_expense',
+            'prepare_closeout',
+            'list_business_days',
+            'close_business_day',
+          ].includes(n),
+        ),
+        names.join(','),
+      );
+      continue;
+    }
     const visible = (await tool(token, 'list_orders', { outletId: one.id })).items;
     const ids = visible.map((o) => o.id);
     assert.ok(!ids.includes(otherOutlet.id) && !ids.includes(otherHotel.id));
@@ -394,6 +424,50 @@ try {
         ' fixture orders; foreign orders and outlets denied.',
     );
   }
+  const outletPath = '/api/v1/staff/outlets/' + one.id;
+  const manual = await order(one, 'placed');
+  await db.order.update({ where: { id: manual.id }, data: { paymentMethod: 'manual_pos' } });
+  const confirm = outletPath + '/manual-payments/' + manual.id + '/confirm';
+  const proof = { amountMinor: 10000, reference: 'TEST-' + uuid() };
+  for (const role of roles.filter((r) => r !== 'cashier')) {
+    assert.equal((await call('POST', confirm, people[role].headers, proof)).statusCode, 403, role);
+  }
+  assert.equal(
+    (await call('POST', confirm.replace(one.id, two.id), people.cashier.headers, proof)).statusCode,
+    403,
+  );
+  success(await call('POST', confirm, people.cashier.headers, proof));
+  assert.equal(await db.payment.count({ where: { orderId: manual.id, status: 'captured' } }), 1);
+  assert.equal((await call('GET', outletPath + '/till', people.waiter.headers)).statusCode, 403);
+  success(await call('GET', outletPath + '/checks', people.waiter.headers));
+  const workspace = success(
+    await call('GET', '/api/v1/admin/finance/workspace', people.accountant.headers),
+  );
+  assert.deepEqual(
+    workspace.outlets.map((o) => o.id),
+    [one.id],
+  );
+  success(
+    await call(
+      'GET',
+      '/api/v1/admin/finance/report?' +
+        new URLSearchParams({
+          propertyId: hotel.id,
+          outletId: one.id,
+          from: '2026-01-01',
+          to: '2026-01-02',
+        }),
+      people.accountant.headers,
+    ),
+  );
+  assert.equal(
+    (await call('GET', '/api/v1/admin/finance/workspace', people.cashier.headers)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call('GET', outletPath + '/checks', people.accountant.headers)).statusCode,
+    403,
+  );
   const draft = {
     outletId: one.id,
     destination: { kind: 'pickup' },

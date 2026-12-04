@@ -45,10 +45,20 @@ import { FinanceService } from './finance.service.js';
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
 
+  @Get('workspace')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
+  workspace(@CurrentUser() actor: StaffUserData) {
+    return this.finance.workspace(actor);
+  }
+
   @Get('expense-categories')
-  @Roles('manager', 'property_admin', 'group_admin')
-  categories(@Query('propertyId') propertyId: string, @CurrentUser() actor: StaffUserData) {
-    return this.finance.listCategories(propertyId, actor);
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
+  categories(
+    @Query('propertyId') propertyId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('outletId') outletId?: string,
+  ) {
+    return this.finance.listCategories(propertyId, actor, outletId);
   }
 
   @Post('expense-categories')
@@ -71,9 +81,13 @@ export class FinanceController {
   }
 
   @Get('suppliers')
-  @Roles('manager', 'property_admin', 'group_admin')
-  suppliers(@Query('propertyId') propertyId: string, @CurrentUser() actor: StaffUserData) {
-    return this.finance.listSuppliers(propertyId, actor);
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
+  suppliers(
+    @Query('propertyId') propertyId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('outletId') outletId?: string,
+  ) {
+    return this.finance.listSuppliers(propertyId, actor, outletId);
   }
 
   @Post('suppliers')
@@ -96,7 +110,7 @@ export class FinanceController {
   }
 
   @Get('expenses')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   expenses(
     @Query(new ZodValidationPipe(ExpenseRangeSchema)) query: ExpenseRange,
     @CurrentUser() actor: StaffUserData,
@@ -105,7 +119,7 @@ export class FinanceController {
   }
 
   @Post('expenses')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   createExpense(
     @Body(new ZodValidationPipe(CreateExpenseSchema)) body: CreateExpense,
     @CurrentUser() actor: StaffUserData,
@@ -114,7 +128,7 @@ export class FinanceController {
   }
 
   @Put('expenses/:id')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   updateExpense(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(UpdateExpenseSchema)) body: UpdateExpense,
@@ -124,7 +138,7 @@ export class FinanceController {
   }
 
   @Post('expenses/:id/submit')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   submitExpense(@Param('id') id: string, @CurrentUser() actor: StaffUserData) {
     return this.finance.submitExpense(id, actor);
   }
@@ -140,9 +154,13 @@ export class FinanceController {
   }
 
   @Get('recurring-expenses')
-  @Roles('manager', 'property_admin', 'group_admin')
-  recurring(@Query('propertyId') propertyId: string, @CurrentUser() actor: StaffUserData) {
-    return this.finance.listRecurring(propertyId, actor);
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
+  recurring(
+    @Query('propertyId') propertyId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('outletId') outletId?: string,
+  ) {
+    return this.finance.listRecurring(propertyId, actor, outletId);
   }
 
   @Post('recurring-expenses')
@@ -175,9 +193,13 @@ export class FinanceController {
   }
 
   @Get('budgets')
-  @Roles('manager', 'property_admin', 'group_admin')
-  budgets(@Query('propertyId') propertyId: string, @CurrentUser() actor: StaffUserData) {
-    return this.finance.listBudgets(propertyId, actor);
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
+  budgets(
+    @Query('propertyId') propertyId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('outletId') outletId?: string,
+  ) {
+    return this.finance.listBudgets(propertyId, actor, outletId);
   }
 
   @Post('budgets')
@@ -200,7 +222,7 @@ export class FinanceController {
   }
 
   @Get('report')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   report(
     @Query(new ZodValidationPipe(ExpenseRangeSchema)) query: ExpenseRange,
     @CurrentUser() actor: StaffUserData,
@@ -209,7 +231,7 @@ export class FinanceController {
   }
 
   @Get('business-days')
-  @Roles('front_desk', 'waiter', 'manager', 'property_admin', 'group_admin')
+  @Roles('front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin')
   businessDays(
     @Query(new ZodValidationPipe(BusinessDayQuerySchema)) query: BusinessDayQuery,
     @CurrentUser() actor: StaffUserData,
@@ -218,7 +240,7 @@ export class FinanceController {
   }
 
   @Post('business-days/open')
-  @Roles('front_desk', 'manager', 'property_admin', 'group_admin')
+  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
   openDay(
     @Body(new ZodValidationPipe(OpenBusinessDaySchema)) body: OpenBusinessDay,
     @CurrentUser() actor: StaffUserData,
@@ -227,7 +249,7 @@ export class FinanceController {
   }
 
   @Post('business-days/:id/movements')
-  @Roles('front_desk', 'manager', 'property_admin', 'group_admin')
+  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
   addMovement(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(CreateCashMovementSchema)) body: CreateCashMovement,
@@ -237,13 +259,13 @@ export class FinanceController {
   }
 
   @Get('business-days/:id/close-preview')
-  @Roles('front_desk', 'manager', 'property_admin', 'group_admin')
+  @Roles('front_desk', 'accountant', 'manager', 'property_admin', 'group_admin')
   closePreview(@Param('id') id: string, @CurrentUser() actor: StaffUserData) {
     return this.finance.businessDaySummary(id, actor);
   }
 
   @Post('business-days/:id/close')
-  @Roles('manager', 'property_admin', 'group_admin')
+  @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   closeDay(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(CloseBusinessDaySchema)) body: CloseBusinessDay,

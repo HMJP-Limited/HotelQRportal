@@ -228,6 +228,7 @@ export async function fixture(page: Page, role = 'group_admin') {
     else if (path.endsWith('/appearance')) body = { theme: 'slate_operations' };
     else if (path.endsWith('/shifts')) body = { timeZone: property.timeZone, shifts: [] };
     else if (path.endsWith('/live')) body = { propertyId, totalInFlight: 0, activeOrders: [] };
+    else if (path.endsWith('/finance/workspace')) body = { properties: [property], outlets };
     else if (path.endsWith('/properties'))
       body = [
         property,

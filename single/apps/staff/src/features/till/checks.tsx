@@ -18,6 +18,7 @@ type Check = {
   }[];
 };
 export function TableChecks({
+  canSettle,
   outletId,
   tables,
   currency,
@@ -25,6 +26,7 @@ export function TableChecks({
   card,
   transfer,
 }: {
+  canSettle: boolean;
   outletId: string;
   tables: { id: string; label: string }[];
   currency: string;
@@ -112,7 +114,8 @@ export function TableChecks({
           <strong>Balance due {money(due)}</strong>
         </article>
       )}
-      {current &&
+      {canSettle &&
+        current &&
         current.rounds.some((r) => r.dueMinor > 0 && r.paymentMethod === 'cash_on_delivery') &&
         (card || rooms.length > 0) && (
           <CheckPayment

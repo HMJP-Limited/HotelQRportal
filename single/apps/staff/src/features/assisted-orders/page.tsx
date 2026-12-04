@@ -38,7 +38,7 @@ const toolIcons = {
 } as const;
 const perPage = 6;
 const endpoint = '/api/v1/staff/assisted-orders';
-type Outlet = { id: string; name: string; property: string; open: boolean };
+type Outlet = { propertyId: string; id: string; name: string; property: string; open: boolean };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 type Item = {
   id: string;
@@ -202,6 +202,12 @@ function ItemEditor({
 export function AssistedOrders() {
   const client = useQueryClient();
   const user = currentUser()!;
+  const cashierRoles = user.roles.filter((r) => r.role === 'cashier');
+  const canSettle = (outlet?: Outlet) =>
+    !!outlet &&
+    cashierRoles.some(
+      (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outlet.id),
+    );
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
@@ -429,7 +435,7 @@ export function AssistedOrders() {
       <nav className="assisted-tabs" aria-label="Staff ordering tools">
         {[
           ['order', 'Place an order'],
-          ['cash', 'Cashier & payments'],
+          ...(cashierRoles.length ? [['cash', 'Cashier & payments']] : []),
           ['checks', 'Table checks'],
           ...(handoverAccess ? [['handover', 'Service handover']] : []),
           ...(receptionAccess ? [['folios', 'Reception folios']] : []),
@@ -458,11 +464,13 @@ export function AssistedOrders() {
             onChange={(e) => chooseOutlet(e.target.value)}
           >
             <option value="">Select outlet</option>
-            {outlets.data?.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
+            {outlets.data
+              ?.filter((o) => view !== 'cash' || canSettle(o))
+              .map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
           </select>
         </label>
       )}
@@ -501,16 +509,18 @@ export function AssistedOrders() {
               </p>
               <PaymentResult key={receipt.id} order={receipt} />
               <PrintOrder outletId={receipt.outletId} reference={receipt.id} />
-              {receipt.paymentMethod.startsWith('manual_') && (
-                <button className="ops-button" onClick={() => setView('cash')}>
-                  Review manual payments
-                </button>
-              )}
-              {receipt.paymentMethod === 'cash_on_delivery' && (
-                <button className="ops-button is-primary" onClick={() => setView('cash')}>
-                  Collect cash
-                </button>
-              )}
+              {canSettle(outlets.data?.find((o) => o.id === receipt.outletId)) &&
+                receipt.paymentMethod.startsWith('manual_') && (
+                  <button className="ops-button" onClick={() => setView('cash')}>
+                    Review manual payments
+                  </button>
+                )}
+              {canSettle(outlets.data?.find((o) => o.id === receipt.outletId)) &&
+                receipt.paymentMethod === 'cash_on_delivery' && (
+                  <button className="ops-button is-primary" onClick={() => setView('cash')}>
+                    Collect cash
+                  </button>
+                )}
               <button className="ops-button" onClick={() => setReceipt(null)}>
                 Start another order
               </button>
@@ -912,6 +922,7 @@ export function AssistedOrders() {
       )}
       {view === 'checks' && outletId && menu && (
         <TableChecks
+          canSettle={canSettle(outlet)}
           key={outletId}
           outletId={outletId}
           tables={menu.tables}
@@ -921,7 +932,7 @@ export function AssistedOrders() {
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {view === 'cash' && outletId && (
+      {view === 'cash' && canSettle(outlet) && outletId && (
         <div className="assisted-cashier-workspace">
           <ManualPayments key={'manual' + outletId} outletId={outletId} />
           <TillPanel key={outletId} outletId={outletId} />

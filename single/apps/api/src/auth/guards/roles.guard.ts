@@ -1,4 +1,5 @@
 import { CanActivate, ExecutionContext, Injectable, ForbiddenException } from '@nestjs/common';
+import { requiresCashier } from '@hotelqr/contracts';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { ROLES_KEY } from '../roles.decorator.js';
@@ -52,6 +53,7 @@ export class RolesGuard implements CanActivate {
     });
     if (
       !hasRole &&
+      !requiresCashier(requiredRoles) &&
       user.roles.some((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
     ) {
       hasRole = scope ? await this.hasGroupScope(user, scope.propertyId) : true;

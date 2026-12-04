@@ -11,36 +11,28 @@ const user = (role: string, outletId?: string): StaffIdentity => ({
 const paths = (person: StaffIdentity) => staffNavigation(person).map((item) => item.to);
 describe('staff navigation access policy', () => {
   it.each([
-    [
-      'front_desk',
-      [
-        '/',
-        '/assisted-orders',
-        '/assisted-orders/cashier',
-        '/assisted-orders/table-checks',
-        '/security',
-      ],
-    ],
+    ['front_desk', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/security']],
     ['kitchen', ['/', '/kds', '/security']],
     ['bar', ['/', '/kds', '/security']],
+    ['waiter', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/runner', '/security']],
+    ['runner', ['/', '/runner', '/security']],
+    ['accountant', ['/', '/finance', '/security']],
     [
-      'waiter',
+      'cashier',
       [
         '/',
         '/assisted-orders',
         '/assisted-orders/cashier',
         '/assisted-orders/table-checks',
-        '/runner',
         '/security',
       ],
     ],
-    ['runner', ['/', '/runner', '/security']],
     [
       'manager',
       [
         '/',
         '/assisted-orders',
-        '/assisted-orders/cashier',
+
         '/assisted-orders/table-checks',
         '/kds',
         '/runner',
@@ -60,8 +52,10 @@ describe('staff navigation access policy', () => {
     expect(visible).toContain('/finance');
     expect(visible).not.toContain('/runner');
   });
-  it('only unrestricted owners inherit all pages; unknown and outlet-scoped owner roles do not', () => {
-    expect(paths(user('group_admin'))).toEqual(STAFF_PORTAL_PAGES.map((page) => page.to));
+  it('unrestricted owners inherit the operational pages except the cashier workspace', () => {
+    expect(paths(user('group_admin'))).toEqual(
+      STAFF_PORTAL_PAGES.filter((p) => p.to !== '/assisted-orders/cashier').map((page) => page.to),
+    );
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
     expect(paths(user('unknown'))).toEqual(['/', '/security']);
@@ -72,7 +66,7 @@ describe('staff navigation access policy', () => {
     expect(paths(person)).toEqual([
       '/',
       '/assisted-orders',
-      '/assisted-orders/cashier',
+
       '/assisted-orders/table-checks',
       '/kds',
       '/runner',

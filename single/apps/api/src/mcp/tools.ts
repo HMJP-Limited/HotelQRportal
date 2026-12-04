@@ -4,6 +4,8 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import {
   AssistedDraftSchema,
   ASSISTED_ORDER_ROLES,
+  CASHIER_ROLES,
+  requiresCashier,
   CreateStaffShiftSchema,
   ProductWorkspaceUpdateSchema,
   TransferOrderTableSchema,
@@ -171,7 +173,7 @@ export class ToolContext {
         isSynthetic: false,
         placedAt: { gte: input.from, lte: input.to },
         AND: [
-          ...(!queue && this.has([...operators, 'front_desk']) ? [] : [{ OR: scopes }]),
+          ...(!queue && this.has([...operators, 'front_desk', 'cashier']) ? [] : [{ OR: scopes }]),
           ...(status ? [{ status }] : []),
           ...(after ? [{ id: { gt: after } }] : []),
           ...(only ? [{ id: only }] : []),
@@ -313,7 +315,7 @@ function write<S extends z.ZodType>(
 read(
   'get_my_scope',
   'identity',
-  all,
+  [...all, 'accountant'],
   'Show the current staff identity, property, outlet and granted groups.',
   empty,
   async (c) => ({
@@ -324,12 +326,18 @@ read(
     groups: c.access.groups,
   }),
 );
-read('list_outlets', 'identity', all, 'List active outlets in this grant.', empty, async (c) =>
-  c.db.outlet.findMany({
-    where: { propertyId: c.property, status: 'active', id: c.access.grant.outletId ?? undefined },
-    select: { id: true, nameI18n: true },
-    orderBy: { id: 'asc' },
-  }),
+read(
+  'list_outlets',
+  'identity',
+  [...all, 'accountant'],
+  'List active outlets in this grant.',
+  empty,
+  async (c) =>
+    c.db.outlet.findMany({
+      where: { propertyId: c.property, status: 'active', id: c.access.grant.outletId ?? undefined },
+      select: { id: true, nameI18n: true },
+      orderBy: { id: 'asc' },
+    }),
 );
 read(
   'list_destinations',
@@ -605,7 +613,7 @@ write(
 read(
   'prepare_collection',
   'payments',
-  service,
+  CASHIER_ROLES,
   'List outstanding manual transfers and terminal payments.',
   outlet.extend({ number: z.string().max(80).optional() }),
   (c, i) =>
@@ -619,7 +627,7 @@ read(
 write(
   'confirm_collection',
   'payments',
-  service,
+  CASHIER_ROLES,
   'Confirm only after verifying the bank credit or approved terminal receipt.',
   order.extend({
     amountMinor: z.number().int().positive(),
@@ -827,7 +835,7 @@ write(
 read(
   'get_finance_summary',
   'finance',
-  operators,
+  ['accountant', ...operators],
   'Read an outlet financial summary for the period.',
   outlet.extend({ period }),
   (c, i) =>
@@ -839,7 +847,7 @@ read(
 write(
   'submit_expense',
   'finance',
-  operators,
+  ['accountant', ...operators],
   'Submit an existing outlet expense for approval.',
   outlet.extend({ expenseId: id }),
   async (c, i) => {
@@ -858,7 +866,7 @@ write(
 read(
   'prepare_closeout',
   'finance',
-  ['front_desk', ...operators],
+  ['accountant', 'front_desk', ...operators],
   'Preview the business day closeout.',
   outlet.extend({ businessDayId: id }),
   async (c, i) => {
@@ -1165,7 +1173,7 @@ write(
 read(
   'list_business_days',
   'finance',
-  service,
+  ['accountant', 'waiter', 'front_desk', ...operators],
   'List business days for the selected outlet.',
   outlet,
   (c, i) =>
@@ -1174,7 +1182,7 @@ read(
 write(
   'close_business_day',
   'finance',
-  operators,
+  ['accountant', ...operators],
   'Confirm counted cash and submit the business-day close.',
   outlet.extend({ businessDayId: id, close: CloseBusinessDaySchema }),
   async (c, i) => {
@@ -1218,7 +1226,7 @@ async function checkShare(c: ToolContext, i: z.output<typeof share>) {
 read(
   'preview_check_split',
   'payments',
-  service,
+  CASHIER_ROLES,
   'Review a payment share against an open round.',
   share,
   checkShare,
@@ -1226,7 +1234,7 @@ read(
 write(
   'apply_check_split',
   'payments',
-  service,
+  CASHIER_ROLES,
   'Apply the payment share through the native cashier.',
   share,
   async (c, i) => ({
@@ -1306,5 +1314,7 @@ export const toolsFor = (access: McpAccess) =>
       (!['list_my_reports', 'get_report_download'].includes(t.name) || access.reportsAllowed) &&
       access.groups.includes(t.group) &&
       (!t.whole || !access.grant.outletId) &&
-      access.actor.roles.some((r) => r.role === 'group_admin' || t.roles.includes(r.role)),
+      access.actor.roles.some(
+        (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
+      ),
   );

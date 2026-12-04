@@ -72,20 +72,32 @@ export function FinancePage() {
     [edit, setEdit] = useState<Edit | null>(null),
     [notice, setNotice] = useState(''),
     [noticeTone, setNoticeTone] = useState('success');
-  const properties = useQuery({
-    queryKey: ['properties'],
-    queryFn: () => api<Property[]>('/api/v1/admin/properties'),
+  const roles = currentUser()?.roles ?? [];
+  const workspace = useQuery({
+    queryKey: ['finance-workspace', currentUser()?.id],
+    queryFn: () => api<{ properties: Property[]; outlets: Outlet[] }>(root + '/workspace'),
   });
+  const properties = { ...workspace, data: workspace.data?.properties };
   const propertyId = properties.data?.some((p) => p.id === selectedProperty)
-      ? selectedProperty
-      : (properties.data?.[0]?.id ?? ''),
-    property = properties.data?.find((p) => p.id === propertyId);
-  const outlets = useQuery({
-    queryKey: ['outlets', propertyId],
-    enabled: !!propertyId,
-    queryFn: () => api<Outlet[]>(`/api/v1/admin/outlets?propertyId=${propertyId}`),
-  });
-  const selectedOutlet = outlets.data?.some((o) => o.id === scopeOutlet) ? scopeOutlet : '',
+    ? selectedProperty
+    : (properties.data?.[0]?.id ?? '');
+  const property = properties.data?.find((p) => p.id === propertyId);
+  const outlets = {
+    ...workspace,
+    data: workspace.data?.outlets.filter((o) => o.propertyId === propertyId),
+  };
+  const propertyWide = roles.some(
+    (r) =>
+      !r.outletId &&
+      (r.role === 'group_admin' ||
+        (r.propertyId === propertyId &&
+          ['manager', 'accountant', 'property_admin'].includes(r.role))),
+  );
+  const selectedOutlet = outlets.data?.some((o) => o.id === scopeOutlet)
+      ? scopeOutlet
+      : propertyWide
+        ? ''
+        : (outlets.data?.[0]?.id ?? ''),
     cashOutlet = outlets.data?.some((o) => o.id === cashSelection)
       ? cashSelection
       : (outlets.data?.find((o) => o.status !== 'inactive')?.id ?? outlets.data?.[0]?.id ?? '');
@@ -97,15 +109,15 @@ export function FinancePage() {
       ? outletName(outlets.data?.find((o) => o.id === selectedOutlet))
       : undefined,
   });
-  const roles = currentUser()?.roles ?? [],
-    isAdmin = roles.some(
+  const isAdmin = roles.some(
       (r) =>
         r.role === 'group_admin' || (r.propertyId === propertyId && r.role === 'property_admin'),
     ),
     canFinance = roles.some(
       (r) =>
         r.role === 'group_admin' ||
-        (r.propertyId === propertyId && ['manager', 'property_admin'].includes(r.role)),
+        (r.propertyId === propertyId &&
+          ['accountant', 'manager', 'property_admin'].includes(r.role)),
     );
   const validRange =
     /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to;
@@ -115,15 +127,19 @@ export function FinancePage() {
     to,
     ...(selectedOutlet ? { outletId: selectedOutlet } : {}),
   });
+  const directoryScope = new URLSearchParams({
+    propertyId,
+    ...(selectedOutlet ? { outletId: selectedOutlet } : {}),
+  });
   const categories = useQuery({
-    queryKey: ['finance-categories', propertyId],
+    queryKey: ['finance-categories', propertyId, selectedOutlet],
     enabled: !!propertyId && canFinance,
-    queryFn: () => api<Category[]>(`${root}/expense-categories?propertyId=${propertyId}`),
+    queryFn: () => api<Category[]>(`${root}/expense-categories?${directoryScope}`),
   });
   const suppliers = useQuery({
-    queryKey: ['finance-suppliers', propertyId],
+    queryKey: ['finance-suppliers', propertyId, selectedOutlet],
     enabled: !!propertyId && canFinance,
-    queryFn: () => api<Supplier[]>(`${root}/suppliers?propertyId=${propertyId}`),
+    queryFn: () => api<Supplier[]>(`${root}/suppliers?${directoryScope}`),
   });
   const expenses = useQuery({
     queryKey: ['finance-expenses', propertyId, from, to, selectedOutlet],
@@ -138,14 +154,14 @@ export function FinancePage() {
     refetchOnWindowFocus: true,
   });
   const recurring = useQuery({
-    queryKey: ['finance-recurring', propertyId],
+    queryKey: ['finance-recurring', propertyId, selectedOutlet],
     enabled: !!propertyId && canFinance && tab === 'planning',
-    queryFn: () => api<Recurring[]>(`${root}/recurring-expenses?propertyId=${propertyId}`),
+    queryFn: () => api<Recurring[]>(`${root}/recurring-expenses?${directoryScope}`),
   });
   const budgets = useQuery({
-    queryKey: ['finance-budgets', propertyId],
+    queryKey: ['finance-budgets', propertyId, selectedOutlet],
     enabled: !!propertyId && canFinance && tab === 'planning',
-    queryFn: () => api<Budget[]>(`${root}/budgets?propertyId=${propertyId}`),
+    queryFn: () => api<Budget[]>(`${root}/budgets?${directoryScope}`),
   });
   const days = useQuery({
     queryKey: ['business-days', propertyId, cashOutlet],
@@ -404,7 +420,7 @@ export function FinancePage() {
                 disabled={outlets.isPending || outlets.isError || mutate.isPending || !!edit}
                 onChange={(e) => setScopeOutlet(e.target.value)}
               >
-                <option value="">Entire property · all outlets</option>
+                {propertyWide && <option value="">Entire property · all outlets</option>}
                 {outlets.data?.map((o) => (
                   <option key={o.id} value={o.id}>
                     {outletName(o)}
@@ -466,7 +482,7 @@ export function FinancePage() {
           )}
           {!canFinance ? (
             <Empty title="Finance assignment required">
-              Select a property where you have a manager or administrator role.
+              Select a property where you have finance access.
             </Empty>
           ) : (
             <>

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { STAFF_PORTAL_THEMES } from '../packages/contracts/src/schemas/staff-appearance.js';
-import { fixture, outletId } from './fixtures.js';
+import { fixture, outletId, propertyId } from './fixtures.js';
 
 for (const design of STAFF_PORTAL_THEMES) {
   test(
@@ -14,7 +14,7 @@ for (const design of STAFF_PORTAL_THEMES) {
       await page.route(prefix + 'outlets', (route) =>
         route.fulfill({
           json: [
-            { id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true },
+            { id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true },
             { id: 'paused', name: 'Pool bar', property: 'Test Hotel', open: false },
           ],
         }),
@@ -134,15 +134,15 @@ for (const design of STAFF_PORTAL_THEMES) {
   );
 }
 
-test('front desk can open cashier and table checks directly, print an outstanding bill and print after confirmation', async ({
+test('a cashier can open payments and table checks directly, print an outstanding bill and print after confirmation', async ({
   page,
 }) => {
-  await fixture(page, 'front_desk');
+  await fixture(page, 'cashier');
   let paid = false;
   const printed: boolean[] = [];
   await page.route('**/assisted-orders/outlets', (route) =>
     route.fulfill({
-      json: [{ id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+      json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
   await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
@@ -198,16 +198,16 @@ test('front desk can open cashier and table checks directly, print an outstandin
   await expect.poll(() => printed.slice()).toEqual([false, true]);
 });
 
-test('front desk daily workspaces and cashier fit every portal design', async ({ page }) => {
+test('cashier workspaces fit every portal design', async ({ page }) => {
   test.setTimeout(120000);
-  await fixture(page, 'front_desk');
+  await fixture(page, 'cashier');
   let activeTheme = STAFF_PORTAL_THEMES[0]!.id;
   await page.route('**/api/v1/staff/appearance', (route) =>
     route.fulfill({ json: { theme: activeTheme } }),
   );
   await page.route('**/assisted-orders/outlets', (route) =>
     route.fulfill({
-      json: [{ id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+      json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
   await page.route('**/manual-payments?*', (route) => route.fulfill({ json: [] }));
@@ -230,4 +230,34 @@ test('front desk daily workspaces and cashier fit every portal design', async ({
       true,
     );
   }
+});
+
+test('service team can open table checks and cannot open the cashier workspace', async ({
+  page,
+}) => {
+  await fixture(page, 'waiter');
+  await page.route('**/assisted-orders/outlets', (route) =>
+    route.fulfill({
+      json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+    }),
+  );
+  await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
+    route.fulfill({ json: { currency: 'NGN', tables: [], rooms: [], items: [] } }),
+  );
+  await page.route('**/outlets/' + outletId + '/checks', (route) => route.fulfill({ json: [] }));
+
+  await page.goto('/assisted-orders/table-checks');
+  await expect(page.getByRole('heading', { name: 'Table checks', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cashier & payments' })).toHaveCount(0);
+  await page.goto('/assisted-orders/cashier');
+  await expect(page).toHaveURL(/\/$/);
+});
+test('accountant opens finance and can select the assigned property', async ({ page }) => {
+  await fixture(page, 'accountant');
+  await page.goto('/finance');
+  await expect(page.getByRole('combobox', { name: 'Property', exact: true })).toContainText(
+    'Ternopil Test Hotel',
+  );
+  await page.goto('/assisted-orders');
+  await expect(page).toHaveURL(/\/$/);
 });

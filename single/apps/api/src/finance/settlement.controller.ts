@@ -36,7 +36,7 @@ const statement = z
   .strict();
 @Controller('api/v1/staff/outlets/:outletId/settlements')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('manager', 'property_admin', 'group_admin')
+@Roles('accountant', 'manager', 'property_admin', 'group_admin')
 export class SettlementController {
   constructor(private readonly db: PrismaClient) {}
   private async permit(id: string, actor: StaffUserData) {
@@ -48,7 +48,7 @@ export class SettlementController {
             in: actor.roles
               .filter(
                 (r) =>
-                  ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+                  ['accountant', 'manager', 'property_admin', 'group_admin'].includes(r.role) &&
                   (!r.outletId || r.outletId === id),
               )
               .map((r) => r.propertyId),

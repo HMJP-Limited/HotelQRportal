@@ -36,15 +36,55 @@ export class FinanceService {
     private readonly audit: AuditService,
   ) {}
 
-  async listCategories(propertyId: string, actor: StaffUserData) {
-    await this.assertPropertyAccess(actor, propertyId, [
-      'manager',
-      'property_admin',
-      'group_admin',
-    ]);
+  async workspace(actor: StaffUserData) {
+    const roles = actor.roles.filter(
+      (r) =>
+        ['manager', 'accountant', 'property_admin'].includes(r.role) ||
+        (r.role === 'group_admin' && !r.outletId),
+    );
+    const owners = roles.filter((r) => r.role === 'group_admin');
+    const groups = owners.length
+      ? await this.prisma.property.findMany({
+          where: { id: { in: owners.map((r) => r.propertyId) } },
+          select: { groupId: true },
+        })
+      : [];
+    const groupIds = groups.flatMap((g) => (g.groupId ? [g.groupId] : []));
+    const properties = await this.prisma.property.findMany({
+      where: {
+        OR: [{ id: { in: roles.map((r) => r.propertyId) } }, { groupId: { in: groupIds } }],
+      },
+      select: { id: true, name: true, baseCurrency: true, timeZone: true },
+      orderBy: { name: 'asc' },
+    });
+    const outlets = await this.prisma.outlet.findMany({
+      where: {
+        OR: [
+          ...roles.map((r) => ({
+            propertyId: r.propertyId,
+            ...(r.outletId ? { id: r.outletId } : {}),
+          })),
+          { property: { groupId: { in: groupIds } } },
+        ],
+      },
+      select: { id: true, propertyId: true, nameI18n: true, status: true },
+      orderBy: { id: 'asc' },
+    });
+    return { properties, outlets };
+  }
+
+  async listCategories(propertyId: string, actor: StaffUserData, outletId?: string) {
+    await this.assertPropertyAccess(
+      actor,
+      propertyId,
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
+      outletId,
+    );
     return this.prisma.expenseCategory.findMany({
       where: { propertyId },
-      include: { _count: { select: { expenses: true, budgets: true } } },
+      include: {
+        _count: { select: { expenses: { where: { outletId } }, budgets: { where: { outletId } } } },
+      },
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
     });
   }
@@ -97,12 +137,13 @@ export class FinanceService {
     }
   }
 
-  async listSuppliers(propertyId: string, actor: StaffUserData) {
-    await this.assertPropertyAccess(actor, propertyId, [
-      'manager',
-      'property_admin',
-      'group_admin',
-    ]);
+  async listSuppliers(propertyId: string, actor: StaffUserData, outletId?: string) {
+    await this.assertPropertyAccess(
+      actor,
+      propertyId,
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
+      outletId,
+    );
     return this.prisma.supplier.findMany({ where: { propertyId }, orderBy: { name: 'asc' } });
   }
 
@@ -155,7 +196,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       range.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       range.outletId,
     );
     const { start, end } = this.range(range.from, range.to);
@@ -177,7 +218,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       input.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       input.outletId ?? undefined,
     );
     await this.validateExpenseReferences(input.propertyId, input);
@@ -207,7 +248,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       existing.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       existing.outletId ?? undefined,
     );
     if (!['draft', 'rejected'].includes(existing.status)) {
@@ -256,7 +297,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       existing.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       existing.outletId ?? undefined,
     );
     if (!['draft', 'rejected'].includes(existing.status)) {
@@ -333,14 +374,15 @@ export class FinanceService {
     return result;
   }
 
-  async listRecurring(propertyId: string, actor: StaffUserData) {
-    await this.assertPropertyAccess(actor, propertyId, [
-      'manager',
-      'property_admin',
-      'group_admin',
-    ]);
+  async listRecurring(propertyId: string, actor: StaffUserData, outletId?: string) {
+    await this.assertPropertyAccess(
+      actor,
+      propertyId,
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
+      outletId,
+    );
     return this.prisma.recurringExpense.findMany({
-      where: { propertyId },
+      where: { propertyId, ...(outletId ? { OR: [{ outletId }, { outletId: null }] } : {}) },
       include: { category: true, supplier: true, outlet: true },
       orderBy: [{ isActive: 'desc' }, { nextDueOn: 'asc' }],
     });
@@ -464,14 +506,15 @@ export class FinanceService {
     return { propertyId, through, schedules: schedules.length, generated };
   }
 
-  async listBudgets(propertyId: string, actor: StaffUserData) {
-    await this.assertPropertyAccess(actor, propertyId, [
-      'manager',
-      'property_admin',
-      'group_admin',
-    ]);
+  async listBudgets(propertyId: string, actor: StaffUserData, outletId?: string) {
+    await this.assertPropertyAccess(
+      actor,
+      propertyId,
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
+      outletId,
+    );
     return this.prisma.budget.findMany({
-      where: { propertyId },
+      where: { propertyId, ...(outletId ? { OR: [{ outletId }, { outletId: null }] } : {}) },
       include: { category: true, outlet: true },
       orderBy: [{ periodStart: 'desc' }, { name: 'asc' }],
     });
@@ -544,7 +587,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       range.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       range.outletId,
     );
     const { start, end } = this.range(range.from, range.to);
@@ -650,7 +693,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       query.propertyId,
-      ['front_desk', 'waiter', 'manager', 'property_admin', 'group_admin'],
+      ['front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
       query.outletId,
     );
     return this.prisma.businessDay.findMany({
@@ -681,7 +724,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       input.propertyId,
-      ['front_desk', 'manager', 'property_admin', 'group_admin'],
+      ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
       input.outletId,
     );
     const outlet = await this.prisma.outlet.findUnique({
@@ -727,7 +770,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       day.propertyId,
-      ['front_desk', 'manager', 'property_admin', 'group_admin'],
+      ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
     if (day.status !== 'open')
@@ -762,7 +805,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       day.propertyId,
-      ['front_desk', 'waiter', 'manager', 'property_admin', 'group_admin'],
+      ['front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
     return this.calculateBusinessDay(day, at);
@@ -773,7 +816,7 @@ export class FinanceService {
     await this.assertPropertyAccess(
       actor,
       day.propertyId,
-      ['manager', 'property_admin', 'group_admin'],
+      ['accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
     const { result, summary } = await this.prisma.$transaction(async (tx) => {
@@ -1033,7 +1076,7 @@ export class FinanceService {
       (role) =>
         role.propertyId === propertyId &&
         roles.includes(role.role) &&
-        (!role.outletId || !outletId || role.outletId === outletId),
+        (!role.outletId || (role.role !== 'accountant' && !outletId) || role.outletId === outletId),
     );
     if (direct) return;
     if (!roles.includes('group_admin'))

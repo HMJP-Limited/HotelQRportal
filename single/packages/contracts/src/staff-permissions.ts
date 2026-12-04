@@ -52,12 +52,29 @@ export const STAFF_ACCESS_GROUPS = [
     scope: 'Assigned properties / outlets; delivery ownership and approval checks still apply.',
   },
   {
+    role: 'accountant',
+    name: 'Accountant',
+    label: 'Accountant',
+    category: 'Finance',
+    description:
+      'Review financial reports and budgets, submit expenses and reconcile business days.',
+    scope: 'Assigned property or outlet.',
+  },
+  {
+    role: 'cashier',
+    name: 'Cashier',
+    label: 'Cashier',
+    category: 'Finance',
+    description:
+      'Operate the till, confirm manual payments, settle table checks and print receipts.',
+    scope: 'An explicit cashier assignment is required for the outlet.',
+  },
+  {
     role: 'waiter',
     name: 'Service team',
     label: 'Service team',
     category: 'Service',
-    description:
-      'Take guest orders, manage cashier payments and table checks, and record delivery progress.',
+    description: 'Take guest orders, manage table checks, and record delivery progress.',
     scope: 'Assigned properties / outlets; proof uploads and delivery exceptions are restricted.',
   },
   {
@@ -65,8 +82,7 @@ export const STAFF_ACCESS_GROUPS = [
     name: 'Front desk',
     label: 'Front desk',
     category: 'Service',
-    description:
-      'Take guest orders, confirm payments, print bills and receipts, and manage table checks.',
+    description: 'Take guest orders, print bills and receipts, and manage table checks.',
     scope: 'Assigned properties / outlets; no dedicated finance or manager page in the staff menu.',
   },
 ] as const;
@@ -76,9 +92,13 @@ export type StaffAccessIdentity = { roles: StaffRoleAssignment[] };
 export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
-  isStaffHotelOwner(user) || user.roles.some((r) => roles.includes(r.role));
+  (isStaffHotelOwner(user) && !requiresCashier(roles)) ||
+  user.roles.some((r) => roles.includes(r.role));
+export const CASHIER_ROLES = ['cashier'] as const;
+export const requiresCashier = (roles: readonly string[]) =>
+  roles.length === 1 && roles[0] === 'cashier';
 const operators = ['manager', 'property_admin'] as const;
-export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', ...operators] as const;
+export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', 'cashier', ...operators] as const;
 export const STAFF_PORTAL_PAGES = [
   {
     to: '/',
@@ -102,7 +122,7 @@ export const STAFF_PORTAL_PAGES = [
     description: 'Confirm payments, collect cash and print bills or receipts',
     icon: 'finance',
     group: 'Operations',
-    roles: ASSISTED_ORDER_ROLES,
+    roles: CASHIER_ROLES,
   },
   {
     to: '/assisted-orders/table-checks',
@@ -142,7 +162,7 @@ export const STAFF_PORTAL_PAGES = [
     description: 'Expenses, budgets and business days',
     icon: 'finance',
     group: 'Operations',
-    roles: operators,
+    roles: ['accountant', ...operators],
   },
   {
     to: '/management/outlets',
@@ -260,6 +280,13 @@ export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
  */
 export const STAFF_ACTION_ACCESS = [
   {
+    id: 'confirm',
+    controller: 'manualPayments',
+    label: 'Confirm a transfer or terminal payment',
+    roles: CASHIER_ROLES,
+    note: 'Requires a cashier assignment for the outlet receiving the payment.',
+  },
+  {
     id: 'acceptOrder',
     controller: 'staff',
     label: 'Accept / reject whole orders',
@@ -333,7 +360,7 @@ export const STAFF_ACTION_ACCESS = [
     id: 'createExpense',
     controller: 'finance',
     label: 'Create and submit expenses',
-    roles: ['manager', 'property_admin', 'group_admin'],
+    roles: ['accountant', 'manager', 'property_admin', 'group_admin'],
     note: 'Draft / submission workflow; approval is separate.',
   },
   {
@@ -354,14 +381,14 @@ export const STAFF_ACTION_ACCESS = [
     id: 'openDay',
     controller: 'finance',
     label: 'Open a cash business day',
-    roles: ['front_desk', 'manager', 'property_admin', 'group_admin'],
+    roles: ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'],
     note: 'Front desk has this API permission; its staff menu does not expose the Finance page.',
   },
   {
     id: 'closeDay',
     controller: 'finance',
     label: 'Close a cash business day',
-    roles: ['manager', 'property_admin', 'group_admin'],
+    roles: ['accountant', 'manager', 'property_admin', 'group_admin'],
     note: 'Requires the business-day close workflow.',
   },
 ] as const;

@@ -72,6 +72,8 @@ export function staffRoleLabel(user: StaffIdentity) {
     'runner',
     'waiter',
     'front_desk',
+    'accountant',
+    'cashier',
   ])
     if (user.roles.some((r) => r.role === role))
       return STAFF_ACCESS_GROUPS.find((group) => group.role === role)!.label;

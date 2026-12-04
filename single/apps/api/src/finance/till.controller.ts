@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { CASHIER_ROLES } from '@hotelqr/contracts';
 import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -53,12 +53,12 @@ const payable = [
 ];
 @Controller('api/v1/staff/outlets/:outletId/till')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(...ASSISTED_ORDER_ROLES)
+@Roles(...CASHIER_ROLES)
 export class TillController {
   constructor(private readonly db: PrismaClient) {}
   private async outlet(id: string, actor: StaffUserData) {
     const outlet = await this.db.outlet.findFirst({
-      where: { id, ...assistedOutletScope(actor) },
+      where: { id, ...assistedOutletScope(actor, true) },
       select: { id: true, propertyId: true, property: { select: { baseCurrency: true } } },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');

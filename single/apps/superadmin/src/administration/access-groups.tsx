@@ -78,6 +78,7 @@ const views = {
   actions: {
     label: 'Key actions',
     columns: [
+      'confirm',
       'acceptOrder',
       'updateItemStatus',
       'claimOrder',

@@ -135,6 +135,7 @@ export class TableOperationsService {
     });
     if (!order) throw new NotFoundException('Order not found');
     await this.assertScope(actor, order.propertyId, order.outletId, [
+      'cashier',
       'waiter',
       'front_desk',
       'manager',

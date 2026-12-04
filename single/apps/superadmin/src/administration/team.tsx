@@ -17,6 +17,8 @@ import { ownerIdentity as currentUser } from '../auth.js';
 
 const roles = [
   'front_desk',
+  'accountant',
+  'cashier',
   'waiter',
   'kitchen',
   'bar',

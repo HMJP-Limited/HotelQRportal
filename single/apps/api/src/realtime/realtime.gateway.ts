@@ -296,7 +296,8 @@ export class RealtimeGateway
         ? order.guestSessionId === auth.sessionId
         : auth?.kind === 'staff' &&
           auth.roles.some(
-            (assignment: { propertyId: string; outletId: string | null }) =>
+            (assignment: { role: string; propertyId: string; outletId: string | null }) =>
+              assignment.role !== 'accountant' &&
               assignment.propertyId === order.propertyId &&
               (!assignment.outletId || assignment.outletId === order.outletId),
           ));
