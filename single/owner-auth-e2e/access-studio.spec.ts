@@ -474,48 +474,73 @@ test('staff, audit and erasure drawers fit phones, tablets and short landscape s
   expect(f.attempts).toHaveLength(0);
 });
 
-test('manage directory entries and select the saved job title on an invitation', async ({
-  page,
-}) => {
-  await accessFixture(page);
-  const departments = [{ id: 'desk', name: 'Front office', _count: { users: 1 } }];
-  const jobTitles: typeof departments = [];
-  await page.route(/\/staff-directory-options(?:\/|$)/, async (route) => {
-    const req = route.request();
-    if (req.method() === 'GET') return route.fulfill({ json: { departments, jobTitles } });
-    const id = 'test-title';
-    if (req.method() === 'POST')
-      jobTitles.push({ id, name: req.postDataJSON().name, _count: { users: 0 } });
-    if (req.method() === 'PATCH') jobTitles[0].name = req.postDataJSON().name;
-    if (req.method() === 'DELETE') jobTitles.pop();
-    return route.fulfill({ json: { id } });
-  });
-  await page.goto('/access/staff');
-  await tab(page, 'Departments and job titles');
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('button', { name: 'Delete Front office' })).toBeDisabled();
-  await drawer.getByRole('combobox', { name: 'Directory', exact: true }).selectOption('jobTitles');
-  await tab(page, 'Add job title');
-  await drawer.getByLabel('New job title').fill('Butler');
-  await tab(page, 'Save job title');
-  await tab(page, 'Rename Butler');
-  await drawer.getByLabel('Rename job title').fill('Lead butler');
-  await tab(page, 'Save job title');
-  await expect(drawer.getByRole('button', { name: 'Rename Lead butler' })).toBeVisible();
-  expect(await drawer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await tab(page, 'Close panel');
-  await tab(page, 'Invite staff member');
-  await drawer
-    .getByRole('combobox', { name: 'Job title', exact: true })
-    .selectOption('Lead butler');
-  await expect(drawer.getByRole('combobox', { name: 'Job title', exact: true })).toHaveValue(
-    'Lead butler',
+for (const [section, title, singular, kind, field] of [
+  ['access/departments', 'Departments', 'department', 'departments', 'Department'],
+  ['access/job-titles', 'Job Titles', 'job title', 'jobTitles', 'Job title'],
+] as const) {
+  test(
+    'manage ' + title + ' on its own page and use the updated invitation dropdown',
+    async ({ page }) => {
+      await accessFixture(page);
+      const entries = [{ id: 'existing', name: 'Existing entry', _count: { users: 1 } }];
+      await page.route(/\/staff-directory-options(?:\/|$)/, async (route) => {
+        const req = route.request();
+        if (req.method() === 'GET')
+          return route.fulfill({ json: { departments: [], jobTitles: [], [kind]: entries } });
+        const path = new URL(req.url()).pathname;
+        expect(path.endsWith('/' + kind + (req.method() === 'POST' ? '' : '/new-entry'))).toBe(
+          true,
+        );
+        if (req.method() === 'POST')
+          entries.push({ id: 'new-entry', name: req.postDataJSON().name, _count: { users: 0 } });
+        if (req.method() === 'PATCH') entries[1].name = req.postDataJSON().name;
+        if (req.method() === 'DELETE') entries.pop();
+        return route.fulfill({ json: { id: 'new-entry' } });
+      });
+      await page.goto('/access/staff');
+      await expect(page.getByRole('heading', { name: 'Staff team', exact: true })).toBeVisible();
+      if (await page.locator('.access-mobile-nav').isVisible()) {
+        await page.getByLabel('Access & Audit page', { exact: true }).selectOption(section);
+      } else {
+        await page
+          .getByRole('navigation', { name: 'Access and audit pages' })
+          .getByRole('link', { name: title, exact: true })
+          .click();
+      }
+      await expect(page).toHaveURL(new RegExp('/' + section + '$'));
+      await page.reload();
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Delete Existing entry' })).toBeDisabled();
+      await tab(page, 'Add ' + singular);
+      await page.getByLabel('New ' + singular).fill('Concierge service');
+      await tab(page, 'Save ' + singular);
+      await tab(page, 'Rename Concierge service');
+      await page.getByLabel('Rename ' + singular).fill('Guest relations');
+      await tab(page, 'Save ' + singular);
+      await page
+        .getByRole('searchbox', { name: 'Search ' + title.toLowerCase(), exact: true })
+        .fill('guest');
+      await expect(page.getByRole('button', { name: 'Rename Guest relations' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Rename Existing entry' })).toHaveCount(0);
+      const panel = page.getByRole('region', { name: title + ' directory' });
+      expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.goto('/access/staff');
+      await tab(page, 'Invite staff member');
+      const drawer = page.getByRole('dialog');
+      await drawer
+        .getByRole('combobox', { name: field, exact: true })
+        .selectOption('Guest relations');
+      await expect(drawer.getByRole('combobox', { name: field, exact: true })).toHaveValue(
+        'Guest relations',
+      );
+      page.once('dialog', (d) => d.accept());
+      await tab(page, 'Close panel');
+      await page.goto('/' + section);
+      await tab(page, 'Delete Guest relations');
+      await tab(page, 'Confirm deletion');
+      await expect(page.getByRole('button', { name: 'Delete Existing entry' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Delete Guest relations' })).toHaveCount(0);
+    },
   );
-  page.once('dialog', (d) => d.accept());
-  await tab(page, 'Close panel');
-  await tab(page, 'Departments and job titles');
-  await drawer.getByRole('combobox', { name: 'Directory', exact: true }).selectOption('jobTitles');
-  await tab(page, 'Delete Lead butler');
-  await tab(page, 'Confirm deletion');
-  await expect(drawer.getByText('No entries yet.')).toBeVisible();
-});
+}

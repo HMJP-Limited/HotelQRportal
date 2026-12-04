@@ -1052,13 +1052,19 @@
   display: block;
   color: var(--staff-muted);
 }
-.employment-directory-actions,
 .employment-directory li > div:last-child,
 .employment-directory__editor > div {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.employment-directory > button {
-  justify-self: start;
+.employment-directory__search,
+.employment-directory__editor {
+  width: min(100%, 32rem);
+}
+.employment-directory li > div {
+  min-width: 0;
+}
+.employment-directory li > div:last-child {
+  margin-inline-start: auto;
 }

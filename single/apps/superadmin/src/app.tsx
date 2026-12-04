@@ -46,6 +46,7 @@ import { OutletServiceCharges } from './administration/outlet-service-charges.js
 import { AdminSettingsWorkspace } from './administration/workspace.js';
 import { StaffMcpPlan, StaffTimeouts } from './administration/staff-operations-plan.js';
 import { AccessGroupsPage } from './administration/access-groups.js';
+import { StaffDirectoryOptionsPage } from './administration/staff-directory-options.js';
 import { TeamPage } from './administration/team.js';
 import { AuditPage } from './administration/audit.js';
 import { PrivacyPage } from './administration/privacy.js';
@@ -741,9 +742,10 @@ function HotelCommandCenter({
     rememberOwnerProperty(identity.id, propertyId);
   }, [overview.data, propertyId, requestedPropertyId, identity.id]);
 
-  function navigate(next: Section) {
+  function navigate(next: Section, forProperty?: string) {
     if (!window.dispatchEvent(new Event('hotelqr:before-admin-navigation', { cancelable: true })))
       return;
+    if (forProperty) setPropertyId(forProperty);
     window.history.pushState({}, '', next === 'overview' ? '/' : `/${next}`);
     setSection(next);
     setNavOpen(false);
@@ -947,6 +949,17 @@ function HotelCommandCenter({
             ) : null}
             {section === 'access/staff' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
+            ) : null}
+            {section === 'access/departments' || section === 'access/job-titles' ? (
+              <StaffDirectoryOptionsPage
+                key={section + propertyId}
+                kind={section === 'access/departments' ? 'departments' : 'jobTitles'}
+                propertyId={propertyId}
+                propertyName={
+                  overview.data.properties.find((property) => property.id === propertyId)?.name
+                }
+                navigate={navigate}
+              />
             ) : null}
             {section === 'access/cards' ? (
               <StaffCardsPage key={propertyId} propertyId={propertyId} navigate={navigate} />

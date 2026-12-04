@@ -1,8 +1,4 @@
-import {
-  StaffClassificationFields,
-  StaffDirectoryOptionsDialog,
-  useStaffDirectoryOptions,
-} from './staff-directory-options.js';
+import { StaffClassificationFields, useStaffDirectoryOptions } from './staff-directory-options.js';
 import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
 import {
   AccessPage,
@@ -10,8 +6,8 @@ import {
   AccessNotice,
   canLeaveAccess,
   useAccessMutation,
-  type AccessNavigation,
 } from './access-ui.js';
+import type { OwnerSection } from './navigation-data.js';
 import { AdminDialog } from './dialog.js';
 import { StaffCardManager } from './staff-cards.js';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -93,7 +89,10 @@ interface StaffSession {
 export function TeamPage({
   initialPropertyId = '',
   navigate,
-}: { initialPropertyId?: string; navigate?: AccessNavigation } = {}) {
+}: {
+  initialPropertyId?: string;
+  navigate?: (section: OwnerSection, propertyId?: string) => void;
+} = {}) {
   const client = useQueryClient();
   const [detailTab, setDetailTab] = useState('profile'),
     [showProfile, setShowProfile] = useState(false),
@@ -116,7 +115,6 @@ export function TeamPage({
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
-  const [manageOptions, setManageOptions] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [secureLink, setSecureLink] = useState<SecureLink | null>(null);
   const [notice, setNotice] = useState('');
@@ -312,44 +310,35 @@ export function TeamPage({
       title="Staff team"
       description="Invite, organise and manage staff identities, roles, credentials and access throughout the hotel."
       section="access/staff"
-      navigate={navigate}
+      navigate={
+        navigate &&
+        ((section) =>
+          navigate(
+            section,
+            section === 'access/departments' || section === 'access/job-titles'
+              ? propertyId
+              : undefined,
+          ))
+      }
     >
       <div className="access-toolbar">
         <div>
           <h2>Staff Management</h2>
           <p>Use the directory to select a person and manage a focused task.</p>
         </div>
-        <div className="employment-directory-actions">
-          <button
-            type="button"
-            disabled={mutation.isPending}
-            onClick={() => {
-              setError('');
-              mutation.reset();
-              setShowInvite(true);
-            }}
-          >
-            Invite staff member
-          </button>
-          <button
-            type="button"
-            className="team-secondary"
-            disabled={!selectedProperty || mutation.isPending}
-            onClick={() => setManageOptions(true)}
-          >
-            Departments and job titles
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={mutation.isPending}
+          onClick={() => {
+            setError('');
+            mutation.reset();
+            setShowInvite(true);
+          }}
+        >
+          Invite staff member
+        </button>
       </div>
 
-      {manageOptions && (
-        <StaffDirectoryOptionsDialog
-          key={propertyId}
-          propertyId={propertyId}
-          propertyName={selectedProperty?.name}
-          close={() => setManageOptions(false)}
-        />
-      )}
       {notice ? (
         <p className="form-success" role="status">
           {notice}

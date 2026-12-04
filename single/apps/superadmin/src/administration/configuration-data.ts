@@ -216,6 +216,8 @@ export const configurationGroups = [
         'Invite staff, assign roles and maintain employee profiles.',
         'team employees directory',
       ),
+      setting('access/departments', 'Manage departments used on staff invitations and profiles.'),
+      setting('access/job-titles', 'Manage job titles used on staff invitations and profiles.'),
       setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
       setting(
         'access/staff-mcp',

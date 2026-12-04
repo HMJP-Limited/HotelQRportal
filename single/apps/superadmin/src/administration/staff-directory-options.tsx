@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
-import { useAccessMutation } from './access-ui.js';
-import { AdminDialog } from './dialog.js';
+import { AccessPage, AccessState, useAccessMutation, type AccessNavigation } from './access-ui.js';
+import { useSettingsGuard } from './settings-studio.js';
 
 type Kind = 'departments' | 'jobTitles';
 interface Entry {
@@ -58,18 +58,20 @@ export function StaffClassificationFields({
   );
 }
 
-export function StaffDirectoryOptionsDialog({
+export function StaffDirectoryOptionsPage({
+  kind,
   propertyId,
   propertyName,
-  close,
+  navigate,
 }: {
   propertyId: string;
   propertyName?: string;
-  close: () => void;
+  kind: Kind;
+  navigate: AccessNavigation;
 }) {
   const options = useStaffDirectoryOptions(propertyId);
   const client = useQueryClient();
-  const [kind, setKind] = useState<Kind>('departments');
+  const [search, setSearch] = useState('');
   const [edit, setEdit] = useState<{ id?: string; name: string } | null>(null);
   const [removing, setRemoving] = useState<Entry | null>(null);
   const [message, setMessage] = useState('');
@@ -87,6 +89,7 @@ export function StaffDirectoryOptionsDialog({
     async (method) => {
       setEdit(null);
       setRemoving(null);
+      setSearch('');
       setMessage(method === 'DELETE' ? 'Entry deleted.' : 'Entry saved.');
       await Promise.all([
         refresh(),
@@ -100,41 +103,49 @@ export function StaffDirectoryOptionsDialog({
     setEdit(null);
     setRemoving(null);
   };
+  const title = kind === 'departments' ? 'Departments' : 'Job Titles';
+  const rows = options.data?.[kind] ?? [];
+  const visible = rows.filter((row) =>
+    row.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+  );
+  useSettingsGuard(
+    !!edit && edit.name !== (rows.find((row) => row.id === edit.id)?.name ?? ''),
+    false,
+  );
   return (
-    <AdminDialog
-      title="Departments and job titles"
-      drawer
-      dirty={
-        !!edit && edit.name !== (options.data?.[kind].find((row) => row.id === edit.id)?.name ?? '')
-      }
-      busy={save.isPending}
-      close={close}
+    <AccessPage
+      title={title}
+      section={kind === 'departments' ? 'access/departments' : 'access/job-titles'}
+      description={'Manage ' + title.toLowerCase() + ' for staff invitations and profiles.'}
+      navigate={navigate}
     >
-      <div className="access-dialog-body employment-directory">
-        <p>
-          Manage the choices used on invitations and staff profiles for{' '}
-          {propertyName || 'this property'}.
-        </p>
-        <label>
-          Directory
-          <select
-            value={kind}
-            disabled={save.isPending || !!edit || !!removing}
-            onChange={(e) => {
-              reset();
-              setKind(e.target.value as Kind);
-            }}
-          >
-            <option value="departments">Departments</option>
-            <option value="jobTitles">Job titles</option>
-          </select>
-        </label>
-        {options.isLoading && <p role="status">Loading directory…</p>}
-        {options.isError && (
-          <p role="alert">
-            Could not load directory entries. <button onClick={() => void refresh()}>Retry</button>
-          </p>
-        )}
+      <section className="staff-panel employment-directory" aria-label={title + ' directory'}>
+        <div className="access-toolbar">
+          <div>
+            <h2>{propertyName || 'Selected property'}</h2>
+            {options.data && (
+              <p>
+                {rows.length} {rows.length === 1 ? label : title.toLowerCase()}
+              </p>
+            )}
+          </div>
+          {options.data && !edit && !removing && (
+            <button
+              type="button"
+              onClick={() => {
+                reset();
+                setEdit({ name: '' });
+              }}
+            >
+              Add {label}
+            </button>
+          )}
+        </div>
+        <AccessState
+          loading={options.isLoading}
+          error={options.error}
+          retry={() => void refresh()}
+        />
         {message && <p role="status">{message}</p>}
         {save.error && (
           <p role="alert" className="form-error">
@@ -207,18 +218,21 @@ export function StaffDirectoryOptionsDialog({
         )}
         {options.data && !edit && !removing && (
           <>
-            <button
-              type="button"
-              onClick={() => {
-                reset();
-                setEdit({ name: '' });
-              }}
-            >
-              Add {label}
-            </button>
-            {!options.data[kind].length && <p>No entries yet.</p>}
+            {rows.length > 0 && (
+              <label className="employment-directory__search">
+                Search {title.toLowerCase()}
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+            )}
+            {!visible.length && (
+              <p>{rows.length ? 'No matching ' + title.toLowerCase() + '.' : 'No entries yet.'}</p>
+            )}
             <ul>
-              {options.data[kind].map((row) => (
+              {visible.map((row) => (
                 <li key={row.id}>
                   <div>
                     <strong>{row.name}</strong>
@@ -257,7 +271,7 @@ export function StaffDirectoryOptionsDialog({
             </ul>
           </>
         )}
-      </div>
-    </AdminDialog>
+      </section>
+    </AccessPage>
   );
 }
