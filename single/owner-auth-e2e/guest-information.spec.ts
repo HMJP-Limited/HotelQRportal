@@ -35,6 +35,8 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await page.getByRole('button', { name: 'Add directory entry' }).click();
   await page.getByLabel('Unit or contact').last().fill('Pool Bar');
   await page.getByLabel('Extension or phone number').last().fill('126');
+  await page.getByLabel('Contact type').last().selectOption('whatsapp');
+  await page.getByLabel('Print emphasis').last().selectOption('strong');
   await page.getByRole('button', { name: 'Move Pool Bar up' }).click();
   await page.getByRole('button', { name: 'Add notice', exact: true }).click();
   await page.getByLabel('Notice 1', { exact: true }).fill('Fee for smoking in a guest room');
@@ -45,6 +47,8 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   expect(card.contacts[0]?.number).toBe('126');
   await page.reload();
   await expect(page.getByLabel('Fee amount')).toHaveValue('100000');
+  await expect(page.getByLabel('Contact type').first()).toHaveValue('whatsapp');
+  await expect(page.getByLabel('Print emphasis').first()).toHaveValue('strong');
   await page.getByRole('button', { name: 'Print published card' }).click();
   await page.getByLabel('Paper size').selectOption('letter');
   await page.getByRole('button', { name: 'Download PDF' }).click();

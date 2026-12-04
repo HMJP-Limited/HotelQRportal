@@ -3,7 +3,12 @@ import * as fontkit from 'fontkit';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
-import { GUEST_CARD_DESIGNS, type GuestCard } from '@hotelqr/contracts';
+import {
+  GUEST_CARD_DESIGNS,
+  guestContactKind,
+  guestContactEmphasis,
+  type GuestCard,
+} from '@hotelqr/contracts';
 
 const width = 420,
   height = 594;
@@ -223,24 +228,41 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     pages.push('');
     top = bodyTop;
   }
-  type Row = { label: string; value: string };
-  function renderSection(kind: 'directory' | 'notices', heading: string, entries: Row[]) {
+  type Row = {
+    label: string;
+    value: string;
+    emphasized?: boolean;
+    kind?: 'extension' | 'phone' | 'whatsapp';
+  };
+  function renderSection(
+    kind: 'directory' | 'direct' | 'notices',
+    heading: string,
+    entries: Row[],
+  ) {
     if (!entries.length) return;
     const notice = kind === 'notices';
-    const headings = lines(heading, 318, 17, 'strong');
-    const headingHeight = 19 + headings.length * 21;
-    const left = notice ? 48 : 32,
-      right = notice ? 378 : 388;
+    const direct = kind === 'direct',
+      directory = kind === 'directory';
+    const column = directory ? lines(card.extensionHeading ?? 'Extension', 110, 10, 'strong') : [];
+    const headings = lines(heading, directory ? 235 : 318, 17, 'strong');
+    const headingHeight = heading ? 19 + Math.max(headings.length * 21, column.length * 13) : 0;
+    const left = notice ? 48 : direct ? 60 : 32,
+      right = notice || direct ? 378 : 388;
     const size = notice ? 12.5 : 13.5;
     const leading = 17.5,
-      rowPadding = notice ? 11 : 8,
+      rowPadding = notice || direct ? 11 : 8,
       endPadding = notice ? 8 : 3;
-    const rows = entries.map(({ label, value }) => {
-      const valueWidth = Math.min(145, advance(value, size, 'strong'));
+    const rows = entries.map(({ label, value, emphasized, kind: contactKind }) => {
+      const labelFace: Face = emphasized ? 'strong' : 'body';
+      const valueFace: Face = emphasized || !directory ? 'strong' : 'body';
+      const valueWidth = Math.min(145, advance(value, size, valueFace));
       const labelWidth = right - left - (value ? valueWidth + 19 : 0);
       return {
-        labels: lines(label, labelWidth, size, 'body'),
-        values: lines(value, 145, size, 'strong'),
+        labels: lines(label, labelWidth, size, labelFace),
+        values: lines(value, 145, size, valueFace),
+        labelFace,
+        valueFace,
+        contactKind,
       };
     });
     const sectionHeight =
@@ -264,11 +286,36 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
         body = '',
         drewRow = false;
       while (rowIndex < rows.length) {
-        const { labels, values } = rows[rowIndex]!;
+        const { labels, values, labelFace, valueFace, contactKind } = rows[rowIndex]!;
         const count = Math.max(labels.length, values.length);
         const available = Math.floor((bottom - y - endPadding - rowPadding) / leading);
         if (available <= 0 || (drewRow && count - lineOffset > available)) break;
         const take = Math.min(count - lineOffset, available);
+        if (direct) {
+          const h = take * leading + rowPadding;
+          body +=
+            '<rect x="23" y="' +
+            y +
+            '" width="374" height="' +
+            (h - 2) +
+            '" rx="5" fill="' +
+            dark +
+            '" opacity=".08"/>';
+          if (lineOffset === 0) {
+            const icon =
+              contactKind === 'whatsapp'
+                ? '<path d="M3 4h15v11H9l-5 4v-4H3z"/><path d="M6 8h9M6 11h6"/>'
+                : '<path d="M5 3l3 1 1 4-2 2c1 3 3 5 6 6l2-2 4 1 1 3c-1 3-4 3-6 2C8 18 2 12 2 6z"/>';
+            body +=
+              '<g transform="translate(34 ' +
+              (y + 3) +
+              ') scale(.82)" fill="none" stroke="' +
+              dark +
+              '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
+              icon +
+              '</g>';
+          }
+        }
         if (notice && values.length) {
           body +=
             '<rect x="34" y="' +
@@ -282,20 +329,27 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
         for (let i = lineOffset; i < lineOffset + take; i++) {
           const baseline = y + 14 + (i - lineOffset) * leading;
           if (labels[i])
-            body += ink(labels[i]!, left, baseline, size, 'body', notice ? '#ffffff' : '#202b29');
+            body += ink(
+              labels[i]!,
+              left,
+              baseline,
+              size,
+              labelFace,
+              notice ? '#ffffff' : '#202b29',
+            );
           if (values[i])
             body += ink(
               values[i]!,
               right,
               baseline,
               size,
-              'strong',
+              valueFace,
               notice ? '#ffffff' : dark,
               true,
             );
-          if (!notice && i === count - 1 && labels[i] && values[i]) {
-            const from = left + advance(labels[i]!, size, 'body') + 8;
-            const to = right - advance(values[i]!, size, 'strong') - 8;
+          if (directory && i === count - 1 && labels[i] && values[i]) {
+            const from = left + advance(labels[i]!, size, labelFace) + 8;
+            const to = right - advance(values[i]!, size, valueFace) - 8;
             if (to > from)
               body +=
                 '<path d="M' +
@@ -331,25 +385,37 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
           ink(s, textLeft, sectionTop + 22 + i * 21, 17, 'strong', notice ? '#ffffff' : dark),
         )
         .join('');
-      panel +=
-        '<path d="M' +
-        textLeft +
-        ' ' +
-        (sectionTop + headingHeight - 7) +
-        'H' +
-        right +
-        '" stroke="' +
-        accent +
-        '" stroke-width="1"/>';
+      panel += column
+        .map((line, i) => ink(line, right, sectionTop + 22 + i * 13, 10, 'strong', dark, true))
+        .join('');
+      if (heading)
+        panel +=
+          '<path d="M' +
+          textLeft +
+          ' ' +
+          (sectionTop + headingHeight - 7) +
+          'H' +
+          right +
+          '" stroke="' +
+          accent +
+          '" stroke-width="1"/>';
       pages[pages.length - 1] += '<g data-section="' + kind + '">' + panel + body + '</g>';
       top = y + endPadding + 12;
       if (rowIndex < rows.length) nextPage();
     }
   }
+  const contacts = card.contacts.map((c) => ({
+    label: c.label,
+    value: c.number,
+    kind: guestContactKind(c),
+    emphasized: guestContactEmphasis(c),
+  }));
+  const extensions = contacts.filter((c) => c.kind === 'extension');
+  renderSection('directory', card.directoryHeading, extensions);
   renderSection(
-    'directory',
-    card.directoryHeading,
-    card.contacts.map((c) => ({ label: c.label, value: c.number })),
+    'direct',
+    extensions.length ? '' : card.directoryHeading,
+    contacts.filter((c) => c.kind !== 'extension'),
   );
   renderSection(
     'notices',

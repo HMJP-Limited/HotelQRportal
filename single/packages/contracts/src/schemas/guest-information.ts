@@ -41,7 +41,17 @@ export const GuestCardSchema = z.object({
   title: field(64),
   directoryHeading: field(50),
   noticeHeading: field(50),
-  contacts: z.array(z.object({ label: field(64), number: field(44) })).max(40),
+  extensionHeading: field(24).optional(),
+  contacts: z
+    .array(
+      z.object({
+        label: field(64),
+        number: field(44),
+        kind: z.enum(['extension', 'phone', 'whatsapp']).optional(),
+        emphasized: z.boolean().optional(),
+      }),
+    )
+    .max(40),
   notices: z
     .array(
       z.object({
@@ -57,6 +67,17 @@ export const GuestCardSchema = z.object({
     .max(20),
 });
 export type GuestCard = z.infer<typeof GuestCardSchema>;
+type GuestContact = GuestCard['contacts'][number];
+export function guestContactKind(contact: GuestContact): NonNullable<GuestContact['kind']> {
+  if (contact.kind) return contact.kind;
+  if (/whats\s*app/i.test(contact.label)) return 'whatsapp';
+  return contact.number.trim().startsWith('+') || contact.number.replace(/\D/g, '').length >= 7
+    ? 'phone'
+    : 'extension';
+}
+export function guestContactEmphasis(contact: GuestContact) {
+  return contact.emphasized ?? /^(reception|security)$/i.test(contact.label.trim());
+}
 export const blankGuestCard = (): GuestCard => ({
   design: 'signature_evergreen',
   title: 'Guest information',

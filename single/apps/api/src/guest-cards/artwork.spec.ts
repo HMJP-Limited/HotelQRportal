@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { blankGuestCard, GUEST_CARD_DESIGNS, type GuestCardDesign } from '@hotelqr/contracts';
+import {
+  blankGuestCard,
+  guestContactEmphasis,
+  guestContactKind,
+  GUEST_CARD_DESIGNS,
+  type GuestCardDesign,
+} from '@hotelqr/contracts';
 import { PDFDocument } from 'pdf-lib';
 import sharp from 'sharp';
 import { guestCardLogo, guestCardPages, exportGuestCard } from './artwork.js';
@@ -54,6 +60,31 @@ describe('guest information stationery', () => {
     );
     expect(guestCardPages({ ...sample, notices: [] }, 'Hotel')[0]).not.toContain(
       'data-section="notices"',
+    );
+  });
+  it('distinguishes extensions and direct numbers, and honors explicit emphasis and type', () => {
+    const [external, reception] = sample.contacts;
+    expect(guestContactKind(external!)).toBe('whatsapp');
+    expect(guestContactKind({ label: 'External line', number: '+234 905 031 3992' })).toBe('phone');
+    expect(guestContactKind({ ...external!, kind: 'extension' })).toBe('extension');
+    expect(guestContactEmphasis(reception!)).toBe(true);
+    expect(guestContactEmphasis({ label: 'Security', number: '127' })).toBe(true);
+    const [page] = guestCardPages(sample, 'Hotel');
+    expect(page!.indexOf('data-section="directory"')).toBeLessThan(
+      page!.indexOf('data-section="direct"'),
+    );
+    expect(page!.indexOf('data-section="direct"')).toBeLessThan(
+      page!.indexOf('data-section="notices"'),
+    );
+    expect(
+      guestCardPages(
+        { ...sample, contacts: [external!, { ...reception!, emphasized: false }] },
+        'Hotel',
+      )[0],
+    ).not.toBe(page);
+    expect(guestCardPages({ ...sample, extensionHeading: 'Ext.' }, 'Hotel')[0]).not.toBe(page);
+    expect(guestCardPages({ ...sample, contacts: [external!] }, 'Hotel')[0]).not.toContain(
+      'data-section="directory"',
     );
   });
   it('paginates long directories and exports each page and the full PDF', async () => {

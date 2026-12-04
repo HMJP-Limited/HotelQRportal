@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   GUEST_CARD_DESIGNS,
   GuestCardSchema,
+  guestContactKind,
+  guestContactEmphasis,
   type GuestCard,
   type GuestCardPreview,
   type GuestCardSettings,
@@ -236,6 +238,15 @@ function CardEditor({
                 onChange={(e) => change('directoryHeading', e.target.value)}
               />
             </label>
+            <label>
+              Extension column heading
+              <input
+                required
+                maxLength={24}
+                value={draft.extensionHeading ?? 'Extension'}
+                onChange={(e) => change('extensionHeading', e.target.value)}
+              />
+            </label>
             {draft.contacts.map((c, i) => (
               <div key={i} className="guest-card-row">
                 <div className="guest-card-fields">
@@ -257,6 +268,45 @@ function CardEditor({
                       />
                     </label>
                   ))}
+                </div>
+                <div className="guest-card-fields">
+                  <label>
+                    Contact type
+                    <select
+                      value={guestContactKind(c)}
+                      onChange={(e) =>
+                        change(
+                          'contacts',
+                          draft.contacts.map((entry, j) =>
+                            j === i
+                              ? { ...entry, kind: e.target.value as NonNullable<typeof c.kind> }
+                              : entry,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="extension">Room-phone extension</option>
+                      <option value="whatsapp">WhatsApp</option>
+                      <option value="phone">Telephone number</option>
+                    </select>
+                  </label>
+                  <label>
+                    Print emphasis
+                    <select
+                      value={guestContactEmphasis(c) ? 'strong' : 'normal'}
+                      onChange={(e) =>
+                        change(
+                          'contacts',
+                          draft.contacts.map((entry, j) =>
+                            j === i ? { ...entry, emphasized: e.target.value === 'strong' } : entry,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="normal">Standard</option>
+                      <option value="strong">Emphasized</option>
+                    </select>
+                  </label>
                 </div>
                 <RowActions
                   index={i}
