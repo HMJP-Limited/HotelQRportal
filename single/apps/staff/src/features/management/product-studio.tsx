@@ -28,6 +28,7 @@ import {
   type StudioChange,
   type StudioOutletDraft,
 } from './product-studio-model.js';
+import { ProductExport } from './product-export.js';
 import './product-studio.css';
 
 const tabs = [
@@ -236,6 +237,12 @@ export function ProductStudio({
           </div>
         </div>
       </header>
+      <ProductExport
+        items={[item]}
+        scope="Product Studio"
+        single
+        disabled={menuItems.isError || busy}
+      />
       {!online && (
         <p className="ops-feedback is-warning" role="status">
           You are offline. Your draft is retained; reconnect before saving.

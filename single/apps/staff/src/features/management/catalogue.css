@@ -716,3 +716,39 @@
   padding: 0;
   background: transparent;
 }
+
+.catalogue-export {
+  margin-block: 0.75rem;
+  padding: 0.25rem 0.8rem;
+  border: 1px solid var(--staff-line);
+  border-radius: 0.55rem;
+}
+.catalogue-export summary {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.catalogue-export summary::after {
+  content: '+';
+  margin-inline-start: auto;
+}
+.catalogue-export[open] summary::after {
+  content: '−';
+}
+.catalogue-export__body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  padding-block: 0.35rem 0.7rem;
+}
+.catalogue-export__body > span {
+  align-self: center;
+}
+.catalogue-export__body label {
+  display: grid;
+  gap: 0.25rem;
+}

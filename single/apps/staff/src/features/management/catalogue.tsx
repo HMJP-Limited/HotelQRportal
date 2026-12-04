@@ -30,6 +30,7 @@ import { Panel, QueryNotice, SearchField, useOnline } from '../operations/ui.js'
 import type { MenuItem, StockBalance } from './types.js';
 import { catalogueGroups, productCatalogueGroup, type CatalogueGroup } from './catalogue-groups.js';
 import './catalogue.css';
+import { ProductExport } from './product-export.js';
 import { ProductStudio } from './product-studio.js';
 import { BulkPricing } from './bulk-pricing.js';
 import { productAssigned } from './product-workspace-model.js';
@@ -398,6 +399,12 @@ export function ProductCatalogue({
             title="Service pricing"
             description="Set a shared unit price or override it for an individual outlet. Paid requests go through guest checkout."
           >
+            <ProductExport
+              key={currentProperty.id}
+              items={items}
+              scope={catalogueGroups.services.title}
+              disabled={menuItems.isError}
+            />
             <div className="hotel-service-list">
               {items.map((item) => (
                 <article key={item.id}>
@@ -584,6 +591,18 @@ export function ProductCatalogue({
                 </select>
               </label>
             </div>
+            <ProductExport
+              key={[currentProperty.id, group, category, filter, outlet, search, sort].join('|')}
+              items={filtered}
+              scope={[
+                catalogueGroups[group].title,
+                outlet !== 'all' && labelName(outlets.data?.find((o) => o.id === outlet)?.nameI18n),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              outletId={outlet === 'all' ? undefined : outlet}
+              disabled={menuItems.isError}
+            />
             <div className="dish-library__results">
               <span role="status" ref={resultStatus} tabIndex={-1}>
                 {filtered.length

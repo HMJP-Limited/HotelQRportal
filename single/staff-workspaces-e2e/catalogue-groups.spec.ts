@@ -246,3 +246,40 @@ test('non-admin staff cannot access catalogue group pages', async ({ page }) => 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: 'Product Catalogue', exact: true })).toHaveCount(0);
 });
+
+test('exports every matching product across pages and prints an individual product sheet', async ({
+  page,
+}, info) => {
+  await groupedFixture(page);
+  await page.goto('/management/catalogue/red');
+  const controls = page.locator('.catalogue-export');
+  await controls.locator('summary').click();
+  await expect(controls).toContainText('93 matching products');
+  async function download(suffix: string) {
+    const waiting = page.waitForEvent('download');
+    await controls.getByRole('button', { name: 'Download PDF' }).click();
+    const file = await waiting;
+    expect(file.suggestedFilename()).toMatch(new RegExp(suffix + '\\.pdf$'));
+    const path = info.outputPath(file.suggestedFilename());
+    await file.saveAs(path);
+    expect(readFileSync(path).subarray(0, 5).toString()).toBe('%PDF-');
+  }
+  await download('list');
+  await page.getByRole('searchbox', { name: 'Search products' }).fill('TDH-RED-093');
+  await controls.locator('summary').click();
+  await expect(controls).toContainText('1 matching product');
+  await controls.getByLabel('PDF layout').selectOption('details');
+  await download('details');
+  await page.getByRole('button', { name: 'Open Product Studio' }).first().click();
+  await controls.locator('summary').click();
+  await expect(controls).toContainText('Saved product details');
+  await download('TDH-RED-093-details');
+  const popup = page.waitForEvent('popup');
+  await controls.getByRole('button', { name: 'Print', exact: true }).click();
+  const preview = await popup;
+  await expect(preview.getByRole('heading', { name: 'Goldberg Lager' })).toBeVisible();
+  await expect(preview.getByRole('cell', { name: 'TDH-RED-093', exact: true })).toBeVisible();
+  await preview.emulateMedia({ media: 'print' });
+  await expect(preview.getByRole('button', { name: 'Print' })).toBeHidden();
+  await preview.close();
+});
