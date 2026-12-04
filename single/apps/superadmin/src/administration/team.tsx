@@ -118,6 +118,11 @@ export function TeamPage({
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const [showInvite, setShowInvite] = useState(false);
+  const [inviteDraft, setInviteDraft] = useState<{
+    name: string;
+    email: string;
+    role: string;
+  } | null>(null);
   const [secureLink, setSecureLink] = useState<SecureLink | null>(null);
   const [notice, setNotice] = useState('');
   const [photo, setPhoto] = useState<string | null | undefined>();
@@ -133,6 +138,35 @@ export function TeamPage({
     if (!propertyId && properties.data?.[0]) setPropertyId(properties.data[0].id);
     if (!rolePropertyId && properties.data?.[0]) setRolePropertyId(properties.data[0].id);
   }, [properties.data, propertyId, rolePropertyId]);
+
+  useEffect(() => {
+    if (!properties.data || !window.location.hash.startsWith('#invite=')) return;
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    const requestedProperty = new URLSearchParams(window.location.search).get('property');
+    const name = params.get('invite')?.trim(),
+      email = params.get('email')?.trim();
+    const role = roles.find((value) => value === params.get('role'));
+    if (
+      !requestedProperty ||
+      !properties.data.some((p) => p.id === requestedProperty) ||
+      !name ||
+      name.length > 160 ||
+      !email ||
+      email.length > 320 ||
+      !role ||
+      (role === 'group_admin' && !canGrantGroup)
+    )
+      return;
+    if (initialPropertyId !== requestedProperty) return;
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + window.location.search,
+    );
+    setPropertyId(requestedProperty);
+    setInviteDraft({ name, email, role });
+    setShowInvite(true);
+  }, [properties.data, initialPropertyId, canGrantGroup]);
 
   const directoryUrl = useMemo(() => {
     const params = new URLSearchParams({ limit: '50' });
@@ -212,7 +246,7 @@ export function TeamPage({
         activationUrl: string;
         expiresAt: string;
         delivery: 'email_accepted' | 'email_failed' | 'email_unconfirmed' | 'email_unavailable';
-      }>('/api/v1/admin/staff/invitations', {
+      }>('/api/v1/admin/staff/invitations' + (inviteDraft ? '?createOnly=true' : ''), {
         method: 'POST',
         body: JSON.stringify({
           email,
@@ -350,6 +384,7 @@ export function TeamPage({
           onClick={() => {
             setError('');
             mutation.reset();
+            setInviteDraft(null);
             setShowInvite(true);
           }}
         >
@@ -387,11 +422,17 @@ export function TeamPage({
               <div className="staff-invite__fields">
                 <label>
                   Full name
-                  <input name="name" required maxLength={160} />
+                  <input name="name" required maxLength={160} defaultValue={inviteDraft?.name} />
                 </label>
                 <label>
                   Work email
-                  <input name="email" type="email" required maxLength={320} />
+                  <input
+                    name="email"
+                    type="email"
+                    required
+                    maxLength={320}
+                    defaultValue={inviteDraft?.email}
+                  />
                 </label>
                 <label>
                   Employee number
@@ -443,7 +484,7 @@ export function TeamPage({
                 </label>
                 <label>
                   Initial role
-                  <select name="role" defaultValue="front_desk">
+                  <select name="role" defaultValue={inviteDraft?.role ?? 'front_desk'}>
                     {roles
                       .filter((item) => item !== 'group_admin' || canGrantGroup)
                       .map((item) => (

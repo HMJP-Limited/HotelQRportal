@@ -722,7 +722,7 @@ function HotelCommandCenter({
   });
   const [requestedPropertyId, setPropertyId] = useState(
     () =>
-      (window.location.pathname === '/access/staff-mcp' &&
+      (['/access/staff-mcp', '/access/staff'].includes(window.location.pathname) &&
         new URLSearchParams(location.search).get('property')) ||
       readOwnerPropertyHint(identity.id, identity.roles[0]?.propertyId ?? ''),
   );

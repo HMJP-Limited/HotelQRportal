@@ -93,6 +93,27 @@ test('staff invitation uses a focused drawer and confirms provider acceptance', 
   });
   await fits(page);
 });
+test('a direct invitation link opens an editable draft and sends once when submitted', async ({
+  page,
+}) => {
+  const fixture = await adminFixture(page);
+  await page.goto(
+    '/access/staff?property=' +
+      propertyId +
+      '#invite=Example+Manager&email=manager%40example.invalid&role=manager',
+  );
+  const dialog = page.getByRole('dialog', { name: 'Invite staff member' });
+  await expect(dialog.getByLabel('Full name')).toHaveValue('Example Manager');
+  await expect(dialog.getByLabel('Work email')).toHaveValue('manager@example.invalid');
+  await expect(dialog.getByLabel('Initial role')).toHaveValue('manager');
+  await expect(dialog.getByLabel('Outlet scope')).toHaveValue('');
+  await expect(dialog.locator('select[name=propertyId]')).toHaveValue(propertyId);
+  expect(fixture.writes).toHaveLength(0);
+  expect(new URL(page.url()).hash).toBe('');
+  await dialog.getByRole('button', { name: 'Create secure invitation' }).click();
+  await expect(page.locator('.form-success')).toContainText('manager@example.invalid');
+  expect(fixture.writes.filter((w) => w.path.endsWith('/invitations'))).toHaveLength(1);
+});
 test('unconfirmed invitation email provides a private fallback link', async ({ page }) => {
   await adminFixture(page);
   await page.route('**/api/v1/admin/staff/invitations', (route) =>

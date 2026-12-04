@@ -14,7 +14,7 @@ QR Admin is the home of the following groups. Each tool has its own bookmarkable
 
 The staff portal retains day-to-day operations, outlet/destination/dish/menu management, restaurant setup and guest QR printing. Personal password, passkey, session and card-PIN controls are under **My account security**. Old staff settings/payment/team/audit/privacy URLs display their new QR Admin location without loading or modifying administrative records.
 
-Moved administrative APIs require a hotel `group_admin` assignment covering the property. An outlet-scoped assignment cannot grant hotel ownership. Operational property and catalog reads remain available to their existing roles. Sensitive staff/card/SSO changes require a fresh, actor-bound step-up proof. The QR Admin client collects the authenticator/recovery code in a modal and does not store the proof.
+Moved administrative APIs require a hotel `group_admin` assignment covering the property. An outlet-scoped assignment cannot grant hotel ownership. Operational property and catalog reads remain available to their existing roles. Direct staff invitations use the owner’s active MFA-authenticated login session. MCP invitation approvals and other sensitive staff/card/SSO changes require a fresh, actor-bound step-up proof. The QR Admin client collects the authenticator/recovery code in a modal and does not store the proof.
 
 ## Personal account security
 

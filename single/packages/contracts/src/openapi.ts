@@ -562,12 +562,12 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/admin/staff/invitations',
   tags: ['staff-management'],
-  summary: 'Invite a staff member and disclose the one-use activation URL once',
+  summary: 'Invite staff using the hotel owner’s MFA-authenticated login session',
   security: adminSecurity,
   request: { body: { content: { 'application/json': { schema: CreateStaffInvitationSchema } } } },
   responses: {
     201: { description: 'Invited identity and one-use activation URL' },
-    403: { description: 'Fresh MFA step-up or property scope is missing' },
+    403: { description: 'Owner access, property scope or MFA assurance is missing' },
   },
 });
 registry.registerPath({

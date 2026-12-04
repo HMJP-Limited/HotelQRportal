@@ -617,7 +617,9 @@ export class AdminController {
     @Body(new ZodValidationPipe(CreateStaffInvitationSchema)) body: CreateStaffInvitation,
     @Query('createOnly') createOnly?: string,
   ) {
-    this.requireStepUp(stepUpToken, user.id);
+    // The JWT guard checks the signed-in session's idle and absolute deadlines.
+    // MCP's delegated actor has no login session and must supply the approval proof.
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
     return this.staffManagement.invite(user, body, createOnly === 'true');
   }
 

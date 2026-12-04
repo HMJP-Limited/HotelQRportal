@@ -601,7 +601,10 @@ try {
   const testSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
   await db.user.update({
     where: { id: admin.id },
-    data: { mfaSecret: app.get(MfaService).encrypt(testSecret) },
+    data: {
+      mfaSecret: app.get(MfaService).encrypt(testSecret),
+      passwordHash: await hashPassword(password),
+    },
   });
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
@@ -656,8 +659,53 @@ try {
     await db.notificationDelivery.count({ where: { ...deliveries, status: 'accepted' } }),
     1,
   );
-  ReportMail.prototype.send = originalMail;
   assert.equal(sent, 1);
+  const directEmail = uuid() + '@example.invalid';
+  const directBody = {
+    name: 'Direct Invite Fixture',
+    email: directEmail,
+    role: 'manager',
+    outletId: null,
+    propertyId: hotel.id,
+  };
+  const directPath = '/api/v1/admin/staff/invitations';
+  const ownerLogin = success(
+    await call('POST', '/api/v1/auth/login', {}, { email: admin.email, password, mfaCode: code }),
+  );
+  const signedInOwner = bearer(ownerLogin.accessToken);
+  for (const [headers, expected] of [
+    [{}, 401],
+    [waiterSession.headers, 403],
+    [admin.headers, 403],
+    [bearer(ownerGrant), 401],
+  ]) {
+    assert.equal((await call('POST', directPath, headers, directBody)).statusCode, expected);
+  }
+  assert.equal(
+    (await call('POST', directPath, signedInOwner, { ...directBody, propertyId: foreign.id }))
+      .statusCode,
+    403,
+  );
+  assert.equal(await db.user.count({ where: { email: directEmail } }), 0);
+  // A signed-in owner still needs separate approval to execute an MCP invitation.
+  assert.equal((await call('POST', reviewPath, signedInOwner, { approve: true })).statusCode, 403);
+  ReportMail.prototype.send = async (_channel, to, subject, body) => {
+    assert.equal(to, directEmail);
+    assert.ok(subject.includes(hotel.name) && body.includes('/activate#token='));
+    sent++;
+    return 'direct-fixture-message';
+  };
+  const direct = success(await call('POST', directPath, signedInOwner, directBody));
+  assert.equal(direct.delivery, 'email_accepted');
+  const role = await db.roleAssignment.findFirstOrThrow({ where: { userId: direct.user.id } });
+  assert.equal(role.propertyId, hotel.id);
+  assert.equal(role.role, 'manager');
+  assert.equal(role.outletId, null);
+  assert.equal(sent, 2);
+  ReportMail.prototype.send = originalMail;
+  console.log(
+    'Direct owner invitation accepted with sign-in MFA alone, with property and email verified.',
+  );
   console.log(
     'Owner invitation review, MFA gate, scoped tools, expiry, decline, email handoff and replay verified.',
   );
