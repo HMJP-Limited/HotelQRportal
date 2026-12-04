@@ -13,7 +13,7 @@ import {
 const width = 420,
   height = 594;
 const fontFiles = {
-  heading: 'cormorant-garamond-500.ttf',
+  heading: 'barlow-semi-condensed-700.ttf',
   body: 'inter-400.ttf',
   strong: 'inter-500.ttf',
 } as const;
@@ -168,22 +168,15 @@ export async function guestCardLogo(data: Uint8Array) {
 
 export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
   const [, dark, accent, style] = GUEST_CARD_DESIGNS[card.design];
-  const face: Face = [
-    'gallery_minimal',
-    'cobalt_atelier',
-    'monochrome_studio',
-    'onyx_atelier',
-  ].includes(card.design)
-    ? 'strong'
-    : 'heading';
   const centered = (value: string, y: number, size: number, font: Face, color: string) =>
     ink(value, (width - advance(value, size, font)) / 2, y, size, font, color);
-  const titleSize = face === 'heading' ? 30 : 25;
-  const title = lines(card.title.toUpperCase(), 350, titleSize, face);
+  const titleSize = 30;
+  const title = lines(card.title.toUpperCase(), 350, titleSize, 'heading');
   const brand = lines(hotel, 350, 16, 'strong');
   const brandLineHeight = Math.min(20, 82 / Math.max(1, brand.length));
   const brandHeight = logo ? 85 : 32 + brand.length * brandLineHeight;
-  const motifStart = (width + Math.max(...title.map((s) => advance(s, titleSize, face)))) / 2 + 12;
+  const motifStart =
+    (width + Math.max(...title.map((s) => advance(s, titleSize, 'heading')))) / 2 + 12;
   const bandHeight = 19 + title.length * (titleSize + 2);
   const bodyTop = brandHeight + bandHeight + 14;
   const bottom = 566;
@@ -214,7 +207,9 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     ornaments(style, accent) +
     '</g>' +
     title
-      .map((s, i) => centered(s, 10 + titleSize + i * (titleSize + 2), titleSize, face, '#ffffff'))
+      .map((s, i) =>
+        centered(s, 10 + titleSize + i * (titleSize + 2), titleSize, 'heading', '#ffffff'),
+      )
       .join('') +
     '<path d="M0 ' +
     bandHeight +
@@ -244,7 +239,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     const direct = kind === 'direct',
       directory = kind === 'directory';
     const column = directory ? lines(card.extensionHeading ?? 'Extension', 110, 10, 'strong') : [];
-    const headings = lines(heading.toUpperCase(), directory ? 235 : 318, 17, 'strong');
+    const headings = lines(heading.toUpperCase(), directory ? 235 : 318, 17, 'heading');
     const headingHeight = heading ? 19 + Math.max(headings.length * 21, column.length * 13) : 0;
     const left = notice ? 48 : direct ? 60 : 32,
       right = notice || direct ? 378 : 388;
@@ -382,7 +377,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
       const textLeft = notice ? 40 : 32;
       panel += headings
         .map((s, i) =>
-          ink(s, textLeft, sectionTop + 22 + i * 21, 17, 'strong', notice ? '#ffffff' : dark),
+          ink(s, textLeft, sectionTop + 22 + i * 21, 17, 'heading', notice ? '#ffffff' : dark),
         )
         .join('');
       panel += column
