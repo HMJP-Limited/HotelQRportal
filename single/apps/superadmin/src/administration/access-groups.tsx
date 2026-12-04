@@ -71,6 +71,7 @@ const views = {
       pageColumn('/management/outlet-menu'),
       pageColumn('/restaurant'),
       pageColumn('/management/qr-cards'),
+      pageColumn('/management/guest-information'),
       ownerColumn,
     ],
   },

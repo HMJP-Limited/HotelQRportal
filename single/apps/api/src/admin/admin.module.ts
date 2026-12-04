@@ -1,3 +1,4 @@
+import { GuestInformationController } from '../guest-cards/controller.js';
 import { StaffDirectoryOptionsController } from './staff-directory-options.controller.js';
 import { StoreController } from '../catalog/store.controller.js';
 import { Module } from '@nestjs/common';
@@ -27,6 +28,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
 @Module({
   imports: [AuthModule, AuditModule],
   controllers: [
+    GuestInformationController,
     StaffDirectoryOptionsController,
     AdminController,
     CatalogController,

@@ -1,3 +1,4 @@
+import { GuestInformationPage } from './guest-information.js';
 import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import {
@@ -935,6 +936,9 @@ function HotelCommandCenter({
                 }
               />
             ) : null}
+            {section === 'settings/guest-information' && (
+              <GuestInformationPage key={propertyId} propertyId={propertyId} />
+            )}
             {section === 'settings/qr-designs' ? (
               <QrCardDesignsPage
                 key={propertyId}

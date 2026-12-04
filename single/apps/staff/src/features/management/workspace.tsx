@@ -1,3 +1,4 @@
+import { GuestCardPrint } from '@hotelqr/guest-card-ui';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
 import { useState } from 'react';
@@ -6,7 +7,7 @@ import { QueryNotice, useOnline } from '../operations/ui.js';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import type { PropertyIntegrationConfig, FirsProviderConfigInput } from '@hotelqr/contracts';
-import { api } from '../../lib/api.js';
+import { api, fetchStaffBlob } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import { WorkspaceContext, type MutationInput } from './context.js';
 import type {
@@ -60,6 +61,11 @@ export const managementPages = {
     'Outlet Menus',
     'Set outlet prices, stations, promotions and recommendations.',
   ],
+  information: [
+    'Management',
+    'Guest information cards',
+    'Print the hotel directory and house notices.',
+  ],
   qr: [
     'Management',
     'Print QR Cards',
@@ -98,7 +104,7 @@ export function ManagementWorkspace({
   catalogueGroup?: CatalogueGroup;
 }) {
   const client = useQueryClient();
-  const modern = ['outlets', 'destinations', 'menu', 'qr', 'dishes'].includes(page);
+  const modern = ['outlets', 'destinations', 'menu', 'qr', 'information', 'dishes'].includes(page);
   const online = useOnline();
   const scopeKey = `hotelqr.management.${currentUser()?.id ?? 'staff'}`;
   const [selectedProperty, setSelectedProperty] = useState(() => readScope(scopeKey + '.property'));
@@ -403,6 +409,13 @@ export function ManagementWorkspace({
                 <DishesPage group={catalogueGroup} />
               ) : page === 'menu' ? (
                 <OutletMenuPage />
+              ) : page === 'information' ? (
+                <GuestCardPrint
+                  key={propertyId}
+                  propertyId={propertyId}
+                  request={api}
+                  fetchBlob={fetchStaffBlob}
+                />
               ) : page === 'qr' ? (
                 <QrCardsPage />
               ) : null}

@@ -217,6 +217,14 @@ export const STAFF_PORTAL_PAGES = [
     roles: ['property_admin'],
   },
   {
+    to: '/management/guest-information',
+    label: 'Print Guest Information',
+    description: 'Print hotel contacts, house notices and fees',
+    icon: 'menu',
+    group: 'Management',
+    roles: ['property_admin'],
+  },
+  {
     to: '/management/qr-cards',
     label: 'Print QR Cards',
     description: 'Create and export guest QR cards',

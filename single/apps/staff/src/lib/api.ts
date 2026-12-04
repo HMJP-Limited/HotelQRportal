@@ -182,6 +182,10 @@ export async function fetchPrintPdf(path: string) {
   return response.blob();
 }
 
+export async function fetchStaffBlob(path: string) {
+  return (await apiResponse(path)).blob();
+}
+
 export async function download(path: string, init: RequestInit = {}) {
   const response = await apiResponse(path, init);
   let blob: Blob;

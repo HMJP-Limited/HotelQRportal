@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import { studioFixture } from './studio-fixture.js';
+import { blankGuestCard } from '../packages/contracts/src/schemas/guest-information.js';
+test('owner can edit, reorder, publish, and download the room card', async ({ page }) => {
+  await studioFixture(page);
+  let card = { ...blankGuestCard(), contacts: [{ label: 'Reception', number: '101' }] },
+    revision = 0;
+  let exported = '';
+  await page.route(/\/api\/.*\/guest-information(?:[/?]|$)/, async (route) => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.includes('/api/')) return route.fallback();
+    if (url.pathname.endsWith('/preview') || url.pathname.endsWith('/print')) {
+      if (url.searchParams.get('format') === 'pdf') {
+        exported = url.searchParams.get('paper') ?? '';
+        return route.fulfill({ body: '%PDF-1.7', contentType: 'application/pdf' });
+      }
+      return route.fulfill({
+        json: {
+          page: 1,
+          pages: 1,
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="594"/>',
+        },
+      });
+    }
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      expect(body.expectedRevision).toBe(revision);
+      card = body.card;
+      return route.fulfill({ json: { revision: ++revision } });
+    }
+    return route.fulfill({ json: { card, revision, propertyName: 'Test Hotel', currency: 'NGN' } });
+  });
+  await page.goto('/settings/guest-information');
+  await page.getByLabel('Print design').selectOption('grand_colonnade');
+  await page.getByRole('button', { name: 'Add directory entry' }).click();
+  await page.getByLabel('Unit or contact').last().fill('Pool Bar');
+  await page.getByLabel('Extension or phone number').last().fill('126');
+  await page.getByRole('button', { name: 'Move Pool Bar up' }).click();
+  await page.getByRole('button', { name: 'Add notice', exact: true }).click();
+  await page.getByLabel('Notice 1', { exact: true }).fill('Fee for smoking in a guest room');
+  await page.getByRole('button', { name: 'Add fee', exact: true }).click();
+  await page.getByLabel('Fee amount').fill('100000');
+  await page.getByRole('button', { name: 'Publish card' }).click();
+  await expect(page.getByText('Published. The staff print page now uses this card.')).toBeVisible();
+  expect(card.contacts[0]?.number).toBe('126');
+  await page.reload();
+  await expect(page.getByLabel('Fee amount')).toHaveValue('100000');
+  await page.getByRole('button', { name: 'Print published card' }).click();
+  await page.getByLabel('Paper size').selectOption('letter');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  await expect.poll(() => exported).toBe('letter');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+    true,
+  );
+});
