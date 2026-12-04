@@ -7,10 +7,13 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   let card = { ...blankGuestCard(), contacts: [{ label: 'Reception', number: '101' }] },
     revision = 0;
   let exported = '';
+  let draftTypography: typeof card.typography;
   await page.route(/\/api\/.*\/guest-information(?:[/?]|$)/, async (route) => {
     const url = new URL(route.request().url());
     if (!url.pathname.includes('/api/')) return route.fallback();
     if (url.pathname.endsWith('/preview') || url.pathname.endsWith('/print')) {
+      if (url.pathname.endsWith('/preview'))
+        draftTypography = route.request().postDataJSON().typography;
       if (url.searchParams.get('format') === 'pdf') {
         exported = url.searchParams.get('paper') ?? '';
         return route.fulfill({ body: '%PDF-1.7', contentType: 'application/pdf' });
@@ -55,6 +58,21 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
     .analyze();
   expect(contrast.violations).toEqual([]);
   await page.getByRole('button', { name: 'Card design', exact: true }).click();
+  await expect(page.getByLabel('Heading font')).toHaveValue('barlow-semi-condensed');
+  await expect(page.getByLabel('Heading weight')).toHaveValue('700');
+  await expect(page.getByLabel('Heading size (A5 points)')).toHaveValue('30');
+  await page.getByLabel('Heading to edit').selectOption('directory');
+  await page.getByLabel('Heading font').selectOption('spectral');
+  await page.getByRole('button', { name: 'Restore heading default' }).click();
+  await expect(page.getByLabel('Heading font')).toHaveValue('barlow-semi-condensed');
+  await page.getByLabel('Heading to edit').selectOption('notices');
+  await page.getByLabel('Heading font').selectOption('spectral');
+  await page.getByLabel('Heading weight').selectOption('500');
+  await page.getByLabel('Heading size (A5 points)').selectOption('19');
+  await expect
+    .poll(() => draftTypography?.notices)
+    .toEqual({ family: 'spectral', weight: 500, size: 19 });
+  expect(card.typography).toBeUndefined();
   await expect(page.getByRole('radio')).toHaveCount(25);
   await page.getByRole('radio', { name: 'Grand Colonnade' }).check();
   await page.getByRole('button', { name: 'Enlarge', exact: true }).click();
@@ -76,6 +94,10 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   await expect(page.getByText('Published. The staff print page now uses this card.')).toBeVisible();
   expect(card.contacts[0]?.number).toBe('126');
   await page.reload();
+  await page.getByRole('button', { name: 'Card design', exact: true }).click();
+  await page.getByLabel('Heading to edit').selectOption('notices');
+  await expect(page.getByLabel('Heading size (A5 points)')).toHaveValue('19');
+  await expect(page.getByLabel('Heading font')).toHaveValue('spectral');
   await page.getByRole('button', { name: 'Edit notices & fees' }).click();
   await expect(page.getByLabel('Fee amount')).toHaveValue('100000');
   await page.getByRole('button', { name: 'Edit directory', exact: true }).click();

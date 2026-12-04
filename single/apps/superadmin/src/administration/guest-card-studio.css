@@ -203,3 +203,7 @@
     display: inline-flex;
   }
 }
+
+.guest-heading-controls .guest-card-fields {
+  margin-bottom: 12px;
+}

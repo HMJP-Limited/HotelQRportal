@@ -3,6 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   GUEST_CARD_DESIGNS,
   GuestCardSchema,
+  GUEST_HEADING_FONTS,
+  GUEST_HEADING_SIZES,
+  defaultGuestHeading,
+  type GuestHeading,
+  type GuestHeadingStyle,
   guestContactKind,
   guestContactEmphasis,
   type GuestCard,
@@ -117,6 +122,81 @@ function RowActions({
         Remove
       </button>
     </div>
+  );
+}
+function HeadingControls({
+  typography,
+  onChange,
+}: {
+  typography: GuestCard['typography'];
+  onChange: (value: GuestCard['typography']) => void;
+}) {
+  const [key, setKey] = useState<GuestHeading>('title');
+  const current = typography?.[key] ?? defaultGuestHeading(key);
+  const sizes = GUEST_HEADING_SIZES[key];
+  function update(patch: Partial<GuestHeadingStyle>) {
+    onChange({ ...typography, [key]: { ...current, ...patch } });
+  }
+  function reset() {
+    const next = { ...typography };
+    delete next[key];
+    onChange(Object.keys(next).length ? next : undefined);
+  }
+  return (
+    <fieldset className="guest-card-design-library guest-heading-controls">
+      <legend>Heading typography</legend>
+      <div className="guest-card-fields">
+        <label>
+          Heading to edit
+          <select value={key} onChange={(e) => setKey(e.target.value as GuestHeading)}>
+            <option value="title">Card title</option>
+            <option value="directory">Directory heading</option>
+            <option value="notices">Notices heading</option>
+          </select>
+        </label>
+        <label>
+          Heading font
+          <select
+            value={current.family}
+            onChange={(e) => update({ family: e.target.value as GuestHeadingStyle['family'] })}
+          >
+            {Object.entries(GUEST_HEADING_FONTS).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Heading size (A5 points)
+          <select value={current.size} onChange={(e) => update({ size: Number(e.target.value) })}>
+            {Array.from({ length: sizes.max - sizes.min + 1 }, (_, i) => sizes.min + i).map(
+              (size) => (
+                <option key={size} value={size}>
+                  {size} pt
+                </option>
+              ),
+            )}
+          </select>
+        </label>
+        <label>
+          Heading weight
+          <select
+            value={current.weight}
+            onChange={(e) =>
+              update({ weight: Number(e.target.value) as GuestHeadingStyle['weight'] })
+            }
+          >
+            <option value={400}>Regular</option>
+            <option value={500}>Medium</option>
+            <option value={700}>Bold</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" disabled={!typography?.[key]} onClick={reset}>
+        Restore heading default
+      </button>
+    </fieldset>
   );
 }
 function CardEditor({
@@ -284,6 +364,10 @@ function CardEditor({
                   onChange={(e) => change('title', e.target.value)}
                 />
               </label>
+              <HeadingControls
+                typography={draft.typography}
+                onChange={(value) => change('typography', value)}
+              />
               <fieldset className="guest-card-design-library">
                 <legend>Print design</legend>
                 <div className="guest-card-design-grid">

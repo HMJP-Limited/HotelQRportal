@@ -36,9 +36,40 @@ const field = (max: number) =>
     .min(1)
     .max(max)
     .regex(/^[^\u0000-\u001f\u007f]+$/u, 'Use printable text.');
+export const GUEST_HEADING_FONTS = {
+  'barlow-semi-condensed': 'Barlow Semi Condensed',
+  spectral: 'Spectral',
+  'alegreya-sans': 'Alegreya Sans',
+} as const;
+export type GuestHeading = 'title' | 'directory' | 'notices';
+export const GUEST_HEADING_SIZES = {
+  title: { min: 22, max: 36, default: 30 },
+  directory: { min: 13, max: 22, default: 17 },
+  notices: { min: 13, max: 22, default: 17 },
+} as const;
+function headingStyle(key: GuestHeading) {
+  const { min, max } = GUEST_HEADING_SIZES[key];
+  return z.object({
+    family: z.enum(['barlow-semi-condensed', 'spectral', 'alegreya-sans']),
+    weight: z.union([z.literal(400), z.literal(500), z.literal(700)]),
+    size: z.number().int().min(min).max(max),
+  });
+}
+export type GuestHeadingStyle = z.infer<ReturnType<typeof headingStyle>>;
+export function defaultGuestHeading(key: GuestHeading): GuestHeadingStyle {
+  return { family: 'barlow-semi-condensed', weight: 700, size: GUEST_HEADING_SIZES[key].default };
+}
 export const GuestCardSchema = z.object({
   design: z.enum(Object.keys(GUEST_CARD_DESIGNS) as [GuestCardDesign, ...GuestCardDesign[]]),
   title: field(64),
+  typography: z
+    .object({
+      title: headingStyle('title'),
+      directory: headingStyle('directory'),
+      notices: headingStyle('notices'),
+    })
+    .partial()
+    .optional(),
   directoryHeading: field(50),
   noticeHeading: field(50),
   extensionHeading: field(24).optional(),

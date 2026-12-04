@@ -5,6 +5,8 @@ import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import {
   GUEST_CARD_DESIGNS,
+  defaultGuestHeading,
+  type GuestHeadingStyle,
   guestContactKind,
   guestContactEmphasis,
   type GuestCard,
@@ -13,17 +15,21 @@ import {
 const width = 420,
   height = 594;
 const fontFiles = {
-  heading: 'barlow-semi-condensed-700.ttf',
   body: 'inter-400.ttf',
   strong: 'inter-500.ttf',
 } as const;
-type Face = keyof typeof fontFiles;
+type HeadingFace = `${GuestHeadingStyle['family']}-${GuestHeadingStyle['weight']}`;
+type Face = keyof typeof fontFiles | HeadingFace;
+function headingFace(style: GuestHeadingStyle): HeadingFace {
+  return `${style.family}-${style.weight}`;
+}
 const fonts = new Map<Face, fontkit.Font>();
 function font(face: Face) {
   let selected = fonts.get(face);
   if (!selected) {
+    const file = face === 'body' || face === 'strong' ? fontFiles[face] : face + '.ttf';
     selected = fontkit.create(
-      readFileSync(new URL('../../assets/guest-information/' + fontFiles[face], import.meta.url)),
+      readFileSync(new URL('../../assets/guest-information/' + file, import.meta.url)),
     ) as fontkit.Font;
     fonts.set(face, selected);
   }
@@ -54,6 +60,24 @@ function lines(value: string, max: number, size: number, face: Face) {
   }
   if (line) rows.push(line);
   return rows;
+}
+// Keep room for at least one content row when a long heading repeats on every page.
+function fitHeading(
+  text: string,
+  width: number,
+  style: GuestHeadingStyle,
+  gap: number,
+  maxHeight: number,
+) {
+  const face = headingFace(style);
+  const upper = text.toUpperCase();
+  let size = style.size;
+  let rows = lines(upper, width, size, face);
+  while (rows.length * (size + gap) > maxHeight && size > 1) {
+    size--;
+    rows = lines(upper, width, size, face);
+  }
+  return { rows, size, face };
 }
 // Embed glyph outlines so that the preview and exports use the same typefaces on every device.
 function ink(
@@ -170,13 +194,17 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
   const [, dark, accent, style] = GUEST_CARD_DESIGNS[card.design];
   const centered = (value: string, y: number, size: number, font: Face, color: string) =>
     ink(value, (width - advance(value, size, font)) / 2, y, size, font, color);
-  const titleSize = 30;
-  const title = lines(card.title.toUpperCase(), 350, titleSize, 'heading');
+  const titleStyle = card.typography?.title ?? defaultGuestHeading('title');
+  const {
+    rows: title,
+    size: titleSize,
+    face: titleFace,
+  } = fitHeading(card.title, 350, titleStyle, 2, 190);
   const brand = lines(hotel, 350, 16, 'strong');
   const brandLineHeight = Math.min(20, 82 / Math.max(1, brand.length));
   const brandHeight = logo ? 85 : 32 + brand.length * brandLineHeight;
   const motifStart =
-    (width + Math.max(...title.map((s) => advance(s, titleSize, 'heading')))) / 2 + 12;
+    (width + Math.max(...title.map((s) => advance(s, titleSize, titleFace)))) / 2 + 12;
   const bandHeight = 19 + title.length * (titleSize + 2);
   const bodyTop = brandHeight + bandHeight + 14;
   const bottom = 566;
@@ -208,7 +236,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     '</g>' +
     title
       .map((s, i) =>
-        centered(s, 10 + titleSize + i * (titleSize + 2), titleSize, 'heading', '#ffffff'),
+        centered(s, 10 + titleSize + i * (titleSize + 2), titleSize, titleFace, '#ffffff'),
       )
       .join('') +
     '<path d="M0 ' +
@@ -239,8 +267,17 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     const direct = kind === 'direct',
       directory = kind === 'directory';
     const column = directory ? lines(card.extensionHeading ?? 'Extension', 110, 10, 'strong') : [];
-    const headings = lines(heading.toUpperCase(), directory ? 235 : 318, 17, 'heading');
-    const headingHeight = heading ? 19 + Math.max(headings.length * 21, column.length * 13) : 0;
+    const key = notice ? 'notices' : 'directory';
+    const style = card.typography?.[key] ?? defaultGuestHeading(key);
+    const {
+      rows: headings,
+      size: sectionSize,
+      face: sectionFace,
+    } = fitHeading(heading, directory ? 235 : 318, style, 4, bottom - bodyTop - 64);
+    const sectionLeading = sectionSize + 4;
+    const headingHeight = heading
+      ? 19 + Math.max(headings.length * sectionLeading, column.length * 13)
+      : 0;
     const left = notice ? 48 : direct ? 60 : 32,
       right = notice || direct ? 378 : 388;
     const size = notice ? 12.5 : 13.5;
@@ -250,6 +287,13 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
     const rows = entries.map(({ label, value, emphasized, kind: contactKind }) => {
       const labelFace: Face = emphasized ? 'strong' : 'body';
       const valueFace: Face = emphasized || !directory ? 'strong' : 'body';
+      if (direct && contactKind === 'whatsapp') {
+        // Stack the contact label and number using the full width beside the icon.
+        const labels = lines(label, right - left, 11.5, labelFace);
+        const number = value.replace(/^\+234(\d{3})(\d{3})(\d{4})$/, '+234 $1 $2 $3');
+        const values = [...labels.map(() => ''), ...lines(number, right - left, 17, 'strong')];
+        return { labels, values, labelFace, valueFace, contactKind };
+      }
       const valueWidth = Math.min(145, advance(value, size, valueFace));
       const labelWidth = right - left - (value ? valueWidth + 19 : 0);
       return {
@@ -286,6 +330,7 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
         const available = Math.floor((bottom - y - endPadding - rowPadding) / leading);
         if (available <= 0 || (drewRow && count - lineOffset > available)) break;
         const take = Math.min(count - lineOffset, available);
+        const whatsapp = direct && contactKind === 'whatsapp';
         if (direct) {
           const h = take * leading + rowPadding;
           body +=
@@ -296,15 +341,20 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
             '" rx="5" fill="' +
             dark +
             '" opacity=".08"/>';
+          if (whatsapp) {
+            body += `<path d="M25 ${y + 6}v${h - 14}" stroke="${dark}" stroke-width="3" stroke-linecap="round"/>`;
+          }
           if (lineOffset === 0) {
             const icon =
               contactKind === 'whatsapp'
-                ? '<path d="M3 4h15v11H9l-5 4v-4H3z"/><path d="M6 8h9M6 11h6"/>'
+                ? '<circle cx="10" cy="11" r="13" fill="currentColor" stroke="none"/><g stroke="white"><path d="M2 19l1.5-4A8 8 0 1 1 7 19z"/><path d="M7 7c-.8 4 2.5 7 6 7l1-2-2-1-1 1c-1.6-.6-2.6-1.6-3-3l1-1-1-2z"/></g>'
                 : '<path d="M5 3l3 1 1 4-2 2c1 3 3 5 6 6l2-2 4 1 1 3c-1 3-4 3-6 2C8 18 2 12 2 6z"/>';
             body +=
               '<g transform="translate(34 ' +
-              (y + 3) +
-              ') scale(.82)" fill="none" stroke="' +
+              (whatsapp ? y + 10 : y + 3) +
+              ') scale(.82)" fill="none" color="' +
+              dark +
+              '" stroke="' +
               dark +
               '" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
               icon +
@@ -328,19 +378,19 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
               labels[i]!,
               left,
               baseline,
-              size,
+              whatsapp ? 11.5 : size,
               labelFace,
               notice ? '#ffffff' : '#202b29',
             );
           if (values[i])
             body += ink(
               values[i]!,
-              right,
+              whatsapp ? left : right,
               baseline,
-              size,
+              whatsapp ? 17 : size,
               valueFace,
               notice ? '#ffffff' : dark,
-              true,
+              !whatsapp,
             );
           if (directory && i === count - 1 && labels[i] && values[i]) {
             const from = left + advance(labels[i]!, size, labelFace) + 8;
@@ -377,7 +427,14 @@ export function guestCardPages(card: GuestCard, hotel: string, logo?: string) {
       const textLeft = notice ? 40 : 32;
       panel += headings
         .map((s, i) =>
-          ink(s, textLeft, sectionTop + 22 + i * 21, 17, 'heading', notice ? '#ffffff' : dark),
+          ink(
+            s,
+            textLeft,
+            sectionTop + sectionSize + 5 + i * sectionLeading,
+            sectionSize,
+            sectionFace,
+            notice ? '#ffffff' : dark,
+          ),
         )
         .join('');
       panel += column

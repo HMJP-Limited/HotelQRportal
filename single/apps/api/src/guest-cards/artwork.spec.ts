@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   blankGuestCard,
+  defaultGuestHeading,
+  GUEST_HEADING_FONTS,
+  GuestCardSchema,
+  type GuestHeadingStyle,
   guestContactEmphasis,
   guestContactKind,
   GUEST_CARD_DESIGNS,
@@ -41,6 +45,39 @@ describe('guest information stationery', () => {
       seen.add(pages[0]!);
     }
     expect(seen.size).toBe(25);
+  });
+  it('embeds real font variants, preserves legacy defaults and applies each heading independently', () => {
+    const defaults = {
+      title: defaultGuestHeading('title'),
+      directory: defaultGuestHeading('directory'),
+      notices: defaultGuestHeading('notices'),
+    };
+    const original = guestCardPages(sample, 'Hotel')[0];
+    const render = (typography: NonNullable<typeof sample.typography>) =>
+      guestCardPages({ ...sample, typography }, 'Hotel')[0]!;
+    expect(render(defaults)).toBe(original);
+    const variants = new Set<string>();
+    for (const family of Object.keys(GUEST_HEADING_FONTS) as GuestHeadingStyle['family'][]) {
+      for (const weight of [400, 500, 700] as const)
+        variants.add(render({ title: { family, weight, size: 30 } }));
+    }
+    expect(variants.size).toBe(9);
+    for (const key of ['title', 'directory', 'notices'] as const) {
+      expect(render({ [key]: { ...defaults[key], size: defaults[key].size + 1 } })).not.toBe(
+        original,
+      );
+      expect(
+        GuestCardSchema.safeParse({
+          ...sample,
+          typography: { [key]: { ...defaults[key], size: 0 } },
+        }).success,
+      ).toBe(false);
+    }
+    const formatted = {
+      ...sample,
+      contacts: [{ label: 'Hotel WhatsApp', number: '+234 905 031 3992' }, sample.contacts[1]!],
+    };
+    expect(guestCardPages(formatted, 'Hotel')[0]).toBe(original);
   });
   it('places the trimmed hotel logo above the title and gives directory and notices distinct sections', async () => {
     const padded = await sharp({
