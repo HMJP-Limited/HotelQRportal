@@ -34,16 +34,18 @@ async function setup(page: Page, theme: string, mode = 'all') {
   );
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme);
-  if (page.viewportSize()!.width <= 900)
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  return page.viewportSize()!.width <= 900
-    ? page.getByRole('dialog', { name: 'Staff navigation', exact: true })
-    : page.locator('aside.staff-sidebar');
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  if (await menu.isVisible()) {
+    await menu.click();
+    return page.getByRole('dialog', { name: 'Staff navigation', exact: true });
+  }
+  return page.locator('aside.staff-sidebar');
 }
 for (const theme of STAFF_PORTAL_THEMES)
   test(`${theme.name}: hotel branding and usable navigation`, async ({ page }, info) => {
     const nav = await setup(page, theme.id);
-    const rail = theme.navigation === 'rail' && page.viewportSize()!.width > 900;
+    const drawer = (await nav.evaluate((el) => el.tagName)) === 'DIALOG';
+    const rail = theme.navigation === 'rail' && !drawer;
     const image = nav.locator(`.staff-brand__logo--${rail ? 'rail' : 'full'} img`);
     const light = ['slate_operations', 'concierge'].includes(theme.id);
     await expect(image).toHaveAttribute('src', asset(rail ? 'icon' : light ? 'logo' : 'logo_dark'));
@@ -77,7 +79,7 @@ for (const theme of STAFF_PORTAL_THEMES)
       true,
     );
     const violations = await new AxeBuilder({ page })
-      .include(page.viewportSize()!.width <= 900 ? '.staff-nav-drawer' : 'aside.staff-sidebar')
+      .include(drawer ? '.staff-nav-drawer' : 'aside.staff-sidebar')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
       .analyze();
     expect(violations.violations).toEqual([]);
@@ -94,8 +96,7 @@ for (const theme of STAFF_PORTAL_THEMES)
     await search.getByRole('link', { name: /Kitchen/ }).click();
     await expect(page).toHaveURL(/\/kds$/);
     await expect(search).not.toBeVisible();
-    if (page.viewportSize()!.width <= 900)
-      await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    if (drawer) await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await expect(nav.getByRole('link', { name: 'Kitchen', exact: true })).toHaveAttribute(
       'aria-current',
       'page',

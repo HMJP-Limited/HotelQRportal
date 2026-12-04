@@ -494,7 +494,7 @@ export function AssistedOrders() {
                   </div>
                 </div>
                 {outletId ? (
-                  <label>
+                  <label className="assisted-service-field">
                     Service outlet
                     <select
                       value={outletId}
@@ -504,7 +504,7 @@ export function AssistedOrders() {
                       <option value="">Select an outlet</option>
                       {outlets.data?.map((o) => (
                         <option key={o.id} value={o.id} disabled={!o.open}>
-                          {o.property} · {o.name}
+                          {o.name} · {o.property}
                           {!o.open && ' (paused)'}
                         </option>
                       ))}
@@ -546,7 +546,7 @@ export function AssistedOrders() {
                 )}
                 {menu && (
                   <>
-                    <label>
+                    <label className="assisted-service-field">
                       Destination
                       <select
                         value={destination}
@@ -575,7 +575,7 @@ export function AssistedOrders() {
                     </label>
                     {destination && !menu.paused && (
                       <>
-                        <label>
+                        <label className="assisted-service-field">
                           Payment method
                           <select
                             value={selected}
@@ -860,10 +860,10 @@ export function AssistedOrders() {
         />
       )}
       {view === 'cash' && outletId && (
-        <>
+        <div className="assisted-cashier-workspace">
           <ManualPayments key={'manual' + outletId} outletId={outletId} />
           <TillPanel key={outletId} outletId={outletId} />
-        </>
+        </div>
       )}
       {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (
         <section className="assisted-panel">

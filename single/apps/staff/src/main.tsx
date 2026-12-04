@@ -33,6 +33,7 @@ import './runner.css';
 import './manager.css';
 import './operations.css';
 import './workspace-metrics.css';
+import './compact-mode.css';
 import { initializeStaffAppearance } from './lib/appearance.js';
 import { StaffI18nProvider } from './lib/i18n.js';
 

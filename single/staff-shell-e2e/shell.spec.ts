@@ -79,7 +79,7 @@ for (const theme of ['slate_operations', 'graphite_night'])
     await fits(page);
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     expect((await header.boundingBox())!.y).toBe(0);
-    if (page.viewportSize()!.width > 900) {
+    if (await page.locator('aside.staff-sidebar').isVisible()) {
       const sidebar = page.locator('aside.staff-sidebar');
       await expect(sidebar).toHaveCSS('position', 'fixed');
       expect((await sidebar.boundingBox())!.y).toBe(0);

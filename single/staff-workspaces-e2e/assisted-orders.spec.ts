@@ -71,6 +71,16 @@ for (const design of STAFF_PORTAL_THEMES) {
         else await expect(page.locator('.staff-sidebar')).toBeHidden();
         await fits();
       }
+      if (desktop) {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await expect(page.locator('.staff-sidebar')).toBeHidden();
+        await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible();
+        const details = await page.getByRole('group', { name: 'Order details' }).boundingBox();
+        const summary = await page.locator('.assisted-ticket').boundingBox();
+        expect(summary!.x).toBeGreaterThanOrEqual(details!.x + details!.width);
+        await expect(page.getByRole('button', { name: 'Review order' })).toBeInViewport();
+        await fits();
+      }
       if (!desktop) {
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
         const drawer = page.getByRole('dialog', { name: 'Staff navigation' });

@@ -37,10 +37,12 @@ import {
 import { useStaffAlerts } from '../lib/use-staff-alerts.js';
 import type { AlertOutlet } from '../lib/staff-alerts.js';
 import type { WorkspaceScope } from '../lib/workspace-scope.js';
+import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 
 type Panel = 'profile' | 'notifications';
 export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
   const { t } = useStaffI18n();
+  const { layout, chooseLayout, compact } = useWorkspaceLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
   const logoSurface = ['slate_operations', 'concierge'].includes(
@@ -162,7 +164,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   useEffect(() => {
     const media = window.matchMedia('(min-width: 901px)');
     const resize = () => {
-      if (media.matches) {
+      if (media.matches && !compact) {
         setDrawerOpen(false);
         if (drawer.current?.open) {
           drawer.current.close();
@@ -170,9 +172,10 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
         }
       }
     };
+    resize();
     media.addEventListener('change', resize);
     return () => media.removeEventListener('change', resize);
-  }, []);
+  }, [compact]);
   useEffect(() => {
     if (!panel) return;
     const trigger = panel === 'profile' ? profileTrigger : notificationsTrigger;
@@ -299,7 +302,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     </>
   );
   return (
-    <div className="staff-shell staff-shell--fixed">
+    <div className="staff-shell staff-shell--fixed" data-compact={compact}>
       <McpDialog />
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       <a href="#staff-page-content" className="staff-skip-link">
@@ -470,6 +473,14 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                   </div>
                   <div className="staff-profile-locale">
                     <StaffLocaleSelect />
+                    <label className="staff-locale-select">
+                      {t('layout.label')}
+                      <select value={layout} onChange={(event) => chooseLayout(event.target.value)}>
+                        <option value="auto">{t('layout.auto')}</option>
+                        <option value="compact">{t('layout.compact')}</option>
+                        <option value="full">{t('layout.full')}</option>
+                      </select>
+                    </label>
                   </div>
                   <div className="staff-profile-links">
                     <Link to="/security" onClick={() => setPanel(null)}>
