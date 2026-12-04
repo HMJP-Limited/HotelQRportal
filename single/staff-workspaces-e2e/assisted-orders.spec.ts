@@ -247,7 +247,9 @@ test('service team can open table checks and cannot open the cashier workspace',
   await page.route('**/outlets/' + outletId + '/checks', (route) => route.fulfill({ json: [] }));
 
   await page.goto('/assisted-orders/table-checks');
-  await expect(page.getByRole('heading', { name: 'Table checks', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Table checks', exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cashier & payments' })).toHaveCount(0);
   await page.goto('/assisted-orders/cashier');
   await expect(page).toHaveURL(/\/$/);

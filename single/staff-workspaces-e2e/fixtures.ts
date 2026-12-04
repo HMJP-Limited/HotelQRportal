@@ -228,6 +228,20 @@ export async function fixture(page: Page, role = 'group_admin') {
     else if (path.endsWith('/appearance')) body = { theme: 'slate_operations' };
     else if (path.endsWith('/shifts')) body = { timeZone: property.timeZone, shifts: [] };
     else if (path.endsWith('/live')) body = { propertyId, totalInFlight: 0, activeOrders: [] };
+    else if (path.endsWith('/finance/report'))
+      body = {
+        currency: 'NGN',
+        revenueMinor: 0,
+        costOfGoodsMinor: 0,
+        grossProfitMinor: 0,
+        operatingExpenseMinor: 0,
+        operatingContributionMinor: 0,
+        missingCostLines: 0,
+        expenseCount: 0,
+        byCategory: [],
+        daily: [],
+        budgets: [],
+      };
     else if (path.endsWith('/finance/workspace')) body = { properties: [property], outlets };
     else if (path.endsWith('/properties'))
       body = [
