@@ -62,7 +62,7 @@ export function ProductExport({
       });
       active.current = worker;
       worker.onerror = fail;
-      worker.onmessage = (event: MessageEvent<{ pdf?: Blob }>) => {
+      worker.onmessage = (event: MessageEvent<{ pdf?: Blob; unavailable?: number }>) => {
         if (!event.data.pdf) {
           fail();
           return;
@@ -76,6 +76,10 @@ export function ProductExport({
           .slice(0, 100);
         anchor.download = (name || 'catalogue') + '-' + (detailed ? 'details' : 'list') + '.pdf';
         anchor.click();
+        if (event.data.unavailable)
+          setError(
+            `PDF downloaded. Photos unavailable: ${event.data.unavailable}. Retry to refresh them.`,
+          );
         window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
         finish();
       };

@@ -19,12 +19,14 @@ it('embeds the complete print font so Firefox can draw product names, SKUs and n
         date: '4 Dec 2026',
         count: 1,
         detailed: false,
+        portraits: [{ name: 'Goldberg Lager', sku: 'TDH-RED-093', fit: 'contain' }],
+        accent: 'red',
         sections: [
           {
             title: 'Product list',
-            columns: ['Product / SKU', 'Price'],
-            widths: [0.7, 0.3],
-            rows: [['Goldberg Lager\nTDH-RED-093', '₦1,500.00']],
+            columns: ['Product / SKU', 'Category', 'Status', 'Price'],
+            widths: [0.4, 0.2, 0.2, 0.2],
+            rows: [['Goldberg Lager\nTDH-RED-093', 'Lager', 'Published', '₦1,500.00']],
           },
         ],
       },

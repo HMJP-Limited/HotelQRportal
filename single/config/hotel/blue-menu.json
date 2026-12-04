@@ -3089,6 +3089,7 @@
     },
     {
       "sku": "TDH-BLUE-138",
+      "catalogue_group": "ungrouped",
       "legacy_code": "138",
       "name": "Room Service Charge",
       "category_code": "tdh-blue-fees",
@@ -3250,6 +3251,7 @@
     },
     {
       "sku": "TDH-BLUE-145",
+      "catalogue_group": "ungrouped",
       "legacy_code": "145",
       "name": "Service Charge (Legacy)",
       "category_code": "tdh-blue-fees",

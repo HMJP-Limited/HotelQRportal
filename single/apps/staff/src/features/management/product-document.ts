@@ -2,12 +2,21 @@ import { productAssigned, productLabel, outletLabel } from './product-workspace-
 import type { MenuItem, Outlet, Property } from './types.js';
 import { catalogueGroups, productCatalogueGroup } from './catalogue-groups.js';
 
+import { productImageUrl } from './product-image-url.js';
+export interface ProductPortrait {
+  name: string;
+  sku: string;
+  url?: string;
+  fit: 'cover' | 'contain';
+}
 export interface ProductDocument {
   property: string;
   scope: string;
   date: string;
   count: number;
   detailed: boolean;
+  portraits: ProductPortrait[];
+  accent: 'red' | 'blue' | 'hotel';
   sections: { title: string; columns: string[]; widths: number[]; rows: string[][] }[];
 }
 
@@ -122,7 +131,20 @@ export function productDocument(
       });
     }
   }
+  const groups = new Set(items.map(productCatalogueGroup));
   return {
+    portraits: items.map((item) => ({
+      name: productLabel(item),
+      sku: item.sku,
+      url: productImageUrl(item.imageUrl || item.galleryPhotos?.[0]?.url),
+      fit: item.imageFit || 'contain',
+    })),
+    accent:
+      groups.size === 1 && groups.has('red')
+        ? 'red'
+        : groups.size === 1 && groups.has('blue')
+          ? 'blue'
+          : 'hotel',
     property: property.name,
     scope,
     date:

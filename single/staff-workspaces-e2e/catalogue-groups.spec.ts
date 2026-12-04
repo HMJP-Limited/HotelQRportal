@@ -77,14 +77,14 @@ async function groupedFixture(page: Page, role = 'group_admin') {
   return { products, writes };
 }
 
-test('menu pages reconcile 93 drinks, 143 foods and three unassigned products', async ({
+test('menu pages reconcile 93 drinks, 141 foods and hidden charges outside the Blue Menu', async ({
   page,
 }, info) => {
   await groupedFixture(page);
   for (const [path, title, count, review] of [
     ['/management/dishes', 'All Products', 239, 77],
     ['/management/catalogue/red', 'Red Menu · Drinks & Wine', 93, 40],
-    ['/management/catalogue/blue', 'Blue Menu · Food & Meals', 143, 37],
+    ['/management/catalogue/blue', 'Blue Menu · Food & Meals', 141, 35],
     ['/management/catalogue/other', 'Personal Care & Toiletries', 0, 0],
   ] as const) {
     await page.goto(path);
@@ -96,7 +96,7 @@ test('menu pages reconcile 93 drinks, 143 foods and three unassigned products', 
     for (const [name, total] of [
       ['All Products', 239],
       ['Red Menu · Drinks & Wine', 93],
-      ['Blue Menu · Food & Meals', 143],
+      ['Blue Menu · Food & Meals', 141],
       ['Personal Care & Toiletries', 0],
     ] as const)
       await expect(groups.getByRole('link', { name: new RegExp(name) })).toContainText(
@@ -130,7 +130,7 @@ test('group-specific search, review filters and pagination never mix menus', asy
   await expect(records).toHaveCount(20);
   await expect(page.locator('.catalogue-records')).not.toContainText('TDH-RED-');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByText('143 products · Page 2 of 8')).toBeVisible();
+  await expect(page.getByText('141 products · Page 2 of 8')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search products' }).fill('Oatmeal');
   await expect(records).toHaveCount(2);
   await expect(page.locator('.catalogue-records')).toContainText('TDH-BLUE-073');
@@ -161,15 +161,15 @@ test('product grid pages through filtered items and remembers the chosen size', 
 
   await size.selectOption('100');
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(records).toHaveCount(43);
-  await expect(page.locator('.dish-library__results')).toContainText('Showing 101–143 of 143');
+  await expect(records).toHaveCount(41);
+  await expect(page.locator('.dish-library__results')).toContainText('Showing 101–141 of 141');
   await size.selectOption('10');
   await expect(records).toHaveCount(10);
-  await expect(page.locator('.dish-library__results')).toContainText('Showing 1–10 of 143');
+  await expect(page.locator('.dish-library__results')).toContainText('Showing 1–10 of 141');
   await size.selectOption('50');
   await expect(records).toHaveCount(50);
   await size.selectOption('all');
-  await expect(records).toHaveCount(143);
+  await expect(records).toHaveCount(141);
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0);
   await page.getByRole('searchbox', { name: 'Search products' }).fill('Oatmeal');
   await expect(records).toHaveCount(2);
@@ -192,7 +192,7 @@ test('grid and table retain the same filtered page and remember the layout', asy
   await expect(table.locator('tbody tr')).toHaveCount(10);
   expect(await table.locator('h3').allTextContents()).toEqual(names);
   await page.getByLabel('Items per page').selectOption('all');
-  await expect(table.locator('tbody tr')).toHaveCount(143);
+  await expect(table.locator('tbody tr')).toHaveCount(141);
   await page.getByLabel('Search products').fill('Oatmeal');
   await expect(table.locator('tbody tr')).toHaveCount(2);
   await table.getByRole('button', { name: 'Open Product Studio' }).first().click();
@@ -206,7 +206,7 @@ test('grid and table retain the same filtered page and remember the layout', asy
     true,
   );
   await page.getByRole('button', { name: 'Grid', exact: true }).click();
-  await expect(page.locator('.catalogue-records > li')).toHaveCount(143);
+  await expect(page.locator('.catalogue-records > li')).toHaveCount(141);
 });
 
 test('editing a product SKU and cost preserves its imported menu membership', async ({ page }) => {
@@ -232,7 +232,7 @@ test('editing a product SKU and cost preserves its imported menu membership', as
 test('property changes keep menu groups scoped', async ({ page }) => {
   await groupedFixture(page);
   await page.goto('/management/catalogue/blue');
-  await expect(page.locator('.catalogue-summary span').first()).toContainText('143 products');
+  await expect(page.locator('.catalogue-summary span').first()).toContainText('141 products');
   await page
     .getByRole('combobox', { name: 'Property', exact: true })
     .selectOption('44444444-4444-4444-8444-444444444444');
@@ -250,7 +250,14 @@ test('non-admin staff cannot access catalogue group pages', async ({ page }) => 
 test('exports every matching product across pages and prints an individual product sheet', async ({
   page,
 }, info) => {
-  await groupedFixture(page);
+  const { products } = await groupedFixture(page);
+  const photo =
+    'data:image/webp;base64,' +
+    readFileSync('config/hotel/product-images/TDH-RED-093.webp').toString('base64');
+  Object.assign(
+    products.find((p) => p.sku === 'TDH-RED-093'),
+    { imageUrl: photo },
+  );
   await page.goto('/management/catalogue/red');
   const controls = page.locator('.catalogue-export');
   await controls.locator('summary').click();
@@ -262,7 +269,9 @@ test('exports every matching product across pages and prints an individual produ
     expect(file.suggestedFilename()).toMatch(new RegExp(suffix + '\\.pdf$'));
     const path = info.outputPath(file.suggestedFilename());
     await file.saveAs(path);
-    expect(readFileSync(path).subarray(0, 5).toString()).toBe('%PDF-');
+    const pdf = readFileSync(path);
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.includes(Buffer.from('/Subtype /Image'))).toBe(true);
   }
   await download('list');
   await page.getByRole('searchbox', { name: 'Search products' }).fill('TDH-RED-093');
@@ -279,6 +288,7 @@ test('exports every matching product across pages and prints an individual produ
   const preview = await popup;
   await expect(preview.getByRole('heading', { name: 'Goldberg Lager' })).toBeVisible();
   await expect(preview.getByRole('cell', { name: 'TDH-RED-093', exact: true })).toBeVisible();
+  await expect(preview.getByRole('img', { name: 'Goldberg Lager' })).toBeVisible();
   await preview.emulateMedia({ media: 'print' });
   await expect(preview.getByRole('button', { name: 'Print' })).toBeHidden();
   await preview.close();

@@ -35,6 +35,7 @@ export function productCatalogueGroup(item: {
   const source = item.sourceData;
   if (source && typeof source === 'object' && !Array.isArray(source)) {
     const data = source as Record<string, unknown>;
+    if (data.catalogue_group === 'ungrouped') return 'ungrouped';
     if (typeof data.hotelService === 'string') return 'services';
     if (data.source_group === 'personal_care') return 'other';
     // Import provenance survives an admin changing a product's name, category or SKU.

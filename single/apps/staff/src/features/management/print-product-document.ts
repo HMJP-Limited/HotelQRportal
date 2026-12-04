@@ -1,4 +1,4 @@
-import type { ProductDocument } from './product-document.js';
+import type { ProductPortrait, ProductDocument } from './product-document.js';
 
 export function printProductDocument(report: ProductDocument) {
   const view = window.open('about:blank', '_blank');
@@ -17,6 +17,15 @@ export function printProductDocument(report: ProductDocument) {
     table{width:100%;border-collapse:collapse;table-layout:fixed} th,td{padding:5px 7px;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-line;border-bottom:1px solid #bdcfc6}
     th{background:#e8f0ec;} thead{display:table-header-group} tr{break-inside:avoid}
     button{float:right;padding:10px 18px;font:inherit;cursor:pointer}
+    header{border-top:5px solid var(--accent);padding-block:12px;border-bottom:1px solid #d6c6a9}
+    h2,strong{color:var(--accent)}
+    .cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    article{border:1px solid #ced9d3;padding:10px;display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;break-inside:avoid}
+    img,.no-photo{width:62px;height:62px;object-fit:contain;background:#faf9f6}
+    .no-photo{display:grid;place-items:center;font-size:8pt}
+    article strong,article small{display:block;overflow-wrap:anywhere}
+    article footer{grid-column:1/-1;display:flex;justify-content:space-between;border-top:1px solid #ced9d3;padding-top:5px}
+    .detail-title{display:flex;align-items:center;gap:12px;break-after:avoid;margin-top:18px}
     @media print{body{padding:0;max-width:none}button{display:none}}
   `;
   doc.head.append(style);
@@ -25,6 +34,29 @@ export function printProductDocument(report: ProductDocument) {
     if (text !== undefined) node.textContent = text;
     parent.append(node);
     return node;
+  }
+  doc.body.style.setProperty(
+    '--accent',
+    report.accent === 'red' ? '#6e1d2b' : report.accent === 'blue' ? '#193e66' : '#153a30',
+  );
+  const pending: Promise<unknown>[] = [];
+  function photo(parent: HTMLElement, p: ProductPortrait) {
+    if (!p.url) {
+      add(parent, 'span', 'No photo').className = 'no-photo';
+      return;
+    }
+    const img = add(parent, 'img');
+    img.alt = p.name;
+    img.style.objectFit = p.fit;
+    img.src = p.url;
+    pending.push(
+      img.decode().catch(() => {
+        const label = doc.createElement('span');
+        label.className = 'no-photo';
+        label.textContent = 'Unavailable';
+        img.replaceWith(label);
+      }),
+    );
   }
   const header = add(doc.body, 'header');
   add(header, 'button', 'Print').onclick = () => view.print();
@@ -35,8 +67,29 @@ export function printProductDocument(report: ProductDocument) {
     report.scope + ' · ' + report.count + ' ' + (report.count === 1 ? 'product' : 'products'),
   );
   add(header, 'p', report.date);
-  for (const section of report.sections) {
-    add(doc.body, 'h2', section.title);
+  for (const [index, section] of report.sections.entries()) {
+    if (!report.detailed) {
+      add(doc.body, 'h2', section.title + ' · ' + section.columns.at(-1));
+      const cards = add(doc.body, 'div');
+      cards.className = 'cards';
+      section.rows.forEach((row, i) => {
+        const item = report.portraits[i],
+          card = add(cards, 'article');
+        photo(card, item);
+        const description = add(card, 'div');
+        add(description, 'small', item.sku);
+        add(description, 'strong', item.name);
+        add(description, 'span', row[1]);
+        const foot = add(card, 'footer');
+        add(foot, 'span', row[2]);
+        add(foot, 'strong', row[3]);
+      });
+      continue;
+    }
+    const head = add(doc.body, 'div');
+    head.className = 'detail-title';
+    photo(head, report.portraits[index]);
+    add(head, 'h2', section.title);
     const table = add(doc.body, 'table');
     const cols = add(table, 'colgroup');
     for (const fraction of section.widths) add(cols, 'col').style.width = fraction * 100 + '%';
@@ -49,5 +102,8 @@ export function printProductDocument(report: ProductDocument) {
     }
   }
   view.focus();
-  view.requestAnimationFrame(() => view.requestAnimationFrame(() => view.print()));
+  void Promise.all(pending).then(() => {
+    if (!view.closed)
+      view.requestAnimationFrame(() => view.requestAnimationFrame(() => view.print()));
+  });
 }
