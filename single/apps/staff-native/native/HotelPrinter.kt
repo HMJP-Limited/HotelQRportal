@@ -12,6 +12,15 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.hardware.usb.*
+import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import java.io.FileInputStream
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
@@ -145,6 +154,81 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         }finally{connection.releaseInterface(iface);connection.close()}
       }
       else -> error("No printer")
+    }
+  }
+
+  // Android may request the PDF repeatedly after print() returns. Open it before
+  // resolving the JS promise so the caller can safely unlink its private file.
+  @ReactMethod fun systemPrint(uri: String, promise: Promise) {
+    val source = try {
+      val parsed = Uri.parse(uri)
+      require(parsed.scheme == "file")
+      val file = File(requireNotNull(parsed.path)).canonicalFile
+      require(file.startsWith(ctx.cacheDir.canonicalFile) && file.isFile)
+      FileInputStream(file)
+    } catch (e: Exception) {
+      promise.reject("PRINT_FILE", "Unable to open the PDF. Download it again.", e)
+      return
+    }
+    UiThreadUtil.runOnUiThread {
+      try {
+        val activity = requireNotNull(ctx.currentActivity)
+        check(!activity.isFinishing && !activity.isDestroyed)
+        val printer = requireNotNull(activity.getSystemService(PrintManager::class.java))
+        val attributes = PrintAttributes.Builder().setMinMargins(PrintAttributes.Margins.NO_MARGINS).build()
+        checkNotNull(printer.print("HotelQR", PdfJob(source), attributes))
+      } catch (e: Exception) {
+        runCatching { source.close() }
+        promise.reject("PRINT_UNAVAILABLE", "Cannot open Android printing. Enable a print service or use Share PDF.", e)
+        return@runOnUiThread
+      }
+      promise.resolve(null)
+    }
+  }
+
+  private class PdfJob(private val source: FileInputStream) : PrintDocumentAdapter() {
+    override fun onLayout(
+      old: PrintAttributes?, new: PrintAttributes?, signal: CancellationSignal,
+      result: LayoutResultCallback, extras: Bundle?
+    ) {
+      if (signal.isCanceled) result.onLayoutCancelled()
+      else result.onLayoutFinished(
+        PrintDocumentInfo.Builder("HotelQR.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(),
+        old != new
+      )
+    }
+
+    override fun onWrite(
+      pages: Array<out PageRange>, destination: ParcelFileDescriptor,
+      signal: CancellationSignal, result: WriteResultCallback
+    ) {
+      // Only the Android write callback owns completion here. The React Native
+      // promise was settled when the preview opened, including on cancellation.
+      Thread({
+        val copied = runCatching {
+          ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
+            synchronized(source) {
+              source.channel.position(0)
+              val buffer = ByteArray(32 * 1024)
+              while (!signal.isCanceled) {
+                val count = source.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+              }
+            }
+          }
+        }
+        when {
+          signal.isCanceled -> result.onWriteCancelled()
+          copied.isFailure -> result.onWriteFailed("Unable to print the PDF. Please retry.")
+          else -> result.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        }
+      }, "HotelQR-PDF").start()
+    }
+
+    override fun onFinish() {
+      runCatching { source.close() }
+      super.onFinish()
     }
   }
 

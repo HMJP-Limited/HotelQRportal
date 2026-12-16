@@ -2,11 +2,31 @@ import { afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
 
 vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
-vi.mock('react-native', () => ({ Platform: { OS: 'android' }, NativeModules: {} }));
-vi.mock('expo-file-system', () => ({}));
+const printer = vi.hoisted(() => ({ direct: vi.fn(), systemPrint: vi.fn(), cleanup: vi.fn() }));
+vi.mock('react-native', () => ({
+  Platform: { OS: 'android' },
+  NativeModules: { HotelPrinter: printer },
+}));
+vi.mock('expo-file-system', () => ({
+  Paths: { cache: 'file:///cache/' },
+  File: class {
+    constructor(base, name) {
+      this.uri = base + name;
+    }
+    create() {
+      this.exists = true;
+    }
+    write(data) {
+      this.contents = data;
+    }
+    delete() {
+      printer.cleanup(this.contents);
+    }
+  },
+}));
 vi.mock('expo-print', () => ({}));
 vi.mock('expo-sharing', () => ({}));
-vi.mock('expo-crypto', () => ({}));
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'receipt' }));
 // Real SQL and transaction boundaries. SQLCipher itself is exercised on Android.
 vi.mock('expo-sqlite', async () => {
   const { DatabaseSync } = await import('node:sqlite');
@@ -117,5 +137,40 @@ describe('Local recovery and replay', () => {
     await fresh.sync(o, 'stale');
     expect(fetch).not.toHaveBeenCalled();
     expect(fresh.jobs(o)[0].expired).toBe(true);
+  });
+});
+
+describe('Receipt printing', () => {
+  const uri = 'data:application/pdf;base64,JVBERi0xLjQ=';
+  function receipt() {
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        readAsDataURL() {
+          this.result = uri;
+          this.onload();
+        }
+      },
+    );
+    const c = client();
+    vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
+    return c.document('/test/print/receipt');
+  }
+  it('passes the cached PDF to the Android adapter and removes it after handoff', async () => {
+    printer.direct.mockResolvedValueOnce(false);
+    printer.systemPrint.mockImplementationOnce(async (path) => {
+      expect(path).toBe('file:///cache/HotelQR-receipt.pdf');
+      expect(printer.cleanup).not.toHaveBeenCalled();
+    });
+    await receipt();
+    expect(printer.systemPrint).toHaveBeenCalledOnce();
+    expect(printer.cleanup).toHaveBeenCalledWith('JVBERi0xLjQ=');
+  });
+  it('never sends a second copy to the system dialog after direct printing', async () => {
+    printer.systemPrint.mockClear();
+    printer.direct.mockResolvedValueOnce(true);
+    await receipt();
+    expect(printer.direct).toHaveBeenLastCalledWith(uri);
+    expect(printer.systemPrint).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { Rows } from './Pages';
 import { matches } from './mobile';
 import React, { useState } from 'react';
 import * as Print from 'expo-print';
+import { systemPrint } from './systemPrint';
 import { NativeModules, View, Text, Alert, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
@@ -55,7 +56,7 @@ async function printTicket(t: any, outlet: string, station: string) {
       (await NativeModules.HotelPrinter.direct('data:application/pdf;base64,' + pdf.base64))
     )
       return;
-    await Print.printAsync({ uri: pdf.uri });
+    await systemPrint(pdf.uri);
   } finally {
     if (f.exists) f.delete();
   }

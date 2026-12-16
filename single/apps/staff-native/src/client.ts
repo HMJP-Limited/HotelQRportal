@@ -6,7 +6,7 @@ import { Platform, NativeModules } from 'react-native';
 import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
-import * as Print from 'expo-print';
+import { systemPrint } from './systemPrint';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { scope, replayable, type Outlet, type User } from './policy';
@@ -44,7 +44,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.1 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.2 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -380,7 +380,7 @@ export class Client {
       file.create();
       file.write(uri.split(',')[1]!, { encoding: 'base64' });
       if (share) await Sharing.shareAsync(file.uri);
-      else await Print.printAsync({ uri: file.uri });
+      else await systemPrint(file.uri);
     } finally {
       if (file.exists) file.delete();
     }
