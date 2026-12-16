@@ -1085,3 +1085,31 @@
 .mobile-session-list small {
   color: var(--staff-muted);
 }
+.mobile-session-list .terminal-form {
+  grid-column: 1/-1;
+  min-width: 0;
+  width: 100%;
+}
+.terminal-form summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 10px 0;
+}
+.terminal-form form,
+.terminal-form label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.terminal-form form {
+  max-width: 620px;
+  gap: 14px;
+}
+.terminal-form label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.terminal-form :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  min-height: 44px;
+}

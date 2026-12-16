@@ -425,6 +425,7 @@ model MfaEnrollment {
 }
 
 model StaffDevice {
+ terminal Json?
  id String @id @default(uuid())
  propertyId String
  property Property @relation(fields:[propertyId], references:[id], onDelete:Cascade)
@@ -442,6 +443,7 @@ model StaffRefreshSession {
   @@index([mobileDeviceId])
   mobilePlatform String?
   mobileVersion String?
+  pendingPrints Int?
   mobilePushToken String?
   mobileSeenAt DateTime?
   idleMinutes Int?

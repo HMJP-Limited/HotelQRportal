@@ -37,31 +37,7 @@ describe('One-time hotel super-admin setup', () => {
         ALTER COLUMN "qrCardDesign" SET DEFAULT 'signature_evergreen'
     `);
     await controlPrisma.$executeRawUnsafe(`
-      CREATE TABLE "${schemaName}"."users" (
-        "id" TEXT PRIMARY KEY,
-        "propertyId" TEXT REFERENCES "${schemaName}"."properties"("id") ON DELETE SET NULL,
-        "email" TEXT NOT NULL UNIQUE,
-        "name" TEXT NOT NULL,
-        "employeeNumber" TEXT,
-        "jobTitle" TEXT,
-        "department" TEXT,
-        "employmentType" TEXT NOT NULL DEFAULT 'employee',
-        "photoDataUrl" TEXT,
-        "passwordHash" TEXT,
-        "ssoSubject" TEXT,
-        "ssoIssuer" TEXT,
-        "scimExternalId" TEXT UNIQUE,
-        "status" TEXT NOT NULL DEFAULT 'active',
-        "mfaSecret" TEXT,
-        "authVersion" INTEGER NOT NULL DEFAULT 0,
-        "invitedAt" TIMESTAMP(3),
-        "activatedAt" TIMESTAMP(3),
-        "suspendedAt" TIMESTAMP(3),
-        "deactivatedAt" TIMESTAMP(3),
-        "lastAuthenticatedAt" TIMESTAMP(3),
-        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        "updatedAt" TIMESTAMP(3) NOT NULL
-      )
+      CREATE TABLE "${schemaName}"."users" (LIKE "users" INCLUDING ALL)
     `);
     await controlPrisma.$executeRawUnsafe(`
       CREATE TABLE "${schemaName}"."role_assignments" (

@@ -1,3 +1,4 @@
+import { terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
   Body,
   Controller,
@@ -57,6 +58,7 @@ export class MobileController {
         userId: actor.id,
         revokedAt: null,
         mobileDeviceId: { not: null },
+        mobilePlatform: body.platform,
       },
       data: {
         mobilePlatform: body.platform,
@@ -73,6 +75,44 @@ export class MobileController {
     return { notifications: !!session.mobilePushToken };
   }
 
+  @Post('terminal')
+  async terminal(
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            version: z.string().regex(/^[0-9a-z.-]{1,32}$/),
+            pendingPrints: z.number().int().min(0).max(50).optional(),
+          })
+          .strict(),
+      ),
+    )
+    body: { version: string; pendingPrints?: number },
+  ) {
+    if (!actor.familyId) throw new ForbiddenException();
+    const session = await this.db.staffRefreshSession.findFirst({
+      where: { id: actor.familyId, userId: actor.id, revokedAt: null, mobilePlatform: 'windows' },
+    });
+    if (!session?.mobileDeviceId) throw new ForbiddenException();
+    const device = await this.db.staffDevice.findUniqueOrThrow({
+      where: { id: session.mobileDeviceId },
+    });
+    const policy = checkTerminal(device, actor.roles);
+    if (!policy) throw new ForbiddenException();
+    if (policy.channel === 'stable' && !/^\d+\.\d+\.\d+$/.test(body.version))
+      throw new ForbiddenException('Stable release required.');
+    const saved = await this.db.staffRefreshSession.updateMany({
+      where: { id: actor.familyId, revokedAt: null, mobileDeviceId: device.id },
+      data: {
+        mobileSeenAt: new Date(),
+        mobileVersion: body.version,
+        pendingPrints: body.pendingPrints,
+      },
+    });
+    if (!saved.count) throw new ForbiddenException();
+    return policy;
+  }
   @Post('destination')
   @Roles(...ASSISTED_ORDER_ROLES)
   async scan(
@@ -152,6 +192,8 @@ export class MobileAdminController {
         user: { select: { name: true } },
         mobilePlatform: true,
         mobileVersion: true,
+        mobileDeviceId: true,
+        pendingPrints: true,
         mobileSeenAt: true,
         mobilePushToken: true,
         idleUntil: true,
@@ -175,11 +217,70 @@ export class MobileAdminController {
         approvedMobileOnly: true,
         staffDevices: {
           orderBy: { seenAt: 'desc' },
-          select: { id: true, status: true, platform: true, lastUser: true, seenAt: true },
+          select: {
+            id: true,
+            terminal: true,
+            status: true,
+            platform: true,
+            lastUser: true,
+            seenAt: true,
+          },
         },
       },
     });
     return property;
+  }
+  @Post('terminals/:id')
+  async configureTerminal(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(terminalPolicy)) body: z.infer<typeof terminalPolicy>,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to configure a terminal',
+        },
+      });
+    const ids = await this.db.$transaction(async (tx) => {
+      if (
+        body.outletId &&
+        !(await tx.outlet.findFirst({ where: { id: body.outletId, propertyId } }))
+      )
+        throw new NotFoundException();
+      const saved = await tx.staffDevice.updateMany({
+        where: { propertyId, id, platform: 'windows' },
+        data: { status: 'approved', terminal: body },
+      });
+      if (!saved.count) throw new NotFoundException();
+      const sessions = await tx.staffRefreshSession.findMany({
+        where: { mobileDeviceId: id, revokedAt: null },
+        select: { familyId: true },
+      });
+      const families = sessions.map((s) => s.familyId);
+      await tx.staffRefreshSession.updateMany({
+        where: { familyId: { in: families } },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          targetType: 'staff_device',
+          targetId: id,
+          action: 'desktop.configured',
+          after: body,
+        },
+      });
+      return families;
+    });
+    for (const family of ids) this.realtime.disconnectMobile(family);
+    return { updated: true };
   }
   @Post('devices')
   async manage(
@@ -213,7 +314,11 @@ export class MobileAdminController {
       else if (
         !(
           await tx.staffDevice.updateMany({
-            where: { propertyId, id: change.id },
+            where: {
+              propertyId,
+              id: change.id,
+              ...(change.status === 'approved' ? { platform: { not: 'windows' } } : {}),
+            },
             data: { status: change.status },
           })
         ).count

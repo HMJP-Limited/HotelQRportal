@@ -97,6 +97,9 @@ export class AssistedOrderController {
           displayCurrency: null,
         },
         'en',
+        [],
+        [],
+        true,
       ),
       this.db.table.findMany({
         where: { outletId: id },

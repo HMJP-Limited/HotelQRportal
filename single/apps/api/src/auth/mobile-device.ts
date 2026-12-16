@@ -1,3 +1,4 @@
+import { checkTerminal } from './terminal.js';
 import { createHash } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
@@ -15,7 +16,14 @@ export async function assertMobileDevice(db: PrismaClient, familyId: string, coo
   }
   const device = await db.staffDevice.findUnique({
     where: { id: session.mobileDeviceId },
-    select: { digest: true, status: true, property: { select: { approvedMobileOnly: true } } },
+    select: {
+      platform: true,
+      terminal: true,
+      propertyId: true,
+      digest: true,
+      status: true,
+      property: { select: { approvedMobileOnly: true } },
+    },
   });
   if (
     !device ||
@@ -25,4 +33,11 @@ export async function assertMobileDevice(db: PrismaClient, familyId: string, coo
     (device.property.approvedMobileOnly && device.status !== 'approved')
   )
     throw new ForbiddenException('Device approval required.');
+  if (device.platform === 'windows') {
+    const root = await db.staffRefreshSession.findUniqueOrThrow({
+      where: { id: familyId },
+      select: { user: { select: { roleAssignments: true } } },
+    });
+    checkTerminal(device, root.user.roleAssignments);
+  }
 }

@@ -3,6 +3,7 @@ import { useRef, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Smartphone,
+  MonitorCog,
   Clock3,
   Workflow,
   BadgeCheck,
@@ -23,6 +24,7 @@ export const accessPages = [
   ['access/groups', 'Staff Access Groups', Users],
   ['access/timeouts', 'Session & Link Timeouts', Clock3],
   ['access/mobile', 'Staff mobile', Smartphone],
+  ['access/terminals', 'POS terminals', MonitorCog],
   ['access/staff-mcp', 'Staff Operations MCP', Workflow],
   ['access/security', 'Account Security', ShieldCheck],
   ['access/staff', 'Staff Management', Users],

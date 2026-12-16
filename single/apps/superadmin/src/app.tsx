@@ -922,6 +922,14 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/terminals' && (
+              <MobileSessions
+                desktop
+                key={'desktop' + propertyId}
+                propertyId={propertyId}
+                navigate={navigate}
+              />
+            )}
             {section === 'access/mobile' && (
               <MobileSessions key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}

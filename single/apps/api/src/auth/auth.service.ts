@@ -1,3 +1,4 @@
+import { checkTerminal } from './terminal.js';
 import { digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
@@ -544,13 +545,14 @@ export class AuthService {
     return `srt_${randomBytes(32).toString('base64url')}`;
   }
 
-  async bindMobileDevice(token: string, cookie: string, platform: string) {
+  async bindMobileDevice(token: string, cookie: string, platform: string, version?: string) {
     const row = await this.prisma.staffRefreshSession.findUniqueOrThrow({
       where: { tokenHash: this.hashRefreshToken(token) },
       include: {
         user: {
           select: {
             name: true,
+            roleAssignments: true,
             propertyId: true,
             property: { select: { approvedMobileOnly: true } },
           },
@@ -576,6 +578,8 @@ export class AuthService {
     if (
       !bound.count ||
       device.status === 'blocked' ||
+      device.platform !== platform ||
+      (platform === 'windows' && (device.status !== 'approved' || !device.terminal)) ||
       (row.user.property?.approvedMobileOnly && device.status !== 'approved')
     ) {
       await this.logout(token);
@@ -585,9 +589,19 @@ export class AuthService {
           message:
             'Device ' +
             device.id.slice(0, 8) +
-            ' requires approval in QR Admin → Staff mobile. Sign in again after approval.',
+            (platform === 'windows'
+              ? ' requires approval in QR Admin → POS terminals. Sign in again after approval.'
+              : ' requires approval in QR Admin → Staff mobile. Sign in again after approval.'),
         },
       });
+    }
+    try {
+      const policy = checkTerminal(device, row.user.roleAssignments);
+      if (policy?.channel === 'stable' && !/^\d+\.\d+\.\d+$/.test(version ?? ''))
+        throw new ForbiddenException('This terminal requires a stable Windows release.');
+    } catch (e) {
+      await this.logout(token);
+      throw e;
     }
   }
 

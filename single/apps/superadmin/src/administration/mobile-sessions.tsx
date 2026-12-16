@@ -17,6 +17,8 @@ type MobileSession = {
   user: { name: string };
   mobilePlatform: string;
   mobileVersion: string;
+  mobileDeviceId?: string;
+  pendingPrints?: number | null;
   mobileSeenAt: string;
   notifications: boolean;
   idleUntil: string;
@@ -24,9 +26,11 @@ type MobileSession = {
 };
 
 export function MobileSessions({
+  desktop = false,
   propertyId,
   navigate,
 }: {
+  desktop?: boolean;
   propertyId: string;
   navigate: AccessNavigation;
 }) {
@@ -41,7 +45,7 @@ export function MobileSessions({
   const revoke = useAccessMutation(
     async (id: string) => ownerApi(path + '/' + id + '/revoke', { method: 'POST', body: '{}' }),
     async () => {
-      setNotice('Mobile session ended. The staff member must sign in again.');
+      setNotice('Session ended. The staff member must sign in again.');
       await query.refetch();
     },
   );
@@ -53,6 +57,7 @@ export function MobileSessions({
         staffDevices: {
           id: string;
           platform: string;
+          terminal?: Terminal | null;
           lastUser: string;
           status: string;
           seenAt: string;
@@ -69,33 +74,45 @@ export function MobileSessions({
       await query.refetch();
     },
   );
-  const sessions = query.data ?? [];
+  const sessions = (query.data ?? []).filter((s) => (s.mobilePlatform === 'windows') === desktop);
+  const rows = (devices.data?.staffDevices ?? []).filter(
+    (d) => (d.platform === 'windows') === desktop,
+  );
   return (
     <AccessPage
-      section="access/mobile"
-      title="Staff mobile"
+      section={desktop ? 'access/terminals' : 'access/mobile'}
+      title={desktop ? 'POS terminals' : 'Staff mobile'}
       navigate={navigate}
-      description="Review active HotelQR Staff sessions for this property. End a session if a phone or tablet is missing."
+      description={
+        desktop
+          ? 'Sign in once on the Windows till, match the code here, then approve and sign in again.'
+          : 'Review active HotelQR Staff sessions for this property. End a session if a phone or tablet is missing.'
+      }
     >
-      <div className="access-metrics">
-        <AccessMetric
-          icon={Smartphone}
-          label="Mobile sessions"
-          value={sessions.length}
-          detail="Active Android and iOS sign-ins"
-        />
-        <AccessMetric
-          icon={BellRing}
-          label="Push registered"
-          value={sessions.filter((s) => s.notifications).length}
-          detail="Sessions with an alert token"
-        />
-      </div>
+      {!desktop && (
+        <div className="access-metrics">
+          <AccessMetric
+            icon={Smartphone}
+            label="Mobile sessions"
+            value={sessions.length}
+            detail="Active Android and iOS sign-ins"
+          />
+          <AccessMetric
+            icon={BellRing}
+            label="Push registered"
+            value={sessions.filter((s) => s.notifications).length}
+            detail="Sessions with an alert token"
+          />
+        </div>
+      )}
       <section className="staff-panel ops-plan">
         <h2>Device approval</h2>
         <p>
-          Match the device code with the person signing in. Approval applies to this installation.
-          Blocking ends its mobile sessions. Web sign-in is separate.
+          {desktop
+            ? 'Match the code displayed on the physical till before approving.'
+            : 'Match the device code with the person signing in.'}{' '}
+          Approval applies to this installation. Blocking ends its staff sessions. Web sign-in is
+          separate.
         </p>
         <AccessState
           error={devices.error}
@@ -104,31 +121,36 @@ export function MobileSessions({
         />
         {devices.data && (
           <>
-            <button
-              className="policy-secondary"
-              disabled={change.isPending}
-              onClick={() => {
-                const required = !devices.data.approvedMobileOnly;
-                if (
-                  window.confirm(
-                    required
-                      ? 'End unapproved sessions and require device approval for mobile sign-in?'
-                      : 'Allow new installations to sign in without approval?',
+            {!desktop && (
+              <button
+                className="policy-secondary"
+                disabled={change.isPending}
+                onClick={() => {
+                  const required = !devices.data.approvedMobileOnly;
+                  if (
+                    window.confirm(
+                      required
+                        ? 'End unapproved sessions and require device approval for mobile sign-in?'
+                        : 'Allow new installations to sign in without approval?',
+                    )
                   )
-                )
-                  void change.run({ required });
-              }}
-            >
-              {devices.data.approvedMobileOnly
-                ? 'Allow new devices'
-                : 'Require approved devices only'}
-            </button>
+                    void change.run({ required });
+                }}
+              >
+                {devices.data.approvedMobileOnly
+                  ? 'Allow new devices'
+                  : 'Require approved devices only'}
+              </button>
+            )}
             <p role="status">
-              {devices.data.approvedMobileOnly ? 'Approval required' : 'New devices allowed'} ·{' '}
-              {change.error?.message}
+              {desktop || devices.data.approvedMobileOnly
+                ? 'Approval required'
+                : 'New devices allowed'}{' '}
+              · {change.error?.message}
             </p>
             <div className="mobile-session-list">
-              {devices.data.staffDevices.map((d) => (
+              {desktop && !rows.length && <p>No terminals have requested access.</p>}
+              {rows.map((d) => (
                 <article key={d.id}>
                   <strong>
                     {d.platform} · {d.id.slice(0, 8)}
@@ -137,7 +159,19 @@ export function MobileSessions({
                   <small>
                     {accessDate(d.seenAt)} · {d.status}
                   </small>
-                  {['approved', 'blocked']
+                  {desktop && (
+                    <TerminalForm
+                      key={d.id + JSON.stringify(d.terminal)}
+                      id={d.id}
+                      value={d.terminal}
+                      propertyId={propertyId}
+                      refresh={async () => {
+                        await devices.refetch();
+                        await query.refetch();
+                      }}
+                    />
+                  )}
+                  {(desktop ? ['blocked'] : ['approved', 'blocked'])
                     .filter((status) => d.status !== status)
                     .map((status) => (
                       <button
@@ -169,7 +203,10 @@ export function MobileSessions({
         <button
           className="policy-secondary"
           disabled={query.isFetching}
-          onClick={() => void query.refetch()}
+          onClick={() => {
+            void query.refetch();
+            void devices.refetch();
+          }}
         >
           <RefreshCw size={15} /> Refresh
         </button>
@@ -180,16 +217,29 @@ export function MobileSessions({
           retry={() => void query.refetch()}
         />
         {query.isSuccess && !sessions.length && (
-          <AccessState>No staff mobile sessions are active.</AccessState>
+          <AccessState>No staff sessions are active.</AccessState>
         )}
         <div className="mobile-session-list">
           {sessions.map((session) => (
             <article key={session.id}>
               <strong>{session.user.name}</strong>
+              {desktop && (
+                <small>
+                  {rows.find((d) => d.id === session.mobileDeviceId)?.terminal?.name ||
+                    'Windows till'}{' '}
+                  · {session.mobileDeviceId?.slice(0, 8)}
+                </small>
+              )}
+              {desktop && session.pendingPrints != null && (
+                <small>Prints to check · {session.pendingPrints}</small>
+              )}
               <span>
-                {session.mobilePlatform === 'ios' ? 'iOS' : 'Android'} · v{session.mobileVersion}
+                {desktop ? 'Windows' : session.mobilePlatform === 'ios' ? 'iOS' : 'Android'} · v
+                {session.mobileVersion}
               </span>
-              <small>{session.notifications ? 'Alerts registered' : 'Alerts off'}</small>
+              {!desktop && (
+                <small>{session.notifications ? 'Alerts registered' : 'Alerts off'}</small>
+              )}
               <small>Last sync · {accessDate(session.mobileSeenAt)}</small>
               <small>Idle lock · {accessDate(session.idleUntil)}</small>
               <small>Sign-in ends · {accessDate(session.expiresAt)}</small>
@@ -197,7 +247,7 @@ export function MobileSessions({
                 className="policy-secondary"
                 disabled={revoke.isPending}
                 onClick={() => {
-                  if (window.confirm('End this mobile session for ' + session.user.name + '?')) {
+                  if (window.confirm('End this session for ' + session.user.name + '?')) {
                     setNotice('');
                     void revoke.run(session.id);
                   }
@@ -210,5 +260,167 @@ export function MobileSessions({
         </div>
       </section>
     </AccessPage>
+  );
+}
+type Terminal = {
+  name: string;
+  printer: string;
+  outletId: string;
+  start: string;
+  cash: boolean;
+  station?: string;
+  channel?: string;
+};
+function TerminalForm({
+  propertyId,
+  id,
+  value,
+  refresh,
+}: {
+  propertyId: string;
+  id: string;
+  value?: Terminal | null;
+  refresh: () => Promise<void>;
+}) {
+  const [draft, set] = useState<Terminal>(
+    value ?? { name: '', printer: '', outletId: '', start: '', cash: false },
+  );
+  const [saved, note] = useState('');
+  const outlets = useQuery({
+    queryKey: ['terminal-outlets', propertyId],
+    queryFn: () =>
+      ownerApi<{ id: string; name: string }[]>(
+        '/api/v1/superadmin/properties/' + propertyId + '/equipment',
+      ),
+  });
+  const save = useAccessMutation(
+    async (data: Terminal) =>
+      ownerApi('/api/v1/superadmin/mobile/' + propertyId + '/terminals/' + id, {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    async () => {
+      note('Terminal approved. Sign in again on the till.');
+      await refresh();
+    },
+  );
+  return (
+    <details className="terminal-form">
+      <summary>{value?.name || 'Configure and approve'}</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (confirm('Approve this terminal and end its current sessions?')) {
+            note('');
+            void save.run(draft);
+          }
+        }}
+      >
+        <label>
+          Terminal name
+          <input
+            required
+            value={draft.name}
+            maxLength={50}
+            onChange={(e) => set({ ...draft, name: e.target.value })}
+          />
+        </label>
+        <label>
+          Outlet restriction
+          <select
+            value={draft.outletId}
+            onChange={(e) => set({ ...draft, outletId: e.target.value })}
+          >
+            <option value="">Use staff assignments</option>
+            {outlets.data?.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small>
+          On a restricted till, all roles on the account must be assigned specifically to the
+          selected outlet.
+        </small>
+        <label>
+          Start workspace
+          <select value={draft.start} onChange={(e) => set({ ...draft, start: e.target.value })}>
+            {Object.entries({
+              '': 'Automatic',
+              '/': 'Overview',
+              '/assisted-orders': 'Order',
+              '/assisted-orders/table-checks': 'Tables',
+              '/assisted-orders/cashier': 'Cashier',
+              '/runner': 'Runner',
+              '/kds': 'Kitchen or bar',
+              '/finance': 'Finance',
+              '/reports': 'Reports',
+              '/manager': 'Manager',
+            }).map(([v, n]) => (
+              <option key={v} value={v}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Kitchen display station
+          <select
+            value={draft.station ?? 'all'}
+            onChange={(e) => set({ ...draft, station: e.target.value })}
+          >
+            {Object.entries({
+              all: 'All stations',
+              general: 'General',
+              hot: 'Hot kitchen',
+              cold: 'Cold kitchen',
+              bar: 'Bar',
+              pastry: 'Pastry',
+            }).map(([v, n]) => (
+              <option key={v} value={v}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Allowed desktop builds
+          <select
+            value={draft.channel ?? 'pilot'}
+            onChange={(e) => set({ ...draft, channel: e.target.value })}
+          >
+            <option value="pilot">Pilot and stable</option>
+            <option value="stable">Stable only</option>
+          </select>
+        </label>
+        <small>
+          Keep pilot access enabled to test a beta or release candidate. The station filter applies
+          to the kitchen display.
+        </small>
+        <label>
+          Windows receipt printer
+          <input
+            placeholder="Leave blank to choose at print time"
+            maxLength={220}
+            value={draft.printer}
+            onChange={(e) => set({ ...draft, printer: e.target.value })}
+          />
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={draft.cash}
+            onChange={(e) => set({ ...draft, cash: e.target.checked })}
+          />{' '}
+          Allow offline cash order queue
+        </label>
+        <small>Queued orders require a server confirmation before preparation or settlement.</small>
+        <button disabled={save.isPending || !outlets.isSuccess} className="policy-secondary">
+          Save and approve
+        </button>
+        <AccessNotice error={save.error?.message || outlets.error?.message} notice={saved} />
+      </form>
+    </details>
   );
 }

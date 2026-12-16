@@ -25,6 +25,7 @@ export class MenuService {
     language: LanguageTag,
     filterAllergens: string[] = [],
     dietaryFilter: string[] = [],
+    includeSku = false,
   ) {
     const outlet = await this.prisma.outlet.findFirst({
       where: { id: session.outletId, propertyId: session.propertyId, status: 'active' },
@@ -81,14 +82,15 @@ export class MenuService {
           !filterAllergens.some((tag) => item.menuItem.allergenTags.includes(tag)),
       )
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
-      .map((item) =>
-        this.formatItem(
+      .map((item) => ({
+        ...(includeSku ? { sku: item.menuItem.sku } : {}),
+        ...this.formatItem(
           item,
           resolvedLanguage,
           outlet.property.timeZone,
           outlet.property.allergensEnabled !== false,
         ),
-      );
+      }));
 
     const categories = await this.prisma.menuCategory.findMany({
       where: { propertyId: outlet.propertyId, isActive: true },

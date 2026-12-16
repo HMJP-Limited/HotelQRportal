@@ -226,6 +226,10 @@ export const configurationGroups = [
       setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
       setting('access/mobile', 'Review active mobile sessions and sign out lost devices.'),
       setting(
+        'access/terminals',
+        'Approve desktop tills, configure outlets and printers, and end sessions.',
+      ),
+      setting(
         'access/staff-mcp',
         'Review the staff operations MCP specification and rollout plan.',
       ),

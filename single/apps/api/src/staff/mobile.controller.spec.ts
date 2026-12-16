@@ -68,6 +68,7 @@ describe('unified mobile', () => {
       userId: 'u',
       revokedAt: null,
       mobileDeviceId: { not: null },
+      mobilePlatform: device.platform,
     });
   });
   it('limits owner actions to their property and requires step up', async () => {

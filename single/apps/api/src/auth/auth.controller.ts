@@ -507,7 +507,8 @@ export class AuthController {
     reply: FastifyReply,
   ): Promise<Omit<T, 'refreshToken'>> {
     const ua = String(reply.request?.headers['user-agent'] ?? '');
-    if (/HotelQRStaff\/\d+/.test(ua)) {
+    const desktop = /HotelQRDesktop\/\d+/.test(ua);
+    if (desktop || /HotelQRStaff\/\d+/.test(ua)) {
       const previous = reply.request.cookies[deviceCookie] ?? '';
       const key = /^[A-Za-z0-9_-]{43}$/.test(previous)
         ? previous
@@ -522,7 +523,8 @@ export class AuthController {
       await this.authService.bindMobileDevice(
         session.refreshToken,
         key,
-        /Android/i.test(ua) ? 'android' : 'ios',
+        desktop ? 'windows' : /Android/i.test(ua) ? 'android' : 'ios',
+        desktop ? ua.match(/HotelQRDesktop\/([0-9a-z.-]{1,32})/)?.[1] : undefined,
       );
     }
     reply.setCookie('hqr_staff_refresh', session.refreshToken, {
