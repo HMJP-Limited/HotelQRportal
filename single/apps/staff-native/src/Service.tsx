@@ -1,10 +1,61 @@
 import React, { useState } from 'react';
-import { View, Text, Alert, Linking } from 'react-native';
+import * as Print from 'expo-print';
+import { NativeModules, View, Text, Alert, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { fetch as upload } from 'expo/fetch';
+import { consentKey } from './safety';
 import { Action } from './Action';
 import { s, Button, Field, Tabs, Choice, pretty, useFeed, useWork, red } from './ui';
+async function printTicket(t: any, outlet: string, station: string) {
+  const lines = [
+    outlet,
+    'KITCHEN · ' + t.number,
+    station.toUpperCase() + ' · ' + pretty(t.status),
+    new Date(t.placedAt).toLocaleString(),
+    t.scheduledFor ? 'Scheduled ' + new Date(t.scheduledFor).toLocaleString() : '',
+    t.notes,
+  ];
+  for (const item of t.items) {
+    const m = item.menuItemSnapshot;
+    lines.push(
+      '--------------------',
+      item.quantity + ' × ' + m.name + ' · ' + item.outletMenuItem.kitchenStation,
+      m.notes,
+      ...(m.modifiers ?? []).map(
+        (a: any) => (a.qty ?? 1) + ' × ' + (a.name || a.optionName || a.optionId),
+      ),
+    );
+    if (t.allergensEnabled !== false) {
+      if (m.allergenTags?.length) lines.push('Allergens · ' + m.allergenTags.join(', '));
+      if (m.allergenAcknowledgements?.length)
+        lines.push('Acknowledged · ' + m.allergenAcknowledgements.join(', '));
+    }
+  }
+  const text = lines
+    .filter(Boolean)
+    .join('\n')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+  const html =
+    '<!doctype html><html><body style="font: bold 26px monospace;white-space:pre-wrap;overflow-wrap:anywhere">' +
+    text +
+    '</body></html>';
+  const pdf = await Print.printToFileAsync({ html, width: 520, height: 1000, base64: true });
+  const f = new File(pdf.uri);
+  try {
+    if (
+      pdf.base64 &&
+      NativeModules.HotelPrinter &&
+      (await NativeModules.HotelPrinter.direct('data:application/pdf;base64,' + pdf.base64))
+    )
+      return;
+    await Print.printAsync({ uri: pdf.uri });
+  } finally {
+    if (f.exists) f.delete();
+  }
+}
 function Chat({ base }: { base: string }) {
   const { data, status } = useFeed(base, 9000);
   return (
@@ -12,7 +63,7 @@ function Chat({ base }: { base: string }) {
       {status}
       {data?.map((m: any) => (
         <Text key={m.id} style={s.text}>
-          {m.body}
+          {m.senderName} · {m.body}
         </Text>
       ))}
       <Action
@@ -26,7 +77,8 @@ function Chat({ base }: { base: string }) {
 function Exception({ item, base }: { item: any; base: string }) {
   const { o } = useWork();
   const { data } = useFeed('/staff/outlet/' + o.id + '/replacement-items');
-  const [id, set] = useState('');
+  const [id, set] = useState(''),
+    [accepted, accept] = useState('');
   const sub = data?.find((r: any) => r.id === id);
   return (
     <>
@@ -36,32 +88,69 @@ function Exception({ item, base }: { item: any; base: string }) {
         fields={['reason']}
         body={{ itemId: item.id, type: 'missing' }}
       />
-      {data && <Choice label="Substitute" items={data} value={id} set={set} />}
-      {sub && (
-        <Action
-          title="Confirm substitution"
-          path={base + '/delivery-exception'}
-          warning={
-            'Check with guest · ' +
-            sub.name +
-            ' · Allergens ' +
-            (sub.allergenTags?.join(', ') || 'none listed')
-          }
-          body={{
-            itemId: item.id,
-            type: 'substituted',
-            substituteOutletMenuItemId: id,
-            allergenAcknowledgements: sub.allergenTags,
+      {data && (
+        <Choice
+          label="Substitute"
+          items={data}
+          value={id}
+          set={(v) => {
+            accept('');
+            set(v);
           }}
-          fields={['reason']}
         />
+      )}
+      {sub && (
+        <>
+          <Text style={[s.text, { color: red }]}>
+            {sub.name} · Allergens · {sub.allergenTags?.join(', ') || 'none listed'}
+          </Text>
+          <Button
+            light
+            title={
+              accepted === consentKey(item.id, sub)
+                ? 'Guest consent recorded · Undo'
+                : 'I disclosed the allergens and the guest agreed'
+            }
+            onPress={() =>
+              accept(accepted === consentKey(item.id, sub) ? '' : consentKey(item.id, sub))
+            }
+          />
+          <Action
+            key={consentKey(item.id, sub)}
+            disabled={accepted !== consentKey(item.id, sub)}
+            title="Confirm substitution"
+            path={base + '/delivery-exception'}
+            warning={
+              'Check with guest · ' +
+              sub.name +
+              ' · Allergens ' +
+              (sub.allergenTags?.join(', ') || 'none listed')
+            }
+            body={{
+              itemId: item.id,
+              type: 'substituted',
+              substituteOutletMenuItemId: id,
+              allergenAcknowledgements: sub.allergenTags,
+            }}
+            fields={['reason']}
+          />
+        </>
       )}
     </>
   );
 }
-function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
+function Ticket({
+  ticket: t,
+  kitchen,
+  station,
+}: {
+  ticket: any;
+  kitchen: boolean;
+  station: string;
+}) {
   const {
     client,
+    o,
     access: { has },
     refresh,
   } = useWork();
@@ -69,6 +158,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     [issue, set] = useState('');
   const root = '/staff/orders/' + t.id,
     mine = t.claimedByStaff === client.user.id;
+  const queued = { revision: t.revision, ticket: t.id, number: t.number, before: t.status };
   const location = t.room ?? t.table;
   const full = has('kitchen', 'manager'),
     items = has('kitchen', 'bar', 'manager');
@@ -105,6 +195,26 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
             : t.locationLabel || 'Outlet pickup'}
       </Text>
       <Text style={s.h}>{t.number}</Text>
+      {!!(t.placedAt || t.readyAt) && (
+        <Text style={s.cap}>
+          {Math.max(0, Math.floor((Date.now() - Date.parse(t.placedAt || t.readyAt)) / 60000))} min
+          elapsed
+        </Text>
+      )}
+      {!!t.scheduledFor && (
+        <Text style={s.text}>Scheduled · {new Date(t.scheduledFor).toLocaleString()}</Text>
+      )}
+      {!!t.routeRank && (
+        <Text style={s.text}>
+          Suggested stop {t.routeRank} · {t.routeGroup}{' '}
+          {t.recommendedForCurrentRunner ? '· Recommended for you' : ''}
+        </Text>
+      )}
+      {t.deliveryExceptions?.map((e: any, i: number) => (
+        <Text key={i} style={{ color: red }}>
+          {pretty(e.type)} · {e.reason} · {pretty(e.status)}
+        </Text>
+      ))}
       <Text style={s.small}>
         {[t.placedAt || t.readyAt, location?.directions, t.notes].filter(Boolean).join(' · ')}
       </Text>
@@ -148,6 +258,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 {['accepted', 'preparing'].includes(t.status) &&
                   !['done', 'void'].includes(i.status) && (
                     <Action
+                      queued={{ ...queued, item: i.id, itemBefore: i.status }}
                       title={i.status === 'preparing' ? 'Item done' : 'Start item'}
                       path={root + '/items/' + i.id + '/status'}
                       method="PATCH"
@@ -158,7 +269,26 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                   title={unavailable ? 'Restore item' : 'Mark sold out'}
                   path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
                   method={unavailable ? 'DELETE' : 'POST'}
-                  fields={unavailable ? [] : ['reason']}
+                  fields={
+                    unavailable
+                      ? []
+                      : [
+                          'reason',
+                          {
+                            key: 'expiresAt',
+                            label: 'Optional expiry · ISO date and time',
+                            optional: true,
+                          },
+                        ]
+                  }
+                  body={(v) => {
+                    if (v.expiresAt && !(Date.parse(v.expiresAt) > Date.now()))
+                      throw Error('Use a future date and time');
+                    return {
+                      reason: v.reason,
+                      ...(v.expiresAt ? { expiresAt: new Date(v.expiresAt).toISOString() } : {}),
+                    };
+                  }}
                 />
               </View>
             )}
@@ -181,12 +311,13 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
           <View style={s.row}>
             {full && t.status === 'placed' && (
               <>
-                <Action title="Accept" path={root + '/accept'} />
+                <Action queued={queued} title="Accept" path={root + '/accept'} />
                 <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
               </>
             )}
             {full && ['accepted', 'preparing'].includes(t.status) && (
               <Action
+                queued={queued}
                 title={t.status === 'accepted' ? 'Start preparation' : 'Mark ready'}
                 method="PATCH"
                 path={root + '/status'}
@@ -194,13 +325,27 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
               />
             )}
             {t.allergensEnabled !== false && (
-              <Button small title="Allergy chat" light onPress={() => talk(!chat)} />
+              <Button
+                small
+                title={client.unread.has(t.id) ? 'New allergy message' : 'Allergy chat'}
+                light
+                onPress={() => {
+                  client.unread.delete(t.id);
+                  talk(!chat);
+                }}
+              />
             )}
+            <Button
+              small
+              title="Print ticket"
+              light
+              onPress={() => printTicket(t, o.nameI18n.en, station)}
+            />
             {['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
             )}
           </View>
-          {chat && <Chat base={root + '/allergy-chat'} />}
+          {chat && t.allergensEnabled !== false && <Chat base={root + '/allergy-chat'} />}
         </>
       ) : (
         <>
@@ -246,6 +391,8 @@ export function Service({ kitchen }: { kitchen: boolean }) {
   const [tab, set] = useState('all'),
     [q, search] = useState(''),
     [station, choose] = useState('all'),
+    [focus, show] = useState('all'),
+    [order, sort] = useState(kitchen ? 'old' : 'route'),
     [limit, more] = useState(15);
   const requests = tab === 'requests';
   const { data, status } = useFeed(
@@ -254,16 +401,43 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       : base + (kitchen ? '/kds' : '/ready-queue'),
     15000,
   );
-  const results = (data || []).filter(
-    (t: any) =>
-      (tab === 'all' ||
-        requests ||
-        t.status === tab ||
-        (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
-      (station === 'all' ||
-        t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
-      JSON.stringify(t).toLowerCase().includes(q.toLowerCase()),
-  );
+  const pending = kitchen ? client.records(o, 'kds:') : [];
+  const results = (data || [])
+    .map((t: any) =>
+      kitchen && station !== 'all'
+        ? { ...t, items: t.items.filter((i: any) => i.outletMenuItem?.kitchenStation === station) }
+        : t,
+    )
+    .filter(
+      (t: any) =>
+        (tab === 'all' ||
+          requests ||
+          t.status === tab ||
+          (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
+        (station === 'all' ||
+          t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
+        (requests ||
+          focus === 'all' ||
+          (focus === 'issues' && t.deliveryExceptions?.length) ||
+          (focus === 'printer' && ['failed', 'dlq'].includes(t.printJob?.status)) ||
+          (focus === 'room' && t.room) ||
+          (focus === 'table' && t.table) ||
+          (focus === 'pickup' && !t.table && !t.room) ||
+          (focus === 'allergy' &&
+            t.allergensEnabled !== false &&
+            t.items?.some(
+              (i: any) =>
+                i.menuItemSnapshot.allergenTags?.length ||
+                i.menuItemSnapshot.allergenAcknowledgements?.length,
+            ))) &&
+        JSON.stringify(t).toLowerCase().includes(q.toLowerCase()),
+    )
+    .sort((a: any, b: any) =>
+      order === 'route'
+        ? (a.routeRank ?? 999) - (b.routeRank ?? 999)
+        : (order === 'old' ? 1 : -1) *
+          (Date.parse(a.placedAt || a.readyAt) - Date.parse(b.placedAt || b.readyAt)),
+    );
   return (
     <>
       <View style={s.card}>
@@ -276,6 +450,34 @@ export function Service({ kitchen }: { kitchen: boolean }) {
           value={tab}
           set={set}
         />
+        {!requests && (
+          <>
+            <Tabs
+              value={focus}
+              set={show}
+              items={
+                kitchen
+                  ? { all: 'All tickets', allergy: 'Allergy flagged', printer: 'Print issues' }
+                  : {
+                      all: 'All stops',
+                      issues: 'Item issues',
+                      room: 'Room',
+                      table: 'Table',
+                      pickup: 'Pickup',
+                    }
+              }
+            />
+            <Tabs
+              value={order}
+              set={sort}
+              items={{
+                old: 'Oldest first',
+                new: 'Newest first',
+                ...(!kitchen ? { route: 'Route' } : {}),
+              }}
+            />
+          </>
+        )}
         {kitchen && (
           <Choice
             label="Station"
@@ -329,6 +531,23 @@ export function Service({ kitchen }: { kitchen: boolean }) {
         )}
       </View>
       {status}
+      {pending.map(({ ref, value: v }) => (
+        <View key={ref} style={s.card}>
+          <Text style={s.text}>
+            {v.number} · {v.title}
+          </Text>
+          <Text style={s.small}>{v.problem || 'Pending reconnect · not yet applied'}</Text>
+          {v.problem && (
+            <Button
+              title="Acknowledge and dismiss"
+              onPress={() => {
+                client.save(o, ref);
+                client.onChange();
+              }}
+            />
+          )}
+        </View>
+      ))}
       <Text style={s.cap}>{results.length} matching</Text>
       {results.slice(0, limit).map((t: any) =>
         requests ? (
@@ -350,7 +569,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
             )}
           </View>
         ) : (
-          <Ticket ticket={t} kitchen={kitchen} key={t.id} />
+          <Ticket station={station} ticket={t} kitchen={kitchen} key={t.id} />
         ),
       )}
       {results.length > limit && <Button title="Show more" onPress={() => more(limit + 15)} />}

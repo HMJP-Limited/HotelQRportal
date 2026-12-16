@@ -77,7 +77,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean) {
     };
   }, [client, on, online]);
   useEffect(() => {
-    if (!on || !online || remote) return;
+    if (!online || (!kitchen && !delivery)) return;
     let valid = true,
       busy = false;
     const check = async () => {
@@ -95,7 +95,26 @@ export function useAlerts(client: Client, o: Outlet, online: boolean) {
           const id = o.id + type;
           const added = freshIds(previous.current.get(id), rows);
           previous.current.set(id, new Set(rows.map((r: any) => r.id)));
-          if (added.length)
+          if (added.length) {
+            const time = Date.now();
+            const history = client.read(o, 'history') ?? [];
+            const entries = added.map((r: any) => ({
+              id: r.id + type,
+              type,
+              time,
+              text: r.number + ' · ' + (type === 'ready' ? 'Ready for collection' : 'New order'),
+            }));
+            client.save(
+              o,
+              'history',
+              [
+                ...entries,
+                ...history.filter((r: any) => !entries.some((e: any) => e.id === r.id)),
+              ].slice(0, 50),
+            );
+            client.onChange();
+          }
+          if (added.length && on && !remote)
             await N.scheduleNotificationAsync({
               content: {
                 title: o.nameI18n.en,

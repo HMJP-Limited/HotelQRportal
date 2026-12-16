@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { deviceCookie } from './mobile-device.js';
 import {
@@ -235,7 +236,11 @@ export class AuthController {
   @Get('sso/status')
   @Header('Cache-Control', 'no-store')
   async ssoStatus() {
-    return { ...(await this.ssoService.status()), theme: await this.authThemes.publicTheme() };
+    return {
+      nativeTransfer: true,
+      ...(await this.ssoService.status()),
+      theme: await this.authThemes.publicTheme(),
+    };
   }
 
   @Public()
@@ -452,6 +457,49 @@ export class AuthController {
       sameSite: 'lax',
     });
     return this.attachRefreshCookie(session, reply);
+  }
+
+  @Post('native/transfer')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  async transfer(
+    @CurrentUser() user: StaffUserData,
+    @Req() req: FastifyRequest,
+    @Body(
+      new ZodValidationPipe(z.object({ challenge: z.string().regex(/^[a-f0-9]{64}$/) }).strict()),
+    )
+    body: { challenge: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const grant = await this.authService.startNativeTransfer(
+      user,
+      req.cookies.hqr_staff_refresh ?? '',
+      body.challenge,
+    );
+    reply.clearCookie('hqr_staff_refresh', this.refreshCookieOptions());
+    return grant;
+  }
+
+  @Public()
+  @Post('native/exchange')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  async exchangeNative(
+    @Body(
+      new ZodValidationPipe(
+        z.object({ code: z.string().length(64), verifier: z.string().length(64) }).strict(),
+      ),
+    )
+    body: { code: string; verifier: string },
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    if (!/HotelQRStaff\/\d+/.test(String(reply.request.headers['user-agent'] ?? '')))
+      throw new ForbiddenException('Use the native staff app.');
+    return this.attachRefreshCookie(
+      await this.authService.exchangeNativeTransfer(body.code, body.verifier),
+      reply,
+    );
   }
 
   private async attachRefreshCookie<T extends { refreshToken: string }>(

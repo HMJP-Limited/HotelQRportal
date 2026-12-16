@@ -47,6 +47,57 @@ describe('NFR-SEC-004 rotating staff refresh sessions', () => {
     await expect(auth.logout('not-a-token')).resolves.toEqual({ revoked: true });
   });
 
+  it('moves a fresh login to the originating device once, preserving its family and deadlines', async () => {
+    const { createHash, randomBytes } = await import('node:crypto');
+    const verifier = randomBytes(32).toString('hex');
+    const challenge = createHash('sha256').update(verifier).digest('hex');
+    const initial = await auth.issueSession(userId);
+    const claims = jwtGuard.verifyJwt(initial.accessToken);
+    const actor = { id: userId, familyId: claims.fid };
+    await expect(auth.startNativeTransfer(actor, 'wrong', challenge)).rejects.toMatchObject({
+      status: 401,
+    });
+    const { code } = await auth.startNativeTransfer(actor, initial.refreshToken, challenge);
+    await expect(auth.refresh(initial.refreshToken)).rejects.toMatchObject({ status: 401 });
+    await expect(auth.exchangeNativeTransfer(code, 'a'.repeat(64))).rejects.toMatchObject({
+      status: 401,
+    });
+    const attempts = await Promise.allSettled([
+      auth.exchangeNativeTransfer(code, verifier),
+      auth.exchangeNativeTransfer(code, verifier),
+    ]);
+    expect(attempts.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    for (const result of attempts)
+      if (result.status === 'fulfilled') {
+        expect(jwtGuard.verifyJwt(result.value.accessToken)).toMatchObject({
+          fid: claims.fid,
+          sessionUntil: claims.sessionUntil,
+        });
+        await auth.bindMobileDevice(result.value.refreshToken, 'a'.repeat(43), 'android');
+        expect(
+          await prisma.staffRefreshSession.findUnique({ where: { id: claims.fid } }),
+        ).toMatchObject({ mobilePlatform: 'android' });
+      }
+    await prisma.staffDevice.deleteMany({ where: { propertyId } });
+  });
+  it('rejects expired native transfers', async () => {
+    const { digest } = await import('./mobile-device.js');
+    const session = await auth.issueSession(userId);
+    const familyId = jwtGuard.verifyJwt(session.accessToken).fid;
+    const { code } = await auth.startNativeTransfer(
+      { id: userId, familyId },
+      session.refreshToken,
+      digest('b'.repeat(64)),
+    );
+    await prisma.staffRefreshSession.update({
+      where: { id: familyId },
+      data: { mobileSeenAt: new Date(Date.now() - 61000) },
+    });
+    await expect(auth.exchangeNativeTransfer(code, 'b'.repeat(64))).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
   afterAll(async () => {
     await prisma.user.delete({ where: { id: userId } });
     await prisma.property.delete({ where: { id: propertyId } });

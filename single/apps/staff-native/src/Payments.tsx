@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, Alert, Linking } from 'react-native';
-import { Action, minor } from './Action';
+import { canSplit, bill } from './safety';
+import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
 import { orders } from './client';
 export function Cashier() {
@@ -142,13 +143,23 @@ export function Cashier() {
                     {b.dueMinor > 0 && (
                       <Action
                         title="Collect cash"
+                        hint={(v) => {
+                          const change = Number(v.tenderedMinor) - Number(v.amountMinor);
+                          return Number.isFinite(change) && change >= 0
+                            ? 'Change due · ' + money(Math.round(change * 100), data.currency)
+                            : 'Enter cash received';
+                        }}
                         path={path + '/collect'}
                         fields={[
                           { key: 'amountMinor', initial: b.dueMinor / 100 },
                           'tenderedMinor',
                         ]}
                         body={(v) => {
-                          if (v.amountMinor > b.dueMinor || v.tenderedMinor < v.amountMinor)
+                          if (
+                            !v.amountMinor ||
+                            v.amountMinor > b.dueMinor ||
+                            v.tenderedMinor < v.amountMinor
+                          )
                             throw Error('Check amount received');
                           return { ...v, orderId: b.id, shiftId: data.shift.id };
                         }}
@@ -192,7 +203,9 @@ export function Checks() {
   const [id, select] = useState('');
   const { data, status } = useFeed(base, 15000),
     menu = useFeed(orders + '/outlets/' + o.id);
+  const [amounts, amount] = useState<Record<string, number>>({});
   const check = data?.find((r: any) => r.tableId === id);
+  const totals = bill(check?.rounds ?? []);
   const rooms = menu.data?.rooms.filter((r: any) => r.roomChargeAvailable) || [];
   return (
     <>
@@ -203,19 +216,52 @@ export function Checks() {
         data &&
         (check ? (
           <>
-            <Action title="Close check" path={base + '/' + check.id + '/close'} />
+            <View style={s.card}>
+              <Text style={s.cap}>Combined bill · {check.rounds.length} rounds</Text>
+              <Text style={s.text}>
+                Total {money(totals.total, menu.data?.currency)} · Paid{' '}
+                {money(totals.paid, menu.data?.currency)}
+              </Text>
+              <Text style={s.title}>{money(totals.due, menu.data?.currency)} due</Text>
+            </View>
+            <Action
+              disabled={totals.due > 0}
+              title="Close check"
+              path={base + '/' + check.id + '/close'}
+            />
             {check.rounds.map((r: any) => (
               <View key={r.id} style={s.card}>
                 <Text style={s.h}>
                   {r.number} · {money(r.dueMinor, menu.data?.currency)} due
+                </Text>
+                <Text style={s.small}>
+                  {pretty(r.paymentMethod)} · Round total {money(r.totalMinor, menu.data?.currency)}
                 </Text>
                 {r.lines.map((l: any) => (
                   <Text key={l.id} style={s.text}>
                     {l.quantity} × {l.name} · {money(l.amountMinor, menu.data?.currency)}
                   </Text>
                 ))}
-                {access.has('cashier') && r.dueMinor > 0 && (
+                {canSplit(r, access.has('cashier')) && (
                   <View style={s.row}>
+                    <Choice
+                      label="Apply amount"
+                      value={String(Math.min(amounts[r.id] ?? r.dueMinor, r.dueMinor))}
+                      set={(v) => amount({ ...amounts, [r.id]: Number(v) })}
+                      items={[
+                        { id: String(r.dueMinor), name: 'Outstanding balance' },
+                        ...r.lines
+                          .filter((l: any) => l.amountMinor > 0 && l.amountMinor < r.dueMinor)
+                          .filter(
+                            (l: any, i: number, all: any[]) =>
+                              all.findIndex((a) => a.amountMinor === l.amountMinor) === i,
+                          )
+                          .map((l: any) => ({
+                            id: String(l.amountMinor),
+                            name: l.name + ' · ' + money(l.amountMinor, menu.data?.currency),
+                          })),
+                      ]}
+                    />
                     {['card', 'bank_transfer', 'room']
                       .filter((m) =>
                         m === 'card'
@@ -230,12 +276,19 @@ export function Checks() {
                           title={pretty(method)}
                           path={base + '/' + check.id + '/rounds/' + r.id + '/pay'}
                           fields={[
-                            { key: 'amountMinor', initial: r.dueMinor / 100 },
+                            {
+                              key: 'amountMinor',
+                              initial: Math.min(amounts[r.id] ?? r.dueMinor, r.dueMinor) / 100,
+                            },
                             ...(method === 'room'
                               ? [{ key: 'roomId', items: rooms }, 'guestName']
                               : ['email']),
                           ]}
-                          body={(v) => ({ ...v, method })}
+                          body={(v) => {
+                            if (!v.amountMinor || v.amountMinor > r.dueMinor)
+                              throw Error('Use an amount within the balance');
+                            return { ...v, method };
+                          }}
                           after={(r) => {
                             if (r.checkoutUrl?.startsWith('https://'))
                               void Linking.openURL(r.checkoutUrl);
@@ -269,6 +322,76 @@ export function Checks() {
     </>
   );
 }
+function Corrections({ base }: { base: string }) {
+  const [q, set] = useState(''),
+    [number, find] = useState('');
+  const { status, data: r } = useFeed(
+    number ? base + '/receipt?number=' + encodeURIComponent(number) : '',
+  );
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Receipt corrections</Text>
+      <Field
+        label="Receipt number"
+        value={q}
+        onChangeText={(v) => {
+          set(v);
+          find('');
+        }}
+        maxLength={100}
+      />
+      <Button title="Find receipt" disabled={!q.trim()} onPress={() => find(q.trim())} />
+      {status}
+      {r && (
+        <>
+          <Text style={s.h}>
+            {r.number} · {money(r.totalMinor, r.currency)}
+          </Text>
+          <Text style={s.small}>
+            {pretty(r.paymentMethod)} · {pretty(r.status)} · Cash collected{' '}
+            {money(r.cashCollected, r.currency)} · Returned {money(r.cashRefunded, r.currency)}
+          </Text>
+          <Details data={r.actions} />
+          {['completed', 'delivered', 'completed_with_comp'].includes(r.status) && (
+            <Action
+              title="Request refund"
+              path={'/staff/orders/' + r.id + '/manager-action'}
+              fields={[
+                {
+                  key: 'line',
+                  label: 'Refund scope',
+                  initial: 'all',
+                  items: [
+                    { id: 'all', name: 'Entire bill' },
+                    ...(r.paymentMethod === 'room_charge'
+                      ? []
+                      : r.items.map((i: any) => ({
+                          id: i.id,
+                          name:
+                            i.quantity + ' × ' + i.name + ' · ' + money(i.lineMinor, r.currency),
+                        }))),
+                  ],
+                },
+                {
+                  key: 'stockDisposition',
+                  label: 'Selected line stock handling',
+                  options: ['none', 'discard', 'return'],
+                  initial: 'none',
+                },
+                'reason',
+              ]}
+              body={({ line, stockDisposition, reason }) => ({
+                action: 'refund',
+                reason,
+                ...(line === 'all' ? {} : { correctionLineId: line, stockDisposition }),
+              })}
+            />
+          )}
+        </>
+      )}
+    </View>
+  );
+}
 export function Handover() {
   const { o } = useWork(),
     base = '/staff/outlets/' + o.id + '/handover';
@@ -277,6 +400,7 @@ export function Handover() {
   return (
     <>
       {status}
+      <Corrections base={base} />
       {data?.orders.map((t: any) => (
         <View key={t.id} style={s.card}>
           <Text style={s.h}>
@@ -285,12 +409,14 @@ export function Handover() {
           <Text style={s.text}>
             {t.owner} · {t.next}
           </Text>
-          <Action
-            title="Assign runner"
-            path={base + '/' + t.id + '/assign'}
-            fields={[{ key: 'runnerId', items: data.runners }, 'reason']}
-            body={{ revision: t.revision }}
-          />
+          {t.status === 'ready' && (
+            <Action
+              title="Assign runner"
+              path={base + '/' + t.id + '/assign'}
+              fields={[{ key: 'runnerId', items: data.runners }, 'reason']}
+              body={{ revision: t.revision }}
+            />
+          )}
           {['failed', 'dlq'].includes(t.printStatus) && (
             <Action title="Retry print" path={'/staff/orders/' + t.id + '/print/retry'} />
           )}
@@ -338,9 +464,15 @@ export function Folios() {
                 <Text style={s.text}>
                   {r.status} · {money(r.outstandingMinor, r.currency)} outstanding
                 </Text>
+                {!r.postings.length && <Text style={s.small}>Awaiting posting</Text>}
+                {r.postings.map((p: any) => (
+                  <Text key={p.id} style={s.text}>
+                    {pretty(p.status)} · {money(p.amountMinor, r.currency)}
+                  </Text>
+                ))}
                 {r.items.map((i: any, j: number) => (
                   <Text key={j} style={s.text}>
-                    {i.quantity} × {i.name}
+                    {i.quantity} × {i.name} · {money(i.amountMinor, r.currency)}
                   </Text>
                 ))}
               </View>

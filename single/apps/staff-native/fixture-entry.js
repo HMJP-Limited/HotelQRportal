@@ -5,7 +5,36 @@ import App from './App';
 const propertyId = '13131313-1234-4234-8234-123456789012';
 const outletId = '33333333-1234-4234-8234-123456789012';
 const actor = '55555555-1234-4234-8234-123456789012';
-const role = 'waiter';
+import { Client } from './src/client';
+Client.prototype.realtime = () => () => {};
+const roleNames = [
+  'waiter',
+  'kitchen',
+  'bar',
+  'manager',
+  'cashier',
+  'front_desk',
+  'accountant',
+  'runner',
+  'property_admin',
+  'group_admin',
+];
+const kitchen = {
+  id: actor,
+  number: 'TEST-102',
+  status: 'placed',
+  revision: 1,
+  placedAt: new Date().toISOString(),
+  items: [
+    {
+      id: actor,
+      quantity: 1,
+      status: 'placed',
+      menuItemSnapshot: { name: 'Chicken wrap', notes: 'No onions', allergenTags: ['milk'] },
+      outletMenuItem: { kitchenStation: 'bar' },
+    },
+  ],
+};
 const records = new Map();
 const menu = {
   currency: 'NGN',
@@ -34,16 +63,36 @@ const ticket = { id: actor, number: 'TEST-101', items: [], status: 'ready' };
 let polls = 0;
 function reply(path, body) {
   if (path === '/auth/sso/status') return { badgeEnabled: true };
-  if (path === '/auth/login')
+  if (path === '/auth/login') {
+    const role = roleNames.includes(body.email) ? body.email : 'waiter';
     return {
       accessToken: 'fixture',
       user: {
         name: 'Guest Services',
         email: 'qa@example.invalid',
         id: actor,
-        roles: [{ role, propertyId, outletId }],
+        roles: [
+          {
+            role,
+            propertyId,
+            outletId: role === 'group_admin' || role === 'property_admin' ? null : outletId,
+          },
+        ],
       },
     };
+  }
+  if (path.endsWith('/kds')) return [kitchen];
+  if (path.endsWith('/accept')) {
+    kitchen.status = 'accepted';
+    kitchen.revision++;
+    return { ok: true };
+  }
+  if (path.includes('/finance/workspace'))
+    return { properties: [{ id: propertyId, baseCurrency: 'NGN', timeZone: 'Africa/Lagos' }] };
+  if (path.includes('/finance/business-days') || path.includes('manual-payments')) return [];
+  if (path.endsWith('/live')) return { propertyId, activeOrders: [], completedToday: 0 };
+  if (path.endsWith('/auth/sessions')) return [];
+  if (path.includes('/shift-report')) return { totalOrders: 0, peakHours: [] };
   if (path.startsWith('/auth/session'))
     return { idleUntil: Date.now() + 1800000, expiresAt: Date.now() + 3600000 };
   if (path === '/staff/outlets')

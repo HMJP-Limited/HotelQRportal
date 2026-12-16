@@ -277,6 +277,59 @@ export class AuthService {
     }
   }
 
+  // Transfer a fresh, unrotated browser family. No bearer or refresh credential
+  // travels through the return URL. Pending families cannot authorize API calls.
+  async startNativeTransfer(
+    user: { id: string; familyId?: string },
+    cookie: string,
+    challenge: string,
+  ) {
+    if (!user.familyId || !cookie || !/^[a-f0-9]{64}$/.test(challenge))
+      return this.invalidRefresh();
+    const code = randomBytes(32).toString('hex');
+    const now = new Date();
+    const claimed = await this.prisma.staffRefreshSession.updateMany({
+      where: {
+        id: user.familyId,
+        userId: user.id,
+        tokenHash: this.hashRefreshToken(cookie),
+        mobilePlatform: null,
+        mobileDeviceId: null,
+        rotatedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        idleUntil: { gt: now },
+        createdAt: { gt: new Date(Date.now() - 120_000) },
+      },
+      data: {
+        tokenHash: digest('native-transfer:' + code + ':' + challenge),
+        mobilePlatform: 'pending',
+        mobileSeenAt: now,
+      },
+    });
+    if (claimed.count !== 1) return this.invalidRefresh();
+    return { code };
+  }
+
+  async exchangeNativeTransfer(code: string, verifier: string) {
+    if (!/^[a-f0-9]{64}$/.test(code) || !/^[a-f0-9]{64}$/.test(verifier))
+      return this.invalidRefresh();
+    const token = this.newRefreshToken();
+    const claimed = await this.prisma.staffRefreshSession.updateMany({
+      where: {
+        tokenHash: digest('native-transfer:' + code + ':' + digest(verifier)),
+        mobilePlatform: 'pending',
+        mobileSeenAt: { gt: new Date(Date.now() - 60_000) },
+        revokedAt: null,
+        rotatedAt: null,
+        mobileDeviceId: null,
+      },
+      data: { tokenHash: this.hashRefreshToken(token) },
+    });
+    if (claimed.count !== 1) return this.invalidRefresh();
+    return this.refresh(token);
+  }
+
   /** Refresh an expired access token using a valid refresh token. */
   async refresh(refreshToken: string) {
     if (!/^srt_[A-Za-z0-9_-]{43}$/.test(refreshToken)) return this.invalidRefresh();

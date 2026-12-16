@@ -1,3 +1,4 @@
+import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
@@ -134,7 +135,7 @@ function Editor({
   );
 }
 function Result({ receipt, reset }: { receipt: any; reset: () => void }) {
-  const { client } = useWork();
+  const { client, o } = useWork();
   const [email, set] = useState('');
   const base = orders + '/' + receipt.id;
   const check = useFeed(
@@ -142,6 +143,10 @@ function Result({ receipt, reset }: { receipt: any; reset: () => void }) {
     7000,
   );
   const pending = (check.data?.status ?? receipt.status) === 'cart_pending';
+  useEffect(() => {
+    if (receipt.paymentMethod === 'card' && check.data?.status && !pending)
+      client.save(o, 'pending-card:' + receipt.id);
+  }, [client, o.id, receipt.id, check.data?.status, pending]);
   return (
     <View style={s.card}>
       <CheckCircle2 color={green} size={32} />
@@ -151,6 +156,11 @@ function Result({ receipt, reset }: { receipt: any; reset: () => void }) {
         {methods[receipt.paymentMethod]} · {check.data?.paymentStatus ?? receipt.status}
       </Text>
       {check.status}
+      {receipt.paymentMethod === 'room_charge' && (
+        <Text style={s.text}>
+          Room posting · {check.data?.paymentStatus ?? 'Checking with reception'}
+        </Text>
+      )}
       {receipt.paymentMethod === 'card' && pending && (
         <>
           <Field
@@ -229,28 +239,32 @@ export function Outbox() {
   );
 }
 export function Order() {
+  const { t } = useLanguage();
   const { client, o, online, dirty, setBasket, selectOutlet } = useWork();
   const [details, configure] = useState(false);
-  const [dest, select] = useState('pickup'),
-    [method, pay] = useState(''),
+  const [saved] = useState(() => client.read(o, 'draft'));
+  const [unresolved, uncertain] = useState(() => !!client.read(o, 'placing'));
+  const [dest, select] = useState<string>(saved?.dest ?? 'pickup'),
+    [method, pay] = useState<string>(saved?.method ?? ''),
     [guest, who] = useState('');
-  const [cart, update] = useState<Line[]>([]),
+  const [cart, update] = useState<Line[]>(saved?.cart ?? []),
     [item, edit] = useState<any>(),
     [q, search] = useState(''),
     [category, filter] = useState('*'),
     [limit, more] = useState(20);
   const [confirm, review] = useState(false),
-    [attempt, quote] = useState<any>(),
-    [receipt, setReceipt] = useState<any>(),
+    [attempt, quote] = useState<any>(() => client.read(o, 'placing')),
+    [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt')),
     [scan, show] = useState(false),
     [camera, ask] = useCameraPermissions();
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
   const { data: menu, status } = useFeed(orders + '/outlets/' + o.id);
   useEffect(() => {
+    client.save(o, 'draft', cart.length ? { cart, dest, method } : null);
     dirty(!!cart.length);
     return () => dirty(false);
-  }, [cart, dirty]);
+  }, [cart, dirty, client, o.id, dest, method]);
   const count = cart.reduce((n, r) => n + r.entry.quantity, 0);
   const subtotal = cart.reduce((n, l) => n + l.entry.quantity * l.entry.unitPriceMinor, 0);
   useEffect(() => {
@@ -266,6 +280,7 @@ export function Order() {
       <Result
         receipt={receipt}
         reset={() => {
+          client.save(o, 'receipt');
           setReceipt(null);
           select('pickup');
           pay('');
@@ -301,7 +316,7 @@ export function Order() {
       ? ['room_charge']
       : []),
   ].filter((m) => online || m === cash);
-  const selected = available.includes(method) ? method : available[0];
+  const selected = available.includes(method) ? method : method ? undefined : available[0];
   const offline = !online;
 
   const items = menu.items.filter(
@@ -358,14 +373,27 @@ export function Order() {
     if (body.outletId !== o.id) throw Error('Check selected outlet');
     wait(true);
     try {
+      if (!unresolved && !available.includes(body.payment.method))
+        throw Error('Payment availability changed. Review the order again.');
       if (online) {
+        client.save(o, 'placing', attempt);
+        uncertain(true);
         try {
           const r = await client.api(orders, body);
+          if (!r?.number) throw Error('Awaiting order confirmation');
+          client.finishOrder(o, r);
+          uncertain(false);
           setReceipt(r);
           reset();
           return;
         } catch (e) {
-          if (e instanceof Failure && e.status < 500) throw e;
+          if (e instanceof Failure && e.status < 500 && ![408, 429].includes(e.status)) {
+            if (!unresolved) {
+              client.save(o, 'placing');
+              uncertain(false);
+            }
+            throw e;
+          }
           if (body.payment.method !== cash)
             throw Error('Connection interrupted. Retry this same order to check its status.', {
               cause: e,
@@ -379,6 +407,8 @@ export function Order() {
         summary: cart.map((l) => l.entry.quantity + ' × ' + l.name).join(', '),
         currency,
       });
+      client.finishOrder(o);
+      uncertain(false);
       reset();
       Alert.alert(
         'Saved on this device',
@@ -423,7 +453,7 @@ export function Order() {
             <ReceiptText size={20} color={green} />
           </View>
           <View style={s.fill}>
-            <Text style={s.h}>Confirm order</Text>
+            <Text style={s.h}>{t('Confirm order')}</Text>
             <Text style={s.small}>
               {count} {count === 1 ? 'item' : 'items'}
             </Text>
@@ -488,22 +518,75 @@ export function Order() {
           {methods[attempt.body.payment.method]} · Taken by {client.user.name}
         </Text>
         <View style={s.row}>
-          <Button flex light disabled={busy} title="Edit order" onPress={() => quote(null)} />
+          {unresolved && (
+            <Text style={{ color: red }}>
+              Confirmation is outstanding. Check the original order before taking another payment.
+            </Text>
+          )}
           <Button
             flex
-            title={online ? 'Place order' : 'Queue cash order'}
+            light
+            disabled={busy || unresolved}
+            title="Edit order"
+            onPress={() => quote(null)}
+          />
+          <Button
+            flex
+            title={
+              unresolved ? 'Check original request' : online ? 'Place order' : 'Queue cash order'
+            }
             onPress={place}
-            disabled={paused || !label || (!online && attempt.body.payment.method !== cash)}
+            disabled={
+              unresolved
+                ? !online
+                : paused || !label || (!online && attempt.body.payment.method !== cash)
+            }
           />
         </View>
+        {unresolved && (
+          <Button
+            light
+            disabled={!online || busy}
+            title="Resolve manually"
+            onPress={() =>
+              Alert.alert(
+                'Have you checked the order register?',
+                'Only clear this request after confirming its outcome with the cashier. Clearing it will discard the local basket and will not cancel an existing order or payment.',
+                [
+                  { text: 'Keep checking', style: 'cancel' },
+                  {
+                    text: 'I verified the outcome',
+                    style: 'destructive',
+                    onPress: () => {
+                      client.finishOrder(o);
+                      uncertain(false);
+                      reset();
+                    },
+                  },
+                ],
+              )
+            }
+          />
+        )}
       </View>
     );
   return (
     <>
       {status}
       <Outbox />
+      {!count &&
+        client
+          .records(o, 'pending-card:')
+          .map((r) => (
+            <Button
+              light
+              key={r.ref}
+              title={'Check card payment · ' + r.value.number}
+              onPress={() => setReceipt(r.value)}
+            />
+          ))}
       <View style={s.row}>
-        <Text style={[s.title, s.fill]}>New order</Text>
+        <Text style={[s.title, s.fill]}>{t('New order')}</Text>
         <Pressable
           accessibilityRole="button"
           disabled={!online}
@@ -613,6 +696,11 @@ export function Order() {
             }}
           />
           <Choice label="Serve at" items={dests} value={dest} set={select} />
+          {method && !selected && (
+            <Text style={{ color: red }}>
+              Payment option unavailable. Select another method to continue.
+            </Text>
+          )}
           <Choice
             label="Payment"
             value={selected ?? ''}

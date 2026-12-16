@@ -1,3 +1,5 @@
+import { intentKey, sameIntent, kitchenMatch } from './safety';
+import { io } from 'socket.io-client';
 import { Platform, NativeModules } from 'react-native';
 import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
@@ -29,6 +31,7 @@ export async function send(
   method = data === undefined ? 'GET' : 'POST',
   file = false,
   proof?: string,
+  key?: string,
 ) {
   if (!path.startsWith('/') || path.includes('..')) throw Error('Invalid request');
   const controller = new AbortController();
@@ -40,6 +43,7 @@ export async function send(
       credentials: 'include',
       headers: {
         'User-Agent': 'HotelQRStaff/1.0.0 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(data !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -72,7 +76,7 @@ function open() {
   db.execSync('PRAGMA key = "x\'' + key + '\'";');
   if (!db.getFirstSync('PRAGMA cipher_version')) throw Error('Encrypted storage required');
   db.execSync(
-    'CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, actor TEXT, outlet TEXT, payload TEXT, problem TEXT, created INTEGER);',
+    'CREATE TABLE IF NOT EXISTS records(actor TEXT,outlet TEXT,ref TEXT,payload TEXT,created INTEGER, PRIMARY KEY(actor,outlet,ref)); CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, actor TEXT, outlet TEXT, payload TEXT, problem TEXT, created INTEGER);',
   );
   return db;
 }
@@ -82,6 +86,7 @@ export class Client {
   user: User;
   outlets: Outlet[] = [];
   closed = false;
+  unread = new Set<string>();
   menus = new Map<string, any>();
   deadline = Date.now() + 60000;
   onClose = () => {};
@@ -95,6 +100,17 @@ export class Client {
     if (!this.token || !this.user?.roles?.length)
       throw Error('No staff assignment. Contact your administrator.');
     store ??= open();
+    // Age ordinary drafts and checkout links out without discarding unresolved submissions.
+    store.runSync(
+      `DELETE FROM records WHERE created < ? AND (
+      ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
+      OR (ref = 'draft' AND NOT EXISTS (
+        SELECT 1 FROM records AS pending WHERE pending.actor=records.actor
+          AND pending.outlet=records.outlet AND pending.ref='placing'
+      ))
+    )`,
+      Date.now() - 8 * 3600000,
+    );
   }
   close() {
     if (this.closed) return;
@@ -104,6 +120,58 @@ export class Client {
     this.menus.clear();
     this.onClose();
     void send('/auth/logout', token, {}).catch(() => {});
+  }
+  realtime(o: Outlet, invalidate: () => void) {
+    const socket = io(origin + '/realtime', {
+      transports: ['websocket'],
+      withCredentials: true,
+      auth: (cb) => cb({ token: this.token }),
+      reconnectionDelayMax: 5000,
+    });
+    let closed = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      if (!debounce)
+        debounce = setTimeout(() => {
+          debounce = undefined;
+          if (!closed && !this.closed) invalidate();
+        }, 350);
+    };
+    socket.on('connect', update);
+    socket.on('auth.revoked', () => this.close());
+    socket.on('disconnect', (reason) => {
+      if (reason === 'io server disconnect' && !closed && !this.closed)
+        retry = setTimeout(() => {
+          void this.clock()
+            .then(() => {
+              if (!closed && !this.closed) socket.connect();
+            })
+            .catch(() => {});
+        }, 3500);
+    });
+    for (const event of [
+      'order.new',
+      'order.updated',
+      'order.cancelled',
+      'order.ready',
+      'ticket.ready',
+      'ticket.claimed',
+      'ticket.revoked',
+      'allergy.message',
+    ]) {
+      socket.on(event, (payload: any) => {
+        if (event === 'allergy.message' && payload?.orderId && payload.senderType !== 'kitchen')
+          this.unread.add(payload.orderId);
+        update();
+      });
+    }
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      clearTimeout(debounce);
+      socket.disconnect();
+    };
   }
   async clock(active = false) {
     const r = await this.api(
@@ -127,13 +195,113 @@ export class Client {
     this.outlets = this.outlets.filter((o) => scope(this.user, o).roles.length);
     this.onChange();
   }
-  async api(path: string, data?: unknown, method?: string, file = false): Promise<any> {
+  records(o: Outlet, prefix: string) {
+    return store
+      .getAllSync<{ ref: string; payload: string; created: number }>(
+        'SELECT * FROM records WHERE actor=? AND outlet=? AND instr(ref,?)=1 ORDER BY created',
+        this.user.id,
+        o.id,
+        prefix,
+      )
+      .map((r) => ({ ...r, value: JSON.parse(r.payload) }));
+  }
+  read(o: Outlet, key: string) {
+    const row = store.getFirstSync<{ payload: string }>(
+      'SELECT payload FROM records WHERE actor=? AND outlet=? AND ref=?',
+      this.user.id,
+      o.id,
+      key,
+    );
+    return row ? JSON.parse(row.payload) : undefined;
+  }
+  save(o: Outlet, key: string, value?: any) {
+    if (value == null)
+      store.runSync(
+        'DELETE FROM records WHERE actor=? AND outlet=? AND ref=?',
+        this.user.id,
+        o.id,
+        key,
+      );
+    else
+      store.runSync(
+        'INSERT OR REPLACE INTO records VALUES (?,?,?,?,?)',
+        this.user.id,
+        o.id,
+        key,
+        JSON.stringify(value),
+        Date.now(),
+      );
+  }
+  async submit(o: Outlet, path: string, payload: any, method: string, id: string, title: string) {
+    const key = intentKey(path, payload);
+    if (!key) return this.api(path, payload, method);
+    const previous = this.read(o, key);
+    if (
+      previous &&
+      (!sameIntent(previous.payload, payload) ||
+        previous.path !== path ||
+        previous.method !== method ||
+        this.records(o, key).some((r) => r.ref === key && Date.now() - r.created > 8 * 3600000))
+    )
+      throw Error(
+        'Unconfirmed transaction. Review the original in Home before changing the amount or method.',
+      );
+    const intent = previous ?? { path, payload, id, method, title };
+    if (!previous) this.save(o, key, intent);
+    this.onChange();
+    try {
+      const result = await this.api(path, intent.payload, method, false, intent.id);
+      if (result?.checkoutUrl?.startsWith('https://'))
+        this.save(o, 'checkout:' + path, { url: result.checkoutUrl, title });
+      this.save(o, key);
+      return result;
+    } catch (e) {
+      if (!previous && e instanceof Failure && [400, 403, 404, 422].includes(e.status))
+        this.save(o, key);
+      throw e;
+    } finally {
+      this.onChange();
+    }
+  }
+  async syncKitchen(o: Outlet) {
+    const pending = this.records(o, 'kds:').filter((r) => !r.value.problem);
+    const { has } = scope(this.user, o);
+    if (!pending.length || !has('kitchen', 'bar', 'manager')) return;
+    for (const { ref, value, created } of pending) {
+      try {
+        const rows = await this.api('/staff/outlet/' + o.id + '/kds');
+        if (
+          Date.now() - created > 30 * 60000 ||
+          !kitchenMatch(value, rows, !has('kitchen', 'manager'))
+        ) {
+          this.save(o, ref, {
+            ...value,
+            problem: 'Ticket changed or action expired. Review the live queue.',
+          });
+        } else {
+          await this.api(value.path, value.body, value.method);
+          this.save(o, ref);
+        }
+      } catch (e) {
+        if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
+        this.save(o, ref, { ...value, problem: message(e) });
+      }
+      this.onChange();
+    }
+  }
+  async api(
+    path: string,
+    data?: unknown,
+    method?: string,
+    file = false,
+    key?: string,
+  ): Promise<any> {
     const run = async (proof?: string) => {
       if (this.closed || Date.now() >= this.deadline) {
         this.close();
         throw new Failure(401, 'Sign in again');
       }
-      const result = await send(path, this.token, data, method, file, proof);
+      const result = await send(path, this.token, data, method, file, proof, key);
       if (this.closed) throw Error('Signed out');
       if (path.startsWith(orders + '/outlets/') && !file && !data) this.menus.set(path, result);
       return result;
@@ -150,25 +318,29 @@ export class Client {
             }));
           return await run();
         } catch (err) {
+          if (err instanceof Failure && err.code === 'STEP_UP_REQUIRED') return this.verify(run);
           if (err instanceof Failure && [401, 403].includes(err.status)) this.close();
           throw err;
         }
       }
       if (e instanceof Failure && e.code === 'STEP_UP_REQUIRED') {
-        let proof;
-        try {
-          proof = await send('/auth/mfa/step-up', this.token, {});
-        } catch (error) {
-          if (!(error instanceof Failure) || error.code !== 'MFA_CODE_REQUIRED') throw error;
-          const code = await this.stepUp();
-          if (!code) throw Error('Verification cancelled', { cause: error });
-          proof = await send('/auth/mfa/step-up', this.token, { code });
-        }
-        if (!proof.stepUpToken) throw Error('Sign in again', { cause: e });
-        return run(proof.stepUpToken);
+        return this.verify(run);
       }
       throw e;
     }
+  }
+  private async verify(run: (proof: string) => Promise<any>) {
+    let proof;
+    try {
+      proof = await send('/auth/mfa/step-up', this.token, {});
+    } catch (error) {
+      if (!(error instanceof Failure) || error.code !== 'MFA_CODE_REQUIRED') throw error;
+      const code = await this.stepUp();
+      if (!code) throw Error('Verification cancelled', { cause: error });
+      proof = await send('/auth/mfa/step-up', this.token, { code });
+    }
+    if (!proof.stepUpToken) throw Error('Sign in again');
+    return run(proof.stepUpToken);
   }
   async document(path: string, share = false, ext = 'pdf') {
     const blob: Blob = await this.api(path, undefined, undefined, true);
@@ -190,6 +362,17 @@ export class Client {
     } finally {
       if (file.exists) file.delete();
     }
+  }
+  finishOrder(o: Outlet, receipt?: any) {
+    store.withTransactionSync(() => {
+      if (receipt) {
+        this.save(o, 'receipt', receipt);
+        if (receipt.paymentMethod === 'card' && receipt.status === 'cart_pending')
+          this.save(o, 'pending-card:' + receipt.id, receipt);
+      }
+      this.save(o, 'placing');
+      this.save(o, 'draft');
+    });
   }
   jobs(o: Outlet) {
     return store
@@ -224,20 +407,25 @@ export class Client {
       )
     )
       throw Error('Cannot save this order');
-    store.runSync(
-      'INSERT OR IGNORE INTO jobs VALUES (?,?,?,?,NULL,?)',
-      row.body.requestId,
-      this.user.id,
-      o.id,
-      JSON.stringify(row),
-      Date.now(),
-    );
+    store.withTransactionSync(() => {
+      store.runSync(
+        'INSERT OR IGNORE INTO jobs VALUES (?,?,?,?,NULL,?)',
+        row.body.requestId,
+        this.user.id,
+        o.id,
+        JSON.stringify(row),
+        Date.now(),
+      );
+      this.save(o, 'draft');
+      this.save(o, 'placing');
+    });
     this.onChange();
   }
   async sync(o: Outlet, retry?: string) {
     if (this.syncing || this.closed) return;
     this.syncing = true;
     try {
+      await this.syncKitchen(o);
       for (const row of this.jobs(o)) {
         if (
           row.expired ||

@@ -1,3 +1,4 @@
+import { captureNativeRequest } from './lib/native-transfer.js';
 import { captureMcpIntent } from './components/mcp-dialog.js';
 import { HotelBrandProvider } from '@hotelqr/auth-ui/brand';
 import React from 'react';
@@ -53,6 +54,7 @@ if (inApp()) {
     history.replaceState(null, '', mobileStart(currentUser()));
   }
 }
+captureNativeRequest();
 captureMcpIntent();
 initializeStaffAppearance();
 

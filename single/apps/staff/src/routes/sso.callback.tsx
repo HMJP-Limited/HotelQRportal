@@ -1,3 +1,4 @@
+import { returnToNative } from '../lib/native-transfer.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ function SsoCallbackPage() {
     code = useRef(search.code),
     started = useRef(false);
   const finishNavigation = async () => {
+    if (await returnToNative()) return;
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);
     else await navigate({ to: mobileStart(currentUser()), replace: true });

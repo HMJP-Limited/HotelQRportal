@@ -3,12 +3,12 @@ import { Alert, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Button, Field, Choice, Sheet, s, useWork, pretty } from './ui';
 type Values = Record<string, any>;
-type Input =
+export type Input =
   | string
   | {
       key: string;
       label?: string;
-      items?: any[];
+      items?: any[] | ((values: Values) => any[]);
       options?: string[];
       optional?: boolean;
       initial?: any;
@@ -17,7 +17,9 @@ type Input =
 export function minor(input: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(input)) throw Error('Use an amount with up to two decimals');
   const [a, b = ''] = input.split('.');
-  return Number(a) * 100 + Number(b.padEnd(2, '0'));
+  const result = Number(a) * 100 + Number(b.padEnd(2, '0'));
+  if (!Number.isSafeInteger(result)) throw Error('Amount out of range');
+  return result;
 }
 export function Action({
   title,
@@ -30,6 +32,8 @@ export function Action({
   disabled,
   danger,
   submit,
+  queued,
+  hint,
 }: {
   title: string;
   path: string;
@@ -41,6 +45,15 @@ export function Action({
   disabled?: boolean;
   danger?: boolean;
   submit?: string;
+  hint?: (values: Values) => string;
+  queued?: {
+    revision: number;
+    ticket: string;
+    before: string;
+    item?: string;
+    itemBefore?: string;
+    number: string;
+  };
 }) {
   const { client, refresh, online, o } = useWork();
   const [open, show] = useState(false),
@@ -52,7 +65,7 @@ export function Action({
       <Button
         light
         small
-        disabled={!online || disabled}
+        disabled={(!online && !queued) || disabled}
         danger={danger}
         title={title}
         onPress={() => {
@@ -76,7 +89,9 @@ export function Action({
           {inputs.map((i) => {
             const label = i.label || pretty(i.key.replace('Minor', ' amount')),
               update = (v: string) => set({ ...data, [i.key]: v });
-            const items = i.items || i.options?.map((id) => ({ id, name: pretty(id) }));
+            const items =
+              (typeof i.items === 'function' ? i.items(data) : i.items) ||
+              i.options?.map((id) => ({ id, name: pretty(id) }));
             return items ? (
               <Choice key={i.key} label={label} items={items} set={update} value={data[i.key]} />
             ) : (
@@ -91,10 +106,11 @@ export function Action({
               />
             );
           })}
+          {hint && <Text style={s.text}>{hint(data)}</Text>}
           <Button
-            disabled={working || !online}
+            disabled={working || (!online && !queued)}
             danger={danger}
-            title={submit || 'Confirm'}
+            title={!online ? 'Save action for reconnect' : submit || 'Confirm'}
             onPress={async () => {
               const v: Values = {};
               for (const i of inputs) {
@@ -108,10 +124,22 @@ export function Action({
                   typeof body === 'function'
                     ? body({ ...v, requestId: data.requestId })
                     : { ...body, ...v };
-                const result = await client.api(
+                if (!online && queued) {
+                  const key = 'kds:' + queued.ticket + ':' + (queued.item ?? 'order');
+                  if (client.read(o, key))
+                    throw Error('A change for this ticket is already pending.');
+                  client.save(o, key, { ...queued, title, path, method, body: payload });
+                  show(false);
+                  refresh();
+                  return;
+                }
+                const result = await client.submit(
+                  o,
                   path,
                   method === 'DELETE' ? undefined : payload,
                   method,
+                  data.requestId,
+                  title,
                 );
                 show(false);
                 refresh();

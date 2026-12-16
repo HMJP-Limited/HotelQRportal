@@ -1,0 +1,505 @@
+import React, { useState } from 'react';
+import { Text, View, Image } from 'react-native';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import * as Picker from 'expo-image-picker';
+import { File } from 'expo-file-system';
+import {
+  productAssigned,
+  productPriceMode,
+} from '../../staff/src/features/management/product-workspace-model';
+import { Action, minor } from './Action';
+import { Button, Field, Tabs, name, money, s, useWork, Choice } from './ui';
+import { origin } from './client';
+
+export const tags = (text = '') =>
+  Array.from(
+    new Set(
+      text
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+const stations = ['general', 'hot', 'cold', 'pastry', 'bar'];
+const locations = (item: any) => item.outletMenuItems ?? [];
+const binding = (item: any, id: string) => locations(item).find((b: any) => b.outletId === id);
+const revisions = (item: any) =>
+  locations(item).map((b: any) => ({ outletId: b.outletId, expectedRevision: b.revision }));
+const toggle = (ids: string[], id: string) =>
+  ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id];
+
+export function Studio({ item }: { item: any }) {
+  const { o, client } = useWork();
+  const outlets = client.outlets.filter((x) => x.propertyId === o.propertyId);
+  const assigned = Array.from(
+    new Set<string>([
+      ...(item.catalogOutletIds ?? []),
+      ...locations(item).map((b: any) => b.outletId),
+    ]),
+  ).filter((id) => productAssigned(item, id));
+  const patch = (changes: any) => ({
+    propertyId: o.propertyId,
+    products: [{ menuItemId: item.id, expectedRevision: item.revision, ...changes }],
+  });
+  return (
+    <View style={s.col}>
+      <Text style={s.h}>Product Studio</Text>
+      <Text style={s.small}>
+        A default price change affects every outlet following that price. Custom prices stay
+        unchanged.
+      </Text>
+      <Action
+        title="Default selling price"
+        path="/admin/product-workspace"
+        method="PUT"
+        fields={[
+          {
+            key: 'basePriceMinor',
+            initial: item.basePriceMinor == null ? '' : item.basePriceMinor / 100,
+          },
+        ]}
+        body={(v) => patch({ basePriceMinor: v.basePriceMinor, outlets: revisions(item) })}
+      />
+      {outlets.map((x) => {
+        const b = binding(item, x.id),
+          active = assigned.includes(x.id);
+        return (
+          <View key={x.id} style={s.card}>
+            <Text style={s.text}>{name(x)}</Text>
+            <Text style={s.small}>
+              {active && b
+                ? money(b.priceMinor, b.currency) +
+                  ' · ' +
+                  productPriceMode(item, b) +
+                  ' · ' +
+                  b.stockMode +
+                  ' stock'
+                : 'Unassigned'}
+            </Text>
+            <Action
+              title={active ? 'Edit terms' : 'Assign product'}
+              path="/admin/product-workspace"
+              method="PUT"
+              warning="Changing a stock source does not move stock. Check the destination balance."
+              fields={[
+                {
+                  key: 'priceMode',
+                  options: ['default', 'custom'],
+                  initial: b ? productPriceMode(item, b) : 'default',
+                },
+                {
+                  key: 'priceMinor',
+                  optional: true,
+                  label: 'Custom price only',
+                  initial: b ? b.priceMinor / 100 : '',
+                },
+                {
+                  key: 'stockMode',
+                  options: ['outlet', 'shared'],
+                  initial: b?.stockMode ?? 'shared',
+                },
+                {
+                  key: 'kitchenStation',
+                  options: stations,
+                  initial: b?.kitchenStation ?? item.kitchenStation ?? 'general',
+                },
+                {
+                  key: 'available',
+                  options: ['yes', 'no'],
+                  initial: b?.isAvailable === false ? 'no' : 'yes',
+                },
+                { key: 'featured', options: ['yes', 'no'], initial: b?.featured ? 'yes' : 'no' },
+                { key: 'sortOrder', initial: b?.sortOrder ?? 0 },
+                {
+                  key: 'periods',
+                  label: 'Menu periods · separate with commas',
+                  initial: b?.availabilityWindows?.join(', ') ?? 'all_day',
+                },
+              ]}
+              body={(v) => {
+                if (v.priceMode === 'default' && item.basePriceMinor == null)
+                  throw Error('Set a default price first');
+                if (v.priceMode === 'custom' && v.priceMinor == null)
+                  throw Error('Enter a custom price');
+                const edit = {
+                  outletId: x.id,
+                  expectedRevision: b?.revision ?? null,
+                  priceMode: v.priceMode,
+                  ...(v.priceMode === 'custom' ? { priceMinor: v.priceMinor } : {}),
+                  isAvailable: v.available === 'yes',
+                  featured: v.featured === 'yes',
+                  kitchenStation: v.kitchenStation,
+                  stockMode: v.stockMode,
+                  sortOrder: Number(v.sortOrder),
+                  availabilityWindows: tags(v.periods),
+                };
+                return patch({
+                  ...(active ? {} : { assignedOutletIds: [...assigned, x.id] }),
+                  outlets: [
+                    edit,
+                    ...(active ? [] : revisions(item).filter((r: any) => r.outletId !== x.id)),
+                  ],
+                });
+              }}
+            />
+            {active && (
+              <Action
+                danger
+                title="Unassign"
+                warning={'Remove ' + item.baseNameI18n.en + ' from ' + name(x) + '?'}
+                method="PUT"
+                path="/admin/product-workspace"
+                body={patch({
+                  assignedOutletIds: assigned.filter((id) => id !== x.id),
+                  outlets: revisions(item),
+                })}
+              />
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
+  const { o, client } = useWork();
+  const [chosen, set] = useState<string[]>([o.id]),
+    [mode, change] = useState('custom'),
+    [amount, enter] = useState(''),
+    [selected, pick] = useState<Record<string, any>>({}),
+    [limit, more] = useState(25);
+  const outlets = client.outlets.filter((x) => x.propertyId === o.propertyId);
+  const changes = Object.values(selected);
+  const describe = changes.flatMap(({ item, price }) =>
+    outlets
+      .filter((x) => chosen.includes(x.id) && productAssigned(item, x.id))
+      .map((x) => {
+        const b = binding(item, x.id);
+        return (
+          item.baseNameI18n.en +
+          ' · ' +
+          name(x) +
+          ' · ' +
+          money(b?.priceMinor, b?.currency) +
+          ' → ' +
+          (mode === 'default'
+            ? 'default ' + (item.basePriceMinor == null ? 'missing' : item.basePriceMinor / 100)
+            : price || amount || 'missing')
+        );
+      }),
+  );
+  return (
+    <View style={s.col}>
+      <Button light title="Back to products" onPress={close} />
+      <Text style={s.h}>Bulk pricing</Text>
+      <Text style={s.small}>
+        Only existing assignments change. Select outlets and products, then review the changes.
+      </Text>
+      <View style={s.row}>
+        {outlets.map((x) => (
+          <Button
+            small
+            key={x.id}
+            title={name(x)}
+            light={!chosen.includes(x.id)}
+            onPress={() => set(toggle(chosen, x.id))}
+          />
+        ))}
+      </View>
+      <Tabs items={{ custom: 'Set price', default: 'Restore default' }} value={mode} set={change} />
+      {mode === 'custom' && (
+        <Field
+          label="Common price"
+          value={amount}
+          onChangeText={enter}
+          keyboardType="decimal-pad"
+        />
+      )}
+      <Action
+        title={'Review ' + describe.length + ' changes'}
+        method="PUT"
+        warning={describe.join('\n')}
+        path="/admin/product-workspace"
+        disabled={!describe.length || changes.length > 100}
+        after={close}
+        body={() => ({
+          propertyId: o.propertyId,
+          products: changes.map(({ item, price }) => {
+            const targets = chosen.filter((id) => productAssigned(item, id));
+            if (!targets.length)
+              throw Error(
+                item.baseNameI18n.en + ' has no matching outlet. Deselect it or change outlets.',
+              );
+            if (mode === 'default' && item.basePriceMinor == null)
+              throw Error('Missing default for ' + item.baseNameI18n.en);
+            const currencies = new Set(targets.map((id) => binding(item, id)?.currency));
+            if (currencies.size > 1) throw Error('Apply one currency at a time.');
+            return {
+              menuItemId: item.id,
+              expectedRevision: item.revision,
+              outlets: targets.map((id) => ({
+                outletId: id,
+                expectedRevision: binding(item, id).revision,
+                priceMode: mode,
+                ...(mode === 'default' ? {} : { priceMinor: minor(price || amount) }),
+              })),
+            };
+          }),
+        })}
+      />
+      {rows.slice(0, limit).map((r) => (
+        <View style={s.card} key={r.id}>
+          <Button
+            small
+            light={!selected[r.id]}
+            title={r.baseNameI18n.en}
+            onPress={() => {
+              const next = { ...selected };
+              if (next[r.id]) delete next[r.id];
+              else next[r.id] = { item: r, price: '' };
+              pick(next);
+            }}
+          />
+          {mode === 'custom' && selected[r.id] && (
+            <Field
+              label="Override common price"
+              keyboardType="decimal-pad"
+              value={selected[r.id].price}
+              onChangeText={(price) => pick({ ...selected, [r.id]: { ...selected[r.id], price } })}
+            />
+          )}
+        </View>
+      ))}
+      {rows.length > limit && <Button title="Show more" onPress={() => more(limit + 25)} />}
+    </View>
+  );
+}
+
+export function Inventory({ item, balances }: { item: any; balances: any[] }) {
+  const { client, o } = useWork();
+  const choices = [
+    { id: 'shared', name: 'Shared stock' },
+    ...client.outlets.filter(
+      (x) => x.propertyId === o.propertyId && binding(item, x.id)?.stockMode === 'outlet',
+    ),
+  ];
+  return (
+    <>
+      <Text style={s.h}>Store operations</Text>
+      {choices.map((x) => {
+        const b = balances.find((v) => v.locationKey === x.id);
+        return (
+          <Text key={x.id} style={s.small}>
+            {name(x)} · {b?.onHand ?? 0} on hand · {b?.reserved ?? 0} reserved
+          </Text>
+        );
+      })}
+      {['receive', 'transfer', 'count', 'waste'].map((kind) => (
+        <Action
+          key={kind}
+          title={
+            kind === 'count'
+              ? 'Physical count'
+              : kind === 'receive'
+                ? 'Receive packs'
+                : kind === 'transfer'
+                  ? 'Transfer'
+                  : 'Record waste'
+          }
+          path={'/admin/menu-items/' + item.id + '/store-operations'}
+          fields={[
+            { key: 'source', items: choices },
+            ...(kind === 'transfer' ? [{ key: 'destination', items: choices }] : []),
+            'quantity',
+            { key: 'unitsPerPack', initial: 1 },
+            'reason',
+          ]}
+          body={(v) => {
+            const quantity = Number(v.quantity),
+              unitsPerPack = Number(v.unitsPerPack);
+            if (
+              !Number.isSafeInteger(quantity) ||
+              quantity < (kind === 'count' ? 0 : 1) ||
+              !Number.isSafeInteger(unitsPerPack) ||
+              unitsPerPack < 1 ||
+              v.destination === v.source
+            )
+              throw Error('Check quantities and locations');
+            return {
+              ...v,
+              kind,
+              quantity,
+              unitsPerPack,
+              revision: balances.find((b) => b.locationKey === v.source)?.revision ?? 0,
+            };
+          }}
+        />
+      ))}
+    </>
+  );
+}
+export function Gallery({ item }: { item: any }) {
+  const { client, refresh, online } = useWork();
+  const path = '/admin/menu-items/' + item.id;
+  const photos = [
+    ...(item.imageUrl ? [{ url: item.imageUrl, alt: item.imageAlt ?? '' }] : []),
+    ...(item.galleryPhotos ?? []).map(({ url, alt }: any) => ({ url, alt: alt ?? '' })),
+  ];
+  const [lang, change] = useState('fr');
+  const tr = item.translations?.find((r: any) => r.language === lang);
+  async function upload(replaceUrl?: string) {
+    const result = await Picker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      quality: 0.45,
+      base64: true,
+    });
+    if (result.canceled) return;
+    const data = result.assets[0]?.base64;
+    if (!data || data.length > 950000) throw Error('Crop more closely or choose a smaller photo.');
+    await client.api(path + '/image', {
+      data,
+      expectedRevision: item.revision,
+      ...(replaceUrl ? { replaceUrl } : { append: true }),
+    });
+    refresh();
+  }
+  return (
+    <>
+      <Text style={s.h}>Photos · {photos.length}/5</Text>
+      {photos.map((p, i) => (
+        <View key={p.url} style={s.col}>
+          <Image
+            source={{ uri: p.url.startsWith('/') ? origin + p.url : p.url }}
+            style={{ width: '100%', height: 160 }}
+            resizeMode="contain"
+          />
+          <View style={s.row}>
+            <Button light small title="Replace" disabled={!online} onPress={() => upload(p.url)} />
+            {[
+              'Remove',
+              ...(i ? ['Move earlier'] : []),
+              ...(i < photos.length - 1 ? ['Move later'] : []),
+            ].map((title) => {
+              const next = photos.filter((_, idx) => idx !== i);
+              if (title !== 'Remove') next.splice(i + (title === 'Move earlier' ? -1 : 1), 0, p);
+              return (
+                <Action
+                  key={title}
+                  title={title}
+                  danger={title === 'Remove'}
+                  method="PUT"
+                  path={path + '/gallery'}
+                  body={{
+                    photos: next,
+                    expectedRevision: item.revision,
+                    imageFit: item.imageFit ?? null,
+                  }}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ))}
+      {photos.length < 5 && (
+        <Button light disabled={!online} title="Add photo" onPress={() => upload()} />
+      )}
+      <Choice
+        label="Translation"
+        value={lang}
+        set={change}
+        items={[
+          'en',
+          'en-NG',
+          'pcm',
+          'yo',
+          'ha',
+          'ig',
+          'fr',
+          'de',
+          'es',
+          'pt-BR',
+          'zh-CN',
+          'ja',
+          'ar',
+        ].map((id) => ({ id, name: id }))}
+      />
+      <Action
+        key={lang}
+        title="Save translation"
+        path={path + '/translations'}
+        fields={[
+          { key: 'name', initial: tr?.name },
+          ...['description', 'allergenDisclosure'].map((key) => ({
+            key,
+            optional: true,
+            initial: tr?.[key],
+            multi: true,
+          })),
+          { key: 'status', options: ['pending', 'approved'], initial: tr?.status ?? 'pending' },
+        ]}
+        body={{ language: lang }}
+      />
+    </>
+  );
+}
+
+export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any> }) {
+  const { o } = useWork();
+  const escape = (s: string) =>
+    s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const create = async (detailed: boolean) => {
+    const html =
+      '<html><body style="font:14px sans-serif"><h2>' +
+      escape(name(o)) +
+      '</h2><table style="width:100%;text-align:left"><thead><tr><th>Product</th><th>Price</th><th>Status</th></tr></thead><tbody>' +
+      rows
+        .map((r) => {
+          const b = byId.get(r.id);
+          const notes = [
+            r.baseDescI18n?.en,
+            r.category?.nameI18n?.en,
+            ...(r.allergenTags ?? []),
+            ...(r.dietaryTags ?? []),
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            '<tr style="break-inside:avoid"><td>' +
+            escape(r.baseNameI18n.en) +
+            '<br>' +
+            escape(r.sku) +
+            (detailed ? '<br>' + escape(notes) : '') +
+            '</td><td>' +
+            (b ? escape(money(b.priceMinor, b.currency)) : 'Unassigned') +
+            '</td><td>' +
+            (r.isActive && b?.isAvailable ? 'Available' : 'Hidden') +
+            '</td></tr>'
+          );
+        })
+        .join('') +
+      '</tbody></table></body></html>';
+    const pdf = await Print.printToFileAsync({ html });
+    try {
+      await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf' });
+    } finally {
+      new File(pdf.uri).delete();
+    }
+  };
+  return (
+    <View style={s.row}>
+      {[false, true].map((v) => (
+        <Button
+          light
+          small
+          key={String(v)}
+          title={v ? 'Detailed PDF' : 'List PDF'}
+          disabled={!rows.length}
+          onPress={() => create(v)}
+        />
+      ))}
+    </View>
+  );
+}

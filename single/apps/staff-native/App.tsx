@@ -1,3 +1,4 @@
+import { LanguageProvider, languages, useLanguage } from './src/locale';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
@@ -45,6 +46,7 @@ import {
   Printer,
   LockKeyhole,
 } from 'lucide-react-native';
+import { Overview, Recovery, History } from './src/Overview';
 import { SignIn } from './src/SignIn';
 import { Client, message, orders } from './src/client';
 import { scope, navigation } from './src/policy';
@@ -83,6 +85,7 @@ const icons: Record<string, typeof House> = {
   '/more': LayoutGrid,
 };
 function Home({ directory = false }: { directory?: boolean }) {
+  const { t } = useLanguage();
   const { o, go, access, client } = useWork();
   const kitchen = useFeed(
     access.has('kitchen', 'bar', 'manager', 'property_admin')
@@ -94,9 +97,17 @@ function Home({ directory = false }: { directory?: boolean }) {
     access.has('runner', 'waiter', 'manager') ? '/staff/outlet/' + o.id + '/ready-queue' : '',
     20000,
   );
-  const shortcuts = access.pages.filter((p) => p.to !== '/');
+  const [query, search] = useState('');
+  const shortcuts = access.pages.filter(
+    (p) =>
+      p.to !== '/' &&
+      (p.label + ' ' + t(p.label) + ' ' + p.description + ' ' + p.group)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
   return (
     <>
+      {directory && <Field label="Find a workspace" value={query} onChangeText={search} />}
       {!directory && (
         <>
           <View style={{ backgroundColor: ink, borderRadius: 22, padding: 19, gap: 12 }}>
@@ -136,6 +147,9 @@ function Home({ directory = false }: { directory?: boolean }) {
             )}
           </View>
           {access.pages.some((p) => p.to === '/assisted-orders') && <Outbox />}
+          <Recovery />
+          <Overview />
+          <History />
         </>
       )}
       {[...new Set(shortcuts.map((p) => p.group))].map((group) => (
@@ -156,7 +170,7 @@ function Home({ directory = false }: { directory?: boolean }) {
                     <Icon color={green} size={20} />
                   </View>
                   <View style={s.fill}>
-                    <Text style={[s.text, { fontFamily: 'Bold' }]}>{p.label}</Text>
+                    <Text style={[s.text, { fontFamily: 'Bold' }]}>{t(p.label)}</Text>
                     <Text style={s.small}>{p.description}</Text>
                   </View>
                   <ArrowUpRight size={17} color={green} />
@@ -195,6 +209,8 @@ function Screen({ path }: { path: string }) {
   }
 }
 function Portal({ client: c }: { client: Client }) {
+  const { t, locale, change } = useLanguage();
+  const [remaining, expires] = useState(0);
   const pref = 'station.' + c.user.id;
   const [saved, save] = useState(() => Store.getItem(pref)),
     [basket, setBasket] = useState<{ count: number; amount: string; open?: () => void }>({
@@ -242,7 +258,9 @@ function Portal({ client: c }: { client: Client }) {
         open('verify');
       });
     const timer = setInterval(() => {
-      if (Date.now() >= c.deadline) c.close();
+      const left = Math.ceil((c.deadline - Date.now()) / 1000);
+      if (left <= 0) c.close();
+      else expires(left <= 60 ? left : 0);
     }, 1000);
     const listener = AppState.addEventListener('change', (next) => {
       if (next === 'background' && lock) block(true);
@@ -263,15 +281,19 @@ function Portal({ client: c }: { client: Client }) {
     };
     sync();
     const timer = setInterval(sync, 20000);
+    const stop = c.realtime(o, () => inc((v) => v + 1));
     if (access.pages.some((p) => p.to === '/assisted-orders'))
       void c.api(orders + '/outlets/' + o.id).catch(() => {});
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   }, [c, o?.id, online, locked]);
   function leave(fn: () => void) {
     if (!dirty.current) return fn();
-    Alert.alert('Discard current basket?', 'Queued orders will stay on this device.', [
+    Alert.alert('Leave this order?', 'Your draft will be saved for this outlet on this device.', [
       { text: 'Stay' },
-      { text: 'Discard', style: 'destructive', onPress: fn },
+      { text: 'Save and leave', onPress: fn },
     ]);
   }
   const go = (p: string) => {
@@ -307,8 +329,8 @@ function Portal({ client: c }: { client: Client }) {
   const current = allowed || path === '/more' || extra[path] ? path : '/';
   const nav = navigation(access, saved);
   const tabs = [
-    ...nav.tabs.map((p) => ({ to: p.to, label: p.short })),
-    { to: '/switch', label: 'Switch' },
+    ...nav.tabs.map((p) => ({ to: p.to, label: t(p.short) })),
+    { to: '/switch', label: t('Switch') },
   ];
   async function toggleLock() {
     if (!(await Lock.authenticateAsync()).success) return;
@@ -337,7 +359,7 @@ function Portal({ client: c }: { client: Client }) {
       <View
         style={s.fill}
         onTouchStart={() => {
-          if (online && Date.now() - last.current > 20000) {
+          if (!locked && online && Date.now() - last.current > 20000) {
             last.current = Date.now();
             void c.clock(true).catch(() => {});
           }
@@ -401,6 +423,17 @@ function Portal({ client: c }: { client: Client }) {
             </Text>
           </Pressable>
         </View>
+        {remaining > 0 && !locked && (
+          <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
+            <Text style={s.small}>
+              Session ends in {remaining}s.{' '}
+              {online
+                ? 'Tap to stay active. Sign in again at the session limit.'
+                : 'Reconnect before the session ends.'}
+            </Text>
+            {online && <Button small title="Stay signed in" onPress={() => c.clock(true)} />}
+          </View>
+        )}
         <ScrollView
           key={o.id + current}
           keyboardShouldPersistTaps="handled"
@@ -417,7 +450,7 @@ function Portal({ client: c }: { client: Client }) {
         >
           {!!notice && <Button light title={notice + '   ×'} onPress={() => notify('')} />}
           {current !== '/' && current !== '/assisted-orders' && (
-            <Text style={s.title}>{allowed?.label || extra[current] || 'All tools'}</Text>
+            <Text style={s.title}>{t(allowed?.label || extra[current] || 'All tools')}</Text>
           )}
           {current === '/more' && (
             <View style={s.row}>
@@ -430,7 +463,7 @@ function Portal({ client: c }: { client: Client }) {
         </ScrollView>
         {current === '/assisted-orders' && basket.open && (
           <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
-            <Button title={'Review order · ' + basket.amount} onPress={basket.open} />
+            <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
           </View>
         )}
         <View
@@ -573,7 +606,7 @@ function Portal({ client: c }: { client: Client }) {
                     <View style={s.fill} />
                     {active && <Check size={18} color={green} />}
                   </View>
-                  <Text style={[s.text, { fontFamily: 'Bold', fontSize: 13 }]}>{p.label}</Text>
+                  <Text style={[s.text, { fontFamily: 'Bold', fontSize: 13 }]}>{t(p.label)}</Text>
                 </Pressable>
               );
             })}
@@ -583,14 +616,14 @@ function Portal({ client: c }: { client: Client }) {
             onPress={() => go('/more')}
           >
             <Settings2 size={17} color={ink} />
-            <Text style={[s.text, s.fill]}>All pages and account settings</Text>
+            <Text style={[s.text, s.fill]}>{t('All pages and account settings')}</Text>
             <ChevronRight size={17} color={ink} />
           </Pressable>
           <View style={s.card}>
             <Pressable style={s.row} onPress={() => open('outlets')}>
               <Shop color={ink} size={18} />
               <Text style={[s.text, s.fill]}>{name(o)}</Text>
-              <Text style={s.small}>Change outlet</Text>
+              <Text style={s.small}>{t('Change outlet')}</Text>
             </Pressable>
             <Choice
               label="Open after sign-in"
@@ -599,12 +632,13 @@ function Portal({ client: c }: { client: Client }) {
                 Store.setItem(pref, v);
                 save(v);
               }}
-              items={nav.stations.map((p) => ({ id: p.to, name: p.label }))}
+              items={nav.stations.map((p) => ({ id: p.to, name: t(p.label) }))}
             />
+            <Choice label="Language" items={languages} value={locale} set={change} />
             {alerts.supported && (
               <View style={s.row}>
                 <Bell size={18} color={ink} />
-                <Text style={[s.text, s.fill]}>Order alerts</Text>
+                <Text style={[s.text, s.fill]}>{t('Order alerts')}</Text>
                 <Text style={s.small}>
                   {alerts.on ? (alerts.remote ? 'Push' : 'In app') : 'Off'}
                 </Text>
@@ -618,7 +652,7 @@ function Portal({ client: c }: { client: Client }) {
             )}
             <View style={s.row}>
               <Fingerprint size={18} color={ink} />
-              <Text style={[s.text, s.fill]}>Device lock</Text>
+              <Text style={[s.text, s.fill]}>{t('Device lock')}</Text>
               <Switch
                 accessibilityLabel="Device lock"
                 value={lock}
@@ -693,23 +727,25 @@ export default function App() {
   });
   const [client, set] = useState<Client>();
   return (
-    <SafeAreaProvider>
-      <StatusBar barStyle={client ? 'dark-content' : 'light-content'} />
-      <SafeAreaView style={{ flex: 1, backgroundColor: client ? cream : '#0d312f' }}>
-        {(loaded || error) &&
-          (client ? (
-            <KeyboardAvoidingView behavior="padding" style={s.fill}>
-              <Portal client={client} />
-            </KeyboardAvoidingView>
-          ) : (
-            <SignIn
-              start={(c) => {
-                c.onClose = () => set(undefined);
-                set(c);
-              }}
-            />
-          ))}
-      </SafeAreaView>
-    </SafeAreaProvider>
+    <LanguageProvider>
+      <SafeAreaProvider>
+        <StatusBar barStyle={client ? 'dark-content' : 'light-content'} />
+        <SafeAreaView style={{ flex: 1, backgroundColor: client ? cream : '#0d312f' }}>
+          {(loaded || error) &&
+            (client ? (
+              <KeyboardAvoidingView behavior="padding" style={s.fill}>
+                <Portal client={client} />
+              </KeyboardAvoidingView>
+            ) : (
+              <SignIn
+                start={(c) => {
+                  c.onClose = () => set(undefined);
+                  set(c);
+                }}
+              />
+            ))}
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </LanguageProvider>
   );
 }

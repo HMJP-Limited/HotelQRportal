@@ -1,3 +1,8 @@
+import { Activation } from './Access';
+import * as Crypto from 'expo-crypto';
+import * as Store from 'expo-secure-store';
+import { Linking } from 'react-native';
+import { languages, useLanguage } from './locale';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
@@ -24,8 +29,8 @@ import {
 } from 'lucide-react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import seal from '../../../config/hotel/brand-assets/seal-icon.png';
-import { Client, Failure, message, send } from './client';
-import { s, ink, muted, cream, green, gold, line, Button, Sheet } from './ui';
+import { Client, Failure, message, send, origin } from './client';
+import { s, ink, muted, cream, green, gold, line, Button, Sheet, Choice } from './ui';
 
 function Palm({ x, y, scale }: { x: number; y: number; scale: number }) {
   return (
@@ -99,6 +104,7 @@ function Courtyard() {
   );
 }
 export function SignIn({ start }: { start: (c: Client) => void }) {
+  const { t, locale, change } = useLanguage();
   const [badge, mode] = useState(false),
     [id, set] = useState(''),
     [secret, password] = useState(''),
@@ -110,6 +116,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     [scan, camera] = useState(false),
     [permission, ask] = useCameraPermissions();
   const [recovery, save] = useState<{ client: Client; codes: string[] }>();
+  const [activate, setup] = useState(false),
+    [methods, configure] = useState<any>({});
   const [badgeEnabled, enable] = useState(false);
   const [typing, setTyping] = useState(Keyboard.isVisible());
   useEffect(() => {
@@ -124,8 +132,60 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   const { width, height } = useWindowDimensions();
   useEffect(() => {
     void send('/auth/sso/status')
-      .then((r) => enable(r.badgeEnabled === true))
+      .then((r) => {
+        enable(r.badgeEnabled === true);
+        configure(r);
+      })
       .catch(() => {});
+  }, []);
+  const transferKey = 'native.signin';
+  async function browserLogin() {
+    const random = () =>
+      Array.from(Crypto.getRandomBytes(32), (v) => v.toString(16).padStart(2, '0')).join('');
+    const verifier = random(),
+      state = random();
+    const challenge = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, verifier);
+    Store.setItem(transferKey, JSON.stringify({ verifier, state, until: Date.now() + 300000 }));
+    await Linking.openURL(
+      origin + '/login#native_challenge=' + challenge + '&native_state=' + state,
+    );
+  }
+  useEffect(() => {
+    let active = true;
+    async function receive(link: string) {
+      if (!link.startsWith('hotelqr-native://signin?')) return;
+      let session: Client | undefined;
+      try {
+        const pending = Store.getItem(transferKey);
+        if (!pending) return;
+        const { verifier, state, until } = JSON.parse(pending);
+        const url = new URL(link);
+        if (Date.now() > until || url.searchParams.get('state') !== state)
+          throw Error('Restart browser sign-in from this device.');
+        await Store.deleteItemAsync(transferKey);
+        const result = await send('/auth/native/exchange', '', {
+          code: url.searchParams.get('code'),
+          verifier,
+        });
+        session = new Client(result);
+        await session.clock();
+        await session.access();
+        if (!session.outlets.length) throw Error('No assigned service outlets.');
+        if (active) start(session);
+        else session.close();
+      } catch (e) {
+        session?.close();
+        if (active) fail(message(e));
+      }
+    }
+    const sub = Linking.addEventListener('url', (event) => void receive(event.url));
+    void Linking.getInitialURL().then((url) => {
+      if (url && active) void receive(url);
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
   }, []);
   const credentials = { email: id.trim(), password: secret };
   const reset = () => {
@@ -209,7 +269,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                   letterSpacing: -0.6,
                 }}
               >
-                Ternopil Dew
+                {methods.hotelName?.replace(/ Hotel & Suite$/i, '') || 'Ternopil Dew'}
               </Text>
               <Text style={[s.cap, { color: gold, letterSpacing: 2.4 }]}>Hotel & Suite</Text>
             </View>
@@ -247,7 +307,9 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
             style={{ maxWidth: 470, alignSelf: 'center', width: '100%', gap: typing ? 10 : 15 }}
           >
             <Text style={[s.title, { fontSize: typing ? 21 : 28 }]}>
-              {recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in'}
+              {t(
+                recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
+              )}
             </Text>
             {recovery ? (
               <>
@@ -333,14 +395,14 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                                 },
                               ]}
                             >
-                              {b ? 'Badge & PIN' : 'Email'}
+                              {t(b ? 'Badge & PIN' : 'Email')}
                             </Text>
                           </Pressable>
                         ))}
                       </View>
                     )}
                     <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{badge ? 'Staff badge' : 'Work email'}</Text>
+                      <Text style={s.text}>{t(badge ? 'Staff badge' : 'Work email')}</Text>
                       <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
                         <TextInput
                           accessibilityLabel={badge ? 'Badge credential' : 'Work email'}
@@ -372,7 +434,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                       </View>
                     </View>
                     <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{badge ? 'PIN' : 'Password'}</Text>
+                      <Text style={s.text}>{t(badge ? 'PIN' : 'Password')}</Text>
                       <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
                         <KeyRound size={17} color={muted} />
                         <TextInput
@@ -417,8 +479,30 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                   disabled={!id.trim() || !secret || (verify && !mfa)}
                   onPress={login}
                 />
+                {!verify && (
+                  <>
+                    <Button
+                      title="Activate account or reset password"
+                      light
+                      small
+                      onPress={() => setup(true)}
+                    />
+                    {methods.nativeTransfer && (methods.enabled || methods.passkeyEnabled) && (
+                      <Button
+                        title={
+                          methods.enabled ? 'Company or browser sign-in' : 'Sign in with passkey'
+                        }
+                        light
+                        onPress={browserLogin}
+                      />
+                    )}
+                  </>
+                )}
                 {verify && <Button title="Back to sign in" light onPress={reset} />}
               </>
+            )}
+            {!verify && !recovery && (
+              <Choice label="Language" items={languages} value={locale} set={change} />
             )}
             <View style={[s.row, { justifyContent: 'center', paddingTop: 4 }]}>
               <View style={[s.fill, { height: 1, backgroundColor: line }]} />
@@ -429,6 +513,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
           </View>
         </View>
       </ScrollView>
+      {activate && <Activation close={() => setup(false)} />}
       {scan && (
         <Sheet title="Scan staff badge" close={() => camera(false)}>
           <CameraView

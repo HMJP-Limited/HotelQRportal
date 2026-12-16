@@ -1,13 +1,87 @@
 import React, { useState } from 'react';
 import { View, Text } from 'react-native';
-import { Action, Details } from './Action';
-import { s, Tabs, Field, Button, useFeed, useWork, pretty, money } from './ui';
+import { Directory } from './Overview';
+import { cashDay, dateRange } from './safety';
+import { type Input, Action, Details } from './Action';
+import { Choice, Sheet, s, Tabs, Field, Button, useFeed, useWork, pretty, money } from './ui';
+function propertyDate(zone?: string) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  return ['year', 'month', 'day'].map((k) => parts.find((p) => p.type === k)?.value).join('-');
+}
+function Summary({ data, currency }: { data: any; currency?: string }) {
+  const rows = data.daily ?? data.peakHours ?? [];
+  const value = (r: any) => Number(r.revenueMinor ?? r.amountMinor ?? r.orderCount);
+  const peak = Math.max(1, ...rows.map(value));
+  return (
+    <View style={s.card}>
+      {['netRevenueMinor', 'revenueMinor', 'grossProfitMinor', 'operatingContributionMinor'].map(
+        (k) =>
+          data[k] != null && (
+            <Text key={k} style={s.h}>
+              {pretty(k.replace('Minor', ''))} · {money(data[k], currency)}
+            </Text>
+          ),
+      )}
+      {rows.map((r: any) => (
+        <View key={r.date ?? r.hour}>
+          <Text style={s.small}>
+            {r.date ?? r.hour} ·{' '}
+            {r.orderCount != null ? r.orderCount + ' orders' : money(value(r), currency)}
+          </Text>
+          <View
+            style={{
+              marginTop: 4,
+              height: 6,
+              borderRadius: 6,
+              backgroundColor: '#2d624f',
+              width: `${Math.max(0, (value(r) / peak) * 100)}%`,
+            }}
+          />
+        </View>
+      ))}
+      {data.budgets?.map((b: any) => (
+        <Text key={b.id} style={[s.text, b.utilization >= 1 && { color: '#a33628' }]}>
+          {b.name} · {Math.round(b.utilization * 100)}% used · {money(b.remainingMinor, currency)}{' '}
+          left
+        </Text>
+      ))}
+      <Details data={data} />
+    </View>
+  );
+}
+function shift(v: any) {
+  const delta = Date.parse(v.endsAt) - Date.parse(v.startsAt);
+  if (!Number.isFinite(delta) || delta < 900000 || delta > 86400000)
+    throw Error('Use 15 minutes to 24 hours');
+  return {
+    ...v,
+    startsAt: new Date(v.startsAt).toISOString(),
+    endsAt: new Date(v.endsAt).toISOString(),
+  };
+}
 const today = () => new Date().toISOString().slice(0, 10);
 export function Manager() {
   const { o, access, client } = useWork();
-  const [tab, set] = useState('live'),
+  const meta = useFeed('/admin/finance/workspace').data?.properties.find(
+    (p: any) => p.id === o.propertyId,
+  );
+  const wide = access.roles.some(
+    (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
+  );
+  const [tab, set] = useState(wide ? 'live' : 'report'),
     [from, start] = useState(today),
     [to, end] = useState(today);
+  React.useEffect(() => {
+    if (meta) {
+      start(propertyDate(meta.timeZone));
+      end(propertyDate(meta.timeZone));
+    }
+  }, [meta?.timeZone]);
   const root = '/staff/property/' + o.propertyId + '/';
   const paths: Record<string, string> = {
     live: root + 'live',
@@ -16,7 +90,8 @@ export function Manager() {
     performance: root + 'analytics?from=' + from + '&to=' + to + '&outletId=' + o.id,
     report: '/staff/outlet/' + o.id + '/shift-report?date=' + from,
   };
-  const { data, status } = useFeed(paths[tab]!, 15000);
+  const valid = ['live', 'actions'].includes(tab) || dateRange(from, tab === 'report' ? from : to);
+  const { data, status } = useFeed(valid ? paths[tab]! : '', 15000);
   const directory = useFeed(tab === 'schedule' ? root + 'staff-directory' : '');
   const staff = directory.data?.filter((r: any) =>
     r.roleAssignments.some((a: any) => !a.outletId || a.outletId === o.id),
@@ -26,13 +101,17 @@ export function Manager() {
       <Tabs
         value={tab}
         set={set}
-        items={{
-          live: 'Live orders',
-          actions: 'Approvals',
-          schedule: 'Shifts',
-          performance: 'Analytics',
-          report: 'Shift report',
-        }}
+        items={
+          !wide
+            ? { report: 'Shift report' }
+            : {
+                live: 'Live orders',
+                actions: 'Approvals',
+                schedule: 'Shifts',
+                performance: 'Analytics',
+                report: 'Shift report',
+              }
+        }
       />
       {!['live', 'actions'].includes(tab) && (
         <>
@@ -40,34 +119,24 @@ export function Manager() {
           {tab !== 'report' && <Field label="To · YYYY-MM-DD" value={to} onChangeText={end} />}
         </>
       )}
+      {!valid && <Text style={s.text}>Enter a valid date range in YYYY-MM-DD format.</Text>}
       {status}
-      {tab === 'live' &&
-        data?.activeOrders
-          .filter((r: any) => r.outletId === o.id)
-          .map((r: any) => (
-            <View key={r.id} style={s.card}>
-              <Text style={s.h}>
-                {r.number} · {money(r.totalMinor, r.currency)}
-              </Text>
-              <Text style={s.text}>
-                {pretty(r.status)} · {pretty(r.sla)}
-              </Text>
-              {r.items.map((i: any) => (
-                <Text key={i.id} style={s.text}>
-                  {i.quantity} × {i.menuItemSnapshot.name}
-                </Text>
-              ))}
-              <Action
-                path={'/staff/orders/' + r.id + '/manager-action'}
-                title="Request correction"
-                fields={[
-                  { key: 'action', options: ['refund', 'void', 'comp'] },
-                  { key: 'amountMinor', optional: true },
-                  'reason',
-                ]}
-              />
-            </View>
-          ))}
+      {tab === 'live' && data && (
+        <Directory
+          data={data}
+          render={(r) => (
+            <Action
+              path={'/staff/orders/' + r.id + '/manager-action'}
+              title="Request correction"
+              fields={[
+                { key: 'action', options: ['refund', 'void', 'comp'] },
+                { key: 'amountMinor', optional: true },
+                'reason',
+              ]}
+            />
+          )}
+        />
+      )}
       {tab === 'actions' &&
         data
           ?.filter((r: any) => r.order.outletId === o.id)
@@ -102,12 +171,32 @@ export function Manager() {
               { key: 'userId', items: staff ?? [], label: 'Staff' },
               {
                 key: 'role',
-                options: ['waiter', 'kitchen', 'bar', 'runner', 'front_desk', 'manager'],
+                items: (v) =>
+                  (staff?.find((r: any) => r.id === v.userId)?.roleAssignments ?? [])
+                    .filter(
+                      (a: any) =>
+                        (!a.outletId || a.outletId === o.id) &&
+                        ['waiter', 'kitchen', 'bar', 'runner', 'front_desk', 'manager'].includes(
+                          a.role,
+                        ),
+                    )
+                    .map((a: any) => ({ id: a.role, name: pretty(a.role) })),
               },
               { key: 'startsAt', initial: from + 'T08:00:00.000Z' },
               { key: 'endsAt', initial: to + 'T16:00:00.000Z' },
+              ...['section', 'floor', 'notes'].map((key) => ({ key, optional: true })),
             ]}
-            body={{ outletId: o.id }}
+            body={({ requestId: _id, ...v }) => {
+              if (
+                !staff
+                  ?.find((r: any) => r.id === v.userId)
+                  ?.roleAssignments.some(
+                    (a: any) => a.role === v.role && (!a.outletId || a.outletId === o.id),
+                  )
+              )
+                throw Error('Select an assigned role');
+              return shift({ ...v, outletId: o.id });
+            }}
           />
           {data
             ?.filter((r: any) => !r.outletId || r.outletId === o.id)
@@ -124,7 +213,14 @@ export function Manager() {
                       fields={[
                         { key: 'startsAt', initial: r.startsAt },
                         { key: 'endsAt', initial: r.endsAt },
+                        ...['section', 'floor', 'notes'].map((key) => ({
+                          key,
+                          optional: true,
+                          initial: r[key],
+                        })),
+                        { key: 'status', options: ['scheduled', 'completed'], initial: r.status },
                       ]}
+                      body={({ requestId: _id, ...v }) => shift(v)}
                     />
                     <Action
                       title="Cancel shift"
@@ -139,9 +235,7 @@ export function Manager() {
         </>
       )}
       {['performance', 'report'].includes(tab) && data && (
-        <View style={s.card}>
-          <Details data={data} />
-        </View>
+        <Summary data={data} currency={meta?.baseCurrency} />
       )}
       {data &&
         ((!data.length && Array.isArray(data)) ||
@@ -152,23 +246,153 @@ export function Manager() {
   );
 }
 export function Finance() {
-  const { o, access } = useWork();
+  const { o, access, client } = useWork();
+  const meta = useFeed('/admin/finance/workspace').data?.properties.find(
+    (p: any) => p.id === o.propertyId,
+  );
+  const [state, statusFilter] = useState(''),
+    [category, categoryFilter] = useState('');
   const [tab, set] = useState('business-days'),
     [from, start] = useState(today),
     [to, end] = useState(today);
+  React.useEffect(() => {
+    if (meta) {
+      start(propertyDate(meta.timeZone));
+      end(propertyDate(meta.timeZone));
+    }
+  }, [meta?.timeZone]);
   const root = '/admin/finance/',
     base = root + tab,
     scope = { propertyId: o.propertyId, outletId: o.id },
     query = '?propertyId=' + o.propertyId + '&outletId=' + o.id;
   const range = ['report', 'expenses'].includes(tab);
-  const { data, status } = useFeed(base + query + (range ? '&from=' + from + '&to=' + to : ''));
+  const valid = !range || dateRange(from, to);
+  const { data, status } = useFeed(
+    valid
+      ? base +
+          query +
+          (range ? '&from=' + from + '&to=' + to : '') +
+          (tab === 'expenses'
+            ? (state ? '&status=' + state : '') + (category ? '&categoryId=' + category : '')
+            : '')
+      : '',
+  );
+  const days = useFeed(
+    tab === 'expenses' ? root + 'business-days' + query + '&status=open' : '',
+    15000,
+  );
+  const suppliers = useFeed(
+    ['expenses', 'recurring-expenses'].includes(tab) ? root + 'suppliers' + query : '',
+  );
   const cats = useFeed(
-    ['expenses', 'recurring-expenses'].includes(tab) ? root + 'expense-categories' + query : '',
+    ['expenses', 'recurring-expenses', 'budgets'].includes(tab)
+      ? root + 'expense-categories' + query
+      : '',
   );
   const day = tab === 'business-days' && data?.find((r: any) => r.status === 'open');
   const admin = access.has('property_admin');
   const preview = useFeed(day ? base + '/' + day.id + '/close-preview' : '');
-  const currency = { key: 'currency', initial: 'NGN' };
+  const currency = { key: 'currency', initial: meta?.baseCurrency ?? 'NGN' };
+  const now = propertyDate(meta?.timeZone);
+  function editor(row?: any) {
+    const expenses = tab === 'expenses',
+      recurring = tab === 'recurring-expenses',
+      budget = tab === 'budgets',
+      supplier = tab === 'suppliers';
+    const common: Input[] = [
+      {
+        key: 'categoryId',
+        items: cats.data?.filter((x: any) => x.isActive) ?? [],
+        optional: budget,
+      },
+      'amountMinor',
+      currency,
+    ];
+    const vendor = {
+      key: 'supplierId',
+      items: suppliers.data?.filter((r: any) => r.status === 'active') ?? [],
+      optional: true,
+    };
+    const specs: Input[] = expenses
+      ? [
+          ...common,
+          vendor,
+          { key: 'incurredOn', initial: now },
+          { key: 'paymentMethod', options: ['cash', 'bank', 'card', 'room_charge', 'other'] },
+          { key: 'reference', optional: true },
+          'remarks',
+        ]
+      : recurring
+        ? [
+            'name',
+            ...common,
+            vendor,
+            { key: 'frequency', options: ['daily', 'weekly', 'monthly', 'yearly'] },
+            { key: 'interval', initial: 1 },
+            { key: 'dayOfMonth', optional: true },
+            { key: 'startsOn', initial: now },
+            'nextDueOn',
+            { key: 'endsOn', optional: true },
+            { key: 'remarks', optional: true },
+          ]
+        : budget
+          ? ['name', ...common, { key: 'periodStart', initial: now }, 'periodEnd']
+          : supplier
+            ? ['name', ...['contactName', 'email', 'phone'].map((key) => ({ key, optional: true }))]
+            : ['name', 'code', { key: 'description', optional: true }];
+    const fields = specs.map((i) => {
+      const f = typeof i === 'string' ? { key: i } : i,
+        v = row?.[f.key];
+      return v == null
+        ? f
+        : {
+            ...f,
+            initial:
+              f.key === 'amountMinor'
+                ? Number(v) / 100
+                : /On$|^period/.test(f.key)
+                  ? v.slice(0, 10)
+                  : v,
+          };
+    });
+    return (
+      <Action
+        title={
+          row
+            ? 'Edit details'
+            : expenses
+              ? 'Create expense'
+              : recurring
+                ? 'Schedule expense'
+                : budget
+                  ? 'Create budget'
+                  : 'Create record'
+        }
+        fields={fields}
+        path={base + (row ? '/' + row.id : '')}
+        method={row ? 'PUT' : 'POST'}
+        body={({ requestId: _id, ...v }) => {
+          if (expenses)
+            v.businessDayId =
+              v.paymentMethod === 'cash'
+                ? cashDay(days.data ?? [], o.propertyId, o.id, v.currency)
+                : null;
+          if (recurring) {
+            v.interval = Number(v.interval);
+            if (v.dayOfMonth) v.dayOfMonth = Number(v.dayOfMonth);
+          }
+          if (budget && !dateRange(v.periodStart, v.periodEnd)) throw Error('Check budget period');
+          if (row)
+            for (const f of fields)
+              if (f.optional && v[f.key] === undefined && row[f.key] != null) v[f.key] = null;
+          return {
+            ...(row ? {} : expenses || recurring || budget ? scope : { propertyId: o.propertyId }),
+            ...v,
+          };
+        }}
+      />
+    );
+  }
   return (
     <>
       <Tabs
@@ -217,63 +441,46 @@ export function Finance() {
             title="Open business day"
             path={base + '/open'}
             body={scope}
-            fields={[{ key: 'businessDate', initial: today() }, 'openingFloatMinor', currency]}
+            fields={[{ key: 'businessDate', initial: now }, 'openingFloatMinor', currency]}
           />
         ))}
+      {!valid && <Text style={s.text}>Check the date range.</Text>}
       {tab === 'expenses' && (
-        <Action
-          path={base}
-          title="Create expense"
-          fields={[
-            { key: 'categoryId', items: cats.data ?? [] },
-            { key: 'incurredOn', initial: today() },
-            'amountMinor',
-            currency,
-            { key: 'paymentMethod', options: ['cash', 'bank', 'card', 'other'] },
-            'remarks',
-          ]}
-          body={scope}
-        />
+        <>
+          <Choice
+            label="Status"
+            value={state}
+            items={['', 'draft', 'submitted', 'approved', 'rejected', 'voided'].map((id) => ({
+              id,
+              name: pretty(id) || 'All statuses',
+            }))}
+            set={statusFilter}
+          />
+          <Choice
+            label="Category"
+            value={category}
+            items={[{ id: '', name: 'All categories' }, ...(cats.data ?? [])]}
+            set={categoryFilter}
+          />
+          {days.status}
+          {suppliers.status}
+          <Text style={s.small}>
+            {days.data?.length
+              ? 'Cash expenses use the open day for this outlet.'
+              : 'Open a business day to record cash expenses.'}
+          </Text>
+        </>
       )}
-      {admin && tab === 'budgets' && (
+      {tab !== 'business-days' &&
+        tab !== 'report' &&
+        (tab === 'expenses' ||
+          (admin && (!['suppliers', 'expense-categories'].includes(tab) || access.propertyWide))) &&
+        editor()}
+      {tab === 'recurring-expenses' && access.propertyWide && (
         <Action
-          path={base}
-          title="Create budget"
-          body={scope}
-          fields={[
-            'name',
-            { key: 'periodStart', initial: today() },
-            'periodEnd',
-            'amountMinor',
-            currency,
-          ]}
-        />
-      )}
-      {admin && tab === 'recurring-expenses' && (
-        <Action
-          path={base}
-          title="Schedule expense"
-          body={scope}
-          fields={[
-            'name',
-            { key: 'categoryId', items: cats.data ?? [] },
-            'amountMinor',
-            currency,
-            { key: 'frequency', options: ['daily', 'weekly', 'monthly', 'yearly'] },
-            { key: 'startsOn', initial: today() },
-            'nextDueOn',
-            { key: 'endsOn', optional: true },
-          ]}
-        />
-      )}
-      {admin && ['suppliers', 'expense-categories'].includes(tab) && (
-        <Action
-          path={base}
-          title="Create record"
-          fields={
-            tab === 'suppliers' ? ['name', { key: 'email', optional: true }] : ['name', 'code']
-          }
-          body={{ propertyId: o.propertyId }}
+          title="Generate due expenses"
+          path={base + '/generate/' + now + '?propertyId=' + o.propertyId}
+          warning={'Generate all scheduled expenses for this property through ' + now + '?'}
         />
       )}
       {Array.isArray(data) ? (
@@ -291,25 +498,56 @@ export function Finance() {
                     body={{ isActive: !r.isActive }}
                   />
                 )}
-                {admin && tab === 'budgets' && r.outletId === o.id && (
-                  <Action
-                    method="PUT"
-                    path={base + '/' + r.id}
-                    title="Edit budget"
-                    fields={[
-                      { key: 'name', initial: r.name },
-                      { key: 'amountMinor', initial: Number(r.amountMinor) / 100 },
-                    ]}
-                  />
+                {admin &&
+                  ['budgets', 'recurring-expenses'].includes(tab) &&
+                  r.outletId === o.id &&
+                  editor(r)}
+                {access.propertyWide && ['suppliers', 'expense-categories'].includes(tab) && (
+                  <>
+                    {editor(r)}
+                    <Action
+                      path={base + '/' + r.id}
+                      method="PUT"
+                      title={
+                        (tab === 'suppliers' ? r.status === 'active' : r.isActive)
+                          ? 'Deactivate'
+                          : 'Activate'
+                      }
+                      body={
+                        tab === 'suppliers'
+                          ? { status: r.status === 'active' ? 'inactive' : 'active' }
+                          : { isActive: !r.isActive }
+                      }
+                    />
+                  </>
                 )}
-                {tab === 'expenses' && r.status === 'draft' && (
-                  <Action path={base + '/' + r.id + '/submit'} title="Submit" />
+                {tab === 'expenses' && ['draft', 'rejected'].includes(r.status) && (
+                  <>
+                    {editor(r)}
+                    <Action path={base + '/' + r.id + '/submit'} title="Submit" />
+                  </>
+                )}
+                {tab === 'expenses' && admin && r.status === 'approved' && (
+                  <Action
+                    title="Void expense"
+                    danger
+                    fields={['reason']}
+                    body={{ decision: 'void' }}
+                    path={base + '/' + r.id + '/decision'}
+                  />
                 )}
                 {tab === 'expenses' && admin && r.status === 'submitted' && (
                   <Action
                     path={base + '/' + r.id + '/decision'}
                     title="Review expense"
-                    fields={[{ key: 'decision', options: ['approve', 'reject'] }, 'reason']}
+                    fields={[
+                      {
+                        key: 'decision',
+                        options:
+                          r.createdBy === client.user.id ? ['reject'] : ['approve', 'reject'],
+                      },
+                      'reason',
+                    ]}
                   />
                 )}
               </View>
@@ -318,25 +556,47 @@ export function Finance() {
           <Text style={s.text}>No records in this view</Text>
         )
       ) : (
-        data && (
-          <View style={s.card}>
-            <Details data={data} />
-          </View>
-        )
+        data && <Summary data={data} currency={data.currency} />
       )}
     </>
   );
 }
 export function Reports() {
   const { client, o } = useWork();
+  const [filters, setFilters] = useState<Record<string, string>>({}),
+    [selected, pick] = useState(''),
+    [view, nameView] = useState(''),
+    [saved, save] = useState<Record<string, Record<string, string>>>(
+      () => client.read(o, 'reportViews') ?? {},
+    );
   const [q, set] = useState(''),
     [cursor, page] = useState('');
+  const valid =
+    (!filters.from || dateRange(filters.from, filters.to || filters.from)) &&
+    (!filters.to || dateRange(filters.to, filters.to)) &&
+    (!filters.currency || /^[A-Z]{3}$/.test(filters.currency));
+  const options = {
+    pack: ['management', 'operations', 'finance', 'payments', 'products', 'access', 'reliability'],
+    frequency: ['on_demand', 'daily', 'weekly', 'monthly', 'quarterly', 'semiannual', 'annual'],
+    status: ['ready', 'queued', 'running', 'failed', 'cancelled', 'expired'],
+  };
+  const change = (key: string, v: string) => {
+    page('');
+    setFilters({ ...filters, [key]: v });
+  };
+  const { data: preview, status: loading } = useFeed(selected ? '/reports/runs/' + selected : '');
   const { data, status } = useFeed(
-    '/reports/my?limit=20&outletId=' +
-      o.id +
-      '&search=' +
-      encodeURIComponent(q) +
-      (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+    valid
+      ? '/reports/my?limit=20&outletId=' +
+          o.id +
+          '&search=' +
+          encodeURIComponent(q) +
+          Object.entries(filters)
+            .filter(([, v]) => !!v)
+            .map(([k, v]) => '&' + k + '=' + encodeURIComponent(v))
+            .join('') +
+          (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')
+      : '',
     20000,
   );
   const inbox = useFeed('/reports/inbox');
@@ -350,6 +610,112 @@ export function Reports() {
           set(v);
         }}
       />
+      <View style={s.card}>
+        {Object.entries(options).map(([key, values]) => (
+          <Choice
+            key={key}
+            label={pretty(key)}
+            items={['', ...values].map((id) => ({ id, name: pretty(id) || 'All' }))}
+            value={filters[key] ?? ''}
+            set={(v) => change(key, v)}
+          />
+        ))}
+        {['from', 'to', 'currency'].map((key) => (
+          <Field
+            key={key}
+            label={pretty(key)}
+            placeholder={key === 'currency' ? 'NGN' : 'YYYY-MM-DD'}
+            value={filters[key] ?? ''}
+            onChangeText={(v) => change(key, v.toUpperCase())}
+          />
+        ))}
+        {!valid && <Text style={s.text}>Check the date range and three-letter currency.</Text>}
+        <Field label="Save this view" value={view} onChangeText={nameView} maxLength={60} />
+        <View style={s.row}>
+          <Button
+            small
+            title="Save"
+            disabled={!view.trim() || !valid}
+            onPress={() => {
+              const next = { ...saved, [view.trim()]: { ...filters, search: q } };
+              client.save(o, 'reportViews', next);
+              save(next);
+              nameView('');
+            }}
+          />
+          <Button
+            small
+            light
+            title="Clear filters"
+            onPress={() => {
+              page('');
+              set('');
+              setFilters({});
+            }}
+          />
+        </View>
+        {Object.entries(saved).map(([name, { search, ...f }]) => (
+          <View key={name} style={s.row}>
+            <Button
+              light
+              title={name}
+              onPress={() => {
+                page('');
+                set(search ?? '');
+                setFilters(f);
+              }}
+            />
+            <Button
+              small
+              light
+              danger
+              title="Remove"
+              onPress={() => {
+                const next = { ...saved };
+                delete next[name];
+                client.save(o, 'reportViews', next);
+                save(next);
+              }}
+            />
+          </View>
+        ))}
+      </View>
+      {!!selected && (
+        <Sheet title="Report preview" close={() => pick('')}>
+          {loading}
+          {preview && (
+            <>
+              <Text style={s.h}>{preview.title}</Text>
+              <Details data={preview.warnings} />
+              <Details data={preview.preview?.summary} />
+              {preview.preview?.tables.map((table: any) => (
+                <View style={s.card} key={table.id}>
+                  <Text style={s.h}>{table.title}</Text>
+                  <Text style={s.small}>{table.note}</Text>
+                  {preview.formats.includes('csv') && (
+                    <Button
+                      title="Share dataset CSV"
+                      onPress={() =>
+                        client.document(
+                          '/reports/runs/' +
+                            selected +
+                            '/download/csv?dataset=' +
+                            encodeURIComponent(table.id),
+                          true,
+                          'csv',
+                        )
+                      }
+                    />
+                  )}
+                  {table.rows.slice(0, 30).map((row: any, i: number) => (
+                    <Details key={i} data={row} />
+                  ))}
+                </View>
+              ))}
+            </>
+          )}
+        </Sheet>
+      )}
       {status}
       {data?.items.length === 0 && <Text style={s.text}>No shared reports for this outlet</Text>}
       {data?.items.map((r: any) => (
@@ -360,6 +726,7 @@ export function Reports() {
           </Text>
           {r.status === 'ready' && (
             <View style={s.row}>
+              <Button title="Preview" onPress={() => pick(r.id)} />
               {r.formats.map((f: string) => (
                 <Button
                   light

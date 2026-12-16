@@ -1,3 +1,4 @@
+import { returnToNative } from '../lib/native-transfer.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
@@ -42,6 +43,7 @@ function LoginPage() {
   const { t } = useStaffI18n();
   const navigate = useNavigate();
   const finishNavigation = async () => {
+    if (await returnToNative()) return;
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);
     else await navigate({ to: mobileStart(currentUser()), replace: true });

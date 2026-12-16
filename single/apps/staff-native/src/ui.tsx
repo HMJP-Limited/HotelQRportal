@@ -1,3 +1,4 @@
+import { useLanguage } from './locale';
 import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
 import {
   View,
@@ -102,6 +103,7 @@ export function Button({
   flex?: boolean;
   small?: boolean;
 }) {
+  title = useLanguage().t(title);
   const [busy, wait] = useState(false);
   const lock = useRef(false);
   return (
@@ -148,6 +150,7 @@ export function Button({
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  label = useLanguage().t(label);
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.small}>{label}</Text>
@@ -171,6 +174,7 @@ export function Sheet({
   close: () => void;
   children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <Modal visible animationType="slide" transparent onRequestClose={close}>
       <KeyboardAvoidingView
@@ -192,7 +196,7 @@ export function Sheet({
           <View style={[s.row, { padding: 16 }]}>
             <View style={s.fill}>
               {title === 'Workspaces' && <Text style={s.cap}>HotelQR staff</Text>}
-              <Text style={title === 'Workspaces' ? s.title : s.h}>{title}</Text>
+              <Text style={title === 'Workspaces' ? s.title : s.h}>{t(title)}</Text>
             </View>
             <Pressable accessibilityLabel="Close" hitSlop={12} onPress={close}>
               <X size={25} color={ink} />
@@ -222,6 +226,7 @@ export function Choice({
 }) {
   const [open, show] = useState(false),
     [q, search] = useState('');
+  label = useLanguage().t(label);
   const current = items.find((r) => r.id === value);
   return (
     <View style={{ gap: 5 }}>
