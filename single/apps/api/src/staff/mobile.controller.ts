@@ -1,0 +1,295 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Headers,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { ASSISTED_ORDER_ROLES, QrTokenSchema } from '@hotelqr/contracts';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { AuthService } from '../auth/auth.service.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { verifyQrPublicRef } from '../session/qr-token.js';
+import { assistedOutletScope } from '../order/assisted-scope.js';
+import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+
+const Registration = z
+  .object({
+    platform: z.enum(['ios', 'android']),
+    version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    pushToken: z
+      .string()
+      .regex(/^(?:Expo|Exponent)PushToken\[[\w-]{10,180}\]$/)
+      .nullable()
+      .optional(),
+  })
+  .strict();
+
+@Controller('api/v1/staff/mobile')
+@UseGuards(JwtAuthGuard, RolesGuard)
+export class MobileController {
+  constructor(
+    private db: PrismaClient,
+    private config: ConfigService,
+  ) {}
+
+  @Post('session')
+  async register(
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(Registration)) body: z.infer<typeof Registration>,
+  ) {
+    if (!actor.familyId || !actor.roles.length) throw new ForbiddenException();
+    const result = await this.db.staffRefreshSession.updateMany({
+      where: {
+        id: actor.familyId,
+        userId: actor.id,
+        revokedAt: null,
+        mobileDeviceId: { not: null },
+      },
+      data: {
+        mobilePlatform: body.platform,
+        mobileVersion: body.version,
+        mobileSeenAt: new Date(),
+        mobilePushToken: body.pushToken,
+      },
+    });
+    if (!result.count) throw new ForbiddenException();
+    const session = await this.db.staffRefreshSession.findUniqueOrThrow({
+      where: { id: actor.familyId },
+      select: { mobilePushToken: true },
+    });
+    return { notifications: !!session.mobilePushToken };
+  }
+
+  @Post('destination')
+  @Roles(...ASSISTED_ORDER_ROLES)
+  async scan(
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(QrTokenSchema)) body: { qrToken: string },
+  ) {
+    const secret = this.config.get<string>('qr.signingSecret');
+    const ref = secret && verifyQrPublicRef(body.qrToken, secret);
+    const unavailable = () =>
+      new NotFoundException('This code is unavailable for your service outlets.');
+    if (!ref) throw unavailable();
+    const qr = await this.db.qrToken.findFirst({
+      where: {
+        publicRef: ref,
+        status: 'active',
+        revokedAt: null,
+        outlet: { ...assistedOutletScope(actor), status: 'active', isAcceptingOrders: true },
+      },
+      select: {
+        outletId: true,
+        roomId: true,
+        tableId: true,
+        room: { select: { propertyId: true } },
+        table: { select: { outletId: true } },
+        outlet: { select: { propertyId: true } },
+      },
+      orderBy: { issuedAt: 'desc' },
+    });
+    if (
+      !qr ||
+      (qr.tableId && qr.table?.outletId !== qr.outletId) ||
+      (qr.roomId && qr.room?.propertyId !== qr.outlet.propertyId) ||
+      (qr.roomId && qr.tableId)
+    )
+      throw unavailable();
+    return {
+      outletId: qr.outletId,
+      destination: qr.tableId ? 'table/' + qr.tableId : qr.roomId ? 'room/' + qr.roomId : 'pickup',
+    };
+  }
+}
+
+@Controller('api/v1/superadmin/mobile/:propertyId')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('group_admin')
+export class MobileAdminController {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+    private realtime: RealtimeGateway,
+  ) {}
+  private async scope(actor: StaffUserData, propertyId: string) {
+    const owners = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
+    if (
+      !owners.length ||
+      !(await resolveStaffTenantScope(this.db, owners)).propertyIds.has(propertyId)
+    )
+      throw new ForbiddenException();
+    return {
+      user: { propertyId },
+      mobilePlatform: { not: null },
+      revokedAt: null,
+      idleUntil: { gt: new Date() },
+      expiresAt: { gt: new Date() },
+    };
+  }
+  @Get()
+  async list(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    const rows = await this.db.staffRefreshSession.findMany({
+      where: await this.scope(actor, propertyId),
+      orderBy: { mobileSeenAt: 'desc' },
+      select: {
+        id: true,
+        user: { select: { name: true } },
+        mobilePlatform: true,
+        mobileVersion: true,
+        mobileSeenAt: true,
+        mobilePushToken: true,
+        idleUntil: true,
+        expiresAt: true,
+      },
+    });
+    return rows.map(({ mobilePushToken, ...row }) => ({
+      ...row,
+      notifications: !!mobilePushToken,
+    }));
+  }
+  @Get('devices')
+  async devices(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.scope(actor, propertyId);
+    const property = await this.db.property.findUniqueOrThrow({
+      where: { id: propertyId },
+      select: {
+        approvedMobileOnly: true,
+        staffDevices: {
+          orderBy: { seenAt: 'desc' },
+          select: { id: true, status: true, platform: true, lastUser: true, seenAt: true },
+        },
+      },
+    });
+    return property;
+  }
+  @Post('devices')
+  async manage(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(
+      new ZodValidationPipe(
+        z.union([
+          z.object({ required: z.boolean() }).strict(),
+          z.object({ id: z.string().uuid(), status: z.enum(['approved', 'blocked']) }).strict(),
+        ]),
+      ),
+    )
+    change: { required: boolean } | { id: string; status: 'approved' | 'blocked' },
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to update mobile access',
+        },
+      });
+    const families = await this.db.$transaction(async (tx) => {
+      if ('required' in change)
+        await tx.property.update({
+          where: { id: propertyId },
+          data: { approvedMobileOnly: change.required },
+        });
+      else if (
+        !(
+          await tx.staffDevice.updateMany({
+            where: { propertyId, id: change.id },
+            data: { status: change.status },
+          })
+        ).count
+      )
+        throw new NotFoundException();
+      const blocked = await tx.staffDevice.findMany({
+        where: {
+          propertyId,
+          ...('required' in change
+            ? { status: change.required ? { not: 'approved' } : 'blocked' }
+            : { id: change.id, status: 'blocked' }),
+        },
+        select: { id: true },
+      });
+      const sessions = await tx.staffRefreshSession.findMany({
+        where: { mobileDeviceId: { in: blocked.map((d) => d.id) }, revokedAt: null },
+        select: { familyId: true },
+      });
+      const ids = sessions.map((s) => s.familyId);
+      await tx.staffRefreshSession.updateMany({
+        where: { familyId: { in: ids } },
+        data: { revokedAt: new Date(), mobilePushToken: null },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          targetType: 'mobile_device',
+          targetId: 'id' in change ? change.id : propertyId,
+          action: 'mobile.access.changed',
+          after: change,
+        },
+      });
+      return ids;
+    });
+    for (const id of families) this.realtime.disconnectMobile(id);
+    return { updated: true };
+  }
+  @Post(':id/revoke')
+  async revoke(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    const scope = await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to sign out this device',
+        },
+      });
+    await this.db.$transaction(async (tx) => {
+      const session = await tx.staffRefreshSession.findFirst({
+        where: { ...scope, id, familyId: id },
+        select: { userId: true },
+      });
+      if (!session) throw new NotFoundException('Mobile session no longer active');
+      await tx.staffRefreshSession.updateMany({
+        where: { familyId: id, userId: session.userId, revokedAt: null },
+        data: { revokedAt: new Date(), mobilePushToken: null },
+      });
+      await tx.auditLog.create({
+        data: {
+          propertyId,
+          actorType: 'staff',
+          actorId: actor.id,
+          action: 'staff.mobile.revoke',
+          targetType: 'user',
+          targetId: session.userId,
+        },
+      });
+    });
+    this.realtime.disconnectMobile(id);
+    return { revoked: true };
+  }
+}

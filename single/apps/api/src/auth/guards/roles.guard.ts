@@ -118,6 +118,27 @@ export class RolesGuard implements CanActivate {
       return menuItem;
     }
 
+    if (/\/orders\/:id/.test(route) && params.id) {
+      const order = await this.prisma.order.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, outletId: true },
+      });
+      if (!order) throw new ForbiddenException('Order unavailable');
+      return order;
+    }
+
+    if (/\/outlets?\/:id(?:\/|$)/.test(route) && params.id) {
+      const outlet = await this.prisma.outlet.findUnique({
+        where: { id: String(params.id) },
+        select: { id: true, propertyId: true },
+      });
+      if (!outlet) throw new ForbiddenException('Outlet unavailable');
+      return { propertyId: outlet.propertyId, outletId: outlet.id };
+    }
+    for (const field of ['propertyId', 'outletId']) {
+      if (query[field] != null && body[field] != null && query[field] !== body[field])
+        throw new ForbiddenException('Conflicting request scope');
+    }
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
@@ -126,9 +147,9 @@ export class RolesGuard implements CanActivate {
           where: { id: String(suppliedOutletId) },
           select: { id: true, propertyId: true },
         });
-        return outlet && outlet.propertyId === String(explicitPropertyId)
-          ? { propertyId: outlet.propertyId, outletId: outlet.id }
-          : null;
+        if (!outlet || outlet.propertyId !== String(explicitPropertyId))
+          throw new ForbiddenException('Outlet unavailable');
+        return { propertyId: outlet.propertyId, outletId: outlet.id };
       }
       return { propertyId: String(explicitPropertyId) };
     }
@@ -144,13 +165,14 @@ export class RolesGuard implements CanActivate {
     }
 
     const explicitOutletId = query.outletId ?? body.outletId;
-    const outletId = explicitOutletId ?? (/\/outlets?\/:id/.test(route) ? params.id : undefined);
+    const outletId = explicitOutletId;
     if (outletId) {
       const outlet = await this.prisma.outlet.findUnique({
         where: { id: String(outletId) },
         select: { id: true, propertyId: true },
       });
-      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
+      if (!outlet) throw new ForbiddenException('Outlet unavailable');
+      return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
 
     if (/\/outlet-menu\/:id/.test(route) && params.id) {
@@ -169,7 +191,8 @@ export class RolesGuard implements CanActivate {
         },
       });
       const outlet = promotion?.outletMenuItem.outlet;
-      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
+      if (!outlet) throw new ForbiddenException('Outlet unavailable');
+      return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
 
     if (/\/recommendations\/:id/.test(route) && params.id) {
@@ -178,15 +201,8 @@ export class RolesGuard implements CanActivate {
         select: { source: { select: { outlet: { select: { id: true, propertyId: true } } } } },
       });
       const outlet = recommendation?.source.outlet;
-      return outlet ? { propertyId: outlet.propertyId, outletId: outlet.id } : null;
-    }
-
-    if (/\/orders\/:id/.test(route) && params.id) {
-      const order = await this.prisma.order.findUnique({
-        where: { id: String(params.id) },
-        select: { propertyId: true, outletId: true },
-      });
-      return order ?? null;
+      if (!outlet) throw new ForbiddenException('Outlet unavailable');
+      return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
 
     if (/\/manager-actions\/:id/.test(route) && params.id) {

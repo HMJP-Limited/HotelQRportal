@@ -1,3 +1,4 @@
+import { PricingService } from '../cart/pricing.service.js';
 import {
   Body,
   ConflictException,
@@ -44,6 +45,7 @@ export class AssistedOrderController {
     private readonly orders: OrderService,
     private readonly payments: PaymentService,
     private readonly policy: AssistedPaymentPolicy,
+    private readonly pricing: PricingService,
   ) {}
   @Get('outlets')
   async outlets(@CurrentUser() actor: StaffUserData) {
@@ -74,7 +76,15 @@ export class AssistedOrderController {
       where: { ...assistedOutletScope(actor), id, status: 'active' },
       select: {
         propertyId: true,
-        property: { select: { baseCurrency: true, checkoutMethods: true } },
+        property: {
+          select: {
+            baseCurrency: true,
+            checkoutMethods: true,
+            taxConfig: true,
+            serviceChargePolicy: true,
+            outletServiceCharges: true,
+          },
+        },
       },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
@@ -105,6 +115,7 @@ export class AssistedOrderController {
       this.policy.forProperty(this.db, outlet.propertyId),
     ]);
     return {
+      pricing: this.pricing.policyFrom(outlet.property, id),
       items: menu.items.filter(
         (item) => item.available && item.currency === outlet.property.baseCurrency,
       ),

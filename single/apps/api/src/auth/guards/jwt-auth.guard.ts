@@ -1,3 +1,4 @@
+import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
 import { nativeActor } from '../../mcp/native-context.js';
 import { sessionDeadline } from '../staff-timeouts.js';
 import {
@@ -86,7 +87,10 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
-      if (payload.fid) await sessionDeadline(this.prisma, user.id, payload.fid);
+      if (payload.fid) {
+        await sessionDeadline(this.prisma, user.id, payload.fid);
+        await assertMobileDevice(this.prisma, payload.fid, request.cookies?.[deviceCookie]);
+      }
       const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
       activateTenantScope(tenantScope.propertyIds, tenantScope);
 

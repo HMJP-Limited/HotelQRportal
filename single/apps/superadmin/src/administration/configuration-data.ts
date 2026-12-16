@@ -224,6 +224,7 @@ export const configurationGroups = [
       setting('access/departments', 'Manage departments used on staff invitations and profiles.'),
       setting('access/job-titles', 'Manage job titles used on staff invitations and profiles.'),
       setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
+      setting('access/mobile', 'Review active mobile sessions and sign out lost devices.'),
       setting(
         'access/staff-mcp',
         'Review the staff operations MCP specification and rollout plan.',

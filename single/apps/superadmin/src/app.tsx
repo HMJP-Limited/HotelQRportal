@@ -1,3 +1,4 @@
+import { MobileSessions } from './administration/mobile-sessions.js';
 import { GuestInformationPage } from './guest-information.js';
 import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
@@ -921,6 +922,9 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/mobile' && (
+              <MobileSessions key={propertyId} propertyId={propertyId} navigate={navigate} />
+            )}
             {section === 'access/timeouts' && (
               <StaffTimeouts key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}

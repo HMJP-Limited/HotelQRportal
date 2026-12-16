@@ -1,3 +1,5 @@
+import { EquipmentController } from './equipment.controller.js';
+import { MobileController, MobileAdminController } from './mobile.controller.js';
 import { Module } from '@nestjs/common';
 import { StaffController } from './staff.controller.js';
 import { StaffService } from './staff.service.js';
@@ -15,7 +17,7 @@ import { ConfigService } from '@nestjs/config';
 
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
-  controllers: [StaffController],
+  controllers: [EquipmentController, StaffController, MobileController, MobileAdminController],
   providers: [
     StaffService,
     DeliveryProofService,

@@ -28,6 +28,7 @@
   padding-inline: 0.4rem;
 }
 .assisted-panel label,
+.assisted-quantity,
 .assisted-editor {
   display: grid;
   gap: 0.45rem;

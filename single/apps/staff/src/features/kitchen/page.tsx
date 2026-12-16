@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Route } from '../../routes/kds.js';
 import { api, ApiError } from '../../lib/api.js';
+import { inApp } from '../../lib/mobile.js';
 import { currentUser } from '../../lib/auth.js';
 import { connectStaffRealtime } from '../../lib/realtime.js';
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
@@ -58,6 +59,8 @@ const stages = [
 ];
 type Focus = 'all' | 'allergy' | 'printer';
 export function KitchenPage() {
+  const account = currentUser()!.id;
+  const storageKey = inApp() ? queueKey + '.' + account : queueKey;
   const requestedOutlet = Route.useSearch().outletId,
     navigate = Route.useNavigate(),
     client = useQueryClient();
@@ -150,7 +153,7 @@ export function KitchenPage() {
     setSyncingQueue(true);
     setQueueError('');
     try {
-      const remaining = await flushQueue();
+      const remaining = await flushQueue(storageKey, account);
       setQueuedCount(remaining);
       if (remaining)
         setQueueError(
@@ -167,19 +170,19 @@ export function KitchenPage() {
     }
   }
   useEffect(() => {
-    setQueuedCount(readQueue().length);
+    setQueuedCount(readQueue(storageKey).length);
     const flush = () => {
-      if (readQueue().length) void syncQueue();
+      if (readQueue(storageKey).length) void syncQueue();
     };
     window.addEventListener('online', flush);
     flush();
     return () => window.removeEventListener('online', flush);
-  }, [client]);
+  }, [client, storageKey, account]);
   const action = useMutation({
     networkMode: 'always',
     mutationFn: ({ path, method = 'POST', body }: KitchenCommand) => {
       const enqueue = () => {
-        const queue = readQueue();
+        const queue = readQueue(storageKey);
         if (queue.length >= 100)
           throw new Error('Offline storage is full. Synchronize saved actions before continuing.');
         queue.push({
@@ -189,7 +192,7 @@ export function KitchenPage() {
           body,
           queuedAt: new Date().toISOString(),
         });
-        writeQueue(queue);
+        writeQueue(storageKey, queue);
         setQueuedCount(queue.length);
         return { queued: true };
       };
@@ -834,31 +837,34 @@ export function KitchenPage() {
     </main>
   );
 }
-function readQueue(): OfflineOperation[] {
-  try {
-    return parseOfflineQueue(localStorage.getItem(queueKey));
-  } catch {
-    return [];
-  }
+function readQueue(key: string): OfflineOperation[] {
+  return parseOfflineQueue(localStorage.getItem(key));
 }
-function writeQueue(queue: OfflineOperation[]) {
-  localStorage.setItem(queueKey, serializeOfflineQueue(queue));
+function writeQueue(key: string, queue: OfflineOperation[]) {
+  localStorage.setItem(key, serializeOfflineQueue(queue));
 }
-let flushing: Promise<number> | undefined;
-function flushQueue(): Promise<number> {
-  if (flushing) return flushing;
-  flushing = (async () => {
-    if (!navigator.onLine) return readQueue().length;
-    const { remaining } = await replayOfflineQueue(readQueue(), async (operation) => {
+const flushing = new Map<string, Promise<number>>();
+function flushQueue(key: string, account: string): Promise<number> {
+  const inFlight = flushing.get(key);
+  if (inFlight) return inFlight;
+  const promise = (async () => {
+    if (!navigator.onLine) return readQueue(key).length;
+    await replayOfflineQueue(readQueue(key), async (operation) => {
+      if (currentUser()?.id !== account) throw new Error('Staff account changed');
       await api(operation.path, {
         method: operation.method,
         body: operation.body ? JSON.stringify(operation.body) : undefined,
       });
+      // Re-read after each network operation so concurrent additions survive.
+      writeQueue(
+        key,
+        readQueue(key).filter((item) => item.id !== operation.id),
+      );
     });
-    writeQueue(remaining);
-    return remaining.length;
+    return readQueue(key).length;
   })().finally(() => {
-    flushing = undefined;
+    flushing.delete(key);
   });
-  return flushing;
+  flushing.set(key, promise);
+  return promise;
 }

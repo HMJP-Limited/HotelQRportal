@@ -1,3 +1,4 @@
+import { Equipment } from './equipment.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Check, Cable, Printer, ShieldCheck } from 'lucide-react';
@@ -306,6 +307,7 @@ export function KitchenPrintingSettings() {
           </div>
         </fieldset>
       </PolicyForm>
+      <Equipment key={propertyId} propertyId={propertyId} />
     </div>
   );
 }

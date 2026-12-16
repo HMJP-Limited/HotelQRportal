@@ -1,6 +1,16 @@
+import { orderTotals, type PricingPolicy } from '@hotelqr/contracts';
+import { enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
+import { inApp, native, draftKeyFor, draftChanged, draftLifetime } from '../../lib/mobile.js';
+import { MenuPhoto, MobileProduct, MobileFilters } from './mobile-menu.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   ArrowRight,
+  Minus,
+  Plus,
+  ScanLine,
+  X,
+  Pencil,
+  Trash2,
   BookOpen,
   Check,
   ChevronLeft,
@@ -36,11 +46,14 @@ const toolIcons = {
   handover: Handshake,
   folios: BedDouble,
 } as const;
-const perPage = 6;
+
 const endpoint = '/api/v1/staff/assisted-orders';
 type Outlet = { propertyId: string; id: string; name: string; property: string; open: boolean };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 type Item = {
+  imageUrl?: string | null;
+  photoFit?: 'cover' | 'contain' | null;
+  category?: { id: string; name: string } | null;
   id: string;
   name: string;
   priceMinor: string;
@@ -55,6 +68,7 @@ type Item = {
   }[];
 };
 type Context = {
+  pricing?: PricingPolicy;
   paused: boolean;
   currency: string;
   checkoutMethods?: Method[];
@@ -76,7 +90,10 @@ type Quote = {
 
 type Pending = { body: AssistedPlacement; destination: string };
 const money = (minor: number | string, currency: string) =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(Number(minor) / 100);
+  new Intl.NumberFormat(inApp() && currency === 'NGN' ? 'en-NG' : undefined, {
+    style: 'currency',
+    currency,
+  }).format(Number(minor) / 100);
 const post = <T,>(path: string, body: unknown) =>
   api<T>(endpoint + path, { method: 'POST', body: JSON.stringify(body) });
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Please try again.');
@@ -85,11 +102,19 @@ function ItemEditor({
   item,
   currency,
   onAdd,
+  onClose,
 }: {
   item: Item;
   currency: string;
   onAdd: (line: Line) => void;
+  onClose: () => void;
 }) {
+  const sheet = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = sheet.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
   const [quantity, setQuantity] = useState(1);
   const [notes, setNotes] = useState('');
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -115,7 +140,7 @@ function ItemEditor({
     )
       valid = false;
   }
-  return (
+  const form = (
     <form
       className="assisted-editor"
       onSubmit={(event) => {
@@ -133,7 +158,20 @@ function ItemEditor({
           });
       }}
     >
-      <h3>{item.name}</h3>
+      {inApp() ? (
+        <header>
+          <MenuPhoto product={item} />
+          <div>
+            <h3>{item.name}</h3>
+            <span>{money(item.priceMinor, currency)}</span>
+          </div>
+          <button type="button" aria-label="Close item" onClick={onClose}>
+            <X size={20} />
+          </button>
+        </header>
+      ) : (
+        <h3>{item.name}</h3>
+      )}
       {item.allergenTags.length > 0 && <small>Contains {item.allergenTags.join(', ')}</small>}
       {item.modifierGroups.map((group) => (
         <fieldset key={group.id}>
@@ -177,25 +215,57 @@ function ItemEditor({
           ))}
         </fieldset>
       ))}
-      <label>
-        Quantity
+      <div className="assisted-quantity">
+        <label htmlFor="item-quantity">Quantity</label>
+        {inApp() && (
+          <button
+            type="button"
+            disabled={quantity <= 1}
+            aria-label="Decrease quantity"
+            onClick={() => setQuantity(quantity - 1)}
+          >
+            <Minus size={18} />
+          </button>
+        )}
         <input
+          id="item-quantity"
           type="number"
+          inputMode="numeric"
           required
           min="1"
           max="99"
           value={quantity || ''}
           onChange={(e) => setQuantity(Number(e.target.value))}
         />
-      </label>
+        {inApp() && (
+          <button
+            type="button"
+            disabled={quantity >= 99}
+            aria-label="Increase quantity"
+            onClick={() => setQuantity(quantity + 1)}
+          >
+            <Plus size={18} />
+          </button>
+        )}
+      </div>
       <label>
         Kitchen notes (optional)
         <textarea maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
-      <button className="ops-button" disabled={!valid || quantity < 1}>
+      <button
+        className={inApp() ? 'ops-button is-primary' : 'ops-button'}
+        disabled={!valid || quantity < 1}
+      >
         Add to order · {money(unit * quantity, currency)}
       </button>
     </form>
+  );
+  return inApp() ? (
+    <dialog ref={sheet} className="mobile-item" aria-label={item.name} onCancel={onClose}>
+      {form}
+    </dialog>
+  ) : (
+    form
   );
 }
 
@@ -217,6 +287,7 @@ export function AssistedOrders() {
     }
   });
   const [connected, setConnected] = useState(navigator.onLine);
+  const outbox = useOrderOutbox(user.id, connected);
   const submitting = useRef(false);
   useEffect(() => {
     const sync = () => setConnected(navigator.onLine);
@@ -246,7 +317,86 @@ export function AssistedOrders() {
         : tool === 'folios' && receptionAccess
           ? 'folios'
           : 'order';
+  const draftKey = draftKeyFor(user.id);
+  const [restored] = useState<{ outletId: string; destination: string; lines: Line[] } | null>(
+    () => {
+      if (!inApp() || pending) return null;
+      try {
+        const data = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+        if (
+          data &&
+          typeof data.outletId === 'string' &&
+          typeof data.destination === 'string' &&
+          Array.isArray(data.lines) &&
+          data.lines.length &&
+          Date.now() - data.at < draftLifetime
+        )
+          return data;
+      } catch {
+        /* Continue without a local draft. */
+      }
+      return null;
+    },
+  );
+  const [outletId, setOutlet] = useState(restored?.outletId ?? '');
+  const [destination, setDestination] = useState(restored?.destination ?? '');
+  const [editingService, setEditingService] = useState(false);
+  const [checkoutId, setCheckoutId] = useState('');
+  const [method, setMethod] = useState<Method>('cash_on_delivery');
+  const [guestName, setGuestName] = useState('');
+  const [category, setCategory] = useState('');
+  const perPage = inApp() ? 12 : 6;
+  const [search, setSearch] = useState('');
+  const [itemId, setItem] = useState('');
+  const [page, setPage] = useState(0);
+  const menuGrid = useRef<HTMLDivElement>(null);
+  const ticket = useRef<HTMLElement>(null);
+  const [viewTicket, setViewTicket] = useState(false);
+  function openTicket() {
+    setEditingService(false);
+    setViewTicket(true);
+    window.scrollTo({ top: 0 });
+  }
+  const [lines, setLines] = useState<Line[]>(restored?.lines ?? []);
+  const [draftError, setDraftError] = useState(false);
+  useEffect(() => {
+    if (!inApp()) return;
+    try {
+      if (pending || !lines.length) sessionStorage.removeItem(draftKey);
+      else
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ at: Date.now(), outletId, destination, lines }),
+        );
+      window.dispatchEvent(new Event(draftChanged));
+      setDraftError(false);
+    } catch {
+      setDraftError(true);
+    }
+  }, [pending, draftKey, lines, outletId, destination]);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  useEffect(() => {
+    if (!inApp()) return;
+    if (pending || receipt || error) window.scrollTo({ top: 0 });
+    else if (quote) ticket.current?.scrollIntoView({ block: 'nearest' });
+  }, [pending, receipt, quote, error]);
+  const [placedAt, setPlacedAt] = useState('');
+  const outlets = useQuery({
+    queryKey: ['assisted-outlets', user.id],
+    queryFn: () => api<Outlet[]>(endpoint + '/outlets'),
+  });
+  // Other tools can inspect a different outlet without redirecting the draft or its payment.
+  const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
+  const allowedOutlets = outlets.data?.filter((o) => view !== 'cash' || canSettle(o)) ?? [];
+  const toolChoice = toolOutlets[view] ?? outletId;
+  const toolOutlet =
+    allowedOutlets.find((o) => o.id === toolChoice) ??
+    (allowedOutlets.length === 1 ? allowedOutlets[0] : undefined);
   function setView(next: string) {
+    if (next === 'cash' && receipt) setToolOutlets((prev) => ({ ...prev, cash: receipt.outletId }));
     void navigate({
       to:
         next === 'cash'
@@ -257,28 +407,11 @@ export function AssistedOrders() {
       search: next === 'handover' || next === 'folios' ? { tool: next } : {},
     });
   }
-  const [outletId, setOutlet] = useState('');
-  const [destination, setDestination] = useState('');
-  const [checkoutId, setCheckoutId] = useState('');
-  const [method, setMethod] = useState<Method>('cash_on_delivery');
-  const [guestName, setGuestName] = useState('');
-  const [search, setSearch] = useState('');
-  const [itemId, setItem] = useState('');
-  const [page, setPage] = useState(0);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [quote, setQuote] = useState<Quote | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [placedAt, setPlacedAt] = useState('');
-  const outlets = useQuery({
-    queryKey: ['assisted-outlets', user.id],
-    queryFn: () => api<Outlet[]>(endpoint + '/outlets'),
-  });
+  const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
   const context = useQuery({
-    queryKey: ['assisted-menu', user.id, outletId],
-    enabled: Boolean(outletId) && ['order', 'checks'].includes(view),
-    queryFn: () => api<Context>(endpoint + '/outlets/' + outletId),
+    queryKey: ['assisted-menu', user.id, menuOutletId],
+    enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
+    queryFn: () => api<Context>(endpoint + '/outlets/' + menuOutletId),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
@@ -286,14 +419,20 @@ export function AssistedOrders() {
     queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
   });
   useEffect(() => {
-    if (!outletId && outlets.data?.length === 1 && (view !== 'order' || outlets.data[0]?.open))
+    if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
       setOutlet(outlets.data[0]!.id);
   }, [outlets.data, outletId, view]);
   const menu = context.data;
   const outlet = outlets.data?.find((o) => o.id === outletId);
   const item = menu?.items.find((i) => i.id === itemId);
+  const activeCategory =
+    category && menu?.items.some((i) => i.category?.id === category) ? category : '';
   const filtered =
-    menu?.items.filter((i) => i.name.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
+    menu?.items.filter(
+      (i) =>
+        (!activeCategory || i.category?.id === activeCategory) &&
+        i.name.toLowerCase().includes(search.trim().toLowerCase()),
+    ) ?? [];
   const lastPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
   const currentPage = Math.min(page, lastPage);
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
@@ -316,24 +455,96 @@ export function AssistedOrders() {
     ...(eligibleRoom ? ['room_charge' as const] : []),
   ];
   const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
+  const destinationValid =
+    kind === 'pickup' ||
+    (kind === 'room' && menu?.rooms.some((r) => r.id === locationId)) ||
+    (kind === 'table' && menu?.tables.some((t) => t.id === locationId));
+  const compactService =
+    inApp() && destinationValid && !menu?.paused && !!methods.length && !!outlet?.open;
+  const collapsed = compactService && !editingService;
+  const paymentFields = (
+    <>
+      <label className="assisted-service-field">
+        Payment method
+        <select
+          disabled={busy}
+          value={selected}
+          onChange={(e) => {
+            setMethod(e.target.value as Method);
+            setGuestName('');
+          }}
+        >
+          {!methods.length && <option>No payment methods enabled</option>}
+          {methods.map((m) => (
+            <option key={m} value={m}>
+              {methodNames[m]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected === 'room_charge' && (
+        <label>
+          Registered guest name
+          <input
+            autoComplete="off"
+            maxLength={200}
+            disabled={busy}
+            value={guestName}
+            onChange={(e) => setGuestName(e.target.value)}
+          />
+        </label>
+      )}
+    </>
+  );
   const resetPayment = () => {
     setMethod('cash_on_delivery');
     setGuestName('');
   };
   function chooseOutlet(id: string) {
+    setEditingService(false);
+    setViewTicket(false);
+    setToolOutlets({});
     setOutlet(id);
     setDestination('');
+    setCategory('');
     setItem('');
     setSearch('');
     setPage(0);
     setError('');
     resetPayment();
   }
+  useEffect(() => {
+    if (!inApp() || view !== 'order' || busy || quote || pending || receipt || lines.length) return;
+    let active = true;
+    async function scanned(event: Event) {
+      const detail = (event as CustomEvent).detail;
+      if (detail?.type !== 'card') return;
+      try {
+        const result = await api<{ outletId: string; destination: string }>(
+          '/api/v1/staff/mobile/destination',
+          { method: 'POST', body: JSON.stringify({ qrToken: detail.token }) },
+        );
+        if (!active) return;
+        if (!outlets.data?.some((o) => o.id === result.outletId && o.open))
+          throw new Error('Refresh your assigned outlets and try again.');
+        chooseOutlet(result.outletId);
+        setDestination(result.destination);
+        setEditingService(false);
+      } catch (e) {
+        if (active) setError(message(e));
+      }
+    }
+    window.addEventListener('hotelqr:native', scanned);
+    return () => {
+      active = false;
+      window.removeEventListener('hotelqr:native', scanned);
+    };
+  }, [outlets.data, lines.length, view, busy, quote, pending, receipt]);
   const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
     destination:
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
-    items: lines.map(({ key, name, options, ...line }) => line),
+    items: lines.map(({ key: _key, name: _name, options: _options, ...line }) => line),
   });
   async function review() {
     setBusy(true);
@@ -342,6 +553,16 @@ export function AssistedOrders() {
       const id = crypto.randomUUID();
       setCheckoutId(id);
       setMethod(selected);
+      if (!connected && inApp() && selected === 'cash_on_delivery' && menu?.pricing) {
+        setQuote({
+          ...orderTotals(
+            lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
+            menu.pricing,
+          ),
+          currency: menu.currency,
+        });
+        return;
+      }
       setQuote(
         await post<Quote>('/review', {
           ...draft(),
@@ -365,6 +586,17 @@ export function AssistedOrders() {
     setError('');
     try {
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
+      if (cash && inApp() && !navigator.onLine && menu) {
+        enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
+        setLines([]);
+        setDestination('');
+        setQuote(null);
+        resetPayment();
+        setViewTicket(false);
+        setItem('');
+        window.scrollTo({ top: 0 });
+        return;
+      }
       (cash ? localStorage : sessionStorage).setItem(storage, JSON.stringify(attempt));
       setPending(attempt);
       if (!navigator.onLine) {
@@ -384,6 +616,7 @@ export function AssistedOrders() {
       setPending(null);
       setQuote(null);
       setLines([]);
+      setViewTicket(false);
       setItem('');
       setDestination('');
       void client.invalidateQueries();
@@ -402,7 +635,12 @@ export function AssistedOrders() {
     }
   }
   return (
-    <main className="staff-page ops-workspace assisted-page">
+    <main
+      className="staff-page ops-workspace assisted-page"
+      data-ticket={
+        inApp() && view === 'order' && !!quantity && (viewTicket || !!quote) && !pending && !receipt
+      }
+    >
       <header className="staff-page__header">
         <div>
           <h1>
@@ -414,7 +652,9 @@ export function AssistedOrders() {
                   ? 'Service handover'
                   : view === 'folios'
                     ? 'Reception folios'
-                    : 'Place an order'}
+                    : inApp()
+                      ? 'New order'
+                      : 'Place an order'}
           </h1>
           <p>
             {view === 'cash'
@@ -426,51 +666,126 @@ export function AssistedOrders() {
                   : null}
           </p>
         </div>
+        {inApp() && view === 'order' && quantity > 0 && !quote && !pending && !receipt && (
+          <button type="button" className="mobile-cart" onClick={openTicket}>
+            <ShoppingBasket size={19} aria-hidden /> View order ({quantity})
+          </button>
+        )}
+        {inApp() && view === 'order' && outletId && !lines.length && !pending && !receipt && (
+          <button
+            type="button"
+            className="mobile-scan"
+            aria-label="Scan a table or room"
+            disabled={!connected || !outlets.data?.length}
+            onClick={() => native('scan')}
+          >
+            <ScanLine size={20} aria-hidden /> Scan QR
+          </button>
+        )}
       </header>
+      {outbox.error && <p role="alert">{outbox.error}</p>}
+      {outbox.rows.length > 0 && (
+        <section className="assisted-panel" aria-label="Offline orders">
+          <h2>Offline orders</h2>
+          <p>
+            Only orders with a confirmation number have reached the kitchen. Keep this workspace
+            open when reconnecting.
+          </p>
+          {outbox.rows.map((row) => (
+            <article key={row.body.requestId} className="mobile-outbox">
+              <strong>
+                {row.destination} · {money(row.body.expectedTotalMinor, row.currency)}
+              </strong>
+              <small>
+                {new Date(row.at).toLocaleString()} · {row.body.requestId.slice(0, 8)}
+              </small>
+              <p role="status">
+                {row.number
+                  ? 'Confirmed · ' + row.number
+                  : (row.failure ?? (outbox.busy ? 'Sending…' : 'Queued for connection'))}
+              </p>
+              <div className="ops-actions">
+                {row.number ? (
+                  <PrintOrder outletId={row.body.outletId} reference={row.number} />
+                ) : (
+                  row.failure && (
+                    <button
+                      className="ops-button"
+                      disabled={!connected || outbox.busy}
+                      onClick={() => void outbox.send(row.body.requestId)}
+                    >
+                      Retry same order
+                    </button>
+                  )
+                )}
+                <button
+                  className="ops-button"
+                  disabled={outbox.busy}
+                  onClick={() => {
+                    if (
+                      row.number ||
+                      window.confirm(
+                        'Remove this local entry? Check existing orders first. This cannot cancel a submitted order.',
+                      )
+                    )
+                      outbox.dismiss(row);
+                  }}
+                >
+                  {row.number ? 'Done' : 'Remove local entry'}
+                </button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+      {draftError && (
+        <p role="alert">
+          Unable to save this draft. Stay on this screen until the order is submitted.
+        </p>
+      )}
       {!connected && (
         <p role="status" className="assisted-alert">
           Offline · kitchen acknowledgement and electronic payments require a connection.
         </p>
       )}
-      <nav className="assisted-tabs" aria-label="Staff ordering tools">
-        {[
-          ['order', 'Place an order'],
-          ...(cashierRoles.length ? [['cash', 'Cashier & payments']] : []),
-          ['checks', 'Table checks'],
-          ...(handoverAccess ? [['handover', 'Service handover']] : []),
-          ...(receptionAccess ? [['folios', 'Reception folios']] : []),
-        ].map(([value, label]) => {
-          const Icon = toolIcons[value as keyof typeof toolIcons];
-          return (
-            <button
-              type="button"
-              className={'ops-button' + (view === value ? ' is-primary' : '')}
-              aria-pressed={view === value}
-              key={value}
-              onClick={() => setView(value!)}
-            >
-              <Icon size={16} aria-hidden />
-              {label}
-            </button>
-          );
-        })}
-      </nav>
+      {(!inApp() || handoverAccess || receptionAccess || cashierRoles.length > 0) && (
+        <nav className="assisted-tabs" aria-label="Staff ordering tools">
+          {[
+            ['order', 'Place an order'],
+            ...(cashierRoles.length ? [['cash', 'Cashier & payments']] : []),
+            ['checks', 'Table checks'],
+            ...(handoverAccess ? [['handover', 'Service handover']] : []),
+            ...(receptionAccess ? [['folios', 'Reception folios']] : []),
+          ].map(([value, label]) => {
+            const Icon = toolIcons[value as keyof typeof toolIcons];
+            return (
+              <button
+                type="button"
+                className={'ops-button' + (view === value ? ' is-primary' : '')}
+                aria-pressed={view === value}
+                key={value}
+                onClick={() => setView(value!)}
+              >
+                <Icon size={16} aria-hidden />
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+      )}
       {view !== 'order' && view !== 'folios' && (
         <label className="assisted-panel assisted-outlet-select">
           Service outlet
           <select
-            value={outletId}
-            disabled={Boolean(lines.length || pending)}
-            onChange={(e) => chooseOutlet(e.target.value)}
+            value={toolOutlet?.id ?? ''}
+            onChange={(e) => setToolOutlets({ ...toolOutlets, [view]: e.target.value })}
           >
             <option value="">Select outlet</option>
-            {outlets.data
-              ?.filter((o) => view !== 'cash' || canSettle(o))
-              .map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
+            {allowedOutlets.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
           </select>
         </label>
       )}
@@ -479,16 +794,18 @@ export function AssistedOrders() {
           Could not load outlets. <button onClick={() => void outlets.refetch()}>Retry</button>
         </p>
       )}
-      {view === 'checks' && outletId && context.isLoading && (
+      {view === 'checks' && toolOutlet && context.isLoading && (
         <LoadingSkeleton label="Loading tables…" />
       )}
-      {view === 'checks' && outletId && context.isError && (
+      {view === 'checks' && toolOutlet && context.isError && (
         <p role="alert">
           Could not load tables. <button onClick={() => void context.refetch()}>Retry</button>
         </p>
       )}
       {view === 'folios' && receptionAccess && <Folios />}
-      {view === 'handover' && outletId && <Handover key={outletId} outletId={outletId} />}
+      {view === 'handover' && toolOutlet && (
+        <Handover key={toolOutlet.id} outletId={toolOutlet.id} />
+      )}
       {view === 'order' && (
         <>
           {error && (
@@ -550,14 +867,61 @@ export function AssistedOrders() {
             </section>
           ) : (
             <div className="assisted-layout">
-              <fieldset disabled={busy || Boolean(quote)} className="assisted-panel">
+              <fieldset
+                disabled={busy || Boolean(quote)}
+                className="assisted-panel"
+                data-service-compact={!!collapsed}
+              >
                 <legend className="assisted-sr">Order details</legend>
-                <div className="assisted-heading">
+                {inApp() && !outletId && !lines.length && (
+                  <button
+                    type="button"
+                    className="mobile-location mobile-start"
+                    disabled={!connected || !outlets.data?.length}
+                    onClick={() => native('scan')}
+                  >
+                    <span className="mobile-pin">
+                      <ScanLine size={25} aria-hidden />
+                    </span>
+                    <span>
+                      <strong>Scan a table or room</strong>
+                      <small>Use the QR code at the guest’s location</small>
+                    </span>
+                    <ChevronRight size={20} aria-hidden />
+                  </button>
+                )}
+                {compactService && (
+                  <button
+                    type="button"
+                    className="mobile-location"
+                    aria-expanded={editingService}
+                    onClick={() => setEditingService(!editingService)}
+                  >
+                    <span className="mobile-pin">
+                      <MapPin size={22} aria-hidden />
+                    </span>
+                    <span>
+                      <strong>{location}</strong>
+                      <small>{methodNames[selected]}</small>
+                    </span>
+                    <b>
+                      {editingService ? <Check size={15} /> : <Pencil size={14} />}
+                      {editingService ? 'Done' : 'Edit'}
+                    </b>
+                  </button>
+                )}
+                <div className="assisted-heading service-intro">
                   <span className="assisted-symbol">
                     <Store aria-hidden size={21} />
                   </span>
                   <div>
-                    <h2>{outletId ? 'Service details' : 'Choose a service outlet'}</h2>
+                    <h2>
+                      {outletId
+                        ? 'Service details'
+                        : inApp()
+                          ? 'Choose an outlet'
+                          : 'Choose a service outlet'}
+                    </h2>
                     <p>
                       {outletId
                         ? 'Set the destination and payment for this order.'
@@ -583,7 +947,7 @@ export function AssistedOrders() {
                     </select>
                   </label>
                 ) : (
-                  <div className="assisted-choices">
+                  <div className="assisted-choices" data-outlets>
                     {outlets.data?.map((o) => (
                       <button
                         key={o.id}
@@ -592,6 +956,7 @@ export function AssistedOrders() {
                         disabled={!o.open}
                         onClick={() => chooseOutlet(o.id)}
                       >
+                        {inApp() && <Store size={20} aria-hidden />}
                         <span>
                           <strong>{o.name}</strong>
                           <small>{o.property}</small>
@@ -625,6 +990,7 @@ export function AssistedOrders() {
                         onChange={(e) => {
                           resetPayment();
                           setDestination(e.target.value);
+                          setEditingService(false);
                         }}
                       >
                         <option value="">Select a destination</option>
@@ -645,87 +1011,92 @@ export function AssistedOrders() {
                         </optgroup>
                       </select>
                     </label>
-                    {destination && !menu.paused && (
-                      <>
-                        <label className="assisted-service-field">
-                          Payment method
-                          <select
-                            value={selected}
-                            onChange={(e) => {
-                              setMethod(e.target.value as Method);
-                              setGuestName('');
-                            }}
-                          >
-                            {!methods.length && <option>No payment methods enabled</option>}
-                            {methods.map((m) => (
-                              <option key={m} value={m}>
-                                {methodNames[m]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        {selected === 'room_charge' && (
-                          <label>
-                            Registered guest name
-                            <input
-                              autoComplete="off"
-                              maxLength={200}
-                              value={guestName}
-                              onChange={(e) => setGuestName(e.target.value)}
-                            />
-                          </label>
-                        )}
-                      </>
-                    )}
+                    {destination &&
+                      !menu.paused &&
+                      (!inApp() || !quantity || (!collapsed && !viewTicket)) &&
+                      paymentFields}
                     {menu.paused ? (
                       <p>Ordering is paused at this outlet.</p>
                     ) : (
                       <>
-                        <div className="assisted-heading assisted-divider">
-                          <span className="assisted-symbol">
-                            <BookOpen size={21} aria-hidden />
-                          </span>
-                          <div>
-                            <h2>Outlet menu</h2>
-                            <p>
-                              {menu.items.length} products at {outlet?.name}
-                            </p>
-                          </div>
-                        </div>
-                        <label>
-                          Search products
-                          <input
-                            type="search"
-                            value={search}
-                            onChange={(e) => {
-                              setSearch(e.target.value);
+                        {inApp() ? (
+                          <MobileFilters
+                            products={menu.items}
+                            search={search}
+                            category={activeCategory}
+                            change={(query, id) => {
+                              setCategory(id);
+                              setSearch(query);
                               setPage(0);
                               setItem('');
                             }}
                           />
-                        </label>
-                        <div className="assisted-choices" aria-label="Products">
+                        ) : (
+                          <>
+                            <div className="assisted-heading assisted-divider">
+                              <span className="assisted-symbol">
+                                <BookOpen size={21} aria-hidden />
+                              </span>
+                              <div>
+                                <h2>Outlet menu</h2>
+                                <p>
+                                  {menu.items.length} products at {outlet?.name}
+                                </p>
+                              </div>
+                            </div>
+                            <label>
+                              Search products
+                              <input
+                                placeholder={inApp() ? 'Find a dish or drink…' : undefined}
+                                type="search"
+                                value={search}
+                                onChange={(e) => {
+                                  setSearch(e.target.value);
+                                  setPage(0);
+                                  setItem('');
+                                }}
+                              />
+                            </label>
+                          </>
+                        )}
+                        <div ref={menuGrid} className="assisted-choices" aria-label="Products">
                           {filtered
                             .slice(currentPage * perPage, (currentPage + 1) * perPage)
-                            .map((product) => (
-                              <button
-                                key={product.id}
-                                type="button"
-                                className="assisted-choice"
-                                aria-pressed={itemId === product.id}
-                                onClick={() => setItem(product.id)}
-                              >
-                                <span>
-                                  <strong>{product.name}</strong>
-                                  <small>{money(product.priceMinor, menu.currency)}</small>
-                                </span>
-                                {itemId === product.id ? (
-                                  <Check size={17} aria-hidden />
-                                ) : (
-                                  <ChevronRight size={17} aria-hidden />
-                                )}
-                              </button>
-                            ))}
+                            .map((product) =>
+                              inApp() ? (
+                                <MobileProduct
+                                  key={product.id}
+                                  product={product}
+                                  price={money(product.priceMinor, menu.currency)}
+                                  count={lines.reduce(
+                                    (total, line) =>
+                                      total +
+                                      (line.outletMenuItemId === product.id ? line.quantity : 0),
+                                    0,
+                                  )}
+                                  selected={itemId === product.id}
+                                  open={() => setItem(product.id)}
+                                />
+                              ) : (
+                                <button
+                                  key={product.id}
+                                  type="button"
+                                  className="assisted-choice"
+                                  aria-pressed={itemId === product.id}
+                                  onClick={() => setItem(product.id)}
+                                >
+                                  <span>
+                                    <strong>{product.name}</strong>
+                                    <small>{money(product.priceMinor, menu.currency)}</small>
+                                  </span>
+                                  {itemId === product.id ? (
+                                    <Check size={17} aria-hidden />
+                                  ) : (
+                                    <ChevronRight size={17} aria-hidden />
+                                  )}
+                                </button>
+                              ),
+                            )}
                         </div>
                         {!filtered.length && (
                           <p role="status">
@@ -743,6 +1114,7 @@ export function AssistedOrders() {
                               disabled={!currentPage}
                               onClick={() => {
                                 setPage(currentPage - 1);
+                                if (inApp()) menuGrid.current?.scrollIntoView({ block: 'start' });
                                 setItem('');
                               }}
                             >
@@ -758,6 +1130,7 @@ export function AssistedOrders() {
                               disabled={currentPage === lastPage}
                               onClick={() => {
                                 setPage(currentPage + 1);
+                                if (inApp()) menuGrid.current?.scrollIntoView({ block: 'start' });
                                 setItem('');
                               }}
                             >
@@ -770,11 +1143,14 @@ export function AssistedOrders() {
                             key={item.id}
                             item={item}
                             currency={menu.currency}
+                            onClose={() => setItem('')}
                             onAdd={(line) => {
                               setLines((previous) => [...previous, line]);
                               setItem('');
-                              setSearch('');
-                              setPage(0);
+                              if (!inApp()) {
+                                setSearch('');
+                                setPage(0);
+                              }
                               setError('');
                             }}
                           />
@@ -783,14 +1159,21 @@ export function AssistedOrders() {
                     )}
                   </>
                 )}
-                {quantity > 0 && (
-                  <a className="assisted-summary-link" href="#assisted-summary">
-                    View order summary ({quantity}) <ArrowRight size={16} aria-hidden />
-                  </a>
-                )}
+                {quantity > 0 &&
+                  (inApp() ? (
+                    <button type="button" className="assisted-summary-link" onClick={openTicket}>
+                      <ShoppingBasket size={20} aria-hidden /> View order ({quantity})
+                      <strong>{menu && money(subtotal, menu.currency)}</strong>
+                    </button>
+                  ) : (
+                    <a className="assisted-summary-link" href="#assisted-summary">
+                      View order summary ({quantity}) <ArrowRight size={16} aria-hidden />
+                    </a>
+                  ))}
               </fieldset>
               <section
                 className="assisted-panel assisted-ticket"
+                ref={ticket}
                 id="assisted-summary"
                 aria-label="Order summary"
               >
@@ -804,13 +1187,56 @@ export function AssistedOrders() {
                       {quantity} {quantity === 1 ? 'item' : 'items'}
                     </p>
                   </div>
+                  {!quote && inApp() && lines.length > 0 && (
+                    <button
+                      className="mobile-discard"
+                      aria-label="Discard draft"
+                      disabled={busy}
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm('Discard this unsent order?')) {
+                          setLines([]);
+                          chooseOutlet('');
+                        }
+                      }}
+                    >
+                      <Trash2 size={18} aria-hidden />
+                    </button>
+                  )}
                 </div>
-                {destination && (
+                {inApp() && !quote && (
+                  <button
+                    type="button"
+                    className="mobile-return"
+                    disabled={busy}
+                    onClick={() => {
+                      setViewTicket(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                  >
+                    <ChevronLeft size={17} aria-hidden /> Back to menu
+                  </button>
+                )}
+                {destination && destinationValid && (
                   <p className="assisted-location">
                     <MapPin size={16} aria-hidden />
                     {location}
                   </p>
                 )}
+                {inApp() &&
+                  !quote &&
+                  quantity > 0 &&
+                  (!destinationValid ? (
+                    <small>Choose a destination in the menu before review.</small>
+                  ) : !methods.length ? (
+                    <small>No payment methods are available.</small>
+                  ) : !outlet?.open || menu?.paused ? (
+                    <small>Ordering is paused at this outlet.</small>
+                  ) : (
+                    (collapsed || viewTicket) && (
+                      <div className="mobile-payment">{paymentFields}</div>
+                    )
+                  ))}
                 {!lines.length && (
                   <div className="assisted-empty">
                     <ShoppingBasket size={26} aria-hidden />
@@ -825,6 +1251,16 @@ export function AssistedOrders() {
                 <ul>
                   {lines.map((line) => (
                     <li key={line.key}>
+                      {inApp() && (
+                        <MenuPhoto
+                          product={
+                            menu?.items.find((i) => i.id === line.outletMenuItemId) ?? {
+                              id: line.outletMenuItemId,
+                              name: line.name,
+                            }
+                          }
+                        />
+                      )}
                       <div>
                         <strong>
                           {line.quantity} × {line.name}
@@ -839,9 +1275,18 @@ export function AssistedOrders() {
                             className="ops-button"
                             disabled={busy}
                             aria-label={'Remove ' + line.name}
-                            onClick={() => setLines(lines.filter((l) => l.key !== line.key))}
+                            onClick={() => {
+                              if (lines.length === 1) setViewTicket(false);
+                              setLines(lines.filter((l) => l.key !== line.key));
+                            }}
                           >
-                            Remove
+                            {inApp() ? (
+                              <>
+                                <X size={14} aria-hidden /> Remove
+                              </>
+                            ) : (
+                              'Remove'
+                            )}
                           </button>
                         )}
                       </div>
@@ -856,6 +1301,12 @@ export function AssistedOrders() {
                 )}
                 {quote ? (
                   <>
+                    {!connected && inApp() && (
+                      <p role="status">
+                        Offline estimate. Prices and availability will be checked when you
+                        reconnect. No payment is recorded.
+                      </p>
+                    )}
                     <dl>
                       {[
                         ['Items', quote.itemsSubtotal],
@@ -878,7 +1329,7 @@ export function AssistedOrders() {
                       </button>
                       <button
                         className="ops-button is-primary"
-                        disabled={busy}
+                        disabled={busy || (!connected && method !== 'cash_on_delivery')}
                         onClick={() =>
                           void submit({
                             destination: location,
@@ -894,7 +1345,7 @@ export function AssistedOrders() {
                           })
                         }
                       >
-                        Place order
+                        {!connected && inApp() ? 'Queue cash order' : 'Place order'}
                       </button>
                     </div>
                   </>
@@ -903,7 +1354,10 @@ export function AssistedOrders() {
                     className="ops-button is-primary"
                     disabled={
                       busy ||
-                      !destination ||
+                      !destinationValid ||
+                      (!connected &&
+                        !(inApp() && menu?.pricing && selected === 'cash_on_delivery')) ||
+                      !outlet?.open ||
                       !lines.length ||
                       !menu ||
                       menu.paused ||
@@ -920,11 +1374,11 @@ export function AssistedOrders() {
           )}
         </>
       )}
-      {view === 'checks' && outletId && menu && (
+      {view === 'checks' && toolOutlet && menu && (
         <TableChecks
-          canSettle={canSettle(outlet)}
-          key={outletId}
-          outletId={outletId}
+          canSettle={canSettle(toolOutlet)}
+          key={toolOutlet.id}
+          outletId={toolOutlet.id}
           tables={menu.tables}
           currency={menu.currency}
           rooms={menu.rooms.filter((r) => r.roomChargeAvailable)}
@@ -932,11 +1386,11 @@ export function AssistedOrders() {
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {view === 'cash' && canSettle(outlet) && outletId && (
+      {view === 'cash' && canSettle(toolOutlet) && toolOutlet && (
         <div className="assisted-cashier-workspace">
-          <ManualPayments key={'manual' + outletId} outletId={outletId} />
-          <TillPanel key={outletId} outletId={outletId} />
-          <PrintLookup key={'print' + outletId} outletId={outletId} />
+          <ManualPayments key={'manual' + toolOutlet.id} outletId={toolOutlet.id} />
+          <TillPanel key={toolOutlet.id} outletId={toolOutlet.id} />
+          <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
         </div>
       )}
       {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (

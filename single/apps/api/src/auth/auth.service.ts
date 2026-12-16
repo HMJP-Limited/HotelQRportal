@@ -1,3 +1,4 @@
+import { digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
   BadRequestException,
@@ -488,6 +489,53 @@ export class AuthService {
 
   private newRefreshToken() {
     return `srt_${randomBytes(32).toString('base64url')}`;
+  }
+
+  async bindMobileDevice(token: string, cookie: string, platform: string) {
+    const row = await this.prisma.staffRefreshSession.findUniqueOrThrow({
+      where: { tokenHash: this.hashRefreshToken(token) },
+      include: {
+        user: {
+          select: {
+            name: true,
+            propertyId: true,
+            property: { select: { approvedMobileOnly: true } },
+          },
+        },
+      },
+    });
+    const propertyId = row.user.propertyId;
+    if (!propertyId) throw new ForbiddenException('No staff property assigned.');
+    const key = { propertyId, digest: digest(cookie) };
+    const device = await this.prisma.staffDevice.upsert({
+      where: { propertyId_digest: key },
+      create: { ...key, platform, lastUser: row.user.name },
+      update: { seenAt: new Date(), lastUser: row.user.name },
+    });
+    const bound = await this.prisma.staffRefreshSession.updateMany({
+      where: {
+        id: row.familyId,
+        revokedAt: null,
+        OR: [{ mobileDeviceId: null }, { mobileDeviceId: device.id }],
+      },
+      data: { mobileDeviceId: device.id, mobilePlatform: platform, mobileSeenAt: new Date() },
+    });
+    if (
+      !bound.count ||
+      device.status === 'blocked' ||
+      (row.user.property?.approvedMobileOnly && device.status !== 'approved')
+    ) {
+      await this.logout(token);
+      throw new ForbiddenException({
+        error: {
+          code: 'DEVICE_APPROVAL',
+          message:
+            'Device ' +
+            device.id.slice(0, 8) +
+            ' requires approval in QR Admin → Staff mobile. Sign in again after approval.',
+        },
+      });
+    }
   }
 
   private hashRefreshToken(token: string) {

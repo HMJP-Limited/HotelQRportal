@@ -1,5 +1,5 @@
 import { Landmark } from 'lucide-react';
-import { PrintOrder } from '../assisted-orders/print-order.js';
+import { PrintOrder, useEquipment } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ type Bill = {
 };
 
 export function ManualPayments({ outletId }: { outletId: string }) {
+  const devices = useEquipment(outletId);
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
   const [number, search] = useState(''),
     [bill, select] = useState<Bill | null>(null),
@@ -73,6 +74,33 @@ export function ManualPayments({ outletId }: { outletId: string }) {
             {bill.number} · {checkoutLabels[bill.method]}
           </h3>
           <p>Outstanding {money(bill)}</p>
+          {bill.method === 'manual_pos' && devices.data?.terminal && (
+            <button
+              type="button"
+              className="ops-button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                notify('');
+                try {
+                  await api(
+                    '/api/v1/staff/outlets/' + outletId + '/equipment/' + bill.id + '/terminal',
+                    {
+                      method: 'POST',
+                      body: JSON.stringify({ amountMinor: bill.dueMinor, currency: bill.currency }),
+                    },
+                  );
+                  notify('Amount sent. Confirm only after the terminal approves the payment.');
+                } catch (e) {
+                  notify(e instanceof Error ? e.message : 'Check the terminal.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Send {money(bill)} to POS
+            </button>
+          )}
           <label>
             Amount received ({bill.currency})
             <input

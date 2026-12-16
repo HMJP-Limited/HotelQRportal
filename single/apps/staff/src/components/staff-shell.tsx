@@ -1,3 +1,5 @@
+import { MobileDock } from './mobile-dock.js';
+import { inApp } from '../lib/mobile.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
@@ -185,7 +187,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   useEffect(() => {
     const media = window.matchMedia('(min-width: 901px)');
     const resize = () => {
-      if (media.matches && !compact) {
+      if (media.matches && !compact && !inApp()) {
         setDrawerOpen(false);
         if (drawer.current?.open) {
           drawer.current.close();
@@ -692,6 +694,14 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           {children}
         </div>
       </section>
+      {inApp() && (
+        <MobileDock
+          user={user}
+          path={pathname}
+          openAlerts={() => setPanel('notifications')}
+          openMenu={() => setDrawerOpen(true)}
+        />
+      )}
       <PageSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={items} />
     </div>
   );

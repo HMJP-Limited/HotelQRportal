@@ -59,3 +59,5 @@ export * from './schemas/receipt-printing.js';
 export * from './schemas/assisted-order.js';
 export * from './schemas/service-charges.js';
 export * from './schemas/guest-information.js';
+
+export * from './pricing.js';

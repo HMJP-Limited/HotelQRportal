@@ -8,7 +8,8 @@ import {
   type AuthenticatorEnrollment,
 } from '../components/authenticator-form.js';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
-import { saveSession, type StaffIdentity } from '../lib/auth.js';
+import { mobileStart } from '../lib/mobile.js';
+import { currentUser, saveSession, type StaffIdentity } from '../lib/auth.js';
 export const Route = createFileRoute('/sso/callback')({
   validateSearch: (search: Record<string, unknown>) => ({
     code: typeof search.code === 'string' ? search.code : undefined,
@@ -25,7 +26,7 @@ function SsoCallbackPage() {
   const finishNavigation = async () => {
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);
-    else await navigate({ to: '/' });
+    else await navigate({ to: mobileStart(currentUser()), replace: true });
   };
   const [enrollment, setEnrollment] = useState<AuthenticatorEnrollment | null>(null),
     [account, setAccount] = useState('Company account'),

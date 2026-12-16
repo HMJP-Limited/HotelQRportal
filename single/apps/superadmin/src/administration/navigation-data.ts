@@ -1,5 +1,6 @@
 import {
   Activity,
+  Smartphone,
   Clock3,
   Workflow,
   Archive,
@@ -60,6 +61,7 @@ export const adminPages = {
   'payments/firs': 'FIRS eInvoicing',
   'payments/room-charges': 'Room Charges & PMS',
   'access/timeouts': 'Session & Link Timeouts',
+  'access/mobile': 'Staff mobile',
   'access/staff-mcp': 'Staff Operations MCP',
   'access/groups': 'Staff Access Groups',
   'access/security': 'Account Security',
@@ -153,6 +155,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'payments/firs': FileText,
   'payments/room-charges': MapPin,
   'access/timeouts': Clock3,
+  'access/mobile': Smartphone,
   'access/staff-mcp': Workflow,
   'access/groups': Users,
   'access/security': ShieldCheck,
@@ -179,6 +182,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/vat-service-charges': 'VAT tax percentage fee outlet rate fixed special',
   'payments/firs': 'tax invoices e-invoicing',
   'payments/room-charges': 'reservation opera pms',
+  'access/mobile': 'devices phones tablets android ios sessions revoke push mobile',
   'access/timeouts':
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':

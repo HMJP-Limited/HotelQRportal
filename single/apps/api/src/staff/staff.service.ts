@@ -30,7 +30,9 @@ export class StaffService {
       where: { id: userId },
       include: { roleAssignments: true },
     });
-    const groupWide = user.roleAssignments.some((assignment) => assignment.role === 'group_admin');
+    const groupWide = user.roleAssignments.some(
+      (assignment) => assignment.role === 'group_admin' && !assignment.outletId,
+    );
     const propertyWideIds = user.roleAssignments
       .filter((assignment) => !assignment.outletId)
       .map((assignment) => assignment.propertyId);

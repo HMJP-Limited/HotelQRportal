@@ -1,3 +1,5 @@
+import { assertMobileDevice, deviceCookie } from '../auth/mobile-device.js';
+import { notifyMobile } from './mobile-push.js';
 import { sessionDeadline } from '../auth/staff-timeouts.js';
 import {
   WebSocketGateway,
@@ -90,6 +92,12 @@ export class RealtimeGateway
         const deadline = payload.fid
           ? await sessionDeadline(this.prisma, payload.sub, payload.fid)
           : null;
+        if (payload.fid)
+          await assertMobileDevice(
+            this.prisma,
+            payload.fid,
+            this.readCookie(String(client.handshake.headers.cookie ?? ''), deviceCookie),
+          );
         await client.join([`staff-auth:user:${payload.sub}`, 'staff-auth:all']);
         client.data.staffTokenExpiry = setTimeout(
           () => {
@@ -166,6 +174,7 @@ export class RealtimeGateway
           if (!client.connected) return;
           client.data.auth.rooms = [...authorizedRooms];
           await client.join([...authorizedRooms]);
+          if (payload.fid) await client.join('staff-auth:family:' + payload.fid);
         });
       } else {
         const cookieSession = this.readCookie(String(client.handshake.headers.cookie ?? ''), 'sid');
@@ -381,8 +390,16 @@ export class RealtimeGateway
     this.server.to(`order:${payload.orderId}`).emit('order.status', eventPayload);
   }
 
+  disconnectMobile(id: string) {
+    const sockets = this.server.in('staff-auth:family:' + id);
+    sockets.emit('auth.revoked', { reason: 'Mobile session ended.' });
+    sockets.disconnectSockets(true);
+  }
   /** Emit new order to kitchen. */
   emitNewOrderToKitchen(outletId: string, payload: unknown) {
+    void notifyMobile(this.prisma, outletId, 'placed', (payload as { id?: string })?.id).catch(() =>
+      this.logger.warn('Mobile order alert unavailable'),
+    );
     this.server.to(`kitchen:${outletId}`).emit('order.new', correlatedPayload(payload));
   }
 
@@ -407,6 +424,9 @@ export class RealtimeGateway
 
   /** Emit ticket ready to runners. */
   emitTicketReady(outletId: string, payload: unknown) {
+    void notifyMobile(this.prisma, outletId, 'ready').catch(() =>
+      this.logger.warn('Mobile collection alert unavailable'),
+    );
     this.server.to(`runner:${outletId}`).emit('ticket.ready', correlatedPayload(payload));
   }
 

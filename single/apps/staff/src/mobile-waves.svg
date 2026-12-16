@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 110" fill="none" stroke="#ffe0a2" stroke-width=".8">
+  <defs>
+    <path id="line" d="M0 128C118 122 67 -29 205 6Q262 23 297 -38"/>
+    <g id="band">
+      <use href="#line"/>
+      <use href="#line" x="5" y="3"/>
+      <use href="#line" x="10" y="6"/>
+      <use href="#line" x="15" y="9"/>
+      <use href="#line" x="20" y="12"/>
+    </g>
+  </defs>
+  <use href="#band" x="-25" y="-15"/>
+  <use href="#band"/>
+  <use href="#band" x="25" y="15"/>
+  <use href="#band" x="50" y="30"/>
+  <use href="#band" x="75" y="45"/>
+  <use href="#band" x="100" y="60"/>
+</svg>

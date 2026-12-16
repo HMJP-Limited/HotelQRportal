@@ -203,7 +203,7 @@ describe('receipt printing owner boundary and settings', () => {
       actor,
     );
     const pdf = await PDFDocument.load(result.bytes);
-    expect(pdf.getTitle()).toBe('Saved brand identity receipt SAMPLE-RECEIPT-001');
+    expect(pdf.getTitle()).toBe('Saved brand identity Order receipt SAMPLE-RECEIPT-001');
     expect(pdf.getPages()[0]!.getWidth()).toBeCloseTo((210 * 72) / 25.4, 1);
     expect(result.fileName).toBe('hotelqr-receipt-classic-a4-sample.pdf');
     expect(f.prisma.$transaction).not.toHaveBeenCalled();

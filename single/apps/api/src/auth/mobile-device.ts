@@ -1,0 +1,28 @@
+import { createHash } from 'node:crypto';
+import { ForbiddenException } from '@nestjs/common';
+import type { PrismaClient } from '@prisma/client';
+export const deviceCookie = '__Host-hqr_staff_device';
+export const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+export async function assertMobileDevice(db: PrismaClient, familyId: string, cookie?: string) {
+  const session = await db.staffRefreshSession.findUnique({
+    where: { id: familyId },
+    select: { mobileDeviceId: true, mobilePlatform: true },
+  });
+  if (!session?.mobileDeviceId) {
+    if (session?.mobilePlatform)
+      throw new ForbiddenException('Sign in again to register this device.');
+    return;
+  }
+  const device = await db.staffDevice.findUnique({
+    where: { id: session.mobileDeviceId },
+    select: { digest: true, status: true, property: { select: { approvedMobileOnly: true } } },
+  });
+  if (
+    !device ||
+    !cookie ||
+    digest(cookie) !== device.digest ||
+    device.status === 'blocked' ||
+    (device.property.approvedMobileOnly && device.status !== 'approved')
+  )
+    throw new ForbiddenException('Device approval required.');
+}

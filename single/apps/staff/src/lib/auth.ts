@@ -56,6 +56,11 @@ export function hasAnyRole(roles: string[]) {
 
 export function clearSession() {
   if (typeof window === 'undefined') return;
+  // Unsent table orders belong to the current sign-in only.
+  for (let i = sessionStorage.length - 1; i >= 0; i--) {
+    const key = sessionStorage.key(i);
+    if (key?.startsWith('hotelqr.mobile.draft.')) sessionStorage.removeItem(key);
+  }
   sessionStorage.removeItem(accessKey);
   localStorage.removeItem(userKey);
   localStorage.removeItem(sessionHintKey);

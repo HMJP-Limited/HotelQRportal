@@ -1,3 +1,4 @@
+import { defaults } from './routes.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -8,11 +9,12 @@ import { PrinterService, type PrinterAdapter } from './printer.service.js';
 
 class RecordingPrinterAdapter implements PrinterAdapter {
   fail = false;
+  failAt = -1;
   sends: Parameters<PrinterAdapter['send']>[0][] = [];
 
   async send(input: Parameters<PrinterAdapter['send']>[0]) {
     this.sends.push(input);
-    if (this.fail) throw new Error('Gateway offline');
+    if (this.fail || this.sends.length === this.failAt) throw new Error('Gateway offline');
   }
 }
 
@@ -31,6 +33,7 @@ let outletId = '';
 let sessionId = '';
 let menuItemId = '';
 let bindingId = '';
+let drinkId = '';
 const orderIds: string[] = [];
 
 describe('FR-KT-008 durable thermal-printer fallback', () => {
@@ -84,8 +87,10 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
     await prisma.printJob.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
-    await prisma.outletMenuItem.deleteMany({ where: { id: bindingId } });
-    await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+    await prisma.outletMenuItem.deleteMany({ where: { outletId } });
+    await prisma.menuItem.deleteMany({
+      where: { id: { in: [menuItemId, ...(drinkId ? [drinkId] : [])] } },
+    });
     await prisma.guestSession.deleteMany({ where: { id: sessionId } });
     await prisma.propertyIntegrationConfig.deleteMany({ where: { propertyId } });
     await prisma.outlet.deleteMany({ where: { id: outletId } });
@@ -96,6 +101,7 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
   it('queues one immutable ESC/POS payload per eligible order and excludes synthetic orders', async () => {
     const orderId = await createOrder(false);
     const syntheticId = await createOrder(true);
+    expect(await printers.enqueueEligible()).toBe(1);
     const job = await printers.enqueueOrder(orderId);
     expect(job).toMatchObject({
       propertyId,
@@ -137,6 +143,54 @@ describe('FR-KT-008 durable thermal-printer fallback', () => {
     expect(adapter.sends[1]!.credentialReference).toBe('vault://hotel/printer/gateway');
     expect(adapter.sends[0]!.payload.equals(adapter.sends[1]!.payload)).toBe(true);
   });
+
+  it('only retries the unacknowledged station on a split ticket', async () => {
+    await prisma.outlet.update({
+      where: { id: outletId },
+      data: { printRoutes: { ...defaults, kitchen: 'hot', bar: 'bar' } },
+    });
+    const drink = await prisma.menuItem.create({
+      data: {
+        propertyId,
+        sku: 'DRINK-' + marker,
+        baseNameI18n: { en: 'Juice' },
+        baseDescI18n: {},
+        allergenTags: [],
+        dietaryTags: [],
+      },
+    });
+    drinkId = drink.id;
+    const binding = await prisma.outletMenuItem.create({
+      data: { outletId, menuItemId: drink.id, kitchenStation: 'bar', priceMinor: 150 },
+    });
+    const id = await createOrder(false);
+    await prisma.orderItem.create({
+      data: {
+        orderId: id,
+        outletMenuItemId: binding.id,
+        menuItemSnapshot: { name: 'Juice' },
+        quantity: 1,
+        unitPriceMinor: 150,
+        linePriceMinor: 150,
+      },
+    });
+    await printers.enqueueOrder(id);
+    adapter.sends = [];
+    adapter.failAt = 2;
+    expect(await printers.dispatchPending()).toMatchObject({ failed: 1 });
+    await printers.retry(id, randomUUID());
+    expect(await printers.dispatchPending()).toMatchObject({ printed: 1 });
+    expect(adapter.sends).toHaveLength(3);
+    const [first, second, third] = adapter.sends;
+    expect(first!.printer).not.toEqual(second!.printer);
+    expect(third).toEqual(second);
+    for (const job of adapter.sends) {
+      expect(job.payload.toString()).toContain(job.printer === 'hot' ? 'Peanut noodles' : 'Juice');
+      expect(job.payload.toString()).not.toContain(
+        job.printer === 'hot' ? 'Juice' : 'Peanut noodles',
+      );
+    }
+  });
 });
 
 async function createOrder(isSynthetic: boolean) {
@@ -145,7 +199,7 @@ async function createOrder(isSynthetic: boolean) {
       propertyId,
       outletId,
       guestSessionId: sessionId,
-      number: `${isSynthetic ? 'SYN' : 'PRN'}-${marker}`,
+      number: `${isSynthetic ? 'SYN' : 'PRN'}-${marker}-${orderIds.length}`,
       isSynthetic,
       status: 'placed',
       subtotalMinor: 1_000,

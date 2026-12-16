@@ -1,3 +1,6 @@
+import { sendEquipment } from '../printer/equipment.js';
+import { readRoutes } from '../printer/routes.js';
+import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 import { assertNoPendingCorrection } from './bill-balance.js';
 import { billPayments, dueOnBill, billNetDue } from './bill-balance.js';
 import {
@@ -55,11 +58,19 @@ const payable = [
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(...CASHIER_ROLES)
 export class TillController {
-  constructor(private readonly db: PrismaClient) {}
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly config?: IntegrationConfigService,
+  ) {}
   private async outlet(id: string, actor: StaffUserData) {
     const outlet = await this.db.outlet.findFirst({
       where: { id, ...assistedOutletScope(actor, true) },
-      select: { id: true, propertyId: true, property: { select: { baseCurrency: true } } },
+      select: {
+        id: true,
+        propertyId: true,
+        printRoutes: true,
+        property: { select: { baseCurrency: true } },
+      },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
     return outlet;
@@ -176,8 +187,9 @@ export class TillController {
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(collectionSchema)) input: z.infer<typeof collectionSchema>,
   ) {
-    await this.outlet(id, actor);
-    return this.db.$transaction(async (tx) => {
+    const outlet = await this.outlet(id, actor);
+    let created = false;
+    const result = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
       await tx.$queryRaw`SELECT id FROM orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
       const shift = await tx.tillShift.findFirst({
@@ -244,8 +256,27 @@ export class TillController {
         );
       if (input.amountMinor > dueOnBill(order))
         throw new ConflictException('The bill balance changed. Refresh before collecting.');
+      created = true;
       return tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
     });
+    if (created && this.config && outlet.printRoutes) {
+      try {
+        const routes = readRoutes(outlet.printRoutes);
+        if (routes.drawer && routes.cashier) {
+          await sendEquipment(
+            this.config,
+            outlet.propertyId,
+            routes.cashier,
+            'drawer',
+            'drawer:' + result.id,
+            Buffer.from('{}'),
+          );
+        }
+      } catch {
+        return { ...result, drawerFailed: true };
+      }
+    }
+    return result;
   }
   @Post('payout')
   async payout(

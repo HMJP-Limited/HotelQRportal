@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { deviceCookie } from './mobile-device.js';
 import {
   Controller,
   Delete,
@@ -452,10 +454,29 @@ export class AuthController {
     return this.attachRefreshCookie(session, reply);
   }
 
-  private attachRefreshCookie<T extends { refreshToken: string }>(
+  private async attachRefreshCookie<T extends { refreshToken: string }>(
     session: T,
     reply: FastifyReply,
-  ): Omit<T, 'refreshToken'> {
+  ): Promise<Omit<T, 'refreshToken'>> {
+    const ua = String(reply.request?.headers['user-agent'] ?? '');
+    if (/HotelQRStaff\/\d+/.test(ua)) {
+      const previous = reply.request.cookies[deviceCookie] ?? '';
+      const key = /^[A-Za-z0-9_-]{43}$/.test(previous)
+        ? previous
+        : randomBytes(32).toString('base64url');
+      reply.setCookie(deviceCookie, key, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+        path: '/',
+        maxAge: 31536000,
+      });
+      await this.authService.bindMobileDevice(
+        session.refreshToken,
+        key,
+        /Android/i.test(ua) ? 'android' : 'ios',
+      );
+    }
     reply.setCookie('hqr_staff_refresh', session.refreshToken, {
       ...this.refreshCookieOptions(),
       maxAge: 7 * 24 * 60 * 60,

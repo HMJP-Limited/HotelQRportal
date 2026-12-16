@@ -9,7 +9,8 @@ import {
   StaffAuthThemeSchema,
   type StaffAuthTheme,
 } from '@hotelqr/contracts';
-import { saveSession } from '../lib/auth.js';
+import { mobileStart } from '../lib/mobile.js';
+import { currentUser, saveSession } from '../lib/auth.js';
 import type { StaffIdentity } from '../lib/auth.js';
 import { useStaffI18n } from '../lib/i18n.js';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
@@ -43,7 +44,7 @@ function LoginPage() {
   const finishNavigation = async () => {
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);
-    else await navigate({ to: '/' });
+    else await navigate({ to: mobileStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
   const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? 'aura');

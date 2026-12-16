@@ -213,6 +213,29 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
     });
   });
 
+  it('limits device approval and visibility to the active hotel', async () => {
+    const a = await control.property.create({ data: { name: 'Mobile A' } });
+    const b = await control.property.create({ data: { name: 'Mobile B' } });
+    propertyIds.push(a.id, b.id);
+    const data = { lastUser: 'Fixture', platform: 'android', digest: randomUUID() };
+    const other = await control.staffDevice.create({ data: { ...data, propertyId: b.id } });
+    await runWithTenantScope([a.id], async () => {
+      const own = await tenant.staffDevice.create({ data: { ...data, propertyId: a.id } });
+      expect(await tenant.staffDevice.findMany()).toMatchObject([{ id: own.id }]);
+      expect(
+        await tenant.staffDevice.updateMany({
+          where: { id: other.id },
+          data: { status: 'approved' },
+        }),
+      ).toEqual({ count: 0 });
+      expect(
+        await tenant.staffDevice.updateMany({
+          where: { id: own.id },
+          data: { status: 'approved' },
+        }),
+      ).toEqual({ count: 1 });
+    });
+  });
   it('applies a valid relation boundary to every property-owned Prisma model', async () => {
     const delegates = [
       'property',

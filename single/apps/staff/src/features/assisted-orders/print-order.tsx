@@ -1,3 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api.js';
+export function useEquipment(outletId: string) {
+  const path = '/api/v1/staff/outlets/' + outletId + '/equipment';
+  return useQuery({
+    queryKey: [path],
+    enabled: !!outletId,
+    staleTime: 60000,
+    retry: false,
+    queryFn: () => api<{ counter: boolean; terminal: boolean }>(path),
+  });
+}
+import { inApp, printPDF } from '../../lib/mobile.js';
 import { Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { fetchPrintPdf } from '../../lib/api.js';
@@ -11,6 +24,8 @@ export function PrintOrder({
   reference: string;
   label?: string;
 }) {
+  const devices = useEquipment(outletId);
+  const [notice, tell] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [fallback, setFallback] = useState('');
@@ -21,7 +36,7 @@ export function PrintOrder({
     [fallback],
   );
   async function openDocument() {
-    const preview = window.open('about:blank', '_blank');
+    const preview = inApp() ? null : window.open('about:blank', '_blank');
     if (preview) {
       preview.opener = null;
       preview.document.title = 'Preparing print preview';
@@ -37,6 +52,7 @@ export function PrintOrder({
           '/print/' +
           encodeURIComponent(reference.trim()),
       );
+      if (inApp()) return await printPDF(pdf);
       const url = URL.createObjectURL(pdf);
       if (preview && !preview.closed) {
         preview.location.replace(url);
@@ -65,6 +81,32 @@ export function PrintOrder({
         <Printer size={16} aria-hidden />
         {busy ? 'Preparing document…' : label}
       </button>
+      {devices.data?.counter && (
+        <button
+          className="ops-button"
+          type="button"
+          disabled={busy || !reference.trim()}
+          onClick={async () => {
+            setBusy(true);
+            setError('');
+            tell('');
+            try {
+              await api('/api/v1/staff/outlets/' + outletId + '/equipment/receipt', {
+                method: 'POST',
+                body: JSON.stringify({ reference, requestId: crypto.randomUUID() }),
+              });
+              tell('Sent to the outlet printer.');
+            } catch (e) {
+              setError(e instanceof Error ? e.message : 'Check the counter printer.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Print at counter
+        </button>
+      )}
+      {notice && <span role="status">{notice}</span>}
       {fallback && (
         <a href={fallback} target="_blank" rel="noopener noreferrer">
           Open printable PDF

@@ -1068,3 +1068,20 @@
 .employment-directory li > div:last-child {
   margin-inline-start: auto;
 }
+.mobile-session-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+.mobile-session-list article {
+  display: grid;
+  gap: 10px;
+  background: var(--staff-subtle);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.mobile-session-list small {
+  color: var(--staff-muted);
+}

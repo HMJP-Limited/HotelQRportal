@@ -10,6 +10,8 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  approvedMobileOnly Boolean @default(false)
+  staffDevices StaffDevice[]
   staffDepartments StaffDepartment[]
   staffJobTitles StaffJobTitle[]
   notificationTemplates NotificationTemplate[]
@@ -154,6 +156,8 @@ model FinancialArchive {
 }
 
 model Outlet {
+  printRoutes Json?
+  routeRevision Int @default(0)
   diningChecks DiningCheck[]
   settlementLines SettlementLine[]
   id                   String    @id @default(uuid())
@@ -420,7 +424,26 @@ model MfaEnrollment {
   @@map("mfa_enrollments")
 }
 
+model StaffDevice {
+ id String @id @default(uuid())
+ propertyId String
+ property Property @relation(fields:[propertyId], references:[id], onDelete:Cascade)
+ digest String
+ status String @default("pending")
+ platform String
+ lastUser String
+ seenAt DateTime @default(now())
+ @@unique([propertyId,digest])
+ @@map("staff_devices")
+}
+
 model StaffRefreshSession {
+  mobileDeviceId String?
+  @@index([mobileDeviceId])
+  mobilePlatform String?
+  mobileVersion String?
+  mobilePushToken String?
+  mobileSeenAt DateTime?
   idleMinutes Int?
   idleUntil DateTime?
   id        String    @id @default(uuid())
@@ -1211,6 +1234,7 @@ model DeliveryProof {
 }
 
 model PrintJob {
+  deliveries Json?
   id            String    @id @default(uuid())
   propertyId    String
   outletId      String

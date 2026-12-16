@@ -8,6 +8,7 @@ import { routeTree } from './routeTree.gen.js';
 import './styles.css';
 import './themes.css';
 import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './theme-fidelity.css';
 import './staff-shell.css';
 import './dashboard-designs.css';
@@ -34,6 +35,9 @@ import './manager.css';
 import './operations.css';
 import './workspace-metrics.css';
 import './compact-mode.css';
+import './mobile.css';
+import { inApp, mobileStart } from './lib/mobile.js';
+import { currentUser, isAuthenticated } from './lib/auth.js';
 import { initializeStaffAppearance } from './lib/appearance.js';
 import { StaffI18nProvider } from './lib/i18n.js';
 
@@ -43,6 +47,12 @@ const queryClient = new QueryClient({
   },
 });
 
+if (inApp()) {
+  document.documentElement.dataset.mobileApp = 'true';
+  if (location.pathname === '/' && !location.search && !location.hash && isAuthenticated()) {
+    history.replaceState(null, '', mobileStart(currentUser()));
+  }
+}
 captureMcpIntent();
 initializeStaffAppearance();
 

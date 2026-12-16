@@ -1,6 +1,8 @@
+import { gatewayAuth } from './gateway-auth.js';
+import { readRoutes, splitTickets } from './routes.js';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { AuditService } from '../audit/audit.service.js';
 import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 import { correlationHeaders } from '../telemetry/correlation.js';
@@ -9,6 +11,8 @@ export const PRINTER_ADAPTER = Symbol('PRINTER_ADAPTER');
 
 export interface PrinterAdapter {
   send(input: {
+    propertyId?: string;
+    printer?: string;
     endpoint: string;
     provider: string;
     credentialReference: string | null;
@@ -21,6 +25,8 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
   constructor(private readonly fetcher: typeof fetch = fetch) {}
 
   async send(input: {
+    propertyId?: string;
+    printer?: string;
     endpoint: string;
     provider: string;
     credentialReference: string | null;
@@ -32,12 +38,22 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
       headers: {
         'content-type': 'application/vnd.escpos',
         'x-hotelqr-printer-provider': input.provider,
+        ...(input.printer ? { 'x-hotelqr-printer': input.printer } : {}),
         'x-idempotency-key': input.idempotencyKey,
         ...(input.credentialReference
           ? { 'x-hotelqr-credential-reference': input.credentialReference }
           : {}),
+        ...gatewayAuth(
+          input.propertyId,
+          input.endpoint,
+          'ticket',
+          input.printer ?? '',
+          input.idempotencyKey,
+          input.payload,
+        ),
         ...correlationHeaders(),
       },
+      redirect: 'error',
       body: new Uint8Array(input.payload),
       signal: AbortSignal.timeout(5_000),
     });
@@ -108,44 +124,58 @@ export class PrinterService {
     ) {
       return { skipped: true } as const;
     }
-    const payload = renderEscPosTicket({
-      number: order.number,
-      outletName: localized(order.outlet.nameI18n),
-      destination: order.room
-        ? `Room ${order.room.number}`
-        : order.table
-          ? `Table ${order.table.label}`
-          : 'Counter / guest pickup',
-      placedAt: order.placedAt,
-      notes: order.notes,
-      items: order.items.map((item) => {
-        const snapshot = object(item.menuItemSnapshot);
-        const options = item.outletMenuItem.menuItem.modifierGroups.flatMap(
-          (group) => group.options,
-        );
-        return {
-          quantity: item.quantity,
-          name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
-          modifiers: array(snapshot.modifiers)
-            .map((entry) => {
-              if (typeof entry === 'string') return entry;
-              const selected = object(entry);
-              const option = options.find((candidate) => candidate.id === selected.optionId);
-              return option ? localized(option.nameI18n) : '';
-            })
-            .filter(Boolean),
-          allergens:
-            order.property?.allergensEnabled === false
-              ? []
-              : array(snapshot.allergenTags).filter(
-                  (entry): entry is string => typeof entry === 'string',
-                ),
-          notes: text(snapshot.notes) || null,
-        };
+    const groups = splitTickets(order.items, readRoutes(order.outlet.printRoutes));
+    if (!groups.length) return { skipped: true } as const;
+    const tickets = groups.map(({ printer, lines }) => ({
+      printer,
+      payload: renderEscPosTicket({
+        number: order.number,
+        outletName: localized(order.outlet.nameI18n),
+        destination: order.room
+          ? `Room ${order.room.number}`
+          : order.table
+            ? `Table ${order.table.label}`
+            : 'Counter / guest pickup',
+        placedAt: order.placedAt,
+        notes: order.notes,
+        items: lines.map((item) => {
+          const snapshot = object(item.menuItemSnapshot);
+          const options = item.outletMenuItem.menuItem.modifierGroups.flatMap(
+            (group) => group.options,
+          );
+          return {
+            quantity: item.quantity,
+            name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
+            modifiers: array(snapshot.modifiers)
+              .map((entry) => {
+                if (typeof entry === 'string') return entry;
+                const selected = object(entry);
+                const option = options.find((candidate) => candidate.id === selected.optionId);
+                return option ? localized(option.nameI18n) : '';
+              })
+              .filter(Boolean),
+            allergens:
+              order.property?.allergensEnabled === false
+                ? []
+                : array(snapshot.allergenTags).filter(
+                    (entry): entry is string => typeof entry === 'string',
+                  ),
+            notes: text(snapshot.notes) || null,
+          };
+        }),
       }),
-    });
-    return this.prisma.printJob.create({
-      data: {
+    }));
+    const payload = tickets[0]!.payload;
+    const deliveries = tickets.map((t) => ({
+      printer: t.printer,
+      bytes: t.payload.toString('base64'),
+      sent: false,
+    }));
+    return this.prisma.printJob.upsert({
+      where: { orderId },
+      update: {},
+      create: {
+        deliveries,
         propertyId: order.propertyId,
         outletId: order.outletId,
         orderId,
@@ -164,6 +194,19 @@ export class PrinterService {
         isSynthetic: false,
         OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
         printJob: null,
+        // Disabled outlets must not occupy the entire worker batch.
+        property: {
+          integrationConfig: {
+            printerProvider: { in: ['star_escpos', 'epson_escpos'] },
+            printerEndpoint: { not: null },
+          },
+        },
+        outlet: {
+          OR: [
+            { printRoutes: { equals: Prisma.DbNull } },
+            { printRoutes: { path: ['enabled'], equals: true } },
+          ],
+        },
       },
       select: { id: true },
       orderBy: { placedAt: 'asc' },
@@ -238,13 +281,28 @@ export class PrinterService {
       return this.prisma.printJob.findUniqueOrThrow({ where: { id: jobId } });
     try {
       const config = await this.integrations.get(current.propertyId);
-      await this.adapter.send({
-        endpoint: current.endpoint,
-        provider: current.provider,
-        credentialReference: config.printerCredentialsRef,
-        idempotencyKey: `print:${current.id}:${current.payloadHash}`,
-        payload: current.payload,
-      });
+      const deliveries = (current.deliveries as
+        { printer: string; bytes: string; sent: boolean }[] | null) ?? [
+        { printer: '', bytes: current.payload.toString('base64'), sent: false },
+      ];
+      for (const [index, d] of deliveries.entries()) {
+        if (d.sent) continue;
+        const bytes = Buffer.from(d.bytes, 'base64');
+        await this.adapter.send({
+          propertyId: current.propertyId,
+          printer: d.printer,
+          endpoint: current.endpoint,
+          provider: current.provider,
+          credentialReference: config.printerCredentialsRef,
+          idempotencyKey:
+            index === 0
+              ? `print:${current.id}:${current.payloadHash}`
+              : `print:${current.id}:${index}:${createHash('sha256').update(bytes).digest('hex')}`,
+          payload: bytes,
+        });
+        d.sent = true;
+        await this.prisma.printJob.update({ where: { id: jobId }, data: { deliveries } });
+      }
       return this.prisma.printJob.update({
         where: { id: current.id },
         data: { status: 'printed', printedAt: new Date() },

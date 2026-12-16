@@ -86,8 +86,9 @@ export function TillPanel({ outletId }: { outletId: string }) {
   async function collect(input: Collection) {
     sessionStorage.setItem(key, JSON.stringify(input));
     setPending(input);
+    let drawerFailed: boolean;
     try {
-      await post('collect', input);
+      drawerFailed = !!(await post<{ drawerFailed?: boolean }>('collect', input))?.drawerFailed;
     } catch (e) {
       // A definitive client rejection cannot have committed this collection.
       if (
@@ -112,7 +113,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
       money(input.amountMinor) +
       '. Change due ' +
       money(input.tenderedMinor - input.amountMinor) +
-      '.'
+      (drawerFailed ? '. Check the cash drawer. Do not collect again.' : '.')
     );
   }
   return (
