@@ -24,6 +24,7 @@ pnpm --filter @hotelqr/staff-native typecheck
 pnpm --filter @hotelqr/staff-native lint
 pnpm --filter @hotelqr/staff-native test:unit
 cd apps/staff-native
+export GOOGLE_SERVICES_JSON=/secure/path/google-services.json
 export EXPO_PUBLIC_STAFF_ORIGIN=https://staff-test.example.org
 pnpm exec expo prebuild --platform android --no-install
 cd android
@@ -37,3 +38,5 @@ Use the API and worker from the same revision. See [mobile backend prerequisites
 `index.js` is the shipping entry. `fixture-entry.js` is for isolated Android emulator builds only, with an in-memory role-based test API and a sample one-page receipt. To run it, use an isolated checkout with the fixture as the entry point. Copy test meal images to Android app assets as meal0.webp through meal5.webp for the illustrated menu. Never distribute fixture builds. Verify that only Palm Court appears, select Table 04, add two portions, review and place the order, then print to a local test receiver. Repeat in airplane mode, reconnect and check for a single confirmation. Enable notifications and check that the ready alert is delivered once.
 
 See [pilot coverage and release procedure](PILOT.md) for role verification, equipment checks, monitoring and rollback. Test with hotel-authorized accounts in each role, an isolated property, a real payment terminal and physical printers before operational use. The Android emulator does not establish iOS compatibility, actual payment settlement or delivery of background push.
+
+See [direct Android Firebase delivery](BACKGROUND-NOTIFICATIONS.md) for build configuration, server credentials and verification.

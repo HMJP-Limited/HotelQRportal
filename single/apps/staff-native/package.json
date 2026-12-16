@@ -3,6 +3,15 @@
   "version": "0.0.1",
   "private": true,
   "main": "index.js",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "expo-notifications"
+        ]
+      }
+    }
+  },
   "scripts": {
     "dev": "expo start --port 8086",
     "build": "expo export --platform android --platform ios --max-workers 2 --output-dir dist",

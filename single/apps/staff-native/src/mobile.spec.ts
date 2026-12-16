@@ -97,3 +97,17 @@ describe('Shift tools', () => {
     expect(ids.has('ready:0')).toBe(false);
   });
 });
+
+import { routeLabel } from './mobile';
+it('keeps sorting placeholders off runner tickets', () => {
+  const pickup = {
+    routeRank: 1,
+    routeGroup: '99999-:unassigned',
+    recommendedForCurrentRunner: true,
+  };
+  expect(routeLabel(pickup)).toBe('Suggested stop 1 · Recommended for you');
+  expect(routeLabel({ routeRank: 2, room: { floor: '3', section: 'East' } })).toBe(
+    'Suggested stop 2 · Floor 3 · East',
+  );
+  expect(routeLabel({ routeRank: 3, table: { section: 'Pool' } })).toBe('Suggested stop 3 · Pool');
+});

@@ -120,3 +120,22 @@ export function paymentTotals(rows: any[]) {
   }
   return Array.from(totals);
 }
+
+// routeGroup is a server sort key. Display the actual destination fields.
+export function routeLabel(ticket: {
+  routeRank: number;
+  room?: { floor?: string | null; section?: string | null };
+  table?: { section?: string | null };
+  recommendedForCurrentRunner?: boolean;
+}) {
+  const floor = ticket.room?.floor?.trim();
+  const section = (ticket.room?.section ?? ticket.table?.section)?.trim();
+  return [
+    'Suggested stop ' + ticket.routeRank,
+    floor && (/^floor\b/i.test(floor) ? floor : 'Floor ' + floor),
+    section && !/^unassigned$/i.test(section) && section,
+    ticket.recommendedForCurrentRunner && 'Recommended for you',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}

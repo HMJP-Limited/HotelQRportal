@@ -86,28 +86,21 @@ describe('Staff mobile queue', () => {
     }
   });
   it('sends payment notifications only to active cashiers', async () => {
-    const findMany = vi.fn().mockResolvedValue([{ mobilePushToken: 'test' }]);
+    const findMany = vi.fn().mockResolvedValue([{ mobilePushToken: 'fcm:test' }]);
     const db = {
       outlet: { findUnique: async () => ({ propertyId: 'p' }) },
       staffRefreshSession: { findMany },
     };
-    const fetch = vi
-      .fn()
-      .mockResolvedValue({ ok: true, json: async () => ({ data: [{ status: 'ok' }] }) });
-    vi.stubGlobal('fetch', fetch);
-    try {
-      await notifyMobile(db as never, 'o', 'payment');
-      const where = findMany.mock.calls[0]![0].where;
-      expect(where.user.roleAssignments.some.OR[1]).toEqual({
-        outletId: 'o',
-        role: { in: ['cashier'] },
-      });
-      expect(JSON.parse(fetch.mock.calls[0]![1].body)[0].data).toEqual({
-        event: 'payment',
-        outletId: 'o',
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const send = vi.fn().mockResolvedValue('accepted');
+    await notifyMobile(db as never, 'o', 'payment', undefined, { send });
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.user.roleAssignments.some.OR[1]).toEqual({
+      outletId: 'o',
+      role: { in: ['cashier'] },
+    });
+    expect(send.mock.calls[0]![1]).toEqual({
+      event: 'payment',
+      outletId: 'o',
+    });
   });
 });

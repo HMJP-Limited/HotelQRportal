@@ -1,3 +1,4 @@
+import { routeLabel } from './mobile';
 import { useLanguage } from './locale';
 import { Rows } from './Pages';
 import { matches } from './mobile';
@@ -207,12 +208,7 @@ function Ticket({
       {!!t.scheduledFor && (
         <Text style={s.text}>Scheduled · {new Date(t.scheduledFor).toLocaleString()}</Text>
       )}
-      {!!t.routeRank && (
-        <Text style={s.text}>
-          Suggested stop {t.routeRank} · {t.routeGroup}{' '}
-          {t.recommendedForCurrentRunner ? '· Recommended for you' : ''}
-        </Text>
-      )}
+      {!!t.routeRank && <Text style={s.text}>{routeLabel(t)}</Text>}
       {t.deliveryExceptions?.map((e: any, i: number) => (
         <Text key={i} style={{ color: red }}>
           {pretty(e.type)} · {e.reason} · {pretty(e.status)}

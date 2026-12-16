@@ -1,3 +1,4 @@
+import { firebase } from '../realtime/firebase.js';
 import { terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
   Body,
@@ -30,6 +31,12 @@ const Registration = z
   .object({
     platform: z.enum(['ios', 'android']),
     version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    fcmToken: z
+      .string()
+      .regex(/^[A-Za-z0-9_:.-]{60,4096}$/)
+      .nullable()
+      .optional(),
+    // Accept the previous app's session updates while it upgrades.
     pushToken: z
       .string()
       .regex(/^(?:Expo|Exponent)PushToken\[[\w-]{10,180}\]$/)
@@ -52,27 +59,39 @@ export class MobileController {
     @Body(new ZodValidationPipe(Registration)) body: z.infer<typeof Registration>,
   ) {
     if (!actor.familyId || !actor.roles.length) throw new ForbiddenException();
-    const result = await this.db.staffRefreshSession.updateMany({
-      where: {
-        id: actor.familyId,
-        userId: actor.id,
-        revokedAt: null,
-        mobileDeviceId: { not: null },
-        mobilePlatform: body.platform,
-      },
-      data: {
-        mobilePlatform: body.platform,
-        mobileVersion: body.version,
-        mobileSeenAt: new Date(),
-        mobilePushToken: body.pushToken,
-      },
-    });
-    if (!result.count) throw new ForbiddenException();
-    const session = await this.db.staffRefreshSession.findUniqueOrThrow({
-      where: { id: actor.familyId },
-      select: { mobilePushToken: true },
-    });
-    return { notifications: !!session.mobilePushToken };
+    const familyId = actor.familyId;
+    const token =
+      body.platform === 'android' && body.fcmToken && firebase() ? 'fcm:' + body.fcmToken : null;
+    const register = async (tx: Pick<PrismaClient, 'staffRefreshSession'>) => {
+      const result = await tx.staffRefreshSession.updateMany({
+        where: {
+          id: familyId,
+          userId: actor.id,
+          revokedAt: null,
+          mobileDeviceId: { not: null },
+          mobilePlatform: body.platform,
+        },
+        data: {
+          mobilePlatform: body.platform,
+          mobileVersion: body.version,
+          mobileSeenAt: new Date(),
+          mobilePushToken: token,
+        },
+      });
+      if (!result.count) throw new ForbiddenException();
+    };
+    if (token) {
+      // Only the last signed-in account on a shared device can receive its alerts.
+      await this.db.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${token}, 0))`;
+        await tx.staffRefreshSession.updateMany({
+          where: { mobilePushToken: token, id: { not: familyId } },
+          data: { mobilePushToken: null },
+        });
+        await register(tx);
+      });
+    } else await register(this.db);
+    return { notifications: !!token };
   }
 
   @Post('terminal')
@@ -202,7 +221,7 @@ export class MobileAdminController {
     });
     return rows.map(({ mobilePushToken, ...row }) => ({
       ...row,
-      notifications: !!mobilePushToken,
+      notifications: !!mobilePushToken?.startsWith('fcm:'),
     }));
   }
   @Get('devices')

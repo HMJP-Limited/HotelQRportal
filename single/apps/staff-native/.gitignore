@@ -4,3 +4,5 @@ ios/
 google-services.json
 *.keystore
 *.jks
+google-services*.json
+*firebase-adminsdk*.json

@@ -53,7 +53,7 @@ describe('unified mobile', () => {
       {
         staffRefreshSession: {
           updateMany,
-          findUniqueOrThrow: () => ({ mobilePushToken: 'private' }),
+          findUniqueOrThrow: () => ({ mobilePushToken: 'fcm:private' }),
         },
       } as never,
       {} as never,
@@ -62,7 +62,7 @@ describe('unified mobile', () => {
     await expect(app.register({ ...actor, familyId: undefined }, device)).rejects.toMatchObject({
       status: 403,
     });
-    await expect(app.register(actor, device)).resolves.toEqual({ notifications: true });
+    await expect(app.register(actor, device)).resolves.toEqual({ notifications: false });
     expect(updateMany.mock.calls[0]![0].where).toEqual({
       id: 'f',
       userId: 'u',
@@ -75,7 +75,7 @@ describe('unified mobile', () => {
     const owner = { ...actor, roles: [{ role: 'group_admin', propertyId: 'p' }] };
     const db = {
       property: { findMany: async () => [{ groupId: null }] },
-      staffRefreshSession: { findMany: async () => [{ id: 'f', mobilePushToken: 'private' }] },
+      staffRefreshSession: { findMany: async () => [{ id: 'f', mobilePushToken: 'fcm:private' }] },
     };
     const app = new MobileAdminController(
       db as never,
@@ -90,30 +90,24 @@ describe('unified mobile', () => {
   it('limits push to active sessions in the event outlet and omits guest details', async () => {
     const findMany = vi
       .fn()
-      .mockResolvedValue([{ mobilePushToken: 'private' }, { mobilePushToken: 'private' }]);
+      .mockResolvedValue([{ mobilePushToken: 'fcm:private' }, { mobilePushToken: 'fcm:private' }]);
     const db = {
       outlet: { findUnique: async () => ({ propertyId: 'p' }) },
       staffRefreshSession: { findMany },
     };
-    const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ status: 'ok' }] }));
-    vi.stubGlobal('fetch', fetch);
-    try {
-      await notifyMobile(db as never, 'table-outlet', 'ready');
-      const where = findMany.mock.calls[0]![0].where;
-      expect(where.revokedAt).toBeNull();
-      expect(where.idleUntil.gt).toBeInstanceOf(Date);
-      const scope = where.user.roleAssignments.some;
-      expect(scope.propertyId).toBe('p');
-      expect(scope.OR[1]).toEqual({
-        outletId: 'table-outlet',
-        role: { in: ['runner', 'waiter', 'manager'] },
-      });
-      const sent = JSON.parse(fetch.mock.calls[0]![1].body);
-      expect(sent).toHaveLength(1);
-      expect(sent[0].data).toEqual({ event: 'ready', outletId: 'table-outlet' });
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const send = vi.fn().mockResolvedValue('accepted');
+    await notifyMobile(db as never, 'table-outlet', 'ready', undefined, { send });
+    const where = findMany.mock.calls[0]![0].where;
+    expect(where.revokedAt).toBeNull();
+    expect(where.idleUntil.gt).toBeInstanceOf(Date);
+    const scope = where.user.roleAssignments.some;
+    expect(scope.propertyId).toBe('p');
+    expect(scope.OR[1]).toEqual({
+      outletId: 'table-outlet',
+      role: { in: ['runner', 'waiter', 'manager'] },
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith('private', { event: 'ready', outletId: 'table-outlet' });
   });
 });
 
@@ -161,8 +155,8 @@ it('limits bar alerts to orders with a bar line', async () => {
     order: { findFirst },
     staffRefreshSession: { findMany },
   };
-  await notifyMobile(db as never, 'outlet', 'placed', 'a');
-  await notifyMobile(db as never, 'outlet', 'placed', 'b');
+  await notifyMobile(db as never, 'outlet', 'placed', 'a', { send: vi.fn() });
+  await notifyMobile(db as never, 'outlet', 'placed', 'b', { send: vi.fn() });
   expect(findFirst.mock.calls[1]![0].where).toMatchObject({
     id: 'b',
     outletId: 'outlet',

@@ -7,22 +7,13 @@ import {
   type Entry,
   type Kind,
 } from './inbox';
-import * as N from 'expo-notifications';
+import * as push from './push';
 import * as Store from 'expo-secure-store';
-import Constants from 'expo-constants';
+
 import { AppState, Platform } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
-N.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
-const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
 export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
   const key = 'alerts.' + client.user.id;
   const [on, set] = useState(() => Store.getItem(key) === 'yes');
@@ -70,33 +61,11 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
   }
   async function configure() {
     if (!on) {
-      if (Platform.OS === 'android')
-        for (const [id, title] of Object.entries({
-          placed: 'New orders',
-          payment: 'Payment review',
-          ready: 'Ready for collection',
-        }))
-          await N.setNotificationChannelAsync(id, {
-            name: title,
-            importance: N.AndroidImportance.HIGH,
-            sound: 'default',
-            vibrationPattern: [0, 200, 100, 200],
-          });
-      if (!(await N.requestPermissionsAsync()).granted)
-        throw Error('Allow notifications in settings');
-      await N.scheduleNotificationAsync({
-        content: { title: 'Staff alerts enabled', body: 'Sound check', sound: 'default' },
-        trigger: Platform.OS === 'android' ? { channelId: 'placed' } : null,
-      });
+      if (!(await push.permission(true))) throw Error('Allow notifications in settings');
+      await push.local('placed', o.id, 'Staff alerts enabled', 'Sound check');
     } else {
-      if (projectId)
-        await client.api('/staff/mobile/session', {
-          version: '1.0.0',
-          platform: Platform.OS,
-          pushToken: null,
-        });
+      push.enable(false);
       pushed(false);
-      await N.dismissAllNotificationsAsync();
     }
     Store.setItem(key, on ? 'no' : 'yes');
     set(!on);
@@ -105,39 +74,64 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     if (!online) return;
     let valid = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const register = async (devicePushToken?: N.DevicePushToken) => {
-      clearTimeout(retry);
-      const allowed = on && (await N.getPermissionsAsync()).granted;
-      if (on && !allowed && valid) {
-        Store.setItem(key, 'no');
-        set(false);
-        pushed(false);
+    let running = false;
+    let again = false;
+    async function sync() {
+      if (!valid || client.closed) return;
+      if (running) {
+        again = true;
         return;
       }
-      const pushToken =
-        allowed && projectId
-          ? (await N.getExpoPushTokenAsync({ projectId, devicePushToken })).data
-          : null;
-      if (!valid) return;
-      const result = await client.api('/staff/mobile/session', {
-        platform: Platform.OS,
-        version: '1.0.0',
-        pushToken,
-      });
-      if (valid) pushed(!!pushToken && !!result.notifications);
-    };
-    const sync = (token?: N.DevicePushToken) =>
-      void register(token).catch(() => {
+      running = true;
+      clearTimeout(retry);
+      try {
+        const allowed = on && (await push.permission());
+        if (!valid) return;
+        if (on && !allowed) {
+          Store.setItem(key, 'no');
+          push.enable(false);
+          set(false);
+          pushed(false);
+          return;
+        }
+        let fcmToken: string | null = null;
+        if (allowed) {
+          try {
+            fcmToken = await push.token();
+          } catch {
+            if (valid) retry = setTimeout(sync, 60000);
+          }
+        }
+        if (!valid || client.closed) return;
+        const result = await client.api('/staff/mobile/session', {
+          platform: Platform.OS,
+          version: '1.0.1',
+          fcmToken,
+        });
+        if (!valid || client.closed) return;
+        const registered = !!fcmToken && !!result.notifications;
+        push.enable(registered);
+        pushed(registered);
+        if (allowed && Platform.OS === 'android' && !registered && !retry)
+          retry = setTimeout(sync, 60000);
+      } catch {
         if (valid) {
           pushed(false);
           clearTimeout(retry);
           retry = setTimeout(sync, 60000);
         }
-      });
-    sync();
-    const listener = N.addPushTokenListener(sync);
+      } finally {
+        running = false;
+        if (again) {
+          again = false;
+          void sync();
+        }
+      }
+    }
+    void sync();
+    const listener = push.onToken(() => void sync());
     const active = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sync();
+      if (state === 'active') void sync();
     });
     return () => {
       valid = false;
@@ -214,15 +208,12 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
             const { on, remote } = sound.current;
             const serverSends = remote;
             if (!initial && fresh.length && on && !serverSends) {
-              await N.scheduleNotificationAsync({
-                content: {
-                  title: titles[feed.type],
-                  body: 'Open the staff inbox to review · ' + fresh.length,
-                  sound: 'default',
-                  data: { event: feed.type, outletId: o.id },
-                },
-                trigger: Platform.OS === 'android' ? { channelId: feed.type } : null,
-              });
+              await push.local(
+                feed.type,
+                o.id,
+                titles[feed.type],
+                'Open the staff inbox to review · ' + fresh.length,
+              );
             }
           }),
         );
@@ -244,9 +235,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     const active = AppState.addEventListener('change', (state) => {
       if (state === 'active') run();
     });
-    const receipt = N.addNotificationReceivedListener((n) => {
-      if (n.request.content.data?.event) run();
-    });
+    const receipt = push.onAlert(run);
     return () => {
       valid = false;
       runner.current = () => {};

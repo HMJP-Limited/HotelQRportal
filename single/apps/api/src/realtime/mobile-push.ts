@@ -1,3 +1,4 @@
+import { firebase, type FirebaseSender } from './firebase.js';
 import type { PrismaClient } from '@prisma/client';
 
 export type MobileEvent = 'placed' | 'ready' | 'payment';
@@ -8,7 +9,9 @@ export async function notifyMobile(
   outletId: string,
   event: MobileEvent,
   orderId?: string,
+  sender: Pick<FirebaseSender, 'send'> | undefined = firebase(),
 ) {
+  if (!sender) return;
   const outlet = await db.outlet.findUnique({
     where: { id: outletId },
     select: { propertyId: true },
@@ -36,7 +39,9 @@ export async function notifyMobile(
   const now = new Date();
   const sessions = await db.staffRefreshSession.findMany({
     where: {
-      mobilePushToken: { not: null },
+      mobilePushToken: { startsWith: 'fcm:' },
+      mobilePlatform: 'android',
+      mobileDeviceId: { not: null },
       revokedAt: null,
       expiresAt: { gt: now },
       idleUntil: { gt: now },
@@ -58,46 +63,25 @@ export async function notifyMobile(
   const targets = [
     ...new Set(sessions.flatMap((s) => (s.mobilePushToken ? [s.mobilePushToken] : []))),
   ];
-  for (let i = 0; i < targets.length; i += 100) {
-    const batch = targets.slice(i, i + 100);
-    const auth = process.env.EXPO_ACCESS_TOKEN;
-    const response = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(auth ? { Authorization: 'Bearer ' + auth } : {}),
-      },
-      body: JSON.stringify(
-        batch.map((to) => ({
-          to,
-          title:
-            event === 'payment'
-              ? 'Payment to verify'
-              : event === 'ready'
-                ? 'Ready for collection'
-                : 'New order',
-          body: 'Open HotelQR Staff to review your queue.',
-          sound: 'default',
-          channelId: event,
-          priority: 'high',
-          ttl: 120,
-          data: { event, outletId },
-        })),
-      ),
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!response.ok) throw new Error('Push delivery unavailable');
-    const result = (await response.json()) as {
-      data: { status: string; details?: { error?: string } }[];
-    };
-    const invalid = batch.filter(
-      (_, index) => result.data[index]?.details?.error === 'DeviceNotRegistered',
+  let failed = false;
+  for (let i = 0; i < targets.length; i += 8) {
+    const batch = targets.slice(i, i + 8);
+    const results = await Promise.allSettled(
+      batch.map((token) => sender.send(token.slice(4), { event, outletId })),
     );
+    const invalid = batch.filter((_, index) => {
+      const result = results[index];
+      if (result?.status !== 'fulfilled') {
+        failed = true;
+        return false;
+      }
+      return result.value === 'invalid';
+    });
     if (invalid.length)
       await db.staffRefreshSession.updateMany({
         where: { mobilePushToken: { in: invalid } },
         data: { mobilePushToken: null },
       });
-    if (result.data.some((t) => t.status === 'error')) throw new Error('Mobile alert rejected');
   }
+  if (failed) throw new Error('Mobile alert delivery failed');
 }

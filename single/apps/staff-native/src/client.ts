@@ -1,3 +1,4 @@
+import * as push from './push';
 import { QueueReads } from './mobile';
 import { intentKey, sameIntent, kitchenMatch } from './safety';
 import { io } from 'socket.io-client';
@@ -43,7 +44,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.0 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.1 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -119,6 +120,7 @@ export class Client {
     );
   }
   close() {
+    push.enable(false);
     if (this.closed) return;
     this.closed = true;
     const token = this.token;

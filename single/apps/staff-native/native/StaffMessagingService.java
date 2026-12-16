@@ -1,0 +1,73 @@
+package com.hotelqr.staffnative;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+import java.util.UUID;
+
+/** Data-only FCM messages allow a signed-out device to discard queued alerts. */
+public final class StaffMessagingService extends FirebaseMessagingService {
+    @Override public void onNewToken(String token) {
+        StaffPush.signal("staffTokenChanged");
+    }
+
+    @Override public void onMessageReceived(RemoteMessage message) {
+        if (!getSharedPreferences("staffAlerts", MODE_PRIVATE).getBoolean("enabled", false)) return;
+        String event = message.getData().get("event");
+        String outlet = message.getData().get("outletId");
+        if (event == null || outlet == null) return;
+        try {
+            UUID.fromString(outlet);
+        } catch (IllegalArgumentException ex) {
+            return;
+        }
+        String title;
+        switch (event) {
+            case "placed": title = "New order"; break;
+            case "payment": title = "Payment to verify"; break;
+            case "ready": title = "Ready for collection"; break;
+            default: return;
+        }
+        post(this, event, outlet, title, "Open HotelQR Staff to review your queue.");
+        StaffPush.signal("staffAlert");
+    }
+
+    static void channels(Context ctx) {
+        if (android.os.Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        String[][] channels = {{"placed", "New orders"}, {"ready", "Ready for collection"}, {"payment", "Payment review"}};
+        for (String[] row : channels) {
+            NotificationChannel channel = new NotificationChannel(row[0], row[1], NotificationManager.IMPORTANCE_HIGH);
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[]{0, 200, 100, 200});
+            manager.createNotificationChannel(channel);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    static void post(Context ctx, String kind, String outlet, String title, String body) {
+        NotificationManager manager = ctx.getSystemService(NotificationManager.class);
+        if (!manager.areNotificationsEnabled()) return;
+        channels(ctx);
+        int id = UUID.randomUUID().hashCode();
+        Intent intent = new Intent(ctx, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("staffEvent", kind).putExtra("staffOutlet", outlet)
+            .putExtra("staffTime", System.currentTimeMillis());
+        PendingIntent open = PendingIntent.getActivity(ctx, id, intent,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = android.os.Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(ctx, kind)
+            : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+        manager.notify(id, builder.setSmallIcon(R.drawable.staff_alert)
+            .setContentTitle(title).setContentText(body)
+            .setColor(0xff195545).setCategory(Notification.CATEGORY_EVENT)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(open).setAutoCancel(true).build());
+    }
+}

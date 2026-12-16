@@ -1,8 +1,7 @@
 export default {
   name: 'HotelQR Native',
   slug: 'hotelqr-native',
-  ...(process.env.EXPO_OWNER ? { owner: process.env.EXPO_OWNER } : {}),
-  version: '1.0.0',
+  version: '1.0.1',
   scheme: 'hotelqr-native',
   icon: '../../config/hotel/brand-assets/seal-icon.png',
   ios: {
@@ -11,6 +10,7 @@ export default {
     infoPlist: { NSFaceIDUsageDescription: 'Unlock HotelQR Native on your personal device.' },
   },
   android: {
+    versionCode: 2,
     allowBackup: false,
     blockedPermissions: [
       'android.permission.SYSTEM_ALERT_WINDOW',
@@ -22,7 +22,6 @@ export default {
       ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
       : {}),
   },
-  extra: process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {},
   plugins: [
     './native/with-hotel-printer.cjs',
     'expo-secure-store',
@@ -31,7 +30,7 @@ export default {
       'expo-image-picker',
       { photosPermission: 'Attach a delivery or product photo.', microphonePermission: false },
     ],
-    'expo-notifications',
+    './native/with-firebase.cjs',
     [
       'expo-camera',
       {

@@ -3,7 +3,7 @@ import { Page } from './src/Pages';
 import { Shift } from './src/Shift';
 import { StaffHeader, Profile, InboxSheet } from './src/StaffHeader';
 import { DestinationScanner } from './src/DestinationScanner';
-import * as Notifications from 'expo-notifications';
+import * as push from './src/push';
 import { LanguageProvider, useLanguage } from './src/locale';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
@@ -224,10 +224,10 @@ function Portal({ client: c }: { client: Client }) {
   const alerts = useAlerts(c, chosen, online && !!o && !locked, tick);
   useEffect(() => {
     if (locked || !o) return;
-    const handle = ({ notification }: Notifications.NotificationResponse) => {
-      const data = notification.request.content.data;
-      if (!data?.event || c.closed) return;
-      Notifications.clearLastNotificationResponse();
+    let valid = true;
+    const handle = async () => {
+      const data = await push.takeOpen();
+      if (!valid || !data?.event || c.closed || Date.now() - data.time > 8 * 3600000) return;
       const target = c.outlets.find((row) => row.id === data.outletId);
       if (data.outletId && !target) return;
       if (target && target.id !== o.id) {
@@ -246,10 +246,17 @@ function Portal({ client: c }: { client: Client }) {
         ]);
       } else open((current) => current || 'alerts');
     };
-    const listener = Notifications.addNotificationResponseReceivedListener(handle);
-    const last = Notifications.getLastNotificationResponse();
-    if (last && Date.now() - last.notification.date < 8 * 3600000) handle(last);
-    return () => listener.remove();
+    const check = () => void handle().catch(() => {});
+    const listener = push.onOpen(check);
+    const resumed = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    check();
+    return () => {
+      valid = false;
+      listener.remove();
+      resumed.remove();
+    };
   }, [c, locked, o?.id]);
   const refresh = () => {
     inc((v) => v + 1);
