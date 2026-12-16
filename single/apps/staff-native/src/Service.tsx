@@ -1,0 +1,359 @@
+import React, { useState } from 'react';
+import { View, Text, Alert, Linking } from 'react-native';
+import * as Picker from 'expo-image-picker';
+import { File } from 'expo-file-system';
+import { fetch as upload } from 'expo/fetch';
+import { Action } from './Action';
+import { s, Button, Field, Tabs, Choice, pretty, useFeed, useWork, red } from './ui';
+function Chat({ base }: { base: string }) {
+  const { data, status } = useFeed(base, 9000);
+  return (
+    <>
+      {status}
+      {data?.map((m: any) => (
+        <Text key={m.id} style={s.text}>
+          {m.body}
+        </Text>
+      ))}
+      <Action
+        path={base}
+        title="Send allergy message"
+        fields={[{ key: 'body', label: 'Message' }]}
+      />
+    </>
+  );
+}
+function Exception({ item, base }: { item: any; base: string }) {
+  const { o } = useWork();
+  const { data } = useFeed('/staff/outlet/' + o.id + '/replacement-items');
+  const [id, set] = useState('');
+  const sub = data?.find((r: any) => r.id === id);
+  return (
+    <>
+      <Action
+        path={base + '/delivery-exception'}
+        title="Record missing item"
+        fields={['reason']}
+        body={{ itemId: item.id, type: 'missing' }}
+      />
+      {data && <Choice label="Substitute" items={data} value={id} set={set} />}
+      {sub && (
+        <Action
+          title="Confirm substitution"
+          path={base + '/delivery-exception'}
+          warning={
+            'Check with guest · ' +
+            sub.name +
+            ' · Allergens ' +
+            (sub.allergenTags?.join(', ') || 'none listed')
+          }
+          body={{
+            itemId: item.id,
+            type: 'substituted',
+            substituteOutletMenuItemId: id,
+            allergenAcknowledgements: sub.allergenTags,
+          }}
+          fields={['reason']}
+        />
+      )}
+    </>
+  );
+}
+function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
+  const {
+    client,
+    access: { has },
+    refresh,
+  } = useWork();
+  const [chat, talk] = useState(false),
+    [issue, set] = useState('');
+  const root = '/staff/orders/' + t.id,
+    mine = t.claimedByStaff === client.user.id;
+  const location = t.room ?? t.table;
+  const full = has('kitchen', 'manager'),
+    items = has('kitchen', 'bar', 'manager');
+  async function proof() {
+    if (!(await Picker.requestCameraPermissionsAsync()).granted)
+      throw Error('Camera permission required');
+    const result = await Picker.launchCameraAsync({ quality: 0.6, mediaTypes: ['images'] });
+    if (result.canceled) return;
+    const file = new File(result.assets[0]!.uri);
+    const r = await client.api(root + '/delivery-proof/upload', {
+      sizeBytes: file.size,
+      contentType: file.type,
+    });
+    if (!r.uploadUrl.startsWith('https://')) throw Error('Invalid upload destination');
+    const response = await upload(r.uploadUrl, {
+      method: 'PUT',
+      headers: r.requiredHeaders,
+      body: file,
+      credentials: 'omit',
+    });
+    if (!response.ok) throw Error('Photo upload failed');
+    await client.api(root + '/delivery-proof/confirm', { proofId: r.proofId });
+    refresh();
+    Alert.alert('Delivery photo confirmed');
+  }
+  return (
+    <View style={s.card}>
+      <Text style={s.cap}>
+        {pretty(t.status)} ·{' '}
+        {t.room
+          ? 'Room ' + t.room.number
+          : t.table
+            ? 'Table ' + t.table.label
+            : t.locationLabel || 'Outlet pickup'}
+      </Text>
+      <Text style={s.h}>{t.number}</Text>
+      <Text style={s.small}>
+        {[t.placedAt || t.readyAt, location?.directions, t.notes].filter(Boolean).join(' · ')}
+      </Text>
+      {location?.mapUrl?.startsWith('https://') && (
+        <Button title="Directions" light onPress={() => Linking.openURL(location.mapUrl)} />
+      )}
+      {t.items.map((i: any) => {
+        const a = i.menuItemSnapshot || {},
+          station = i.outletMenuItem?.kitchenStation,
+          unavailable = !!i.outletMenuItem?.availability86s?.length;
+        return (
+          <View
+            key={i.id}
+            style={{ gap: 6, borderTopWidth: 1, borderColor: '#dce4dc', paddingTop: 10 }}
+          >
+            <Text style={s.text}>
+              {i.quantity} × {a.name} · {pretty(i.status)}
+            </Text>
+            <Text style={s.small}>
+              {[
+                station,
+                a.notes,
+                ...(a.modifiers || []).map(
+                  (m: any) => (m.qty || 1) + ' × ' + (m.name || m.optionName || m.optionId),
+                ),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+            {t.allergensEnabled !== false &&
+              !!(a.allergenTags?.length || a.allergenAcknowledgements?.length) && (
+                <Text style={[s.text, { color: red }]}>
+                  Allergens ·{' '}
+                  {[
+                    ...new Set([...(a.allergenTags || []), ...(a.allergenAcknowledgements || [])]),
+                  ].join(', ')}
+                </Text>
+              )}
+            {kitchen && items && (full || station === 'bar') && (
+              <View style={s.row}>
+                {['accepted', 'preparing'].includes(t.status) &&
+                  !['done', 'void'].includes(i.status) && (
+                    <Action
+                      title={i.status === 'preparing' ? 'Item done' : 'Start item'}
+                      path={root + '/items/' + i.id + '/status'}
+                      method="PATCH"
+                      body={{ status: i.status === 'preparing' ? 'done' : 'preparing' }}
+                    />
+                  )}
+                <Action
+                  title={unavailable ? 'Restore item' : 'Mark sold out'}
+                  path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
+                  method={unavailable ? 'DELETE' : 'POST'}
+                  fields={unavailable ? [] : ['reason']}
+                />
+              </View>
+            )}
+            {!kitchen && mine && has('runner', 'manager') && (
+              <>
+                <Button
+                  small
+                  light
+                  title="Item issue"
+                  onPress={() => set(issue === i.id ? '' : i.id)}
+                />
+                {issue === i.id && <Exception item={i} base={root} />}
+              </>
+            )}
+          </View>
+        );
+      })}
+      {kitchen ? (
+        <>
+          <View style={s.row}>
+            {full && t.status === 'placed' && (
+              <>
+                <Action title="Accept" path={root + '/accept'} />
+                <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
+              </>
+            )}
+            {full && ['accepted', 'preparing'].includes(t.status) && (
+              <Action
+                title={t.status === 'accepted' ? 'Start preparation' : 'Mark ready'}
+                method="PATCH"
+                path={root + '/status'}
+                body={{ status: t.status === 'accepted' ? 'preparing' : 'ready' }}
+              />
+            )}
+            {t.allergensEnabled !== false && (
+              <Button small title="Allergy chat" light onPress={() => talk(!chat)} />
+            )}
+            {['failed', 'dlq'].includes(t.printJob?.status) && (
+              <Action title="Retry print" path={root + '/print/retry'} />
+            )}
+          </View>
+          {chat && <Chat base={root + '/allergy-chat'} />}
+        </>
+      ) : (
+        <>
+          {!t.claimedByStaff && t.status === 'ready' && (
+            <Action title="Claim delivery" path={root + '/claim'} />
+          )}
+          {mine && ['ready', 'partial_void'].includes(t.status) && (
+            <Action title="On the way" path={root + '/out'} />
+          )}
+          {mine && t.status === 'out_for_delivery' && (
+            <>
+              {has('runner', 'manager') && (
+                <Button
+                  light
+                  title={
+                    t.deliveryProof?.status === 'confirmed'
+                      ? 'Photo confirmed'
+                      : 'Attach delivery photo'
+                  }
+                  disabled={t.deliveryProof?.status === 'confirmed'}
+                  onPress={proof}
+                />
+              )}
+              <Action
+                title="Mark delivered"
+                warning={'Confirm the guest received ' + t.number}
+                path={root + '/delivered'}
+              />
+            </>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+export function Service({ kitchen }: { kitchen: boolean }) {
+  const {
+      o,
+      access: { has },
+      client,
+    } = useWork(),
+    base = '/staff/outlet/' + o.id;
+  const [tab, set] = useState('all'),
+    [q, search] = useState(''),
+    [station, choose] = useState('all'),
+    [limit, more] = useState(15);
+  const requests = tab === 'requests';
+  const { data, status } = useFeed(
+    requests
+      ? '/staff/service-requests?outletId=' + o.id
+      : base + (kitchen ? '/kds' : '/ready-queue'),
+    15000,
+  );
+  const results = (data || []).filter(
+    (t: any) =>
+      (tab === 'all' ||
+        requests ||
+        t.status === tab ||
+        (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
+      (station === 'all' ||
+        t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
+      JSON.stringify(t).toLowerCase().includes(q.toLowerCase()),
+  );
+  return (
+    <>
+      <View style={s.card}>
+        <Tabs
+          items={
+            kitchen
+              ? { all: 'All tickets', placed: 'New', accepted: 'Accepted', preparing: 'Preparing' }
+              : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
+          }
+          value={tab}
+          set={set}
+        />
+        {kitchen && (
+          <Choice
+            label="Station"
+            value={station}
+            set={choose}
+            items={['all', 'hot', 'cold', 'pastry', 'general', 'bar'].map((id) => ({
+              id,
+              name: pretty(id),
+            }))}
+          />
+        )}
+        <Field
+          label="Search"
+          placeholder="Order, room, table or item"
+          value={q}
+          onChangeText={search}
+        />
+        {kitchen && (
+          <View style={s.row}>
+            {has('manager', 'property_admin') && (
+              <Action
+                title={o.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
+                path={base + '/pause'}
+                method={o.isAcceptingOrders ? 'POST' : 'DELETE'}
+                fields={o.isAcceptingOrders ? ['reason'] : []}
+                after={() => void client.access().catch(() => {})}
+              />
+            )}
+            {has('kitchen', 'manager', 'property_admin') && (
+              <>
+                <Action
+                  title="Override menu"
+                  path={base + '/daypart-override'}
+                  method="PATCH"
+                  fields={[
+                    {
+                      key: 'daypart',
+                      options: ['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'],
+                    },
+                    {
+                      key: 'expiresAt',
+                      label: 'Expires at (UTC)',
+                      initial: new Date(Date.now() + 3600000).toISOString(),
+                    },
+                  ]}
+                />
+                <Action title="Clear override" path={base + '/daypart-override'} method="DELETE" />
+              </>
+            )}
+          </View>
+        )}
+      </View>
+      {status}
+      <Text style={s.cap}>{results.length} matching</Text>
+      {results.slice(0, limit).map((t: any) =>
+        requests ? (
+          <View style={s.card} key={t.id}>
+            <Text style={s.h}>
+              {pretty(t.type)} · {t.locationLabel}
+            </Text>
+            <Text style={s.text}>
+              {t.quantity} {t.details} · {t.status}
+            </Text>
+            {(t.status === 'open' ||
+              (t.assignedStaffId === client.user.id && t.status === 'claimed')) && (
+              <Action
+                title={t.status === 'open' ? 'Claim request' : 'Complete service'}
+                path={
+                  '/staff/service-requests/' + t.id + (t.status === 'open' ? '/claim' : '/complete')
+                }
+              />
+            )}
+          </View>
+        ) : (
+          <Ticket ticket={t} kitchen={kitchen} key={t.id} />
+        ),
+      )}
+      {results.length > limit && <Button title="Show more" onPress={() => more(limit + 15)} />}
+    </>
+  );
+}

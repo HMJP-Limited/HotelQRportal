@@ -1,0 +1,447 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  TextInput,
+  ScrollView,
+  KeyboardAvoidingView,
+  Keyboard,
+  useWindowDimensions,
+  StyleSheet,
+} from 'react-native';
+import Svg, { G, Path, Rect, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import {
+  Mail,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+  ArrowRight,
+  ScanLine,
+  IdCard,
+} from 'lucide-react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import seal from '../../../config/hotel/brand-assets/seal-icon.png';
+import { Client, Failure, message, send } from './client';
+import { s, ink, muted, cream, green, gold, line, Button, Sheet } from './ui';
+
+function Palm({ x, y, scale }: { x: number; y: number; scale: number }) {
+  return (
+    <G
+      transform={'translate(' + x + ' ' + y + ') scale(' + scale + ' ' + Math.abs(scale) + ')'}
+      fill="#0b302d"
+    >
+      <Path d="M-23 157 Q-27 56 1 -2 Q-19 60 -12 157 Z" />
+      {[-92, -63, -35, -6, 25, 55, 82, 112, 140, 170, 199].map((r, i) => (
+        <G key={r} rotation={r}>
+          <Path d={'M0 0 Q38 -46 ' + (72 + (i % 3) * 9) + ' -7 Q33 -25 0 0'} />
+          {Array.from({ length: 13 }, (_, j) => (
+            <Path key={j} d={'M' + j * 5 + ' ' + -j * (13 - j) * 0.46 + ' l12 14 -6 -15 Z'} />
+          ))}
+        </G>
+      ))}
+    </G>
+  );
+}
+function Courtyard() {
+  return (
+    <Svg
+      width="100%"
+      height="100%"
+      viewBox="0 0 390 244"
+      preserveAspectRatio="none"
+      style={StyleSheet.absoluteFill}
+    >
+      <Defs>
+        <LinearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop offset="0" stopColor="#0d312f" />
+          <Stop offset="0.54" stopColor="#28594c" />
+          <Stop offset="0.86" stopColor="#99a679" />
+        </LinearGradient>
+      </Defs>
+      <Rect height={244} width={390} fill="url(#sky)" />
+      <Circle cx={263} cy={141} r={38} fill="#efcf83" opacity={0.13} />
+      <Circle cx={263} cy={141} r={28} fill="#f3d996" />
+      <Path d="M0 163 Q50 120 135 158 T300 149 Q360 130 390 146 V244 H0Z" fill="#507661" />
+      <Path d="M0 168 Q62 135 145 171 T305 158 L390 155V244H0Z" fill="#345f51" />
+      <G stroke="#173f36" strokeWidth="1.5" fill="none">
+        <Path d="M202 127q7 -2 9 3q2 -5 9 -5 M227 114q4 -1 6 2q2 -3 6 -4" />
+      </G>
+      <G fill="#153e37">
+        <Path d="M0 126 H86 L127 101 L169 126 H195 V185H0Z" />
+        <Rect x={0} y={128} width={193} height={1} fill="#d0bb7e" />
+        {Array.from({ length: 8 }, (_, i) => (
+          <G key={i} x={i * 24 + 2} y={137}>
+            <Path d="M0 44V12a10 10 0 0 1 20 0v32" fill="#b9ac74" />
+            <Path d="M2 44V13a9 9 0 0 1 18 0v31" fill="#4a7158" />
+            <Path d="M12 43V26" stroke="#fdd283" strokeWidth={3} />
+          </G>
+        ))}
+      </G>
+      <Path d="M0 178H390V244H0Z" fill="#24584e" />
+      <Path
+        d="M0 180H390M84 190H174 M234 183H288 M249 187H280 M229 190H272 M247 194H284 M242 200H267 M240 205H280 M232 211H287 M96 198H170 M36 210H90"
+        stroke="#e1c98b"
+        strokeWidth={1}
+        opacity={0.6}
+      />
+      <Palm x={303} y={138} scale={0.31} />
+      <Palm x={338} y={128} scale={-0.52} />
+      <Palm x={16} y={126} scale={0.7} />
+      <Palm x={380} y={118} scale={-0.78} />
+      <Path
+        d="M0 153Q49 175 90 182L121 235H0Z M390 129Q374 168 317 177L283 238H390Z"
+        fill="#0b302d"
+      />
+    </Svg>
+  );
+}
+export function SignIn({ start }: { start: (c: Client) => void }) {
+  const [badge, mode] = useState(false),
+    [id, set] = useState(''),
+    [secret, password] = useState(''),
+    [mfa, code] = useState(''),
+    [error, fail] = useState('');
+  const [reveal, show] = useState(false),
+    [verify, step] = useState(false),
+    [enroll, enrol] = useState(''),
+    [scan, camera] = useState(false),
+    [permission, ask] = useCameraPermissions();
+  const [recovery, save] = useState<{ client: Client; codes: string[] }>();
+  const [badgeEnabled, enable] = useState(false);
+  const [typing, setTyping] = useState(Keyboard.isVisible());
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  const passwordField = useRef<TextInput>(null);
+  const { width, height } = useWindowDimensions();
+  useEffect(() => {
+    void send('/auth/sso/status')
+      .then((r) => enable(r.badgeEnabled === true))
+      .catch(() => {});
+  }, []);
+  const credentials = { email: id.trim(), password: secret };
+  const reset = () => {
+    code('');
+    fail('');
+    enrol('');
+    step(false);
+    show(false);
+  };
+  async function login() {
+    Keyboard.dismiss();
+    fail('');
+    let client: Client | undefined;
+    try {
+      const result = await send(
+        enroll ? '/auth/mfa/confirm' : badge ? '/auth/badge/login' : '/auth/login',
+        '',
+        enroll
+          ? { ...credentials, code: mfa.trim() }
+          : {
+              ...(badge ? { credential: id.trim(), pin: secret } : credentials),
+              ...(mfa ? { mfaCode: mfa.trim() } : {}),
+            },
+      );
+      if (result.enrollment) {
+        enrol(result.enrollment.secret);
+        step(true);
+        return;
+      }
+      client = new Client(result);
+      await client.clock();
+      await client.access();
+      if (!client.outlets.length)
+        throw Error('No assigned service outlets. Ask your hotel administrator.');
+      if (result.recoveryCodes?.length) save({ client, codes: result.recoveryCodes });
+      else start(client);
+    } catch (e) {
+      client?.close();
+      if (e instanceof Failure && e.code === 'MFA_REQUIRED') {
+        if (verify) fail(message(e));
+        step(true);
+        return;
+      }
+      if (!badge && e instanceof Failure && e.code === 'MFA_ENROLLMENT_REQUIRED') {
+        const r = await send('/auth/mfa/enroll', '', credentials);
+        enrol(r.secret);
+        step(true);
+        return;
+      }
+      fail(message(e));
+    }
+  }
+  const header = Math.max(218, Math.min(330, height * 0.34));
+  return (
+    <KeyboardAvoidingView behavior="padding" style={s.fill}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1, backgroundColor: '#0d312f' }}
+      >
+        <View
+          style={{
+            display: typing ? 'none' : 'flex',
+            height: header,
+            alignSelf: 'center',
+            width: '100%',
+            maxWidth: 590,
+          }}
+        >
+          <Courtyard />
+          <View style={[s.row, { paddingHorizontal: 21, paddingTop: 20, gap: 11 }]}>
+            <Image
+              source={seal}
+              style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: cream }}
+            />
+            <View style={s.fill}>
+              <Text
+                style={{
+                  fontSize: width < 360 ? 15 : 18,
+                  fontFamily: 'Bold',
+                  color: 'white',
+                  letterSpacing: -0.6,
+                }}
+              >
+                Ternopil Dew
+              </Text>
+              <Text style={[s.cap, { color: gold, letterSpacing: 2.4 }]}>Hotel & Suite</Text>
+            </View>
+            <Text
+              style={{
+                fontSize: 10,
+                fontFamily: 'Bold',
+                letterSpacing: 1.6,
+                color: '#f7e5b7',
+                borderRadius: 18,
+                borderWidth: 1,
+                backgroundColor: '#12382f',
+                borderColor: '#9ea88a',
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+              }}
+            >
+              STAFF
+            </Text>
+          </View>
+        </View>
+        <View
+          style={{
+            flex: 1,
+            borderTopLeftRadius: 30,
+            borderTopRightRadius: 30,
+            paddingHorizontal: 23,
+            paddingTop: typing ? 14 : 25,
+            paddingBottom: 16,
+            backgroundColor: cream,
+            marginTop: typing ? 0 : -33,
+          }}
+        >
+          <View
+            style={{ maxWidth: 470, alignSelf: 'center', width: '100%', gap: typing ? 10 : 15 }}
+          >
+            <Text style={[s.title, { fontSize: typing ? 21 : 28 }]}>
+              {recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in'}
+            </Text>
+            {recovery ? (
+              <>
+                <Text style={s.text}>
+                  Keep these single-use codes in a safe place before continuing.
+                </Text>
+                <Text selectable style={s.text}>
+                  {recovery.codes.join('\n')}
+                </Text>
+                <Button title="Continue" onPress={() => start(recovery.client)} />
+              </>
+            ) : (
+              <>
+                {verify ? (
+                  <>
+                    {!!enroll && (
+                      <>
+                        <Text style={s.text}>Enter this setup key in your authenticator.</Text>
+                        <Text selectable style={s.h}>
+                          {enroll}
+                        </Text>
+                      </>
+                    )}
+                    <Text style={s.small}>Enter your authenticator or recovery code.</Text>
+                    <TextInput
+                      style={s.input}
+                      value={mfa}
+                      placeholder="Verification code"
+                      onChangeText={code}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="one-time-code"
+                    />
+                  </>
+                ) : (
+                  <>
+                    {badgeEnabled && (
+                      <View
+                        style={{
+                          padding: 4,
+                          borderRadius: 16,
+                          backgroundColor: '#e8e7dc',
+                          flexDirection: 'row',
+                        }}
+                      >
+                        {[false, true].map((b) => (
+                          <Pressable
+                            accessibilityRole="tab"
+                            accessibilityState={{ selected: b === badge }}
+                            key={String(b)}
+                            style={[
+                              s.row,
+                              {
+                                flex: 1,
+                                borderRadius: 13,
+                                minHeight: 42,
+                                justifyContent: 'center',
+                                backgroundColor: b === badge ? '#fffdf8' : 'transparent',
+                                elevation: b === badge ? 1 : 0,
+                                gap: 7,
+                              },
+                            ]}
+                            onPress={() => {
+                              if (b === badge) return;
+                              mode(b);
+                              reset();
+                              set('');
+                              password('');
+                            }}
+                          >
+                            {b ? (
+                              <IdCard size={18} color={b === badge ? green : muted} />
+                            ) : (
+                              <Mail size={17} color={b === badge ? green : muted} />
+                            )}
+                            <Text
+                              style={[
+                                s.text,
+                                {
+                                  color: b === badge ? green : muted,
+                                  fontFamily: b === badge ? 'Bold' : 'Semi',
+                                  fontSize: 13,
+                                },
+                              ]}
+                            >
+                              {b ? 'Badge & PIN' : 'Email'}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    )}
+                    <View style={{ gap: 6 }}>
+                      <Text style={s.text}>{badge ? 'Staff badge' : 'Work email'}</Text>
+                      <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
+                        <TextInput
+                          accessibilityLabel={badge ? 'Badge credential' : 'Work email'}
+                          style={[s.fill, s.text, { minHeight: 50 }]}
+                          value={id}
+                          returnKeyType="next"
+                          onSubmitEditing={() => passwordField.current?.focus()}
+                          submitBehavior="submit"
+                          autoComplete={badge ? 'off' : 'email'}
+                          onChangeText={set}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          placeholderTextColor={muted}
+                          placeholder={badge ? 'Scan or type your code' : 'name@hotel.com'}
+                          keyboardType={badge ? 'default' : 'email-address'}
+                        />
+                        {badge && (
+                          <Pressable
+                            accessibilityLabel="Scan badge"
+                            hitSlop={10}
+                            onPress={async () => {
+                              if (permission?.granted || (await ask()).granted) camera(true);
+                              else fail('Allow camera access to scan a badge.');
+                            }}
+                          >
+                            <ScanLine color={green} />
+                          </Pressable>
+                        )}
+                      </View>
+                    </View>
+                    <View style={{ gap: 6 }}>
+                      <Text style={s.text}>{badge ? 'PIN' : 'Password'}</Text>
+                      <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
+                        <KeyRound size={17} color={muted} />
+                        <TextInput
+                          ref={passwordField}
+                          returnKeyType="done"
+                          onSubmitEditing={() => Keyboard.dismiss()}
+                          accessibilityLabel={badge ? 'PIN' : 'Password'}
+                          style={[s.fill, s.text, { minHeight: 50 }]}
+                          placeholderTextColor={muted}
+                          placeholder={badge ? 'Enter PIN' : 'Enter password'}
+                          value={secret}
+                          autoComplete={badge ? 'off' : 'current-password'}
+                          secureTextEntry={!reveal}
+                          keyboardType={badge ? 'number-pad' : 'default'}
+                          onChangeText={password}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                        />
+                        <Pressable
+                          hitSlop={11}
+                          accessibilityLabel={reveal ? 'Hide password' : 'Show password'}
+                          onPress={() => show(!reveal)}
+                        >
+                          {reveal ? (
+                            <EyeOff size={19} color={green} />
+                          ) : (
+                            <Eye size={19} color={green} />
+                          )}
+                        </Pressable>
+                      </View>
+                    </View>
+                  </>
+                )}
+                {!!error && (
+                  <Text accessibilityRole="alert" style={[s.text, { color: '#a33628' }]}>
+                    {error}
+                  </Text>
+                )}
+                <Button
+                  title={verify ? 'Verify' : 'Sign in'}
+                  icon={<ArrowRight color="white" size={18} />}
+                  disabled={!id.trim() || !secret || (verify && !mfa)}
+                  onPress={login}
+                />
+                {verify && <Button title="Back to sign in" light onPress={reset} />}
+              </>
+            )}
+            <View style={[s.row, { justifyContent: 'center', paddingTop: 4 }]}>
+              <View style={[s.fill, { height: 1, backgroundColor: line }]} />
+              <ShieldCheck size={15} color={green} />
+              <Text style={[s.small, { color: ink }]}>Secure staff access</Text>
+              <View style={[s.fill, { height: 1, backgroundColor: line }]} />
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+      {scan && (
+        <Sheet title="Scan staff badge" close={() => camera(false)}>
+          <CameraView
+            style={{ height: 330 }}
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => {
+              camera(false);
+              if (data.startsWith('hqr_badge_v1_')) set(data);
+              else fail('Scan a valid hotel staff badge.');
+            }}
+          />
+        </Sheet>
+      )}
+    </KeyboardAvoidingView>
+  );
+}

@@ -1,0 +1,375 @@
+import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
+import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ScrollView,
+  Modal,
+  KeyboardAvoidingView,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  type TextInputProps,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { X, Check, ChevronDown, Printer, Share2 } from 'lucide-react-native';
+import { type Client, message, orders } from './client';
+import type { Outlet, scope } from './policy';
+export const green = '#2d624f',
+  ink = '#233c34',
+  muted = '#596e63',
+  cream = '#f4f1e8',
+  line = '#e7e4da',
+  gold = '#e6d39b',
+  red = '#a33628';
+export const s = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    flexWrap: 'wrap',
+    alignContent: 'center',
+  },
+  col: { gap: 12 },
+  fill: { flex: 1, minWidth: 0 },
+  card: {
+    borderRadius: 18,
+    backgroundColor: '#fffdf8',
+    padding: 16,
+    borderWidth: 1,
+    borderColor: line,
+    gap: 11,
+  },
+  text: { fontFamily: 'Semi', fontSize: 14, color: ink, lineHeight: 21 },
+  h: { fontFamily: 'Bold', fontSize: 18, color: ink, letterSpacing: -0.55 },
+  title: { fontFamily: 'Bold', fontSize: 26, color: ink, letterSpacing: -1 },
+  small: { fontFamily: 'Semi', fontSize: 12, color: muted, lineHeight: 18 },
+  cap: {
+    fontFamily: 'Bold',
+    fontSize: 10,
+    color: green,
+    letterSpacing: 1.55,
+    textTransform: 'uppercase',
+  },
+  input: {
+    fontFamily: 'Semi',
+    backgroundColor: '#fffdf8',
+    borderColor: '#dcded3',
+    borderWidth: 1,
+    minHeight: 48,
+    paddingHorizontal: 13,
+    borderRadius: 12,
+    fontSize: 15,
+    color: ink,
+  },
+  btn: {
+    minHeight: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 13,
+    flexDirection: 'row',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    gap: 7,
+  },
+});
+export const money = (v: any, c = 'NGN') =>
+  new Intl.NumberFormat('en-NG', { style: 'currency', currency: c }).format(Number(v) / 100);
+export const name = (r: any) =>
+  r?.nameI18n?.en || r?.name || r?.label || r?.number || r?.title || r?.type || r?.id;
+export const pretty = (v: any) =>
+  String(v ?? '')
+    .replaceAll('_', ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/^./, (v) => v.toUpperCase());
+export function Button({
+  title,
+  onPress,
+  light,
+  danger,
+  disabled,
+  icon,
+  flex,
+  small,
+}: {
+  title: string;
+  onPress: () => unknown;
+  light?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  icon?: React.ReactNode;
+  flex?: boolean;
+  small?: boolean;
+}) {
+  const [busy, wait] = useState(false);
+  const lock = useRef(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      disabled={disabled || busy}
+      style={({ pressed }) => [
+        s.btn,
+        flex && { flexGrow: 1 },
+        small && { paddingHorizontal: 11, minHeight: 38, paddingVertical: 7 },
+        {
+          backgroundColor: light ? (danger ? '#faece9' : '#eaf1eb') : danger ? red : green,
+          opacity: disabled ? 0.48 : pressed ? 0.72 : 1,
+        },
+      ]}
+      onPress={async () => {
+        if (lock.current) return;
+        lock.current = true;
+        wait(true);
+        try {
+          await onPress();
+        } catch (e) {
+          Alert.alert('Please check', message(e));
+        } finally {
+          wait(false);
+          lock.current = false;
+        }
+      }}
+    >
+      {busy ? <ActivityIndicator color={light ? green : 'white'} /> : icon}
+      <Text
+        style={{
+          fontFamily: 'Bold',
+          fontSize: small ? 12 : 14,
+          color: light ? (danger ? red : green) : 'white',
+          flexShrink: 1,
+          textAlign: 'center',
+        }}
+      >
+        {title}
+      </Text>
+    </Pressable>
+  );
+}
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={s.small}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholderTextColor={muted}
+        style={s.input}
+        {...props}
+      />
+    </View>
+  );
+}
+export function Sheet({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Modal visible animationType="slide" transparent onRequestClose={close}>
+      <KeyboardAvoidingView
+        behavior="padding"
+        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#06251d88' }}
+      >
+        <SafeAreaView
+          edges={['bottom']}
+          style={{
+            backgroundColor: '#fffdf8',
+            borderTopLeftRadius: 24,
+            borderTopRightRadius: 24,
+            maxHeight: '92%',
+            width: '100%',
+            maxWidth: 720,
+            alignSelf: 'center',
+          }}
+        >
+          <View style={[s.row, { padding: 16 }]}>
+            <View style={s.fill}>
+              {title === 'Workspaces' && <Text style={s.cap}>HotelQR staff</Text>}
+              <Text style={title === 'Workspaces' ? s.title : s.h}>{title}</Text>
+            </View>
+            <Pressable accessibilityLabel="Close" hitSlop={12} onPress={close}>
+              <X size={25} color={ink} />
+            </Pressable>
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
+          >
+            {children}
+          </ScrollView>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+export function Choice({
+  label,
+  items,
+  value,
+  set,
+}: {
+  label: string;
+  items: any[];
+  value: string;
+  set: (id: string) => void;
+}) {
+  const [open, show] = useState(false),
+    [q, search] = useState('');
+  const current = items.find((r) => r.id === value);
+  return (
+    <View style={{ gap: 5 }}>
+      <Text style={s.small}>{label}</Text>
+      <Pressable
+        onPress={() => {
+          search('');
+          show(true);
+        }}
+        accessibilityRole="button"
+        style={[s.input, s.row]}
+      >
+        <Text style={[s.text, s.fill]}>{name(current) || 'Choose…'}</Text>
+        <ChevronDown size={17} color={green} />
+      </Pressable>
+      {open && (
+        <Sheet title={label} close={() => show(false)}>
+          {items.length > 8 && <Field label="Search" value={q} onChangeText={search} />}
+          {items
+            .filter((r) => String(name(r)).toLowerCase().includes(q.toLowerCase()))
+            .map((r) => (
+              <Pressable
+                key={r.id}
+                onPress={() => {
+                  show(false);
+                  set(r.id);
+                }}
+                style={[s.row, s.input]}
+              >
+                <Text style={[s.fill, s.text]}>{name(r)}</Text>
+                {r.id === value && <Check size={18} color={green} />}
+              </Pressable>
+            ))}
+        </Sheet>
+      )}
+    </View>
+  );
+}
+export function Tabs({
+  items,
+  value,
+  set,
+}: {
+  items: Record<string, string>;
+  value: string;
+  set: (id: string) => void;
+}) {
+  return (
+    <View style={s.row}>
+      {Object.entries(items).map(([v, t]) => (
+        <Button small key={v} title={t} light={v !== value} onPress={() => set(v)} />
+      ))}
+    </View>
+  );
+}
+type Context = {
+  client: Client;
+  o: Outlet;
+  access: ReturnType<typeof scope>;
+  online: boolean;
+  go: (path: string) => void;
+  tick: number;
+  refresh: () => void;
+  dirty: (v: boolean) => void;
+  setBasket: (value: { count: number; amount: string; open?: () => void }) => void;
+  selectOutlet: () => void;
+};
+export const Workspace = createContext<Context>(null!);
+export const useWork = () => useContext(Workspace);
+export function useFeed(path: string, interval = 0) {
+  const { client, online, tick } = useWork();
+  const [state, set] = useState<{ path: string; data?: any; error?: string }>({ path });
+  useEffect(() => {
+    if (!path || !online) return;
+    let valid = true,
+      pending = false;
+    const update = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const data = await client.api(path);
+        if (valid) set({ path, data });
+      } catch (e) {
+        if (valid) set({ path, error: message(e) });
+      } finally {
+        pending = false;
+      }
+    };
+    void update();
+    const timer = interval ? setInterval(update, interval) : undefined;
+    return () => {
+      valid = false;
+      clearInterval(timer);
+    };
+  }, [client, path, online, tick, interval]);
+  const data =
+    (state.path === path ? state.data : undefined) ??
+    (!online ? client.menus.get(path) : undefined);
+  const error = !online ? 'Offline · Showing saved data' : state.path === path ? state.error : null;
+  return {
+    data,
+    status: error ? (
+      <Text style={[s.text, { color: red }]}>{error}</Text>
+    ) : data == null && path ? (
+      <View style={[s.card, { height: 92 }]} accessibilityLabel="Loading">
+        <View style={{ height: 15, width: '40%', backgroundColor: line, borderRadius: 8 }} />
+        <View style={{ height: 13, width: '70%', backgroundColor: cream, borderRadius: 7 }} />
+      </View>
+    ) : null,
+  };
+}
+export function Documents({ reference }: { reference: string }) {
+  const { client, o } = useWork();
+  const url = orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(reference);
+  const { data } = useFeed('/staff/outlets/' + o.id + '/equipment');
+  return (
+    <View style={s.row}>
+      <Button
+        light
+        icon={<Printer color={green} size={16} />}
+        title="Print"
+        onPress={() => client.document(url)}
+      />
+      <Button
+        light
+        icon={<Share2 color={green} size={16} />}
+        title="Share PDF"
+        onPress={() => client.document(url, true)}
+      />
+      {data?.counter && <Counter reference={reference} />}
+    </View>
+  );
+}
+import { randomUUID } from 'expo-crypto';
+function Counter({ reference }: { reference: string }) {
+  const { client, o } = useWork();
+  const [id, set] = useState(randomUUID);
+  return (
+    <Button
+      title="Counter printer"
+      onPress={async () => {
+        await client.api('/staff/outlets/' + o.id + '/equipment/receipt', {
+          reference,
+          requestId: id,
+        });
+        set(randomUUID());
+        Alert.alert('Print requested');
+      }}
+    />
+  );
+}
