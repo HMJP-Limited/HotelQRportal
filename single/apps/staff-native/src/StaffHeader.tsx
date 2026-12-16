@@ -1,0 +1,513 @@
+import * as SecureStore from 'expo-secure-store';
+import { Linking } from 'react-native';
+import { Vibrate } from 'lucide-react-native';
+import { feedback } from './feedback';
+import React, { useState } from 'react';
+import { Alert, NativeModules, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  ArrowUpRight,
+  Bell,
+  BellOff,
+  BellRing,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  Fingerprint,
+  Inbox,
+  LogOut,
+  Menu,
+  PackageCheck,
+  Printer,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Tablet,
+  Utensils,
+  Wallet,
+} from 'lucide-react-native';
+import { STAFF_ACCESS_GROUPS } from '../../../packages/contracts/src/staff-permissions';
+import { useLanguage, languages } from './locale';
+import { message } from './client';
+import { type Alerts } from './alerts';
+import { titles, type Entry } from './inbox';
+import { useWork, Button, Choice, Sheet, green, ink, muted, line, gold, name, s } from './ui';
+
+const css = StyleSheet.create({
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    minHeight: 65,
+    backgroundColor: '#fffdf8',
+    borderBottomWidth: 1,
+    borderColor: line,
+  },
+  tap: { width: 44, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  avatar: {
+    borderRadius: 24,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: green,
+    borderWidth: 2,
+    borderColor: '#d8e6d9',
+  },
+  badge: {
+    position: 'absolute',
+    top: 1,
+    right: 1,
+    paddingHorizontal: 4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 12,
+    backgroundColor: '#b7342f',
+    borderColor: '#fffdf8',
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#28775c' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  group: {
+    backgroundColor: '#fffdf8',
+    borderWidth: 1,
+    borderColor: line,
+    borderRadius: 18,
+    padding: 12,
+    gap: 6,
+  },
+  chip: { backgroundColor: '#eaf1eb', padding: 10, borderRadius: 13 },
+  hero: { backgroundColor: '#123d34', borderRadius: 21, padding: 18, gap: 15 },
+});
+const opacity = ({ pressed }: { pressed: boolean }) => ({ opacity: pressed ? 0.62 : 1 });
+function Avatar({ large = false }) {
+  const { client } = useWork();
+  const initials = client.user.name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => Array.from(p)[0])
+    .join('')
+    .toUpperCase();
+  return (
+    <View
+      style={[
+        css.avatar,
+        large && {
+          height: 56,
+          width: 56,
+          borderRadius: 28,
+          backgroundColor: gold,
+          borderColor: '#f6e5bb',
+        },
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ fontFamily: 'Bold', fontSize: large ? 19 : 12, color: large ? ink : 'white' }}
+      >
+        {initials}
+      </Text>
+    </View>
+  );
+}
+type Open = (modal: string) => void;
+export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
+  const { o, go, online, access } = useWork();
+  const { t } = useLanguage();
+  const scan = access.pages.some((p) => p.to === '/assisted-orders');
+  return (
+    <View style={css.head}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('All pages')}
+        style={(state) => [css.tap, opacity(state)]}
+        onPress={() => go('/more')}
+      >
+        <Menu size={22} color={ink} />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('Select outlet') + ', ' + name(o)}
+        style={(state) => [s.fill, { justifyContent: 'center', minHeight: 50 }, opacity(state)]}
+        onPress={() => open('outlets')}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Text
+            style={[
+              s.text,
+              { flexShrink: 1, fontSize: 16, fontFamily: 'Bold', letterSpacing: -0.45 },
+            ]}
+            numberOfLines={1}
+          >
+            {name(o)}
+          </Text>
+          <ChevronDown size={15} color={green} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <View
+            style={[css.dot, (!online || !o.isAcceptingOrders) && { backgroundColor: '#ad6419' }]}
+          />
+          <Text numberOfLines={1} style={[s.small, { flexShrink: 1, fontSize: 11 }]}>
+            {t(!online ? 'Offline' : o.isAcceptingOrders ? 'Online' : 'Orders paused')}
+          </Text>
+        </View>
+      </Pressable>
+      {scan && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Scan QR')}
+          style={(state) => [css.tap, opacity(state)]}
+          onPress={() => open('scan')}
+        >
+          <View style={[css.chip, { padding: 8 }]}>
+            <QrCode size={21} color={green} />
+          </View>
+        </Pressable>
+      )}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('Notifications') + ', ' + unread + ' ' + t('unread')}
+        style={(state) => [css.tap, opacity(state)]}
+        onPress={() => open('alerts')}
+      >
+        <Bell size={22} color={ink} />
+        {unread > 0 && (
+          <View style={css.badge}>
+            <Text
+              style={{ fontFamily: 'Bold', fontSize: 10, color: 'white' }}
+              maxFontSizeMultiplier={1.2}
+            >
+              {unread > 99 ? '99+' : unread}
+            </Text>
+          </View>
+        )}
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t('My profile')}
+        style={(state) => [css.tap, opacity(state)]}
+        onPress={() => open('profile')}
+      >
+        <Avatar />
+      </Pressable>
+    </View>
+  );
+}
+
+function Setting({
+  title,
+  value,
+  toggle,
+  icon: Icon,
+  disabled = false,
+}: {
+  title: string;
+  value: boolean;
+  toggle: () => Promise<void>;
+  icon: typeof Bell;
+  disabled?: boolean;
+}) {
+  const { t } = useLanguage();
+  return (
+    <View style={css.row}>
+      <Icon size={20} color={green} />
+      <Text style={[s.text, s.fill]}>{t(title)}</Text>
+      <Switch
+        accessibilityLabel={t(title)}
+        disabled={disabled}
+        trackColor={{ true: green }}
+        value={value}
+        onValueChange={() => void toggle().catch((e) => Alert.alert(message(e)))}
+      />
+    </View>
+  );
+}
+function Sound({ alerts: a }: { alerts: Alerts }) {
+  const { t } = useLanguage();
+  return (
+    <View>
+      <Setting
+        title="Order alerts"
+        icon={a.on ? BellRing : BellOff}
+        value={a.on}
+        toggle={a.toggle}
+        disabled={a.changing}
+      />
+      <Text style={s.small}>
+        {t(
+          a.on
+            ? a.remote
+              ? 'Push enabled'
+              : 'Sound while the app is open'
+            : 'Sound off · Inbox still updates',
+        )}
+      </Text>
+    </View>
+  );
+}
+function Row({
+  title,
+  icon: Icon,
+  press,
+  detail,
+}: {
+  title: string;
+  icon: typeof Menu;
+  press: () => void;
+  detail?: string;
+}) {
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      style={(state) => [css.row, opacity(state)]}
+      accessibilityRole="button"
+      onPress={press}
+    >
+      <Icon size={20} color={green} />
+      <View style={s.fill}>
+        <Text style={s.text}>{t(title)}</Text>
+        {!!detail && <Text style={s.small}>{detail}</Text>}
+      </View>
+      <ChevronRight size={17} color={muted} />
+    </Pressable>
+  );
+}
+export function Profile({
+  open,
+  alerts,
+  initial,
+  stations,
+  save,
+  lock,
+  toggleLock,
+  signOut,
+}: {
+  open: Open;
+  alerts: Alerts;
+  initial: string;
+  stations: { id: string; name: string }[];
+  save: (id: string) => void;
+  lock: boolean;
+  toggleLock: () => Promise<void>;
+  signOut: () => void;
+}) {
+  const { client, access, o, go } = useWork();
+  const { t, locale, change } = useLanguage();
+  const key = 'feedback.' + client.user.id;
+  const [vibrate, toggle] = useState(() => SecureStore.getItem(key) !== 'off');
+  const roles = [
+    ...new Set(
+      access.roles.map(
+        (r) =>
+          STAFF_ACCESS_GROUPS.find((g) => g.role === r.role)?.name ?? r.role.replaceAll('_', ' '),
+      ),
+    ),
+  ];
+  return (
+    <Sheet title="My profile" close={() => open('')}>
+      <View style={css.hero}>
+        <View style={css.row}>
+          <Avatar large />
+          <View style={s.fill}>
+            <Text style={[s.h, { color: 'white' }]}>{client.user.name}</Text>
+            <Text selectable style={[s.small, { color: '#d0e4d7' }]}>
+              {client.user.email}
+            </Text>
+          </View>
+        </View>
+        <View style={[s.row, { borderTopWidth: 1, borderColor: '#3c6057', paddingTop: 13 }]}>
+          {roles.map((role) => (
+            <Text key={role} style={[s.small, { color: gold, fontFamily: 'Bold' }]}>
+              {t(role)}
+            </Text>
+          ))}
+          <Text style={[s.small, { color: '#f5fbf7' }]}>{name(o)}</Text>
+        </View>
+      </View>
+      <View style={css.group}>
+        <Row title="Change outlet" icon={Store} detail={name(o)} press={() => open('outlets')} />
+        <Row title="My account security" icon={ShieldCheck} press={() => go('/security')} />
+        <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
+      </View>
+      <Text style={s.cap}>{t('Preferences')}</Text>
+      <View style={[css.group, { gap: 14 }]}>
+        <Choice label="Open after sign-in" value={initial} set={save} items={stations} />
+        <Choice label="Language" items={languages} value={locale} set={change} />
+        {alerts.supported && <Sound alerts={alerts} />}
+        <Setting
+          title="Vibration feedback"
+          icon={Vibrate}
+          value={vibrate}
+          toggle={async () => {
+            SecureStore.setItem(key, vibrate ? 'off' : 'on');
+            toggle(!vibrate);
+            if (!vibrate) feedback(client.user.id);
+          }}
+        />
+        <Row title="Notification settings" icon={Bell} press={() => void Linking.openSettings()} />
+      </View>
+      {!!NativeModules.HotelPrinter && (
+        <View style={css.group}>
+          <Row
+            icon={Printer}
+            title="Printer settings"
+            press={() => NativeModules.HotelPrinter.settings()}
+          />
+          <Row
+            icon={Tablet}
+            title="Pin or unpin this app"
+            press={() => NativeModules.HotelPrinter.kiosk()}
+          />
+        </View>
+      )}
+      <Button
+        danger
+        light
+        title="Sign out"
+        icon={<LogOut color="#a33628" size={17} />}
+        onPress={signOut}
+      />
+    </Sheet>
+  );
+}
+
+export function InboxSheet({
+  alerts: a,
+  close,
+  visit,
+}: {
+  alerts: Alerts;
+  close: () => void;
+  visit: (path: string, number: string) => void;
+}) {
+  const { o, online } = useWork();
+  const { t } = useLanguage();
+  const [only, filter] = useState(false);
+  const [limit, more] = useState(15);
+  const entries = a.entries.filter((e) => !only || !e.read);
+  function alertRow(e: Entry) {
+    const Icon = e.type === 'ready' ? PackageCheck : e.type === 'payment' ? Wallet : Utensils;
+    const target = !e.resolved && a.feeds.find((f) => f.type === e.type)?.workspace;
+    return (
+      <Pressable
+        key={e.id}
+        accessibilityRole="button"
+        accessibilityLabel={[t(titles[e.type]), e.number, t(e.read ? 'Read' : 'unread')].join(', ')}
+        onPress={() => {
+          a.mark(e.id);
+          if (target) visit(target, e.number);
+        }}
+        style={(state) => [
+          css.row,
+          {
+            backgroundColor: e.read ? '#fffdf8' : '#ebf3ee',
+            padding: 12,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: e.read ? line : '#c3dacb',
+          },
+          opacity(state),
+        ]}
+      >
+        <View
+          style={[
+            css.chip,
+            {
+              backgroundColor:
+                e.type === 'ready' ? '#d8eadd' : e.type === 'payment' ? '#e7e5f7' : '#f6e7c8',
+            },
+          ]}
+        >
+          <Icon size={20} color={ink} />
+        </View>
+        <View style={s.fill}>
+          <Text style={[s.text, { fontFamily: e.read ? 'Semi' : 'Bold' }]}>
+            {t(titles[e.type])}
+          </Text>
+          <Text style={s.small}>
+            {e.number} ·{' '}
+            {new Date(e.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </Text>
+          {e.resolved && <Text style={s.small}>{t('No longer in queue')}</Text>}
+        </View>
+        {!e.read && <View style={css.dot} />}
+        {target && <ArrowUpRight size={16} color={green} />}
+      </Pressable>
+    );
+  }
+  return (
+    <Sheet title="Notifications" close={close}>
+      <View style={css.row}>
+        <View style={s.fill}>
+          <Text style={s.h}>
+            {a.unread} {t('unread')}
+          </Text>
+          <Text style={s.small}>{name(o)}</Text>
+        </View>
+        {a.supported && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('Refresh')}
+            style={css.tap}
+            disabled={!online || a.busy}
+            onPress={a.refresh}
+          >
+            <RefreshCw color={online && !a.busy ? green : muted} size={19} />
+          </Pressable>
+        )}
+      </View>
+      {a.supported && (
+        <View style={css.group}>
+          <Sound alerts={a} />
+        </View>
+      )}
+      {online && a.localOnly && (
+        <Text style={s.small}>{t('Read status saved on this device')}</Text>
+      )}
+      {!online || a.failed ? (
+        <Text accessibilityRole="alert" style={s.small}>
+          {t(online ? 'Some alerts could not refresh' : 'Offline · Saved alerts')}
+        </Text>
+      ) : null}
+      {a.supported && (
+        <View style={s.row}>
+          <Button small title="All" light={only} onPress={() => filter(false)} />
+          <Button small title="Unread" light={!only} onPress={() => filter(true)} />
+          {!!a.unread && (
+            <Button
+              small
+              title="Mark all read"
+              light
+              icon={<CheckCheck size={16} color={green} />}
+              onPress={() => a.mark()}
+            />
+          )}
+        </View>
+      )}
+      {!entries.length && (
+        <View style={{ alignItems: 'center', paddingVertical: 24, gap: 10 }}>
+          <Inbox color={green} size={34} />
+          <Text style={[s.text, { textAlign: 'center' }]}>
+            {t(
+              !a.supported
+                ? 'No order alerts for this role'
+                : a.busy
+                  ? 'Checking for updates'
+                  : only
+                    ? 'All caught up'
+                    : 'No recent alerts',
+            )}
+          </Text>
+        </View>
+      )}
+      {entries.slice(0, limit).map(alertRow)}
+      {entries.length > limit && (
+        <Button light title="Show more" onPress={() => more(limit + 15)} />
+      )}
+    </Sheet>
+  );
+}

@@ -1,3 +1,6 @@
+import { useLanguage } from './locale';
+import { Rows } from './Pages';
+import { matches } from './mobile';
 import React, { useState } from 'react';
 import * as Print from 'expo-print';
 import { NativeModules, View, Text, Alert, Linking } from 'react-native';
@@ -216,7 +219,13 @@ function Ticket({
         </Text>
       ))}
       <Text style={s.small}>
-        {[t.placedAt || t.readyAt, location?.directions, t.notes].filter(Boolean).join(' · ')}
+        {[
+          t.placedAt || t.readyAt ? new Date(t.placedAt || t.readyAt).toLocaleString() : null,
+          location?.directions,
+          t.notes,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </Text>
       {location?.mapUrl?.startsWith('https://') && (
         <Button title="Directions" light onPress={() => Linking.openURL(location.mapUrl)} />
@@ -339,7 +348,7 @@ function Ticket({
               small
               title="Print ticket"
               light
-              onPress={() => printTicket(t, o.nameI18n.en, station)}
+              onPress={() => client.print(o, () => printTicket(t, o.nameI18n.en, station))}
             />
             {['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
@@ -382,18 +391,20 @@ function Ticket({
   );
 }
 export function Service({ kitchen }: { kitchen: boolean }) {
+  const { t } = useLanguage();
+  const [expanded, expand] = useState(false);
   const {
       o,
       access: { has },
+      initialValue,
       client,
     } = useWork(),
     base = '/staff/outlet/' + o.id;
   const [tab, set] = useState('all'),
-    [q, search] = useState(''),
+    [q, search] = useState(initialValue ?? ''),
     [station, choose] = useState('all'),
     [focus, show] = useState('all'),
-    [order, sort] = useState(kitchen ? 'old' : 'route'),
-    [limit, more] = useState(15);
+    [order, sort] = useState(kitchen ? 'old' : 'route');
   const requests = tab === 'requests';
   const { data, status } = useFeed(
     requests
@@ -430,7 +441,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                 i.menuItemSnapshot.allergenTags?.length ||
                 i.menuItemSnapshot.allergenAcknowledgements?.length,
             ))) &&
-        JSON.stringify(t).toLowerCase().includes(q.toLowerCase()),
+        matches(t, q),
     )
     .sort((a: any, b: any) =>
       order === 'route'
@@ -439,117 +450,165 @@ export function Service({ kitchen }: { kitchen: boolean }) {
           (Date.parse(a.placedAt || a.readyAt) - Date.parse(b.placedAt || b.readyAt)),
     );
   return (
-    <>
-      <View style={s.card}>
-        <Tabs
-          items={
-            kitchen
-              ? { all: 'All tickets', placed: 'New', accepted: 'Accepted', preparing: 'Preparing' }
-              : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
-          }
-          value={tab}
-          set={set}
-        />
-        {!requests && (
-          <>
+    <Rows
+      data={results}
+      header={
+        <>
+          <View style={s.card}>
             <Tabs
-              value={focus}
-              set={show}
               items={
                 kitchen
-                  ? { all: 'All tickets', allergy: 'Allergy flagged', printer: 'Print issues' }
-                  : {
-                      all: 'All stops',
-                      issues: 'Item issues',
-                      room: 'Room',
-                      table: 'Table',
-                      pickup: 'Pickup',
+                  ? {
+                      all: 'All tickets',
+                      placed: 'New',
+                      accepted: 'Accepted',
+                      preparing: 'Preparing',
                     }
+                  : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
               }
+              value={tab}
+              set={set}
             />
-            <Tabs
-              value={order}
-              set={sort}
-              items={{
-                old: 'Oldest first',
-                new: 'Newest first',
-                ...(!kitchen ? { route: 'Route' } : {}),
-              }}
+            <Field
+              label="Search"
+              placeholder="Order, room, table or item"
+              value={q}
+              onChangeText={search}
             />
-          </>
-        )}
-        {kitchen && (
-          <Choice
-            label="Station"
-            value={station}
-            set={choose}
-            items={['all', 'hot', 'cold', 'pastry', 'general', 'bar'].map((id) => ({
-              id,
-              name: pretty(id),
-            }))}
-          />
-        )}
-        <Field
-          label="Search"
-          placeholder="Order, room, table or item"
-          value={q}
-          onChangeText={search}
-        />
-        {kitchen && (
-          <View style={s.row}>
-            {has('manager', 'property_admin') && (
-              <Action
-                title={o.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
-                path={base + '/pause'}
-                method={o.isAcceptingOrders ? 'POST' : 'DELETE'}
-                fields={o.isAcceptingOrders ? ['reason'] : []}
-                after={() => void client.access().catch(() => {})}
-              />
-            )}
-            {has('kitchen', 'manager', 'property_admin') && (
-              <>
-                <Action
-                  title="Override menu"
-                  path={base + '/daypart-override'}
-                  method="PATCH"
-                  fields={[
-                    {
-                      key: 'daypart',
-                      options: ['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'],
-                    },
-                    {
-                      key: 'expiresAt',
-                      label: 'Expires at (UTC)',
-                      initial: new Date(Date.now() + 3600000).toISOString(),
-                    },
-                  ]}
+            {!requests && (
+              <View style={s.row}>
+                <Button
+                  small
+                  light
+                  title={expanded ? 'Hide filters' : 'More filters'}
+                  onPress={() => expand(!expanded)}
                 />
-                <Action title="Clear override" path={base + '/daypart-override'} method="DELETE" />
+                {(station !== 'all' ||
+                  focus !== 'all' ||
+                  order !== (kitchen ? 'old' : 'route')) && (
+                  <Button
+                    small
+                    light
+                    title="Reset filters"
+                    onPress={() => {
+                      choose('all');
+                      show('all');
+                      sort(kitchen ? 'old' : 'route');
+                    }}
+                  />
+                )}
+              </View>
+            )}
+            {expanded && !requests && (
+              <>
+                {!requests && (
+                  <>
+                    <Tabs
+                      value={focus}
+                      set={show}
+                      items={
+                        kitchen
+                          ? {
+                              all: 'All tickets',
+                              allergy: 'Allergy flagged',
+                              printer: 'Print issues',
+                            }
+                          : {
+                              all: 'All stops',
+                              issues: 'Item issues',
+                              room: 'Room',
+                              table: 'Table',
+                              pickup: 'Pickup',
+                            }
+                      }
+                    />
+                    <Tabs
+                      value={order}
+                      set={sort}
+                      items={{
+                        old: 'Oldest first',
+                        new: 'Newest first',
+                        ...(!kitchen ? { route: 'Route' } : {}),
+                      }}
+                    />
+                  </>
+                )}
+                {kitchen && (
+                  <Choice
+                    label="Station"
+                    value={station}
+                    set={choose}
+                    items={['all', 'hot', 'cold', 'pastry', 'general', 'bar'].map((id) => ({
+                      id,
+                      name: pretty(id),
+                    }))}
+                  />
+                )}
+                {kitchen && (
+                  <View style={s.row}>
+                    {has('manager', 'property_admin') && (
+                      <Action
+                        title={o.isAcceptingOrders ? 'Pause outlet' : 'Resume outlet'}
+                        path={base + '/pause'}
+                        method={o.isAcceptingOrders ? 'POST' : 'DELETE'}
+                        fields={o.isAcceptingOrders ? ['reason'] : []}
+                        after={() => void client.access().catch(() => {})}
+                      />
+                    )}
+                    {has('kitchen', 'manager', 'property_admin') && (
+                      <>
+                        <Action
+                          title="Override menu"
+                          path={base + '/daypart-override'}
+                          method="PATCH"
+                          fields={[
+                            {
+                              key: 'daypart',
+                              options: ['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'],
+                            },
+                            {
+                              key: 'expiresAt',
+                              label: 'Expires at (UTC)',
+                              initial: new Date(Date.now() + 3600000).toISOString(),
+                            },
+                          ]}
+                        />
+                        <Action
+                          title="Clear override"
+                          path={base + '/daypart-override'}
+                          method="DELETE"
+                        />
+                      </>
+                    )}
+                  </View>
+                )}
               </>
             )}
           </View>
-        )}
-      </View>
-      {status}
-      {pending.map(({ ref, value: v }) => (
-        <View key={ref} style={s.card}>
-          <Text style={s.text}>
-            {v.number} · {v.title}
+          {status}
+          {pending.map(({ ref, value: v }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.text}>
+                {v.number} · {v.title}
+              </Text>
+              <Text style={s.small}>{v.problem || 'Pending reconnect · not yet applied'}</Text>
+              {v.problem && (
+                <Button
+                  title="Acknowledge and dismiss"
+                  onPress={() => {
+                    client.save(o, ref);
+                    client.onChange();
+                  }}
+                />
+              )}
+            </View>
+          ))}
+          <Text style={s.cap}>
+            {results.length} {t('matching')}
           </Text>
-          <Text style={s.small}>{v.problem || 'Pending reconnect · not yet applied'}</Text>
-          {v.problem && (
-            <Button
-              title="Acknowledge and dismiss"
-              onPress={() => {
-                client.save(o, ref);
-                client.onChange();
-              }}
-            />
-          )}
-        </View>
-      ))}
-      <Text style={s.cap}>{results.length} matching</Text>
-      {results.slice(0, limit).map((t: any) =>
+        </>
+      }
+      render={(t) =>
         requests ? (
           <View style={s.card} key={t.id}>
             <Text style={s.h}>
@@ -570,9 +629,8 @@ export function Service({ kitchen }: { kitchen: boolean }) {
           </View>
         ) : (
           <Ticket station={station} ticket={t} kitchen={kitchen} key={t.id} />
-        ),
-      )}
-      {results.length > limit && <Button title="Show more" onPress={() => more(limit + 15)} />}
-    </>
+        )
+      }
+    />
   );
 }

@@ -110,7 +110,7 @@ describe('unified mobile', () => {
       });
       const sent = JSON.parse(fetch.mock.calls[0]![1].body);
       expect(sent).toHaveLength(1);
-      expect(sent[0].data).toEqual({ event: 'ready' });
+      expect(sent[0].data).toEqual({ event: 'ready', outletId: 'table-outlet' });
     } finally {
       vi.unstubAllGlobals();
     }

@@ -11,7 +11,8 @@ This Expo React Native project installs as `com.hotelqr.staffnative`. The [porta
 - Before repeating an interrupted order, use **Check original request**. Verify the register before clearing any unresolved attempt. Check **Home** for uncertain cash, correction and split payment requests. The checkout link is a shortcut to the payment provider. Always check actual payment status.
 - Offline kitchen changes require a loaded ticket. Reconnection checks the original state, item, station and ticket revision. Resolve conflicts in the kitchen queue. Offline edits are held for review after 30 minutes.
 - Receipt documents require a connection. Android supports system printing and the bundled ESC/POS driver for compatible LAN, USB and paired Bluetooth Classic devices. Test paper width and print quality on each actual model. The printer settings are local to the installation.
-- Android can post local alerts from foreground polling. To enable server push, configure a hotel-owned Expo project and Android FCM or iOS APNs credentials, set `EAS_PROJECT_ID` and provide an Android `GOOGLE_SERVICES_JSON` file path for Android builds. Configure the API and worker, then test on real devices, including revocation and logout.
+- Use the header bell to review unread work and enable Order alerts. The profile includes account, outlet, device and language preferences. See [Background notifications](BACKGROUND-NOTIFICATIONS.md) for Expo, FCM, API rollout and two-phone checks.
+- Home brings together role-specific tasks, pending sync, payment checks and printer configuration. In New order, use compact rows, favourites, recent items or repeat the last item. Review prices and choices before confirming.
 
 ## Build and verification
 

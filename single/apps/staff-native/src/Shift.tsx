@@ -1,0 +1,174 @@
+import React from 'react';
+import { NativeModules, Pressable, Text, View } from 'react-native';
+import { ArrowUpRight, Bell, CloudCheck, CloudOff, Printer, CreditCard } from 'lucide-react-native';
+import { Button, green, ink, muted, red, s, useFeed, useWork, name } from './ui';
+import { useLanguage } from './locale';
+import { navigation } from './policy';
+import { paymentTotals } from './mobile';
+import { money } from './ui';
+
+export function Shift() {
+  const { access, client, o, go, unread, showAlerts, online, refresh } = useWork();
+  const { t, locale } = useLanguage();
+  const cashier = access.has('cashier');
+  const orders = access.pages.some((p) => p.to === '/assisted-orders');
+  const kds = access.pages.some((p) => p.to === '/kds');
+  const devices = useFeed(orders ? '/staff/outlets/' + o.id + '/equipment' : '', 60000);
+  const bills = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 15000);
+  const pending = [
+    ...(orders ? client.jobs(o) : []),
+    ...(kds ? client.records(o, 'kds:').map((v) => v.value) : []),
+  ];
+  const failures = pending.filter((j) => j.problem).length;
+  const last = client.read(o, 'last-confirmed');
+  const primary = navigation(access).initial;
+  const next =
+    access.pages.find((p) => p.to === primary && p.to !== '/') ??
+    access.pages.find((p) => p.to === '/manager') ??
+    access.pages.find((p) => p.to !== '/');
+  const retry = async () => {
+    await client.sync(o);
+    refresh();
+  };
+  const print = client.read(o, 'print-status');
+  return (
+    <>
+      <View style={[s.card, { backgroundColor: '#123d34', borderWidth: 0, gap: 14, padding: 19 }]}>
+        <View style={s.row}>
+          <Text style={[s.cap, s.fill, { color: '#f4daa0' }]}>{t('My shift')}</Text>
+          <Text style={[s.small, { color: '#e4efe8' }]}>
+            {new Date().toLocaleDateString(locale === 'pcm' ? 'en-NG' : locale, {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+            })}
+          </Text>
+        </View>
+        <View>
+          <Text style={[s.title, { color: 'white' }]}>
+            {t('Hello')}, {client.user.name.split(' ')[0]}
+          </Text>
+          <Text style={[s.text, { color: '#d9e7da' }]}>
+            {name(o)} · {t(o.isAcceptingOrders ? 'Accepting orders' : 'Orders paused')}
+          </Text>
+        </View>
+        {next && (
+          <Pressable
+            accessibilityRole="button"
+            style={[s.row, { backgroundColor: '#e9d39f', padding: 13, borderRadius: 14 }]}
+            onPress={() => go(next.to)}
+          >
+            <Text style={[s.text, s.fill, { fontFamily: 'Bold' }]}>{t(next.label)}</Text>
+            <ArrowUpRight color={ink} size={19} />
+          </Pressable>
+        )}
+      </View>
+      <View style={[s.row, { alignItems: 'stretch' }]}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={showAlerts}
+          style={[s.card, s.fill, { backgroundColor: '#e9e4fa' }]}
+        >
+          <Bell color="#57497b" size={20} />
+          <Text style={s.title}>{unread}</Text>
+          <Text style={s.small}>{t('Unread alerts')}</Text>
+        </Pressable>
+        <View
+          style={[s.card, s.fill, { backgroundColor: failures || !online ? '#fae3d6' : '#deefe7' }]}
+        >
+          {online ? <CloudCheck color={green} size={21} /> : <CloudOff color={red} size={21} />}
+          <Text style={s.title}>{pending.length}</Text>
+          <Text style={s.small}>{t('Waiting to sync')}</Text>
+        </View>
+      </View>
+      {bills.data && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go('/assisted-orders/cashier')}
+          style={s.card}
+        >
+          <Text style={s.h}>
+            {t('Payments to verify')} · {bills.data.orders.length}
+            {bills.data.limited ? '+' : ''}
+          </Text>
+          {paymentTotals(bills.data.orders).map(([code, amount]) => (
+            <Text key={code} style={s.title}>
+              {money(amount, code)}
+            </Text>
+          ))}
+        </Pressable>
+      )}
+      {cashier && bills.status}
+      {(orders || kds) && (
+        <View style={s.card}>
+          <View style={s.row}>
+            <Text style={[s.cap, s.fill]}>{t('Sync & equipment')}</Text>
+            <Button small light disabled={!online} title={t('Sync now')} onPress={retry} />
+          </View>
+          <Text style={s.small}>
+            {t('Last confirmed here')} ·{' '}
+            {last ? new Date(last).toLocaleString() : t('No confirmations yet')}
+          </Text>
+          {!!failures && (
+            <Text accessibilityRole="alert" style={[s.text, { color: red }]}>
+              {failures} · {t('Needs review')}
+            </Text>
+          )}
+          {!!pending.length && (
+            <Button
+              light
+              small
+              title="Review queue"
+              onPress={() =>
+                go(kds && client.records(o, 'kds:').length ? '/kds' : '/assisted-orders')
+              }
+            />
+          )}
+          {orders && (
+            <View style={s.row}>
+              <Printer size={18} color={green} />
+              <Text style={[s.text, s.fill]}>{t('Counter printer')}</Text>
+              <Text style={s.small}>
+                {t(
+                  !devices.data
+                    ? 'Unknown'
+                    : devices.data.counter
+                      ? 'Configured'
+                      : 'Not configured',
+                )}
+              </Text>
+            </View>
+          )}
+          {cashier && (
+            <View style={s.row}>
+              <CreditCard size={18} color={green} />
+              <Text style={[s.text, s.fill]}>{t('POS terminal')}</Text>
+              <Text style={s.small}>
+                {t(
+                  !devices.data
+                    ? 'Unknown'
+                    : devices.data.terminal
+                      ? 'Configured'
+                      : 'Not configured',
+                )}
+              </Text>
+            </View>
+          )}
+          {print && (
+            <Text style={[s.small, { color: print.failed ? red : muted }]}>
+              {t(print.failed ? 'Print failed' : 'Print requested')} ·{' '}
+              {new Date(print.at).toLocaleString()}
+            </Text>
+          )}
+          {NativeModules.HotelPrinter && (
+            <Button
+              light
+              title="Printer settings"
+              onPress={() => NativeModules.HotelPrinter.settings()}
+            />
+          )}
+        </View>
+      )}
+    </>
+  );
+}

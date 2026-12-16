@@ -15,7 +15,10 @@ export const billPayments = {
   pmsPostings: { where: { status: 'posted' }, select: { amountMinor: true } },
 } satisfies Prisma.OrderInclude;
 
-export function billNetDue(order: Prisma.OrderGetPayload<{ include: typeof billPayments }>) {
+type BalanceInput = Prisma.OrderGetPayload<{
+  select: typeof billPayments & { totalMinor: true; status: true };
+}>;
+export function billNetDue(order: BalanceInput) {
   const collected = order.cashCollections.reduce((sum, c) => sum + c.amountMinor, 0);
   const captured = order.payments.reduce(
     (sum, p) => sum + p.amountMinor - (p.refundedAmountMinor ?? 0),

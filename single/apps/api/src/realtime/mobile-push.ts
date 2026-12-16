@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 
-export type MobileEvent = 'placed' | 'ready';
+export type MobileEvent = 'placed' | 'ready' | 'payment';
 
 // The phone gets a generic signal only. Ticket data is fetched after unlocking.
 export async function notifyMobile(
@@ -15,9 +15,11 @@ export async function notifyMobile(
   });
   if (!outlet) return;
   const roles =
-    event === 'ready'
-      ? ['runner', 'waiter', 'manager', 'group_admin']
-      : ['kitchen', 'manager', 'property_admin', 'group_admin'];
+    event === 'payment'
+      ? ['cashier']
+      : event === 'ready'
+        ? ['runner', 'waiter', 'manager', 'group_admin']
+        : ['kitchen', 'waiter', 'manager', 'property_admin', 'group_admin'];
   if (
     event === 'placed' &&
     orderId &&
@@ -68,13 +70,18 @@ export async function notifyMobile(
       body: JSON.stringify(
         batch.map((to) => ({
           to,
-          title: event === 'ready' ? 'Ready for collection' : 'New order',
+          title:
+            event === 'payment'
+              ? 'Payment to verify'
+              : event === 'ready'
+                ? 'Ready for collection'
+                : 'New order',
           body: 'Open HotelQR Staff to review your queue.',
           sound: 'default',
           channelId: event,
           priority: 'high',
           ttl: 120,
-          data: { event },
+          data: { event, outletId },
         })),
       ),
       signal: AbortSignal.timeout(6000),

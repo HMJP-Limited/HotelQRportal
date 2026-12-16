@@ -61,6 +61,7 @@ const menu = {
 };
 const ticket = { id: actor, number: 'TEST-101', items: [], status: 'ready' };
 let polls = 0;
+const reads = new Set();
 function reply(path, body) {
   if (path === '/auth/sso/status') return { badgeEnabled: true };
   if (path === '/auth/login') {
@@ -79,6 +80,25 @@ function reply(path, body) {
           },
         ],
       },
+    };
+  }
+  if (path === '/staff/mobile/inbox/' + outletId) {
+    for (const id of body.read) reads.add(body.kind + id);
+    return { read: body.ids.filter((id) => reads.has(body.kind + id)) };
+  }
+  if (path.endsWith('/equipment')) return { counter: true, terminal: false };
+  if (path.includes('/manual-payments?view=mobile')) {
+    const offset = path.includes('&after=') ? 100 : 0;
+    return {
+      orders: Array.from({ length: offset ? 8 : 100 }, (_, i) => ({
+        id: actor.slice(0, -3) + String(offset + i).padStart(3, '0'),
+        currency: 'NGN',
+        dueMinor: 150000,
+        method: 'manual_transfer',
+        number: 'TEST-' + (offset + i + 1),
+        placedAt: new Date().toISOString(),
+      })),
+      nextCursor: offset ? null : actor,
     };
   }
   if (path.endsWith('/kds')) return [kitchen];
@@ -102,7 +122,11 @@ function reply(path, body) {
     ];
   if (path === '/staff/assisted-orders/outlets/' + outletId) return menu;
   if (path.endsWith('/ready-queue')) return ++polls >= 3 ? [ticket] : [];
-  if (path.endsWith('/waiter-board')) return { orders: [] };
+  if (path.endsWith('/waiter-board')) return { orders: [kitchen] };
+  if (path === '/staff/mobile/destination') {
+    if (body.qrToken !== 'v1.' + 'a'.repeat(24) + '.' + 'b'.repeat(43)) throw Error('Invalid card');
+    return { outletId, destination: 'table/' + actor };
+  }
   const totals = () =>
     orderTotals(
       body.items.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),

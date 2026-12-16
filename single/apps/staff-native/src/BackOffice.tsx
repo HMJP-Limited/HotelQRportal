@@ -15,11 +15,26 @@ function propertyDate(zone?: string) {
 }
 function Summary({ data, currency }: { data: any; currency?: string }) {
   const rows = data.daily ?? data.peakHours ?? [];
-  const value = (r: any) => Number(r.revenueMinor ?? r.amountMinor ?? r.orderCount);
+  const [expanded, expand] = useState(false);
+  const metrics = [
+    'netRevenueMinor',
+    'revenueMinor',
+    'grossProfitMinor',
+    'operatingContributionMinor',
+  ];
+  const extra = Object.fromEntries(
+    Object.entries(data).filter(
+      ([k]) =>
+        !metrics.includes(k) && k !== 'budgets' && k !== (data.daily ? 'daily' : 'peakHours'),
+    ),
+  );
+  currency = currency ?? data.currency;
+
+  const value = (r: any) => Number(r.revenueMinor ?? r.amountMinor ?? r.orderCount ?? 0);
   const peak = Math.max(1, ...rows.map(value));
   return (
     <View style={s.card}>
-      {['netRevenueMinor', 'revenueMinor', 'grossProfitMinor', 'operatingContributionMinor'].map(
+      {metrics.map(
         (k) =>
           data[k] != null && (
             <Text key={k} style={s.h}>
@@ -30,8 +45,10 @@ function Summary({ data, currency }: { data: any; currency?: string }) {
       {rows.map((r: any) => (
         <View key={r.date ?? r.hour}>
           <Text style={s.small}>
-            {r.date ?? r.hour} ·{' '}
-            {r.orderCount != null ? r.orderCount + ' orders' : money(value(r), currency)}
+            {r.date ?? r.hour} · {r.orderCount != null ? r.orderCount + ' orders ' : ''}
+            {(r.revenueMinor ?? r.amountMinor) != null
+              ? money(value(r), r.currency ?? currency)
+              : ''}
           </Text>
           <View
             style={{
@@ -50,7 +67,16 @@ function Summary({ data, currency }: { data: any; currency?: string }) {
           left
         </Text>
       ))}
-      <Details data={data} />
+      {Object.keys(extra).length > 0 && (
+        <>
+          <Button
+            light
+            title={expanded ? 'Hide details' : 'View breakdown'}
+            onPress={() => expand(!expanded)}
+          />
+          {expanded && <Details data={extra} currency={currency} />}
+        </>
+      )}
     </View>
   );
 }

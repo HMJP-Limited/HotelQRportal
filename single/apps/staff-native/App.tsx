@@ -1,18 +1,20 @@
-import { LanguageProvider, languages, useLanguage } from './src/locale';
+import { feedback } from './src/feedback';
+import { Page } from './src/Pages';
+import { Shift } from './src/Shift';
+import { StaffHeader, Profile, InboxSheet } from './src/StaffHeader';
+import { DestinationScanner } from './src/DestinationScanner';
+import * as Notifications from 'expo-notifications';
+import { LanguageProvider, useLanguage } from './src/locale';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View,
   Text,
-  ScrollView,
   KeyboardAvoidingView,
   Pressable,
-  Switch,
   AppState,
   StatusBar,
-  RefreshControl,
   Alert,
   BackHandler,
-  NativeModules,
   Modal,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -29,38 +31,29 @@ import {
   UtensilsCrossed,
   Wallet,
   ClipboardList,
-  Store as Shop,
   ArrowUpRight,
   Armchair,
   Check,
   ChevronRight,
-  Fingerprint,
-  Menu,
-  Tablet,
   Settings2,
   ShieldCheck,
   Truck,
-  Bell,
-  LogOut,
   ChartNoAxesCombined,
-  Printer,
   LockKeyhole,
 } from 'lucide-react-native';
-import { Overview, Recovery, History } from './src/Overview';
+import { Overview, Recovery } from './src/Overview';
 import { SignIn } from './src/SignIn';
 import { Client, message, orders } from './src/client';
 import { scope, navigation } from './src/policy';
 import {
   Button,
   Field,
-  Choice,
   Sheet,
   Workspace,
   s,
   cream,
   green,
   ink,
-  muted,
   gold,
   useWork,
   useFeed,
@@ -86,16 +79,16 @@ const icons: Record<string, typeof House> = {
 };
 function Home({ directory = false }: { directory?: boolean }) {
   const { t } = useLanguage();
-  const { o, go, access, client } = useWork();
+  const { o, go, access } = useWork();
   const kitchen = useFeed(
     access.has('kitchen', 'bar', 'manager', 'property_admin')
       ? '/staff/outlet/' + o.id + '/kds'
       : '',
-    20000,
+    15000,
   );
   const delivery = useFeed(
     access.has('runner', 'waiter', 'manager') ? '/staff/outlet/' + o.id + '/ready-queue' : '',
-    20000,
+    15000,
   );
   const [query, search] = useState('');
   const shortcuts = access.pages.filter(
@@ -110,21 +103,7 @@ function Home({ directory = false }: { directory?: boolean }) {
       {directory && <Field label="Find a workspace" value={query} onChangeText={search} />}
       {!directory && (
         <>
-          <View style={{ backgroundColor: ink, borderRadius: 22, padding: 19, gap: 12 }}>
-            <Text style={[s.cap, { color: gold }]}>
-              {new Date().toLocaleDateString('en-GB', {
-                weekday: 'long',
-                day: 'numeric',
-                month: 'short',
-              })}
-            </Text>
-            <Text style={[s.title, { color: 'white' }]}>
-              {'Hello, ' + client.user.name.split(' ')[0]}
-            </Text>
-            <Text style={[s.small, { color: '#d9e7da' }]}>
-              {name(o)} · {o.isAcceptingOrders ? 'Accepting orders' : 'Ordering paused'}
-            </Text>
-          </View>
+          <Shift />
           <View style={[s.row, { alignItems: 'stretch' }]}>
             {[
               { feed: kitchen, path: '/kds', label: 'Kitchen tickets', bg: '#e0eee2' },
@@ -138,7 +117,7 @@ function Home({ directory = false }: { directory?: boolean }) {
                     onPress={() => go(path)}
                   >
                     <View style={s.row}>
-                      <Text style={[s.small, s.fill]}>{label}</Text>
+                      <Text style={[s.small, s.fill]}>{t(label)}</Text>
                       <ArrowUpRight size={16} color={ink} />
                     </View>
                     <Text style={s.title}>{feed.data.length}</Text>
@@ -149,7 +128,6 @@ function Home({ directory = false }: { directory?: boolean }) {
           {access.pages.some((p) => p.to === '/assisted-orders') && <Outbox />}
           <Recovery />
           <Overview />
-          <History />
         </>
       )}
       {[...new Set(shortcuts.map((p) => p.group))].map((group) => (
@@ -209,7 +187,8 @@ function Screen({ path }: { path: string }) {
   }
 }
 function Portal({ client: c }: { client: Client }) {
-  const { t, locale, change } = useLanguage();
+  const { t, locale } = useLanguage();
+  const [target, focus] = useState<{ path: string; outlet: string; value: string; key: number }>();
   const [remaining, expires] = useState(0);
   const pref = 'station.' + c.user.id;
   const [saved, save] = useState(() => Store.getItem(pref)),
@@ -242,7 +221,36 @@ function Portal({ client: c }: { client: Client }) {
   const [notice, notify] = useState('');
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
-  const alerts = useAlerts(c, chosen, online && !!o && !locked);
+  const alerts = useAlerts(c, chosen, online && !!o && !locked, tick);
+  useEffect(() => {
+    if (locked || !o) return;
+    const handle = ({ notification }: Notifications.NotificationResponse) => {
+      const data = notification.request.content.data;
+      if (!data?.event || c.closed) return;
+      Notifications.clearLastNotificationResponse();
+      const target = c.outlets.find((row) => row.id === data.outletId);
+      if (data.outletId && !target) return;
+      if (target && target.id !== o.id) {
+        Alert.alert(t('Notifications'), name(target), [
+          { text: t('Cancel') },
+          {
+            text: t('Change outlet'),
+            onPress: () =>
+              leave(() => {
+                select(target.id);
+                focus(undefined);
+                navigate('/');
+                open('alerts');
+              }),
+          },
+        ]);
+      } else open((current) => current || 'alerts');
+    };
+    const listener = Notifications.addNotificationResponseReceivedListener(handle);
+    const last = Notifications.getLastNotificationResponse();
+    if (last && Date.now() - last.notification.date < 8 * 3600000) handle(last);
+    return () => listener.remove();
+  }, [c, locked, o?.id]);
   const refresh = () => {
     inc((v) => v + 1);
     if (online) void c.access().catch((e) => notify(message(e)));
@@ -276,8 +284,26 @@ function Portal({ client: c }: { client: Client }) {
   }, [c, lock]);
   useEffect(() => {
     if (!online || !o || locked) return;
+    let previous = '';
     const sync = () => {
-      if (AppState.currentState === 'active') void c.sync(o).catch((e) => notify(message(e)));
+      if (AppState.currentState === 'active')
+        void c
+          .sync(o)
+          .then(() => {
+            const failure =
+              [...c.jobs(o), ...c.records(o, 'kds:').map((v) => v.value)].find((x) => x.problem)
+                ?.problem ?? '';
+            if (failure && failure !== previous) {
+              feedback(c.user.id, true);
+              notify(failure);
+            }
+            previous = failure;
+          })
+          .catch((e) => {
+            if (!previous) feedback(c.user.id, true);
+            notify(message(e));
+            previous = message(e);
+          });
     };
     sync();
     const timer = setInterval(sync, 20000);
@@ -303,6 +329,7 @@ function Portal({ client: c }: { client: Client }) {
     }
     if (path !== p)
       leave(() => {
+        focus(undefined);
         navigate(p);
         open('');
       });
@@ -328,6 +355,8 @@ function Portal({ client: c }: { client: Client }) {
   const allowed = access.pages.find((p) => p.to === path);
   const current = allowed || path === '/more' || extra[path] ? path : '/';
   const nav = navigation(access, saved);
+  const intent = target?.outlet === o.id && target.path === current ? target : undefined;
+  const scanAllowed = access.pages.some((p) => p.to === '/assisted-orders');
   const tabs = [
     ...nav.tabs.map((p) => ({ to: p.to, label: t(p.short) })),
     { to: '/switch', label: t('Switch') },
@@ -349,15 +378,24 @@ function Portal({ client: c }: { client: Client }) {
         online,
         access,
         tick,
+        unread: alerts.unread,
+        showAlerts: () => open('alerts'),
+        notice,
+        dismiss: () => notify(''),
+        title:
+          current === '/' || current === '/assisted-orders'
+            ? ''
+            : t(allowed?.label || extra[current] || 'All tools'),
         go,
         dirty: mark,
         refresh,
         setBasket,
         selectOutlet: () => open('outlets'),
+        initialValue: intent?.value,
       }}
     >
       <View
-        style={s.fill}
+        style={[s.fill, { direction: locale === 'ar' ? 'rtl' : 'ltr' }]}
         onTouchStart={() => {
           if (!locked && online && Date.now() - last.current > 20000) {
             last.current = Date.now();
@@ -365,64 +403,7 @@ function Portal({ client: c }: { client: Client }) {
           }
         }}
       >
-        <View
-          style={[
-            s.row,
-            {
-              backgroundColor: '#fffdf8',
-              paddingHorizontal: 17,
-              minHeight: 59,
-              borderBottomColor: '#e7e4db',
-              borderBottomWidth: 1,
-            },
-          ]}
-        >
-          <Pressable hitSlop={10} accessibilityLabel="All pages" onPress={() => go('/more')}>
-            <Menu size={19} color={muted} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Select outlet"
-            onPress={() => open('outlets')}
-            style={s.fill}
-          >
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              style={[s.text, { letterSpacing: -0.5, fontFamily: 'Bold' }]}
-            >
-              Ternopil Dew Hotel &amp; Suite
-            </Text>
-            {!online && <Text style={s.small}>Offline</Text>}
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Device and alerts"
-            onPress={() => open('device')}
-            style={{ padding: 7 }}
-          >
-            <Bell size={18} color={muted} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Account"
-            onPress={() => open('device')}
-            style={{
-              width: 32,
-              height: 32,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: green,
-              borderRadius: 18,
-            }}
-          >
-            <Text style={{ fontFamily: 'Bold', fontSize: 11, color: 'white' }}>
-              {c.user.name
-                .split(' ')
-                .map((x) => x[0])
-                .slice(0, 2)
-                .join('')
-                .toUpperCase()}
-            </Text>
-          </Pressable>
-        </View>
+        <StaffHeader open={open} unread={alerts.unread} />
         {remaining > 0 && !locked && (
           <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
             <Text style={s.small}>
@@ -434,33 +415,22 @@ function Portal({ client: c }: { client: Client }) {
             {online && <Button small title="Stay signed in" onPress={() => c.clock(true)} />}
           </View>
         )}
-        <ScrollView
-          key={o.id + current}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={false} onRefresh={refresh} />}
-          contentContainerStyle={{
-            paddingHorizontal: 14,
-            paddingTop: 19,
-            width: '100%',
-            alignSelf: 'center',
-            maxWidth: 860,
-            gap: 13,
-            paddingBottom: 16,
-          }}
-        >
-          {!!notice && <Button light title={notice + '   ×'} onPress={() => notify('')} />}
-          {current !== '/' && current !== '/assisted-orders' && (
-            <Text style={s.title}>{t(allowed?.label || extra[current] || 'All tools')}</Text>
+        <View style={s.fill} key={o.id + current + (intent?.key ?? '')}>
+          {['/assisted-orders', '/kds', '/runner'].includes(current) ? (
+            <Screen path={current} />
+          ) : (
+            <Page>
+              {current === '/more' && (
+                <View style={s.row}>
+                  {Object.entries(extra).map(([v, t]) => (
+                    <Button small key={v} title={t} light onPress={() => go(v)} />
+                  ))}
+                </View>
+              )}
+              <Screen path={current} />
+            </Page>
           )}
-          {current === '/more' && (
-            <View style={s.row}>
-              {Object.entries(extra).map(([v, t]) => (
-                <Button small key={v} title={t} light onPress={() => go(v)} />
-              ))}
-            </View>
-          )}
-          <Screen path={current} />
-        </ScrollView>
+        </View>
         {current === '/assisted-orders' && basket.open && (
           <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
             <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
@@ -549,6 +519,56 @@ function Portal({ client: c }: { client: Client }) {
           </View>
         </View>
       </View>
+      {modal === 'alerts' && !locked && (
+        <InboxSheet
+          alerts={alerts}
+          close={() => open('')}
+          visit={(page, number) => {
+            if (!access.pages.some((p) => p.to === page)) return;
+            leave(() => {
+              focus({ path: page, outlet: o.id, value: number, key: Date.now() });
+              navigate(page);
+              open('');
+            });
+          }}
+        />
+      )}
+      {modal === 'scan' && scanAllowed && !locked && (
+        <DestinationScanner
+          key={o.id}
+          close={() => open('')}
+          apply={({ outlet, destination }) => {
+            if (
+              !c.outlets.some((x) => x.id === outlet.id) ||
+              !scope(c.user, outlet).pages.some((p) => p.to === '/assisted-orders') ||
+              c.read(outlet, 'placing')
+            )
+              throw Error('Destination unavailable');
+            const page = '/assisted-orders';
+            c.save(outlet, 'receipt');
+            focus({ path: page, outlet: outlet.id, value: destination, key: Date.now() });
+            select(outlet.id);
+            navigate(page);
+            notify('');
+            open('');
+          }}
+        />
+      )}
+      {modal === 'profile' && !locked && (
+        <Profile
+          open={open}
+          alerts={alerts}
+          initial={nav.initial}
+          stations={nav.stations.map((p) => ({ id: p.to, name: t(p.label) }))}
+          save={(v) => {
+            Store.setItem(pref, v);
+            save(v);
+          }}
+          lock={lock}
+          toggleLock={toggleLock}
+          signOut={() => leave(() => c.close())}
+        />
+      )}
       {modal === 'outlets' && (
         <Sheet title="Select outlet" close={() => open('')}>
           {c.outlets.map((r) => (
@@ -558,6 +578,7 @@ function Portal({ client: c }: { client: Client }) {
               light={o.id !== r.id}
               onPress={() =>
                 leave(() => {
+                  focus(undefined);
                   select(r.id);
                   navigate('/');
                   open('');
@@ -619,75 +640,7 @@ function Portal({ client: c }: { client: Client }) {
             <Text style={[s.text, s.fill]}>{t('All pages and account settings')}</Text>
             <ChevronRight size={17} color={ink} />
           </Pressable>
-          <View style={s.card}>
-            <Pressable style={s.row} onPress={() => open('outlets')}>
-              <Shop color={ink} size={18} />
-              <Text style={[s.text, s.fill]}>{name(o)}</Text>
-              <Text style={s.small}>{t('Change outlet')}</Text>
-            </Pressable>
-            <Choice
-              label="Open after sign-in"
-              value={nav.initial}
-              set={(v) => {
-                Store.setItem(pref, v);
-                save(v);
-              }}
-              items={nav.stations.map((p) => ({ id: p.to, name: t(p.label) }))}
-            />
-            <Choice label="Language" items={languages} value={locale} set={change} />
-            {alerts.supported && (
-              <View style={s.row}>
-                <Bell size={18} color={ink} />
-                <Text style={[s.text, s.fill]}>{t('Order alerts')}</Text>
-                <Text style={s.small}>
-                  {alerts.on ? (alerts.remote ? 'Push' : 'In app') : 'Off'}
-                </Text>
-                <Switch
-                  accessibilityLabel="Order alerts"
-                  trackColor={{ true: green }}
-                  value={alerts.on}
-                  onValueChange={() => void alerts.toggle().catch((e) => Alert.alert(message(e)))}
-                />
-              </View>
-            )}
-            <View style={s.row}>
-              <Fingerprint size={18} color={ink} />
-              <Text style={[s.text, s.fill]}>{t('Device lock')}</Text>
-              <Switch
-                accessibilityLabel="Device lock"
-                value={lock}
-                onValueChange={() => void toggleLock().catch((e) => Alert.alert(message(e)))}
-              />
-            </View>
-            {NativeModules.HotelPrinter && (
-              <>
-                <Pressable
-                  style={[s.row, { minHeight: 39 }]}
-                  onPress={() => NativeModules.HotelPrinter.settings()}
-                >
-                  <Printer color={ink} size={18} />
-                  <Text style={s.text}>Printer settings</Text>
-                </Pressable>
-                <Pressable
-                  style={[s.row, { minHeight: 39 }]}
-                  onPress={() => NativeModules.HotelPrinter.kiosk()}
-                >
-                  <Tablet color={ink} size={18} />
-                  <Text style={s.text}>Pin or unpin this app</Text>
-                </Pressable>
-              </>
-            )}
-          </View>
-          <Text style={s.small}>
-            {c.user.name} · {access.roles.map((r) => r.role.replaceAll('_', ' ')).join(' · ')}
-          </Text>
-          <Button
-            light
-            danger
-            title="Sign out"
-            icon={<LogOut color="#a33628" size={17} />}
-            onPress={() => leave(() => c.close())}
-          />
+          <Button light title="My profile" onPress={() => open('profile')} />
         </Sheet>
       )}
       {modal === 'verify' && (

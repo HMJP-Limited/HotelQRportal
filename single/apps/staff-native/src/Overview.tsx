@@ -1,3 +1,4 @@
+import { matches } from './mobile';
 import React, { useState } from 'react';
 import { View, Text, Alert, Linking } from 'react-native';
 import { Button, Field, Tabs, Sheet, s, useWork, useFeed, money, pretty, red } from './ui';
@@ -118,7 +119,7 @@ export function Directory({ data, render }: { data: any; render?: (r: any) => Re
             : mode === 'late'
               ? r.ageSeconds >= 86400
               : attention(r))) &&
-        JSON.stringify(r).toLowerCase().includes(q.trim().toLowerCase()),
+        matches(r, q),
     )
     .sort((a: any, b: any) => b.ageSeconds - a.ageSeconds);
   const location = (r: any) =>
@@ -175,44 +176,6 @@ export function Directory({ data, render }: { data: any; render?: (r: any) => Re
           {selected.outletId === o.id && render?.(selected)}
         </Sheet>
       )}
-    </View>
-  );
-}
-export function History() {
-  const { client, o, refresh, access } = useWork();
-  const kitchen = access.has('kitchen', 'bar', 'manager', 'property_admin');
-  const delivery = access.has('runner', 'waiter', 'manager');
-  if (!kitchen && !delivery) return null;
-  const records = (client.read(o, 'history') ?? []).filter((entry: any) =>
-    entry.type === 'ready'
-      ? delivery
-      : entry.type === 'placed' && (kitchen || access.has('waiter')),
-  );
-  return (
-    <View style={s.card}>
-      <Text style={s.h}>Service alerts · {records.filter((r: any) => !r.read).length} unread</Text>
-      {records.length ? (
-        <Button
-          small
-          light
-          title="Mark all read"
-          onPress={() => {
-            client.save(
-              o,
-              'history',
-              records.map((r: any) => ({ ...r, read: true })),
-            );
-            refresh();
-          }}
-        />
-      ) : (
-        <Text style={s.small}>No recent alerts on this device</Text>
-      )}
-      {records.map((r: any) => (
-        <Text key={r.id} style={r.read ? s.small : s.text}>
-          {new Date(r.time).toLocaleString()} · {r.text}
-        </Text>
-      ))}
     </View>
   );
 }

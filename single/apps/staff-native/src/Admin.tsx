@@ -1,3 +1,4 @@
+import { matches } from './mobile';
 import React, { useState } from 'react';
 import { MCP } from './Access';
 import { Linking, View, Text, Image } from 'react-native';
@@ -390,11 +391,7 @@ function Locations({ outlets }: { outlets: boolean }) {
       <Tabs items={{ asc: 'A–Z', desc: 'Z–A' }} value={sort} set={order} />
       {(tab === 'tables' || access.propertyWide) && form()}
       {data
-        ?.filter(
-          (r: any) =>
-            (!outlets || access.propertyWide || r.id === o.id) &&
-            JSON.stringify(r).toLowerCase().includes(q.toLowerCase()),
-        )
+        ?.filter((r: any) => (!outlets || access.propertyWide || r.id === o.id) && matches(r, q))
         .sort(
           (a: any, b: any) =>
             String(name(a)).localeCompare(String(name(b)), undefined, { numeric: true }) *

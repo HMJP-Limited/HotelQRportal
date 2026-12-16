@@ -1,6 +1,7 @@
 export default {
   name: 'HotelQR Native',
   slug: 'hotelqr-native',
+  ...(process.env.EXPO_OWNER ? { owner: process.env.EXPO_OWNER } : {}),
   version: '1.0.0',
   scheme: 'hotelqr-native',
   icon: '../../config/hotel/brand-assets/seal-icon.png',

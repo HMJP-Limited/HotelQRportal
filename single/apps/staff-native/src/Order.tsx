@@ -1,3 +1,6 @@
+import { Page, Rows } from './Pages';
+import { recentIds, repeatLine } from './mobile';
+import { Star, List, Repeat2 } from 'lucide-react-native';
 import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
 import {
@@ -17,13 +20,12 @@ import {
   LayoutGrid,
   MapPin,
   ReceiptText,
-  ScanLine,
   ShoppingBag,
   Plus,
   CheckCircle2,
 } from 'lucide-react-native';
 import Svg, { Path, Rect, LinearGradient, Stop, Defs } from 'react-native-svg';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { destinations } from './inbox';
 import { randomUUID } from 'expo-crypto';
 import {
   s,
@@ -240,23 +242,39 @@ export function Outbox() {
 }
 export function Order() {
   const { t } = useLanguage();
-  const { client, o, online, dirty, setBasket, selectOutlet } = useWork();
+  const { client, o, online, dirty, setBasket, selectOutlet, refresh, initialValue } = useWork();
   const [details, configure] = useState(false);
   const [saved] = useState(() => client.read(o, 'draft'));
   const [unresolved, uncertain] = useState(() => !!client.read(o, 'placing'));
-  const [dest, select] = useState<string>(saved?.dest ?? 'pickup'),
-    [method, pay] = useState<string>(saved?.method ?? ''),
+  const [dest, select] = useState<string>(initialValue ?? saved?.dest ?? 'pickup'),
+    [method, pay] = useState<string>(initialValue ? '' : (saved?.method ?? '')),
     [guest, who] = useState('');
   const [cart, update] = useState<Line[]>(saved?.cart ?? []),
     [item, edit] = useState<any>(),
     [q, search] = useState(''),
     [category, filter] = useState('*'),
-    [limit, more] = useState(20);
+    [compact, setCompact] = useState<boolean>(() => !!client.read(o, 'compact')),
+    [savedIds, stars] = useState<string[]>(() => client.read(o, 'favourites') ?? []),
+    [recent, recently] = useState<string[]>(() => client.read(o, 'recent') ?? []),
+    [last, remember] = useState<Line | undefined>(() => client.read(o, 'repeat'));
+  function record(l: Line) {
+    const ids = recentIds(recent, l.entry.outletMenuItemId);
+    client.save(o, 'recent', ids);
+    recently(ids);
+    // Never retain guest instructions for the next order.
+    const copy = { ...l, entry: { ...l.entry, notes: '' } };
+    client.save(o, 'repeat', copy);
+    remember(copy);
+  }
+  function star(id: string) {
+    const next = savedIds.includes(id) ? savedIds.filter((v) => v !== id) : [...savedIds, id];
+    client.save(o, 'favourites', next);
+    stars(next);
+  }
+
   const [confirm, review] = useState(false),
     [attempt, quote] = useState<any>(() => client.read(o, 'placing')),
-    [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt')),
-    [scan, show] = useState(false),
-    [camera, ask] = useCameraPermissions();
+    [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt'));
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
   const { data: menu, status } = useFeed(orders + '/outlets/' + o.id);
@@ -277,34 +295,29 @@ export function Order() {
   }, [count, subtotal, menu?.currency, attempt, setBasket]);
   if (receipt)
     return (
-      <Result
-        receipt={receipt}
-        reset={() => {
-          client.save(o, 'receipt');
-          setReceipt(null);
-          select('pickup');
-          pay('');
-          search('');
-          filter('*');
-        }}
-      />
+      <Page>
+        <Result
+          receipt={receipt}
+          reset={() => {
+            client.save(o, 'receipt');
+            setReceipt(null);
+            select('pickup');
+            pay('');
+            search('');
+            filter('*');
+          }}
+        />
+      </Page>
     );
   if (!menu)
     return (
-      <>
+      <Page>
         <Outbox />
         {status}
-      </>
+      </Page>
     );
   const currency = menu.currency;
-  const dests = [
-    { id: 'pickup', name: 'Pickup' },
-    ...menu.tables.map((r: any) => ({
-      id: 'table/' + r.id,
-      name: 'Table ' + String(r.label).replace(/^table\s+/i, ''),
-    })),
-    ...menu.rooms.map((r: any) => ({ id: 'room/' + r.id, name: 'Room ' + r.number })),
-  ];
+  const dests = destinations(menu);
   const label = dests.find((d) => d.id === dest)?.name;
   const [kind, id] = dest.split('/');
   const available: string[] = [
@@ -319,11 +332,18 @@ export function Order() {
   const selected = available.includes(method) ? method : method ? undefined : available[0];
   const offline = !online;
 
+  const currentLast = menu.items.find((v: any) => v.id === last?.entry.outletMenuItemId);
   const items = menu.items.filter(
     (r: any) =>
-      (category === '*' || r.category?.name === category) &&
+      (category === '@saved'
+        ? savedIds.includes(r.id)
+        : category === '@recent'
+          ? recent.includes(r.id)
+          : category === '*' || r.category?.name === category) &&
       r.name.toLowerCase().includes(q.trim().toLowerCase()),
   );
+  if (category === '@recent')
+    items.sort((a: any, b: any) => recent.indexOf(a.id) - recent.indexOf(b.id));
   const categories = [
     ...new Set<string>(menu.items.map((r: any) => r.category?.name).filter(Boolean)),
   ];
@@ -426,6 +446,7 @@ export function Order() {
     if (r.modifierGroups?.some((g: any) => g.min > 0) || r.allergenTags?.length) return edit(r);
     try {
       const addition = buildLine(r, {}, 1, '');
+      record(addition);
       update((old) => {
         const match = old.find(
           (l) =>
@@ -447,401 +468,494 @@ export function Order() {
   }
   if (attempt)
     return (
-      <View style={[s.card, { gap: 11 }]}>
-        <View style={s.row}>
-          <View style={{ backgroundColor: '#e9eee4', padding: 11, borderRadius: 12 }}>
-            <ReceiptText size={20} color={green} />
-          </View>
-          <View style={s.fill}>
-            <Text style={s.h}>{t('Confirm order')}</Text>
-            <Text style={s.small}>
-              {count} {count === 1 ? 'item' : 'items'}
-            </Text>
-          </View>
-        </View>
-        <View style={s.row}>
-          <MapPin size={16} color={green} />
-          <Text style={[s.text, s.fill]}>{destination}</Text>
-        </View>
-        {cart.map((l, i) => {
-          const uri = photo(menu.items.find((r: any) => r.id === l.entry.outletMenuItemId));
-          return (
-            <View
-              style={[
-                s.row,
-                { borderBottomColor: line, borderBottomWidth: 1, paddingVertical: 13 },
-              ]}
-              key={i}
-            >
-              {!!uri && (
-                <Image style={{ width: 50, height: 50, borderRadius: 12 }} source={{ uri }} />
-              )}
-              <View style={s.fill}>
-                <Text style={s.text}>
-                  {l.entry.quantity} × {l.name}
-                </Text>
-                {!!(l.options || l.entry.notes) && (
-                  <Text style={s.small}>
-                    {l.options} {l.entry.notes}
-                  </Text>
-                )}
-              </View>
-              <Text style={s.text}>
-                {money(l.entry.quantity * l.entry.unitPriceMinor, currency)}
+      <Page>
+        <View style={[s.card, { gap: 11 }]}>
+          <View style={s.row}>
+            <View style={{ backgroundColor: '#e9eee4', padding: 11, borderRadius: 12 }}>
+              <ReceiptText size={20} color={green} />
+            </View>
+            <View style={s.fill}>
+              <Text style={s.h}>{t('Confirm order')}</Text>
+              <Text style={s.small}>
+                {count} {count === 1 ? 'item' : 'items'}
               </Text>
             </View>
-          );
-        })}
-        <View>
-          {[
-            ['Items', 'itemsSubtotal'],
-            ['VAT included', 'ofWhichVat'],
-            ['Service charge', 'serviceCharge'],
-            ['Total due', 'total'],
-          ].map(([t, k]) => {
-            const total = k === 'total';
+          </View>
+          <View style={s.row}>
+            <MapPin size={16} color={green} />
+            <Text style={[s.text, s.fill]}>{destination}</Text>
+          </View>
+          {cart.map((l, i) => {
+            const uri = photo(menu.items.find((r: any) => r.id === l.entry.outletMenuItemId));
             return (
               <View
                 style={[
                   s.row,
-                  { paddingVertical: 9, borderBottomWidth: total ? 0 : 1, borderColor: line },
+                  { borderBottomColor: line, borderBottomWidth: 1, paddingVertical: 13 },
                 ]}
-                key={k}
+                key={i}
               >
-                <Text style={[total ? s.h : s.text, s.fill]}>{t}</Text>
-                <Text style={total ? s.h : s.text}>{money(attempt.totals[k!], currency)}</Text>
+                {!!uri && (
+                  <Image style={{ width: 50, height: 50, borderRadius: 12 }} source={{ uri }} />
+                )}
+                <View style={s.fill}>
+                  <Text style={s.text}>
+                    {l.entry.quantity} × {l.name}
+                  </Text>
+                  {!!(l.options || l.entry.notes) && (
+                    <Text style={s.small}>
+                      {l.options} {l.entry.notes}
+                    </Text>
+                  )}
+                </View>
+                <Text style={s.text}>
+                  {money(l.entry.quantity * l.entry.unitPriceMinor, currency)}
+                </Text>
               </View>
             );
           })}
-        </View>
-        <Text style={s.text}>
-          {methods[attempt.body.payment.method]} · Taken by {client.user.name}
-        </Text>
-        <View style={s.row}>
+          <View>
+            {[
+              ['Items', 'itemsSubtotal'],
+              ['VAT included', 'ofWhichVat'],
+              ['Service charge', 'serviceCharge'],
+              ['Total due', 'total'],
+            ].map(([t, k]) => {
+              const total = k === 'total';
+              return (
+                <View
+                  style={[
+                    s.row,
+                    { paddingVertical: 9, borderBottomWidth: total ? 0 : 1, borderColor: line },
+                  ]}
+                  key={k}
+                >
+                  <Text style={[total ? s.h : s.text, s.fill]}>{t}</Text>
+                  <Text style={total ? s.h : s.text}>{money(attempt.totals[k!], currency)}</Text>
+                </View>
+              );
+            })}
+          </View>
+          <Text style={s.text}>
+            {methods[attempt.body.payment.method]} · Taken by {client.user.name}
+          </Text>
+          <View style={s.row}>
+            {unresolved && (
+              <Text style={{ color: red }}>
+                Confirmation is outstanding. Check the original order before taking another payment.
+              </Text>
+            )}
+            <Button
+              flex
+              light
+              disabled={busy || unresolved}
+              title="Edit order"
+              onPress={() => quote(null)}
+            />
+            <Button
+              flex
+              title={
+                unresolved ? 'Check original request' : online ? 'Place order' : 'Queue cash order'
+              }
+              onPress={place}
+              disabled={
+                unresolved
+                  ? !online
+                  : paused || !label || (!online && attempt.body.payment.method !== cash)
+              }
+            />
+          </View>
           {unresolved && (
-            <Text style={{ color: red }}>
-              Confirmation is outstanding. Check the original order before taking another payment.
-            </Text>
-          )}
-          <Button
-            flex
-            light
-            disabled={busy || unresolved}
-            title="Edit order"
-            onPress={() => quote(null)}
-          />
-          <Button
-            flex
-            title={
-              unresolved ? 'Check original request' : online ? 'Place order' : 'Queue cash order'
-            }
-            onPress={place}
-            disabled={
-              unresolved
-                ? !online
-                : paused || !label || (!online && attempt.body.payment.method !== cash)
-            }
-          />
-        </View>
-        {unresolved && (
-          <Button
-            light
-            disabled={!online || busy}
-            title="Resolve manually"
-            onPress={() =>
-              Alert.alert(
-                'Have you checked the order register?',
-                'Only clear this request after confirming its outcome with the cashier. Clearing it will discard the local basket and will not cancel an existing order or payment.',
-                [
-                  { text: 'Keep checking', style: 'cancel' },
-                  {
-                    text: 'I verified the outcome',
-                    style: 'destructive',
-                    onPress: () => {
-                      client.finishOrder(o);
-                      uncertain(false);
-                      reset();
-                    },
-                  },
-                ],
-              )
-            }
-          />
-        )}
-      </View>
-    );
-  return (
-    <>
-      {status}
-      <Outbox />
-      {!count &&
-        client
-          .records(o, 'pending-card:')
-          .map((r) => (
             <Button
               light
-              key={r.ref}
-              title={'Check card payment · ' + r.value.number}
-              onPress={() => setReceipt(r.value)}
+              disabled={!online || busy}
+              title="Resolve manually"
+              onPress={() =>
+                Alert.alert(
+                  'Have you checked the order register?',
+                  'Only clear this request after confirming its outcome with the cashier. Clearing it will discard the local basket and will not cancel an existing order or payment.',
+                  [
+                    { text: 'Keep checking', style: 'cancel' },
+                    {
+                      text: 'I verified the outcome',
+                      style: 'destructive',
+                      onPress: () => {
+                        client.finishOrder(o);
+                        uncertain(false);
+                        reset();
+                      },
+                    },
+                  ],
+                )
+              }
             />
-          ))}
-      <View style={s.row}>
-        <Text style={[s.title, s.fill]}>{t('New order')}</Text>
-        <Pressable
-          accessibilityRole="button"
-          disabled={!online}
-          style={[
-            s.row,
-            s.card,
-            {
-              paddingVertical: 10,
-              paddingHorizontal: 14,
-              borderRadius: 24,
-              gap: 6,
-              opacity: online ? 1 : 0.5,
-            },
-          ]}
-          onPress={async () => {
-            if (camera?.granted || (await ask()).granted) show(true);
-            else Alert.alert('Allow camera access to scan a destination.');
-          }}
-        >
-          <ScanLine size={18} color={green} />
-          <Text style={s.text}>Scan QR</Text>
-        </Pressable>
-      </View>
-      <View
-        style={[
-          s.row,
-          {
-            borderRadius: 19,
-            overflow: 'hidden',
-            backgroundColor: '#10232f',
-            padding: 15,
-            minHeight: 80,
-            gap: 12,
-          },
-        ]}
-      >
-        <View
-          style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-          pointerEvents="none"
-        >
-          <Svg width="100%" height="100%">
-            <Defs>
-              <LinearGradient id="forest">
-                <Stop offset="0" stopColor="#10232f" />
-                <Stop offset="1" stopColor="#1e493e" />
-              </LinearGradient>
-            </Defs>
-            <Rect width="100%" height="100%" fill="url(#forest)" />
-          </Svg>
-        </View>
-        <Svg
-          width={225}
-          height={110}
-          style={{ position: 'absolute', right: -20 }}
-          viewBox="0 0 280 110"
-        >
-          {Array.from({ length: 30 }, (_, i) => (
-            <Path
-              key={i}
-              d="M0 128C118 122 67 -29 205 6Q262 23 297 -38"
-              fill="none"
-              stroke="#ffe0a2"
-              strokeWidth={0.75}
-              opacity={0.24}
-              transform={'translate(' + (i - 5) * 5 + ' ' + (i - 5) * 3 + ')'}
-            />
-          ))}
-        </Svg>
-        <View style={{ padding: 11, borderRadius: 14, backgroundColor: '#ffffff22' }}>
-          <MapPin size={20} color={gold} />
-        </View>
-        <View style={s.fill}>
-          <Text style={[s.text, { color: 'white', fontFamily: 'Bold', fontSize: 15 }]}>
-            {destination}
-          </Text>
-          <Text style={[s.small, { color: 'white' }]}>
-            {paused ? 'Ordering paused' : (methods[selected ?? ''] ?? 'No payment available')}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Edit order details"
-          style={[
-            s.row,
-            {
-              gap: 5,
-              backgroundColor: '#fffdf8',
-              paddingHorizontal: 13,
-              minHeight: 40,
-              borderRadius: 25,
-            },
-          ]}
-          onPress={() => configure(true)}
-        >
-          <Pencil size={14} color={ink} />
-          <Text style={s.text}>Edit</Text>
-        </Pressable>
-      </View>
-      {details && (
-        <Sheet title="Order details" close={() => configure(false)}>
-          <Button
-            light
-            title={'Outlet · ' + name(o)}
-            onPress={() => {
-              configure(false);
-              selectOutlet();
-            }}
-          />
-          <Choice label="Serve at" items={dests} value={dest} set={select} />
-          {method && !selected && (
-            <Text style={{ color: red }}>
-              Payment option unavailable. Select another method to continue.
-            </Text>
           )}
-          <Choice
-            label="Payment"
-            value={selected ?? ''}
-            set={pay}
-            items={available.map((id) => ({ id, name: methods[id] }))}
-          />
-          {selected === 'room_charge' && (
-            <Field label="Registered guest name" value={guest} onChangeText={who} />
-          )}
-          <Button title="Done" onPress={() => configure(false)} />
-        </Sheet>
-      )}
-      <View style={[s.input, s.row]}>
-        <Search color={muted} size={19} />
-        <TextInput
-          style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
-          accessibilityLabel="Search the menu"
-          placeholder="Search the menu"
-          placeholderTextColor={muted}
-          value={q}
-          onChangeText={(v) => {
-            search(v);
-            more(20);
-          }}
-        />
-      </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ gap: 8 }}
+        </View>
+      </Page>
+    );
+  const columns = compact ? 1 : width > 730 ? 3 : 2;
+  function favourite(r: any) {
+    const active = savedIds.includes(r.id);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        accessibilityLabel={t(active ? 'Remove favourite' : 'Add favourite') + ' ' + r.name}
+        onPress={() => star(r.id)}
+        style={{ alignItems: 'center', justifyContent: 'center', width: 44, height: 44 }}
       >
-        {['*', ...categories].map((id) => (
-          <Pressable
-            key={id}
-            accessibilityRole="button"
-            accessibilityState={{ selected: category === id }}
-            style={[
-              s.row,
-              {
-                borderRadius: 24,
-                paddingHorizontal: 14,
-                gap: 6,
-                minHeight: 42,
-                backgroundColor: category === id ? green : '#fffdf8',
-                borderWidth: 1,
-                borderColor: category === id ? green : line,
-              },
-            ]}
-            onPress={() => {
-              filter(id);
-              more(20);
-            }}
-          >
-            {id === '*' && <LayoutGrid size={15} color={category === id ? 'white' : green} />}
-            <Text style={[s.text, { color: category === id ? 'white' : ink, fontSize: 13 }]}>
-              {id === '*' ? 'All items' : id}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <View style={[s.row, { alignItems: 'stretch', gap: 10 }]}>
-        {items.slice(0, limit).map((r: any) => (
-          <View
-            key={r.id}
-            style={[
-              s.card,
-              {
-                width: width > 730 ? '32%' : width < 330 ? '48%' : '48.3%',
-                padding: 0,
-                gap: 0,
-                overflow: 'hidden',
-              },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => ({ flexGrow: 1, opacity: pressed ? 0.7 : 1 })}
-              onPress={() => edit(r)}
-            >
-              {photo(r) ? (
-                <Image
-                  resizeMode={r.photoFit || 'cover'}
-                  style={{ aspectRatio: 1.55, width: '100%', backgroundColor: cream }}
-                  source={{ uri: photo(r) }}
-                />
-              ) : (
-                <View
-                  style={{
-                    backgroundColor: '#e4ebdf',
-                    width: '100%',
-                    aspectRatio: 1.55,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <ShoppingBag color={green} />
-                </View>
-              )}
-              <Text
+        <View style={{ backgroundColor: '#fffdf8', borderRadius: 18, padding: 7 }}>
+          <Star
+            color={active ? '#885714' : green}
+            fill={active ? '#f4c253' : 'transparent'}
+            size={18}
+          />
+        </View>
+      </Pressable>
+    );
+  }
+  return (
+    <>
+      <Rows
+        columns={columns}
+        data={items}
+        header={
+          <>
+            {status}
+            <Outbox />
+            {!count &&
+              client
+                .records(o, 'pending-card:')
+                .map((r) => (
+                  <Button
+                    light
+                    key={r.ref}
+                    title={'Check card payment · ' + r.value.number}
+                    onPress={() => setReceipt(r.value)}
+                  />
+                ))}
+            <View style={s.row}>
+              <Text style={[s.title, s.fill]}>{t('New order')}</Text>
+              <Pressable
+                accessibilityLabel={t(compact ? 'Grid view' : 'Compact view')}
+                accessibilityRole="button"
                 style={[
-                  s.text,
+                  s.row,
                   {
-                    paddingTop: 9,
-                    paddingHorizontal: 11,
-                    fontFamily: 'Bold',
-                    fontSize: 15,
-                    letterSpacing: -0.35,
+                    minHeight: 44,
+                    paddingHorizontal: 12,
+                    borderRadius: 14,
+                    backgroundColor: '#fffdf8',
                   },
                 ]}
+                onPress={() => {
+                  client.save(o, 'compact', !compact);
+                  setCompact(!compact);
+                }}
               >
-                {r.name}
-              </Text>
-            </Pressable>
-            <View style={[s.row, { paddingLeft: 11, paddingRight: 6, paddingBottom: 5, gap: 2 }]}>
-              <Text style={[s.text, s.fill, { color: green, fontFamily: 'Bold', fontSize: 13 }]}>
-                {money(r.priceMinor, currency)}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={'Add ' + r.name}
-                disabled={paused}
-                style={{ padding: 5, opacity: paused ? 0.4 : 1 }}
-                onPress={() => quick(r)}
-              >
-                <View style={{ backgroundColor: green, borderRadius: 22, padding: 7 }}>
-                  <Plus color="white" size={18} />
-                </View>
+                {compact ? (
+                  <LayoutGrid size={18} color={green} />
+                ) : (
+                  <List size={18} color={green} />
+                )}
+                <Text style={s.small}>{t(compact ? 'Grid' : 'Compact')}</Text>
               </Pressable>
             </View>
-          </View>
-        ))}
-      </View>
-      {!items.length && <Text style={s.text}>No matching products</Text>}
-      {items.length > limit && <Button light title="Show more" onPress={() => more(limit + 20)} />}
+            <View
+              style={[
+                s.row,
+                {
+                  borderRadius: 19,
+                  overflow: 'hidden',
+                  backgroundColor: '#10232f',
+                  padding: 15,
+                  minHeight: 80,
+                  gap: 12,
+                },
+              ]}
+            >
+              <View
+                style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+                pointerEvents="none"
+              >
+                <Svg width="100%" height="100%">
+                  <Defs>
+                    <LinearGradient id="forest">
+                      <Stop offset="0" stopColor="#10232f" />
+                      <Stop offset="1" stopColor="#1e493e" />
+                    </LinearGradient>
+                  </Defs>
+                  <Rect width="100%" height="100%" fill="url(#forest)" />
+                </Svg>
+              </View>
+              <Svg
+                width={225}
+                height={110}
+                style={{ position: 'absolute', right: -20 }}
+                viewBox="0 0 280 110"
+              >
+                {Array.from({ length: 30 }, (_, i) => (
+                  <Path
+                    key={i}
+                    d="M0 128C118 122 67 -29 205 6Q262 23 297 -38"
+                    fill="none"
+                    stroke="#ffe0a2"
+                    strokeWidth={0.75}
+                    opacity={0.24}
+                    transform={'translate(' + (i - 5) * 5 + ' ' + (i - 5) * 3 + ')'}
+                  />
+                ))}
+              </Svg>
+              <View style={{ padding: 11, borderRadius: 14, backgroundColor: '#ffffff22' }}>
+                <MapPin size={20} color={gold} />
+              </View>
+              <View style={s.fill}>
+                <Text style={[s.text, { color: 'white', fontFamily: 'Bold', fontSize: 15 }]}>
+                  {destination}
+                </Text>
+                <Text style={[s.small, { color: 'white' }]}>
+                  {t(
+                    paused ? 'Orders paused' : (methods[selected ?? ''] ?? 'No payment available'),
+                  )}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edit order details"
+                style={[
+                  s.row,
+                  {
+                    gap: 5,
+                    backgroundColor: '#fffdf8',
+                    paddingHorizontal: 13,
+                    minHeight: 40,
+                    borderRadius: 25,
+                  },
+                ]}
+                onPress={() => configure(true)}
+              >
+                <Pencil size={14} color={ink} />
+                <Text style={s.text}>Edit</Text>
+              </Pressable>
+            </View>
+            {details && (
+              <Sheet title="Order details" close={() => configure(false)}>
+                <Button
+                  light
+                  title={'Outlet · ' + name(o)}
+                  onPress={() => {
+                    configure(false);
+                    selectOutlet();
+                  }}
+                />
+                <Choice label="Serve at" items={dests} value={dest} set={select} />
+                {method && !selected && (
+                  <Text style={{ color: red }}>
+                    Payment option unavailable. Select another method to continue.
+                  </Text>
+                )}
+                <Choice
+                  label="Payment"
+                  value={selected ?? ''}
+                  set={pay}
+                  items={available.map((id) => ({ id, name: t(methods[id]!) }))}
+                />
+                {selected === 'room_charge' && (
+                  <Field label="Registered guest name" value={guest} onChangeText={who} />
+                )}
+                <Button title="Done" onPress={() => configure(false)} />
+              </Sheet>
+            )}
+            <View style={[s.input, s.row]}>
+              <Search color={muted} size={19} />
+              <TextInput
+                style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
+                accessibilityLabel={t('Search the menu')}
+                placeholder={t('Search the menu')}
+                placeholderTextColor={muted}
+                value={q}
+                onChangeText={(v) => {
+                  search(v);
+                }}
+              />
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {['*', '@saved', '@recent', ...categories].map((id) => (
+                <Pressable
+                  key={id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: category === id }}
+                  style={[
+                    s.row,
+                    {
+                      borderRadius: 24,
+                      paddingHorizontal: 14,
+                      gap: 6,
+                      minHeight: 42,
+                      backgroundColor: category === id ? green : '#fffdf8',
+                      borderWidth: 1,
+                      borderColor: category === id ? green : line,
+                    },
+                  ]}
+                  onPress={() => {
+                    filter(id);
+                  }}
+                >
+                  {id === '*' && <LayoutGrid size={15} color={category === id ? 'white' : green} />}
+                  <Text style={[s.text, { color: category === id ? 'white' : ink, fontSize: 13 }]}>
+                    {id === '*'
+                      ? t('All items')
+                      : id === '@saved'
+                        ? t('Favourites')
+                        : id === '@recent'
+                          ? t('Recent')
+                          : id}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {category === '@recent' && currentLast && last && (
+              <Button
+                light
+                disabled={!online || paused}
+                icon={<Repeat2 color={green} size={17} />}
+                title={t('Repeat last item') + ' · ' + currentLast.name}
+                onPress={async () => {
+                  const latest = await client.api(orders + '/outlets/' + o.id);
+                  const fresh = latest.items.find((i: any) => i.id === currentLast.id);
+                  refresh();
+                  if (!fresh || latest.paused || fresh.available === false)
+                    throw Error(t('Item unavailable'));
+                  const addition = repeatLine(fresh, last);
+                  if (!addition) {
+                    edit(fresh);
+                    return;
+                  }
+                  record(addition);
+                  update((old) => [...old, addition]);
+                }}
+              />
+            )}
+            {!items.length && (
+              <Text style={s.text}>
+                {t(
+                  category === '@saved' && !savedIds.length
+                    ? 'Star a product to save it here'
+                    : 'No matching products',
+                )}
+              </Text>
+            )}
+          </>
+        }
+        render={(r) =>
+          compact ? (
+            <View style={[s.card, s.row, { padding: 9, gap: 5 }]}>
+              {favourite(r)}
+              <Pressable style={s.fill} accessibilityRole="button" onPress={() => edit(r)}>
+                <Text style={s.text}>{r.name}</Text>
+                <Text style={s.small}>{money(r.priceMinor, currency)}</Text>
+              </Pressable>
+              <Pressable
+                disabled={paused}
+                accessibilityLabel={t('Add') + ' ' + r.name}
+                accessibilityRole="button"
+                onPress={() => quick(r)}
+                style={{
+                  backgroundColor: green,
+                  borderRadius: 24,
+                  padding: 12,
+                  opacity: paused ? 0.4 : 1,
+                }}
+              >
+                <Plus color="white" size={20} />
+              </Pressable>
+            </View>
+          ) : (
+            <View
+              key={r.id}
+              style={[
+                s.card,
+                {
+                  flexGrow: 1,
+                  padding: 0,
+                  gap: 0,
+                  overflow: 'hidden',
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => ({ flexGrow: 1, opacity: pressed ? 0.7 : 1 })}
+                onPress={() => edit(r)}
+              >
+                {photo(r) ? (
+                  <Image
+                    resizeMode={r.photoFit || 'cover'}
+                    style={{ aspectRatio: 1.55, width: '100%', backgroundColor: cream }}
+                    source={{ uri: photo(r) }}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      backgroundColor: '#e4ebdf',
+                      width: '100%',
+                      aspectRatio: 1.55,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <ShoppingBag color={green} />
+                  </View>
+                )}
+                <Text
+                  style={[
+                    s.text,
+                    {
+                      paddingTop: 9,
+                      paddingHorizontal: 11,
+                      fontFamily: 'Bold',
+                      fontSize: 15,
+                      letterSpacing: -0.35,
+                    },
+                  ]}
+                >
+                  {r.name}
+                </Text>
+              </Pressable>
+              <View style={{ position: 'absolute', top: 3, end: 3 }}>{favourite(r)}</View>
+              <View style={[s.row, { paddingLeft: 11, paddingRight: 6, paddingBottom: 5, gap: 2 }]}>
+                <Text style={[s.text, s.fill, { color: green, fontFamily: 'Bold', fontSize: 13 }]}>
+                  {money(r.priceMinor, currency)}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Add') + ' ' + r.name}
+                  disabled={paused}
+                  style={{ padding: 6, opacity: paused ? 0.4 : 1 }}
+                  onPress={() => quick(r)}
+                >
+                  <View style={{ backgroundColor: green, borderRadius: 22, padding: 7 }}>
+                    <Plus color="white" size={18} />
+                  </View>
+                </Pressable>
+              </View>
+            </View>
+          )
+        }
+      />
       {item && (
         <Editor
           item={item}
           currency={currency}
           close={() => edit(null)}
           add={(l) => {
+            if (paused) return;
+            record(l);
             update([...cart, l]);
             edit(null);
           }}
@@ -889,7 +1003,7 @@ export function Order() {
             label="Payment"
             value={selected ?? ''}
             set={pay}
-            items={available.map((id) => ({ id, name: methods[id] }))}
+            items={available.map((id) => ({ id, name: t(methods[id]!) }))}
           />
           {selected === 'room_charge' && (
             <Field label="Registered guest name" value={guest} onChangeText={who} />
@@ -898,29 +1012,6 @@ export function Order() {
             title={selected ? 'Review total' : 'No payment available'}
             disabled={!selected || !label || menu.paused || !o.isAcceptingOrders}
             onPress={verify}
-          />
-        </Sheet>
-      )}
-      {scan && (
-        <Sheet title="Scan table or room" close={() => show(false)}>
-          <CameraView
-            style={{ height: 320 }}
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={async ({ data }) => {
-              show(false);
-              try {
-                const qrToken = /^https:\/\/[^/]+\/r\/(v1\.[\w-]{20,64}\.[\w-]{43})\/?$/.exec(
-                  data,
-                )?.[1];
-                if (!qrToken) throw Error('Use a hotel QR card');
-                const r = await client.api('/staff/mobile/destination', { qrToken });
-                if (r.outletId !== o.id || !dests.some((d) => d.id === r.destination))
-                  throw Error('Select the assigned outlet first');
-                select(r.destination);
-              } catch (e) {
-                Alert.alert('Scan failed', message(e));
-              }
-            }}
           />
         </Sheet>
       )}

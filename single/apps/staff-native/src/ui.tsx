@@ -19,9 +19,9 @@ import { type Client, message, orders } from './client';
 import type { Outlet, scope } from './policy';
 export const green = '#2d624f',
   ink = '#233c34',
-  muted = '#596e63',
+  muted = '#465e53',
   cream = '#f4f1e8',
-  line = '#e7e4da',
+  line = '#d5d9cd',
   gold = '#e6d39b',
   red = '#a33628';
 export const s = StyleSheet.create({
@@ -150,7 +150,8 @@ export function Button({
   );
 }
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
-  label = useLanguage().t(label);
+  const { t } = useLanguage();
+  label = t(label);
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.small}>{label}</Text>
@@ -161,6 +162,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
         placeholderTextColor={muted}
         style={s.input}
         {...props}
+        placeholder={props.placeholder ? t(props.placeholder) : undefined}
       />
     </View>
   );
@@ -174,9 +176,9 @@ export function Sheet({
   close: () => void;
   children: React.ReactNode;
 }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={close}>
+    <Modal visible hardwareAccelerated animationType="slide" transparent onRequestClose={close}>
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#06251d88' }}
@@ -184,6 +186,7 @@ export function Sheet({
         <SafeAreaView
           edges={['bottom']}
           style={{
+            direction: locale === 'ar' ? 'rtl' : 'ltr',
             backgroundColor: '#fffdf8',
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
@@ -198,7 +201,12 @@ export function Sheet({
               {title === 'Workspaces' && <Text style={s.cap}>HotelQR staff</Text>}
               <Text style={title === 'Workspaces' ? s.title : s.h}>{t(title)}</Text>
             </View>
-            <Pressable accessibilityLabel="Close" hitSlop={12} onPress={close}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Close')}
+              hitSlop={12}
+              onPress={close}
+            >
               <X size={25} color={ink} />
             </Pressable>
           </View>
@@ -283,12 +291,18 @@ export function Tabs({
   );
 }
 type Context = {
+  initialValue?: string;
   client: Client;
   o: Outlet;
   access: ReturnType<typeof scope>;
   online: boolean;
   go: (path: string) => void;
   tick: number;
+  unread: number;
+  showAlerts: () => void;
+  notice: string;
+  dismiss: () => void;
+  title: string;
   refresh: () => void;
   dirty: (v: boolean) => void;
   setBasket: (value: { count: number; amount: string; open?: () => void }) => void;
@@ -297,7 +311,8 @@ type Context = {
 export const Workspace = createContext<Context>(null!);
 export const useWork = () => useContext(Workspace);
 export function useFeed(path: string, interval = 0) {
-  const { client, online, tick } = useWork();
+  const { client, online, tick, o, access } = useWork();
+  const identity = JSON.stringify([o.id, access.roles, path]);
   const [state, set] = useState<{ path: string; data?: any; error?: string }>({ path });
   useEffect(() => {
     if (!path || !online) return;
@@ -307,10 +322,10 @@ export function useFeed(path: string, interval = 0) {
       if (pending) return;
       pending = true;
       try {
-        const data = await client.api(path);
-        if (valid) set({ path, data });
+        const data = await client.queue(o, path, tick);
+        if (valid) set({ path: identity, data });
       } catch (e) {
-        if (valid) set({ path, error: message(e) });
+        if (valid) set({ path: identity, error: message(e) });
       } finally {
         pending = false;
       }
@@ -321,11 +336,15 @@ export function useFeed(path: string, interval = 0) {
       valid = false;
       clearInterval(timer);
     };
-  }, [client, path, online, tick, interval]);
+  }, [client, identity, online, tick, interval]);
   const data =
-    (state.path === path ? state.data : undefined) ??
+    (state.path === identity ? state.data : undefined) ??
     (!online ? client.menus.get(path) : undefined);
-  const error = !online ? 'Offline · Showing saved data' : state.path === path ? state.error : null;
+  const error = !online
+    ? 'Offline · Showing saved data'
+    : state.path === identity
+      ? state.error
+      : null;
   return {
     data,
     status: error ? (
@@ -348,7 +367,7 @@ export function Documents({ reference }: { reference: string }) {
         light
         icon={<Printer color={green} size={16} />}
         title="Print"
-        onPress={() => client.document(url)}
+        onPress={() => client.print(o, () => client.document(url))}
       />
       <Button
         light
@@ -368,10 +387,12 @@ function Counter({ reference }: { reference: string }) {
     <Button
       title="Counter printer"
       onPress={async () => {
-        await client.api('/staff/outlets/' + o.id + '/equipment/receipt', {
-          reference,
-          requestId: id,
-        });
+        await client.print(o, () =>
+          client.api('/staff/outlets/' + o.id + '/equipment/receipt', {
+            reference,
+            requestId: id,
+          }),
+        );
         set(randomUUID());
         Alert.alert('Print requested');
       }}
