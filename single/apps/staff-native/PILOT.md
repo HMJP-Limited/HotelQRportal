@@ -1,6 +1,12 @@
-# HotelQR Native · Android pilot 2
+# HotelQR Native · Android pilot 4
 
 This is an internal build of the standalone staff app. It uses the staff HTTPS API. The distributed APK points to the live hotel and contains no test login. Use a test property or an isolated build for test orders. Never collect actual payments as part of a smoke test.
+
+## Pilot 4 checks
+
+The updated native suite has 52 tests. Targeted backend checks cover mobile device policies, scoped payment paging and shared inbox reads using a disposable PostgreSQL instance. The Android emulator exercised the role-specific home screen, signed table QR scan, repeat item, compact mode, favourites, cash replay, large cashier inbox, kitchen filters and mark-all-read. Server push sends used a stand-in transport. Follow [Background notifications](BACKGROUND-NOTIFICATIONS.md) to enable and test device delivery.
+
+Printer status reflects configuration and the latest request result. Confirm connectivity with actual paper. Read acknowledgements and larger cashier queues require the matching API and database migration.
 
 ## Coverage by phase
 
@@ -14,7 +20,7 @@ This is an internal build of the standalone staff app. It uses the staff HTTPS A
 | 6 · Access and language | Native invitation and reset forms, MCP review, session warning, browser-assisted passkeys and SSO, language picker and common interface translations. | The staff site and API from this branch must be released together for browser handoff. WebAuthn enrollment runs in the browser. Account and MCP links are pasted. Full translation coverage and Arabic layout review remain open. |
 | 7 · Release | Local signing, APK checks, emulator upgrade and fallback procedure, local service validation. | Hotel signing, external crash monitoring, managed rollout, background push, physical equipment, iOS device testing and live acceptance remain open. |
 
-## Local evidence
+## Earlier pilot baseline
 
 - The native suite includes 27 tests. Staff web has 61 passing tests. The selected API suites have 506 passing unit tests and 117 passing integration tests using a disposable PostgreSQL database.
 - The fixture uses synthetic accounts and a fixed menu. The Android emulator exercised the waiter, front desk, cashier, kitchen, bar, runner, manager, accountant, property administrator and owner entry screens. Accountant, runner and waiter outlet selectors showed only the assigned outlet despite a second outlet in the test response.

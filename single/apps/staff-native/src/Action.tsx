@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { Button, Field, Choice, Sheet, s, useWork, pretty } from './ui';
+import { Button, Field, Choice, Sheet, s, useWork, money, pretty } from './ui';
 type Values = Record<string, any>;
 export type Input =
   | string
@@ -155,8 +155,17 @@ export function Action({
     </>
   );
 }
-export function Details({ data, level = 0 }: { data: any; level?: number }) {
+export function Details({
+  data,
+  level = 0,
+  currency = 'NGN',
+}: {
+  data: any;
+  level?: number;
+  currency?: string;
+}) {
   if (data == null || level > 4) return null;
+  const code = /^[A-Z]{3}$/.test(data.currency) ? data.currency : currency;
   if (typeof data !== 'object') return <Text style={s.text}>{String(data)}</Text>;
   return (
     <View style={{ gap: 7 }}>
@@ -168,20 +177,24 @@ export function Details({ data, level = 0 }: { data: any; level?: number }) {
         .map(([k, v]) =>
           typeof v === 'object' ? (
             <View key={k} style={{ paddingLeft: 8 }}>
-              {!Array.isArray(data) && <Text style={s.cap}>{pretty(k)}</Text>}
-              <Details data={v} level={level + 1} />
+              {!Array.isArray(data) && <Text style={s.cap}>{pretty(k.replace(/Minor$/, ''))}</Text>}
+              <Details data={v} level={level + 1} currency={code} />
             </View>
           ) : (
             <View key={k} style={s.row}>
-              <Text style={[s.small, s.fill]}>{pretty(k)}</Text>
+              <Text style={[s.small, s.fill]}>{pretty(k.replace(/Minor$/, ''))}</Text>
               <Text style={[s.text, { flexShrink: 1 }]}>
                 {typeof v === 'boolean'
                   ? v
                     ? 'Yes'
                     : 'No'
                   : k.endsWith('Minor')
-                    ? (Number(v) / 100).toFixed(2)
-                    : String(v)}
+                    ? money(v, code)
+                    : typeof v === 'string' &&
+                        /^\d{4}-\d{2}-\d{2}T/.test(v) &&
+                        Number.isFinite(Date.parse(v))
+                      ? new Date(v).toLocaleString()
+                      : String(v)}
               </Text>
             </View>
           ),

@@ -1,3 +1,5 @@
+import { paymentTotals } from './mobile';
+import { useLanguage } from './locale';
 import React, { useState } from 'react';
 import { View, Text, Alert, Linking } from 'react-native';
 import { canSplit, bill } from './safety';
@@ -5,28 +7,60 @@ import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
 import { orders } from './client';
 export function Cashier() {
-  const { o } = useWork(),
+  const { t } = useLanguage();
+  const [offset, setOffset] = useState(0);
+  const { o, initialValue } = useWork(),
     base = '/staff/outlets/' + o.id;
   const [tab, set] = useState('manual-payments'),
-    [q, search] = useState(''),
+    [q, search] = useState(initialValue ?? ''),
     [cursor, page] = useState(''),
     [ref, print] = useState('');
   const path = base + '/' + tab;
   const { data, status } = useFeed(
     path +
-      (tab === 'settlements'
+      (tab === 'settlements' || tab === 'manual-payments'
         ? ''
         : '?number=' + encodeURIComponent(q) + (cursor ? '&cursor=' + cursor : '')),
-    20000,
+    15000,
   );
   const devices = useFeed(base + '/equipment');
-  const bills = tab === 'till' ? data?.orders : data;
+  const manual = tab === 'manual-payments';
+  const matching = manual
+    ? (data?.orders ?? []).filter((b: any) =>
+        b.number.toLowerCase().includes(q.trim().toLowerCase()),
+      )
+    : [];
+  const start = offset >= matching.length ? 0 : offset;
+  const bills = manual ? matching.slice(start, start + 15) : data?.orders;
+  const paging =
+    manual && matching.length > 15 ? (
+      <View style={s.row}>
+        <Button
+          small
+          light
+          title="Previous"
+          disabled={!start}
+          onPress={() => setOffset(start - 15)}
+        />
+        <Text style={s.small}>
+          {start + 1}–{Math.min(start + 15, matching.length)} / {matching.length}
+        </Text>
+        <Button
+          small
+          light
+          title="Next"
+          disabled={start + 15 >= matching.length}
+          onPress={() => setOffset(start + 15)}
+        />
+      </View>
+    ) : null;
   return (
     <>
       <Tabs
         value={tab}
         set={(id) => {
           set(id);
+          setOffset(0);
           page('');
           search('');
         }}
@@ -78,9 +112,27 @@ export function Cashier() {
             value={q}
             onChangeText={(v) => {
               page('');
+              setOffset(0);
               search(v);
             }}
           />
+          {manual && data && (
+            <View style={[s.card, { backgroundColor: '#e4eee6' }]}>
+              <Text style={s.cap}>
+                {t('Payments to verify')} · {matching.length}
+                {data.limited ? '+' : ''}
+              </Text>
+              {paymentTotals(matching).map(([code, amount]) => (
+                <Text key={code} style={s.title}>
+                  {money(amount, code)}
+                </Text>
+              ))}
+              {data.limited && (
+                <Text style={s.small}>{t('Limited results · Update the server')}</Text>
+              )}
+              {paging}
+            </View>
+          )}
           {tab === 'till' && data && (
             <View style={s.card}>
               <Text style={s.h}>{data.shift?.registerName || 'No open till'}</Text>
@@ -105,13 +157,20 @@ export function Cashier() {
               )}
             </View>
           )}
-          {bills?.length === 0 && <Text style={s.text}>No matching payments</Text>}
+          {bills?.length === 0 && <Text style={s.text}>{t('No matching payments')}</Text>}
           {bills?.map((b: any) => (
             <View key={b.id} style={s.card}>
-              <Text style={s.h}>{b.number}</Text>
+              <View style={s.row}>
+                <Text style={[s.h, s.fill]}>{b.number}</Text>
+                {b.placedAt && <Text style={s.small}>{new Date(b.placedAt).toLocaleString()}</Text>}
+              </View>
               <Text style={s.text}>
-                {pretty(b.method || b.status)} · {money(b.dueMinor, b.currency || data.currency)}{' '}
-                due
+                {b.method === 'manual_transfer'
+                  ? t('Bank transfer')
+                  : b.method === 'manual_pos'
+                    ? t('POS terminal')
+                    : pretty(b.method || b.status)}{' '}
+                · {money(b.dueMinor, b.currency || data.currency)} due
               </Text>
               {tab === 'manual-payments' ? (
                 <>
@@ -190,6 +249,7 @@ export function Cashier() {
               <Documents reference={b.number} />
             </View>
           ))}
+          {paging}
           {data?.nextCursor && <Button title="Next" onPress={() => page(data.nextCursor)} />}
           {!!cursor && <Button light title="First page" onPress={() => page('')} />}
         </>

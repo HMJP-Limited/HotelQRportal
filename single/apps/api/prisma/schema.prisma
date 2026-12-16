@@ -156,6 +156,7 @@ model FinancialArchive {
 }
 
 model Outlet {
+  mobileAlertReads MobileAlertRead[]
   printRoutes Json?
   routeRevision Int @default(0)
   diningChecks DiningCheck[]
@@ -351,6 +352,7 @@ model StaffJobTitle {
 }
 
 model User {
+  mobileAlertReads MobileAlertRead[]
   staffDirectoryPropertyId String?
   assignedDepartment StaffDepartment? @relation(fields: [staffDirectoryPropertyId, department], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)
   assignedJobTitle StaffJobTitle? @relation(fields: [staffDirectoryPropertyId, jobTitle], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)
@@ -1009,6 +1011,7 @@ model CartItem {
 }
 
 model Order {
+  mobileAlertReads MobileAlertRead[]
   trackCashCollection Boolean @default(true)
   id                     String    @id @default(uuid())
   propertyId             String
@@ -2291,4 +2294,20 @@ model McpCommand {
   @@unique([grantId,key])
   @@index([propertyId,userId,status])
   @@map("mcp_commands")
+}
+
+model MobileAlertRead {
+  userId String
+  outletId String
+  orderId String
+  kind String
+  seenAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([userId, outletId, kind, orderId])
+  @@index([orderId])
+  @@index([outletId])
+  @@map("mobile_alert_reads")
 }

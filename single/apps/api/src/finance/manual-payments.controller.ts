@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -10,7 +11,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { CASHIER_ROLES } from '@hotelqr/contracts';
 import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -44,32 +45,68 @@ export class ManualPaymentsController {
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @CurrentUser() actor: StaffUserData,
     @Query('number') number?: string,
+    @Query('view') view?: string,
+    @Query('after') after?: string,
   ) {
+    const mobile = view === 'mobile';
+    const limit = mobile ? 100 : 50;
+    const cursor = mobile && after ? z.string().uuid().safeParse(after) : undefined;
+    if (cursor && !cursor.success) throw new BadRequestException('Invalid payment cursor');
+    const where: Prisma.OrderWhereInput = {
+      outletId,
+      outlet: assistedOutletScope(actor, true),
+      isSynthetic: false,
+      paymentMethod: { in: methods },
+      status: { notIn: ['cancelled', 'voided', 'expired'] },
+      payments: { none: { provider: 'hotel_manual', status: 'captured' } },
+      ...(number ? { number: { contains: number.trim().slice(0, 80), mode: 'insensitive' } } : {}),
+    };
     const rows = await this.db.order.findMany({
-      where: {
-        outletId,
-        outlet: assistedOutletScope(actor, true),
-        isSynthetic: false,
-        paymentMethod: { in: methods },
-        status: { notIn: ['cancelled', 'voided', 'expired'] },
-        payments: { none: { provider: 'hotel_manual', status: 'captured' } },
-        ...(number
-          ? { number: { contains: number.trim().slice(0, 80), mode: 'insensitive' } }
-          : {}),
-      },
+      where,
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
-      take: 50,
+      take: limit + 1,
+      ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
       include: billPayments,
     });
-    return rows
+    const orders = rows
+      .slice(0, limit)
       .map((order) => ({
         id: order.id,
         number: order.number,
         method: order.paymentMethod,
+        ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
         dueMinor: dueOnBill(order),
       }))
       .filter((order) => order.dueMinor > 0);
+    if (!mobile) return orders;
+    const nextCursor = rows.length > limit ? rows[limit - 1]!.id : null;
+    // Count once on entry. Only adjusted bills require the full balance calculation.
+    const total = after ? undefined : nextCursor ? await this.countDue(where) : orders.length;
+    return { orders, nextCursor, total };
+  }
+
+  private async countDue(where: Prisma.OrderWhereInput) {
+    const adjusted: Prisma.OrderWhereInput = {
+      OR: [
+        { cashCollections: { some: {} } },
+        { cashPayouts: { some: {} } },
+        { payments: { some: billPayments.payments.where } },
+        { managerActions: { some: billPayments.managerActions.where } },
+        { pmsPostings: { some: billPayments.pmsPostings.where } },
+      ],
+    };
+    const [plain, changed] = await this.db.$transaction(
+      [
+        this.db.order.count({ where: { AND: [where, { totalMinor: { gt: 0 }, NOT: adjusted }] } }),
+        this.db.order.findMany({
+          where: { AND: [where, adjusted] },
+          select: { ...billPayments, totalMinor: true, status: true },
+        }),
+      ],
+      { isolationLevel: 'RepeatableRead' },
+    );
+    return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
   @Post(':id/confirm')
   confirm(

@@ -1,3 +1,4 @@
+import { QueueReads } from './mobile';
 import { intentKey, sameIntent, kitchenMatch } from './safety';
 import { io } from 'socket.io-client';
 import { Platform, NativeModules } from 'react-native';
@@ -87,6 +88,11 @@ export class Client {
   outlets: Outlet[] = [];
   closed = false;
   unread = new Set<string>();
+  private queues = new QueueReads();
+  queue(o: Outlet, path: string, tick: number) {
+    const roles = scope(this.user, o).roles.map((r) => [r.role, r.outletId, r.propertyId]);
+    return this.queues.get(JSON.stringify([o.id, roles, tick]), path, (url) => this.api(url));
+  }
   menus = new Map<string, any>();
   deadline = Date.now() + 60000;
   onClose = () => {};
@@ -118,6 +124,7 @@ export class Client {
     const token = this.token;
     this.token = '';
     this.menus.clear();
+    this.queues.clear();
     this.onClose();
     void send('/auth/logout', token, {}).catch(() => {});
   }
@@ -191,6 +198,7 @@ export class Client {
     if (this.closed || s.user?.id !== this.user.id || !s.accessToken)
       throw new Failure(401, 'Sign in again');
     this.token = s.accessToken;
+    this.queues.clear();
     this.user = s.user;
     this.outlets = this.outlets.filter((o) => scope(this.user, o).roles.length);
     this.onChange();
@@ -281,6 +289,7 @@ export class Client {
         } else {
           await this.api(value.path, value.body, value.method);
           this.save(o, ref);
+          this.save(o, 'last-confirmed', Date.now());
         }
       } catch (e) {
         if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
@@ -303,6 +312,7 @@ export class Client {
       }
       const result = await send(path, this.token, data, method, file, proof, key);
       if (this.closed) throw Error('Signed out');
+      if (data != null) this.queues.clear();
       if (path.startsWith(orders + '/outlets/') && !file && !data) this.menus.set(path, result);
       return result;
     };
@@ -342,6 +352,16 @@ export class Client {
     if (!proof.stepUpToken) throw Error('Sign in again');
     return run(proof.stepUpToken);
   }
+  async print(o: Outlet, action: () => Promise<unknown>) {
+    let failed = true;
+    try {
+      await action();
+      failed = false;
+    } finally {
+      this.save(o, 'print-status', { at: Date.now(), failed });
+      this.onChange();
+    }
+  }
   async document(path: string, share = false, ext = 'pdf') {
     const blob: Blob = await this.api(path, undefined, undefined, true);
     const uri = await new Promise<string>((resolve, reject) => {
@@ -366,6 +386,7 @@ export class Client {
   finishOrder(o: Outlet, receipt?: any) {
     store.withTransactionSync(() => {
       if (receipt) {
+        this.save(o, 'last-confirmed', Date.now());
         this.save(o, 'receipt', receipt);
         if (receipt.paymentMethod === 'card' && receipt.status === 'cart_pending')
           this.save(o, 'pending-card:' + receipt.id, receipt);
@@ -437,6 +458,7 @@ export class Client {
           const result = await this.api(orders, row.body);
           if (!result?.number) throw Error('Check order status');
           store.runSync('DELETE FROM jobs WHERE id=? AND actor=?', row.id, this.user.id);
+          this.save(o, 'last-confirmed', Date.now());
           this.onSynced(o, result.number);
         } catch (e) {
           if (!(e instanceof Failure) || e.status === 401 || e.status >= 500 || e.status === 429)

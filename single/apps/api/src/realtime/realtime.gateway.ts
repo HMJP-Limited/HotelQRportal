@@ -414,6 +414,11 @@ export class RealtimeGateway
       where: { id: orderId },
       include: { items: true },
     });
+    if (['manual_pos', 'manual_transfer'].includes(order.paymentMethod)) {
+      void notifyMobile(this.prisma, order.outletId, 'payment').catch(() =>
+        this.logger.warn('Mobile payment alert unavailable'),
+      );
+    }
     this.emitNewOrderToKitchen(order.outletId, {
       ...order,
       placedAt: order.placedAt.toISOString(),
