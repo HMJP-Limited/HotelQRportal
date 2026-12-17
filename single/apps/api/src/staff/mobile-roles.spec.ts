@@ -5,7 +5,7 @@ import { StaffController } from '../staff/staff.controller.js';
 import { AssistedOrderController } from '../order/assisted.controller.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { PrinterController } from '../printer/printer.controller.js';
-import { assistedOutletScope } from '../order/assisted-scope.js';
+import { assistedOutletScope, documentScope } from '../order/assisted-scope.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
 const order = ['waiter', 'front_desk', 'cashier', 'manager', 'property_admin'];
 import { EquipmentController } from '../staff/equipment.controller.js';
@@ -20,7 +20,7 @@ const cases: [{ prototype: object }, string, string[]][] = [
   [StaffController, 'acceptOrder', ['kitchen', 'manager']],
   [AssistedOrderController, 'review', order],
   [AssistedOrderController, 'place', order],
-  [AssistedOrderController, 'printOrder', order],
+  [AssistedOrderController, 'printOrder', [...order, 'kitchen', 'bar', 'accountant']],
   [ManualPaymentsController, 'confirm', ['cashier']],
   [PrinterController, 'retry', ['kitchen', 'manager', 'property_admin']],
 ];
@@ -67,7 +67,39 @@ for (const { role } of STAFF_ACCESS_GROUPS)
           ? outlet !== 'unrelated' && !['confirm', 'terminal', 'status', 'drawer'].includes(method)
           : outlet === 'assigned' && allowed.includes(role);
         expect(result).toBe(expected);
-        if (controller === AssistedOrderController || controller === ManualPaymentsController) {
+        if (method === 'printOrder') {
+          // The route serves several teams. Document scope further limits which PDF can be fetched.
+          const stations: Record<string, string> = {
+            kot: 'kitchen',
+            bot: 'bar',
+            reconciliation: 'accountant',
+          };
+          for (const kind of [
+            undefined,
+            'sales',
+            'digital',
+            'refund',
+            'check',
+            'vat',
+            ...Object.keys(stations),
+          ]) {
+            const station = kind && stations[kind];
+            const permitted = station ? ['manager', 'property_admin', station] : order;
+            const canRead = owner
+              ? outlet !== 'unrelated'
+              : outlet === 'assigned' && permitted.includes(role);
+            const scope = documentScope(user as any, kind);
+            expect(
+              scope.OR?.some(
+                (row) => row.propertyId === resource.propertyId && (!row.id || row.id === outlet),
+              ),
+              kind ?? 'default document',
+            ).toBe(canRead);
+          }
+        } else if (
+          controller === AssistedOrderController ||
+          controller === ManualPaymentsController
+        ) {
           const scope = assistedOutletScope(user as any, controller === ManualPaymentsController);
           expect(
             scope.OR?.some(
