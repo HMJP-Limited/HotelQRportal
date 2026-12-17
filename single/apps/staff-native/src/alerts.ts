@@ -10,7 +10,7 @@ import {
 import * as push from './push';
 import * as Store from 'expo-secure-store';
 
-import { AppState, Platform } from 'react-native';
+import { AppState, Platform, Alert, Linking } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
@@ -105,15 +105,38 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         if (!valid || client.closed) return;
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
-          version: '1.0.2',
-          fcmToken,
+          version: '1.0.3',
+          ...(Platform.OS === 'ios'
+            ? fcmToken
+              ? { apnsToken: fcmToken }
+              : { fcmToken: null }
+            : { fcmToken }),
+          ...(Store.getItem('last.failure') === 'render' ? { failure: 'render' } : {}),
         });
         if (!valid || client.closed) return;
+        Store.setItem('last.failure', '');
+        const update = result.update;
+        if (
+          update?.url?.startsWith('https://') &&
+          Store.getItem('release.notice') !== update.latest
+        ) {
+          Store.setItem('release.notice', update.latest);
+          Alert.alert('HotelQR Staff ' + update.latest, 'A new version is available.', [
+            { text: 'Later' },
+            {
+              text: 'Update',
+              onPress: () => {
+                void Linking.openURL(update.url).catch(() =>
+                  Alert.alert('Open the hotel update page'),
+                );
+              },
+            },
+          ]);
+        }
         const registered = !!fcmToken && !!result.notifications;
         push.enable(registered);
         pushed(registered);
-        if (allowed && Platform.OS === 'android' && !registered && !retry)
-          retry = setTimeout(sync, 60000);
+        if (allowed && !registered && !retry) retry = setTimeout(sync, 60000);
       } catch {
         if (valid) {
           pushed(false);
@@ -217,6 +240,41 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
             }
           }),
         );
+        if (
+          allowed() &&
+          sound.current.on &&
+          client.read(o, 'repeat') &&
+          AppState.currentState === 'active'
+        ) {
+          const now = Date.now();
+          const pending = read().filter(
+            (e) =>
+              !e.read &&
+              !e.resolved &&
+              now - e.time >= 120000 &&
+              feeds.some((f, i) => f.type === e.type && results[i]?.status === 'fulfilled'),
+          );
+          if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= 120000) {
+            client.save(o, 'reminded', now);
+            const first = pending.sort((a, b) => a.time - b.time)[0]!;
+            const supervisor = client.user.roles.some(
+              (r) =>
+                ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+                (!r.outletId || r.outletId === o.id) &&
+                r.propertyId === o.propertyId,
+            );
+            await Promise.resolve(
+              push.local(
+                first.type,
+                o.id,
+                supervisor && now - first.time >= 300000
+                  ? 'Manager review needed'
+                  : 'Unread service alerts',
+                pending.length + ' waiting · Open the inbox',
+              ),
+            ).catch(() => error(true));
+          }
+        }
         if (valid) error(results.some((r) => r.status === 'rejected'));
       } finally {
         running = false;

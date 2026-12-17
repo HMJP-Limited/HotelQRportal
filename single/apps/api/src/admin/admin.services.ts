@@ -1120,27 +1120,30 @@ export class AdminUserService {
         : Promise.resolve(null),
     ]);
     if (!user || !property) throw new NotFoundException('User or property not found');
-    if (outlet && outlet.propertyId !== data.propertyId) {
+    if (data.outletId && outlet?.propertyId !== data.propertyId) {
       throw new BadRequestException('Role outlet must belong to the selected property');
     }
-    const existing = await this.prisma.roleAssignment.findFirst({
-      where: {
-        userId,
-        propertyId: data.propertyId,
-        role: data.role,
-        outletId: data.outletId ?? null,
-      },
-    });
-    if (existing) return existing;
-    const assignment = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      const existing = await tx.roleAssignment.findFirst({
+        where: {
+          userId,
+          propertyId: data.propertyId,
+          role: data.role,
+          outletId: data.outletId ?? null,
+        },
+      });
+      if (existing) return { assignment: existing, created: false };
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
       await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
       await tx.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      return role;
+      return { assignment: role, created: true };
     });
+    const { assignment } = result;
+    if (!result.created) return assignment;
     await this.audit?.log({
       actorId: actor.id,
       actorType: 'staff',
@@ -1151,6 +1154,99 @@ export class AdminUserService {
       after: { userId, role: data.role, outletId: data.outletId ?? null },
     });
     return assignment;
+  }
+
+  private async requireReplacement(
+    tx: Prisma.TransactionClient,
+    existing: { role: string; userId: string; propertyId: string },
+  ) {
+    if (existing.role === 'property_admin' || existing.role === 'group_admin') {
+      const replacement = await tx.user.count({
+        where: {
+          id: { not: existing.userId },
+          status: 'active',
+          roleAssignments: {
+            some: {
+              propertyId: existing.propertyId,
+              role: {
+                in:
+                  existing.role === 'group_admin'
+                    ? ['group_admin']
+                    : ['property_admin', 'group_admin'],
+              },
+              outletId: null,
+            },
+          },
+        },
+      });
+      if (!replacement) {
+        throw new ConflictException(
+          'Assign another active administrator before removing this role',
+        );
+      }
+    }
+  }
+
+  async editRole(
+    userId: string,
+    id: string,
+    data: {
+      propertyId: string;
+      role: AssignRole['role'];
+      outletId: string | null;
+      expected: { role: string; outletId: string | null };
+    },
+    actor: StaffUserData,
+  ) {
+    if (!this.isGroupAdmin(actor)) throw new ForbiddenException('Hotel owner access required');
+    await this.assertCanAdministerUser(actor, userId);
+    const { propertyId, role, outletId, expected } = data;
+    if (!(await this.visiblePropertyIds(actor)).includes(propertyId))
+      throw new ForbiddenException('Property outside your administration scope');
+    if (role === 'group_admin' && outletId)
+      throw new BadRequestException('Hotel super admin access must cover the property');
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      const current = await tx.roleAssignment.findFirst({ where: { id, userId, propertyId } });
+      if (!current) throw new NotFoundException('Role assignment not found');
+      if (current.role !== expected.role || current.outletId !== expected.outletId)
+        throw new ConflictException('This assignment has changed. Refresh and try again.');
+      if (current.role === role && current.outletId === outletId) return current;
+      if (
+        outletId &&
+        !(await tx.outlet.findFirst({ where: { id: outletId, propertyId }, select: { id: true } }))
+      )
+        throw new BadRequestException('Choose an outlet at this property');
+      if (
+        await tx.roleAssignment.findFirst({
+          where: { userId, propertyId, role, outletId, id: { not: id } },
+        })
+      )
+        throw new ConflictException('This role and outlet scope are already assigned.');
+      if (role !== current.role || outletId) await this.requireReplacement(tx, current);
+      const updated = await tx.roleAssignment.update({
+        where: { id },
+        data: { role, outletId, scope: outletId ? 'outlet' : 'property' },
+      });
+      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId,
+          action: 'admin.role.updated',
+          targetType: 'role_assignment',
+          targetId: id,
+          before: { userId, role: current.role, outletId: current.outletId },
+          after: { userId, role, outletId },
+        },
+      });
+      return updated;
+    });
   }
 
   async removeRole(roleAssignmentId: string, actor: StaffUserData) {
@@ -1168,31 +1264,10 @@ export class AdminUserService {
     }
     const removed = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
-      if (existing.role === 'property_admin' || existing.role === 'group_admin') {
-        const replacement = await tx.user.count({
-          where: {
-            id: { not: existing.userId },
-            status: 'active',
-            roleAssignments: {
-              some: {
-                propertyId: existing.propertyId,
-                role: {
-                  in:
-                    existing.role === 'group_admin'
-                      ? ['group_admin']
-                      : ['property_admin', 'group_admin'],
-                },
-                outletId: null,
-              },
-            },
-          },
-        });
-        if (!replacement) {
-          throw new ConflictException(
-            'Assign another active administrator before removing this role',
-          );
-        }
-      }
+      const current = await tx.roleAssignment.findUnique({ where: { id: roleAssignmentId } });
+      if (!current || current.role !== existing.role || current.outletId !== existing.outletId)
+        throw new ConflictException('This assignment has changed. Refresh and try again.');
+      await this.requireReplacement(tx, existing);
       const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
       await tx.user.update({
         where: { id: existing.userId },

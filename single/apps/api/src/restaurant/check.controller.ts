@@ -176,6 +176,14 @@ export class CheckController {
         throw new ConflictException('Invalid provider checkout link.');
       return { checkoutUrl: result.checkoutUrl };
     }
+    const integration = await this.db.propertyIntegrationConfig.findUnique({
+      where: { propertyId: order.propertyId },
+      select: { pmsProvider: true },
+    });
+    if (integration && integration.pmsProvider !== 'local_ledger')
+      throw new ConflictException(
+        'Split folio transfers require the local ledger. Use a verified room order instead.',
+      );
     if (!policy.roomCharge) throw new ConflictException('Room charging is unavailable.');
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;

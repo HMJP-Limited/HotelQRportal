@@ -1,3 +1,6 @@
+import { dateWindow, localToday } from '../reports/report-calendar.js';
+import { applePush } from '../realtime/apple-push.js';
+import { releaseSchema, releases, checkVersion, type Release } from '../auth/staff-release.js';
 import { firebase } from '../realtime/firebase.js';
 import { terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
@@ -31,6 +34,12 @@ const Registration = z
   .object({
     platform: z.enum(['ios', 'android']),
     version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    apnsToken: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/i)
+      .nullable()
+      .optional(),
+    failure: z.enum(['render', 'runtime', 'memory']).optional(),
     fcmToken: z
       .string()
       .regex(/^[A-Za-z0-9_:.-]{60,4096}$/)
@@ -59,9 +68,19 @@ export class MobileController {
     @Body(new ZodValidationPipe(Registration)) body: z.infer<typeof Registration>,
   ) {
     if (!actor.familyId || !actor.roles.length) throw new ForbiddenException();
+    const update = actor.propertyId
+      ? checkVersion(
+          (await releases(this.db, actor.propertyId)).find((v) => v.platform === body.platform),
+          body.version,
+        )
+      : undefined;
     const familyId = actor.familyId;
     const token =
-      body.platform === 'android' && body.fcmToken && firebase() ? 'fcm:' + body.fcmToken : null;
+      body.platform === 'android' && body.fcmToken && firebase()
+        ? 'fcm:' + body.fcmToken
+        : body.platform === 'ios' && body.apnsToken && applePush
+          ? 'apns:' + body.apnsToken
+          : null;
     const register = async (tx: Pick<PrismaClient, 'staffRefreshSession'>) => {
       const result = await tx.staffRefreshSession.updateMany({
         where: {
@@ -91,9 +110,77 @@ export class MobileController {
         await register(tx);
       });
     } else await register(this.db);
-    return { notifications: !!token };
+    if (actor.propertyId && body.failure)
+      await this.db.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId: actor.propertyId,
+          action: 'mobile.failure',
+          targetType: 'mobile_session',
+          targetId: familyId,
+          after: { platform: body.platform, version: body.version, kind: body.failure },
+        },
+      });
+    return { notifications: !!token, update };
   }
 
+  @Get('activity/:outletId')
+  async activity(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+  ) {
+    const outlet = await this.db.outlet.findFirst({
+      where: {
+        id: outletId,
+        status: 'active',
+        OR: actor.roles
+          .filter((r) => !r.outletId || r.outletId === outletId)
+          .map((r) => ({ propertyId: r.propertyId })),
+      },
+      select: { propertyId: true, property: { select: { timeZone: true } } },
+    });
+    if (
+      !outlet ||
+      !actor.roles.some(
+        (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outletId),
+      )
+    )
+      throw new ForbiddenException();
+    const zone = outlet.property.timeZone,
+      today = localToday(zone),
+      { start, end } = dateWindow(today, today, zone);
+    const order = { outletId, isSynthetic: false, propertyId: outlet.propertyId };
+    const day = { gte: start, lt: end };
+    const [placed, deliveries, collections] = await Promise.all([
+      this.db.order.count({
+        where: {
+          ...order,
+          placedAt: day,
+          OR: [
+            { createdByStaff: actor.id },
+            {
+              events: {
+                some: { actorType: 'staff', actorId: actor.id, fromStatus: null, revision: 1 },
+              },
+            },
+          ],
+        },
+      }),
+      this.db.order.count({ where: { ...order, deliveredAt: day, claimedByStaff: actor.id } }),
+      actor.roles.some(
+        (r) =>
+          r.role === 'cashier' &&
+          r.propertyId === outlet.propertyId &&
+          (!r.outletId || r.outletId === outletId),
+      )
+        ? this.db.cashCollection.count({
+            where: { order, collectorId: actor.id, collectedAt: day },
+          })
+        : undefined,
+    ]);
+    return { today, zone, placed, deliveries, collections };
+  }
   @Post('terminal')
   async terminal(
     @CurrentUser() actor: StaffUserData,
@@ -221,8 +308,52 @@ export class MobileAdminController {
     });
     return rows.map(({ mobilePushToken, ...row }) => ({
       ...row,
-      notifications: !!mobilePushToken?.startsWith('fcm:'),
+      notifications: /^(fcm|apns):/.test(mobilePushToken ?? ''),
     }));
+  }
+  @Get('releases')
+  async versions(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.scope(actor, propertyId);
+    return {
+      releases: await releases(this.db, propertyId),
+      failures: await this.db.auditLog.findMany({
+        where: { propertyId, action: 'mobile.failure' },
+        select: { createdAt: true, after: true },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+    };
+  }
+  @Post('releases')
+  async publish(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(releaseSchema)) v: Release,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to manage updates.' },
+      });
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`INSERT INTO "staff_releases" ("propertyId","platform","minimum","latest","url") VALUES (${propertyId},${v.platform},${v.minimum},${v.latest},${v.url}) ON CONFLICT ("propertyId","platform") DO UPDATE SET "minimum"=EXCLUDED."minimum","latest"=EXCLUDED."latest","url"=EXCLUDED."url"`;
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'mobile.release',
+          targetType: 'property',
+          targetId: propertyId,
+          after: v,
+        },
+      });
+      return { saved: true };
+    });
   }
   @Get('devices')
   async devices(

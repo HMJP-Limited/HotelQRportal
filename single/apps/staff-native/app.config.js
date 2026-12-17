@@ -1,16 +1,26 @@
 export default {
   name: 'HotelQR Native',
   slug: 'hotelqr-native',
-  version: '1.0.2',
+  version: '1.0.3',
   scheme: 'hotelqr-native',
   icon: '../../config/hotel/brand-assets/seal-icon.png',
   ios: {
     supportsTablet: true,
+    associatedDomains: ['applinks:staff.ternopildew.ltd.ng'],
+    entitlements: { 'aps-environment': 'production' },
     bundleIdentifier: 'com.hotelqr.staffnative',
     infoPlist: { NSFaceIDUsageDescription: 'Unlock HotelQR Native on your personal device.' },
   },
   android: {
-    versionCode: 3,
+    versionCode: 4,
+    intentFilters: [
+      {
+        action: 'VIEW',
+        autoVerify: true,
+        category: ['BROWSABLE', 'DEFAULT'],
+        data: [{ scheme: 'https', host: 'staff.ternopildew.ltd.ng', path: '/activate' }],
+      },
+    ],
     allowBackup: false,
     blockedPermissions: [
       'android.permission.SYSTEM_ALERT_WINDOW',

@@ -1,3 +1,4 @@
+import { MobileAlerts } from './mobile-alerts.processor.js';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -68,8 +69,10 @@ import { PrinterScheduler } from './printer.scheduler.js';
     }),
     BullModule.registerQueue({ name: 'webhook' }),
     BullModule.registerQueue({ name: 'printer' }),
+    BullModule.registerQueue({ name: 'mobile-alerts' }),
   ],
   providers: [
+    MobileAlerts,
     PmsProcessor,
     FirsProcessor,
     PrivacyProcessor,

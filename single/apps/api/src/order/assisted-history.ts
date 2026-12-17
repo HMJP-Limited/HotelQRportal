@@ -1,0 +1,257 @@
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { Temporal } from '@js-temporal/polyfill';
+import { BadRequestException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
+import type { PrismaClient, Prisma } from '@prisma/client';
+import { OrderStatusSchema } from '@hotelqr/contracts';
+import { z } from 'zod';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { localToday, dateWindow } from '../reports/report-calendar.js';
+import { assistedOutletScope } from './assisted-scope.js';
+
+export const historyQuery = z
+  .object({
+    day: z
+      .union([z.literal('today'), z.literal('all'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+      .default('today'),
+    q: z.string().trim().max(80).optional(),
+    outletId: z.string().uuid().optional(),
+    status: OrderStatusSchema.optional(),
+    page: z.coerce.number().int().min(1).max(10000000).default(1),
+  })
+  .strict();
+
+export async function personalOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now = new Date(),
+) {
+  const scope = assistedOutletScope(actor);
+  if (!actor.id || !scope.OR?.some((o) => o.propertyId === propertyId))
+    throw new ForbiddenException();
+  const property = await db.property.findFirstOrThrow({
+    where: { id: propertyId },
+    select: { timeZone: true },
+  });
+  const timeZone = property.timeZone;
+  const today = localToday(timeZone, now);
+  const day = query.day === 'today' ? today : query.day;
+  const period = day === 'all' ? null : dateWindow(day, day, timeZone);
+  const outlets = (
+    await db.outlet.findMany({
+      where: { propertyId, ...scope },
+      select: { id: true, nameI18n: true },
+    })
+  )
+    .map((o) => ({
+      id: o.id,
+      name: String((o.nameI18n as Record<string, string>)?.en || 'Outlet'),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (query.outletId && !outlets.some((o) => o.id === query.outletId))
+    throw new ForbiddenException();
+  const match = (s: string) => ({
+    contains: s.replace(/[\\%_]/g, '\\$&'),
+    mode: 'insensitive' as const,
+  });
+  const q = query.q;
+  const where: Prisma.OrderWhereInput = {
+    ...myOrdersWhere(actor, propertyId, scope),
+    outletId: query.outletId,
+    status: query.status,
+    ...(period && { placedAt: { gte: period.start, lt: period.end } }),
+    ...(q && {
+      OR: [
+        { number: match(q.replace(/^#(?=.)/, '')) },
+        { table: { label: match(q.replace(/^table\s+(?=.)/i, '')) } },
+        { room: { number: match(q.replace(/^room\s+(?=.)/i, '')) } },
+      ],
+    }),
+  };
+  const pageSize = 20;
+  const [total, rows] = await db.$transaction(
+    [
+      db.order.count({ where }),
+      db.order.findMany({
+        where,
+        orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          number: true,
+          outletId: true,
+          placedAt: true,
+          status: true,
+          paymentMethod: true,
+          currency: true,
+          subtotalMinor: true,
+          serviceChargeMinor: true,
+          taxMinor: true,
+          tipMinor: true,
+          totalMinor: true,
+          ...billPayments,
+          table: { select: { label: true } },
+          room: { select: { number: true } },
+          items: {
+            select: { quantity: true, menuItemSnapshot: true, linePriceMinor: true, status: true },
+            orderBy: { id: 'asc' },
+          },
+        },
+      }),
+    ],
+    { isolationLevel: 'RepeatableRead' },
+  );
+  return {
+    today,
+    timeZone,
+    outlets,
+    total,
+    pageSize,
+    orders: rows.map((row) => {
+      const {
+        items,
+        table,
+        room,
+        cashCollections,
+        cashPayouts,
+        managerActions,
+        pmsPostings,
+        payments,
+        ...order
+      } = row;
+      return {
+        dueMinor: dueOnBill(row),
+        ...order,
+        table: table?.label ?? null,
+        room: room?.number ?? null,
+        items: items.map(({ menuItemSnapshot, ...line }) => ({
+          ...line,
+          name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
+            0,
+            160,
+          ),
+        })),
+      };
+    }),
+  };
+}
+
+function myOrdersWhere(
+  actor: StaffUserData,
+  propertyId: string,
+  scope: Prisma.OutletWhereInput,
+): Prisma.OrderWhereInput {
+  return {
+    propertyId,
+    outlet: { propertyId, ...scope },
+    isSynthetic: false,
+    // Later acceptance, collection or delivery does not make the actor the order taker.
+    events: { some: { revision: 1, actorType: 'staff', actorId: actor.id, fromStatus: null } },
+  };
+}
+export const statsQuery = z
+  .object({
+    period: z.enum(['day', 'week', 'month', 'year']).default('day'),
+    anchor: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .strict();
+type StatsQuery = z.infer<typeof statsQuery>;
+
+export function calendarPeriod({ period, anchor }: StatsQuery, timeZone: string, today: string) {
+  try {
+    const date = Temporal.PlainDate.from(anchor ?? today);
+    if (date.year < 1 || Temporal.PlainDate.compare(date, today) > 0) throw Error();
+    const start =
+      period === 'year'
+        ? date.with({ month: 1, day: 1 })
+        : period === 'month'
+          ? date.with({ day: 1 })
+          : period === 'week'
+            ? date.subtract({ days: date.dayOfWeek % 7 })
+            : date;
+    const next = start.add({ [period + 's']: 1 });
+    const range = dateWindow(start.toString(), next.subtract({ days: 1 }).toString(), timeZone);
+    return {
+      ...range,
+      previous: start.subtract({ days: 1 }).toString(),
+      next: next.toString() <= today ? next.toString() : null,
+    };
+  } catch {
+    throw new BadRequestException('Select a valid calendar date up to today.');
+  }
+}
+
+export async function personalStats(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: StatsQuery,
+  now = new Date(),
+) {
+  const scope = assistedOutletScope(actor);
+  const takesOrders = scope.OR?.some((o) => o.propertyId === propertyId);
+  const duties = actor.roles.filter(
+    (r) => r.propertyId === propertyId && ['runner', 'kitchen', 'bar'].includes(r.role),
+  );
+  if (!actor.id || (!takesOrders && !duties.length)) throw new ForbiddenException();
+  const { timeZone, baseCurrency } = await db.property.findFirstOrThrow({
+    where: { id: propertyId },
+    select: { timeZone: true, baseCurrency: true },
+  });
+  const { start, end, ...range } = calendarPeriod(query, timeZone, localToday(timeZone, now));
+  const interval = { gte: start, lt: end };
+  if (!takesOrders) {
+    const actions = await db.orderEvent.groupBy({
+      by: ['toStatus'],
+      where: {
+        actorId: actor.id,
+        createdAt: interval,
+        OR: duties.map((r) => ({
+          actorType: r.role === 'runner' ? 'runner' : 'kitchen',
+          order: { propertyId, isSynthetic: false, outletId: r.outletId ?? undefined },
+        })),
+      },
+      _count: { _all: true },
+    });
+    return {
+      ...range,
+      timeZone,
+      kind: 'service' as const,
+      actions: Object.fromEntries(actions.map((a) => [a.toStatus, a._count._all])),
+    };
+  }
+  const grouped = await db.order.groupBy({
+    by: ['currency', 'status'],
+    where: { ...myOrdersWhere(actor, propertyId, scope), placedAt: interval },
+    _count: { _all: true },
+    _sum: { totalMinor: true },
+  });
+  let total = 0,
+    fulfilled = 0,
+    cancelled = 0;
+  const values = new Map<string, number>();
+  for (const row of grouped) {
+    total += row._count._all;
+    if (['cancelled', 'voided'].includes(row.status)) cancelled += row._count._all;
+    if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
+      fulfilled += row._count._all;
+      values.set(row.currency, (values.get(row.currency) ?? 0) + (row._sum.totalMinor ?? 0));
+    }
+  }
+  if (!values.size) values.set(baseCurrency, 0);
+  return {
+    ...range,
+    timeZone,
+    kind: 'orders' as const,
+    total,
+    fulfilled,
+    cancelled,
+    values: Array.from(values, ([currency, minor]) => ({ currency, minor })),
+  };
+}

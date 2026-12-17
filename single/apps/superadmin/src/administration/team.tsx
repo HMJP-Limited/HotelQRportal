@@ -33,7 +33,7 @@ const statuses = ['invited', 'active', 'suspended', 'inactive'] as const;
 interface Property {
   id: string;
   name: string;
-  outlets: Array<{ id: string; nameI18n: Record<string, string> }>;
+  outlets: Array<{ id: string; nameI18n: Record<string, string>; status?: string }>;
 }
 
 interface RoleAssignment {
@@ -90,6 +90,30 @@ interface StaffSession {
   mfaAt: string | null;
 }
 
+function ScopeDetails({ property, outletId }: { property?: Property; outletId: string | null }) {
+  if (!property)
+    return <small>{outletId ? 'Assigned outlet unavailable' : 'Entire property'}</small>;
+  const outlets = property.outlets.filter((o) => !outletId || o.id === outletId);
+  return (
+    <div className="team-scope">
+      <strong>
+        {outletId ? 'Assigned outlet' : 'Entire property · All outlets (' + outlets.length + ')'}
+      </strong>
+      <div>
+        {outlets.map((o) => (
+          <span key={o.id}>
+            {localName(o.nameI18n)}
+            {o.status && o.status !== 'active' ? ' · ' + o.status : ''}
+          </span>
+        ))}
+        {outlets.length === 0 && (
+          <small>{outletId ? 'Outlet unavailable · ' + outletId : 'No outlets configured'}</small>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function TeamPage({
   initialPropertyId = '',
   navigate,
@@ -100,7 +124,12 @@ export function TeamPage({
   const client = useQueryClient();
   const [detailTab, setDetailTab] = useState('profile'),
     [showProfile, setShowProfile] = useState(false),
-    [showRole, setShowRole] = useState(false);
+    [roleDraft, setRoleDraft] = useState<{
+      userId: string;
+      original?: RoleAssignment;
+      role: string;
+      outletId: string;
+    } | null>(null);
   const [confirmation, setConfirmation] = useState<{
     title: string;
     operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>;
@@ -308,22 +337,41 @@ export function TeamPage({
     });
   };
 
-  const addRole = (event: FormEvent<HTMLFormElement>) => {
+  const openRole = (user: StaffRecord, original?: RoleAssignment) => {
+    setError('');
+    setRolePropertyId(original?.propertyId ?? propertyId);
+    setRoleDraft({
+      userId: user.id,
+      original,
+      role: original?.role ?? 'front_desk',
+      outletId: original?.outletId ?? '',
+    });
+  };
+  const saveRole = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selected) return;
-    const form = new FormData(event.currentTarget);
+    if (!selected || !roleDraft || roleDraft.userId !== selected.id || !roleProperty) return;
+    const { role, outletId, original } = roleDraft;
+    const path = '/api/v1/admin/users/' + selected.id + '/roles';
     mutation.run(async () => {
-      await api(`/api/v1/admin/users/${selected.id}/roles`, {
-        method: 'POST',
+      await api(original ? path + '/' + original.id : path, {
+        method: original ? 'PATCH' : 'POST',
         body: JSON.stringify({
-          propertyId: String(form.get('propertyId') ?? ''),
-          role: String(form.get('role') ?? ''),
-          outletId: nullable(form.get('outletId')),
-          scope: form.get('outletId') ? 'outlet' : 'property',
+          propertyId: roleProperty.id,
+          role,
+          ...(original
+            ? {
+                outletId: outletId || null,
+                expected: { role: original.role, outletId: original.outletId },
+              }
+            : { outletId: outletId || undefined, scope: outletId ? 'outlet' : 'property' }),
         }),
       });
-      setShowRole(false);
-      return { message: 'Role assignment added.' };
+      setRoleDraft(null);
+      return {
+        message: original
+          ? 'Role and scope updated. The staff member must sign in again.'
+          : 'Role assignment added.',
+      };
     });
   };
 
@@ -788,40 +836,58 @@ export function TeamPage({
                 <ul className="team-role-list">
                   {selected.roleAssignments.map((assignment) => (
                     <li key={assignment.id}>
-                      <span>
-                        <strong>{roleLabel(assignment.role)}</strong>
-                        <small>
-                          {assignment.property.name}
-                          {assignment.outletId ? ' · Outlet scoped' : ' · Entire property'}
-                        </small>
-                      </span>
-                      <button
-                        className="danger-link"
-                        disabled={
-                          mutation.isPending ||
-                          (assignment.role === 'group_admin' && !canGrantGroup)
-                        }
-                        onClick={() =>
-                          mutation.run(async () => {
-                            await api(`/api/v1/admin/users/${selected.id}/roles/${assignment.id}`, {
-                              method: 'DELETE',
-                            });
-                            return { message: 'Role assignment removed.' };
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
+                      <div className="team-role-info">
+                        <div>
+                          <strong>{roleLabel(assignment.role)}</strong>
+                          <small>{assignment.property.name}</small>
+                        </div>
+                        <ScopeDetails
+                          property={properties.data?.find((p) => p.id === assignment.propertyId)}
+                          outletId={assignment.outletId}
+                        />
+                      </div>
+                      <div className="team-role-actions">
+                        <button
+                          type="button"
+                          className="team-secondary"
+                          aria-label={'Edit ' + roleLabel(assignment.role) + ' role and scope'}
+                          disabled={mutation.isPending || !canGrantGroup}
+                          onClick={() => openRole(selected, assignment)}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="danger-link"
+                          disabled={
+                            mutation.isPending ||
+                            (assignment.role === 'group_admin' && !canGrantGroup)
+                          }
+                          onClick={() =>
+                            confirmOperation(
+                              'Remove ' +
+                                roleLabel(assignment.role) +
+                                ' from ' +
+                                selected.name +
+                                '?',
+                              async () => {
+                                await api(
+                                  `/api/v1/admin/users/${selected.id}/roles/${assignment.id}`,
+                                  {
+                                    method: 'DELETE',
+                                  },
+                                );
+                                return { message: 'Role assignment removed.' };
+                              },
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError('');
-                    setShowRole(true);
-                  }}
-                >
+                <button type="button" onClick={() => openRole(selected)}>
                   Assign role
                 </button>
               </section>
@@ -1071,61 +1137,122 @@ export function TeamPage({
                   </div>
                 </AdminDialog>
               )}
-              {showRole && (
+              {roleDraft && roleDraft.userId === selected.id && (
                 <AdminDialog
-                  title={`Assign role · ${selected.name}`}
+                  title={
+                    (roleDraft.original ? 'Edit role & scope' : 'Assign role') +
+                    ' · ' +
+                    selected.name
+                  }
                   drawer
                   busy={mutation.isPending}
-                  close={() => setShowRole(false)}
+                  close={() => setRoleDraft(null)}
                 >
                   <div className="access-dialog-body">
-                    {' '}
-                    <form className="team-form-grid team-role-form" onSubmit={addRole}>
-                      <fieldset
-                        className="access-editor-fields span-2"
-                        disabled={mutation.isPending}
-                      >
+                    <form className="access-form" onSubmit={saveRole}>
+                      <fieldset className="access-editor-fields" disabled={mutation.isPending}>
                         <legend className="policy-sr-only">Role assignment</legend>
-                        <div className="access-field-grid">
-                          <label>
-                            Property
-                            <select
-                              name="propertyId"
-                              value={rolePropertyId}
-                              onChange={(event) => setRolePropertyId(event.currentTarget.value)}
-                            >
-                              {(properties.data ?? []).map((property) => (
-                                <option key={property.id} value={property.id}>
-                                  {property.name}
+                        {roleDraft.original && (
+                          <section className="team-scope-preview">
+                            <strong>Current access · {roleLabel(roleDraft.original.role)}</strong>
+                            <ScopeDetails
+                              property={roleProperty}
+                              outletId={roleDraft.original.outletId}
+                            />
+                          </section>
+                        )}
+                        <label>
+                          Property
+                          <select
+                            name="propertyId"
+                            value={rolePropertyId}
+                            disabled={!!roleDraft.original}
+                            onChange={(event) => {
+                              setRolePropertyId(event.currentTarget.value);
+                              setRoleDraft({ ...roleDraft, outletId: '' });
+                            }}
+                          >
+                            {(properties.data ?? []).map((property) => (
+                              <option key={property.id} value={property.id}>
+                                {property.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Role
+                          <select
+                            name="role"
+                            aria-label="Role"
+                            value={roleDraft.role}
+                            onChange={(event) => {
+                              const role = event.currentTarget.value;
+                              setRoleDraft({
+                                ...roleDraft,
+                                role,
+                                outletId: role === 'group_admin' ? '' : roleDraft.outletId,
+                              });
+                            }}
+                          >
+                            {roles
+                              .filter((item) => item !== 'group_admin' || canGrantGroup)
+                              .map((item) => (
+                                <option key={item} value={item}>
+                                  {roleLabel(item)}
                                 </option>
                               ))}
-                            </select>
-                          </label>
-                          <label>
-                            Role
-                            <select name="role" aria-label="Role">
-                              {roles
-                                .filter((item) => item !== 'group_admin' || canGrantGroup)
-                                .map((item) => (
-                                  <option key={item} value={item}>
-                                    {roleLabel(item)}
-                                  </option>
-                                ))}
-                            </select>
-                          </label>
-                          <label>
-                            Outlet scope
-                            <select name="outletId" aria-label="Outlet scope">
-                              <option value="">Entire property</option>
-                              {(roleProperty?.outlets ?? []).map((outlet) => (
-                                <option key={outlet.id} value={outlet.id}>
-                                  {localName(outlet.nameI18n)}
+                          </select>
+                        </label>
+                        <label>
+                          Outlet scope
+                          <select
+                            name="outletId"
+                            aria-label="Outlet scope"
+                            value={roleDraft.outletId}
+                            disabled={roleDraft.role === 'group_admin'}
+                            onChange={(event) =>
+                              setRoleDraft({ ...roleDraft, outletId: event.currentTarget.value })
+                            }
+                          >
+                            <option value="">Entire property</option>
+                            {roleDraft.outletId &&
+                              !roleProperty?.outlets.some((o) => o.id === roleDraft.outletId) && (
+                                <option disabled value={roleDraft.outletId}>
+                                  Outlet unavailable
                                 </option>
-                              ))}
-                            </select>
-                          </label>
-                          <button className="team-secondary">Add role</button>
-                        </div>
+                              )}
+                            {(roleProperty?.outlets ?? []).map((outlet) => (
+                              <option key={outlet.id} value={outlet.id}>
+                                {localName(outlet.nameI18n)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <section aria-live="polite" className="team-scope-preview">
+                          <strong>New access · {roleLabel(roleDraft.role)}</strong>
+                          <ScopeDetails
+                            property={roleProperty}
+                            outletId={roleDraft.outletId || null}
+                          />
+                          {!roleDraft.outletId && (
+                            <small>Includes future outlets at this property.</small>
+                          )}
+                        </section>
+                        <small>
+                          Other assignments will stay in place. Saving a change signs this staff
+                          member out on all devices.
+                        </small>
+                        <button
+                          disabled={
+                            !roleProperty ||
+                            (!!roleDraft.outletId &&
+                              !roleProperty.outlets.some((o) => o.id === roleDraft.outletId)) ||
+                            (roleDraft.original?.role === roleDraft.role &&
+                              (roleDraft.original.outletId ?? '') === roleDraft.outletId)
+                          }
+                        >
+                          {roleDraft.original ? 'Save changes' : 'Add role'}
+                        </button>
                       </fieldset>
                     </form>
                     <AccessNotice error={error} />

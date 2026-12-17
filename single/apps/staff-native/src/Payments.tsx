@@ -1,15 +1,81 @@
+import { billHtml } from './operations';
+import * as Print from 'expo-print';
+import { File } from 'expo-file-system';
 import { paymentTotals } from './mobile';
 import { useLanguage } from './locale';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Alert, Linking } from 'react-native';
 import { canSplit, bill } from './safety';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
 import { orders } from './client';
+function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
+  const { client, o, online, refresh } = useWork();
+  const key = 'terminal:' + b.id;
+  const [watch, setWatch] = useState<number>(() => client.read(o, key) ?? 0);
+  const [notice, note] = useState('');
+  useEffect(() => {
+    if (!watch || !online) return;
+    let active = true;
+    note('Waiting for terminal approval…');
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      if (!active || client.closed) return;
+      if (Date.now() - watch > 120000) {
+        note('Approval not confirmed. Check the original transaction.');
+        setWatch(0);
+        return;
+      }
+      try {
+        const state = await client.api(base + '/manual-payments/' + b.id + '/terminal-status', {});
+        if (!active || client.closed) return;
+        if (state.paymentId) {
+          client.save(o, key);
+          setWatch(0);
+          const warning = await client.automaticReceipt(o, b.number, 'manual:' + b.id);
+          if (!client.closed) Alert.alert('Terminal payment confirmed', warning || b.number);
+          refresh();
+          return;
+        }
+      } catch {
+        if (!active) return;
+        note('Awaiting verification. Do not send the amount again.');
+      }
+      if (active) timer = setTimeout(poll, 5000);
+    };
+    void poll();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [watch, online, client, o.id, b.id, base]);
+  const start = () => {
+    const at = Date.now();
+    client.save(o, key, at);
+    setWatch(at);
+    note('Waiting for terminal approval…');
+  };
+  return (
+    <View style={{ gap: 8 }}>
+      {watch === 0 && !client.read(o, key) && (
+        <Action
+          title="Send to terminal"
+          path={base + '/equipment/' + b.id + '/terminal'}
+          body={{ amountMinor: b.dueMinor, currency: b.currency }}
+          after={start}
+        />
+      )}
+      {!!notice && <Text style={s.small}>{notice}</Text>}
+      {!watch && !!client.read(o, key) && (
+        <Button small title="Check terminal again" onPress={start} />
+      )}
+    </View>
+  );
+}
 export function Cashier() {
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
-  const { o, initialValue } = useWork(),
+  const { o, initialValue, client } = useWork(),
     base = '/staff/outlets/' + o.id;
   const [tab, set] = useState('manual-payments'),
     [q, search] = useState(initialValue ?? ''),
@@ -71,6 +137,15 @@ export function Cashier() {
         }}
       />
       <View style={s.card}>
+        {devices.data?.drawer && (
+          <Action
+            title="Open cash drawer"
+            fields={['reason']}
+            body={(v) => v}
+            path={base + '/equipment/drawer'}
+            warning="This opens the outlet cash drawer. Enter the reason for the audit log."
+          />
+        )}
         <Field label="Bill or receipt number" value={ref} onChangeText={print} />
         {!!ref.trim() && <Documents reference={ref.trim()} />}
       </View>
@@ -174,16 +249,26 @@ export function Cashier() {
               </Text>
               {tab === 'manual-payments' ? (
                 <>
-                  {b.method === 'manual_pos' && devices.data?.terminal && (
-                    <Action
-                      title="Send to terminal"
-                      path={base + '/equipment/' + b.id + '/terminal'}
-                      body={{ amountMinor: b.dueMinor, currency: b.currency }}
-                      after={() => Alert.alert('Amount sent', 'Check the terminal for approval.')}
-                    />
+                  {b.method === 'manual_pos' && devices.data?.autoVerify ? (
+                    <TerminalStatus key={o.id + b.id} bill={b} base={base} />
+                  ) : (
+                    b.method === 'manual_pos' &&
+                    devices.data?.terminal && (
+                      <Action
+                        title="Send to terminal"
+                        path={base + '/equipment/' + b.id + '/terminal'}
+                        body={{ amountMinor: b.dueMinor, currency: b.currency }}
+                        after={() => Alert.alert('Amount sent', 'Check the terminal for approval.')}
+                      />
+                    )
                   )}
                   <Action
                     title="Confirm payment"
+                    after={async () => {
+                      client.save(o, 'terminal:' + b.id);
+                      const warning = await client.automaticReceipt(o, b.number, 'manual:' + b.id);
+                      Alert.alert('Payment recorded', warning || b.number);
+                    }}
                     path={path + '/' + b.id + '/confirm'}
                     fields={[
                       { key: 'reference', label: 'Bank credit or approved POS reference' },
@@ -222,12 +307,19 @@ export function Cashier() {
                             throw Error('Check amount received');
                           return { ...v, orderId: b.id, shiftId: data.shift.id };
                         }}
-                        after={(r) =>
+                        after={async (r) => {
+                          const warning = await client.automaticReceipt(
+                            o,
+                            b.number,
+                            'cash:' + (r?.id ?? b.id),
+                          );
                           Alert.alert(
                             'Cash received',
-                            r?.drawerFailed ? 'Check cash drawer' : 'Collection recorded',
-                          )
-                        }
+                            [r?.drawerFailed ? 'Check cash drawer' : 'Collection recorded', warning]
+                              .filter(Boolean)
+                              .join(' · '),
+                          );
+                        }}
                       />
                     )}
                     {b.refundMinor > 0 && (
@@ -258,14 +350,19 @@ export function Cashier() {
   );
 }
 export function Checks() {
-  const { o, access } = useWork(),
+  const { o, access, client, online } = useWork(),
     base = '/staff/outlets/' + o.id + '/checks';
   const [id, select] = useState('');
   const { data, status } = useFeed(base, 15000),
     menu = useFeed(orders + '/outlets/' + o.id);
   const [amounts, amount] = useState<Record<string, number>>({});
+  const { locale } = useLanguage();
   const check = data?.find((r: any) => r.tableId === id);
-  const totals = bill(check?.rounds ?? []);
+  const totals = bill(
+    (check?.rounds ?? []).filter(
+      (r: any) => !['cancelled', 'voided', 'expired'].includes(r.status),
+    ),
+  );
   const rooms = menu.data?.rooms.filter((r: any) => r.roomChargeAvailable) || [];
   return (
     <>
@@ -277,6 +374,39 @@ export function Checks() {
         (check ? (
           <>
             <View style={s.card}>
+              <Button
+                light
+                title="Print combined bill"
+                disabled={!online}
+                onPress={() =>
+                  client.print(o, async () => {
+                    const current = await client.api(base);
+                    const active = current.find((r: any) => r.id === check.id && r.tableId === id);
+                    if (!active || !menu.data?.currency) throw Error('Refresh the table first.');
+                    const table = menu.data.tables.find((v: any) => v.id === id);
+                    const html = billHtml(
+                      o.nameI18n.en + ' · ' + (table?.label ?? table?.number ?? 'Table'),
+                      active.rounds,
+                      menu.data.currency,
+                      locale === 'pcm' ? 'en-NG' : locale,
+                      Date.now(),
+                    );
+                    const pdf = await Print.printToFileAsync({
+                      html,
+                      base64: true,
+                      width: 520,
+                      height: 1000,
+                    });
+                    try {
+                      if (!pdf.base64) throw Error('No printable statement');
+                      await client.output('data:application/pdf;base64,' + pdf.base64);
+                    } finally {
+                      const f = new File(pdf.uri);
+                      if (f.exists) f.delete();
+                    }
+                  })
+                }
+              />
               <Text style={s.cap}>Combined bill · {check.rounds.length} rounds</Text>
               <Text style={s.text}>
                 Total {money(totals.total, menu.data?.currency)} · Paid{' '}

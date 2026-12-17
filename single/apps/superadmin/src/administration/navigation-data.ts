@@ -63,7 +63,7 @@ export const adminPages = {
   'payments/room-charges': 'Room Charges & PMS',
   'access/timeouts': 'Session & Link Timeouts',
   'access/mobile': 'Staff mobile',
-  'access/terminals': 'POS terminals',
+  'access/terminals': 'POS Terminals',
   'access/staff-mcp': 'Staff Operations MCP',
   'access/groups': 'Staff Access Groups',
   'access/security': 'Account Security',
@@ -109,6 +109,12 @@ export const workspaceItems: OwnerNavItem[] = [
     label: 'Staff Management',
     icon: Users,
     keywords: 'people directory employees invitations roles',
+  },
+  {
+    section: 'access/terminals',
+    label: adminPages['access/terminals'],
+    icon: MonitorCog,
+    keywords: 'desktop tills Windows POS printer devices approval approve register cashier computer',
   },
   {
     section: 'configuration',
@@ -186,7 +192,6 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/firs': 'tax invoices e-invoicing',
   'payments/room-charges': 'reservation opera pms',
   'access/mobile': 'devices phones tablets android ios sessions revoke push mobile',
-  'access/terminals': 'desktop tills Windows POS printer devices approval',
   'access/timeouts':
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':

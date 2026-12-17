@@ -15,7 +15,7 @@ import { s, Button, Field, Tabs, Choice, pretty, useFeed, useWork, red } from '.
 async function printTicket(t: any, outlet: string, station: string) {
   const lines = [
     outlet,
-    'KITCHEN · ' + t.number,
+    (station === 'bar' ? 'BAR · ' : 'KITCHEN · ') + t.number,
     station.toUpperCase() + ' · ' + pretty(t.status),
     new Date(t.placedAt).toLocaleString(),
     t.scheduledFor ? 'Scheduled ' + new Date(t.scheduledFor).toLocaleString() : '',
@@ -53,7 +53,10 @@ async function printTicket(t: any, outlet: string, station: string) {
     if (
       pdf.base64 &&
       NativeModules.HotelPrinter &&
-      (await NativeModules.HotelPrinter.direct('data:application/pdf;base64,' + pdf.base64))
+      (await NativeModules.HotelPrinter.directFor(
+        station === 'bar' ? 'bar' : 'kitchen',
+        'data:application/pdf;base64,' + pdf.base64,
+      ))
     )
       return;
     await systemPrint(pdf.uri);
@@ -356,10 +359,18 @@ function Ticket({
       ) : (
         <>
           {!t.claimedByStaff && t.status === 'ready' && (
-            <Action title="Claim delivery" path={root + '/claim'} />
+            <Action
+              queued={{ ...queued, delivery: true }}
+              title="Claim delivery"
+              path={root + '/claim'}
+            />
           )}
           {mine && ['ready', 'partial_void'].includes(t.status) && (
-            <Action title="On the way" path={root + '/out'} />
+            <Action
+              queued={{ ...queued, delivery: true }}
+              title="On the way"
+              path={root + '/out'}
+            />
           )}
           {mine && t.status === 'out_for_delivery' && (
             <>
@@ -376,6 +387,7 @@ function Ticket({
                 />
               )}
               <Action
+                queued={{ ...queued, delivery: true }}
                 title="Mark delivered"
                 warning={'Confirm the guest received ' + t.number}
                 path={root + '/delivered'}
@@ -409,7 +421,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       : base + (kitchen ? '/kds' : '/ready-queue'),
     15000,
   );
-  const pending = kitchen ? client.records(o, 'kds:') : [];
+  const pending = client.records(o, kitchen ? 'kds:' : 'delivery:');
   const results = (data || [])
     .map((t: any) =>
       kitchen && station !== 'all'

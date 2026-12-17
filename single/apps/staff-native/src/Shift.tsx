@@ -13,9 +13,13 @@ export function Shift() {
   const cashier = access.has('cashier');
   const orders = access.pages.some((p) => p.to === '/assisted-orders');
   const kds = access.pages.some((p) => p.to === '/kds');
+  const personal = useFeed('/staff/mobile/activity/' + o.id, 60000);
   const devices = useFeed(orders ? '/staff/outlets/' + o.id + '/equipment' : '', 60000);
   const bills = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 15000);
   const pending = [
+    ...(access.pages.some((p) => p.to === '/runner')
+      ? client.records(o, 'delivery:').map((v) => v.value)
+      : []),
     ...(orders ? client.jobs(o) : []),
     ...(kds ? client.records(o, 'kds:').map((v) => v.value) : []),
   ];
@@ -63,6 +67,29 @@ export function Shift() {
           </Pressable>
         )}
       </View>
+      {personal.data && (
+        <View style={s.card}>
+          <Text style={s.h}>{t('My activity today')}</Text>
+          <Text style={s.small}>
+            {name(o)} · {personal.data.zone}
+          </Text>
+          <View style={s.row}>
+            {[
+              ['Orders placed', personal.data.placed],
+              ['Delivered', personal.data.deliveries],
+              ['Cash collections', personal.data.collections],
+            ].map(
+              ([label, count]) =>
+                count != null && (
+                  <View key={label} style={s.fill}>
+                    <Text style={s.title}>{count}</Text>
+                    <Text style={s.small}>{t(label)}</Text>
+                  </View>
+                ),
+            )}
+          </View>
+        </View>
+      )}
       <View style={[s.row, { alignItems: 'stretch' }]}>
         <Pressable
           accessibilityRole="button"
@@ -120,7 +147,13 @@ export function Shift() {
               small
               title="Review queue"
               onPress={() =>
-                go(kds && client.records(o, 'kds:').length ? '/kds' : '/assisted-orders')
+                go(
+                  client.records(o, 'delivery:').length
+                    ? '/runner'
+                    : kds && client.records(o, 'kds:').length
+                      ? '/kds'
+                      : '/assisted-orders',
+                )
               }
             />
           )}

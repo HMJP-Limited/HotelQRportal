@@ -1113,3 +1113,41 @@
   width: 100%;
   min-height: 44px;
 }
+
+.access-content .team-role-list li {
+  flex-wrap: wrap;
+  border-color: var(--staff-line);
+}
+.team-role-info {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.team-role-actions, .team-scope > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.team-scope, .team-scope-preview {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.team-scope-preview {
+  border-radius: 10px;
+  padding: 14px;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-subtle);
+  overflow-wrap: anywhere;
+}
+.team-scope > div > span {
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--staff-brand);
+  background: var(--staff-neutral-bg);
+}

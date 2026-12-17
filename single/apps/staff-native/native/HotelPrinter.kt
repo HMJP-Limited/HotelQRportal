@@ -37,19 +37,91 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 class HotelPackage: ReactPackage {
-  override fun createNativeModules(context: ReactApplicationContext):List<NativeModule> = listOf(HotelPrinter(context))
+  override fun createNativeModules(context: ReactApplicationContext):List<NativeModule> = listOf(HotelPrinter(context),StaffCredentials(context))
   override fun createViewManagers(context: ReactApplicationContext):List<ViewManager<*,*>> = emptyList()
 }
 
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
-  private val prefs = ctx.getSharedPreferences("staff.printers",Context.MODE_PRIVATE)
+  private fun profile(role:String) = ctx.getSharedPreferences(
+    if(role=="bar" || role=="kitchen") "staff.printers."+role else "staff.printers",Context.MODE_PRIVATE)
+  @ReactMethod fun printerStatus(role:String,promise:Promise) {
+    val target=profile(role).getString("address","").orEmpty()
+    worker.execute {
+      val state=runCatching {
+        when {
+          target.startsWith("lan:") -> Socket().use { socket ->
+            socket.soTimeout=1800
+            socket.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),2500)
+            fun status(code:Int):Int{
+              socket.getOutputStream().write(byteArrayOf(16,4,code.toByte()))
+              val b=socket.getInputStream().read()
+              check(b>=0 && (b and 0x93)==0x12)
+              return b
+            }
+            runCatching {
+              when {
+                (status(1) and 8)!=0 -> "Offline · check cover and paper"
+                (status(4) and 96)!=0 -> "Paper out"
+                else -> "Online"
+              }
+            }.getOrDefault("Connected · status unavailable")
+          }
+          target.startsWith("usb:") -> if(usb?.deviceList?.values?.any{usbId(it)==target}==true) "USB attached" else "USB disconnected"
+          target.startsWith("bt:") -> if(bluetooth?.bondedDevices?.any{it.address==target.substringAfter(':')}==true) "Bluetooth paired · print a test" else "Check pairing"
+          else -> "System dialog"
+        }
+      }.getOrDefault("Check connection")
+      promise.resolve(state)
+    }
+  }
+  @Suppress("DEPRECATION")
+  private fun discover(a:Activity,role:String){
+    val nsd=a.getSystemService(android.net.nsd.NsdManager::class.java)
+    val addresses=linkedSetOf<String>()
+    val pending=java.util.ArrayDeque<android.net.nsd.NsdServiceInfo>()
+    val ui=android.os.Handler(a.mainLooper)
+    var done=false
+    var busy=false
+    fun resolveNext(){
+      if(done || busy || pending.isEmpty())return
+      busy=true
+      runCatching { nsd.resolveService(pending.removeFirst(),object:android.net.nsd.NsdManager.ResolveListener{
+        override fun onResolveFailed(info:android.net.nsd.NsdServiceInfo,code:Int){ui.post{busy=false;resolveNext()}}
+        override fun onServiceResolved(info:android.net.nsd.NsdServiceInfo){ui.post{
+          val ip=info.host
+          if(ip is java.net.Inet4Address && ip.isSiteLocalAddress && info.port in 1..65535)
+            addresses.add(ip.hostAddress+":"+info.port)
+          busy=false;resolveNext()
+        }}
+      }) }.onFailure {busy=false}
+    }
+    val listener=object:android.net.nsd.NsdManager.DiscoveryListener{
+      override fun onServiceFound(info:android.net.nsd.NsdServiceInfo){ui.post{if(!done && pending.size<30){pending.add(info);resolveNext()}}}
+      override fun onServiceLost(info:android.net.nsd.NsdServiceInfo){}
+      override fun onDiscoveryStarted(type:String){}
+      override fun onDiscoveryStopped(type:String){}
+      override fun onStartDiscoveryFailed(type:String,code:Int){}
+      override fun onStopDiscoveryFailed(type:String,code:Int){}
+    }
+    nsd.discoverServices("_pdl-datastream._tcp.",android.net.nsd.NsdManager.PROTOCOL_DNS_SD,listener)
+    toast("Looking for nearby network printers…")
+    ui.postDelayed({
+      done=true
+      runCatching{nsd.stopServiceDiscovery(listener)}
+      if(!a.isDestroyed && !a.isFinishing && a===ctx.currentActivity){
+        val items=addresses.toTypedArray()
+        if(items.isEmpty())toast("No advertised printers found. Enter the IP manually.")
+        else AlertDialog.Builder(a).setTitle("Network printers · "+role)
+          .setItems(items){_,i->choose(a,"lan:"+items[i],role)}.setNegativeButton("Cancel",null).show()
+      }
+    },4500)
+  }
   private val worker = Executors.newSingleThreadExecutor()
   private val usb get() = ctx.getSystemService(UsbManager::class.java)
   private val bluetooth get() = ctx.getSystemService(BluetoothManager::class.java)?.adapter
-  private val address get() = prefs.getString("address","") ?: ""
-  private val width get() = prefs.getInt("width",384)
+
   private fun toast(text:String) = UiThreadUtil.runOnUiThread { Toast.makeText(ctx,text,Toast.LENGTH_LONG).show() }
 
   @ReactMethod fun kiosk() {UiThreadUtil.runOnUiThread {
@@ -61,10 +133,14 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
 
   }
-  @ReactMethod fun settings() {UiThreadUtil.runOnUiThread {
+  @ReactMethod fun settings() = settingsFor("receipt")
+  @ReactMethod fun settingsFor(role:String) {UiThreadUtil.runOnUiThread {
+    val prefs=profile(role)
+    val address=prefs.getString("address","").orEmpty()
     val a = ctx.currentActivity ?: return@runOnUiThread
     val entries = mutableListOf<Pair<String,()->Unit>>()
     entries.add("System print dialog" to { prefs.edit().clear().apply() })
+    entries.add("Discover network printers" to { discover(a,role) })
     entries.add("Network printer · enter IP address" to {
       val input = EditText(a).apply { hint="192.168.1.50:9100"; setSingleLine() }
       AlertDialog.Builder(a).setTitle("Local ESC/POS printer").setView(input)
@@ -74,7 +150,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           val port = text.substringAfter(':',"9100").toIntOrNull()
           if(ip.size==4 && port!=null && port in 1..65535 && ip.all{it in 0..255} &&
             (ip[0]==10 || (ip[0]==192 && ip[1]==168) || (ip[0]==172 && ip[1] in 16..31)))
-            choose(a,"lan:"+ip.joinToString(".")+":"+port)
+            choose(a,"lan:"+ip.joinToString(".")+":"+port,role)
           else toast("Enter a private IPv4 address and printer port.")
         }.setNegativeButton("Cancel",null).show()
       Unit
@@ -84,13 +160,13 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       a.requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"),831)
     }) else {
       runCatching { bluetooth?.bondedDevices?.forEach { b ->
-        entries.add("Bluetooth · ${b.name} · ${b.address}" to { choose(a,"bt:"+b.address) })
+        entries.add("Bluetooth · ${b.name} · ${b.address}" to { choose(a,"bt:"+b.address,role) })
       }}
     }
     entries.add("Pair a Bluetooth printer" to { a.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
     usb?.let { usb -> usb.deviceList.values.forEach { d ->
       if(interfaceFor(d)!=null) entries.add("USB · ${d.productName ?: d.deviceName}" to {
-        if(usb.hasPermission(d)) choose(a,usbId(d)) else {
+        if(usb.hasPermission(d)) choose(a,usbId(d),role) else {
           val intent=PendingIntent.getBroadcast(a,832,Intent(ctx.packageName+".USB").setPackage(ctx.packageName),PendingIntent.FLAG_IMMUTABLE)
           usb.requestPermission(d,intent)
           toast("Approve the printer and select it again.")
@@ -100,21 +176,22 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
     if(address.isNotEmpty()){
       entries.add("Print test ticket" to { worker.execute {
-        runCatching{ connect{send->send("\u001b@HotelQR Staff\nPrinter test\n\n\n".toByteArray())} }
+        runCatching{ connect(address){send->send("\u001b@HotelQR Staff\nPrinter test\n\n\n".toByteArray())} }
           .onSuccess{toast("Test sent")}.onFailure{toast("Check the printer connection")}
       }; Unit })
       entries.add((if(prefs.getBoolean("silent",false)) "Ask before printing" else "Enable silent printing") to {
         prefs.edit().putBoolean("silent",!prefs.getBoolean("silent",false)).apply()
       })
     }
-    AlertDialog.Builder(a).setTitle("Printer · "+address.ifEmpty{"System"})
+    AlertDialog.Builder(a).setTitle(role+" · "+address.ifEmpty{"System"})
       .setItems(entries.map{it.first}.toTypedArray()){_,i->runCatching{entries[i].second()}.onFailure{toast("Device unavailable")}}
       .setNegativeButton("Close",null).show()
     Unit
   }
 
   }
-  private fun choose(a:Activity,to:String){
+  private fun choose(a:Activity,to:String,role:String){
+    val prefs=profile(role)
     AlertDialog.Builder(a).setTitle("ESC/POS raster width")
       .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots")){_,i->
         prefs.edit().putString("address",to).putInt("width",listOf(384,512,576)[i]).putBoolean("silent",false).apply()
@@ -123,8 +200,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
   private fun usbId(d:UsbDevice)="usb:${d.vendorId}:${d.productId}"
   private fun interfaceFor(d:UsbDevice)=(0 until d.interfaceCount).map{d.getInterface(it)}.firstOrNull{it.interfaceClass==UsbConstants.USB_CLASS_PRINTER}
-  private fun connect(job:((ByteArray)->Unit)->Unit){
-    val target=address
+  private fun connect(target:String,job:((ByteArray)->Unit)->Unit){
     when(target.substringBefore(':')){
       "lan" -> Socket().use{sock->
         sock.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),4500)
@@ -232,7 +308,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }
 
-  @ReactMethod fun direct(pdf:String,promise:Promise){
+  @ReactMethod fun direct(pdf:String,promise:Promise)=directFor("receipt",pdf,promise)
+  @ReactMethod fun directFor(role:String,pdf:String,promise:Promise){
+    val prefs=profile(role)
+    val address=prefs.getString("address","").orEmpty()
+    val width=prefs.getInt("width",384)
     if(address.isEmpty()){promise.resolve(false);return}
     val run=Runnable{worker.execute{
       try{
@@ -241,7 +321,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           temp.writeBytes(Base64.decode(pdf.substringAfter(','),Base64.DEFAULT))
           PdfRenderer(ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY)).use{doc->
             val w=width
-            connect{write->
+            connect(address){write->
               write(byteArrayOf(27,64))
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
@@ -282,4 +362,55 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }
   override fun invalidate(){worker.shutdownNow();super.invalidate()}
+}
+
+// Keep API 34 framework references isolated from module discovery on older POS devices.
+class StaffCredentials(private val ctx:ReactApplicationContext):ReactContextBaseJavaModule(ctx){
+  override fun getName()="StaffCredentials"
+  @ReactMethod fun ceremony(register:Boolean,json:String,promise:Promise) {
+    UiThreadUtil.runOnUiThread {
+      val activity=ctx.currentActivity
+      if(Build.VERSION.SDK_INT<34 || activity==null)promise.reject("UNAVAILABLE","Use browser sign-in.")
+      else runCatching { Credentials34.start(activity,register,json,promise) }.onFailure{
+        promise.reject("UNAVAILABLE","Passkeys unavailable. Try browser sign-in.")
+      }
+    }
+  }
+}
+
+@android.annotation.TargetApi(34)
+private object Credentials34 {
+  private const val TYPE="androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL"
+  private const val PREFIX="androidx.credentials.BUNDLE_KEY_"
+  fun start(a:Activity,register:Boolean,json:String,promise:Promise){
+    val manager=requireNotNull(a.getSystemService(android.credentials.CredentialManager::class.java))
+    val request=Bundle().apply{
+      putString(PREFIX+"REQUEST_JSON",json)
+      putString(PREFIX+"SUBTYPE","androidx.credentials.BUNDLE_VALUE_SUBTYPE_"+(if(register)"CREATE" else "GET")+"_PUBLIC_KEY_CREDENTIAL_"+(if(register)"REQUEST" else "OPTION"))
+      putBoolean(PREFIX+"IS_AUTO_SELECT_ALLOWED",false)
+    }
+    fun complete(result:String?){
+      if(result==null)promise.reject("PASSKEY","Passkey request cancelled or unavailable.")
+      else promise.resolve(result)
+    }
+    if(register){
+      val user=org.json.JSONObject(json).getJSONObject("user")
+      val data=Bundle(request).apply{putBundle(PREFIX+"REQUEST_DISPLAY_INFO",Bundle().apply{
+        putCharSequence(PREFIX+"USER_ID",user.getString("name"))
+        putCharSequence(PREFIX+"USER_DISPLAY_NAME",user.optString("displayName"))
+      })}
+      val req=android.credentials.CreateCredentialRequest.Builder(TYPE,data,request).setIsSystemProviderRequired(false).build()
+      manager.createCredential(a,req,null,a.mainExecutor,object:android.os.OutcomeReceiver<android.credentials.CreateCredentialResponse,android.credentials.CreateCredentialException>{
+        override fun onResult(result:android.credentials.CreateCredentialResponse)=complete(result.data.getString(PREFIX+"REGISTRATION_RESPONSE_JSON"))
+        override fun onError(error:android.credentials.CreateCredentialException)=complete(null)
+      })
+    }else{
+      val option=android.credentials.CredentialOption.Builder(TYPE,request,Bundle(request)).setIsSystemProviderRequired(false).build()
+      val req=android.credentials.GetCredentialRequest.Builder(Bundle()).addCredentialOption(option).build()
+      manager.getCredential(a,req,null,a.mainExecutor,object:android.os.OutcomeReceiver<android.credentials.GetCredentialResponse,android.credentials.GetCredentialException>{
+        override fun onResult(result:android.credentials.GetCredentialResponse)=complete(result.credential.data.getString(PREFIX+"AUTHENTICATION_RESPONSE_JSON"))
+        override fun onError(error:android.credentials.GetCredentialException)=complete(null)
+      })
+    }
+  }
 }

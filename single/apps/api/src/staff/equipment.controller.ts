@@ -1,3 +1,4 @@
+import { terminalBridge } from '../integrations/hotel-bridge.js';
 import { sendEquipment } from '../printer/equipment.js';
 import {
   Body,
@@ -142,7 +143,29 @@ export class EquipmentController {
       process.env.HOTELQR_GATEWAY_PROPERTY_ID === o.propertyId &&
       (process.env.HOTELQR_GATEWAY_SECRET?.length ?? 0) >= 32;
     return {
+      drawer:
+        enabled &&
+        r.enabled &&
+        !!r.drawer &&
+        !!r.cashier &&
+        actor.roles.some(
+          (v) =>
+            v.role === 'cashier' &&
+            v.propertyId === o.propertyId &&
+            (!v.outletId || v.outletId === outletId),
+        ),
       counter: enabled && !!r.cashier,
+      autoVerify:
+        enabled &&
+        r.enabled &&
+        !!r.terminal &&
+        !!terminalBridge(o.propertyId, outletId, r.terminal) &&
+        actor.roles.some(
+          (v) =>
+            v.role === 'cashier' &&
+            v.propertyId === o.propertyId &&
+            (!v.outletId || v.outletId === outletId),
+        ),
       terminal:
         enabled &&
         !!r.terminal &&
@@ -176,6 +199,52 @@ export class EquipmentController {
       body.print
         ? Buffer.from('HotelQR printer test\n' + body.printer + '\n\n\n')
         : Buffer.from('{}'),
+    );
+  }
+  @Post('staff/outlets/:outletId/equipment/drawer')
+  @Roles('cashier')
+  async drawer(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({ requestId: z.string().uuid(), reason: z.string().trim().min(4).max(150) })
+          .strict(),
+      ),
+    )
+    body: { requestId: string; reason: string },
+  ) {
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify before opening the drawer.' },
+      });
+    const outlet = await this.db.outlet.findFirst({
+      where: { id: outletId, ...assistedOutletScope(actor, true) },
+    });
+    if (!outlet) throw new NotFoundException();
+    const routes = readRoutes(outlet.printRoutes);
+    if (!routes.enabled || !routes.drawer || !routes.cashier) throw new ForbiddenException();
+    await this.db.auditLog.create({
+      data: {
+        propertyId: outlet.propertyId,
+        actorId: actor.id,
+        actorType: 'staff',
+        action: 'drawer.open.requested',
+        targetType: 'outlet',
+        targetId: outletId,
+        reason: body.reason,
+        after: { requestId: body.requestId },
+      },
+    });
+    return sendEquipment(
+      this.config,
+      outlet.propertyId,
+      routes.cashier,
+      'drawer',
+      'drawer:manual:' + body.requestId,
+      Buffer.from('{}'),
     );
   }
   @Post('staff/outlets/:outletId/equipment/receipt')

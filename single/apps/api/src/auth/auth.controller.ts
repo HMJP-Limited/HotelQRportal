@@ -238,6 +238,7 @@ export class AuthController {
   async ssoStatus() {
     return {
       nativeTransfer: true,
+      androidPasskeys: this.modernAuth.capabilities().androidPasskeys,
       ...(await this.ssoService.status()),
       theme: await this.authThemes.publicTheme(),
     };
@@ -524,7 +525,9 @@ export class AuthController {
         session.refreshToken,
         key,
         desktop ? 'windows' : /Android/i.test(ua) ? 'android' : 'ios',
-        desktop ? ua.match(/HotelQRDesktop\/([0-9a-z.-]{1,32})/)?.[1] : undefined,
+        desktop
+          ? ua.match(/HotelQRDesktop\/([0-9a-z.-]{1,32})/)?.[1]
+          : ua.match(/HotelQRStaff\/(\d{1,4}\.\d{1,4}\.\d{1,4})\b/)?.[1],
       );
     }
     reply.setCookie('hqr_staff_refresh', session.refreshToken, {

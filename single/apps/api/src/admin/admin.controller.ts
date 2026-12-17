@@ -15,6 +15,7 @@ import {
   ParseUUIDPipe,
   HttpCode,
 } from '@nestjs/common';
+import { z } from 'zod';
 import type { FastifyReply } from 'fastify';
 import {
   BindOutletMenuItemSchema,
@@ -111,12 +112,18 @@ import {
 import type { QrDesignPreviewQuery, QrExportQuery, UpdateQrDesign } from '@hotelqr/contracts';
 import { QrDesignService } from './qr-design.service.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+
 import { AuditService } from '../audit/audit.service.js';
 import { RetentionPolicyService } from '../privacy/retention-policy.service.js';
 import { FinancialArchiveService } from '../privacy/financial-archive.service.js';
 import { ModernAuthService } from '../auth/modern-auth.service.js';
 import { StaffManagementService } from '../auth/staff-management.service.js';
 import { AuthService } from '../auth/auth.service.js';
+
+const roleValues = AssignRoleSchema.pick({ role: true })
+  .extend({ outletId: z.string().uuid().nullable() })
+  .strict();
+const editRoleSchema = roleValues.extend({ propertyId: z.string().uuid(), expected: roleValues });
 
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -587,6 +594,19 @@ export class AdminController {
   ) {
     this.requireStepUp(stepUpToken, user.id);
     return this.userService.assignRole(id, body, user);
+  }
+
+  @Patch('users/:id/roles/:roleId')
+  @Roles('group_admin')
+  editRole(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('roleId', ParseUUIDPipe) roleId: string,
+    @Body(new ZodValidationPipe(editRoleSchema)) body: z.infer<typeof editRoleSchema>,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.userService.editRole(id, roleId, body, user);
   }
 
   @Delete('users/:id/roles/:roleId')

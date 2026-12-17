@@ -10,6 +10,7 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  staffReleases StaffRelease[]
   approvedMobileOnly Boolean @default(false)
   staffDevices StaffDevice[]
   staffDepartments StaffDepartment[]
@@ -2312,4 +2313,15 @@ model MobileAlertRead {
   @@index([orderId])
   @@index([outletId])
   @@map("mobile_alert_reads")
+}
+
+model StaffRelease {
+  propertyId String
+  property Property @relation(fields:[propertyId], references:[id], onDelete:Cascade)
+  platform String
+  minimum String
+  latest String
+  url String
+  @@id([propertyId, platform])
+  @@map("staff_releases")
 }

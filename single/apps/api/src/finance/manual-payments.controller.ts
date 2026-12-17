@@ -1,3 +1,5 @@
+import { terminalBridge, terminalSettlement } from '../integrations/hotel-bridge.js';
+import { readRoutes } from '../printer/routes.js';
 import {
   BadRequestException,
   Body,
@@ -108,12 +110,74 @@ export class ManualPaymentsController {
     );
     return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
+  @Post(':id/terminal-status')
+  async status(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    const order = await this.db.order.findFirst({
+      where: {
+        id,
+        outletId,
+        outlet: assistedOutletScope(actor, true),
+        isSynthetic: false,
+        paymentMethod: 'manual_pos',
+      },
+      include: { ...billPayments, outlet: true },
+    });
+    if (!order) throw new NotFoundException();
+    const routes = readRoutes(order.outlet.printRoutes);
+    const target = routes.terminal;
+    const bridge = routes.enabled && target && terminalBridge(order.propertyId, outletId, target);
+    if (!bridge) throw new ConflictException('Terminal verification unavailable.');
+    const amountMinor = dueOnBill(order);
+    const key = ['terminal', id, order.financialRevision, amountMinor].join(':');
+    if (
+      amountMinor <= 0 ||
+      !(await this.db.auditLog.findFirst({
+        where: {
+          propertyId: order.propertyId,
+          action: 'pos.amount.requested',
+          targetId: id,
+          AND: [
+            { after: { path: ['key'], equals: key } },
+            { after: { path: ['target'], equals: target } },
+          ],
+        },
+      }))
+    )
+      throw new ConflictException('No matching terminal request for this balance.');
+    const reference = await terminalSettlement(bridge, {
+      orderId: id,
+      currency: order.currency,
+      amountMinor,
+      reference: key,
+    });
+    if (!reference) return { pending: true };
+    return this.record(
+      outletId,
+      id,
+      actor,
+      { amountMinor, reference },
+      { revision: order.financialRevision, currency: order.currency, target: bridge.target },
+    );
+  }
   @Post(':id/confirm')
   confirm(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(confirmation)) body: z.infer<typeof confirmation>,
+  ) {
+    return this.record(outletId, id, actor, body);
+  }
+  private record(
+    outletId: string,
+    id: string,
+    actor: StaffUserData,
+    body: z.infer<typeof confirmation>,
+    terminal?: { revision: number; currency: string; target: string },
   ) {
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
@@ -126,9 +190,17 @@ export class ManualPaymentsController {
           isSynthetic: false,
           paymentMethod: { in: methods },
         },
-        include: billPayments,
+        include: { ...billPayments, outlet: true },
       });
       if (!order) throw new NotFoundException('Manual payment order unavailable.');
+      if (
+        terminal &&
+        (order.financialRevision !== terminal.revision ||
+          order.paymentMethod !== 'manual_pos' ||
+          order.currency !== terminal.currency ||
+          readRoutes(order.outlet.printRoutes).terminal !== terminal.target)
+      )
+        throw new ConflictException('Reconcile this payment against the updated bill.');
       const reference = body.reference.toUpperCase();
       const key = ['manual', order.propertyId, order.paymentMethod, reference].join(':');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
@@ -170,6 +242,7 @@ export class ManualPaymentsController {
           targetType: 'order',
           targetId: id,
           after: {
+            ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
             paymentId: paid.id,
             outletId,
             method: order.paymentMethod,

@@ -1,3 +1,4 @@
+import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { assertMobileDevice, deviceCookie } from '../auth/mobile-device.js';
 import { notifyMobile } from './mobile-push.js';
 import { sessionDeadline } from '../auth/staff-timeouts.js';
@@ -132,6 +133,17 @@ export class RealtimeGateway
           };
           const authorizedRooms = new Set<string>();
           for (const assignment of user.roleAssignments) {
+            // A refresh hint only. The inbox checks current assignments on every request.
+            if (
+              ASSISTED_ORDER_ROLES.some((role) => role === assignment.role) ||
+              (assignment.role === 'group_admin' && !assignment.outletId)
+            ) {
+              authorizedRooms.add(
+                assignment.outletId
+                  ? 'arrival-outlet:' + assignment.outletId
+                  : 'arrival-property:' + assignment.propertyId,
+              );
+            }
             if (
               !assignment.outletId &&
               ['manager', 'property_admin', 'group_admin'].includes(assignment.role)
@@ -410,15 +422,19 @@ export class RealtimeGateway
       data: { kdsNotifiedAt: new Date() },
     });
     if (claimed.count !== 1) return false;
-    const order = await this.prisma.order.findUniqueOrThrow({
+    const { guestSession, ...order } = await this.prisma.order.findUniqueOrThrow({
       where: { id: orderId },
-      include: { items: true },
+      include: { items: true, guestSession: { select: { qrToken: true } } },
     });
     if (['manual_pos', 'manual_transfer'].includes(order.paymentMethod)) {
       void notifyMobile(this.prisma, order.outletId, 'payment').catch(() =>
         this.logger.warn('Mobile payment alert unavailable'),
       );
     }
+    if (!order.createdByStaff && guestSession && guestSession.qrToken !== 'staff-assisted')
+      this.server
+        .to(['arrival-outlet:' + order.outletId, 'arrival-property:' + order.propertyId])
+        .emit('orders.incoming');
     this.emitNewOrderToKitchen(order.outletId, {
       ...order,
       placedAt: order.placedAt.toISOString(),

@@ -36,11 +36,21 @@ describe('Staff mobile queue', () => {
         propertyId,
         roles: [{ role: 'cashier', outletId, propertyId }],
       };
+      const table = await db.table.create({ data: { outletId, label: '04' } });
+      const session = (qrToken: string, outlet = outletId) =>
+        db.guestSession.create({
+          data: { outletId: outlet, qrToken, signedTokenHash: randomUUID() },
+        });
+      const guest = await session('qa');
+      const otherGuest = await session('qa-other', other);
+      const assisted = await session('staff-assisted');
       const entries = Array.from({ length: 109 }, (_, i) => ({
         id: randomUUID(),
         number: marker.slice(0, 8) + '-' + i,
         propertyId,
         outletId: i === 108 ? other : outletId,
+        guestSessionId: i === 108 ? otherGuest.id : guest.id,
+        tableId: i === 0 ? table.id : null,
         subtotalMinor: 100,
         totalMinor: 100,
         taxMinor: 0,
@@ -63,6 +73,40 @@ describe('Staff mobile queue', () => {
       expect(await payments.list(outletId, actor)).toHaveLength(50);
       const a = new MobileInboxController(db),
         b = new MobileInboxController(db);
+      const id = entries[0]!.id;
+      for (const role of ['front_desk', 'waiter', 'cashier', 'manager', 'property_admin']) {
+        const operator = { ...actor, roles: [{ role, propertyId, outletId }] };
+        const visible = await a.incoming(propertyId, operator);
+        expect(visible).toHaveLength(108);
+        expect(visible.find((t) => t.id === id)?.table).toBe('04');
+        expect(visible.every((t) => t.outletId === outletId && !t.seen)).toBe(true);
+        expect(visible[0]).not.toHaveProperty('payments');
+        await expect(a.acknowledge(propertyId, entries[108]!.id, operator)).rejects.toMatchObject({
+          status: 403,
+        });
+      }
+      const runner = { ...actor, roles: [{ role: 'runner', propertyId, outletId }] };
+      await expect(a.incoming(propertyId, runner)).rejects.toMatchObject({ status: 403 });
+      await expect(a.incoming(randomUUID(), actor)).rejects.toMatchObject({ status: 403 });
+      await a.acknowledge(propertyId, id, actor);
+      await a.acknowledge(propertyId, id, actor);
+      expect((await b.incoming(propertyId, actor)).filter((t) => t.seen).map((t) => t.id)).toEqual([
+        id,
+      ]);
+      expect(
+        (await b.incoming(propertyId, { ...actor, id: staff[1]!.id })).some((t) => t.seen),
+      ).toBe(false);
+      for (const data of [
+        { guestSessionId: assisted.id },
+        { guestSessionId: guest.id, createdByStaff: actor.id },
+        { createdByStaff: null, releaseAt: new Date(Date.now() + 3600000) },
+        { releaseAt: null, status: 'accepted' },
+        { status: 'placed', isSynthetic: true },
+      ]) {
+        await db.order.update({ where: { id }, data });
+        expect((await a.incoming(propertyId, actor)).some((t) => t.id === id)).toBe(false);
+      }
+      await db.order.update({ where: { id }, data: { isSynthetic: false } });
       const req = {
         kind: 'payment' as const,
         ids: [entries[0]!.id, entries[108]!.id],
@@ -80,6 +124,8 @@ describe('Staff mobile queue', () => {
     } finally {
       await db.order.deleteMany({ where: { propertyId } });
       await db.user.deleteMany({ where: { propertyId } });
+      await db.guestSession.deleteMany({ where: { outletId: { in: [outletId, other] } } });
+      await db.table.deleteMany({ where: { outletId } });
       await db.outlet.deleteMany({ where: { propertyId } });
       await db.property.deleteMany({ where: { id: propertyId } });
       await db.$disconnect();

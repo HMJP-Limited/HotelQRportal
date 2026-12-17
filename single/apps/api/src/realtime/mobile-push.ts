@@ -1,3 +1,4 @@
+import { applePush } from './apple-push.js';
 import { firebase, type FirebaseSender } from './firebase.js';
 import type { PrismaClient } from '@prisma/client';
 
@@ -10,20 +11,23 @@ export async function notifyMobile(
   event: MobileEvent,
   orderId?: string,
   sender: Pick<FirebaseSender, 'send'> | undefined = firebase(),
+  managersOnly = false,
 ) {
-  if (!sender) return;
+  if (!sender && !applePush) return;
   const outlet = await db.outlet.findUnique({
     where: { id: outletId },
     select: { propertyId: true },
   });
   if (!outlet) return;
-  const roles =
-    event === 'payment'
+  const roles = managersOnly
+    ? ['manager', 'property_admin', 'group_admin']
+    : event === 'payment'
       ? ['cashier']
       : event === 'ready'
         ? ['runner', 'waiter', 'manager', 'group_admin']
         : ['kitchen', 'waiter', 'manager', 'property_admin', 'group_admin'];
   if (
+    !managersOnly &&
     event === 'placed' &&
     orderId &&
     (await db.order.findFirst({
@@ -39,8 +43,10 @@ export async function notifyMobile(
   const now = new Date();
   const sessions = await db.staffRefreshSession.findMany({
     where: {
-      mobilePushToken: { startsWith: 'fcm:' },
-      mobilePlatform: 'android',
+      OR: [
+        ...(sender ? [{ mobilePushToken: { startsWith: 'fcm:' }, mobilePlatform: 'android' }] : []),
+        ...(applePush ? [{ mobilePushToken: { startsWith: 'apns:' }, mobilePlatform: 'ios' }] : []),
+      ],
       mobileDeviceId: { not: null },
       revokedAt: null,
       expiresAt: { gt: now },
@@ -67,7 +73,11 @@ export async function notifyMobile(
   for (let i = 0; i < targets.length; i += 8) {
     const batch = targets.slice(i, i + 8);
     const results = await Promise.allSettled(
-      batch.map((token) => sender.send(token.slice(4), { event, outletId })),
+      batch.map((token) =>
+        token.startsWith('apns:')
+          ? applePush!.send(token.slice(5), { event, outletId })
+          : sender!.send(token.slice(4), { event, outletId }),
+      ),
     );
     const invalid = batch.filter((_, index) => {
       const result = results[index];

@@ -93,7 +93,7 @@ export const CredentialReferenceSchema = z
 
 export const PropertyIntegrationConfigSchema = z
   .object({
-    pmsProvider: z.enum(['none', 'local_ledger', 'opera', 'protel']),
+    pmsProvider: z.enum(['none', 'local_ledger', 'opera', 'protel', 'cloudbeds', 'mews']),
     pmsCredentialsRef: CredentialReferenceSchema.nullable(),
     pspProvider: z.enum(['paystack', 'flutterwave', 'stripe']),
     pspCredentialsRef: CredentialReferenceSchema.nullable(),

@@ -1,3 +1,4 @@
+import { folioBridge } from '../integrations/hotel-bridge.js';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
@@ -24,6 +25,7 @@ export class AssistedPaymentPolicy {
     const webhookReady =
       usable(webhook, genericWebhook) ||
       Boolean(provider === defaultProvider && genericWebhook?.trim());
+    const pms = saved?.pmsProvider ?? this.config.get<string>('pms.adapter') ?? 'local_ledger';
     return {
       provider,
       card:
@@ -33,8 +35,7 @@ export class AssistedPaymentPolicy {
         Boolean(this.config.get<string>('staff.publicOrigin')),
       roomCharge:
         Buffer.byteLength(this.config.get<string>('jwt.secret') ?? '') >= 32 &&
-        (saved?.pmsProvider ?? this.config.get<string>('pms.adapter') ?? 'local_ledger') ===
-          'local_ledger',
+        (pms === 'local_ledger' || !!folioBridge(propertyId, pms)),
     };
   }
 }

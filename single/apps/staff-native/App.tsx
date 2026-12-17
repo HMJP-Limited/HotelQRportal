@@ -293,13 +293,16 @@ function Portal({ client: c }: { client: Client }) {
     if (!online || !o || locked) return;
     let previous = '';
     const sync = () => {
-      if (AppState.currentState === 'active')
+      if (!c.closed && Date.now() < c.deadline && (AppState.currentState === 'active' || !lock))
         void c
           .sync(o)
           .then(() => {
             const failure =
-              [...c.jobs(o), ...c.records(o, 'kds:').map((v) => v.value)].find((x) => x.problem)
-                ?.problem ?? '';
+              [
+                ...c.jobs(o),
+                ...c.records(o, 'delivery:').map((v) => v.value),
+                ...c.records(o, 'kds:').map((v) => v.value),
+              ].find((x) => x.problem)?.problem ?? '';
             if (failure && failure !== previous) {
               feedback(c.user.id, true);
               notify(failure);
@@ -314,14 +317,18 @@ function Portal({ client: c }: { client: Client }) {
     };
     sync();
     const timer = setInterval(sync, 20000);
+    const wake = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sync();
+    });
     const stop = c.realtime(o, () => inc((v) => v + 1));
     if (access.pages.some((p) => p.to === '/assisted-orders'))
       void c.api(orders + '/outlets/' + o.id).catch(() => {});
     return () => {
       clearInterval(timer);
+      wake.remove();
       stop();
     };
-  }, [c, o?.id, online, locked]);
+  }, [c, o?.id, online, locked, lock]);
   function leave(fn: () => void) {
     if (!dirty.current) return fn();
     Alert.alert('Leave this order?', 'Your draft will be saved for this outlet on this device.', [
@@ -680,6 +687,32 @@ function Portal({ client: c }: { client: Client }) {
     </Workspace.Provider>
   );
 }
+class ScreenGuard extends React.Component<
+  React.PropsWithChildren<{ client?: Client }>,
+  { failed: boolean }
+> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch() {
+    this.props.client?.close();
+    Store.setItem('last.failure', 'render');
+  }
+  override render() {
+    return this.state.failed ? (
+      <View style={[s.card, { margin: 30 }]}>
+        <Text style={s.h}>Screen unavailable</Text>
+        <Text style={s.text}>
+          Sign in to restore your work. Review pending payments before retrying.
+        </Text>
+        <Button title="Return to sign in" onPress={() => this.setState({ failed: false })} />
+      </View>
+    ) : (
+      this.props.children
+    );
+  }
+}
 export default function App() {
   const [loaded, error] = useFonts({
     Bold: PlusJakartaSans_800ExtraBold,
@@ -687,25 +720,27 @@ export default function App() {
   });
   const [client, set] = useState<Client>();
   return (
-    <LanguageProvider>
-      <SafeAreaProvider>
-        <StatusBar barStyle={client ? 'dark-content' : 'light-content'} />
-        <SafeAreaView style={{ flex: 1, backgroundColor: client ? cream : '#0d312f' }}>
-          {(loaded || error) &&
-            (client ? (
-              <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                <Portal client={client} />
-              </KeyboardAvoidingView>
-            ) : (
-              <SignIn
-                start={(c) => {
-                  c.onClose = () => set(undefined);
-                  set(c);
-                }}
-              />
-            ))}
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </LanguageProvider>
+    <ScreenGuard client={client}>
+      <LanguageProvider>
+        <SafeAreaProvider>
+          <StatusBar barStyle={client ? 'dark-content' : 'light-content'} />
+          <SafeAreaView style={{ flex: 1, backgroundColor: client ? cream : '#0d312f' }}>
+            {(loaded || error) &&
+              (client ? (
+                <KeyboardAvoidingView behavior="padding" style={s.fill}>
+                  <Portal client={client} />
+                </KeyboardAvoidingView>
+              ) : (
+                <SignIn
+                  start={(c) => {
+                    c.onClose = () => set(undefined);
+                    set(c);
+                  }}
+                />
+              ))}
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </LanguageProvider>
+    </ScreenGuard>
   );
 }

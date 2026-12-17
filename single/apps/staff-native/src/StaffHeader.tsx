@@ -298,6 +298,9 @@ export function Profile({
   const { client, access, o, go } = useWork();
   const { t, locale, change } = useLanguage();
   const key = 'feedback.' + client.user.id;
+  const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
+  const [repeat, setRepeat] = useState(!!client.read(o, 'repeat'));
+  const [health, setHealth] = useState<Record<string, string>>({});
   const [vibrate, toggle] = useState(() => SecureStore.getItem(key) !== 'off');
   const roles = [
     ...new Set(
@@ -348,15 +351,62 @@ export function Profile({
             if (!vibrate) feedback(client.user.id);
           }}
         />
+        {alerts.supported && (
+          <Setting
+            title="Repeat unread alerts"
+            icon={Bell}
+            value={repeat}
+            toggle={async () => {
+              client.save(o, 'repeat', !repeat);
+              setRepeat(!repeat);
+            }}
+          />
+        )}
+        <Text style={s.small}>
+          {t(
+            alerts.on
+              ? alerts.remote
+                ? 'Push connected'
+                : 'Local alerts only'
+              : 'Notifications off',
+          )}{' '}
+          · {t(alerts.failed ? 'Refresh failed' : 'Inbox')} · {alerts.unread}
+        </Text>
         <Row title="Notification settings" icon={Bell} press={() => void Linking.openSettings()} />
       </View>
       {!!NativeModules.HotelPrinter && (
         <View style={css.group}>
-          <Row
-            icon={Printer}
-            title="Printer settings"
-            press={() => NativeModules.HotelPrinter.settings()}
+          <Text style={s.cap}>{t('Printer settings')}</Text>
+          {['receipt', 'kitchen', 'bar'].map((role, i) => (
+            <Row
+              key={role}
+              icon={Printer}
+              title={['Receipt printer', 'Kitchen printer', 'Bar printer'][i]!}
+              detail={health[role]}
+              press={() => NativeModules.HotelPrinter.settingsFor(role)}
+            />
+          ))}
+          <Button
+            light
+            title="Check printers"
+            onPress={async () => {
+              const result: Record<string, string> = {};
+              for (const role of ['receipt', 'kitchen', 'bar'])
+                result[role] = await NativeModules.HotelPrinter.printerStatus(role);
+              setHealth(result);
+            }}
           />
+          {access.has('cashier') && (
+            <Setting
+              title="Print after collection"
+              icon={Printer}
+              value={automatic}
+              toggle={async () => {
+                client.save(o, 'auto-print', !automatic);
+                setAutomatic(!automatic);
+              }}
+            />
+          )}
           <Row
             icon={Tablet}
             title="Pin or unpin this app"
@@ -364,6 +414,14 @@ export function Profile({
           />
         </View>
       )}
+      <Button
+        light
+        title="Switch staff"
+        onPress={() => {
+          SecureStore.setItem('switch.badge', 'yes');
+          signOut();
+        }}
+      />
       <Button
         danger
         light

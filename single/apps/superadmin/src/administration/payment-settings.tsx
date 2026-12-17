@@ -230,6 +230,13 @@ const pmsProviders = [
     mark: 'PR',
     description: 'Use the configured protel integration.',
   },
+  {
+    id: 'cloudbeds',
+    name: 'Cloudbeds',
+    mark: 'CB',
+    description: 'Requires a connected hotel folio bridge.',
+  },
+  { id: 'mews', name: 'Mews', mark: 'M', description: 'Requires a connected hotel folio bridge.' },
 ];
 export function ConnectionSettings({
   kind,

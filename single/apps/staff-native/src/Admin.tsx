@@ -1,3 +1,4 @@
+import { nativeKeys, ceremony } from './passkey';
 import { matches } from './mobile';
 import React, { useState } from 'react';
 import { MCP } from './Access';
@@ -18,6 +19,15 @@ export function Security() {
   return (
     <>
       <MCP />
+      {tab === 'passkeys' && nativeKeys(capabilities.data) && (
+        <Button
+          title="Create passkey on this device"
+          onPress={async () => {
+            await ceremony(client);
+            set('sessions');
+          }}
+        />
+      )}
       {tab === 'passkeys' && capabilities.data?.passkeyEnabled && (
         <Button
           title="Register a passkey in the browser"

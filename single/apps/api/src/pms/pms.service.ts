@@ -1,3 +1,4 @@
+import { folioBridge, postToHotel } from '../integrations/hotel-bridge.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -73,7 +74,8 @@ export class PmsService {
       select: { outlet: { select: { propertyId: true } } },
     });
     if (!session) return false;
-    return (await this.providerForProperty(session.outlet.propertyId)) !== 'none';
+    const provider = await this.providerForProperty(session.outlet.propertyId);
+    return provider === 'local_ledger' || !!folioBridge(session.outlet.propertyId, provider);
   }
 
   /** Post a folio charge for a room-charge order (FR-PA-001). */
@@ -86,10 +88,17 @@ export class PmsService {
         firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
       },
     });
-    if (!order || order.paymentMethod !== 'room_charge') return { skipped: true };
+    if (
+      !order ||
+      order.paymentMethod !== 'room_charge' ||
+      ['cancelled', 'voided', 'expired'].includes(order.status)
+    )
+      return { skipped: true };
     const provider = await this.providerForProperty(order.propertyId);
     if (provider === 'none') return { blocked: true, reason: 'pms_disabled' };
-    if (provider !== 'local_ledger') return { blocked: true, reason: 'pms_adapter_unavailable' };
+    const external = folioBridge(order.propertyId, provider);
+    if (provider !== 'local_ledger' && (!external || !(order.placedAt >= new Date(external.start))))
+      return { blocked: true, reason: 'pms_adapter_unavailable' };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
     if (!order.roomStay || !order.roomId || order.roomStay.roomId !== order.roomId) {
       return { blocked: true, reason: 'room_verification_missing' };
@@ -103,6 +112,23 @@ export class PmsService {
       return { blocked: true, reason: 'awaiting_firs_clearance' };
     }
 
+    if (
+      external &&
+      (await this.prisma.pmsPosting.findFirst({
+        where: {
+          orderId,
+          OR: [
+            { status: 'reversing' },
+            { pmsVendor: { not: provider } },
+            {
+              status: { in: ['failed', 'processing', 'dlq', 'pending'] },
+              idempotencyKey: { not: 'pms_' + orderId + '_post_' + order.financialRevision },
+            },
+          ],
+        },
+      }))
+    )
+      return { blocked: true, reason: 'reconcile_previous_posting' };
     const posted = await this.prisma.pmsPosting.findMany({
       where: { orderId, status: 'posted' },
       orderBy: { createdAt: 'asc' },
@@ -132,7 +158,14 @@ export class PmsService {
         idempotencyKey,
       },
     });
-    if (['posted', 'reversed', 'dlq'].includes(pending.status)) return pending;
+    if (
+      pending.pmsVendor !== provider ||
+      (external &&
+        (pending.amountMinor !== outstandingMinor ||
+          pending.pmsFolioRef !== order.roomStay.folioRef))
+    )
+      return { blocked: true, reason: 'reconcile_previous_posting' };
+    if (['posted', 'reversing', 'reversed', 'dlq'].includes(pending.status)) return pending;
     if (pending.nextAttemptAt && pending.nextAttemptAt > new Date()) return pending;
     if (pending.status === 'processing' && Date.now() - pending.updatedAt.getTime() < 2 * 60_000) {
       return pending;
@@ -158,14 +191,17 @@ export class PmsService {
       return this.prisma.pmsPosting.findUniqueOrThrow({ where: { id: pending.id } });
     }
 
-    const result = await this.adapter.postFolio({
+    const input = {
       orderId,
       folioRef: order.roomStay.folioRef,
       amountMinor: outstandingMinor,
       currency: order.currency,
       roomNumber: order.roomStay.room.number,
       description: `Room Service Order ${order.number}`,
-    });
+    };
+    const result = external
+      ? await postToHotel(order.propertyId, provider, idempotencyKey, input)
+      : await this.adapter.postFolio(input);
 
     const terminalFailure = !result.success && attempts >= 5;
     return this.prisma.pmsPosting.update({
@@ -200,6 +236,7 @@ export class PmsService {
     const orders = await this.prisma.order.findMany({
       where: {
         paymentMethod: 'room_charge',
+        status: { notIn: ['cancelled', 'voided', 'expired'] },
         isSynthetic: false,
         OR: [
           { pmsPostings: { none: {} } },
@@ -246,18 +283,28 @@ export class PmsService {
         data: { status: 'reversing', lastError: null },
       });
       if (claimed.count !== 1) continue;
-      const result = await this.adapter.reverseFolio({
+      const input = {
         orderId,
         folioRef: posting.pmsFolioRef ?? order.roomStay.folioRef,
         amountMinor: posting.amountMinor,
         currency: order.currency,
         roomNumber: order.roomStay.room.number,
         description: `Reversal for Room Service Order ${order.number}`,
-      });
+      };
+      const result =
+        posting.pmsVendor === 'local_ledger'
+          ? await this.adapter.reverseFolio(input)
+          : await postToHotel(
+              order.propertyId,
+              posting.pmsVendor,
+              posting.idempotencyKey,
+              input,
+              true,
+            );
       results.push(
         await this.prisma.pmsPosting.update({
           where: { id: posting.id },
-          data: { status: result.success ? 'reversed' : 'failed', lastError: result.error },
+          data: { status: result.success ? 'reversed' : 'posted', lastError: result.error },
         }),
       );
     }

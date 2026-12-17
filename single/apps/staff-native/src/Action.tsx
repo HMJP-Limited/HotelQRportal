@@ -47,6 +47,7 @@ export function Action({
   submit?: string;
   hint?: (values: Values) => string;
   queued?: {
+    delivery?: boolean;
     revision: number;
     ticket: string;
     before: string;
@@ -125,7 +126,11 @@ export function Action({
                     ? body({ ...v, requestId: data.requestId })
                     : { ...body, ...v };
                 if (!online && queued) {
-                  const key = 'kds:' + queued.ticket + ':' + (queued.item ?? 'order');
+                  const key =
+                    (queued.delivery ? 'delivery:' : 'kds:') +
+                    queued.ticket +
+                    ':' +
+                    (queued.item ?? 'order');
                   if (client.read(o, key))
                     throw Error('A change for this ticket is already pending.');
                   client.save(o, key, { ...queued, title, path, method, body: payload });

@@ -7,6 +7,7 @@ import {
   Get,
   HttpCode,
   NotFoundException,
+  Query,
   Param,
   ParseUUIDPipe,
   Post,
@@ -33,6 +34,7 @@ import { PaymentService } from '../payment/payment.service.js';
 import { Public } from '../auth/public.decorator.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { OrderService } from './order.service.js';
+import { personalOrders, historyQuery, personalStats, statsQuery } from './assisted-history.js';
 import { assistedOutletScope } from './assisted-scope.js';
 
 @Controller('api/v1/staff/assisted-orders')
@@ -175,6 +177,25 @@ export class AssistedOrderController {
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(pdf.bytes));
+  }
+  @Get('history/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  history(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(historyQuery)) query: ReturnType<typeof historyQuery.parse>,
+  ) {
+    return personalOrders(this.db, actor, propertyId, query);
+  }
+  @Get('stats/:propertyId')
+  @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'runner')
+  @Header('Cache-Control', 'private, no-store')
+  stats(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(statsQuery)) query: ReturnType<typeof statsQuery.parse>,
+  ) {
+    return personalStats(this.db, actor, propertyId, query);
   }
   @Get('pending-cards')
   @Header('Cache-Control', 'private, no-store')

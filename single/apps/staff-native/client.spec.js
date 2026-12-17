@@ -174,3 +174,54 @@ describe('Receipt printing', () => {
     expect(printer.systemPrint).not.toHaveBeenCalled();
   });
 });
+describe('Offline feeds, dispatch and receipts', () => {
+  it('restores a menu only for the same assignment until expiry', async () => {
+    const c = client('menus');
+    c.outlets = [o];
+    const url = '/staff/assisted-orders/outlets/a';
+    vi.stubGlobal('fetch', async () => new Response('{"items":[1]}'));
+    await c.api(url);
+    expect(client('menus').cached(o, url)).toEqual({ items: [1] });
+    expect(client('menus', 'kitchen').cached(o, url)).toBeUndefined();
+    expect(client('different').cached(o, url)).toBeUndefined();
+    expect(c.cached(other, url)).toBeUndefined();
+    const v = c.read(o, 'feed:menu');
+    c.save(o, 'feed:menu', { ...v, at: Date.now() - 9 * 3600000 });
+    expect(c.cached(o, url)).toBeUndefined();
+  });
+  it('replays a matching delivery once and flags stale assignments', async () => {
+    const c = client('deliver', 'runner');
+    c.outlets = [o];
+    const row = {
+      ticket: 'x',
+      before: 'out_for_delivery',
+      revision: 4,
+      path: '/staff/orders/x/delivered',
+      method: 'POST',
+      body: {},
+    };
+    const ticket = { id: 'x', claimedByStaff: 'deliver', revision: 4, status: 'out_for_delivery' };
+    c.api = vi
+      .fn()
+      .mockResolvedValueOnce([ticket])
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce([{ ...ticket, claimedByStaff: 'second' }]);
+    c.save(o, 'delivery:x', row);
+    await c.sync(o);
+    expect(c.read(o, 'delivery:x')).toBeUndefined();
+    expect(c.api).toHaveBeenCalledWith(row.path, {}, 'POST');
+    c.save(o, 'delivery:x', row);
+    await c.sync(o);
+    expect(c.read(o, 'delivery:x').problem).toContain('assignment');
+    expect(c.api).toHaveBeenCalledTimes(3);
+  });
+  it('does not reprint a confirmed payment when the printer fails', async () => {
+    const c = client('payment', 'cashier');
+    c.outlets = [o];
+    c.save(o, 'auto-print', true);
+    c.document = vi.fn().mockRejectedValue(Error('Paper out'));
+    expect(await c.automaticReceipt(o, 'ABC', 'cash:42')).toContain('Payment recorded');
+    await c.automaticReceipt(o, 'ABC', 'cash:42');
+    expect(c.document).toHaveBeenCalledTimes(1);
+  });
+});

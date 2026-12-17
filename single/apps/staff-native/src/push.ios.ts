@@ -1,4 +1,4 @@
-// The iOS pilot retains on-device alerts. Android uses the native Firebase service.
+// Native APNs tokens go directly to the hotel API.
 import * as N from 'expo-notifications';
 N.setNotificationHandler({
   handleNotification: async () => ({
@@ -12,7 +12,8 @@ export async function permission(request = false) {
   return (await (request ? N.requestPermissionsAsync() : N.getPermissionsAsync())).granted;
 }
 export async function token() {
-  return null;
+  const data = String((await N.getDevicePushTokenAsync()).data);
+  return /^[a-f0-9]{64}$/i.test(data) ? data : null;
 }
 export function enable(on: boolean) {
   if (!on) void N.dismissAllNotificationsAsync().catch(() => {});
@@ -23,8 +24,8 @@ export function local(event: string, outletId: string, title: string, body: stri
     trigger: null,
   });
 }
-export function onToken() {
-  return { remove() {} };
+export function onToken(fn: () => void) {
+  return N.addPushTokenListener(fn);
 }
 export function onAlert(fn: () => void) {
   return N.addNotificationReceivedListener(fn);

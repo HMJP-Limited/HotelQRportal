@@ -95,3 +95,27 @@ it('blocks missing bills, changed balances and incorrect currency before dispatc
   ).rejects.toMatchObject({ status: 404 });
   expect(send).not.toHaveBeenCalled();
 });
+
+it('requires step up, an enabled drawer and an audited outlet before a manual pulse', async () => {
+  const { db, send } = fixture();
+  const routes = { ...defaults, cashier: 'receipt', drawer: false };
+  const service = new EquipmentController(
+    {
+      ...db,
+      outlet: { findFirst: async () => ({ propertyId: 'hotel', printRoutes: routes }) },
+    } as never,
+    { verifyStepUp: (s: string) => s === 'test' } as never,
+    { get: async () => ({ printerProvider: 'epson_escpos', printerEndpoint: endpoint }) } as never,
+    {} as never,
+  );
+  const body = { requestId: 'ddfe4f08-a2b1-43f3-abff-bd63fc761ddc', reason: 'Change float' };
+  await expect(service.drawer(actor, 'pool', '', body)).rejects.toMatchObject({ status: 403 });
+  await expect(service.drawer(actor, 'pool', 'test', body)).rejects.toMatchObject({ status: 403 });
+  expect(send).not.toHaveBeenCalled();
+  routes.drawer = true;
+  await service.drawer(actor, 'pool', 'test', body);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(db.auditLog.create.mock.invocationCallOrder[0]!).toBeLessThan(
+    send.mock.invocationCallOrder[0]!,
+  );
+});

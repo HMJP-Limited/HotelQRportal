@@ -86,6 +86,76 @@ describe('SaaS property-list tenant isolation', () => {
     expect(visible.map((user) => user.id).sort()).toEqual(userIds.slice(0, 2).sort());
   });
 
+  it('updates only the selected grant, protects the last owner and rejects stale or foreign scope', async () => {
+    const service = new AdminUserService(prisma);
+    const actor = groupActor(),
+      userId = userIds[1]!,
+      propertyId = propertyIds[1]!;
+    const outlet = await prisma.outlet.create({
+      data: { propertyId, type: 'restaurant', nameI18n: { en: 'Dining room' } },
+    });
+    const foreign = await prisma.outlet.create({
+      data: { propertyId: propertyIds[2]!, type: 'restaurant', nameI18n: { en: 'Foreign' } },
+    });
+    const make = async (role: string, outletId: string | null) => {
+      const row = await prisma.roleAssignment.create({
+        data: { userId, propertyId, role, outletId },
+      });
+      roleIds.push(row.id);
+      return row;
+    };
+    const front = await make('front_desk', outlet.id);
+    const cashier = await make('cashier', outlet.id);
+    const edit = {
+      propertyId,
+      role: 'cashier' as const,
+      outletId: null,
+      expected: { role: 'cashier', outletId: outlet.id },
+    };
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await expect(service.editRole(userId, cashier.id, edit, propertyActor())).rejects.toMatchObject(
+      { status: 403 },
+    );
+    await expect(
+      service.editRole(userId, cashier.id, { ...edit, outletId: foreign.id }, actor),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.editRole(
+        userId,
+        cashier.id,
+        { ...edit, role: 'front_desk', outletId: outlet.id },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(service.editRole(userId, cashier.id, edit, actor)).resolves.toMatchObject({
+      id: cashier.id,
+      role: 'cashier',
+      scope: 'property',
+      outletId: null,
+    });
+    await expect(service.editRole(userId, cashier.id, edit, actor)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await prisma.roleAssignment.findUnique({ where: { id: front.id } })).toEqual(front);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).authVersion).toBe(
+      before.authVersion + 1,
+    );
+    expect(
+      await prisma.auditLog.count({
+        where: { targetId: cashier.id, action: 'admin.role.updated' },
+      }),
+    ).toBe(1);
+    const owner = await make('group_admin', null);
+    await expect(
+      service.editRole(
+        userId,
+        owner.id,
+        { ...edit, role: 'manager', expected: { role: 'group_admin', outletId: null } },
+        actor,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it('prevents property administrators from granting or administering group access', async () => {
     const service = new AdminUserService(prisma);
     const targetId = userIds[0]!;
@@ -117,6 +187,7 @@ describe('SaaS property-list tenant isolation', () => {
   });
 
   afterAll(async () => {
+    await prisma.outlet.deleteMany({ where: { propertyId: { in: propertyIds } } });
     await prisma.roleAssignment.deleteMany({ where: { id: { in: roleIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.property.deleteMany({ where: { id: { in: propertyIds } } });

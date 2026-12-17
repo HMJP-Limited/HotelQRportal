@@ -1,3 +1,4 @@
+import { checkVersion, releases } from './staff-release.js';
 import { checkTerminal } from './terminal.js';
 import { digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
@@ -573,7 +574,12 @@ export class AuthService {
         revokedAt: null,
         OR: [{ mobileDeviceId: null }, { mobileDeviceId: device.id }],
       },
-      data: { mobileDeviceId: device.id, mobilePlatform: platform, mobileSeenAt: new Date() },
+      data: {
+        mobileDeviceId: device.id,
+        mobilePlatform: platform,
+        ...(version ? { mobileVersion: version } : {}),
+        mobileSeenAt: new Date(),
+      },
     });
     if (
       !bound.count ||
@@ -596,6 +602,11 @@ export class AuthService {
       });
     }
     try {
+      if (platform === 'android' || platform === 'ios')
+        checkVersion(
+          (await releases(this.prisma, propertyId)).find((r) => r.platform === platform),
+          version,
+        );
       const policy = checkTerminal(device, row.user.roleAssignments);
       if (policy?.channel === 'stable' && !/^\d+\.\d+\.\d+$/.test(version ?? ''))
         throw new ForbiddenException('This terminal requires a stable Windows release.');

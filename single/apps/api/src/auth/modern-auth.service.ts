@@ -26,6 +26,10 @@ import QRCode from 'qrcode';
 import { StaffAccessConfigService } from './staff-access-config.service.js';
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
+const appOrigins = () =>
+  (process.env.HOTELQR_ANDROID_ORIGINS ?? '')
+    .split(',')
+    .filter((v) => /^android:apk-key-hash:[A-Za-z0-9_-]{43}$/.test(v));
 const BADGE_PREFIX = 'hqr_badge_v1';
 
 @Injectable()
@@ -40,6 +44,7 @@ export class ModernAuthService {
 
   capabilities() {
     return {
+      androidPasskeys: appOrigins().length > 0,
       passkeyEnabled: Boolean(this.rpId(false) && this.origin(false)),
       badgeEnabled: this.config.get<boolean>('staff.badgeAuthEnabled') ?? false,
     };
@@ -88,7 +93,7 @@ export class ModernAuthService {
       verification = await verifyRegistrationResponse({
         response,
         expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
-        expectedOrigin: origin,
+        expectedOrigin: [origin, ...appOrigins()],
         expectedRPID: rpId,
         requireUserVerification: true,
       });
@@ -149,7 +154,7 @@ export class ModernAuthService {
       verification = await verifyAuthenticationResponse({
         response,
         expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
-        expectedOrigin: origin,
+        expectedOrigin: [origin, ...appOrigins()],
         expectedRPID: rpId,
         credential: {
           id: passkey.id,

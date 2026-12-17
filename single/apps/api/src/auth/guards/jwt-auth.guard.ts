@@ -6,6 +6,7 @@ import {
   ExecutionContext,
   Injectable,
   UnauthorizedException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -110,7 +111,7 @@ export class JwtAuthGuard implements CanActivate {
 
       return true;
     } catch (err) {
-      if (err instanceof UnauthorizedException) throw err;
+      if (err instanceof UnauthorizedException || err instanceof ForbiddenException) throw err;
       this.logger.warn('JWT verification failed', err);
       throw new UnauthorizedException({
         error: { code: 'INVALID_TOKEN', message: 'Token is invalid or expired' },

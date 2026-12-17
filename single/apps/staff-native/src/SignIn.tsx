@@ -1,3 +1,4 @@
+import { nativeKeys, ceremony } from './passkey';
 import { Activation } from './Access';
 import * as Crypto from 'expo-crypto';
 import * as Store from 'expo-secure-store';
@@ -116,6 +117,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     [scan, camera] = useState(false),
     [permission, ask] = useCameraPermissions();
   const [recovery, save] = useState<{ client: Client; codes: string[] }>();
+  const [invitation, setInvitation] = useState('');
   const [activate, setup] = useState(false),
     [methods, configure] = useState<any>({});
   const [badgeEnabled, enable] = useState(false);
@@ -134,6 +136,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     void send('/auth/sso/status')
       .then((r) => {
         enable(r.badgeEnabled === true);
+        if (Store.getItem('switch.badge') === 'yes') {
+          Store.setItem('switch.badge', 'no');
+          if (r.badgeEnabled === true) mode(true);
+        }
         configure(r);
       })
       .catch(() => {});
@@ -153,6 +159,11 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   useEffect(() => {
     let active = true;
     async function receive(link: string) {
+      if (active && link.startsWith(origin + '/activate#') && link.length <= 4096) {
+        setInvitation(link);
+        setup(true);
+        return;
+      }
       if (!link.startsWith('hotelqr-native://signin?')) return;
       let session: Client | undefined;
       try {
@@ -487,6 +498,24 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                       small
                       onPress={() => setup(true)}
                     />
+                    {nativeKeys(methods) && (
+                      <Button
+                        title="Use a passkey on this device"
+                        light
+                        onPress={async () => {
+                          const c = new Client(await ceremony());
+                          try {
+                            await c.clock();
+                            await c.access();
+                            if (!c.outlets.length) throw Error('No outlet assigned');
+                            start(c);
+                          } catch (e) {
+                            c.close();
+                            throw e;
+                          }
+                        }}
+                      />
+                    )}
                     {methods.nativeTransfer && (methods.enabled || methods.passkeyEnabled) && (
                       <Button
                         title={
@@ -513,7 +542,15 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
           </View>
         </View>
       </ScrollView>
-      {activate && <Activation close={() => setup(false)} />}
+      {activate && (
+        <Activation
+          initial={invitation}
+          close={() => {
+            setInvitation('');
+            setup(false);
+          }}
+        />
+      )}
       {scan && (
         <Sheet title="Scan staff badge" close={() => camera(false)}>
           <CameraView

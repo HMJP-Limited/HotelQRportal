@@ -1,3 +1,4 @@
+import { checkVersion, releases } from './staff-release.js';
 import { checkTerminal } from './terminal.js';
 import { createHash } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
@@ -7,7 +8,7 @@ export const digest = (value: string) => createHash('sha256').update(value).dige
 export async function assertMobileDevice(db: PrismaClient, familyId: string, cookie?: string) {
   const session = await db.staffRefreshSession.findUnique({
     where: { id: familyId },
-    select: { mobileDeviceId: true, mobilePlatform: true },
+    select: { mobileDeviceId: true, mobilePlatform: true, mobileVersion: true },
   });
   if (!session?.mobileDeviceId) {
     if (session?.mobilePlatform)
@@ -32,7 +33,14 @@ export async function assertMobileDevice(db: PrismaClient, familyId: string, coo
     device.status === 'blocked' ||
     (device.property.approvedMobileOnly && device.status !== 'approved')
   )
-    throw new ForbiddenException('Device approval required.');
+    throw new ForbiddenException({
+      error: { code: 'DEVICE_APPROVAL', message: 'Device approval required.' },
+    });
+  if (device.platform === 'android' || device.platform === 'ios')
+    checkVersion(
+      (await releases(db, device.propertyId)).find((r) => r.platform === device.platform),
+      session.mobileVersion,
+    );
   if (device.platform === 'windows') {
     const root = await db.staffRefreshSession.findUniqueOrThrow({
       where: { id: familyId },

@@ -1,3 +1,4 @@
+import { accessKey, cacheKind, deliveryMatch } from './operations';
 import * as push from './push';
 import { QueueReads } from './mobile';
 import { intentKey, sameIntent, kitchenMatch } from './safety';
@@ -44,7 +45,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.2 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.3 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -94,6 +95,26 @@ export class Client {
     const roles = scope(this.user, o).roles.map((r) => [r.role, r.outletId, r.propertyId]);
     return this.queues.get(JSON.stringify([o.id, roles, tick]), path, (url) => this.api(url));
   }
+  cached(o: Outlet, path: string) {
+    if (this.closed || Date.now() >= this.deadline) return;
+    const kind = cacheKind(this.user, o, path);
+    if (!kind) return;
+    const entry = this.read(o, 'feed:' + kind);
+    if (
+      entry?.key !== accessKey(this.user, o) ||
+      Date.now() - entry.at > (kind === 'menu' ? 8 * 3600000 : 1800000)
+    )
+      return;
+    return entry.data;
+  }
+  private storeFeed(path: string, result: any) {
+    for (const o of this.outlets) {
+      const kind = cacheKind(this.user, o, path);
+      if (!kind) continue;
+      this.save(o, 'feed:' + kind, { at: Date.now(), key: accessKey(this.user, o), data: result });
+      break;
+    }
+  }
   menus = new Map<string, any>();
   deadline = Date.now() + 60000;
   onClose = () => {};
@@ -110,7 +131,7 @@ export class Client {
     // Age ordinary drafts and checkout links out without discarding unresolved submissions.
     store.runSync(
       `DELETE FROM records WHERE created < ? AND (
-      ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
+      instr(ref,'feed:')=1 OR instr(ref,'pdf:')=1 OR instr(ref,'printed:')=1 OR ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
       OR (ref = 'draft' AND NOT EXISTS (
         SELECT 1 FROM records AS pending WHERE pending.actor=records.actor
           AND pending.outlet=records.outlet AND pending.ref='placing'
@@ -148,7 +169,14 @@ export class Client {
         }, 350);
     };
     socket.on('connect', update);
-    socket.on('auth.revoked', () => this.close());
+    socket.on('auth.revoked', () => {
+      this.close();
+      // Preserve financial submissions and actions awaiting reconciliation.
+      store.runSync(
+        "DELETE FROM records WHERE actor=? AND (instr(ref,'feed:')=1 OR instr(ref,'pdf:')=1 OR instr(ref,'checkout:')=1 OR ref IN ('receipt','history'))",
+        this.user.id,
+      );
+    });
     socket.on('disconnect', (reason) => {
       if (reason === 'io server disconnect' && !closed && !this.closed)
         retry = setTimeout(() => {
@@ -201,6 +229,7 @@ export class Client {
       throw new Failure(401, 'Sign in again');
     this.token = s.accessToken;
     this.queues.clear();
+    this.menus.clear();
     this.user = s.user;
     this.outlets = this.outlets.filter((o) => scope(this.user, o).roles.length);
     this.onChange();
@@ -273,6 +302,30 @@ export class Client {
       this.onChange();
     }
   }
+  async syncDeliveries(o: Outlet) {
+    if (!scope(this.user, o).pages.some((p) => p.to === '/runner')) return;
+    for (const { ref, value, created } of this.records(o, 'delivery:')) {
+      if (value.problem) continue;
+      try {
+        const rows = await this.api('/staff/outlet/' + o.id + '/ready-queue');
+        if (Date.now() - created > 1800000 || !deliveryMatch(value, rows, this.user.id)) {
+          this.save(o, ref, {
+            ...value,
+            problem: 'Delivery changed or expired. Review the current assignment before retrying.',
+          });
+        } else {
+          await this.api(value.path, {}, 'POST');
+          this.save(o, ref);
+          this.save(o, 'feed:delivery');
+          this.save(o, 'last-confirmed', Date.now());
+        }
+      } catch (e) {
+        if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
+        this.save(o, ref, { ...value, problem: message(e) });
+      }
+      this.onChange();
+    }
+  }
   async syncKitchen(o: Outlet) {
     const pending = this.records(o, 'kds:').filter((r) => !r.value.problem);
     const { has } = scope(this.user, o);
@@ -315,6 +368,7 @@ export class Client {
       const result = await send(path, this.token, data, method, file, proof, key);
       if (this.closed) throw Error('Signed out');
       if (data != null) this.queues.clear();
+      if (!file && !data) this.storeFeed(path, result);
       if (path.startsWith(orders + '/outlets/') && !file && !data) this.menus.set(path, result);
       return result;
     };
@@ -322,6 +376,13 @@ export class Client {
     try {
       return await run();
     } catch (e) {
+      if (e instanceof Failure && (e.code === 'UPDATE_REQUIRED' || e.code === 'DEVICE_APPROVAL')) {
+        this.close();
+        store.runSync(
+          "DELETE FROM records WHERE actor=? AND (instr(ref,'feed:')=1 OR instr(ref,'pdf:')=1 OR instr(ref,'checkout:')=1 OR ref IN ('receipt','history'))",
+          this.user.id,
+        );
+      }
       if (e instanceof Failure && e.status === 401) {
         try {
           if (initial === this.token)
@@ -364,7 +425,43 @@ export class Client {
       this.onChange();
     }
   }
-  async document(path: string, share = false, ext = 'pdf') {
+  cachedPdf(o: Outlet, path: string) {
+    if (
+      this.closed ||
+      Date.now() >= this.deadline ||
+      !scope(this.user, o).pages.some((p) => p.to === '/assisted-orders')
+    )
+      return;
+    const row = this.read(o, 'pdf:' + path);
+    if (row?.key === accessKey(this.user, o) && Date.now() - row.at < 8 * 3600000) return row;
+  }
+  async automaticReceipt(o: Outlet, number: string, key: string) {
+    if (
+      !scope(this.user, o).has('cashier') ||
+      !this.read(o, 'auto-print') ||
+      this.read(o, 'printed:' + key)
+    )
+      return;
+    this.save(o, 'printed:' + key, true);
+    try {
+      await this.print(o, () =>
+        this.document(orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(number)),
+      );
+    } catch {
+      // Collection already succeeded. Never retry a payment on a printer error.
+      return 'Payment recorded. Check paper before reprinting ' + number + '.';
+    }
+  }
+  async document(path: string, share = false, ext = 'pdf', offline = false) {
+    const outlet = this.outlets.find((o) =>
+      path.startsWith(orders + '/outlets/' + o.id + '/print/'),
+    );
+    if (offline) {
+      const cached = outlet && this.cachedPdf(outlet, path);
+      if (!cached) throw Error('Open the bill online before printing a saved copy.');
+      return this.output(cached.uri, share, ext);
+    }
+    if (outlet) this.save(outlet, 'pdf:' + path);
     const blob: Blob = await this.api(path, undefined, undefined, true);
     const uri = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -373,6 +470,20 @@ export class Client {
       reader.readAsDataURL(blob);
     });
     if (ext === 'pdf' && !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
+    if (!this.closed && outlet && ext === 'pdf' && uri.length <= 1800000) {
+      const key = 'pdf:' + path;
+      this.save(outlet, key, { uri, at: Date.now(), key: accessKey(this.user, outlet) });
+      const stale = store.getAllSync<{ ref: string }>(
+        "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC LIMIT -1 OFFSET 12",
+        this.user.id,
+        outlet.id,
+      );
+      for (const row of stale) this.save(outlet, row.ref);
+    }
+    if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
+    return this.output(uri, share, ext);
+  }
+  async output(uri: string, share = false, ext = 'pdf') {
     if (!share && NativeModules.HotelPrinter && (await NativeModules.HotelPrinter.direct(uri)))
       return;
     const file = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.' + ext);
@@ -449,6 +560,7 @@ export class Client {
     this.syncing = true;
     try {
       await this.syncKitchen(o);
+      await this.syncDeliveries(o);
       for (const row of this.jobs(o)) {
         if (
           row.expired ||

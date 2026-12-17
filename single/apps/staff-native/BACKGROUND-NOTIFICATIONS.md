@@ -1,6 +1,6 @@
 # Direct Android notifications
 
-Pilot 5 uses the Firebase Android SDK and HTTP v1. Android alerts require neither Expo Push Service nor an EAS account. Other app features still use Expo libraries and the local prebuild tool. On iOS only foreground local alerts are currently supported.
+Pilot 5 uses the Firebase Android SDK and HTTP v1. Android alerts require neither Expo Push Service nor an EAS account. Other app features still use Expo libraries and the local prebuild tool. Pilot 7 adds a direct APNs delivery path for iOS. See PILOT-7.md for provisioning and test requirements.
 
 ## Server
 

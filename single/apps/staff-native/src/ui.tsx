@@ -338,8 +338,8 @@ export function useFeed(path: string, interval = 0) {
     };
   }, [client, identity, online, tick, interval]);
   const data =
-    (state.path === identity ? state.data : undefined) ??
-    (!online ? client.menus.get(path) : undefined);
+    (online && state.path === identity ? state.data : undefined) ??
+    (!online ? client.cached(o, path) : undefined);
   const error = !online
     ? 'Offline · Showing saved data'
     : state.path === identity
@@ -358,24 +358,32 @@ export function useFeed(path: string, interval = 0) {
   };
 }
 export function Documents({ reference }: { reference: string }) {
-  const { client, o } = useWork();
+  const { client, o, online } = useWork();
   const url = orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(reference);
   const { data } = useFeed('/staff/outlets/' + o.id + '/equipment');
+  const saved = !online && client.cachedPdf(o, url);
+  if (!online && !saved)
+    return <Text style={s.small}>No saved PDF. Reconnect for the latest copy.</Text>;
   return (
     <View style={s.row}>
+      {saved && (
+        <Text style={s.small}>
+          Offline copy · {new Date(saved.at).toLocaleString()} · Recheck payment and balance online.
+        </Text>
+      )}
       <Button
         light
         icon={<Printer color={green} size={16} />}
         title="Print"
-        onPress={() => client.print(o, () => client.document(url))}
+        onPress={() => client.print(o, () => client.document(url, false, 'pdf', !online))}
       />
       <Button
         light
         icon={<Share2 color={green} size={16} />}
         title="Share PDF"
-        onPress={() => client.document(url, true)}
+        onPress={() => client.document(url, true, 'pdf', !online)}
       />
-      {data?.counter && <Counter reference={reference} />}
+      {online && data?.counter && <Counter reference={reference} />}
     </View>
   );
 }

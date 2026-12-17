@@ -10,8 +10,8 @@ function staffLink(link: string) {
   return url;
 }
 
-export function Activation({ close }: { close: () => void }) {
-  const [link, set] = useState(''),
+export function Activation({ close, initial = '' }: { close: () => void; initial?: string }) {
+  const [link, set] = useState(initial),
     [user, load] = useState<any>(),
     [values, edit] = useState<Record<string, string>>({});
   const field = (key: string, label: string, password = false) => (

@@ -51,6 +51,7 @@ describe('unified mobile', () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const app = new MobileController(
       {
+        $queryRaw: async () => [],
         staffRefreshSession: {
           updateMany,
           findUniqueOrThrow: () => ({ mobilePushToken: 'fcm:private' }),
@@ -166,4 +167,20 @@ it('limits bar alerts to orders with a bar line', async () => {
     findMany.mock.calls[i]![0].where.user.roleAssignments.some.OR[1].role.in;
   expect(roles(0)).not.toContain('bar');
   expect(roles(1)).toContain('bar');
+});
+
+it('only escalates to supervisors with the relevant outlet assignment', async () => {
+  const findMany = vi.fn().mockResolvedValue([]);
+  const db = {
+    outlet: { findUnique: async () => ({ propertyId: 'hotel' }) },
+    staffRefreshSession: { findMany },
+  };
+  await notifyMobile(db as never, 'restaurant', 'placed', undefined, { send: vi.fn() }, true);
+  expect(findMany.mock.calls[0]![0].where.user.roleAssignments.some).toEqual({
+    propertyId: 'hotel',
+    OR: [
+      { outletId: null, role: { in: ['manager', 'property_admin', 'group_admin'] } },
+      { outletId: 'restaurant', role: { in: ['manager', 'property_admin'] } },
+    ],
+  });
 });

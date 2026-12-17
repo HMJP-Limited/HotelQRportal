@@ -11,6 +11,8 @@ const order = ['waiter', 'front_desk', 'cashier', 'manager', 'property_admin'];
 import { EquipmentController } from '../staff/equipment.controller.js';
 const cases: [{ prototype: object }, string, string[]][] = [
   [EquipmentController, 'terminal', ['cashier']],
+  [EquipmentController, 'drawer', ['cashier']],
+  [ManualPaymentsController, 'status', ['cashier']],
   [EquipmentController, 'print', order],
   [EquipmentController, 'capabilities', order],
   [StaffController, 'getKds', ['kitchen', 'bar', 'manager', 'property_admin']],
@@ -39,7 +41,9 @@ for (const { role } of STAFF_ACCESS_GROUPS)
           order: { findUnique: async () => resource },
           property: { findMany: async () => [] },
         };
-        const handler = (controller.prototype as Record<string, (...args: never[]) => unknown>)[method]!;
+        const handler = (controller.prototype as Record<string, (...args: never[]) => unknown>)[
+          method
+        ]!;
         const url =
           Reflect.getMetadata('path', controller) + '/' + Reflect.getMetadata('path', handler);
         const request = {
@@ -60,11 +64,11 @@ for (const { role } of STAFF_ACCESS_GROUPS)
             throw e;
           });
         const expected = owner
-          ? outlet !== 'unrelated' && !['confirm', 'terminal'].includes(method)
+          ? outlet !== 'unrelated' && !['confirm', 'terminal', 'status', 'drawer'].includes(method)
           : outlet === 'assigned' && allowed.includes(role);
         expect(result).toBe(expected);
         if (controller === AssistedOrderController || controller === ManualPaymentsController) {
-          const scope = assistedOutletScope(user as any, method === 'confirm');
+          const scope = assistedOutletScope(user as any, controller === ManualPaymentsController);
           expect(
             scope.OR?.some(
               (row) => row.propertyId === resource.propertyId && (!row.id || row.id === outlet),

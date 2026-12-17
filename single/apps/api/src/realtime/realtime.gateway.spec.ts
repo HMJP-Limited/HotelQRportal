@@ -128,3 +128,40 @@ describe('RealtimeGateway staff access revocation', () => {
     expect(join).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('POS arrivals', () => {
+  it('only sends an empty refresh hint to the assigned rooms for a guest order, once', async () => {
+    const row = {
+      id: 'one',
+      outletId: 'bar',
+      propertyId: 'hotel',
+      paymentMethod: 'cash_on_delivery',
+      placedAt: new Date(),
+      guestSession: { qrToken: 'private' },
+    };
+    const db = {
+      order: {
+        updateMany: vi
+          .fn()
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 }),
+        findUniqueOrThrow: async () => row,
+      },
+    };
+    const emit = vi.fn(),
+      to = vi.fn(() => ({ emit }));
+    const realtime = new RealtimeGateway(db as never, {} as never, new ConfigService({}));
+    realtime.server = { to } as never;
+    const kitchen = vi.spyOn(realtime, 'emitNewOrderToKitchen').mockImplementation(() => {});
+    expect(await realtime.publishPlacedOrder('one')).toBe(true);
+    expect(await realtime.publishPlacedOrder('one')).toBe(false);
+    expect(to).toHaveBeenCalledWith(['arrival-outlet:bar', 'arrival-property:hotel']);
+    expect(emit.mock.calls).toEqual([['orders.incoming']]);
+    expect(kitchen.mock.calls[0]![1]).not.toHaveProperty('guestSession');
+    row.guestSession.qrToken = 'staff-assisted';
+    expect(await realtime.publishPlacedOrder('two')).toBe(true);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(kitchen).toHaveBeenCalledTimes(2);
+  });
+});
