@@ -30,7 +30,14 @@ const sizes: Record<string, [number, number]> = {
 };
 async function fixture(page: Page) {
   await studioFixture(page);
-  const state = { propertyId, design: 'classic', paper: 'a4', thermalMarginMm: 3, revision: 0 };
+  const state = {
+    propertyId,
+    registration: '',
+    design: 'classic',
+    paper: 'a4',
+    thermalMarginMm: 3,
+    revision: 0,
+  };
   const writes: any[] = [];
   const proofs: string[] = [];
   let failPreview = false;
@@ -61,6 +68,7 @@ async function fixture(page: Page) {
             json: { message: 'Receipt settings changed. Review the current selection.' },
           });
         Object.assign(state, {
+          registration: body.registration,
           design: body.design,
           paper: body.paper,
           thermalMarginMm: body.thermalMarginMm,
@@ -114,6 +122,7 @@ test('design and paper changes preview before explicit activation and persist to
   await page
     .getByRole('combobox', { name: 'Default paper size', exact: true })
     .selectOption('58mm');
+  await page.getByLabel('Business registration number').fill('RC 123456');
   await page.getByRole('combobox', { name: 'Roll edge margins', exact: true }).selectOption('6');
   await expect(page.locator('#receipt-margin-help')).toContainText('46 mm of content width');
   await expect
@@ -136,9 +145,16 @@ test('design and paper changes preview before explicit activation and persist to
     'Heritage Frame',
   );
   expect(f.writes).toEqual([
-    { design: 'heritage', paper: '58mm', thermalMarginMm: 6, expectedRevision: 0 },
+    {
+      registration: 'RC 123456',
+      design: 'heritage',
+      paper: '58mm',
+      thermalMarginMm: 6,
+      expectedRevision: 0,
+    },
   ]);
   await page.reload();
+  await expect(page.getByLabel('Business registration number')).toHaveValue('RC 123456');
   await expect(page.getByRole('radio', { name: /Heritage Frame/ })).toBeChecked();
   await expect(page.getByRole('combobox', { name: 'Default paper size', exact: true })).toHaveValue(
     '58mm',
@@ -182,6 +198,7 @@ test('revision conflict keeps the draft until the owner reviews the latest setti
   expect(f.writes).toHaveLength(1);
   await save(page).click();
   expect(f.writes[1]).toEqual({
+    registration: '',
     design: 'signature',
     paper: 'a4',
     thermalMarginMm: 3,
