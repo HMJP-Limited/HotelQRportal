@@ -43,14 +43,7 @@ window.renderReceipt = async (base64, reprint, save) => {
       page.drawPage(sheet);
       if (reprint)
         page.drawText(
-          'REPRINT  ' +
-            new Date().toLocaleString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-            }),
+          'REPRINT  ' + reprint,
           { x: 10, y: sheet.height + (roll ? 4 : -14), size: 8 },
         );
     }

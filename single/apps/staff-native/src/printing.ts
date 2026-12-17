@@ -100,22 +100,29 @@ export function isCopy(jobs: Job[], orderId: string, kind: Job['kind']) {
       !['Cancelled', 'Width mismatch'].includes(j.state),
   );
 }
-export async function savedCopy(file: FileData, offline = true) {
+export function reprintStamp(timeZone: string, at: number) {
+  if (typeof timeZone !== 'string' || !timeZone)
+    throw Error('Reconnect to confirm the hotel time zone before reprinting.');
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+    .format(at)
+    .replace(/[\u202f\u00a0]/g, ' ');
+}
+export async function savedCopy(file: FileData, timeZone: string, at: number, offline = true) {
+  const stamp = reprintStamp(timeZone, at);
   const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.load(file.uri);
   for (const p of pdf.getPages()) {
     const { height, width } = p.getSize();
     p.setSize(width, height + 18);
-    p.drawText(
-      (offline ? 'REPRINT / OFFLINE  ' : 'REPRINT  ') +
-        new Date(file.at!).toISOString().slice(0, 16) +
-        ' UTC',
-      {
-        x: 6,
-        y: height + 5,
-        size: 7,
-      },
-    );
+    p.drawText((offline ? 'REPRINT / OFFLINE  ' : 'REPRINT  ') + stamp, {
+      x: 6,
+      y: height + 5,
+      size: 7,
+    });
   }
   return dataUrl((await pdf.save()).slice().buffer);
 }

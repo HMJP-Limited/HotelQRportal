@@ -270,7 +270,14 @@ export function Cashier() {
                   : b.method === 'manual_pos'
                     ? t('POS terminal')
                     : pretty(b.method || b.status)}{' '}
-                · {money(b.dueMinor, b.currency || data.currency)} due
+                · {t('Outstanding balance')}
+              </Text>
+              <Text
+                style={[s.h, { fontVariant: ['tabular-nums'] }]}
+                adjustsFontSizeToFit
+                numberOfLines={1}
+              >
+                {money(b.dueMinor, b.currency || data.currency)}
               </Text>
               {tab === 'manual-payments' ? (
                 <>

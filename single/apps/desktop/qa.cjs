@@ -233,7 +233,7 @@ let secondApp,
   fs.writeFileSync(dir + '/letter-' + width + '.pdf', simulatedSheet);
   console.log('PASS one sheet on simulated spooler');
   await button('Print bill or receipt').click();
-  await page.getByText('Submitted to Windows.', { exact: false }).waitFor();
+  await page.getByText('Submitted to Windows as a reprint.', { exact: false }).waitFor();
   assert(
     await page.evaluate(
       async (operator) =>
@@ -339,11 +339,18 @@ let secondApp,
       });
       const manual = page.locator('.cashier-manual');
       assert.equal(await manual.getByLabel('Find an order by number').inputValue(), sale.number);
-      await manual
-        .locator('li')
-        .filter({ hasText: sale.number })
-        .getByRole('button', { name: 'Review payment' })
-        .click();
+      const row = manual.locator('li').filter({ hasText: sale.number });
+      await row.getByRole('button', { name: 'Print bill', exact: true }).click();
+      await row.getByText(/Submitted to Windows/).waitFor();
+      assert(await row.evaluate((li) => {
+        const amount = li.querySelector('.cashier-balance');
+        const text = document.createRange();
+        text.selectNodeContents(amount);
+        return new Set([...text.getClientRects()].map((rect) => rect.y)).size === 1 &&
+          amount.getBoundingClientRect().right <= li.querySelector('button').getBoundingClientRect().left &&
+          li.querySelector('[role=status]').getBoundingClientRect().top >= amount.getBoundingClientRect().bottom;
+      }), 'Print feedback must leave the entire amount visible on one line');
+      await row.getByRole('button', { name: 'Review payment' }).click();
       const amount = manual.getByLabel('Amount received', { exact: false });
       await amount.fill('0.01');
       await manual
@@ -356,7 +363,7 @@ let secondApp,
       await manual.getByText(/Payment confirmed for .*Submitted to Windows/).waitFor();
       assert.equal(
         await app.evaluate(() => globalThis.calls.length),
-        method === 'manual_pos' ? 5 : 6,
+        method === 'manual_pos' ? 6 : 8,
       );
       assert.equal(await app.evaluate(() => globalThis.dialogs.length), 1);
       console.log('PASS automatic receipt', method);

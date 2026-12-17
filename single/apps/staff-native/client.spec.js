@@ -294,6 +294,52 @@ describe('Central print policy and status recovery', () => {
     await expect(c.extra(o, 'dispatch', 'a', '/pdf')).rejects.toThrow('unavailable');
     expect(c.output).not.toHaveBeenCalled();
   });
+  it('keeps verified offline clocks scoped and expires them with the saved PDFs', () => {
+    const c = client('clock');
+    c.outlets = [o];
+    vi.useFakeTimers();
+    c.storeFeed('/staff/mobile/activity/a', { zone: 'Africa/Lagos' });
+    expect(c.hotelZone(o)).toBe('Africa/Lagos');
+    expect(c.hotelZone(other)).toBe('');
+    expect(client('other-clock').hotelZone(o)).toBe('');
+    vi.advanceTimersByTime(8 * 3600000);
+    expect(c.hotelZone(o)).toBe('');
+  });
+  it('looks up the approved hotel clock only on a repeat and stops if unavailable', async () => {
+    const c = client('repeat', 'runner');
+    c.outlets = [o];
+    c.api = vi.fn(async (path) =>
+      path.includes('/activity/') ? {} : { documents: [{ kind: 'dispatch', paper: '76mm' }] },
+    );
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    c.copyReason = vi.fn().mockResolvedValue('Printer fault');
+    const send = () =>
+      c.extra(o, 'dispatch', 'delivery', 'data:application/pdf;base64,JVBERi0xLjQ=');
+    await send();
+    expect(c.api).not.toHaveBeenCalledWith('/staff/mobile/activity/a');
+    await expect(send()).rejects.toThrow('hotel time zone');
+    expect(c.api).toHaveBeenCalledWith('/staff/mobile/activity/a');
+    expect(c.output).toHaveBeenCalledTimes(1);
+    expect(c.history(o)).toHaveLength(1);
+  });
+  it('uses the report clock without a secondary lookup and marks every sheet', async () => {
+    const c = client('report-clock', 'manager');
+    c.outlets = [o];
+    const { PDFDocument } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    doc.addPage([180, 170]);
+    doc.addPage([180, 200]);
+    const uri = await doc.saveAsBase64({ dataUri: true });
+    c.api = vi.fn().mockResolvedValue({ documents: [{ kind: 'summary', paper: '76mm' }] });
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    c.copyReason = vi.fn().mockResolvedValue('Supervisor copy');
+    const send = () => c.extra(o, 'summary', 'shift-1', uri, false, 'Africa/Lagos');
+    await send();
+    await send();
+    expect(c.api).not.toHaveBeenCalledWith('/staff/mobile/activity/a');
+    const marked = await PDFDocument.load(c.output.mock.calls[1][0]);
+    expect(marked.getPages().map((v) => v.getHeight())).toEqual([188, 218]);
+  });
   it('treats a system dialog as unconfirmed', async () => {
     const c = client('system', 'runner');
     c.outlets = [o];

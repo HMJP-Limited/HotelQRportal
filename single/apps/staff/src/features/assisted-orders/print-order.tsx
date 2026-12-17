@@ -99,7 +99,7 @@ export function PrintOrder({
         onClick={() => void openDocument()}
       >
         <Printer size={16} aria-hidden />
-        {busy ? 'Preparing document…' : label}
+        {busy ? (pos ? 'Printing…' : 'Preparing document…') : label}
       </button>
       {!options && devices.data?.counter && (
         <button

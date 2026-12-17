@@ -1,6 +1,6 @@
 # HotelQR Staff · Pilot 11
 
-Android 1.0.7 (8) targets the Desktop RC19 workflows. Install over the previous native pilot. The separately packaged staff web application is a different product. Keep the existing app installed to preserve local orders and printer preferences.
+Android 1.0.8 (9) targets the Desktop RC20 workflows. Install over the previous native pilot. The separately packaged staff web application is a different product. Keep the existing app installed to preserve local orders and printer preferences.
 
 ## Before the first shift
 
@@ -18,6 +18,10 @@ Android 1.0.7 (8) targets the Desktop RC19 workflows. Install over the previous 
 - A system dialog or a submitted job cannot confirm paper delivery. Check the paper first. Use **History** for order reprints or reopen the original record for other documents. A repeat job on this device prompts for a reason and marks the copy. The local journal retains 50 recent jobs per account and outlet.
 - A status sync sends pending audit messages only. Reconnect and use **Sync now** to check queued work. Resolve exceptions before leaving the shift. Review any previous-day warning with Finance.
 - Close the till, review variance, then select **Final shift report**. Print or export PDF or Excel before closing the report to sign out. Reopen archived reports from **Daily summary**.
+
+## RC20 alignment
+
+The cashier balance occupies a separate line above the payment actions. Print results appear below the print buttons. A submitted job still needs a paper check. Marked copies use the hotel time at reprint, including across midnight. Offline copies use the last verified outlet time zone for this account. If it is unavailable, reconnect and open Home for the outlet. The time shown when a PDF was saved is separate from the time of the reprint.
 
 ## Release requirements
 

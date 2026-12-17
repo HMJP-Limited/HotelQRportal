@@ -19,4 +19,14 @@ function receiptOptions(printer, xp80, pageSize) {
     deviceName: printer,
   };
 }
-module.exports = { receiptQueue, receiptOptions };
+// The property clock can differ from the Windows clock, including across midnight.
+function reprintStamp(timeZone, at) {
+  if (typeof timeZone !== 'string' || !timeZone) throw Error('Hotel time zone is unavailable.');
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(at);
+}
+
+module.exports = { receiptQueue, receiptOptions, reprintStamp };

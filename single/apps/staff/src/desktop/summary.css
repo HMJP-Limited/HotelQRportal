@@ -42,10 +42,10 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   min-height: 0;
 }
 html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content max-content;
   align-items: center;
-  flex-wrap: nowrap;
-  gap: 5px;
+  gap: 4px 6px;
   min-height: 46px;
   padding: 3px 0;
 }
@@ -55,7 +55,6 @@ html[data-pos] .staff-shell .cashier-manual li .ops-button {
   font-size: 12px;
 }
 html[data-pos] .staff-shell .cashier-manual .cashier-order-identity {
-  flex: 1 1 80px;
   min-width: 0;
   font-size: 12px;
   gap: 1px;
@@ -66,6 +65,35 @@ html[data-pos] .staff-shell .cashier-manual .cashier-order-identity small {
 }
 html[data-pos] .staff-shell .cashier-manual .cashier-balance {
   font-size: 13px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+/* Keep feedback out of the columns that size the amount and the two actions. */
+html[data-pos] .cashier-manual li .order-print-action {
+  display: contents;
+}
+html[data-pos] .cashier-manual li > .ops-button {
+  grid-area: 1 / 4;
+}
+html[data-pos] .cashier-manual li .order-print-action > :not(:first-child) {
+  grid-column: 1 / -1;
+  justify-self: start;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
+  container-type: inline-size;
+}
+@container (max-width: 409px) {
+  html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual li {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+  html[data-pos] .cashier-manual li > .ops-button {
+    grid-area: 2 / 2;
+  }
+  html[data-pos] .cashier-manual li .order-print-action > :first-child {
+    justify-self: start;
+  }
 }
 .daily-summary {
   width: min(96vw, 920px);

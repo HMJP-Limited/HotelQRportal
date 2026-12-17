@@ -19,7 +19,8 @@ type TerminalBridge = {
     outlet: string,
     operator: string,
     eventId?: string,
-  ) => Promise<string>;
+    timeZone?: string,
+  ) => Promise<string | null>;
   jobs: (
     operator: string,
   ) => Promise<Array<{ ref: string; state: string; at: number; reason: string }>>;

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { receiptQueue, receiptOptions } = require('./printer.cjs');
+const { receiptQueue, receiptOptions, reprintStamp } = require('./printer.cjs');
 const installed = [
   { name: 'Microsoft Print to PDF', isDefault: true },
   { name: 'Xprinter XP-80 (Copy 1)' },
@@ -22,4 +22,12 @@ test('never substitutes the Windows default, similarly named queue, or virtual d
   assert.throws(() => receiptQueue('Missing', installed, false));
   assert.throws(() => receiptQueue('Microsoft Print to PDF', installed, true));
   assert.equal(receiptQueue('Microsoft Print to PDF', installed, false).save, true);
+});
+
+test('marked copies use hotel time across midnight and daylight saving changes', () => {
+  const at = Date.parse('2026-12-17T23:59:00Z');
+  assert.equal(reprintStamp('Africa/Lagos', at), '18 Dec 2026, 00:59');
+  assert.equal(reprintStamp('America/New_York', at), '17 Dec 2026, 18:59');
+  assert.equal(reprintStamp('America/New_York', Date.parse('2026-07-17T23:59Z')), '17 Jul 2026, 19:59');
+  for (const zone of [null, undefined, '', 'not-a-zone']) assert.throws(() => reprintStamp(zone, at));
 });

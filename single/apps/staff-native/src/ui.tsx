@@ -86,6 +86,7 @@ export const pretty = (v: any) =>
     .replace(/^./, (v) => v.toUpperCase());
 export function Button({
   title,
+  busyTitle,
   onPress,
   light,
   danger,
@@ -95,6 +96,7 @@ export function Button({
   small,
 }: {
   title: string;
+  busyTitle?: string;
   onPress: () => unknown;
   light?: boolean;
   danger?: boolean;
@@ -103,13 +105,15 @@ export function Button({
   flex?: boolean;
   small?: boolean;
 }) {
-  title = useLanguage().t(title);
+  const { t } = useLanguage();
+  title = t(title);
   const [busy, wait] = useState(false);
   const lock = useRef(false);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={busy && busyTitle ? t(busyTitle) : title}
+      accessibilityState={{ busy, disabled: !!disabled || busy }}
       disabled={disabled || busy}
       style={({ pressed }) => [
         s.btn,
@@ -144,7 +148,7 @@ export function Button({
           textAlign: 'center',
         }}
       >
-        {title}
+        {busy && busyTitle ? t(busyTitle) : title}
       </Text>
     </Pressable>
   );
@@ -358,10 +362,12 @@ export function useFeed(path: string, interval = 0) {
   };
 }
 export function Documents({ reference }: { reference: string }) {
+  const { t } = useLanguage();
   const { client, o, online } = useWork();
   const url = orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(reference);
   const { data } = useFeed('/staff/outlets/' + o.id + '/equipment');
   const saved = !online && client.cachedPdf(o, url);
+  const recent = client.history(o).find((j) => j.ref === reference && j.route !== 'Share');
   if (!online && !saved)
     return <Text style={s.small}>No saved PDF. Reconnect for the latest copy.</Text>;
   return (
@@ -375,6 +381,7 @@ export function Documents({ reference }: { reference: string }) {
         light
         icon={<Printer color={green} size={16} />}
         title="Print"
+        busyTitle="Printing…"
         onPress={() => client.print(o, () => client.document(url, false, 'pdf', !online))}
       />
       <Button
@@ -384,6 +391,12 @@ export function Documents({ reference }: { reference: string }) {
         onPress={() => client.document(url, true, 'pdf', !online)}
       />
       {online && data?.counter && <Counter reference={reference} />}
+      {recent && (
+        <Text accessibilityLiveRegion="polite" style={[s.small, { width: '100%' }]}>
+          {t('Last print')} · {recent.state}
+          {recent.reason ? ' · ' + recent.reason : ''}
+        </Text>
+      )}
     </View>
   );
 }

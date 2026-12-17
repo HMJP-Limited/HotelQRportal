@@ -61,7 +61,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.7 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.8 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -127,7 +127,23 @@ export class Client {
       return;
     return entry.data;
   }
+  hotelZone(o: Outlet): string {
+    const cached = this.read(o, 'hotel-zone');
+    return cached?.key === accessKey(this.user, o) && Date.now() - cached.at < 8 * 3600000
+      ? cached.zone
+      : '';
+  }
   private storeFeed(path: string, result: any) {
+    if (path.startsWith('/staff/mobile/activity/')) {
+      const o = this.outlets.find((v) => path === '/staff/mobile/activity/' + v.id);
+      if (o && result?.zone)
+        this.save(o, 'hotel-zone', {
+          key: accessKey(this.user, o),
+          zone: result.zone,
+          at: Date.now(),
+        });
+      return;
+    }
     for (const o of this.outlets) {
       const kind = cacheKind(this.user, o, path);
       if (!kind) continue;
@@ -539,6 +555,8 @@ export class Client {
       !path.includes('document=')
     ) {
       this.save(o, 'pdf:' + path.replace(/[?&]print=1$/, ''), file);
+      // Prepare for offline copies without holding up the first print.
+      if (!this.hotelZone(o)) void this.api('/staff/mobile/activity/' + o.id).catch(() => {});
       const stale = store.getAllSync<{ ref: string }>(
         "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC LIMIT -1 OFFSET 12",
         this.user.id,
@@ -583,15 +601,15 @@ export class Client {
       if (requested !== 'auto' && file.kind && file.kind !== requested)
         throw Error('Unexpected document returned.');
       assertAccess();
-      if (mode === 'preview') return offline ? savedCopy(file) : file.uri;
+      if (mode === 'preview')
+        return offline ? savedCopy(file, this.hotelZone(o), Date.now()) : file.uri;
       if (mode === 'share' && !offline && !options.forceCopy) return this.output(file.uri, true);
       const previous = this.history(o);
       let reason = '';
       if (!event && (options.forceCopy || offline || isCopy(previous, orderId, kind))) {
         reason = await this.copyReason();
         if (!reason) return;
-        if (offline) file = { ...file, uri: await savedCopy(file) };
-        else
+        if (!offline)
           file = await this.orderFile(
             o,
             printPath(o.id, orderId, kind, paper, true, mode !== 'share'),
@@ -612,7 +630,9 @@ export class Client {
         route: mode === 'share' ? 'Share' : system ? 'System' : route,
         state: 'Interrupted · check paper',
       };
-      await this.dispatchPrint(o, job, file.uri, mode === 'share', route, system);
+      const uri = offline ? await savedCopy(file, this.hotelZone(o), job.at) : file.uri;
+      assertAccess();
+      await this.dispatchPrint(o, job, uri, mode === 'share', route, system);
     } finally {
       this.printing = false;
     }
@@ -636,7 +656,14 @@ export class Client {
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     return uri;
   }
-  async extra(o: Outlet, kind: Extra, ref: string, path: string, system = false) {
+  async extra(
+    o: Outlet,
+    kind: Extra,
+    ref: string,
+    path: string,
+    system = false,
+    reportZone?: string,
+  ) {
     if (this.printing) throw Error('Wait for the current print job.');
     this.printing = true;
     try {
@@ -647,6 +674,11 @@ export class Client {
       const reason = repeat ? await this.copyReason() : '';
       if (repeat && !reason) return;
       const uri = path.startsWith('data:') ? path : await this.pdf(path);
+      const zone = repeat
+        ? kind === 'summary'
+          ? reportZone
+          : (await this.api('/staff/mobile/activity/' + o.id)).zone
+        : undefined;
       system = system || sheets.includes(style.paper);
       if (this.closed || !this.outlets.some((v) => v.id === o.id)) throw Error('Sign in again');
       const job: Job = {
@@ -662,7 +694,7 @@ export class Client {
       await this.dispatchPrint(
         o,
         job,
-        repeat ? await savedCopy({ uri, at: job.at }, false) : uri,
+        repeat ? await savedCopy({ uri }, zone, job.at, false) : uri,
         false,
         'receipt',
         system,
@@ -679,6 +711,12 @@ export class Client {
     route: Route,
     system: boolean,
   ) => {
+    if (
+      this.closed ||
+      Date.now() >= this.deadline ||
+      !this.outlets.some((v) => v.id === o.id && v.propertyId === o.propertyId)
+    )
+      throw Error('Check your outlet and sign in again.');
     const previous = this.history(o);
     const log = (state: string) => {
       job.state = state;

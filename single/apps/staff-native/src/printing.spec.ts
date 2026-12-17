@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { scope } from './policy';
-import { kinds, printPath, routeFor, isCopy, savedCopy, type Job } from './printing';
+import { kinds, printPath, routeFor, isCopy, reprintStamp, savedCopy, type Job } from './printing';
 import { documentPdf, fields, sheet, type Report } from '../../staff/src/desktop/summary-document';
 const outlet = { id: 'a', propertyId: 'hotel', nameI18n: { en: 'Pool' }, isAcceptingOrders: true };
 const choices = (role: string, id = 'a') =>
@@ -37,11 +37,24 @@ describe('Print centre', () => {
     expect(isCopy(jobs, '1', 'sales')).toBe(false);
     expect(isCopy(jobs, '2', 'check')).toBe(false);
   });
+  it('uses the same property clock as RC20 at midnight and across daylight saving', () => {
+    const at = Date.parse('2026-12-17T23:59:00Z');
+    expect(reprintStamp('Africa/Lagos', at)).toBe('18 Dec 2026, 00:59');
+    expect(reprintStamp('America/New_York', at)).toBe('17 Dec 2026, 18:59');
+    expect(reprintStamp('America/New_York', Date.parse('2026-07-17T23:59Z'))).toBe(
+      '17 Jul 2026, 19:59',
+    );
+    for (const zone of ['', 'not-a-zone']) expect(() => reprintStamp(zone, at)).toThrow();
+  });
   it('marks every offline page without cropping original content', async () => {
     const p = await PDFDocument.create();
     p.addPage([226, 240]);
     p.addPage([226, 100]);
-    const copy = await savedCopy({ uri: await p.saveAsBase64({ dataUri: true }), at: Date.now() });
+    const copy = await savedCopy(
+      { uri: await p.saveAsBase64({ dataUri: true }), at: 0 },
+      'Africa/Lagos',
+      Date.now(),
+    );
     const marked = await PDFDocument.load(copy);
     expect(marked.getPages().map((v) => v.getHeight())).toEqual([258, 118]);
   });

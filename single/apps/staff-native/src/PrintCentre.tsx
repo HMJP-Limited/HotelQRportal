@@ -202,6 +202,7 @@ function Records({ available }: { available: Extra[] }) {
               <Button
                 small
                 disabled={!online}
+                busyTitle="Printing…"
                 title="Print"
                 onPress={() =>
                   client.print(o, () => client.extra(o, kind, row.id, path + '?print=1'))
@@ -248,6 +249,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
     }
   };
   const disabled = !online || !ref.trim() || busy;
+  const zone = client.hotelZone(o);
   const history = client
     .history(o)
     .filter((j) => allowed.includes(j.kind as Kind) || styles.some((d) => d.kind === j.kind));
@@ -373,6 +375,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
             />
           </View>
           <Button
+            busyTitle="Printing…"
             title={fixed || sheets.includes(paper) ? 'System print' : 'Print document'}
             disabled={disabled}
             onPress={() => output('print')}
@@ -381,6 +384,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
             <Button
               small
               light
+              busyTitle="Printing…"
               title="Use system print dialog"
               disabled={disabled}
               onPress={() => output('system')}
@@ -408,7 +412,8 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
                 {documents[j.kind as Kind] ?? additional[j.kind as Extra]} · {j.ref}
               </Text>
               <Text style={s.small}>
-                {new Date(j.at).toLocaleString()} · {j.route}
+                {new Date(j.at).toLocaleString('en-GB', { timeZone: zone || undefined })} ·{' '}
+                {zone || 'Device time'} · {j.route}
               </Text>
               <Text style={s.text}>
                 {j.state}
@@ -535,6 +540,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
           mode === 'archive' ? id : mode + '-' + start + '-' + end,
           uri,
           sheets.includes(r.paper),
+          r.zone,
         ),
       );
     else await client.output(uri, true, format);
@@ -589,6 +595,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
             <Button small light title="Excel" onPress={() => exportFile(report, 'xlsx')} />
             <Button
               small
+              busyTitle="Printing…"
               title={'Print · ' + report.paper}
               onPress={() => exportFile(report, 'print')}
             />

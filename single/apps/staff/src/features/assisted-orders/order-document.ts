@@ -38,7 +38,18 @@ export async function submitDocument(blob:Blob,name:string,outletId:string,opera
  if(!pos||currentUser()?.id!==operator)throw Error('Sign in before printing.');
  const log=(submitted:boolean,repeat:boolean)=>{if(currentUser()?.id===operator)void api('/api/v1/staff/assisted-orders/outlets/'+outletId+'/print-result',{method:'POST',body:JSON.stringify({kind,reference,submitted,reprint:repeat})}).catch(()=>undefined)};
  try{
- const result=await pos.print(await blob.arrayBuffer(),name,outletId,operator,eventId);
+ const bytes = await blob.arrayBuffer();
+ let result = await pos.print(bytes, name, outletId, operator, eventId);
+ if (result === null) {
+   // Use the same authorized outlet clock as staff activity. An original never needs this lookup.
+   const { zone } = await api<{ zone: string }>(
+     '/api/v1/staff/mobile/activity/' + encodeURIComponent(outletId),
+   );
+   if (!zone) throw Error('Could not confirm the hotel time zone. Retry the reprint.');
+   if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
+   result = await pos.print(bytes, name, outletId, operator, eventId, zone);
+   if (result === null) throw Error('Could not confirm the hotel time zone. Retry the reprint.');
+ }
  if(result.startsWith('Submitted to Windows'))log(true,reprint||result.includes('reprint'));
  return result;
  }catch(error){log(false,reprint);throw error}

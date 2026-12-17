@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const { randomBytes, createHash } = require('node:crypto');
 const { bindComputer } = require('./machine.cjs');
 const { openVault } = require('./vault.cjs');
-const { receiptQueue, receiptOptions } = require('./printer.cjs');
+const { receiptQueue, receiptOptions, reprintStamp } = require('./printer.cjs');
 const practice = process.argv.includes('--practice');
 if (practice) app.setPath('userData', path.join(app.getPath('appData'), 'HotelQR Practice'));
 const origin = 'https://staff.ternopildew.ltd.ng';
@@ -103,7 +103,7 @@ function submitJob(contents, options) {
     }
   });
 }
-async function print(bytes, ref, outlet, operator, eventId) {
+async function print(bytes, ref, outlet, operator, eventId, timeZone) {
   if (
     eventId !== undefined &&
     (typeof eventId !== 'string' || !/^[a-zA-Z0-9:-]{1,100}$/.test(eventId))
@@ -145,6 +145,8 @@ async function print(bytes, ref, outlet, operator, eventId) {
     const previous = !eventKey && store('read', key);
     let reason = '';
     if (previous) {
+      // Only a repeat needs the outlet clock. Nothing has been queued or recorded yet.
+      if (timeZone === undefined) return null;
       const reasons = ['Paper or printer fault', 'Guest copy', 'Supervisor copy'];
       const decision = await dialog.showMessageBox(win, {
         message: 'This document was previously submitted or interrupted. Check the paper first.',
@@ -159,15 +161,16 @@ async function print(bytes, ref, outlet, operator, eventId) {
     job = new BrowserWindow({ show: false, webPreferences: { ...secure, partition: 'receipt' } });
     printWindow = job;
     await job.loadFile(path.join(__dirname, 'print.html'));
+    const at = Date.now();
+    const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
-      "window.renderReceipt('" + data.toString('base64') + "'," + !!previous + ',' + save + ')',
+      "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ')',
     );
     const verifyOperator = () => {
       if (job.isDestroyed() || access.operator() !== operator)
         throw Error('Sign in before printing.');
     };
     verifyOperator();
-    const at = Date.now();
     const previousJobs = jobs(operator).slice(0, 49);
     const record = (state) => {
       const item = { ref, state, at, printer, operator, reason };
