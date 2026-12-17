@@ -192,7 +192,7 @@ export function BrandOverview({
             <h2>{brand.identity.displayName}</h2>
             <p>{brand.identity.tagline || 'Add a tagline to complete your brand identity.'}</p>
           </div>
-          {editor('identity')}
+          {navigate ? <button type="button" onClick={()=>navigate('settings/hotel-information')}>Edit hotel information</button> : editor('identity')}
         </div>
         <div className="brand-contact-grid">
           {[

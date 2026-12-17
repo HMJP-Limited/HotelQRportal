@@ -1,3 +1,4 @@
+import { HotelInformationPage } from './hotel-information.js';
 import { GeneralSettingsPage } from './general-settings.js';
 import type { OwnerSection } from './navigation-data.js';
 import { KitchenPrintingSettings } from './kitchen-printing.js';
@@ -15,6 +16,7 @@ export function SettingsPage({
   page: ManagementPage;
   navigate?: (section: OwnerSection) => void;
 }) {
+  if (page === 'information') return <HotelInformationPage navigate={navigate} />;
   if (page === 'general') return <GeneralSettingsPage navigate={navigate} />;
   if (page === 'currencies') return <CurrencySettings />;
   if (page === 'allergens') return <AllergenSettings />;

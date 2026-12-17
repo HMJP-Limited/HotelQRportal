@@ -1,3 +1,4 @@
+import {storedBrand} from '../common/hotel-identity.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -24,6 +25,12 @@ export class StaffService {
     private readonly payments: PaymentService,
     private readonly pms: PmsService,
   ) {}
+
+  async hotelInformation(user:StaffUserData,propertyId:string){
+    if (!user.roles.some(r=>r.propertyId===propertyId)) throw new ForbiddenException();
+    const property=await this.prisma.property.findUniqueOrThrow({where:{id:propertyId},select:{name:true,branding:true}});
+    return storedBrand(property).identity;
+  }
 
   async getAccessibleOutlets(userId: string) {
     const user = await this.prisma.user.findUniqueOrThrow({

@@ -1,3 +1,4 @@
+import type {PrintStyle} from '@hotelqr/contracts';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -5,6 +6,7 @@ import QRCode from 'qrcode';
 import sharp from 'sharp';
 import {
   RECEIPT_PAPERS,
+  receiptPrintWidthMm,
   type PlaceOrderResponse,
   type ReceiptDesign,
   type ReceiptPaper,
@@ -23,6 +25,7 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
+ style?:PrintStyle;
   kind?: OrderDocument;
   vatRate?: string | null;
   registration?: string;
@@ -32,6 +35,7 @@ export interface ReceiptPrintContext {
   adjustedMinor?: string;
   postedAt?: Date;
   staffNotes?: string | null;
+  staffName?: string;
   settlements?: Array<{
     reference: string;
     provider: string;
@@ -274,10 +278,14 @@ export async function buildReceiptPdf(
   document.setTitle(`${propertyName} ${documentType} ${receipt.order.number}`);
   document.setAuthor(propertyName);
   document.setCreator(propertyName);
-  const paper = RECEIPT_PAPERS[context.paper ?? 'a4'];
+  const format = context.paper ?? 'a4';
+  const paper = RECEIPT_PAPERS[format];
   const design = context.design ?? 'classic';
   const thermal = paper.thermal;
-  const width = (paper.widthMm * 72) / 25.4;
+  // The POS derives its spooler page size from the PDF. Keep the requested
+  // media size, but wrap, centre and align within the printer's usable span.
+  const pageWidth = (paper.widthMm * 72) / 25.4;
+  const width = (receiptPrintWidthMm(format) * 72) / 25.4;
   // Rolls grow to their content; exceptionally long orders continue in bounded 508 mm segments.
   const height = paper.heightMm ? (paper.heightMm * 72) / 25.4 : 1440;
   const rollMargin = Number.isFinite(context.thermalMarginMm)
@@ -293,8 +301,9 @@ export async function buildReceiptPdf(
   const content = width - margin * 2;
   const narrow = paper.widthMm < 65;
   const smallSheet = !thermal && paper.widthMm < 160;
-  const size = thermal ? 8 : paper.widthMm < 160 ? 9 : 10;
-  const lineHeight = thermal ? (design === 'compact' ? 10.5 : 11.5) : smallSheet ? 11 : 12;
+  const style=context.style;
+  const size = (thermal ? 8 : paper.widthMm < 160 ? 9 : 10)+(style?.font==='large'?1:0);
+  const lineHeight = Math.max(size*1.17,(thermal ? (design === 'compact' ? 10.5 : 11.5) : smallSheet ? 11 : 12)+(style?.spacing==='tight'?-1:style?.spacing==='relaxed'?3:0));
   const palette = {
     classic: [0.06, 0.18, 0.15],
     signature: [0.06, 0.22, 0.18],
@@ -360,7 +369,7 @@ export async function buildReceiptPdf(
   ) => page.drawText(clean(text), { x, y: baseline, size: fontSize, font, color });
   const newPage = () => {
     if (page) ends.push(y);
-    page = document.addPage([width, height]);
+    page = document.addPage([pageWidth, height]);
     y = height - margin - (thermal ? 9 : 5);
     if (document.getPageCount() > 1) {
       for (const line of wrap(propertyName, content, bold)) {
@@ -424,7 +433,7 @@ export async function buildReceiptPdf(
   };
   newPage();
   let logo: PDFImage | undefined;
-  if (context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
+  if (style?.logo!==false && context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
     try {
       const image = thermal
         ? await sharp(context.hotel.logo, { limitInputPixels: 16_000_000 })
@@ -468,102 +477,125 @@ export async function buildReceiptPdf(
     });
     y -= smallSheet ? 5 : 8;
   };
-  const hotelIdentity = (align: 'left' | 'center', compact = false) => {
-    if (smallSheet) {
-      // A5 uses a compact letterhead: retain both the logo and legal hotel identity
-      // without spending half of the small sheet on a stacked masthead.
-      const logoWidth = logo ? Math.min(80, logo.width * (28 / logo.height)) : 0;
-      const left = logo ? margin + logoWidth + 14 : margin;
-      const available = width - margin - left;
-      if (logo)
-        page!.drawImage(logo, {
-          x: margin,
-          y: y - logo.height * (logoWidth / logo.width),
-          width: logoWidth,
-          height: logo.height * (logoWidth / logo.width),
-        });
-      y -= 13;
-      for (const value of wrap(propertyName, available, bold, 13)) {
-        ensure(17);
-        draw(value, left, y, bold, 13);
-        y -= 17;
-      }
-      y -= 2;
-      for (const contact of [
-        context.hotel?.address,
-        [context.hotel?.phone, context.hotel?.email].filter(Boolean).join(' · '),
-        context.hotel?.website,
-      ]) {
-        if (contact)
-          for (const value of wrap(contact, available, regular, 7.5)) {
-            ensure(9.5);
-            draw(value, left, y, regular, 7.5, grey);
-            y -= 9.5;
-          }
-      }
-      y -= 3;
-      return;
-    }
-    const nameSize = thermal ? (compact ? 10 : narrow ? 11 : 12) : compact || smallSheet ? 16 : 20;
+  const compact = design === 'compact';
+  const hotelIdentity = () => {
     if (logo) {
-      const maximumWidth = Math.min(
-        content,
-        thermal ? (compact ? 100 : 130) : smallSheet ? 120 : compact ? 140 : 190,
-      );
+      // Scale the artwork proportionally within the actual printable span.
       const scale = Math.min(
-        maximumWidth / logo.width,
-        (compact || smallSheet ? 32 : thermal ? 42 : 52) / logo.height,
+        Math.min(content, thermal ? (compact ? 130 : 156) : smallSheet ? 156 : 210) / logo.width,
+        (thermal ? (compact ? 42 : 52) : smallSheet ? 48 : 68) / logo.height,
       );
-      const logoWidth = logo.width * scale,
-        logoHeight = logo.height * scale;
-      ensure(logoHeight + 10);
-      page!.drawImage(logo, {
-        x: align === 'center' ? margin + (content - logoWidth) / 2 : margin,
-        y: y - logoHeight,
-        width: logoWidth,
-        height: logoHeight,
-      });
-      y -= logoHeight + nameSize * 0.8 + 8;
+      const w = logo.width * scale,
+        h = logo.height * scale;
+      ensure(h + 24);
+      page!.drawImage(logo, { x: margin + (content - w) / 2, y: y - h, width: w, height: h });
+      y -= h + (thermal ? 14 : 18);
+    } else {
+      aligned(propertyName, 'center', true, thermal ? (narrow ? 10 : 12) : smallSheet ? 14 : 18);
+      y -= 3;
     }
-    aligned(propertyName, align, true, nameSize);
-    y -= compact || smallSheet ? 1 : 4;
-    for (const value of [
-      context.hotel?.address,
-      [context.hotel?.phone, context.hotel?.email].filter(Boolean).join(' · '),
-      context.hotel?.website,
-    ])
-      if (value) aligned(value, align, false, thermal ? 7 : smallSheet ? 7.5 : 8.5, grey);
-    y -= thermal ? 3 : compact ? 4 : smallSheet ? 6 : 12;
+    const contactSize = thermal ? 7 : smallSheet ? 7.5 : 9;
+    const contacts = style?.contact===false?[]:[context.hotel?.phone, context.hotel?.email].filter(Boolean);
+    const combined = contacts.join(' · ');
+    const lines = measured(clean(combined), regular, contactSize) <= content ? [combined] : contacts;
+    for (const value of [kind==='vat'||style?.contact!==false?context.hotel?.address:undefined, ...lines,style?.contact===false?undefined:context.hotel?.website]) {
+      if (value) aligned(value, 'center', false, contactSize, grey);
+    }
+    y -= thermal ? (compact ? 9 : 13) : smallSheet ? 14 : 20;
   };
-  const center = design === 'classic' || design === 'heritage' || design === 'compact';
-  const alignment = center ? 'center' : 'left';
-  if (!ticket)
-    hotelIdentity(alignment, design === 'compact' || design === 'minimal' || design === 'ledger');
+  if (!ticket||style?.logo||style?.contact) hotelIdentity();
+  const alignment = ticket || internal ? 'left' : 'center';
   if (context.synthetic)
     aligned('SAMPLE · NOT VALID FOR PAYMENT', alignment, true, thermal ? 7 : 10);
   if (internal) aligned('INTERNAL · FINANCE ONLY', 'left', true, 10);
   if (context.reprint)
     aligned('REPRINT · ' + stamp(context.printedAt ?? new Date(), zone), alignment, true);
-  aligned(
-    documentType.toUpperCase(),
-    alignment,
-    true,
-    thermal
-      ? design === 'compact'
-        ? 9
-        : design === 'heritage'
-          ? 11
-          : 10
-      : design === 'heritage'
-        ? 16
-        : 15,
-  );
+  if (context.synthetic || context.reprint) y -= thermal ? 5 : 8;
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
-  const heading = ticket || internal ? ref : ref + ' · ' + settlement.status;
-  aligned(heading, alignment, true, thermal ? 8 : 11);
-  y -= thermal ? 4 : 10;
-  if (design === 'ledger' || design === 'signature') line(design === 'ledger' ? 0.55 : 1, ink);
+  const title = documentType.toUpperCase();
+  if (ticket || internal) {
+    aligned(title, 'left', true, thermal ? 10 : 15);
+    aligned(ref, 'left', true, thermal ? 10 : 12);
+    if(ticket){const units=receipt.order.items.reduce((n,i)=>n+i.quantity,0);aligned((kind==='bot'?'DRINKS':'PREPARATION')+'   /   '+units+(units===1?' unit':' units'),'left',true,thermal?9:11);}
+    else aligned('Payment status · '+settlement.status,'left',true,10);
+    y -= 5;
+  } else {
+    const headingSize = smallSheet ? 14 : 17;
+    const titleSize = thermal
+      ? compact
+        ? 10
+        : narrow
+          ? 11
+          : 12
+      : headingSize + (design === 'heritage' ? 2 : design === 'minimal' ? -2 : 0);
+    const refSize = thermal ? (narrow ? 7.5 : 8) : smallSheet ? 9 : 11;
+    const badgeSize = thermal ? 7.5 : smallSheet ? 8 : 10;
+    const badgeWidth = measured(settlement.status, bold, badgeSize) + (thermal ? 12 : 18);
+    const refWidth = measured(clean(ref), bold, refSize);
+    const gap = thermal ? 9 : 14;
+    const stacked = refWidth + badgeWidth + gap > content;
+    ensure((stacked ? 5 : 4) * lineHeight + 20);
+    const side = (content - measured(title, bold, titleSize)) / 2 - 7;
+    if (side > 8 && design !== 'minimal' && !compact) {
+      const length = design === 'classic' ? Math.min(side, 24) : side;
+      for (const start of [margin + side - length, width - margin - side]) {
+        const ruleY = y + titleSize * 0.36;
+        page!.drawLine({
+          start: { x: start, y: ruleY },
+          end: { x: start + length, y: ruleY },
+          thickness: design === 'signature' ? 1.5 : 0.65,
+          color: ink,
+        });
+        if (design === 'heritage')
+          page!.drawLine({
+            start: { x: start, y: ruleY - 2.5 },
+            end: { x: start + length, y: ruleY - 2.5 },
+            thickness: 0.45,
+            color: ink,
+          });
+      }
+    }
+    aligned(title, 'center', true, titleSize);
+    y -= thermal ? (compact ? 3 : 6) : 10;
+    if (stacked) {
+      aligned(ref, 'center', true, refSize);
+      y -= 5;
+    }
+    const grouped = design !== 'ledger' && design !== 'signature';
+    const left = grouped ? margin + (content - refWidth - gap - badgeWidth) / 2 : margin;
+    const badgeX = stacked
+      ? margin + (content - badgeWidth) / 2
+      : grouped
+        ? left + refWidth + gap
+        : width - margin - badgeWidth;
+    ensure(badgeSize + 12);
+    if (!stacked) draw(ref, left, y, bold, refSize);
+    const solid = settlement.status === 'Paid' && design !== 'minimal';
+    page!.drawRectangle({
+      x: badgeX + 0.4,
+      y: y - 4,
+      width: badgeWidth - 0.8,
+      height: badgeSize + 6,
+      borderWidth: 0.65,
+      borderColor: ink,
+      color: solid ? ink : rgb(1, 1, 1),
+    });
+    draw(
+      settlement.status,
+      badgeX + (badgeWidth - measured(settlement.status, bold, badgeSize)) / 2,
+      y,
+      bold,
+      badgeSize,
+      solid ? rgb(1, 1, 1) : ink,
+    );
+    y -= thermal ? (compact ? 16 : 20) : 25;
+    if (!grouped) {
+      y += 6;
+      line(design === 'ledger' ? 0.55 : 1, ink);
+      y -= 4;
+    }
+  }
   const paid = customerPayments(context);
   const latest = [
     ...(context.payments ?? [])
@@ -592,6 +624,7 @@ export async function buildReceiptPdf(
         ? stamp(kind === 'vat' ? (context.supplyDate ?? context.placedAt) : context.placedAt, zone)
         : null,
     ],
+    ['Staff', style?.staff!==false && (!ticket||style?.staff) ? context.staffName?.trim().toUpperCase() : null],
     [
       'Payment time',
       !ticket && !(kind === 'digital' && paid.length > 1) ? stamp(latest, zone) : null,
@@ -602,6 +635,7 @@ export async function buildReceiptPdf(
     ],
     ['Customer', !ticket ? buyer?.name : null],
     ['Buyer TIN', kind === 'vat' ? buyer?.tin : null],
+    ['Supplier', kind === 'vat' && logo ? propertyName : null],
     ['Supplier TIN', kind === 'vat' ? receipt.firs?.merchantTin : null],
     ['Registration', kind === 'vat' ? context.registration : null],
   ];
@@ -662,7 +696,7 @@ export async function buildReceiptPdf(
     for (const item of receipt.order.items) {
       const detail = context.items?.find((d) => d.id === item.id);
       const name = item.quantity + ' × ' + item.name;
-      if (ticket) text(name, true, ink, thermal ? 10 : 12);
+      if (ticket) {ensure(lineHeight*2);y-=3;text(name, true, ink, thermal ? size+2 : size+3);}
       else row(name, money(item.lineMinor), true);
       if (
         !ticket &&
@@ -732,9 +766,15 @@ export async function buildReceiptPdf(
     if (settlement.showBalance) row('Balance outstanding', money(settlement.balance), true);
     if (internal) {
       section('Reconciliation');
+      row('Payment records',String(context.payments?.length??0));
+      row('Settlement lines',String(context.settlements?.length??0));
       row('Financial revision', String(context.financialRevision));
       row('Captured', money(settlement.captured));
+      let ordinal=0;
       for (const p of context.payments ?? []) {
+        ensure(lineHeight*5);
+        section('Payment '+(++ordinal)+' · '+paymentLabel(p.method));
+        if(p.paidAt)row('Payment time',stamp(p.paidAt,zone)??'');
         row([p.method, p.provider, p.status].join(' · '), money(p.amountMinor, p.currency));
         if (p.customerReference) text('Receipt ref: ' + p.customerReference);
         if (p.reference) text('Reference: ' + p.reference);
@@ -743,6 +783,9 @@ export async function buildReceiptPdf(
       }
       if (context.settlements?.length) {
         section('Settlement lines');
+        const byCurrency=new Map<string,bigint>();
+        for(const entry of context.settlements)byCurrency.set(entry.currency,(byCurrency.get(entry.currency)??0n)+BigInt(entry.amountMinor));
+        for(const [currency,total] of byCurrency)row('Matched settlements · '+currency,money(String(total),currency),true);
         for (const entry of context.settlements) {
           row(
             entry.provider + ' · ' + entry.batch,
@@ -790,17 +833,18 @@ export async function buildReceiptPdf(
       }
     }
   }
-  if (!ticket && !internal) {
+  const closing=style?.footer??(!ticket&&!internal?'Thank you for choosing us.':'');
+  if (closing) {
     ensure(18);
     y -= 5;
-    aligned('Thank you for choosing us.', 'center', false, thermal ? 7 : 9, grey);
+    aligned(closing, 'center', false, thermal ? 7 : 9, grey);
   }
   ends.push(y);
   if (thermal)
     for (const [index, sheet] of document.getPages().entries()) {
       const bottom = Math.max(0, ends[index]! - margin);
       sheet.translateContent(0, -bottom);
-      sheet.setSize(width, height - bottom);
+      sheet.setSize(pageWidth, height - bottom);
       sheet.resetPosition();
     }
   return document.save({ useObjectStreams: true });

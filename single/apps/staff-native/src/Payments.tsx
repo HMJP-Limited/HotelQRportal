@@ -1,12 +1,9 @@
-import { Recovery } from './Overview';
-import { Tools } from './PrintCentre';
-import { billHtml } from './operations';
-import * as Print from 'expo-print';
-import { File } from 'expo-file-system';
-import { paymentTotals } from './mobile';
 import { useLanguage } from './locale';
+import { Recovery } from './Overview';
+import { Tools, FinalShift } from './PrintCentre';
+import { paymentTotals } from './mobile';
 import React, { useEffect, useState } from 'react';
-import { View, Text, Alert, Linking, NativeModules } from 'react-native';
+import { View, Text, Alert, Linking } from 'react-native';
 import { canSplit, bill } from './safety';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
@@ -83,6 +80,18 @@ export function Cashier() {
     [q, search] = useState(initialValue ?? ''),
     [cursor, page] = useState(''),
     [ref, print] = useState('');
+  const [closed, finish] = useState<{ id: string; variance: string }>();
+  useEffect(() => {
+    const target = client.read(o, 'collect-target');
+    if (!target) return;
+    client.save(o, 'collect-target');
+    if (Date.now() - target.at > 60000) return;
+    set(target.method === 'cash_on_delivery' ? 'till' : 'manual-payments');
+    search(target.number);
+    print(target.number);
+    page('');
+    setOffset(0);
+  }, [o.id, client]);
   const path = base + '/' + tab;
   const { data, status } = useFeed(
     path +
@@ -124,6 +133,7 @@ export function Cashier() {
     ) : null;
   return (
     <>
+      {closed && <FinalShift {...closed} />}
       <Recovery />
       <Tabs
         value={tab}
@@ -215,16 +225,27 @@ export function Cashier() {
           {tab === 'till' && data && (
             <View style={s.card}>
               <Text style={s.h}>{data.shift?.registerName || 'No open till'}</Text>
+              {data.day && (
+                <Text style={s.text}>
+                  Business day · {data.day.businessDate.slice(0, 10)} ·{' '}
+                  {pretty(data.day.collectionMode)}
+                </Text>
+              )}
+              {data.day?.businessDate?.slice(0, 10) < data.today && (
+                <Text style={s.h}>
+                  Previous day still open. Ask Finance to reconcile before starting today.
+                </Text>
+              )}
               {data.shift ? (
                 <Action
                   title="Close till"
                   path={path + '/' + data.shift.id + '/close'}
                   fields={['countedMinor']}
                   after={(r) =>
-                    Alert.alert(
-                      'Till closed',
-                      'Variance ' + money(r.countedMinor - r.expectedMinor, data.currency),
-                    )
+                    finish({
+                      id: 'shift-' + data.shift.id,
+                      variance: money(r.countedMinor - r.expectedMinor, data.currency),
+                    })
                   }
                 />
               ) : (
@@ -362,7 +383,6 @@ export function Checks() {
   const { data, status } = useFeed(base, 15000),
     menu = useFeed(orders + '/outlets/' + o.id);
   const [amounts, amount] = useState<Record<string, number>>({});
-  const { locale } = useLanguage();
   const check = data?.find((r: any) => r.tableId === id);
   const totals = bill(
     (check?.rounds ?? []).filter(
@@ -374,6 +394,33 @@ export function Checks() {
     <>
       {status}
       {menu.status}
+      {!!data?.length && (
+        <View style={s.card}>
+          <Text style={s.cap}>Open tables · {data.length}</Text>
+          <View style={s.row}>
+            {data.map((r: any) => {
+              const amount = bill(
+                r.rounds.filter((v: any) => !['cancelled', 'voided', 'expired'].includes(v.status)),
+              );
+              const name = menu.data?.tables?.find((v: any) => v.id === r.tableId)?.label;
+              return (
+                <Button
+                  key={r.id}
+                  small
+                  light={id !== r.tableId}
+                  title={
+                    'Table ' +
+                    String(name ?? '').replace(/^table\s+/i, '') +
+                    ' · ' +
+                    (amount.due ? money(amount.due, menu.data?.currency) : 'Paid')
+                  }
+                  onPress={() => select(r.tableId)}
+                />
+              );
+            })}
+          </View>
+        </View>
+      )}
       <Choice label="Table" items={menu.data?.tables || []} value={id} set={select} />
       {id &&
         data &&
@@ -385,49 +432,9 @@ export function Checks() {
                 title="Print combined bill"
                 disabled={!online}
                 onPress={() =>
-                  client.print(o, async () => {
-                    const current = await client.api(base);
-                    const active = current.find((r: any) => r.id === check.id && r.tableId === id);
-                    if (!active || !menu.data?.currency) throw Error('Refresh the table first.');
-                    const table = menu.data.tables.find((v: any) => v.id === id);
-                    const html = billHtml(
-                      o.nameI18n.en + ' · ' + (table?.label ?? table?.number ?? 'Table'),
-                      active.rounds,
-                      menu.data.currency,
-                      locale === 'pcm' ? 'en-NG' : locale,
-                      Date.now(),
-                    );
-                    const pdf = await Print.printToFileAsync({
-                      html,
-                      base64: true,
-                      width: 520,
-                      height: 1000,
-                    });
-                    try {
-                      if (!pdf.base64) throw Error('No printable statement');
-                      // Combined bills start as HTML without a physical paper size.
-                      const mm = await NativeModules.HotelPrinter?.rollWidth?.('receipt');
-                      if (mm) {
-                        const { PDFDocument } = await import('pdf-lib');
-                        const doc = await PDFDocument.load(pdf.base64);
-                        for (const page of doc.getPages()) {
-                          const factor = (mm * 72) / 25.4 / page.getWidth();
-                          page.scale(factor, factor);
-                        }
-                        await client.output(await doc.saveAsBase64({ dataUri: true }));
-                      } else
-                        await client.output(
-                          'data:application/pdf;base64,' + pdf.base64,
-                          false,
-                          'pdf',
-                          'receipt',
-                          true,
-                        );
-                    } finally {
-                      const f = new File(pdf.uri);
-                      if (f.exists) f.delete();
-                    }
-                  })
+                  client.print(o, () =>
+                    client.extra(o, 'combined', check.id, base + '/' + check.id + '/print.pdf'),
+                  )
                 }
               />
               <Text style={s.cap}>Combined bill · {check.rounds.length} rounds</Text>
@@ -641,7 +648,7 @@ export function Handover() {
   );
 }
 export function Folios() {
-  const { o } = useWork();
+  const { o, online, client } = useWork();
   const [id, set] = useState('');
   const { data, status } = useFeed('/staff/reception/rooms', 15000),
     rooms = data?.filter((r: any) => r.propertyId === o.propertyId) || [];
@@ -656,6 +663,21 @@ export function Folios() {
         (stay ? (
           <>
             <Text style={s.h}>{stay.folioRef}</Text>
+            <Button
+              title="Print A4 folio"
+              disabled={!online}
+              onPress={() =>
+                client.print(o, () =>
+                  client.extra(o, 'folio', stay.id, base + '/folio.pdf?print=1', true),
+                )
+              }
+            />
+            <Button
+              light
+              title="Share A4 folio"
+              disabled={!online}
+              onPress={() => client.document(base + '/folio.pdf', true)}
+            />
             <Action
               path={base}
               title={stay.canCharge ? 'Block room charges' : 'Allow room charges'}

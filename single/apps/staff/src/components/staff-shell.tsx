@@ -126,6 +126,16 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   const defaultPropertyId =
     properties.data?.[0]?.id ?? outlets.data?.[0]?.propertyId ?? user.roles[0]?.propertyId ?? '';
   const propertyId = visibleScope?.propertyId || defaultPropertyId;
+  const hotel = useQuery({
+    queryKey: ['staff-hotel-information', propertyId, user.id],
+    queryFn: () =>
+      api<import('@hotelqr/contracts').BrandIdentity>(
+        '/api/v1/staff/hotel-information/' + propertyId,
+      ),
+    enabled:
+      panel === 'profile' && !!propertyId && user.roles.some((r) => r.propertyId === propertyId),
+    retry: 1,
+  }).data;
   const propertyName =
     visibleScope?.propertyName ||
     properties.data?.find((p) => p.id === propertyId)?.name ||
@@ -428,13 +438,13 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             />
           )}
           <div className="staff-topbar__actions">
-            {pos && (
+            {
               <PosGuide
                 trigger={guideButton}
                 pages={items.map((item) => item.to)}
                 incoming={alerts.incoming.enabled}
               />
-            )}
+            }
             {pos && <DesktopBar user={user} />}
             {hasStaffRole(user, 'manager', 'property_admin') && (
               <ReportInbox request={api} hrefBase="/reports" />
@@ -546,6 +556,23 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       <small>{role}</small>
                     </div>
                   </div>
+                  {hotel && (
+                    <details style={{ padding: '12px 18px', overflowWrap: 'anywhere' }}>
+                      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                        Hotel information
+                      </summary>
+                      <address
+                        style={{ display: 'grid', gap: 6, fontStyle: 'normal', marginTop: 10 }}
+                      >
+                        <strong>{hotel.displayName}</strong>
+                        {hotel.tagline && <span>{hotel.tagline}</span>}
+                        {hotel.address && <span>{hotel.address}</span>}
+                        {hotel.phone && <span>{hotel.phone}</span>}
+                        {hotel.email && <span>{hotel.email}</span>}
+                        {hotel.websiteUrl && <span>{hotel.websiteUrl}</span>}
+                      </address>
+                    </details>
+                  )}
                   <div className="staff-profile-locale">
                     <StaffLocaleSelect />
                     {!pos && (
@@ -623,7 +650,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       >
                         {alerts.sound.preferred ? 'Mute new order sound' : 'Enable new order sound'}
                       </button>
-                      {pos && alerts.sound.preferred && <TonePicker sound={alerts.sound} />}
+                      {alerts.sound.preferred && <TonePicker sound={alerts.sound} />}
                       {alerts.sound.failed && (
                         <small role="status">
                           Sound could not start. Check this browser’s audio settings and try again.

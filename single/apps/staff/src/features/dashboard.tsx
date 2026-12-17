@@ -1,3 +1,6 @@
+import { PrintCentre } from './assisted-orders/print-centre.js';
+import { MyOrders } from '../desktop/my-orders.js';
+import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { SummaryButton } from '../desktop/daily-summary.js';
 import { MyStats } from '../desktop/my-stats.js';
 import { pos } from '../desktop/bridge.js';
@@ -215,6 +218,7 @@ export function DashboardPage() {
     setFilter(value);
     setLimit(12);
   };
+  const [historyOpen, showHistory] = useState(false);
   const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
     refreshStats((n) => n + 1);
@@ -314,6 +318,53 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="dashboard-header-actions">
+          {!pos &&
+            user &&
+            propertyId &&
+            user.roles.some(
+              (r) =>
+                r.propertyId === propertyId &&
+                (r.role === 'group_admin' || ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
+            ) && (
+              <>
+                <button type="button" className="ops-button" onClick={() => showHistory(true)}>
+                  My orders
+                </button>
+                {historyOpen && (
+                  <MyOrders
+                    key={propertyId + user.id}
+                    user={user}
+                    propertyId={propertyId}
+                    close={() => showHistory(false)}
+                  />
+                )}
+                <a
+                  className="ops-button"
+                  href="/?practice=1"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Practice
+                </a>
+              </>
+            )}
+          {user && propertyId && (
+            <PrintCentre
+              key={user.id + propertyId}
+              operator={user.id}
+              sites={propertyOutlets
+                .filter((o) =>
+                  roles.some(
+                    (r) =>
+                      r.propertyId === propertyId &&
+                      (!r.outletId || o.id === r.outletId) &&
+                      (r.role === 'group_admin' ||
+                        ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
+                  ),
+                )
+                .map((o) => ({ id: o.id, name: outletName(o) }))}
+            />
+          )}
           <SummaryButton />
           {quickOutletFilters && canReadLive && (
             <Link
@@ -365,7 +416,7 @@ export function DashboardPage() {
           </button>
         </div>
       </header>
-      {pos && !pos.practice && user && propertyId && (
+      {!pos?.practice && user && propertyId && (
         <MyStats
           key={propertyId + user.id}
           user={user}

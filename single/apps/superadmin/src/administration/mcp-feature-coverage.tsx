@@ -46,8 +46,18 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
     rows: [
       [
         'Operations overview',
-        'Read visible orders, service boards, details and alerts.',
+        'Read visible orders, service boards, details and alerts. Use get_my_activity for calendar totals at an outlet.',
         'Dashboard widgets, filters, saved screen state and sound preferences.',
+      ],
+      [
+        'Personal order history',
+        'Use list_my_orders for orders you took today, on a date or across all dates. Filter by table, room or order number.',
+        'Open My orders for the interactive list.',
+      ],
+      [
+        'Daily summaries',
+        'Use get_my_daily_summary for personal items and collections. Finance roles can request get_outlet_daily_summary for an eligible outlet.',
+        'Print or export the statement from Daily summary.',
       ],
       [
         'Place an order',
@@ -71,7 +81,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Staff alerts',
-        'Read alerts and acknowledge an order revision.',
+        'Review incoming guest orders with list_incoming_orders. Use mark_incoming_order_seen to acknowledge your own arrival.',
         'Enable browser notifications and change new-order sounds.',
       ],
     ],
@@ -146,7 +156,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Room folios and stays',
-        'List eligible stays and read folio postings with property-wide consent.',
+        'List eligible stays and download an A4 folio with property-wide consent.',
         'Register, move or check out a stay and manage charging permission.',
       ],
       [
@@ -329,7 +339,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Hotel configuration and General Settings',
-        null,
+        'Read hotel contact details with get_hotel_information.',
         'Maintain hotel identity, guest language, reservation links and general configuration.',
       ],
       [
@@ -359,7 +369,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Receipt Printing',
-        'Download an issued receipt PDF using the active design and a supported paper size.',
+        'Download a guest check, sales, refund or digital receipt and eligible VAT documents. Station roles can download their preparation tickets.',
         'Select the active design, default POS paper and layout.',
       ],
       [

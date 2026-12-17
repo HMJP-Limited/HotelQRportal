@@ -897,3 +897,11 @@ html[data-pos] .pos-practice select {
   padding-right: 11px;
   margin-bottom: 3px;
 }
+
+.counter-return + .pos-desk {
+ height:calc(100dvh - var(--staff-topbar-height) - 48px);
+}
+@media (max-width:740px) {
+ .counter-return + .pos-desk {grid-template-columns: 1fr;height:auto}
+ .counter-return + .pos-desk > section {min-height: min(660px, 90dvh)}
+}

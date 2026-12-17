@@ -1,3 +1,6 @@
+import { MobilePrintController } from '../printer/mobile-print.js';
+import { PrintManagementController } from './print-management.js';
+import { HotelInformationController } from './hotel-information.js';
 import { GuestInformationController } from '../guest-cards/controller.js';
 import { StaffDirectoryOptionsController } from './staff-directory-options.controller.js';
 import { StoreController } from '../catalog/store.controller.js';
@@ -35,7 +38,10 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
     StoreController,
     ProductImageController,
     BrandController,
+    HotelInformationController,
     BrandAssetController,
+    MobilePrintController,
+    PrintManagementController,
     ReceiptPrintingController,
     ProductWorkspaceController,
   ],

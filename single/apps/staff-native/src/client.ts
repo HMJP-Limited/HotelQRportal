@@ -9,6 +9,7 @@ import {
   savedCopy,
   type Kind,
   type Job,
+  type Extra,
   type Output,
   type Route,
   type FileData,
@@ -60,7 +61,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.4 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.7 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -495,6 +496,8 @@ export class Client {
       return;
     this.save(o, 'printed:' + key, true);
     try {
+      const policy = await this.api('/staff/mobile/printing/' + o.id);
+      if (policy.automatic.sales !== true) return;
       await this.print(o, () =>
         this.document(
           orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(number),
@@ -535,7 +538,7 @@ export class Client {
       !path.includes('reprint=') &&
       !path.includes('document=')
     ) {
-      this.save(o, 'pdf:' + path, file);
+      this.save(o, 'pdf:' + path.replace(/[?&]print=1$/, ''), file);
       const stale = store.getAllSync<{ ref: string }>(
         "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC LIMIT -1 OFFSET 12",
         this.user.id,
@@ -572,6 +575,7 @@ export class Client {
         requested,
         paper,
         mode === 'preview' && !offline && options.forceCopy,
+        !offline && (mode === 'print' || mode === 'system'),
       );
       let file = await this.orderFile(o, path, offline);
       const kind = file.kind ?? requested,
@@ -584,21 +588,15 @@ export class Client {
       const previous = this.history(o);
       let reason = '';
       if (!event && (options.forceCopy || offline || isCopy(previous, orderId, kind))) {
-        reason = await new Promise<string>((resolve) =>
-          Alert.alert(
-            'Print a marked copy',
-            'Check the paper first. Choose a reason or go back.',
-            [
-              { text: 'Printer fault', onPress: () => resolve('Printer fault') },
-              { text: 'Guest copy', onPress: () => resolve('Guest copy') },
-              { text: 'Supervisor copy', onPress: () => resolve('Supervisor copy') },
-            ],
-            { cancelable: true, onDismiss: () => resolve('') },
-          ),
-        );
+        reason = await this.copyReason();
         if (!reason) return;
         if (offline) file = { ...file, uri: await savedCopy(file) };
-        else file = await this.orderFile(o, printPath(o.id, orderId, kind, paper, true), false);
+        else
+          file = await this.orderFile(
+            o,
+            printPath(o.id, orderId, kind, paper, true, mode !== 'share'),
+            false,
+          );
       }
       assertAccess();
       const route = routeFor(kind);
@@ -614,27 +612,132 @@ export class Client {
         route: mode === 'share' ? 'Share' : system ? 'System' : route,
         state: 'Interrupted · check paper',
       };
-      const log = (state: string) => {
-        job.state = state;
-        this.save(o, 'print-journal', [job, ...previous.slice(0, 49)]);
-        this.onChange();
-      };
-      log(job.state);
-      try {
-        const result = await this.output(file.uri, mode === 'share', 'pdf', route, system);
-        log(result);
-      } catch (e: any) {
-        log(
-          e.code === 'CANCELLED'
-            ? 'Cancelled'
-            : e.code === 'ROLL_WIDTH'
-              ? 'Width mismatch'
-              : 'Failed · check paper',
-        );
-        throw e;
-      }
+      await this.dispatchPrint(o, job, file.uri, mode === 'share', route, system);
     } finally {
       this.printing = false;
+    }
+  }
+  private copyReason() {
+    return new Promise<string>((resolve) =>
+      Alert.alert(
+        'Print a marked copy',
+        'Check the paper first. Choose a reason or go back.',
+        [
+          { text: 'Printer fault', onPress: () => resolve('Printer fault') },
+          { text: 'Guest copy', onPress: () => resolve('Guest copy') },
+          { text: 'Supervisor copy', onPress: () => resolve('Supervisor copy') },
+        ],
+        { cancelable: true, onDismiss: () => resolve('') },
+      ),
+    );
+  }
+  async pdf(path: string) {
+    const uri = await readFile(await this.api(path, undefined, undefined, true));
+    if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
+    return uri;
+  }
+  async extra(o: Outlet, kind: Extra, ref: string, path: string, system = false) {
+    if (this.printing) throw Error('Wait for the current print job.');
+    this.printing = true;
+    try {
+      const policy = await this.api('/staff/mobile/printing/' + o.id);
+      const style = policy.documents.find((v: any) => v.kind === kind);
+      if (!style) throw Error('Document unavailable for this outlet.');
+      const repeat = isCopy(this.history(o), ref, kind);
+      const reason = repeat ? await this.copyReason() : '';
+      if (repeat && !reason) return;
+      const uri = path.startsWith('data:') ? path : await this.pdf(path);
+      system = system || sheets.includes(style.paper);
+      if (this.closed || !this.outlets.some((v) => v.id === o.id)) throw Error('Sign in again');
+      const job: Job = {
+        id: Crypto.randomUUID(),
+        ref,
+        kind,
+        orderId: ref,
+        reason,
+        at: Date.now(),
+        route: system ? 'System' : 'receipt',
+        state: 'Interrupted · check paper',
+      };
+      await this.dispatchPrint(
+        o,
+        job,
+        repeat ? await savedCopy({ uri, at: job.at }, false) : uri,
+        false,
+        'receipt',
+        system,
+      );
+    } finally {
+      this.printing = false;
+    }
+  }
+  private dispatchPrint = async (
+    o: Outlet,
+    job: Job,
+    uri: string,
+    share: boolean,
+    route: Route,
+    system: boolean,
+  ) => {
+    const previous = this.history(o);
+    const log = (state: string) => {
+      job.state = state;
+      this.save(o, 'print-journal', [job, ...previous.slice(0, 49)]);
+      this.onChange();
+    };
+    log(job.state);
+    try {
+      const result = await this.output(uri, share, 'pdf', route, system);
+      log(result);
+      if (!share) this.feedback(o, job, result === 'Sent to printer' ? 'submitted' : 'unconfirmed');
+    } catch (e: any) {
+      log(
+        e.code === 'CANCELLED'
+          ? 'Cancelled'
+          : e.code === 'ROLL_WIDTH'
+            ? 'Width mismatch'
+            : 'Failed · check paper',
+      );
+      if (!share) this.feedback(o, job, e.code === 'CANCELLED' ? 'cancelled' : 'failed');
+      throw e;
+    }
+  };
+  private reporting = new Set<string>();
+  private feedback(o: Outlet, job: Job, outcome: string) {
+    if (job.kind === 'auto') return;
+    const pending = this.read(o, 'print-results') ?? [];
+    pending.push({
+      job: job.id,
+      reference: job.ref,
+      kind: job.kind,
+      reason: job.reason || undefined,
+      route: job.route.toLowerCase(),
+      outcome,
+    });
+    this.save(o, 'print-results', pending);
+    void this.flushResults(o);
+  }
+  async flushResults(o: Outlet) {
+    if (this.reporting.has(o.id) || this.closed) return;
+    this.reporting.add(o.id);
+    try {
+      while (!this.closed) {
+        const next = this.read(o, 'print-results')?.[0];
+        if (!next) return;
+        try {
+          await this.api('/staff/mobile/printing/' + o.id + '/result', next);
+        } catch (e) {
+          if (!(e instanceof Failure && [400, 403].includes(e.status))) return;
+        }
+        this.save(
+          o,
+          'print-results',
+          (this.read(o, 'print-results') ?? []).filter((r: any) => r.job !== next.job),
+        );
+        this.onChange();
+      }
+    } finally {
+      this.reporting.delete(o.id);
     }
   }
   async document(path: string, share = false, ext = 'pdf', offline = false, event?: string) {
@@ -737,6 +840,7 @@ export class Client {
     this.onChange();
   }
   async sync(o: Outlet, retry?: string) {
+    void this.flushResults(o);
     if (this.syncing || this.closed) return;
     this.syncing = true;
     try {

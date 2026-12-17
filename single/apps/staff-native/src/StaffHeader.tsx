@@ -31,7 +31,20 @@ import { useLanguage, languages } from './locale';
 import { message } from './client';
 import { type Alerts } from './alerts';
 import { titles, type Entry } from './inbox';
-import { useWork, Button, Choice, Sheet, green, ink, muted, line, gold, name, s } from './ui';
+import {
+  useWork,
+  useFeed,
+  Button,
+  Choice,
+  Sheet,
+  green,
+  ink,
+  muted,
+  line,
+  gold,
+  name,
+  s,
+} from './ui';
 
 const css = StyleSheet.create({
   head: {
@@ -226,7 +239,14 @@ function Setting({
     </View>
   );
 }
+import { tones, playTone, toneFor } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
+  const { client } = useWork();
+  const [event, select] = useState('placed');
+  const [tone, setTone] = useState(() => toneFor(client.user.id));
+  const [repeat, delay] = useState(
+    () => SecureStore.getItem('repeatMinutes.' + client.user.id) ?? '2',
+  );
   const { t } = useLanguage();
   return (
     <View>
@@ -246,6 +266,51 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
             : 'Sound off · Inbox still updates',
         )}
       </Text>
+      {NativeModules.HotelPrinter?.playTone && (
+        <>
+          <Choice
+            label="Alert type"
+            items={[
+              { id: 'placed', name: 'New orders' },
+              { id: 'ready', name: 'Ready for delivery' },
+              { id: 'payment', name: 'Payment review' },
+            ]}
+            value={event}
+            set={(v) => {
+              select(v);
+              setTone(toneFor(client.user.id, v));
+            }}
+          />
+          <Choice
+            label="In-app tone"
+            value={tone || 'system'}
+            items={[
+              { id: 'system', name: 'System default' },
+              ...tones.map((id) => ({ id, name: id })),
+            ]}
+            set={(v) => {
+              const choice = v === 'system' ? '' : v;
+              SecureStore.setItem(
+                'tone.' + client.user.id + (event === 'placed' ? '' : '.' + event),
+                choice,
+              );
+              setTone(choice);
+              playTone(choice);
+            }}
+          />
+          {!!tone && <Button small light title="Preview tone" onPress={() => playTone(tone)} />}
+          <Choice
+            label="Repeat interval when enabled"
+            value={repeat}
+            items={['1', '2', '5', '10'].map((id) => ({ id, name: id + ' min' }))}
+            set={(id) => {
+              delay(id);
+              SecureStore.setItem('repeatMinutes.' + client.user.id, id);
+            }}
+          />
+          <Text style={s.small}>Background notifications use Android sound settings.</Text>
+        </>
+      )}
     </View>
   );
 }
@@ -298,6 +363,7 @@ export function Profile({
   const { client, access, o, go } = useWork();
   const { t, locale, change } = useLanguage();
   const key = 'feedback.' + client.user.id;
+  const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
   const [repeat, setRepeat] = useState(!!client.read(o, 'repeat'));
   const [health, setHealth] = useState<Record<string, string>>({});
@@ -398,9 +464,14 @@ export function Profile({
           />
           {access.has('cashier') && (
             <Setting
-              title="Print after collection"
+              title={
+                policy.data?.automatic.sales === false
+                  ? 'Automatic receipts off in QR Admin'
+                  : 'Print after collection'
+              }
+              disabled={policy.data?.automatic.sales === false}
               icon={Printer}
-              value={automatic}
+              value={automatic && policy.data?.automatic.sales !== false}
               toggle={async () => {
                 client.save(o, 'auto-print', !automatic);
                 setAutomatic(!automatic);

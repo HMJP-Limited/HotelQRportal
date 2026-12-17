@@ -222,7 +222,7 @@ function BrandSettingsContent() {
       downloadError={downloadError}
       download={() => void downloadKit()}
       editor={(section, label) => (
-        <Drawer title="Edit brand identity & colours" label={label}>
+        <Drawer title="Edit fonts, logo display & colours" label={label}>
           <BrandIdentityForm brand={brand} initialSection={section} />
         </Drawer>
       )}
@@ -295,50 +295,6 @@ function BrandIdentityForm({
         });
       }}
     >
-      <section className="brand-editor-section">
-        <h3>Hotel identity & contacts</h3>
-        <p>Use the identity guests and your team recognize.</p>
-        <div className="brand-editor-grid">
-          {(
-            [
-              ['displayName', 'Brand display name'],
-              ['tagline', 'Tagline'],
-              ['websiteUrl', 'Website (HTTPS)'],
-              ['email', 'Business email'],
-              ['phone', 'Business phone'],
-              ['address', 'Business address'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key}>
-              {label}
-              <input
-                name={key}
-                type={key === 'email' ? 'email' : key === 'websiteUrl' ? 'url' : 'text'}
-                value={identity[key] ?? ''}
-                required={key === 'displayName'}
-                maxLength={
-                  key === 'address'
-                    ? 500
-                    : key === 'email'
-                      ? 254
-                      : key === 'phone'
-                        ? 80
-                        : key === 'websiteUrl'
-                          ? 2048
-                          : 160
-                }
-                onChange={(event) =>
-                  setIdentity({
-                    ...identity,
-                    [key]:
-                      event.target.value || (key === 'websiteUrl' || key === 'email' ? null : ''),
-                  })
-                }
-              />
-            </label>
-          ))}
-        </div>
-      </section>
       <section className="brand-editor-section">
         <h3 id="brand-editor-typography" tabIndex={-1}>
           Typography & logo display

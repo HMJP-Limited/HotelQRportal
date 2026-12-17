@@ -339,10 +339,11 @@ export function AssistedOrders() {
         : tool === 'folios' && receptionAccess
           ? 'folios'
           : 'order';
+  const [counter, showCounter] = useState(false);
   const draftKey = draftKeyFor(user.id);
   const [restored] = useState<{ outletId: string; destination: string; lines: Line[] } | null>(
     () => {
-      if ((!inApp() && !pos) || pending) return null;
+      if (pending) return null;
       try {
         const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
         if (
@@ -382,7 +383,6 @@ export function AssistedOrders() {
   const [lines, setLines] = useState<Line[]>(restored?.lines ?? []);
   const [draftError, setDraftError] = useState(false);
   useEffect(() => {
-    if (!inApp() && !pos) return;
     try {
       if (pending || !lines.length) vault.removeItem(draftKey);
       else
@@ -418,7 +418,7 @@ export function AssistedOrders() {
   const toolOutlet =
     allowedOutlets.find((o) => o.id === toolChoice) ??
     (allowedOutlets.length === 1 ? allowedOutlets[0] : undefined);
-  const billNumber = pos && alertOutlet === toolOutlet?.id ? targetBill : undefined;
+  const billNumber = alertOutlet === toolOutlet?.id ? targetBill : undefined;
   function setView(next: string) {
     if (next === 'cash')
       setCashTab(receipt?.paymentMethod.startsWith('manual_') ? 'manual' : 'cash');
@@ -431,7 +431,7 @@ export function AssistedOrders() {
             ? '/assisted-orders/table-checks'
             : '/assisted-orders',
       search:
-        pos && next === 'cash' && receipt
+        next === 'cash' && receipt
           ? {
               outletId: receipt.outletId,
               bill: receipt.number,
@@ -777,84 +777,91 @@ export function AssistedOrders() {
       )}
     </>
   );
-  if (pos && view === 'order' && !receipt && !pending)
+  if ((pos || counter) && view === 'order' && !receipt && !pending)
     return (
-      <Desk
-        user={user.id}
-        outlets={outlets.data ?? []}
-        outletId={outletId}
-        destination={destination}
-        label={destination ? location : (outlet?.name ?? 'Draft')}
-        menu={menu}
-        loading={outlets.isLoading || context.isLoading}
-        failed={outlets.isError || context.isError}
-        retry={() => {
-          void outlets.refetch();
-          if (outletId) void context.refetch();
-        }}
-        setOutlet={chooseOutlet}
-        setDestination={(v) => {
-          setDestination(v);
-          resetPayment();
-          setError('');
-        }}
-        lines={lines}
-        setLines={setLines}
-        payment={paymentFields}
-        method={selected}
-        allowed={
-          !!(
-            destinationValid &&
-            outlet?.open &&
-            lines.length &&
-            menu &&
-            !menu.paused &&
-            methods.length &&
-            (selected !== 'room_charge' || guestName.trim().length >= 2) &&
-            (connected || (offlineCash && menu.pricing && selected === 'cash_on_delivery'))
-          )
-        }
-        busy={busy}
-        review={() => void review()}
-        quote={quote}
-        cancel={() => setQuote(null)}
-        place={() => {
-          if (quote)
-            void submit({
-              destination: location,
-              body: {
-                ...draft(),
-                payment:
-                  method === 'room_charge'
-                    ? { method, verification: quote.verification! }
-                    : { method },
-                requestId: checkoutId,
-                expectedTotalMinor: Number(quote.total),
-              },
-            });
-        }}
-        edit={setItem}
-        editor={
-          item &&
-          menu && (
-            <ItemEditor
-              key={item.id}
-              item={item}
-              currency={menu.currency}
-              onClose={() => setItem('')}
-              onAdd={(line) => {
-                setLines([...lines, line]);
-                setItem('');
-              }}
-            />
-          )
-        }
-        error={draftError ? 'Cannot save draft. Check disk space.' : error}
-        extras={savedOrders}
-        extraCount={(unfinished.data?.length ?? 0) + outbox.rows.length}
-        connected={connected}
-        offlineCash={offlineCash}
-      />
+      <>
+        {!pos && (
+          <button className="ops-button counter-return" onClick={() => showCounter(false)}>
+            Back to standard view
+          </button>
+        )}
+        <Desk
+          user={user.id}
+          outlets={outlets.data ?? []}
+          outletId={outletId}
+          destination={destination}
+          label={destination ? location : (outlet?.name ?? 'Draft')}
+          menu={menu}
+          loading={outlets.isLoading || context.isLoading}
+          failed={outlets.isError || context.isError}
+          retry={() => {
+            void outlets.refetch();
+            if (outletId) void context.refetch();
+          }}
+          setOutlet={chooseOutlet}
+          setDestination={(v) => {
+            setDestination(v);
+            resetPayment();
+            setError('');
+          }}
+          lines={lines}
+          setLines={setLines}
+          payment={paymentFields}
+          method={selected}
+          allowed={
+            !!(
+              destinationValid &&
+              outlet?.open &&
+              lines.length &&
+              menu &&
+              !menu.paused &&
+              methods.length &&
+              (selected !== 'room_charge' || guestName.trim().length >= 2) &&
+              (connected || (offlineCash && menu.pricing && selected === 'cash_on_delivery'))
+            )
+          }
+          busy={busy}
+          review={() => void review()}
+          quote={quote}
+          cancel={() => setQuote(null)}
+          place={() => {
+            if (quote)
+              void submit({
+                destination: location,
+                body: {
+                  ...draft(),
+                  payment:
+                    method === 'room_charge'
+                      ? { method, verification: quote.verification! }
+                      : { method },
+                  requestId: checkoutId,
+                  expectedTotalMinor: Number(quote.total),
+                },
+              });
+          }}
+          edit={setItem}
+          editor={
+            item &&
+            menu && (
+              <ItemEditor
+                key={item.id}
+                item={item}
+                currency={menu.currency}
+                onClose={() => setItem('')}
+                onAdd={(line) => {
+                  setLines([...lines, line]);
+                  setItem('');
+                }}
+              />
+            )
+          }
+          error={draftError ? 'Cannot save draft. Check disk space.' : error}
+          extras={savedOrders}
+          extraCount={(unfinished.data?.length ?? 0) + outbox.rows.length}
+          connected={connected}
+          offlineCash={offlineCash}
+        />
+      </>
     );
   return (
     <main
@@ -879,6 +886,11 @@ export function AssistedOrders() {
                       ? 'New order'
                       : 'Place an order'}
           </h1>
+          {!pos && !inApp() && view === 'order' && !receipt && !pending && (
+            <button className="ops-button" onClick={() => showCounter(true)}>
+              Counter view
+            </button>
+          )}
           {view === 'cash' && <SummaryButton outletId={toolOutlet?.id} />}
           <p>
             {view === 'cash'

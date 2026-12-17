@@ -364,6 +364,13 @@ export class McpAccessService {
       c.propertyId === g.propertyId &&
         (!c.outletIds.length || (g.outletId && c.outletIds.includes(g.outletId))),
     );
+    if (g.outletId)
+      valid(
+        await this.db.outlet.findFirst({
+          where: { id: g.outletId, propertyId: g.propertyId, status: 'active' },
+          select: { id: true },
+        }),
+      );
     const u = valid(
       await this.db.user.findUnique({
         where: { id: g.userId },

@@ -16,6 +16,7 @@ export * from './schemas/language.js';
 export * from './schemas/property.js';
 export * from './schemas/brand.js';
 export * from './schemas/brand-identity.js';
+export * from './schemas/hotel-information.js';
 export * from './schemas/guest-presentation.js';
 export * from './schemas/auth.js';
 export * from './schemas/scim.js';
@@ -61,3 +62,4 @@ export * from './schemas/service-charges.js';
 export * from './schemas/guest-information.js';
 
 export * from './pricing.js';
+export * from './schemas/print-management.js';

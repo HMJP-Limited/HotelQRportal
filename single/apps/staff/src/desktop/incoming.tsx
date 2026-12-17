@@ -45,8 +45,7 @@ export function useIncoming(
   playOnce: (id: string) => void,
 ) {
   const enabled =
-    !!pos &&
-    !pos.practice &&
+    !pos?.practice &&
     !!propertyId &&
     user.roles.some(
       (r) =>
@@ -94,6 +93,33 @@ export function useIncoming(
       for (const ticket of added) playOnce(ticket.id);
     }
   }, [enabled, feed.data, denied, propertyId, user.id, playOnce]);
+
+  const reminded = useRef(new Set<string>());
+  useEffect(() => {
+    if (!enabled || denied || feed.isError || !feed.data) return;
+    const reminders = reminded.current;
+    const check = () => {
+      for (const row of feed.data ?? []) {
+        const key = user.id + ':' + row.id;
+        if (row.seen || reminders.has(key) || Date.now() - Date.parse(row.arrivedAt) < 300000)
+          continue;
+        if (
+          !user.roles.some(
+            (r) =>
+              r.propertyId === propertyId &&
+              (!r.outletId || r.outletId === row.outletId) &&
+              ['manager', 'property_admin', 'group_admin'].includes(r.role),
+          )
+        )
+          continue;
+        reminders.add(key);
+        playOnce('review:' + row.id);
+        void pos?.attention();
+      }
+    };
+    const timer = setInterval(check, 30000);
+    return () => clearInterval(timer);
+  }, [enabled, denied, feed.data, feed.isError, user, propertyId, playOnce]);
   const seen = useMutation({
     mutationFn: (id: string) =>
       api(path + '/' + encodeURIComponent(id) + '/seen', { method: 'POST', body: '{}' }),
@@ -157,6 +183,7 @@ export function IncomingOrders({
         onClick={open}
         aria-haspopup="dialog"
         aria-keyshortcuts="F9"
+        aria-label={'Incoming orders · ' + label}
         title={'Incoming orders (F9) · ' + label}
         data-unread={!!latest}
         data-error={feed.isError}

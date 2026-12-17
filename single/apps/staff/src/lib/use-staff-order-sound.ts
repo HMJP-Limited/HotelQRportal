@@ -38,7 +38,7 @@ export function useStaffOrderSound(userId: string) {
     }
   }
   const { enabled, failed, start, stop, play } = useOrderChime(
-    pos && !pos.practice ? { url: tones[tone].url, volume: volume / 100 } : undefined,
+    !pos?.practice ? { url: tones[tone].url, volume: volume / 100 } : undefined,
   );
   useEffect(() => {
     function sync(event: StorageEvent) {

@@ -223,6 +223,7 @@ describe('Offline feeds, dispatch and receipts', () => {
     const c = client('payment', 'cashier');
     c.outlets = [o];
     c.save(o, 'auto-print', true);
+    c.api = vi.fn().mockResolvedValue({ automatic: { sales: true } });
     c.document = vi.fn().mockRejectedValue(Error('Paper out'));
     expect(await c.automaticReceipt(o, 'ABC', 'cash:42')).toContain('Payment recorded');
     await c.automaticReceipt(o, 'ABC', 'cash:42');
@@ -257,5 +258,48 @@ describe('Check collection', () => {
       amountMinor: 100,
       kind: 'manual',
     });
+  });
+});
+describe('Central print policy and status recovery', () => {
+  it('respects disabled automatic sales even when device printing is on', async () => {
+    const c = client('off', 'cashier');
+    c.outlets = [o];
+    c.save(o, 'auto-print', true);
+    c.api = vi.fn().mockResolvedValue({ automatic: { sales: false } });
+    c.document = vi.fn();
+    await c.automaticReceipt(o, 'ABC', 'cash:42');
+    expect(c.document).not.toHaveBeenCalled();
+  });
+  it('sends one physical job and only retries its report on reconnect', async () => {
+    const c = client('retry', 'cashier');
+    c.outlets = [o];
+    c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: '1' });
+    c.api = vi.fn().mockRejectedValueOnce(Error('Offline')).mockResolvedValue({ ok: true });
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    await c.issue(o, 'ABC', 'sales', 'print');
+    expect(c.orderFile.mock.calls[0][1]).toMatch(/document=sales&print=1$/);
+    expect(c.read(o, 'print-results')).toHaveLength(1);
+    expect(c.read(other, 'print-results')).toBeUndefined();
+    await c.flushResults(o);
+    expect(c.api.mock.calls[0]).toEqual(c.api.mock.calls[1]);
+    expect(c.read(o, 'print-results')).toEqual([]);
+    expect(c.output).toHaveBeenCalledOnce();
+    expect(c.history(o)[0].state).toBe('Sent to printer');
+  });
+  it('refuses a delivery slip when current permissions no longer allow it', async () => {
+    const c = client('denied', 'runner');
+    c.outlets = [o];
+    c.api = vi.fn().mockResolvedValue({ documents: [] });
+    c.output = vi.fn();
+    await expect(c.extra(o, 'dispatch', 'a', '/pdf')).rejects.toThrow('unavailable');
+    expect(c.output).not.toHaveBeenCalled();
+  });
+  it('treats a system dialog as unconfirmed', async () => {
+    const c = client('system', 'runner');
+    c.outlets = [o];
+    c.api = vi.fn().mockResolvedValue({ documents: [{ kind: 'dispatch', paper: 'a4' }] });
+    c.output = vi.fn().mockResolvedValue('System dialog opened');
+    await c.extra(o, 'dispatch', 'a', 'data:application/pdf;base64,JVBERi0xLjQ=');
+    expect(c.api.mock.calls[1][1]).toMatchObject({ outcome: 'unconfirmed', route: 'system' });
   });
 });

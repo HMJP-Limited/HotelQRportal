@@ -1,3 +1,4 @@
+import {storedBrand} from './hotel-identity.js';
 import {
   PaymentMethodSchema,
   defaultCheckoutMethods,
@@ -79,7 +80,7 @@ export function resolvePropertyContext(
     displayCurrencies,
     reservationHandoffAvailable: isHttpsUrl(property.reservationUrl),
     // Guest sessions receive only their resolved presentation, never other outlets' overrides.
-    branding: { ...branding, guestExperience: undefined },
+    branding: { ...branding, brandKit: storedBrand(property).identity, guestExperience: undefined },
     presentation: resolveGuestPresentation(branding.guestExperience, outletId),
   };
 }

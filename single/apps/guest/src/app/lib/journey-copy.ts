@@ -1,4 +1,5 @@
 const phrases: Record<string, readonly [string, string]> = {
+  Staff: ['Staff', 'الموظف'],
   'Total before loyalty points': [
     'Total before dem remove your points',
     'المجموع قبل خصم نقاط الولاء',

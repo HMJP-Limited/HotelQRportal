@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
   customerPayments,
+  hasRecordedPayment,
   receiptSettlement,
   stamp,
   vatLabel,
@@ -24,6 +25,61 @@ export const documentInclude = {
 } satisfies Prisma.OrderInclude;
 
 type Snapshot = Prisma.OrderGetPayload<{ include: typeof documentInclude }>;
+// Identify the original operator, never the person printing a later copy.
+// Manual confirmations store their operator in the order audit event.
+export async function receiptStaffName(
+  db: Pick<Prisma.TransactionClient, 'user' | 'auditLog'>,
+  order: Snapshot,
+): Promise<string | undefined> {
+  const manual = order.payments.filter(
+    (p) => p.provider === 'hotel_manual' && hasRecordedPayment(p.status) && p.amountMinor > 0,
+  );
+  const actors = new Map<string, string>();
+  if (manual.length) {
+    const confirmations = await db.auditLog.findMany({
+      where: {
+        propertyId: order.propertyId,
+        targetType: 'order',
+        targetId: order.id,
+        actorType: 'staff',
+        action: 'manual.payment.confirmed',
+      },
+      select: { actorId: true, after: true },
+    });
+    for (const event of confirmations) {
+      const id = (event.after as { paymentId?: unknown } | null)?.paymentId;
+      if (event.actorId && typeof id === 'string') actors.set(id, event.actorId);
+    }
+  }
+  const collected = [
+    ...(order.cashCollections ?? [])
+      .filter((c) => c.amountMinor > 0)
+      .map((c) => ({ id: c.collectorId, at: c.collectedAt })),
+    ...manual.map((p) => ({ id: actors.get(p.id), at: p.paidAt ?? p.createdAt })),
+  ].sort((a, b) => +b.at - +a.at);
+  const ids = [
+    ...new Set(
+      [...collected.map((c) => c.id), order.createdByStaff].filter((id): id is string => !!id),
+    ),
+  ];
+  if (!ids.length) return undefined;
+  const users = await db.user.findMany({
+    where: {
+      id: { in: ids },
+      OR: [
+        { propertyId: order.propertyId },
+        { roleAssignments: { some: { propertyId: order.propertyId } } },
+      ],
+    },
+    select: { id: true, name: true },
+  });
+  for (const id of ids) {
+    const name = users.find((user) => user.id === id)?.name.trim();
+    if (name) return name.toUpperCase();
+  }
+  return undefined;
+}
+
 export function appliedRate(
   order: Pick<Snapshot, 'appliedVatRate' | 'subtotalMinor' | 'taxMinor'>,
   configured: string | number,

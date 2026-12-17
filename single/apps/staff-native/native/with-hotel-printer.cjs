@@ -27,6 +27,11 @@ module.exports = function printer(config) {
       path.join(__dirname, 'HotelPrinter.kt'),
       path.join(path.dirname(app.path), 'HotelPrinter.kt'),
     );
+    const tones=path.resolve(__dirname,'../../staff/src/desktop/tones');
+    const dest=path.join(mod.modRequest.platformProjectRoot,'app/src/main/assets/tones');
+    fs.mkdirSync(dest,{recursive:true});
+    for(const f of fs.readdirSync(tones).filter(v=>v.endsWith('.wav'))) fs.copyFileSync(path.join(tones,f),path.join(dest,Number(f.slice(0,2))+'.wav'));
+    fs.copyFileSync(path.join(tones,'credits.txt'),path.join(dest,'credits.txt'));
     return mod;
   });
 };

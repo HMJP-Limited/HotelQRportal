@@ -1,0 +1,136 @@
+import { PDFDocument, PDFPage } from 'pdf-lib';
+import { describe, expect, it, vi } from 'vitest';
+import { documentPdf, type Report } from './summary-document.js';
+
+const at = '2026-12-17T10:00:00Z';
+const total = 9290698;
+const report: Report = {
+  kind: 'X',
+  scope: 'outlet',
+  property: 'Example Hotel',
+  outlet: 'Inner Bar',
+  outletId: 'bar',
+  zone: 'Africa/Lagos',
+  currency: 'NGN',
+  paper: '80mm',
+  from: at,
+  to: at,
+  issued: at,
+  totals: {
+    orders: 1,
+    cancelled: 0,
+    sales: total,
+    vat: 593023,
+    service: 790698,
+    credits: 0,
+    outstanding: 0,
+    cash: 0,
+    transfer: 0,
+    terminal: total,
+    online: 0,
+    room: 0,
+    payout: 0,
+    refunded: 0,
+    net: total,
+  },
+  items: [
+    {
+      name: 'A long item description that needs to wrap on thermal paper',
+      qty: 1,
+      amount: 8500000,
+    },
+  ],
+  bills: [{ number: 'Example', at, amount: total, status: 'Paid' }],
+  receipts: [{ number: 'Example', at, method: 'POS', amount: total }],
+};
+
+describe('Daily summary printing', () => {
+  it.each(['76mm', '80mm'])(
+    'preserves %s media while fitting the 72 mm print head',
+    async (paper) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      try {
+        const pdf = await PDFDocument.load(await documentPdf(report, true, paper));
+        expect(pdf.getPage(0).getWidth()).toBeCloseTo((parseInt(paper, 10) * 72) / 25.4);
+        expect(draw.mock.calls.filter(([value]) => value === '92,906.98')).toHaveLength(5);
+        for (const [value, opts] of draw.mock.calls) {
+          const end = opts!.x! + opts!.font!.widthOfTextAtSize(value, opts!.size!);
+          expect(end).toBeLessThanOrEqual((72 * 72) / 25.4 - 12 + 0.1);
+        }
+      } finally {
+        draw.mockRestore();
+      }
+    },
+  );
+});
+
+describe('Daily summary layout', () => {
+  it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
+    'keeps widgets, all rows and amounts inside %s',
+    async (paper) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      try {
+        const r: Report = {
+          ...report,
+          operator: 'Sample Cashier',
+          preparedBy: 'Supervisor',
+          kind: 'Z',
+          bills: Array.from({ length: 66 }, (_, i) => ({
+            ...report.bills[0]!,
+            number: 'DEMO-SHIFT-00000-' + i,
+          })),
+          receipts: [{ ...report.receipts[0]!, method: 'transfer', amount: 123456789012 }],
+          items: [
+            {
+              name: 'Roasted chicken with green peppers and rice',
+              qty: 1245,
+              amount: 123456789012,
+            },
+          ],
+        };
+        const pdf = await PDFDocument.load(await documentPdf(r, true, paper));
+        expect(pdf.getPageCount()).toBeGreaterThan(1);
+        const values = draw.mock.calls.map(([s]) => s);
+        expect(values).toEqual(
+          expect.arrayContaining([
+            'SAMPLE CASHIER',
+            'SUPERVISOR',
+            'DAILY SUMMARY',
+            'ITEMS SOLD',
+            'ORDERS',
+            'PAYMENTS',
+            'Z · Final',
+            'Units sold',
+            'Payments',
+            '1,234,567,890.12',
+          ]),
+        );
+        expect(values.some((s) => s.includes('Bank transfer'))).toBe(true);
+        expect(values.filter((s) => s.startsWith('DEMO-SHIFT'))).toHaveLength(66);
+        const limit = paper.endsWith('mm')
+          ? (Math.min(parseInt(paper), 72) * 72) / 25.4 - 12
+          : pdf.getPage(0).getWidth() - 32;
+        for (const [s, o] of draw.mock.calls) {
+          expect(o!.x!).toBeGreaterThanOrEqual((paper.endsWith('mm') ? 12 : 32) - 0.01);
+          expect(o!.x! + o!.font!.widthOfTextAtSize(s, o!.size!)).toBeLessThanOrEqual(limit + 0.01);
+          expect(o!.y!).toBeGreaterThan(0);
+        }
+      } finally {
+        draw.mockRestore();
+      }
+    },
+  );
+  it('keeps the compact option and a readable name if the logo is missing', async () => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      await documentPdf(report, false);
+      const values = draw.mock.calls.map(([s]) => s);
+      expect(values).toContain(report.property);
+      expect(values).toContain('ITEMS SOLD');
+      expect(values).not.toContain('ORDERS');
+      expect(values).not.toContain('PAYMENTS');
+    } finally {
+      draw.mockRestore();
+    }
+  });
+});

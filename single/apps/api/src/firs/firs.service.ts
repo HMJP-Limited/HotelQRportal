@@ -1,3 +1,4 @@
+import {storedBrand,invoiceName} from '../common/hotel-identity.js';
 import {
   BadRequestException,
   ConflictException,
@@ -361,7 +362,9 @@ export class FirsService {
     }
     return {
       merchantTin,
-      merchantName: this.config.get<string>('hotel.brandName') ?? order.property.name,
+      merchantName: invoiceName(order.property),
+      ...(order.property.receiptRegistration ? { registration: order.property.receiptRegistration } : {}),
+      contact: storedBrand(order.property).identity,
       invoiceNumber:
         order.financialRevision === 1
           ? order.number

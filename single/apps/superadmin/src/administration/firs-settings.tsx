@@ -25,7 +25,7 @@ const read = (source: FirsProviderConfigInput): FirsProviderConfigInput => ({
 const normalize = (draft: FirsProviderConfigInput): FirsProviderConfigInput => ({
   ...draft,
   provider: draft.mode === 'disabled' ? 'none' : draft.provider,
-  merchantTin: draft.mode === 'disabled' ? null : draft.merchantTin?.trim() || null,
+  merchantTin: draft.merchantTin?.trim() || null,
   credentialsRef:
     draft.mode === 'disabled' || draft.provider === 'local_sandbox'
       ? null
@@ -267,8 +267,7 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
               </div>
               {!enabled && (
                 <p className="payment-context-note">
-                  Disabling invoicing clears the TIN and disconnects the provider. Saved credentials
-                  are retained.
+                  Disabling invoicing disconnects the provider. Your TIN and saved credentials are retained.
                 </p>
               )}
             </PolicyCard>
@@ -373,7 +372,7 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
               </div>
               <div>
                 <dt>Hotel TIN</dt>
-                <dd>{selection.merchantTin ?? 'Cleared / not in use'}</dd>
+                <dd>{selection.merchantTin ?? 'Not configured'}</dd>
               </div>
               <div>
                 <dt>Credential source</dt>
@@ -392,7 +391,7 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
             </dl>
             <p className="payment-context-note">
               {selection.mode === 'disabled'
-                ? 'Receipts will omit FIRS fields, and no new transmissions will be queued. The TIN will be cleared and credentials retained.'
+                ? 'Receipts will omit FIRS fields, and no new transmissions will be queued. Your TIN and credentials will be retained.'
                 : selection.mode === 'sandbox'
                   ? 'This saves a test configuration. Confirm the selected provider and test credentials.'
                   : 'This saves live invoicing mode. Confirm the hotel TIN and selected environment.'}

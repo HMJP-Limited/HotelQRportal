@@ -15,11 +15,23 @@ export const documents = {
 export type Kind = keyof typeof documents;
 export type Route = 'receipt' | 'kitchen' | 'bar';
 export type Output = 'print' | 'share' | 'preview' | 'system';
+export const additional = {
+  dispatch: 'Delivery slip',
+  room: 'Room delivery',
+  receive: 'Goods received',
+  transfer: 'Stock transfer',
+  count: 'Stock count',
+  waste: 'Wastage',
+  combined: 'Combined bill',
+  folio: 'Guest folio',
+  summary: 'Daily summary',
+};
+export type Extra = keyof typeof additional;
 export type Job = {
   id: string;
   at: number;
   ref: string;
-  kind: Kind;
+  kind: Kind | Extra;
   orderId: string;
   reason?: string;
   route: string;
@@ -51,11 +63,17 @@ export function printPath(
   kind: Kind = 'auto',
   paper = '',
   copy = false,
+  printing = false,
 ) {
   const name = ref.trim();
   if (!name || name.length > 100 || name.includes('..')) throw Error('Check the order number.');
   const size = forcedA4(kind) ? 'a4' : paper;
-  const args = [kind !== 'auto' && 'document=' + kind, size && 'paper=' + size, copy && 'reprint=1']
+  const args = [
+    kind !== 'auto' && 'document=' + kind,
+    size && 'paper=' + size,
+    copy && 'reprint=1',
+    printing && 'print=1',
+  ]
     .filter(Boolean)
     .join('&');
   return (
@@ -74,7 +92,7 @@ export function dataUrl(bytes: ArrayBuffer, ext = 'pdf') {
     fromByteArray(new Uint8Array(bytes))
   );
 }
-export function isCopy(jobs: Job[], orderId: string, kind: Kind) {
+export function isCopy(jobs: Job[], orderId: string, kind: Job['kind']) {
   return jobs.some(
     (j) =>
       j.orderId === orderId &&
@@ -82,17 +100,22 @@ export function isCopy(jobs: Job[], orderId: string, kind: Kind) {
       !['Cancelled', 'Width mismatch'].includes(j.state),
   );
 }
-export async function savedCopy(file: FileData) {
+export async function savedCopy(file: FileData, offline = true) {
   const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.load(file.uri);
   for (const p of pdf.getPages()) {
     const { height, width } = p.getSize();
     p.setSize(width, height + 18);
-    p.drawText('REPRINT / OFFLINE  ' + new Date(file.at!).toISOString().slice(0, 16) + ' UTC', {
-      x: 6,
-      y: height + 5,
-      size: 7,
-    });
+    p.drawText(
+      (offline ? 'REPRINT / OFFLINE  ' : 'REPRINT  ') +
+        new Date(file.at!).toISOString().slice(0, 16) +
+        ' UTC',
+      {
+        x: 6,
+        y: height + 5,
+        size: 7,
+      },
+    );
   }
   return dataUrl((await pdf.save()).slice().buffer);
 }

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Printer, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
+import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { pos } from './bridge.js';
 import {
   documentPdf,
@@ -30,8 +31,7 @@ type Option = {
 export function SummaryButton({ outletId }: { outletId?: string }) {
   const [open, set] = useState(false);
   if (
-    !pos ||
-    pos.practice ||
+    pos?.practice ||
     !currentUser()?.roles.some((r) =>
       [...ASSISTED_ORDER_ROLES, 'accountant', 'manager', 'property_admin', 'group_admin'].includes(
         r.role,
@@ -64,7 +64,7 @@ export function SummaryDialog({
     [start, from] = useState(''),
     [end, to] = useState(''),
     [id, pick] = useState(final ?? ''),
-    [detail, expand] = useState(false),
+    [detail, expand] = useState(true),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
   const operator = currentUser()!.id;
@@ -80,6 +80,7 @@ export function SummaryDialog({
   const dates = !['shift', 'archive'].includes(mode);
   const params = new URLSearchParams({
     site: o?.id ?? '',
+    print: '1',
     mode,
     ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
@@ -95,7 +96,7 @@ export function SummaryDialog({
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print') {
-    if (!r || !pos || busy) return;
+    if (!r || busy) return;
     setBusy(true);
     note('');
     try {
@@ -105,6 +106,21 @@ export function SummaryDialog({
           : await documentPdf(r, detail, format === 'pdf' ? 'a4' : r.paper);
       const ref =
         r.id ?? ['Summary', r.scope, r.from.slice(0, 10), r.to.slice(0, 10), operator].join('-');
+      if (!pos) {
+        const excel = format === 'xlsx';
+        note(
+          browserDocument(
+            new Blob([bytes], {
+              type: excel
+                ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                : 'application/pdf',
+            }),
+            'Summary-' + r.from.slice(0, 10) + (excel ? '.xlsx' : '.pdf'),
+            format === 'print',
+          ),
+        );
+        return;
+      }
       note(
         format === 'print'
           ? await pos.print(bytes, ref, r.outletId, operator)

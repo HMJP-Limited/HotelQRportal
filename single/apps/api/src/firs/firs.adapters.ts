@@ -5,6 +5,8 @@ import { correlationHeaders } from '../telemetry/correlation.js';
 export interface FirsInvoicePayload {
   merchantTin: string;
   merchantName: string;
+  registration?: string;
+  contact?: import('@hotelqr/contracts').BrandIdentity;
   invoiceNumber: string;
   invoiceType: 'b2c' | 'b2b' | 'b2g';
   buyerTin?: string;
@@ -181,7 +183,7 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
 
   private invoiceDocument(invoice: FirsInvoicePayload, irn: string) {
     const supplierAddress = {
-      street_name: this.supplier.street,
+      street_name: invoice.contact?.address || this.supplier.street,
       city_name: this.supplier.city,
       postal_zone: this.supplier.postalZone,
       lga: this.supplier.lga,
@@ -205,8 +207,8 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
       accounting_supplier_party: {
         tin: invoice.merchantTin,
         party_name: invoice.merchantName,
-        email: this.supplier.email,
-        telephone: this.supplier.phone,
+        email: invoice.contact?.email || this.supplier.email,
+        telephone: invoice.contact?.phone || this.supplier.phone,
         postal_address: supplierAddress,
       },
       accounting_customer_party:

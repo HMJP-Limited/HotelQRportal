@@ -1,3 +1,6 @@
+import { GuestLogo } from '../../../components/guest-logo';
+import { guestLogoBrand } from '../../../lib/public-branding';
+import { HotelContact } from '../../../hotel-contact';
 import { guestText } from '../../../lib/journey-copy';
 import { CustomerReceiptSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
@@ -40,6 +43,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
   }
 
   const summary = result.document;
+  const logo = await guestLogoBrand(context);
+  const identity = context.branding.brandKit;
   const amount = (value: string, currency: string = result.order.currency) =>
     displayMoney(value, {
       ...context,
@@ -60,10 +65,59 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
         {context.locale === 'ar' ? '→' : '←'} {t('Order status')}{' '}
       </Link>
       <article className="receipt-card">
-        <span className="eyebrow eyebrow--dark">
-          {t(hasPayment ? 'Digital receipt' : 'Guest check')} · {t(summary.status)}
-        </span>
-        <h1>{result.order.number}</h1>
+        <div style={{ textAlign: 'center', marginBottom: '1.4rem' }}>
+          <GuestLogo brand={{ ...logo, authLogoWidth: 196 }} />
+          {identity && (
+            <HotelContact
+              showName={false}
+              hotel={{
+                ...identity,
+                phone: summary.receiptPhone === false ? '' : identity.phone,
+                email: summary.receiptEmail === false ? null : identity.email,
+                websiteUrl: summary.receiptWebsite === false ? null : identity.websiteUrl,
+              }}
+            />
+          )}
+        </div>
+        <div
+          style={{
+            textAlign: 'center',
+            borderBottom: '1px solid currentColor',
+            paddingBottom: '1rem',
+          }}
+        >
+          <h1
+            style={{
+              fontSize: '1.25rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              margin: '0 0 .6rem',
+            }}
+          >
+            {t(hasPayment ? 'Digital receipt' : 'Guest check')}
+          </h1>
+          <div
+            style={{
+              display: 'flex',
+              gap: '.5rem',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+            }}
+          >
+            <strong>{result.order.number}</strong>
+            <span
+              style={{
+                background: 'var(--brand)',
+                color: 'var(--brand-foreground)',
+                padding: '.25rem .65rem',
+                borderRadius: '.25rem',
+              }}
+            >
+              {t(summary.status)}
+            </span>
+          </div>
+        </div>
         <p>
           {summary.outlet}
           {summary.destination !== 'Pickup' ? ' (' + summary.destination + ')' : ''} ·{' '}
@@ -134,6 +188,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
             <dt>{t('Total')}</dt>
             <dd>{amount(summary.total)}</dd>
           </div>
+          {summary.staffName && (
+            <div>
+              <dt>{t('Staff')}</dt>
+              <dd>{summary.staffName}</dd>
+            </div>
+          )}
           {summary.payments.map((entry, i) => (
             <div key={i}>
               <dt>

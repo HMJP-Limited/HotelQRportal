@@ -154,6 +154,7 @@ function myOrdersWhere(
 }
 export const statsQuery = z
   .object({
+    outletId: z.uuid().optional(),
     period: z.enum(['day', 'week', 'month', 'year']).default('day'),
     anchor: z
       .string()
@@ -195,9 +196,14 @@ export async function personalStats(
   now = new Date(),
 ) {
   const scope = assistedOutletScope(actor);
-  const takesOrders = scope.OR?.some((o) => o.propertyId === propertyId);
+  const takesOrders = scope.OR?.some(
+    (o) => o.propertyId === propertyId && (!query.outletId || !o.id || o.id === query.outletId),
+  );
   const duties = actor.roles.filter(
-    (r) => r.propertyId === propertyId && ['runner', 'kitchen', 'bar'].includes(r.role),
+    (r) =>
+      r.propertyId === propertyId &&
+      (!query.outletId || !r.outletId || r.outletId === query.outletId) &&
+      ['runner', 'kitchen', 'bar'].includes(r.role),
   );
   if (!actor.id || (!takesOrders && !duties.length)) throw new ForbiddenException();
   const { timeZone, baseCurrency } = await db.property.findFirstOrThrow({
@@ -214,7 +220,11 @@ export async function personalStats(
         createdAt: interval,
         OR: duties.map((r) => ({
           actorType: r.role === 'runner' ? 'runner' : 'kitchen',
-          order: { propertyId, isSynthetic: false, outletId: r.outletId ?? undefined },
+          order: {
+            propertyId,
+            isSynthetic: false,
+            outletId: query.outletId ?? r.outletId ?? undefined,
+          },
         })),
       },
       _count: { _all: true },
@@ -228,7 +238,11 @@ export async function personalStats(
   }
   const grouped = await db.order.groupBy({
     by: ['currency', 'status'],
-    where: { ...myOrdersWhere(actor, propertyId, scope), placedAt: interval },
+    where: {
+      ...myOrdersWhere(actor, propertyId, scope),
+      outletId: query.outletId,
+      placedAt: interval,
+    },
     _count: { _all: true },
     _sum: { totalMinor: true },
   });

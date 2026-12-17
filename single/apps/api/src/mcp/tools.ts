@@ -368,6 +368,7 @@ read(
     propertyId: c.property,
     outletId: c.access.grant.outletId,
     groups: c.access.groups,
+    tools: [...toolsFor(c.access).map((t) => t.name), 'get_command_status'].sort(),
   }),
 );
 read(
@@ -1352,6 +1353,190 @@ read(
       orderBy: { createdAt: 'desc' },
     }),
 );
+
+read(
+  'get_hotel_information',
+  'identity',
+  [...all, 'accountant'],
+  'Read the public hotel identity and contact information for this connection.',
+  empty,
+  (c) => c.native('staff/hotel-information/' + c.property),
+);
+read(
+  'get_folio_pdf',
+  'reception',
+  ['front_desk', ...operators],
+  'Download the A4 guest folio for an eligible stay. Requires property-wide consent.',
+  z.object({ stayId: id }).strict(),
+  (c, i) =>
+    c.file(
+      'staff/reception/stays/' + i.stayId + '/folio.pdf',
+      'hotelqr://folios/' + i.stayId + '.pdf',
+    ),
+  true,
+);
+write(
+  'mark_incoming_order_seen',
+  'orders',
+  service,
+  'Mark a waiting guest QR arrival seen for yourself. This does not accept or change the order.',
+  order,
+  async (c, i) => {
+    const row = await c.order(i.outletId, i.orderId);
+    const arrivals = await c.native<{ id: string; seen: boolean; outletId: string }[]>(
+      'staff/mobile/inbox/incoming/' + c.property + '?outletId=' + i.outletId,
+    );
+    if (!arrivals.some((a) => a.id === row.id && !a.seen && a.outletId === i.outletId))
+      throw new BadRequestException('No unseen arrival here.');
+    return {
+      path: 'staff/mobile/inbox/incoming/' + c.property + '/' + row.id + '/seen',
+      method: 'POST',
+      body: {},
+      preview: {
+        outletId: i.outletId,
+        orderId: row.id,
+        number: row.number,
+        revision: row.revision,
+      },
+    };
+  },
+);
+read(
+  'get_order_document',
+  'printing',
+  service,
+  'Download a guest check, sales receipt, digital receipt, refund receipt or VAT document when available for an authorized order. This does not submit a tax invoice.',
+  order.extend({
+    document: z.enum(['check', 'sales', 'digital', 'refund', 'vat']),
+    paper: ReceiptPaperSchema.optional(),
+    reprint: z.boolean().default(false),
+  }),
+  async (c, i) => {
+    await c.order(i.outletId, i.orderId);
+    const result = await c.receipts.getStaffOrderPrint(
+      i.orderId,
+      i.outletId,
+      c.actor,
+      i.document,
+      i.paper,
+      i.reprint,
+    );
+    return attachment(
+      'hotelqr://documents/' + i.orderId + '/' + i.document + '.pdf',
+      'application/pdf',
+      result.bytes,
+    );
+  },
+);
+for (const kind of ['kot', 'bot'] as const) {
+  read(
+    kind === 'kot' ? 'get_kitchen_ticket' : 'get_bar_ticket',
+    'printing',
+    [kind === 'kot' ? 'kitchen' : 'bar', ...operators],
+    'Download the ' +
+      (kind === 'kot' ? 'kitchen' : 'bar') +
+      ' preparation ticket for an eligible order at your station.',
+    order,
+    async (c, i) => {
+      await c.order(i.outletId, i.orderId, 'kitchen');
+      const result = await c.receipts.getStaffOrderPrint(i.orderId, i.outletId, c.actor, kind);
+      return attachment(
+        'hotelqr://tickets/' + i.orderId + '/' + kind + '.pdf',
+        'application/pdf',
+        result.bytes,
+      );
+    },
+  );
+}
+read(
+  'list_my_orders',
+  'orders',
+  service,
+  'Find orders you personally took at this outlet. Defaults to today in hotel time. Choose all or a calendar date, with an optional order, room or table search.',
+  outlet.extend({
+    day: z.union([z.literal('today'), z.literal('all'), z.iso.date()]).default('today'),
+    q: z.string().trim().max(80).optional(),
+    page: z.number().int().min(1).max(10000000).default(1),
+  }),
+  async (c, i) => {
+    const params = new URLSearchParams({
+      outletId: i.outletId,
+      day: i.day,
+      q: i.q ?? '',
+      page: String(i.page),
+    });
+    const { today, timeZone, total, pageSize, orders } = await c.native(
+      'staff/assisted-orders/history/' + c.property + '?' + params,
+    );
+    return { today, timeZone, total, pageSize, orders };
+  },
+);
+read(
+  'get_my_activity',
+  'orders',
+  all,
+  'My personal orders or service activity at one outlet. Use hotel calendar periods, Sunday to Saturday weeks, and an optional date up to today.',
+  outlet.extend({
+    period: z.enum(['day', 'week', 'month', 'year']).default('day'),
+    anchor: z.iso.date().optional(),
+  }),
+  (c, i) =>
+    c.native(
+      'staff/assisted-orders/stats/' +
+        c.property +
+        '?' +
+        new URLSearchParams({
+          outletId: i.outletId,
+          period: i.period,
+          ...(i.anchor && { anchor: i.anchor }),
+        }),
+    ),
+);
+read(
+  'list_incoming_orders',
+  'orders',
+  service,
+  'Review outstanding guest QR orders at one outlet with table, room, items and your seen state. Use unseenOnly to omit acknowledged arrivals.',
+  outlet.extend({
+    unseenOnly: z.boolean().default(false),
+    page: z.number().int().min(1).max(1000000).default(1),
+  }),
+  async (c, i) => {
+    const data = await c.native<{ outletId: string; seen: boolean }[]>(
+      'staff/mobile/inbox/incoming/' + c.property + '?outletId=' + i.outletId,
+    );
+    const rows = data.filter((row) => row.outletId === i.outletId && (!i.unseenOnly || !row.seen));
+    return {
+      total: rows.length,
+      page: i.page,
+      pageSize: 25,
+      orders: rows.slice((i.page - 1) * 25, i.page * 25),
+    };
+  },
+);
+for (const mode of ['mine', 'outlet'] as const) {
+  const personal = mode === 'mine';
+  read(
+    personal ? 'get_my_daily_summary' : 'get_outlet_daily_summary',
+    personal ? 'orders' : 'finance',
+    personal ? service : ['accountant', ...operators],
+    (personal ? 'Your personal' : 'Outlet-wide') +
+      ' daily sales, quantities and payment totals for one local calendar day. Defaults to today. This does not close the till.',
+    outlet.extend({ day: z.iso.date().optional() }),
+    async (c, i) => {
+      const params = new URLSearchParams({
+        site: i.outletId,
+        mode,
+        ...(i.day && { start: i.day }),
+      });
+      const { scope, zone, from, to, currency, totals, items } = await c.native(
+        'staff/pos-summary?' + params,
+      );
+      return { scope, zone, from, to, currency, totals, items };
+    },
+  );
+}
+
 export const toolsFor = (access: McpAccess) =>
   registry.filter(
     (t) =>

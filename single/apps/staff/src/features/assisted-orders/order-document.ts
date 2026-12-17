@@ -1,26 +1,89 @@
+import {api} from '../../lib/api.js';
 import { pos } from '../../desktop/bridge.js';
 import { currentUser } from '../../lib/auth.js';
 import { fetchPrintPdf } from '../../lib/api.js';
 
 export function orderDocument(outletId: string, reference: string, options = '') {
-  return fetchPrintPdf(
+  const id = currentUser()?.id;
+  const pdf = fetchPrintPdf(
     '/api/v1/staff/assisted-orders/outlets/' +
       encodeURIComponent(outletId) +
       '/print/' +
       encodeURIComponent(reference.trim()) +
       (options ? '?' + options : ''),
   );
+  return pdf.then((file) => {
+    if (id && !pos && currentUser()?.id === id) {
+      try {
+        const rows = recentPdf(id, outletId);
+        const row = {
+          ref: reference,
+          at: Date.now(),
+          state: new URLSearchParams(options).get('document') || 'Bill or receipt',
+        };
+        sessionStorage.setItem(
+          'hotelqr.pdf.' + id + '.' + outletId,
+          JSON.stringify([row, ...rows].slice(0, 50)),
+        );
+        window.dispatchEvent(new Event('hotelqr-document'));
+      } catch {
+        /* Printing remains available when session storage is disabled. */
+      }
+    }
+    return file;
+  });
 }
 
+export async function submitDocument(blob:Blob,name:string,outletId:string,operator:string,reference:string,kind:string,eventId?:string,reprint=false){
+ if(!pos||currentUser()?.id!==operator)throw Error('Sign in before printing.');
+ const log=(submitted:boolean,repeat:boolean)=>{if(currentUser()?.id===operator)void api('/api/v1/staff/assisted-orders/outlets/'+outletId+'/print-result',{method:'POST',body:JSON.stringify({kind,reference,submitted,reprint:repeat})}).catch(()=>undefined)};
+ try{
+ const result=await pos.print(await blob.arrayBuffer(),name,outletId,operator,eventId);
+ if(result.startsWith('Submitted to Windows'))log(true,reprint||result.includes('reprint'));
+ return result;
+ }catch(error){log(false,reprint);throw error}
+}
 export async function printPosOrder(outletId: string, reference: string, options = '') {
   const operator = currentUser()?.id;
-  if (!pos || !operator) throw Error('Sign in before printing.');
-  const { blob, name } = await orderDocument(outletId, reference, options);
+  if (!operator) throw Error('Sign in before printing.');
+  const { blob, name } = await orderDocument(outletId, reference, [options,"print=1"].filter(Boolean).join("&"));
   const params = new URLSearchParams(options);
+  if (!pos) return browserDocument(blob, name ?? reference + '.pdf', true);
   if (
     params.get('paper') === 'a4' ||
     ['digital', 'reconciliation'].includes(params.get('document') ?? '')
   )
     return pos.saveSummary(await blob.arrayBuffer(), 'pdf', operator, name);
-  return pos.print(await blob.arrayBuffer(), name ?? reference, outletId, operator);
+  try {
+    return await submitDocument(blob,name??reference,outletId,operator,reference,params.get('document')||(name?.startsWith('receipt-')?'sales':'check'),undefined,params.get('reprint')==='1');
+  } finally {
+    window.dispatchEvent(new Event('hotelqr-document'));
+  }
+}
+
+export function browserDocument(blob: Blob, name: string, print: boolean) {
+  const href = URL.createObjectURL(blob);
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = name;
+    a.click();
+  };
+  if (!print) download();
+  else {
+    const viewer = window.open('about:blank', '_blank');
+    if (viewer) {
+      viewer.opener = null;
+      viewer.location.replace(href);
+    } else download();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(href), 120000);
+  return print ? 'Use Print in the opened or downloaded PDF.' : 'Download requested.';
+}
+
+export function recentPdf(
+  user: string,
+  outlet: string,
+): { ref: string; at: number; state: string }[] {
+  return JSON.parse(sessionStorage.getItem('hotelqr.pdf.' + user + '.' + outlet) ?? '[]');
 }

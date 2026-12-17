@@ -10,6 +10,7 @@ import { SettingsPage } from './settings.js';
 import { integrationValues } from './integration-values.js';
 import type { Property, FinancialArchive } from './types.js';
 export const managementPages = {
+  information: ['Settings','Hotel Information','Manage the details guests see and the business identity used for invoices.'],
   general: [
     'Settings',
     'General Settings',
@@ -47,6 +48,7 @@ export function AdminSettingsWorkspace({
 }) {
   const client = useQueryClient();
   const ownsDraft = [
+    'information',
     'general',
     'currencies',
     'allergens',
@@ -105,7 +107,9 @@ export function AdminSettingsWorkspace({
         client.invalidateQueries({ queryKey: ['admin-integration', propertyId] }),
         client.invalidateQueries({ queryKey: ['admin-firs-config', propertyId] }),
         client.invalidateQueries({ queryKey: ['owner-overview'] }),
-        ...(page === 'general'
+        client.invalidateQueries({queryKey:['hotel-information',propertyId]}),
+        ...(page==='information' ? [client.invalidateQueries({queryKey:['brand-settings',propertyId]}),client.invalidateQueries({queryKey:['receipt-printing',propertyId]}),client.invalidateQueries({queryKey:['receipt-print-preview',propertyId]})] : []),
+        ...(page === 'general' || page === 'information'
           ? [client.invalidateQueries({ queryKey: ['public-hotel-brand'] })]
           : []),
       ]);
@@ -143,7 +147,7 @@ export function AdminSettingsWorkspace({
     metadata = managementPages[page];
   return (
     <div
-      className={`owner-page admin-workspace${page === 'general' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ownsDraft ? ' policy-settings-page' : ''}`}
+      className={`owner-page admin-workspace${page === 'general' || page === 'information' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ownsDraft ? ' policy-settings-page' : ''}`}
     >
       <header className="staff-page__header">
         <span className="staff-eyebrow">{metadata[0]}</span>

@@ -16,6 +16,7 @@ export interface RunnerItem {
   };
 }
 export interface RunnerTicket {
+  revision?: number;
   id: string;
   number: string;
   status: string;

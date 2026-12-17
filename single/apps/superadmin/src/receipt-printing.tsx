@@ -18,6 +18,7 @@ import {
   DEFAULT_RECEIPT_PRINT,
   RECEIPT_DESIGNS,
   RECEIPT_PAPERS,
+  receiptPrintWidthMm,
   ReceiptPrintSettingsSchema,
   type ReceiptDesign,
   type ReceiptPaper,
@@ -112,6 +113,7 @@ export function ReceiptPrintingPage({
   const dirty = Boolean(draft && !equal(draft.selected, draft.base));
   const conflict = Boolean(dirty && settings.data && draft?.revision !== settings.data.revision);
   const paper = RECEIPT_PAPERS[selected.paper];
+  const printWidthMm = receiptPrintWidthMm(selected.paper);
   const preview = useQuery({
     queryKey: [
       'receipt-print-preview',
@@ -412,7 +414,7 @@ export function ReceiptPrintingPage({
                 </div>
                 <p className="receipt-studio__help" id="receipt-margin-help">
                   {paper.thermal
-                    ? `${paper.widthMm - selected.thermalMarginMm * 2} mm of content width on a ${paper.widthMm} mm roll. Increase margins if your printer clips the edges.`
+                    ? `${printWidthMm - selected.thermalMarginMm * 2} mm of content width on a ${paper.widthMm} mm roll. Margins apply inside the ${printWidthMm} mm print area.`
                     : 'Sheet formats use balanced page margins. Roll margins are saved for 58, 76 and 80 mm printing.'}
                 </p>
                 <div className="receipt-studio__print-note">

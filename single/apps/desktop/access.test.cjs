@@ -1,0 +1,94 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { terminalAccess, browserTransfer } = require('./access.cjs');
+const base = 'https://staff.example.invalid/api/v1/';
+const login = 'auth/login',
+  terminal = 'staff/mobile/terminal';
+const session = { user: { id: 'clerk' }, accessToken: 'first' };
+const policy = { name: 'Till', printer: 'Windows', cash: true, outletId: 'test' };
+const request = (guard, path, body, token = 'first', status = 200) =>
+  guard.request(
+    new Request(base + path, { method: 'POST', headers: { authorization: 'Bearer ' + token } }),
+    () => Response.json(body, { status }),
+  );
+test('one-use browser challenge requires an outstanding request and matching state', async () => {
+  const transfer = browserTransfer();
+  let url;
+  const result = transfer.begin((fragment) => {
+    url = new URLSearchParams(fragment.slice(1));
+  });
+  await Promise.resolve();
+  const state = url.get('native_state');
+  const valid = 'hotelqr-native://signin?state=' + state + '&code=' + 'c'.repeat(64);
+  for (const wrong of [
+    valid.replace(state, '0'.repeat(64)),
+    valid + '&extra=x',
+    valid.replace('signin', 'attacker'),
+    valid.slice(0, -1),
+  ])
+    assert.equal(transfer.complete(wrong), false);
+  assert.equal(transfer.complete(valid), true);
+  assert.equal(transfer.complete(valid), false);
+  const { verifier, code } = await result;
+  assert.equal(code, 'c'.repeat(64));
+  assert.equal(createHash('sha256').update(verifier).digest('hex'), url.get('native_challenge'));
+  const cancel = transfer.begin(() => {});
+  transfer.cancel();
+  assert.equal(await cancel, null);
+});
+test('operator records require authentication, terminal approval and matching account', async () => {
+  const guard = terminalAccess(false);
+  const key = 'hotelqr.held.clerk.';
+  const get = (k = key, op = 'keys') => guard.storage(() => true, op, k);
+  assert.throws(() => get());
+  await request(guard, login, session);
+  assert.throws(() => get());
+  assert.equal((await request(guard, terminal, policy, 'other')).status, 403);
+  assert.throws(() => get());
+  await request(guard, terminal, policy);
+  assert.equal(get(), true);
+  assert.equal(get('hotelqr.delivery.clerk.outlet','write'), true);
+  assert.equal(guard.printer(), 'Windows');
+  for (const k of [
+    'hotelqr.held.',
+    'hotelqr.held.clerk2.',
+    'hotelqr.delivery.clerk2.outlet',
+    'hotelqr.mobile.draft.other',
+    'settings.name',
+    'jobs.clerk',
+  ])
+    assert.throws(() => get(k, 'write'));
+  await request(guard, 'auth/refresh', { accessToken: 'next' });
+  assert.equal((await request(guard, terminal, policy, 'next')).status, 200);
+  await request(guard, terminal, {}, 'next', 403);
+  assert.throws(() => get());
+});
+test('locking discards late approvals', async () => {
+  const guard = terminalAccess(false);
+  await request(guard, login, session);
+  const late = request(guard, terminal, policy);
+  guard.reset();
+  assert.equal((await late).status, 401);
+  assert.throws(() => guard.operator());
+});
+test('kitchen and bar can only read and update their own approved offline queue', async () => {
+  const guard = terminalAccess(false);
+  const key = 'hotelqr.kds.offline-actions.v1.clerk';
+  const records = new Map();
+  const store = (op, k, v) => (op === 'read' ? records.get(k) : records.set(k, v));
+  const read = () => guard.storage(store, 'read', key);
+  assert.throws(read);
+  await request(guard, login, session);
+  assert.throws(read);
+  await request(guard, terminal, policy);
+  guard.storage(store, 'write', key, '[]');
+  assert.equal(read(), '[]');
+  assert.throws(() => guard.storage(store, 'keys', key));
+  for (const other of [key + '2', key + '.other', key.replace('v1', 'v2')]) {
+    assert.throws(() => guard.storage(store, 'read', other));
+    assert.throws(() => guard.storage(store, 'write', other, '[]'));
+  }
+  guard.reset();
+  assert.throws(read);
+});

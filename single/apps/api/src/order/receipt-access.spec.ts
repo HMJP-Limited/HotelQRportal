@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { receiptStaffName } from './document-data.js';
 import { OrderService } from './order.service.js';
 import { OrderController } from './order.controller.js';
 import { buildReceiptPdf } from './receipt-pdf.js';
@@ -299,4 +300,48 @@ describe('receipt snapshot and issuance access', () => {
     await controller.getReceiptPdf({ id: 'guest-1' } as never, 'order-1', reply as never);
     expect(service.getReceiptPdf).toHaveBeenCalledWith('order-1', 'guest-1', undefined);
   });
+});
+
+it('attributes split payments to the latest collector, falling back to the order taker only when needed', async () => {
+  const db = {
+    auditLog: {
+      findMany: vi.fn().mockResolvedValue([{ actorId: 'cashier', after: { paymentId: 'p' } }]),
+    },
+    user: {
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'waiter', name: 'Order Taker' },
+        { id: 'cashier', name: 'Pos User' },
+        { id: 'cash', name: 'Cash User' },
+      ]),
+    },
+  };
+  const order = {
+    id: 'a',
+    propertyId: 'hotel',
+    createdByStaff: 'waiter',
+    payments: [
+      {
+        provider: 'hotel_manual',
+        id: 'p',
+        paidAt: new Date(100),
+        status: 'captured',
+        amountMinor: 100,
+      },
+    ],
+    cashCollections: [{ amountMinor: 100, collectorId: 'cash', collectedAt: new Date(50) }],
+  };
+  const read = () => receiptStaffName(db as never, order as never);
+  expect(await read()).toBe('POS USER');
+  expect(db.auditLog.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ propertyId: 'hotel', targetId: 'a', actorType: 'staff' }),
+    }),
+  );
+  order.cashCollections[0]!.collectedAt = new Date(200);
+  expect(await read()).toBe('CASH USER');
+  order.payments = [];
+  order.cashCollections = [];
+  expect(await read()).toBe('ORDER TAKER');
+  order.createdByStaff = '';
+  expect(await read()).toBeUndefined();
 });

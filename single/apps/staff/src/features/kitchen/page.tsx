@@ -33,7 +33,8 @@ import {
 } from '../../lib/offline-queue.js';
 import { createRequestId } from '../../lib/request-id.js';
 import { KitchenActionDialog } from './dialog.js';
-import { KitchenPrintSheet, KitchenTicket } from './ticket.js';
+import {printPosOrder} from '../assisted-orders/order-document.js';
+import { KitchenTicket } from './ticket.js';
 import {
   ageMinutes,
   duration,
@@ -84,13 +85,7 @@ export function KitchenPage() {
   const [controlsOpen, setControlsOpen] = useState(false),
     [overrideDaypart, setOverrideDaypart] = useState('dinner');
   const [prompt, setPrompt] = useState<KitchenPrompt | null>(null),
-    [notice, setNotice] = useState(''),
-    [printTicket, setPrintTicket] = useState<Ticket | null>(null);
-  useEffect(() => {
-    const done = () => setPrintTicket(null);
-    window.addEventListener('afterprint', done);
-    return () => window.removeEventListener('afterprint', done);
-  }, []);
+    [notice, setNotice] = useState('');
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
@@ -785,9 +780,9 @@ export function KitchenPage() {
                                 canSupport={canSupport}
                                 run={run}
                                 prompt={setPrompt}
-                                print={() => {
-                                  setPrintTicket(ticket);
-                                  requestAnimationFrame(() => window.print());
+                                print={async () => {
+                                  const kinds=new Set(items.map(i=>i.outletMenuItem.kitchenStation==='bar'?'bot':'kot'));
+                                  for(const kind of kinds)try{setNotice(await printPosOrder(outletId,ticket.id,'document='+kind))}catch(e){setNotice(e instanceof Error?e.message:'Could not prepare ticket');break}
                                 }}
                               />
                             ))}
@@ -830,12 +825,6 @@ export function KitchenPage() {
             )
           }
           run={(command) => action.mutateAsync(command)}
-        />
-      )}
-      {printTicket && (
-        <KitchenPrintSheet
-          ticket={printTicket}
-          outlet={selected ? outletName(selected) : 'Kitchen'}
         />
       )}
     </main>

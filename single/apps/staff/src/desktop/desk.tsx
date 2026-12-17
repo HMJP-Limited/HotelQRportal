@@ -164,7 +164,9 @@ export function Desk(p: Props) {
   }, []);
   const { menu, lines, quote, busy } = p;
   const prefix = 'hotelqr.held.' + p.user + '.';
-  const [held, setHeld] = useState(() => pos!.keys(prefix));
+  const [held, setHeld] = useState(
+    () => pos?.keys(prefix) ?? Object.keys(sessionStorage).filter((key) => key.startsWith(prefix)),
+  );
   const favKey = 'hotelqr.favourites.' + p.user;
   const [favs, save] = useState<string[]>(() => JSON.parse(vault.getItem(favKey) ?? '[]'));
   const currency = menu?.currency ?? 'NGN';
@@ -334,7 +336,8 @@ export function Desk(p: Props) {
                 );
                 if (signed) {
                   reset();
-                  if (pos?.practice) return warn('Choose a sample destination in Practice.');
+                  if (pos?.practice || p.user === 'practice')
+                    return warn('Choose a sample destination in Practice.');
                   if (lines.length || locked)
                     return warn('Hold this order before scanning a new destination.');
                   window.dispatchEvent(

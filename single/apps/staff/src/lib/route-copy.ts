@@ -1,3 +1,4 @@
+import { labels } from './shared-labels';
 export type StaffLocale = 'en' | 'pcm' | 'fr' | 'ar';
 
 const pcm: Record<string, string> = {
@@ -446,9 +447,12 @@ const fr: Record<string, string> = {
 };
 
 export function translateRouteText(value: string, locale: StaffLocale) {
-  if (locale === 'en' || locale === 'ar') return value;
+  if (locale === 'en') return value;
+  if (Object.hasOwn(labels, value))
+    return labels[value]![locale === 'pcm' ? 0 : locale === 'fr' ? 1 : 2];
+  if (locale === 'ar') return value;
   const dictionary = locale === 'fr' ? fr : pcm;
-  const exact = dictionary[value];
+  const exact = Object.hasOwn(dictionary, value) ? dictionary[value] : undefined;
   if (exact) return exact;
   if (value.startsWith('Welcome, '))
     return `${locale === 'fr' ? 'Bienvenue' : 'Welcome'}, ${value.slice(9)}`;

@@ -375,6 +375,59 @@ try {
     );
     assert.equal(names.includes('confirm_collection'), role === 'cashier', role);
     assert.equal(names.includes('apply_check_split'), role === 'cashier', role);
+    assert.deepEqual((await tool(token, 'get_my_scope', {})).tools, [...names].sort());
+    await tool(token, 'get_hotel_information', {});
+    assert.equal(names.includes('get_folio_pdf'), false);
+    assert.equal(
+      names.includes('get_kitchen_ticket'),
+      ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role),
+    );
+    assert.equal(
+      names.includes('get_bar_ticket'),
+      ['bar', 'manager', 'property_admin', 'group_admin'].includes(role),
+    );
+    const sales = [
+      'waiter',
+      'front_desk',
+      'cashier',
+      'manager',
+      'property_admin',
+      'group_admin',
+    ].includes(role);
+    assert.equal(names.includes('get_order_document'), sales);
+    assert.equal(names.includes('mark_incoming_order_seen'), sales);
+    await denied(token, 'get_order_document', {
+      outletId: one.id,
+      orderId: otherHotel.id,
+      document: 'check',
+    });
+    await denied(token, 'mark_incoming_order_seen', {
+      outletId: two.id,
+      orderId: otherOutlet.id,
+      idempotencyKey: uuid(),
+    });
+    for (const [name, allowed] of Object.entries({
+      list_my_orders: sales,
+      list_incoming_orders: sales,
+      get_my_daily_summary: sales,
+      get_my_activity: role !== 'accountant',
+      get_outlet_daily_summary: ['manager', 'accountant', 'property_admin', 'group_admin'].includes(
+        role,
+      ),
+    })) {
+      assert.equal(names.includes(name), allowed, role + ' ' + name);
+      await denied(token, name, { outletId: two.id });
+      if (!allowed) {
+        await denied(token, name, { outletId: one.id });
+        continue;
+      }
+      const result = await tool(token, name, { outletId: one.id });
+      assert.ok(result && !result.outlets && !result.bills, role + ' ' + name);
+      if (name === 'get_my_activity') await tool(token, name, { outletId: one.id, period: 'week' });
+      if (name === 'get_my_daily_summary') assert.equal(result.scope, 'mine');
+      if (name === 'get_outlet_daily_summary') assert.equal(result.scope, 'outlet');
+    }
+    console.log('PASS', role, names.length, 'tools, positive and negative scopes');
     if (role === 'accountant') {
       assert.ok(names.includes('get_finance_summary'));
       await denied(token, 'list_orders', { outletId: one.id });
@@ -382,9 +435,11 @@ try {
         names.every((n) =>
           [
             'get_my_scope',
+            'get_hotel_information',
             'list_outlets',
             'get_command_status',
             'get_finance_summary',
+            'get_outlet_daily_summary',
             'submit_expense',
             'prepare_closeout',
             'list_business_days',
@@ -480,6 +535,15 @@ try {
     outletId: null,
     idempotencyKey: uuid(),
   };
+  const propertyOwner = (await connect(admin, groups.join(' '), null)).access_token;
+  const ownerTools = (await rpc(propertyOwner, 'tools/list')).result.tools;
+  const ownerNames = ownerTools.map((t) => t.name).sort();
+  assert.deepEqual((await tool(propertyOwner, 'get_my_scope', {})).tools, ownerNames);
+  assert.equal(new Set(ownerNames).size, ownerNames.length);
+  assert.ok(ownerNames.includes('get_folio_pdf'));
+  assert.ok(!ownerNames.includes('confirm_collection'));
+  assert.ok(ownerTools.every((t) => t.inputSchema.type === 'object'));
+  console.log('Property owner catalogue', JSON.stringify(ownerNames));
   const ownerGrant = (await connect(admin, 'identity staff_invitations', null)).access_token;
   const limitedOwner = (await connect(admin, 'identity', null)).access_token;
   for (const token of [...Object.values(tokens), limitedOwner]) {
@@ -746,6 +810,22 @@ try {
     include: { events: true },
   });
   assert.equal(actual.outletId, one.id);
+  const history = await tool(tokens.waiter, 'list_my_orders', {
+    outletId: one.id,
+    day: 'all',
+    q: actual.number,
+  });
+  assert.equal(history.orders[0].id, actual.id);
+  assert.equal(
+    (
+      await tool(tokens.manager, 'list_my_orders', {
+        outletId: one.id,
+        day: 'all',
+        q: actual.number,
+      })
+    ).total,
+    0,
+  );
   assert.ok(actual.events.some((e) => e.actorId === people.waiter.id && e.actorType === 'staff'));
   console.log(
     'Quoted and placed fixture order at approved outlet; recorded waiter attribution and declined reuse of the quote by another account.',
@@ -765,6 +845,17 @@ try {
       requestInit: { headers: bearer(tokens.manager) },
     }),
   );
+  const pdf = await live.callTool({
+    name: 'get_order_document',
+    arguments: { outletId: one.id, orderId: actual.id, document: 'check' },
+  });
+  assert.equal(pdf.content[0].type, 'resource');
+  assert.equal(
+    Buffer.from(pdf.content[0].resource.blob, 'base64').subarray(0, 4).toString(),
+    '%PDF',
+  );
+  console.log('Verified personal history isolation and guest check attachment.');
+
   assert.ok((await live.listTools()).tools.some((t) => t.name === 'get_shift_report'));
   assert.ok((await live.listPrompts()).prompts.some((p) => p.name === 'handover'));
   assert.ok((await live.readResource({ uri: 'hotelqr://staff/get_my_scope' })).contents.length);

@@ -10,6 +10,7 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  printProfiles PrintProfile[]
   integrationSecrets IntegrationSecret[]
   posDayRules PosDayRule[]
   staffReleases StaffRelease[]
@@ -2369,4 +2370,15 @@ model IntegrationSecret {
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   @@id([propertyId, service])
   @@map("integration_secrets")
+}
+
+model PrintProfile {
+  propertyId String
+  kind String
+  settings Json
+  revision Int @default(1)
+  changedAt DateTime @default(now()) @db.Timestamptz(6)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  @@id([propertyId,kind])
+  @@map("print_profiles")
 }

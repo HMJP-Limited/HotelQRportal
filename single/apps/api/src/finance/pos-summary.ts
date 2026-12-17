@@ -1,3 +1,4 @@
+import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';
 import {
   BadRequestException,
   Controller,
@@ -9,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, PrismaClient, type BusinessDay, type TillShift } from '@prisma/client';
 import { z } from 'zod';
+import sharp from 'sharp';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -25,7 +27,7 @@ const outletSelect = {
   id: true,
   propertyId: true,
   nameI18n: true,
-  property: { select: { name: true, timeZone: true, baseCurrency: true, receiptPrintPaper: true } },
+  property: { select: { name: true, timeZone: true, baseCurrency: true, receiptPrintPaper: true, receiptPrintDesign: true } },
 } satisfies Prisma.OutletSelect;
 type Site = Prisma.OutletGetPayload<{ select: typeof outletSelect }>;
 function label(o: Site) {
@@ -307,6 +309,7 @@ export async function seal(tx: Tx, day: BusinessDay, shift?: TillShift) {
 const params = z
   .object({
     site: z.string().uuid(),
+    print: z.literal('1').optional(),
     mode: z.enum(['mine', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     start: z.string().date().optional(),
     end: z.string().date().optional(),
@@ -362,6 +365,30 @@ export class SummaryController {
     const all = await this.sites(a),
       o = all.find((s) => s.id === q.site);
     if (!o) throw new ForbiddenException();
+    const report = await this.authorizedReport(a, q, all, o);
+    if (!q.print) return report;
+    // Keep artwork out of immutable accounting snapshots and MCP totals.
+    const asset = await this.db.brandAsset.findFirst({
+      where: { propertyId: o.propertyId, kind: 'logo', sizeBytes: { lte: 2_000_000 } },
+      select: { data: true },
+    });
+    let logo: string | undefined;
+    if (asset) {
+      try {
+        const image = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+          .resize({ width: 650, height: 240, fit: 'inside', withoutEnlargement: true })
+          .flatten({ background: 'white' })
+          .png().toBuffer();
+        logo = image.toString('base64');
+      } catch {
+        // Still issue a named statement when an uploaded logo cannot be decoded.
+      }
+    }
+    const style=profile(await profiles(this.db,o.propertyId),'summary');
+    await recordDocument(this.db,o.propertyId,a.id,'summary',o.id,false,'document.prepared');
+    return { ...(report as object),style,...(style.paper?{paper:style.paper}:{}), logo:style.logo?logo:undefined, design: o.property.receiptPrintDesign, preparedBy: a.name };
+  }
+  private async authorizedReport(a: StaffUserData, q: z.infer<typeof params>, all: Site[], o: Site) {
     const finance = can(a, o, leaders),
       scope = q.mode;
     if (scope === 'archive') {

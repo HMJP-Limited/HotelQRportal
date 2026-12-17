@@ -1,3 +1,5 @@
+import type {PrintStyle} from '@hotelqr/contracts';import type {OrderDocument} from '../order/receipt-pdf.js';
+import {receiptHeader,storedBrand} from '../common/hotel-identity.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -6,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import {
-  BrandIdentitySchema,
+
   CurrencyCodeSchema,
   ReceiptPreviewQuerySchema,
   ReceiptPrintSettingsSchema,
@@ -55,11 +57,6 @@ const stale = () =>
       message: 'Receipt printing settings changed. Reload the latest settings before saving again.',
     },
   });
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-
 /** Receipt-only settings, scope and sample generation. No print configuration is shared. */
 @Injectable()
 export class ReceiptPrintingService {
@@ -138,7 +135,7 @@ export class ReceiptPrintingService {
     });
   }
 
-  async preview(propertyId: string, input: ReceiptPreviewQuery, actor: StaffUserData) {
+  async preview(propertyId: string, input: ReceiptPreviewQuery, actor: StaffUserData,kind?:OrderDocument,style?:PrintStyle) {
     await this.authorize(propertyId, actor);
     const settings = ReceiptPreviewQuerySchema.parse(input);
     const property = await this.prisma.property.findUnique({
@@ -152,13 +149,7 @@ export class ReceiptPrintingService {
       },
     });
     if (!property) throw new NotFoundException('Hotel not found');
-    const identity = BrandIdentitySchema.safeParse({
-      displayName: property.name,
-      ...record(record(property.branding).brandKit),
-    });
-    const hotel = identity.success
-      ? identity.data
-      : BrandIdentitySchema.parse({ displayName: property.name });
+    const hotel = storedBrand(property).identity;
     let logo: Uint8Array | undefined;
     const asset = property.brandAssets[0];
     if (asset && asset.data.byteLength <= 2_000_000) {
@@ -205,15 +196,14 @@ export class ReceiptPrintingService {
       etaSeconds: 0,
       status: 'delivered',
     };
+    if(kind==='kot'||kind==='bot')receipt.order.items=[receipt.order.items[kind==='bot'?1:0]!];
     const bytes = await buildReceiptPdf(receipt, hotel.displayName, {
-      ...settings,
+      ...settings,kind,style,guestBill:kind==="check",
       synthetic: true,
+      staffName: 'Sample Cashier',
       vatRate: '0.075',
       hotel: {
-        address: hotel.address,
-        phone: hotel.phone,
-        email: hotel.email ?? undefined,
-        website: hotel.websiteUrl ?? undefined,
+        ...receiptHeader(property.branding, hotel),
         logo,
       },
       placedAt: '2026-12-01T10:15:00Z',
@@ -228,17 +218,17 @@ export class ReceiptPrintingService {
         {
           id: receipt.order.items[0]!.id,
           unitMinor: '250000',
-          modifiers: ['Grilled vegetables', 'Mild spice'],
-          notes: 'Sauce on the side',
+          modifiers: kind==='bot'?['No ice']:['Grilled vegetables', 'Mild spice'],
+          notes: kind==='bot'?'Serve chilled':'Sauce on the side',
         },
-        { id: receipt.order.items[1]!.id, unitMinor: '150000' },
+        { id: (receipt.order.items[1]??receipt.order.items[0])!.id, unitMinor: '150000' },
       ],
-      payments: [
+      payments: kind==='check'?[]:[
         {
           method: 'card',
           provider: 'sample-provider',
           reference: 'SAMPLE-NOT-A-REAL-TRANSACTION',
-          status: 'captured',
+          status: kind==='refund'?'refunded':'captured',refundedMinor:kind==='refund'?'750000':'0',
           amountMinor: '750000',
           currency: property.baseCurrency,
           paidAt: new Date('2026-12-01T10:16:00Z'),

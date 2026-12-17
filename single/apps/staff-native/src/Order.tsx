@@ -244,6 +244,10 @@ export function Order() {
   const { t } = useLanguage();
   const { client, o, online, dirty, setBasket, selectOutlet, refresh, initialValue } = useWork();
   const [details, configure] = useState(false);
+  type Held = { at: number; dest: string; method: string; cart: Line[] };
+  const held = (): Held[] =>
+    (client.read(o, 'held') ?? []).filter((v: Held) => Date.now() - v.at < 8 * 3600000);
+  const [holding, display] = useState(false);
   const [saved] = useState(() => client.read(o, 'draft'));
   const [unresolved, uncertain] = useState(() => !!client.read(o, 'placing'));
   const [dest, select] = useState<string>(initialValue ?? saved?.dest ?? 'pickup'),
@@ -277,6 +281,7 @@ export function Order() {
     [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt'));
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
+  const checks = useFeed(details && online ? '/staff/outlets/' + o.id + '/checks' : '', 15000);
   const { data: menu, status } = useFeed(orders + '/outlets/' + o.id);
   useEffect(() => {
     client.save(o, 'draft', cart.length ? { cart, dest, method } : null);
@@ -738,6 +743,94 @@ export function Order() {
                 <Text style={s.text}>Edit</Text>
               </Pressable>
             </View>
+            <View style={s.row}>
+              <Button
+                small
+                light
+                title="Hold order"
+                disabled={!cart.length || !!attempt || busy || unresolved || held().length >= 20}
+                onPress={() => {
+                  client.save(o, 'held', [...held(), { at: Date.now(), cart, dest, method }]);
+                  client.save(o, 'draft');
+                  update([]);
+                  select('pickup');
+                  pay('');
+                  who('');
+                }}
+              />
+              <Button
+                small
+                light
+                title={t('Held orders') + ' · ' + held().length}
+                onPress={() => display(true)}
+              />
+            </View>
+            {holding && (
+              <Sheet title="Held orders" close={() => display(false)}>
+                <Text style={s.small}>
+                  Saved for eight hours on this device for your account and outlet. Hold the current
+                  order before resuming another. Recheck prices and the destination.
+                </Text>
+                {held().map((h) => (
+                  <View key={h.at} style={s.card}>
+                    <Text style={s.h}>
+                      {dests.find((i) => i.id === h.dest)?.name ?? h.dest} ·{' '}
+                      {new Date(h.at).toLocaleTimeString()}
+                    </Text>
+                    {h.cart.map((line, i) => (
+                      <Text key={i} style={s.text}>
+                        {line.entry.quantity} × {line.name}
+                      </Text>
+                    ))}
+                    <View style={s.row}>
+                      <Button
+                        small
+                        title="Resume"
+                        disabled={!!cart.length || !!attempt || busy || unresolved}
+                        onPress={() => {
+                          const list = held();
+                          if (!list.some((row) => row.at === h.at))
+                            throw Error('This order has expired.');
+                          client.save(o, 'draft', { cart: h.cart, dest: h.dest, method: h.method });
+                          client.save(
+                            o,
+                            'held',
+                            list.filter((row) => row.at !== h.at),
+                          );
+                          update(h.cart);
+                          select(h.dest);
+                          pay(h.method);
+                          display(false);
+                        }}
+                      />
+                      <Button
+                        small
+                        light
+                        danger
+                        title="Discard"
+                        onPress={() =>
+                          Alert.alert('Discard this held order?', 'This cannot be undone.', [
+                            { text: 'Cancel' },
+                            {
+                              text: 'Discard',
+                              style: 'destructive',
+                              onPress: () => {
+                                client.save(
+                                  o,
+                                  'held',
+                                  held().filter((row) => row.at !== h.at),
+                                );
+                                display(false);
+                              },
+                            },
+                          ])
+                        }
+                      />
+                    </View>
+                  </View>
+                ))}
+              </Sheet>
+            )}
             {details && (
               <Sheet title="Order details" close={() => configure(false)}>
                 <Button
@@ -749,6 +842,32 @@ export function Order() {
                   }}
                 />
                 <Choice label="Serve at" items={dests} value={dest} set={select} />
+                {online && menu.tables.length > 0 && (
+                  <View style={s.card}>
+                    <Text style={s.cap}>Tables · open checks</Text>
+                    {checks.status}
+                    {checks.data && (
+                      <View style={s.row}>
+                        {dests
+                          .filter((d) => d.id.startsWith('table/'))
+                          .map((d) => {
+                            const active = checks.data.some(
+                              (r: any) => 'table/' + r.tableId === d.id,
+                            );
+                            return (
+                              <Button
+                                key={d.id}
+                                small
+                                light={dest !== d.id}
+                                title={d.name + (active ? ' · Open' : '')}
+                                onPress={() => select(d.id)}
+                              />
+                            );
+                          })}
+                      </View>
+                    )}
+                  </View>
+                )}
                 {method && !selected && (
                   <Text style={{ color: red }}>
                     Payment option unavailable. Select another method to continue.

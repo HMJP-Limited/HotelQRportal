@@ -1,3 +1,4 @@
+import { OfflineDeliveries } from './offline-deliveries.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -391,6 +392,16 @@ export function RunnerPage() {
           </p>
         </div>
       </section>
+      {canDeliver && user && outletId && (
+        <OfflineDeliveries
+          key={user.id + outletId}
+          outlet={outletId}
+          user={user.id}
+          tickets={tickets}
+          online={online}
+          done={() => void queue.refetch()}
+        />
+      )}
       {!online && (
         <p className="runner-feedback is-warning" role="status">
           <WifiOff aria-hidden="true" />

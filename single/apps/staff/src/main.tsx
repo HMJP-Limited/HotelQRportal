@@ -79,7 +79,11 @@ declare module '@tanstack/react-router' {
 }
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
-if (window.hotelPOS?.practice) {
+if (
+  window.hotelPOS?.practice ||
+  (!window.hotelPOS && location.pathname === '/' && location.search === '?practice=1')
+) {
+  document.documentElement.dataset.pos = 'true';
   void import('./desktop/practice.js').then(({ Practice }) => root.render(<Practice />));
 } else
   root.render(

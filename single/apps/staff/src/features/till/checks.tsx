@@ -1,3 +1,5 @@
+import {submitDocument,browserDocument} from '../assisted-orders/order-document.js';
+import {fetchPrintPdf} from '../../lib/api.js';
 import { pos } from '../../desktop/bridge.js';
 import { PrintOrder, PrintLookup } from '../assisted-orders/print-order.js';
 import { useState } from 'react';
@@ -224,11 +226,15 @@ export function TableChecks({
               className="ops-button"
               disabled={busy}
               onClick={async () => {
-                if (!pos) return window.print();
+
                 working(true);
                 say('');
                 try {
-                  say(await pos.tableBill());
+                  const op=currentUser()!.id;
+                  const {blob,name}=await fetchPrintPdf(base+'/'+current.id+'/print.pdf');
+                  if(!pos){browserDocument(blob,'combined.pdf',true);return}
+                  const ref=current.rounds[0]!.number;
+                  say(await submitDocument(blob,(name??'combined')+'-'+ref+'-'+current.rounds.length,outletId,op,ref,'combined'));
                 } catch {
                   say('Bill not confirmed. Check the receipt printer before retrying.');
                 } finally {

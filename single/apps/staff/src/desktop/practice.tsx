@@ -41,6 +41,20 @@ export function Practice() {
     });
   }, [theme]);
   useEffect(() => {
+    if (!pos) {
+      set(
+        ['Jollof rice', 'Chicken', 'Soup', 'Salad', 'Juice', 'Water', 'Tea', 'Coffee'].map(
+          (name, index) => ({
+            id: 'practice-' + index,
+            name,
+            priceMinor: String([5000, 3500, 2000, 1100, 1200, 500, 700, 1100][index]! * 100),
+            allergenTags: [],
+            modifierGroups: [],
+          }),
+        ),
+      );
+      return;
+    }
     void fetch('/samples/items.json')
       .then((r) => r.json())
       .then(set)
@@ -66,19 +80,28 @@ export function Practice() {
         <strong>
           Practice{' '}
           <small className="pos-version" dir="ltr">
-            v{pos!.version}
+            {pos ? 'v' + pos.version : 'Training'}
           </small>
         </strong>
         <span>Sample prices · No live orders or payments</span>
-        <button className="pos-staff-sign-in" onClick={() => void pos!.staffSignIn()}>
-          Staff sign-in
+        <button
+          className="pos-staff-sign-in"
+          onClick={() => (pos ? void pos.staffSignIn() : location.assign('/'))}
+        >
+          {pos ? 'Staff sign-in' : 'Leave practice'}
         </button>
         <select aria-label="Theme" value={theme} onChange={(e) => apply(e.target.value)}>
           <option value="heritage_desk">Heritage</option>
           <option value="slate_operations">Slate</option>
           <option value="graphite_night">Graphite</option>
         </select>
-        <button onClick={() => void pos!.fullscreen()}>Full screen</button>
+        <button
+          onClick={() =>
+            pos ? void pos.fullscreen() : void document.documentElement.requestFullscreen()
+          }
+        >
+          Full screen
+        </button>
       </header>
       <Desk
         user="practice"

@@ -240,6 +240,7 @@ export class AuthController {
       nativeTransfer: true,
       androidPasskeys: this.modernAuth.capabilities().androidPasskeys,
       ...(await this.ssoService.status()),
+      hotelName: (await this.authBranding.read()).hotelName,
       theme: await this.authThemes.publicTheme(),
     };
   }

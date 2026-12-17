@@ -1,3 +1,4 @@
+import { MyWork } from './MyWork';
 import { Tools } from './PrintCentre';
 import React from 'react';
 import { NativeModules, Pressable, Text, View } from 'react-native';
@@ -126,9 +127,10 @@ export function Shift() {
           ))}
         </Pressable>
       )}
+      <MyWork key={o.id} />
       <Tools />
       {cashier && bills.status}
-      {(orders || kds) && (
+      {(orders || kds || access.has('runner')) && (
         <View style={s.card}>
           <View style={s.row}>
             <Text style={[s.cap, s.fill]}>{t('Sync & equipment')}</Text>
@@ -138,6 +140,21 @@ export function Shift() {
             {t('Last confirmed here')} ·{' '}
             {last ? new Date(last).toLocaleString() : t('No confirmations yet')}
           </Text>
+          {!!client.read(o, 'print-results')?.length && (
+            <Text style={s.small}>
+              Pending print reports · {client.read(o, 'print-results').length}. Sync sends status
+              only.
+            </Text>
+          )}
+          {!!pending.length && (
+            <Text style={s.small}>
+              Orders · {orders ? client.jobs(o).length : 0} Kitchen ·{' '}
+              {kds ? client.records(o, 'kds:').length : 0} Delivery ·{' '}
+              {access.pages.some((p) => p.to === '/runner')
+                ? client.records(o, 'delivery:').length
+                : 0}
+            </Text>
+          )}
           {!!failures && (
             <Text accessibilityRole="alert" style={[s.text, { color: red }]}>
               {failures} · {t('Needs review')}

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { NativeModules, Text, View, Image } from 'react-native';
 import { Printer, ChartColumn, BookOpen } from 'lucide-react-native';
-import { Button, Field, Choice, Sheet, s, useWork, green, money, pretty } from './ui';
+import { Button, Field, Choice, Sheet, s, useWork, useFeed, green, money, pretty } from './ui';
 import {
   dataUrl,
   documents,
+  additional,
+  type Extra,
   forcedA4,
   kinds,
   sheets,
@@ -97,7 +99,7 @@ function Diagnostics() {
   if (!printer) return null;
   const allowed = kinds(access);
   const routes: Route[] = [];
-  if (allowed.includes('sales')) routes.push('receipt');
+  if (allowed.includes('sales') || access.has('runner')) routes.push('receipt');
   if (allowed.includes('kot')) routes.push('kitchen');
   if (allowed.includes('bot')) routes.push('bar');
   return (
@@ -133,17 +135,105 @@ function Diagnostics() {
     </>
   );
 }
+function Records({ available }: { available: Extra[] }) {
+  const { client, o, online } = useWork();
+  const [chosen, pick] = useState<Extra>(),
+    [input, edit] = useState(''),
+    [query, search] = useState(''),
+    [preview, show] = useState('');
+  const kind = chosen && available.includes(chosen) ? chosen : available[0];
+  const base = '/staff/mobile/printing/' + o.id + '/records/' + kind;
+  const { data, status } = useFeed(kind ? base + '?q=' + encodeURIComponent(query) : '');
+  if (!kind) return <Text style={s.small}>No delivery or stock slips available.</Text>;
+  return (
+    <>
+      <Choice
+        label="Document"
+        items={available.map((id) => ({ id, name: additional[id] }))}
+        value={kind}
+        set={(v) => {
+          pick(v as Extra);
+          edit('');
+          search('');
+        }}
+      />
+      <Field
+        label="Order number or stock reference"
+        maxLength={80}
+        value={input}
+        onChangeText={edit}
+      />
+      <View style={s.row}>
+        <Button small title="Search" onPress={() => search(input.trim())} />
+        <Button
+          small
+          light
+          title="Clear"
+          onPress={() => {
+            edit('');
+            search('');
+          }}
+        />
+      </View>
+      {status}
+      <Text style={s.small}>Up to 50 recent records · {o.nameI18n.en}</Text>
+      {data?.length === 0 && <Text style={s.text}>No matching records.</Text>}
+      {data?.map((row: any) => {
+        const path = base + '/' + row.id + '/pdf';
+        return (
+          <View style={s.card} key={row.id}>
+            <Text style={s.h}>{row.title}</Text>
+            <Text style={s.small}>{new Date(row.at).toLocaleString()}</Text>
+            <View style={s.row}>
+              <Button
+                small
+                light
+                disabled={!online}
+                title="Preview"
+                onPress={async () => show(await client.pdf(path))}
+              />
+              <Button
+                small
+                light
+                disabled={!online}
+                title="Share PDF"
+                onPress={() => client.document(path, true)}
+              />
+              <Button
+                small
+                disabled={!online}
+                title="Print"
+                onPress={() =>
+                  client.print(o, () => client.extra(o, kind, row.id, path + '?print=1'))
+                }
+              />
+            </View>
+          </View>
+        );
+      })}
+      {!!preview && <Preview uri={preview} close={() => show('')} />}
+    </>
+  );
+}
 function Centre({ initial, close }: { initial: string; close: () => void }) {
   const { client, o, access, online } = useWork();
   const allowed = kinds(access);
+  const policy = useFeed('/staff/mobile/printing/' + o.id, 30000);
+  const styles: { kind: string; paper: string; copies: number }[] = policy.data?.documents ?? [];
+  const available = styles
+    .map((v) => v.kind)
+    .filter((k) =>
+      ['room', 'dispatch', 'receive', 'transfer', 'count', 'waste'].includes(k),
+    ) as Extra[];
   const [kind, pick] = useState<Kind>(allowed[0]!);
   const [paper, size] = useState('default'),
     [ref, enter] = useState(initial),
     [preview, show] = useState(''),
     [copy, mark] = useState(false),
-    [tab, select] = useState('Document');
+    [tab, select] = useState(allowed.length ? 'Document' : 'Slips');
   const [busy, wait] = useState(false);
   const fixed = forcedA4(kind);
+  const preset = styles.find((r) => r.kind === kind);
   const output = async (mode: Output) => {
     wait(true);
     const opts = { paper: paper === 'default' ? '' : paper, forceCopy: copy };
@@ -158,7 +248,9 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
     }
   };
   const disabled = !online || !ref.trim() || busy;
-  const history = client.history(o).filter((j) => allowed.includes(j.kind));
+  const history = client
+    .history(o)
+    .filter((j) => allowed.includes(j.kind as Kind) || styles.some((d) => d.kind === j.kind));
   return (
     <Sheet
       title="Print centre"
@@ -168,7 +260,13 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
     >
       <Text style={s.cap}>{o.nameI18n.en}</Text>
       <View style={s.row}>
-        {['Document', 'History', 'Printers'].map((t) => (
+        {[
+          ...(allowed.length ? ['Document'] : []),
+          ...(available.length || !allowed.length ? ['Slips'] : []),
+          'History',
+          'Printers',
+          'Policy',
+        ].map((t) => (
           <Button
             small
             key={t}
@@ -179,7 +277,43 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
           />
         ))}
       </View>
-      {tab === 'Document' ? (
+      {tab === 'Slips' ? (
+        <>
+          {policy.status}
+          <Records available={available} />
+        </>
+      ) : tab === 'Policy' ? (
+        <>
+          {policy.status}
+          {policy.data && (
+            <>
+              <Text style={s.h}>
+                QR Admin · {policy.data.paper} · {policy.data.margin} mm margin
+              </Text>
+              <Text style={s.text}>
+                Automatic ·{' '}
+                {Object.entries(policy.data.automatic)
+                  .map(([k, v]) => pretty(k) + ' ' + (v ? 'on' : 'off'))
+                  .join(' · ')}
+              </Text>
+              <Text style={s.small}>
+                Automatic receipts also require this device’s receipt switch. Kitchen and bar queues
+                run on the server.
+              </Text>
+              {styles.map((d) => (
+                <View key={d.kind} style={s.card}>
+                  <Text style={s.text}>
+                    {documents[d.kind as Kind] ?? additional[d.kind as Extra]}
+                  </Text>
+                  <Text style={s.small}>
+                    {d.paper} · {d.copies} {d.copies === 1 ? 'copy' : 'copies'}
+                  </Text>
+                </View>
+              ))}
+            </>
+          )}
+        </>
+      ) : tab === 'Document' ? (
         <>
           <Field label="Order number" value={ref} onChangeText={enter} maxLength={100} />
           <Choice
@@ -191,6 +325,12 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
               size('default');
             }}
           />
+          {preset && (
+            <Text style={s.small}>
+              Hotel default · {preset.paper} · {preset.copies}{' '}
+              {preset.copies === 1 ? 'copy' : 'copies'}
+            </Text>
+          )}
           {fixed ? (
             <Text style={s.text}>A4 · Share PDF or use system printing</Text>
           ) : (
@@ -253,11 +393,19 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
             Last 50 jobs for your account at this outlet on this device. Check the paper to confirm
             delivery.
           </Text>
+          {!!client.read(o, 'print-results')?.length && (
+            <Button
+              small
+              disabled={!online}
+              title="Sync print status"
+              onPress={() => client.flushResults(o)}
+            />
+          )}
           {!history.length && <Text style={s.text}>No recent print jobs.</Text>}
           {history.map((j) => (
             <View key={j.id} style={s.card}>
               <Text style={s.text}>
-                {documents[j.kind]} · {j.ref}
+                {documents[j.kind as Kind] ?? additional[j.kind as Extra]} · {j.ref}
               </Text>
               <Text style={s.small}>
                 {new Date(j.at).toLocaleString()} · {j.route}
@@ -266,18 +414,22 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
                 {j.state}
                 {j.reason ? ' · ' + j.reason : ''}
               </Text>
-              <Button
-                small
-                light
-                title="Prepare marked copy"
-                onPress={() => {
-                  pick(j.kind);
-                  enter(j.ref);
-                  mark(true);
-                  size('default');
-                  select('Document');
-                }}
-              />
+              {allowed.includes(j.kind as Kind) ? (
+                <Button
+                  small
+                  light
+                  title="Prepare marked copy"
+                  onPress={() => {
+                    pick(j.kind as Kind);
+                    enter(j.ref);
+                    mark(true);
+                    size('default');
+                    select('Document');
+                  }}
+                />
+              ) : (
+                <Text style={s.small}>Reopen the original record to print a marked copy.</Text>
+              )}
             </View>
           ))}
         </>
@@ -297,12 +449,38 @@ type Site = {
   zone: string;
   archive: { id: string; kind: string; createdAt: string }[];
 };
-function Summary({ site, close }: { site: Site; close: () => void }) {
+export function FinalShift({ id, variance }: { id: string; variance: string }) {
+  const { client, o } = useWork();
+  const { data, status } = useFeed('/staff/pos-summary/options');
+  const site: Site | undefined = data?.find((v: Site) => v.id === o.id);
+  const [view, set] = useState(false);
+  const finish = () => client.close();
+  if (view && site) return <Summary site={site} final={id} close={finish} />;
+  return (
+    <Sheet title="Till closed" close={finish}>
+      <Text style={s.h}>Variance {variance}</Text>
+      {status}
+      <Text style={s.text}>
+        Review the final shift report before signing out. You can reopen it from Daily summary.
+      </Text>
+      {site &&
+        (site.archive.some((r) => r.id === id) ? (
+          <Button title="Final shift report" onPress={() => set(true)} />
+        ) : (
+          <Text style={s.small}>
+            Final report unavailable. Check closed shifts in Daily summary.
+          </Text>
+        ))}
+      <Button light title="Sign out" onPress={finish} />
+    </Sheet>
+  );
+}
+function Summary({ site, close, final }: { site: Site; close: () => void; final?: string }) {
   const { client, o, online } = useWork();
-  const [mode, choose] = useState('mine'),
+  const [mode, choose] = useState(final ? 'archive' : 'mine'),
     [start, from] = useState(site.today),
     [end, to] = useState(site.today),
-    [id, pick] = useState(site.archive[0]?.id ?? '');
+    [id, pick] = useState(final ?? site.archive[0]?.id ?? '');
   const [report, set] = useState<Report>(),
     [busy, wait] = useState(false),
     [preview, show] = useState('');
@@ -325,7 +503,7 @@ function Summary({ site, close }: { site: Site; close: () => void }) {
     wait(true);
     try {
       const r = await client.api(
-        '/staff/pos-summary?site=' +
+        '/staff/pos-summary?print=1&site=' +
           o.id +
           '&mode=' +
           mode +
@@ -344,17 +522,25 @@ function Summary({ site, close }: { site: Site; close: () => void }) {
     const uri =
       format === 'xlsx'
         ? dataUrl(await sheet(r), 'xlsx')
-        : dataUrl(await documentPdf(r, format !== 'print', format === 'print' ? r.paper : 'a4'));
+        : dataUrl(
+            await documentPdf(r, true, format === 'print' || format === 'preview' ? r.paper : 'a4'),
+          );
     if (client.closed || Date.now() >= client.deadline) throw Error('Sign in again');
     if (format === 'preview') show(uri);
     else if (format === 'print')
       await client.print(o, () =>
-        client.output(uri, false, 'pdf', 'receipt', sheets.includes(r.paper)),
+        client.extra(
+          o,
+          'summary',
+          mode === 'archive' ? id : mode + '-' + start + '-' + end,
+          uri,
+          sheets.includes(r.paper),
+        ),
       );
     else await client.output(uri, true, format);
   };
   return (
-    <Sheet title="Daily summary" close={close}>
+    <Sheet title={final ? 'Final shift · Close to sign out' : 'Daily summary'} close={close}>
       <Text style={s.cap}>
         {o.nameI18n.en} · {site.zone}
       </Text>
@@ -363,14 +549,14 @@ function Summary({ site, close }: { site: Site; close: () => void }) {
           <Text style={s.text}>Preparing report…</Text>
         ) : (
           <>
-            <Choice label="Scope" items={modes} value={mode} set={choose} />
+            {!final && <Choice label="Scope" items={modes} value={mode} set={choose} />}
             {dated && (
               <>
                 <Field label="From · YYYY-MM-DD" value={start} onChangeText={from} />
                 <Field label="Through · YYYY-MM-DD" value={end} onChangeText={to} />
               </>
             )}
-            {mode === 'archive' && (
+            {!final && mode === 'archive' && (
               <Choice
                 label="Final report"
                 items={site.archive.map((a) => ({
@@ -444,7 +630,7 @@ export function Tools({ initial = '', compact = false }: { initial?: string; com
     access.pages.some((p) => p.to === '/assisted-orders') || access.has('accountant');
   return (
     <View style={s.row}>
-      {!!kinds(access).length && (
+      {(!!kinds(access).length || access.has('runner')) && (
         <Button
           flex
           small

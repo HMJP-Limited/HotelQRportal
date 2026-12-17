@@ -45,6 +45,27 @@ class HotelPackage: ReactPackage {
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
+  private var tonePlayer:android.media.MediaPlayer?=null
+  @ReactMethod fun playTone(index:Int) {
+    if(index !in 1..20) return
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+      tonePlayer?.release()
+      val player=android.media.MediaPlayer()
+      tonePlayer=player
+      try {
+        player.setAudioAttributes(android.media.AudioAttributes.Builder()
+          .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT)
+          .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+        ctx.assets.openFd("tones/$index.wav").use { file->
+          player.setDataSource(file.fileDescriptor,file.startOffset,file.length)
+        }
+        player.setOnPreparedListener { if(tonePlayer===it) it.start() }
+        player.setOnCompletionListener { if(tonePlayer===it){tonePlayer=null;it.release()} }
+        player.setOnErrorListener { p,_,_-> if(tonePlayer===p){tonePlayer=null;p.release()};true }
+        player.prepareAsync()
+      } catch(_:Exception){player.release();tonePlayer=null}
+    }
+  }
   private fun profile(role:String) = ctx.getSharedPreferences(
     if(role=="bar" || role=="kitchen") "staff.printers."+role else "staff.printers",Context.MODE_PRIVATE)
   @ReactMethod fun rollWidth(role:String,promise:Promise) {
@@ -82,8 +103,9 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       val prefs=profile(role)
       val paper=when(prefs.getInt("width",384)){512->76;576->80;else->58}
       val model=if(prefs.getBoolean("xp80",false)) "Xprinter XP-80" else "ESC/POS"
+      val dots=prefs.getInt("dots",prefs.getInt("width",384))
       val mode=if(prefs.getBoolean("silent",false)) "Silent" else "Confirm"
-      promise.resolve(if(target.isEmpty()) state else "$state · $model · $paper mm · $mode")
+      promise.resolve(if(target.isEmpty()) state else "$state · $model · $paper mm · $dots dots · $mode")
     }
   }
   @Suppress("DEPRECATION")
@@ -185,8 +207,24 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
     }
     if(address.isNotEmpty()){
+      val maxDots=prefs.getInt("width",384)
+      val currentDots=prefs.getInt("dots",maxDots)
+      entries.add("Calibrate printable width · $currentDots dots" to {
+        val widths=listOf(maxDots,maxDots-16,maxDots-32,maxDots-64).distinct()
+        AlertDialog.Builder(a).setTitle("Printable area · roll unchanged")
+          .setItems(widths.map{"$it dots · "+(it/8.0)+" mm"}.toTypedArray()){_,n->
+            prefs.edit().putInt("dots",widths[n]).apply()
+            toast("Print a test ticket. Both edges should be visible.")
+          }.show()
+      })
       entries.add("Print test ticket" to { worker.execute {
-        runCatching{ connect(address){send->send("\u001b@HotelQR Staff\nPrinter test\n\n\n".toByteArray())} }
+        runCatching{ connect(address){send->send("\u001b@HotelQR Staff\nPrinter test - $currentDots dots\n".toByteArray())
+            val columns=currentDots/8
+            val guide=ByteArray(8+columns*24)
+            byteArrayOf(29,118,48,0,columns.toByte(),0,24,0).copyInto(guide)
+            for(row in 0 until 24) for(col in 0 until columns) if(row<2||row>=22||col==0||col==columns-1||col%10==0) guide[8+row*columns+col]=(-1).toByte()
+            send(guide)
+            send("\nCheck left and right edges\n\n\n".toByteArray())} }
           .onSuccess{toast("Test sent")}.onFailure{toast("Check the printer connection")}
       }; Unit })
       entries.add((if(prefs.getBoolean("silent",false)) "Ask before printing" else "Enable silent printing") to {
@@ -204,7 +242,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val prefs=profile(role)
     AlertDialog.Builder(a).setTitle("ESC/POS raster width")
       .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots","Xprinter XP-80 · 80 mm · 576 dots")){_,i->
-        prefs.edit().putString("address",to).putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
+        prefs.edit().putString("address",to).remove("dots").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
         toast("Printer saved. Print a test from Printer settings.")
       }.show()
   }
@@ -360,11 +398,14 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         try{
           temp.writeBytes(Base64.decode(pdf.substringAfter(','),Base64.DEFAULT))
           PdfRenderer(ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY)).use{doc->
-            val w=width
+            val w=prefs.getInt("dots",width).coerceIn(320,width)
             // Check every page before opening the printer, including long multi-page jobs.
             val mm=when(width){384->58;512->76;576->80;else->error("Unsupported width")}
             for(i in 0 until doc.pageCount) doc.openPage(i).use { page ->
-              if(kotlin.math.abs(page.width*25.4/72-mm)>0.6)
+              val sourceMm=page.width*25.4/72
+              if(sourceMm>100){promise.resolve(false);return@execute}
+              val source=listOf(58,76,80).firstOrNull{kotlin.math.abs(sourceMm-it)<=0.6}
+              if(source==null || (source!=mm && !(mm==80 && source==76)))
                 throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
             }
             connect(address){write->
@@ -373,16 +414,19 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
                 require(h<=30000)
-                val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-                try{
-                  bmp.eraseColor(Color.WHITE)
-                  page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                  for(top in 0 until h step 128){
-                    val rows=minOf(128,h-top)
+                // Render a bounded strip, including on long receipts. Never allocate a full-roll bitmap.
+                for(top in 0 until h step 128){
+                  val rows=minOf(128,h-top)
+                  val bmp=Bitmap.createBitmap(w,rows,Bitmap.Config.ARGB_8888)
+                  try{
+                    bmp.eraseColor(Color.WHITE)
+                    val scale=w.toFloat()/page.width
+                    val transform=android.graphics.Matrix().apply { setScale(scale,scale);postTranslate(0f,-top.toFloat()) }
+                    page.render(bmp,null,transform,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                     val bytes=ByteArray(8+rows*w/8)
                     byteArrayOf(29,118,48,0,(w/8).toByte(),0,rows.toByte(),0).copyInto(bytes)
                     val pixels=IntArray(w*rows)
-                    bmp.getPixels(pixels,0,w,0,top,w,rows)
+                    bmp.getPixels(pixels,0,w,0,0,w,rows)
                     pixels.forEachIndexed{j,c->
                       if(Color.red(c)*3+Color.green(c)*6+Color.blue(c)<1650){
                         val k=8+j/8
@@ -390,8 +434,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                       }
                     }
                     write(bytes)
-                  }
-                }finally{bmp.recycle()}
+                  }finally{bmp.recycle()}
+                }
               }
               write(byteArrayOf(10,10,10,29,86,65,3))
             }

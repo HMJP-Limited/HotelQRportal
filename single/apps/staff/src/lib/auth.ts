@@ -61,7 +61,17 @@ export function clearSession() {
   // Unsent table orders belong to the current sign-in only.
   for (let i = sessionStorage.length - 1; i >= 0; i--) {
     const key = sessionStorage.key(i);
-    if (key?.startsWith('hotelqr.mobile.draft.')) sessionStorage.removeItem(key);
+    if (
+      key &&
+      [
+        'hotelqr.mobile.draft.',
+        'hotelqr.held.',
+        'hotelqr.pdf.',
+        'hotelqr.delivery.',
+        'hotelqr.favourites.',
+      ].some((prefix) => key.startsWith(prefix))
+    )
+      sessionStorage.removeItem(key);
   }
   sessionStorage.removeItem(accessKey);
   identityStore().removeItem(userKey);

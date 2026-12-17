@@ -87,6 +87,43 @@ const context: ReceiptPrintContext = {
 };
 
 describe('receipt printing', () => {
+  it('shows a centered logo in place of the name and the staff member before payment time', async () => {
+    const logo = await sharp({
+      create: { width: 600, height: 200, channels: 3, background: 'black' },
+    })
+      .png()
+      .toBuffer();
+    const images = vi.spyOn(PDFPage.prototype, 'drawImage');
+    const words = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      await buildReceiptPdf(sample, 'Duplicate Name', {
+        ...context,
+        kind: 'sales',
+        paper: '80mm',
+        staffName: 'Grace Okafor',
+        hotel: { ...context.hotel, logo },
+      });
+      const calls = words.mock.calls.map(([text]) => text);
+      expect(calls).not.toContain('Duplicate Name');
+      expect(calls).toContain('SALES RECEIPT');
+      expect(calls).toContain(sample.order.number);
+      expect(calls.slice(calls.indexOf('Staff'), calls.indexOf('Payment time') + 1)).toEqual([
+        'Staff',
+        'GRACE OKAFOR',
+        'Payment time',
+      ]);
+      const image = images.mock.calls[0]![1]!;
+      const center = image.x! + image.width! / 2;
+      expect(image.width).toBeGreaterThan(120);
+      const email = words.mock.calls.find(([text]) => text.includes('support@'))!;
+      expect(
+        email[1]!.x! + email[1]!.font!.widthOfTextAtSize(email[0], email[1]!.size!) / 2,
+      ).toBeCloseTo(center, 1);
+    } finally {
+      images.mockRestore();
+      words.mockRestore();
+    }
+  });
   it('formats money losslessly and includes an unambiguous currency code', () => {
     expect(receiptMoney('999999999999999999', 'NGN')).toBe('NGN 9,999,999,999,999,999.99');
     expect(receiptMoney('-1', 'USD')).toBe('USD -0.01');
@@ -180,6 +217,54 @@ describe('receipt printing', () => {
         expect((await PDFDocument.load(bytes)).getPage(0).getWidth()).toBeCloseTo(164.41, 1);
       } finally {
         draw.mockRestore();
+      }
+    },
+  );
+  it.each(['76mm', '80mm'] as const)(
+    'fits ledger checks and sales amounts inside a 72 mm print head on %s media',
+    async (paper) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      const rules = vi.spyOn(PDFPage.prototype, 'drawLine');
+      const right = ((72 - 2) * 72) / 25.4;
+      try {
+        for (const guestBill of [true, false]) {
+          draw.mockClear();
+          rules.mockClear();
+          const receipt = structuredClone(sample);
+          receipt.order.items = [
+            { ...sample.order.items[0]!, name: 'Martell VS', quantity: 1, lineMinor: '8500000' },
+          ];
+          receipt.order.totalsMinor = {
+            itemsSubtotal: '8500000',
+            serviceCharge: '790698',
+            gratuity: '0',
+            ofWhichVat: '593023',
+            total: '9290698',
+          };
+          const bytes = await buildReceiptPdf(receipt, 'Test Hotel', {
+            ...context,
+            paper,
+            thermalMarginMm: 2,
+            design: 'ledger',
+            synthetic: false,
+            guestBill,
+            items: [],
+            payments: guestBill ? [] : [{ ...context.payments![0]!, amountMinor: '9290698' }],
+          });
+          const pdf = await PDFDocument.load(bytes);
+          expect(pdf.getPage(0).getWidth()).toBeCloseTo((parseInt(paper, 10) * 72) / 25.4);
+          const amounts = draw.mock.calls.filter(([text]) => text === 'NGN 92,906.98');
+          expect(amounts).toHaveLength(2);
+          for (const [value, options] of draw.mock.calls) {
+            const end = options!.x! + options!.font!.widthOfTextAtSize(value, options!.size!);
+            expect(end).toBeLessThanOrEqual(right + 0.1);
+          }
+          for (const [line] of rules.mock.calls)
+            expect(line.end.x).toBeLessThanOrEqual(right + 0.1);
+        }
+      } finally {
+        draw.mockRestore();
+        rules.mockRestore();
       }
     },
   );
@@ -285,7 +370,9 @@ describe('receipt printing', () => {
             const x = options.x ?? 0;
             const w = options.font?.widthOfTextAtSize(value, options.size ?? 12) ?? 0;
             expect(x).toBeGreaterThanOrEqual(0);
-            expect(x + w).toBeLessThanOrEqual(this.getWidth() + 0.1);
+            const limit =
+              paper === '76mm' || paper === '80mm' ? ((72 - 6) * 72) / 25.4 : this.getWidth();
+            expect(x + w).toBeLessThanOrEqual(limit + 0.1);
             expect(options.y ?? 0).toBeGreaterThanOrEqual(0);
             coordinates.push(`${value}:${x.toFixed(2)}:${(options.y ?? 0).toFixed(2)}`);
             return original.call(this, value, options);
@@ -310,6 +397,7 @@ describe('receipt printing', () => {
             else expect(page.getHeight()).toBeLessThanOrEqual(1440);
           }
           const full = calls.join(' ');
+          expect(calls.some((text) => text.startsWith('+234') && text.endsWith('·'))).toBe(false);
           for (const phrase of [
             'Palm Court',
             'Table 04',

@@ -1,7 +1,10 @@
+import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { letterhead } from '../printer/sheet.js';
 import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
 import type { FastifyReply } from 'fastify';
 import {
   Res,
+  Query,
   Body,
   ConflictException,
   Controller,
@@ -133,6 +136,7 @@ export class FolioController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
     @Res() reply: FastifyReply,
+    @Query('print') print?: string,
   ) {
     const snapshot = await this.db.$transaction(
       async (tx) => {
@@ -188,6 +192,7 @@ export class FolioController {
             : [];
         });
         return {
+          propertyId: selected.room.propertyId,
           hotel: selected.room.property.name,
           zone: selected.room.property.timeZone,
           reference: first.folioRef,
@@ -200,12 +205,19 @@ export class FolioController {
       },
       { isolationLevel: 'RepeatableRead' },
     );
-    const bytes = await buildFolioPdf(snapshot);
+    const style = profile(await profiles(this.db, snapshot.propertyId), 'folio');
+    const bytes = await buildFolioPdf(
+      snapshot,
+      await letterhead(this.db, snapshot.propertyId),
+      style,
+      actor.name,
+    );
+    await recordDocument(this.db, snapshot.propertyId, actor.id, 'folio', snapshot.reference);
     return reply
       .type('application/pdf')
       .header('Cache-Control', 'private, no-store')
       .header('Content-Disposition', 'attachment; filename="guest-folio.pdf"')
-      .send(Buffer.from(bytes));
+      .send(Buffer.from(await copies(bytes, print === '1' ? style.copies : 1)));
   }
   @Get('stays/:id')
   async read(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {

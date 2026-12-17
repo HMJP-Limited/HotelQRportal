@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -54,9 +55,10 @@ export class MobileInboxController {
   async incoming(
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @CurrentUser() actor: StaffUserData,
+    @Query('outletId', new ParseUUIDPipe({ optional: true })) outletId?: string,
   ) {
     const rows = await this.db.order.findMany({
-      where: this.incomingScope(propertyId, actor),
+      where: { ...this.incomingScope(propertyId, actor), outletId },
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,

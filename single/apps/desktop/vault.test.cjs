@@ -1,0 +1,21 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { openVault } = require('./vault.cjs');
+const { randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+test('restart, account isolation, corruption and deletion', () => {
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'pos-'));
+  const path = dir + '/journal';
+  const key = randomBytes(32);
+  const a = openVault(path, key);
+  a('write', 'order.1.1', 'sensitive order');
+  a('write', 'order.2.1', 'someone else');
+  const b = openVault(path, key);
+  assert.deepEqual(b('keys', 'order.1.'), ['order.1.1']);
+  assert.equal(b('read', 'order.1.1'), 'sensitive order');
+  assert.throws(() => openVault(path, randomBytes(32))('read', 'order.1.1'));
+  assert.throws(() => b('write', 'x', 'A'.repeat(4000001)));
+  assert.ok(!fs.readFileSync(path + '-wal').includes('sensitive order'));
+  b('write', 'order.1.1', null);
+  assert.equal(a('read', 'order.1.1'), null);
+});

@@ -7,6 +7,8 @@ import {
   type Entry,
   type Kind,
 } from './inbox';
+import { feedback } from './feedback';
+import { toneFor, playTone } from './tones';
 import * as push from './push';
 import * as Store from 'expo-secure-store';
 
@@ -105,7 +107,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         if (!valid || client.closed) return;
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
-          version: '1.0.4',
+          version: '1.0.7',
           ...(Platform.OS === 'ios'
             ? fcmToken
               ? { apnsToken: fcmToken }
@@ -172,6 +174,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
       running = false,
       again = false;
     let retrySyncAt = 0;
+    let lastPush = 0;
     const primed = new Set<Kind>();
     const allowed = () => valid && !client.closed && client.outlets.some((x) => x.id === o.id);
     async function check() {
@@ -230,6 +233,17 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
             primed.add(feed.type);
             const { on, remote } = sound.current;
             const serverSends = remote;
+            if (remote && Date.now() - lastPush < 4000) return;
+            if (
+              !initial &&
+              fresh.length &&
+              on &&
+              AppState.currentState === 'active' &&
+              playTone(toneFor(client.user.id, feed.type))
+            ) {
+              feedback(client.user.id);
+              return;
+            }
             if (!initial && fresh.length && on && !serverSends) {
               await push.local(
                 feed.type,
@@ -247,14 +261,15 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
           AppState.currentState === 'active'
         ) {
           const now = Date.now();
+          const interval = 60000 * (Number(Store.getItem('repeatMinutes.' + client.user.id)) || 2);
           const pending = read().filter(
             (e) =>
               !e.read &&
               !e.resolved &&
-              now - e.time >= 120000 &&
+              now - e.time >= interval &&
               feeds.some((f, i) => f.type === e.type && results[i]?.status === 'fulfilled'),
           );
-          if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= 120000) {
+          if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
             client.save(o, 'reminded', now);
             const first = pending.sort((a, b) => a.time - b.time)[0]!;
             const supervisor = client.user.roles.some(
@@ -293,7 +308,10 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     const active = AppState.addEventListener('change', (state) => {
       if (state === 'active') run();
     });
-    const receipt = push.onAlert(run);
+    const receipt = push.onAlert(() => {
+      lastPush = Date.now();
+      run();
+    });
     return () => {
       valid = false;
       runner.current = () => {};

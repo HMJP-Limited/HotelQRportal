@@ -1,4 +1,10 @@
+import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
+
 export type Report = {
+  logo?: string;
+  style?:import('@hotelqr/contracts').PrintStyle;
+  design?: string;
+  preparedBy?: string;
   id?: string;
   kind: 'X' | 'Z';
   scope: string;
@@ -109,7 +115,7 @@ export async function sheet(r: Report) {
   ];
   const esc = (s: string) =>
     s
-      .replace(/[^\x20-\uFFFF]/g, ' ')
+      .replace(/[\x00-\x1F]/g, ' ')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
@@ -166,91 +172,369 @@ export async function sheet(r: Report) {
 }
 
 export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
-  const { PDFDocument, StandardFonts } = await import('pdf-lib');
-  const pdf = await PDFDocument.create(),
-    normal = await pdf.embedFont(StandardFonts.Helvetica),
-    strong = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const roll = paper.endsWith('mm'),
-    width = roll
-      ? (Number.parseInt(paper) * 72) / 25.4
-      : paper === 'a5'
-        ? 420
-        : paper === 'letter'
-          ? 612
-          : 595;
-  const height = roll ? 1050 : paper === 'a5' ? 595 : paper === 'letter' ? 792 : 842;
-  const pad = roll ? 12 : 30,
-    text = roll ? (width < 180 ? 8 : 9) : 11,
-    step = text + 4;
-  const lines: { a: string; b: string; bold: boolean }[] = [];
+  const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
+  const pdf = await PDFDocument.create();
+  const normal = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const format = ReceiptPaperSchema.parse(paper);
+  const stock = RECEIPT_PAPERS[format];
+  const roll = stock.thermal;
+  const narrow = format === '58mm';
+  const mm = 72 / 25.4;
+  const media = stock.widthMm * mm;
+  const height = stock.heightMm ? stock.heightMm * mm : 1050;
+  // The driver starts at the print head origin, even on a wider roll.
+  const pad = roll ? 12 : 32;
+  const width = (roll ? receiptPrintWidthMm(format) * mm : media) - pad * 2;
+  const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5)+(r.style?.font==='large'?0.75:0);
+  const small = font - (narrow ? 0.5 : 1);
+  const gap = roll ? 12 : 17;
+  const row = font + (r.style?.spacing==='tight'?4:r.style?.spacing==='relaxed'?7:5);
+  const ink = grayscale(0),
+    white = grayscale(1);
+  const design = r.design ?? 'classic';
+  const money = (value: number) => (value / 100).toFixed(2).replace(/\B(?=(\d{3})+\.)/g, ',');
   const clean = (s: string) =>
     s
       .normalize('NFKD')
       .replace(/\p{M}/gu, '')
-      .replace(/[^ -~]/g, ' ');
-  function line(a: string, b = '', bold = false) {
-    const font = bold ? strong : normal;
-    let str = clean(a);
-    const right = clean(b);
-    const max = width - 2 * pad - font.widthOfTextAtSize(right, text) - 5;
-    let first = true;
-    do {
-      let n = str.length;
-      while (n > 1 && font.widthOfTextAtSize(str.slice(0, n), text) > max) n--;
-      lines.push({ a: str.slice(0, n), b: first ? right : '', bold });
-      first = false;
-      str = str.slice(n);
-    } while (str);
+      .replace(/[^ -~·–]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const measure = (str: string, size: number, b = false) =>
+    (b ? bold : normal).widthOfTextAtSize(str, size);
+  const wrap = (str: string, max: number, size: number, b = false) => {
+    const lines: string[] = [];
+    let next = '';
+    for (const word of clean(str).split(' ')) {
+      if (next && measure(next + ' ' + word, size, b) > max) {
+        lines.push(next);
+        next = '';
+      }
+      if (next) next += ' ';
+      for (const ch of word) {
+        if (next && measure(next + ch, size, b) > max) {
+          lines.push(next);
+          next = '';
+        }
+        next += ch;
+      }
+    }
+    if (next) lines.push(next);
+    return lines;
+  };
+  let page = pdf.addPage([media, height]),
+    y = pad;
+  pdf.setTitle(clean(r.property) + ' | Daily summary');
+  function text(
+    s: string,
+    x: number,
+    top: number,
+    size = font,
+    b = false,
+    align: 'left' | 'right' | 'center' = 'left',
+    reverse = false,
+  ) {
+    const value = clean(s);
+    if (!value) return;
+    const dx = align === 'left' ? 0 : measure(value, size, b) / (align === 'center' ? 2 : 1);
+    page.drawText(value, {
+      x: pad + x - dx,
+      y: height - top - size,
+      size,
+      font: b ? bold : normal,
+      color: reverse ? white : ink,
+    });
   }
-  const money = (amt: number) => (amt / 100).toFixed(2);
-  line(r.property, '', true);
-  line('DAILY SUMMARY - ' + r.currency, '', true);
-  line(heading(r));
-  line(r.outlet);
-  if (r.operator) line(r.operator);
-  if (r.till) line(r.till.name);
-  line(period(r).replace('–', 'to'));
-  line('Issued ' + stamp(r.issued, r.zone));
-  line(r.zone);
-  if (r.id) line(r.id);
-  line('Orders', String(r.totals.orders), true);
-  line('Cancelled / void', String(r.totals.cancelled));
-  for (const [k, v] of fields(r))
-    line(k, money(v), ['Total sales', 'Net collected', 'Variance'].includes(k));
-  line('');
-  line('ITEMS', 'QTY      VALUE', true);
-  for (const i of r.items) line(i.name, i.qty + '    ' + money(i.amount));
-  line('Units sold', String(r.items.reduce((s, i) => s + i.qty, 0)), true);
-  if (detail) {
-    line('ORDERS', 'SALE', true);
-    for (const b of r.bills) {
-      line(b.number, money(b.amount));
-      line(stamp(b.at, r.zone) + ' ' + b.status);
-    }
-    line('PAYMENTS', 'AMOUNT', true);
-    for (const c of r.receipts) {
-      line(c.number, money(c.amount));
-      line(stamp(c.at, r.zone) + ' ' + c.method);
+  function rule(top: number, weight = 0.6, left = 0, right = width) {
+    page.drawLine({
+      start: { x: pad + left, y: height - top },
+      end: { x: pad + right, y: height - top },
+      thickness: weight,
+      color: ink,
+    });
+  }
+  function box(x: number, w: number, h: number, top: number, solid = false) {
+    page.drawRectangle({
+      x: pad + x + 0.4,
+      y: height - top - h + 0.4,
+      width: w - 0.8,
+      height: h - 0.8,
+      borderColor: ink,
+      borderWidth: 0.75,
+      color: solid ? ink : white,
+    });
+  }
+  function center(str: string, size: number, b = false) {
+    for (const line of wrap(str, width, size, b)) {
+      text(line, width / 2, y, size, b, 'center');
+      y += size + 3;
     }
   }
-  line('Room postings excluded from collections.');
-  line('Refunds follow the original capture.');
-  const capacity = Math.floor((height - 2 * pad) / step) - 1;
-  for (let i = 0; i < lines.length; i += capacity) {
-    const chunk = lines.slice(i, i + capacity),
-      h = roll ? 2 * pad + (chunk.length + 1) * step : height;
-    const page = pdf.addPage([width, h]);
-    let y = h - pad - text;
-    for (const { a, b, bold } of chunk) {
-      const font = bold ? strong : normal;
-      page.drawText(a, { x: pad, y, size: text, font });
-      page.drawText(b, { x: width - pad - font.widthOfTextAtSize(b, text), y, size: text, font });
-      y -= step;
+  const bottom = height - pad - 16;
+  const used: number[] = [];
+  function ensure(amount: number) {
+    if (y + amount <= bottom) return false;
+    used.push(y);
+    page = pdf.addPage([media, height]);
+    y = pad;
+    text('DAILY SUMMARY', 0, y, small, true);
+    text(r.kind === 'Z' ? 'Z · Final' : 'X · Interim', width, y, small, true, 'right');
+    y += row;
+    rule(y);
+    y += 6;
+    return true;
+  }
+  if (r.logo&&r.style?.logo!==false) {
+    try {
+      const image = await pdf.embedPng(r.logo);
+      const scale = Math.min(
+        Math.min(width, roll ? 152 : 200) / image.width,
+        (roll ? 46 : 62) / image.height,
+      );
+      const w = image.width * scale,
+        h = image.height * scale;
+      page.drawImage(image, { x: pad + (width - w) / 2, y: height - y - h, width: w, height: h });
+      y += h + 5;
+    } catch {
+      /* The hotel name remains visible when artwork is damaged. */
     }
-    page.drawText(
-      r.kind + '   ' + (i / capacity + 1) + ' / ' + Math.ceil(lines.length / capacity),
-      { x: pad, y, size: text, font: normal },
+  }
+  center(r.property, roll ? font + 1 : 14, true);
+  y += 5;
+  rule(y, 1);
+  y += gap;
+  const title = 'DAILY SUMMARY';
+  const titleSize = roll ? (narrow ? 10 : 12) : format === 'a5' ? 14 : 17;
+  const side = (width - measure(title, titleSize, true)) / 2 - 7;
+  if (side > 8 && design !== 'minimal') {
+    const len = design === 'classic' ? Math.min(side, 24) : side;
+    for (const start of [side - len, width - side]) {
+      rule(y + titleSize * 0.64, design === 'signature' ? 1.5 : 0.65, start, start + len);
+      if (design === 'heritage') rule(y + titleSize * 0.64 + 2.5, 0.45, start, start + len);
+    }
+  }
+  center(title, titleSize, true);
+  y += 4;
+  const ref = heading(r).split(' · ').slice(2).join(' · ');
+  const badge = r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
+  const bw = measure(badge, small, true) + 13,
+    rw = measure(clean(ref), small, true);
+  const grouped = !['signature', 'ledger'].includes(design);
+  const stack = rw + bw + 9 > width;
+  if (stack) center(ref, small, true);
+  const left = grouped ? (width - rw - bw - 9) / 2 : 0;
+  const bx = stack ? (width - bw) / 2 : grouped ? left + rw + 9 : width - bw;
+  const solid = r.kind === 'Z' && design !== 'minimal';
+  if (!stack) text(ref, left, y + 2, small, true);
+  box(bx, bw, small + 7, y, solid);
+  text(badge, bx + bw / 2, y + 2, small, true, 'center', solid);
+  y += small + 7 + gap;
+  if (!grouped) {
+    rule(y);
+    y += 6;
+  }
+  function pair(label: string, value: string, heavy = false, size = font) {
+    const labelWidth = measure(label, size, heavy);
+    const remain = width - labelWidth - 6;
+    const stack =
+      remain < width * 0.38 || (measure(value, size, true) > remain && !value.includes(' '));
+    const lines = wrap(value, stack ? width : remain, size, true);
+    ensure(row * (lines.length + Number(stack)));
+    text(label, 0, y, size, heavy);
+    if (stack) y += row;
+    for (const line of lines) {
+      text(line, width, y, size, true, 'right');
+      y += row;
+    }
+  }
+  if(r.style?.staff!==false)pair('Staff', (r.operator || 'All staff').toUpperCase());
+  if (r.style?.staff!==false&&r.preparedBy && r.preparedBy !== r.operator)
+    pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
+  pair('Outlet', r.outlet);
+  if (r.till) pair('Till', r.till.name);
+  const first = stamp(r.from, r.zone),
+    last = stamp(new Date(Date.parse(r.to) - 1).toISOString(), r.zone);
+  if (first.split(',')[0] === last.split(',')[0]) {
+    pair('Date', first.split(',')[0]!);
+    pair('Time', first.slice(-5) + ' – ' + last.slice(-5));
+  } else {
+    pair('From', first);
+    pair('Through', last);
+  }
+  pair('Issued', stamp(r.issued, r.zone), false, small);
+  pair('Time zone', r.zone, false, small);
+  if (r.id) pair('Report', r.id, false, small);
+  const units = r.items.reduce((n, i) => n + i.qty, 0);
+  const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
+  const counts = [
+    ['Orders', r.totals.orders],
+    ['Units sold', units],
+    ['Payments', payments],
+    ['Cancelled / void', r.totals.cancelled],
+  ] as const;
+  const cols = roll ? 2 : 4,
+    tile = (width - 5 * (cols - 1)) / cols,
+    tileH = roll ? 32 : 42;
+  ensure(gap + ((tileH + 5) * 4) / cols);
+  y += 5;
+  counts.forEach(([label, n], i) => {
+    const x = (tile + 5) * (i % cols);
+    box(x, tile, tileH, y);
+    const number = String(n);
+    const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
+    text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
+    text(label, x + tile / 2, y + tileH - small - 5, small, true, 'center');
+    if ((i + 1) % cols === 0) y += tileH + 5;
+  });
+  function section(label: string) {
+    y += gap;
+    text(label, 0, y, font + 1, true);
+    text(r.currency, width, y, font, true, 'right');
+    y += row + 1;
+    rule(y, 1);
+    y += 4;
+  }
+  for (const [label, amount] of fields(r)) {
+    const group =
+      label === 'Total sales'
+        ? 'SALES'
+        : label === 'Cash collected'
+          ? 'COLLECTIONS'
+          : label === 'Opening float'
+            ? 'TILL'
+            : null;
+    if (group) {
+      ensure(gap + row * 4);
+      section(group);
+    }
+    if (label === 'Net collected' || label === 'Variance') {
+      ensure(row * 2 + 5);
+      rule(y);
+      y += 4;
+    }
+    pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
+  }
+  type Entry = { label: string; extra?: string; qty?: number; amount: number };
+  function table(title: string, entries: Entry[], items = false) {
+    const amountWidth = entries.reduce(
+      (w, e) => Math.max(w, measure(money(e.amount), font, true)),
+      measure('Amount', small, true),
     );
+    const qtyWidth = items
+      ? Math.max(measure('Qty', small, true), measure(String(units), font, true))
+      : 0;
+    const wide = width - amountWidth - qtyWidth - (roll ? 18 : 61) < width * 0.32;
+    const qtyX = wide ? width * 0.45 : width - amountWidth - (roll ? 12 : 55);
+    const titleWidth = wide ? width : items ? qtyX - qtyWidth - 6 : width - amountWidth - 6;
+    function header() {
+      section(title);
+      text(items ? 'Item' : 'Order no.', 0, y, small, true);
+      if (items) text('Qty', qtyX, y, small, true, 'right');
+      text(items ? 'Value' : 'Amount', width, y, small, true, 'right');
+      y += row;
+      rule(y);
+      y += 4;
+    }
+    ensure(gap + row * 6 + 10);
+    header();
+    if (!entries.length) {
+      text('No entries for this period', 0, y, small);
+      y += row;
+      return;
+    }
+    for (const e of entries) {
+      const parts = wrap(e.label, titleWidth, font, true);
+      const notes = e.extra ? wrap(e.extra, width, small) : [];
+      const h = (parts.length + Number(wide) + notes.length) * row + 7;
+      if (ensure(Math.min(h, bottom - pad - row - 10))) header();
+      for (const [i, s] of parts.entries()) {
+        if (ensure(row + 4)) header();
+        text(s, 0, y, font, true);
+        if (i === 0 && !wide) values();
+        y += row;
+      }
+      function values() {
+        if (items) text(String(e.qty), qtyX, y, font, false, 'right');
+        text(money(e.amount), width, y, font, true, 'right');
+      }
+      if (wide || !parts.length) {
+        if (ensure(row + 4)) header();
+        values();
+        y += row;
+      }
+      for (const s of notes) {
+        if (ensure(row + 4)) header();
+        text(s, 0, y, small);
+        y += row;
+      }
+      rule(y + 1, 0.4);
+      y += 5;
+    }
+  }
+  table(
+    'ITEMS SOLD',
+    r.items.map((i) => ({ ...i, label: i.name })),
+    true,
+  );
+  if (detail) {
+    table(
+      'ORDERS',
+      r.bills.map((b) => ({
+        label: b.number,
+        extra:
+          stamp(b.at, r.zone) +
+          ' · ' +
+          b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
+        amount: b.amount,
+      })),
+    );
+    const tender: Record<string, string> = {
+      terminal: 'POS',
+      transfer: 'Bank transfer',
+      online: 'Online',
+      Room: 'Room charge',
+    };
+    table(
+      'PAYMENTS',
+      r.receipts.map((c) => ({
+        label: c.number,
+        extra: stamp(c.at, r.zone) + ' · ' + (tender[c.method] ?? c.method),
+        amount: c.amount,
+      })),
+    );
+  }
+  if (r.totals.room || r.totals.refunded) {
+    ensure(gap + row * 4);
+    y += gap;
+    if (r.totals.room) center('Room postings excluded from collections.', small);
+    if (r.totals.refunded) center('Refunds follow the original capture.', small);
+  }
+  if(r.style?.footer){ensure(gap+row*6);y+=gap;center(r.style.footer,small)}
+  used.push(y);
+  pdf.getPages().forEach((p, i) => {
+    page = p;
+    const end = used[i]!;
+    if (used.length > 1)
+      text(
+        (r.kind === 'Z' ? 'Final' : 'Interim') + ' · ' + (i + 1) + ' / ' + used.length,
+        width / 2,
+        end + 3,
+        small,
+        true,
+        'center',
+      );
+    if (roll) {
+      const h = Math.min(height, end + pad + (used.length > 1 ? 16 : 0));
+      page.translateContent(0, h - height);
+      page.setHeight(h);
+    }
+  });
+  if(roll&&r.style&&r.style.copies>1){
+    const source=await PDFDocument.load(await pdf.save());
+    const output=await PDFDocument.create();
+    for(let i=0;i<r.style.copies;i++)for(const p of await output.copyPages(source,source.getPageIndices()))output.addPage(p);
+    return (await output.save()).slice().buffer;
   }
   return (await pdf.save()).slice().buffer;
 }

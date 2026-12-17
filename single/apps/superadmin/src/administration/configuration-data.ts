@@ -64,6 +64,7 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
+      setting('settings/hotel-information', 'Edit hotel names, contact details and invoice identity.', 'address email phone website registration TIN'),
       setting(
         'settings/general',
         'Set hotel details, guest language and reservation links.',

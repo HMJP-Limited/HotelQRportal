@@ -1,3 +1,4 @@
+import {Receipt,ChefHat,Truck,Boxes} from 'lucide-react';
 import {
   Activity,
   Smartphone,
@@ -46,12 +47,22 @@ export const adminPages = {
   'notifications/templates': 'Message Templates',
   'notifications/rules': 'Event Rules',
   'notifications/history': 'Delivery History',
+  'settings/hotel-information': 'Hotel Information',
   'settings/general': 'General Settings',
   'settings/brand': 'Logos & Brand Kit',
   'settings/currencies': 'Currency Settings',
   'settings/allergens': 'Allergen Policy',
   'settings/retention': 'Data Retention',
-  'settings/printers': 'Kitchen Printing',
+  'printing/receipts':'Receipt Templates',
+  'printing/stations':'Kitchen & Bar Templates',
+  'printing/delivery':'Delivery Templates',
+  'printing/cashier':'Cashier Templates',
+  'printing/financial':'Financial Templates',
+  'printing/inventory':'Inventory Templates',
+  'printing/automatic':'Automatic Printing',
+  'printing/history':'Print History',
+  'printing/designer':'Template Designer',
+  'settings/printers':'Printer Management',
   'settings/receipts': 'Receipt Printing',
   'settings/appearance': 'Portal Appearance',
   'settings/guest-ordering': 'Guest Ordering',
@@ -155,11 +166,21 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'notifications/templates': FileText,
   'notifications/rules': SlidersHorizontal,
   'notifications/history': FileClock,
+  'settings/hotel-information': Building2,
   'settings/general': SlidersHorizontal,
   'settings/brand': Palette,
   'settings/currencies': CircleDollarSign,
   'settings/allergens': Wheat,
   'settings/retention': Archive,
+  'printing/receipts':Receipt,
+  'printing/stations':ChefHat,
+  'printing/delivery':Truck,
+  'printing/cashier':Wallet,
+  'printing/financial':CircleDollarSign,
+  'printing/inventory':Boxes,
+  'printing/automatic':Workflow,
+  'printing/history':FileClock,
+  'printing/designer':SlidersHorizontal,
   'settings/printers': Printer,
   'settings/receipts': FileText,
   'settings/appearance': Sparkles,
@@ -191,6 +212,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'notifications/history': 'unified message delivery attempts retry provider email SMS push',
   'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
   'reports/recipients': 'report access grants verification recipients storage',
+  'settings/hotel-information': 'profile business contact address website email phone name tagline registration TIN supplier invoice identity',
   'settings/brand': 'logo identity colours colors branding',
   'settings/receipts': 'receipt designs POS thermal printer paper 58 76 80 A4 A5 letter print',
   'settings/currencies': 'exchange rates NGN USD EUR GBP',
@@ -216,6 +238,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
 export const navigationGroups = [
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
+  {id:'printing',label:'Print & Document Management',icon:Printer},
   { id: 'settings', label: 'Settings', icon: Settings2 },
   { id: 'payments', label: 'Payment Settings', icon: CreditCard },
   { id: 'access', label: 'Access & Audit', icon: ShieldCheck },
@@ -224,7 +247,7 @@ export const navigationGroups = [
   items: Object.entries(adminPages)
     .filter(
       ([section]) =>
-        section.startsWith(`${group.id}/`) &&
+        (['settings/printers','settings/receipts'].includes(section)?group.id==='printing':section.startsWith(`${group.id}/`)) &&
         !workspaceItems.some((item) => item.section === section),
     )
     .map(([section, label]) => ({

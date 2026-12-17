@@ -1,0 +1,66 @@
+# HotelQR POS for Windows x64
+
+Version 1.0.0-rc.19 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+
+## Finding help
+
+Choose **Sign-in guide** for account and terminal approval help. After signing in, tap **Guide** at the top, choose **More → Staff guide** or press **F1**. Search by task or use the topic list. The instructions are bundled with the POS and follow the workspaces available to the signed-in operator. Close the guide with **Esc** or the close button to resume work with the same basket.
+
+## Operating the till
+
+The app measures the available space automatically. Check **POS terminal → Automatic layout** for the usable size. On a 1024 × 768 till with 100% scaling, expect 16 photo tiles with a 320-pixel ticket. The same layout fits a 1024 × 697 window. At higher scaling, Windows gives applications a smaller working area. The layout may show fewer tiles. Use full screen to recover space. On very small displays use the Cash till, POS & transfer and Print receipt tabs.
+
+| Action | Touch control | Keyboard |
+| --- | --- | --- |
+| Open the staff guide | Guide | F1 |
+| Search the catalogue | Find an item | F2 |
+| Open order entry | Order | F3 |
+| Open table checks | Tables | F4 |
+| Take payments | Till | F6 |
+| Find orders you placed | My orders | F7 |
+| Review the basket | Review order | F8 |
+| Check guest orders | Incoming orders | F9 |
+| Find another permitted page | More | F10 |
+| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11 |
+
+- Choose the correct outlet and destination. Use the list or photo icon to switch display modes. The heart marks a favourite. Use the pencil for kitchen notes. Hold saves a draft. Use Saved to resume it with an empty ticket.
+- In Tables, select a table to see its rounds and balance. Confirm the full order number and destination before settling a bill.
+- For cash, confirm the applicable amount. Exact cash fills the tender field with that amount. Keypad lets you enter a different tender. Check change before choosing Record collection. Neither helper submits payment on its own.
+- The lock icon ends access at the till. Each staff member signs in individually. Permissions determine which shortcuts and outlets appear. The app’s kiosk setting controls presentation. Use Windows policies for workstation lockdown.
+
+## Computer registration
+
+The elevated installer creates a random 32-byte identifier on first install, stored under HKLM in the 64-bit registry view with Windows machine DPAPI protection. Upgrades reuse the identifier. The main process gets it via a private child process pipe and seeds only the existing device cookie before opening sign-in. Failure to load it stops startup. The API enforces approval per property and staff role restrictions. No shared login or database migration is needed.
+
+[Windows machine DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) allows local users to decrypt the registration. Treat local Windows accounts as trusted to use the device. This is a bearer registration, without hardware attestation. User credentials, journal keys, tokens and financial records never enter the machine registration. The 80 mm isolated QA run substitutes a test registration for the Windows helper, launches a separate profile with a waiter, and checks session revocation for both profiles.
+
+## Server rollout
+
+1. Back up the target database. Apply the additive Prisma migration 20261216130000_desktop before deploying the matching API and QR Admin. Existing mobile devices have a null terminal policy.
+2. On the regular shortcut, the first staff login registers a pending Windows installation. The regular app uses the production staff hostname. The API requires a configured, approved device. The client also checks for a successful policy response before opening a staff workspace. A previous server cannot activate the till.
+3. In QR Admin → POS Terminals, match the displayed device identifier, choose the name, outlet, initial workspace and optional Windows queue. Select Pilot and stable for an RC build. Stable only requires a numeric release version. A kitchen station pins the display filter without granting any new permissions. Leave queued cash off for the first pilot. Approval and changes require an owner and MFA. Blocking or reconfiguring ends current sessions. A restricted terminal rejects users with other assignments, including property-wide roles. The identifier matches a registration request. It is not a one-time secret.
+4. Sign in again. The terminal panel lists installed queues and recent print submissions. Configure prep routing and drawers in the outlet equipment screen. A Windows print submission only confirms the spooler accepted the document. Check output before reprinting. Local history retains the last 50 submissions per operator. Confirm uncertain jobs only after inspecting output. The app reports the count needing review for that operator on sign-in and every minute while active. The database is the financial source of truth.
+5. Keep open shifts, uncertain collections and unsent orders under operator control. Reconcile before rollback. Stop using the desktop shortcut, block the terminal and resume with the previous staff web workflow. Do not delete the local profile or migrate it to another Windows account with unresolved work. The uninstaller preserves profile data.
+
+## Rebuild and verify
+
+Use the repository's Node and pnpm versions. Install the workspace with the frozen lockfile and build shared packages and the API first. On Linux, supply Python 3, NSIS 3 with MUI2, curl and MinGW-w64 x64 (set MINGW_CC to override x86_64-w64-mingw32-gcc-posix). From apps/desktop run `bash build.sh`. POS_CACHE overrides the download cache. OUT_DIR overrides release/. The Windows runtime is SHA-256 pinned. The package step installs build tools into a temporary directory, builds the renderer, embeds the archive digest and creates the all-users installer. For a signed build install osslsigncode and set HQR_SIGN_DIR to a protected absolute directory containing sign.crt, an encrypted sign.key and a private passfile. The build signs and verifies the device helper, application, uninstaller and installer. Omit the variable only for unsigned development packages. Never package the private key or passfile.
+
+The internal pilot certificate is self-signed. Compare the installer SHA-256 with the independently supplied release digest and verify the signature against the approved certificate before installation. Windows trust and timestamping must be addressed before general distribution. Do not disable host protections.
+
+For the desktop tests set POS_TEST_DIR to an empty test directory with the matching Linux Electron runtime in linux/. Stage the current renderer using `bash stage.sh "$POS_TEST_DIR/app"` after building. Use a disposable Linux session with an X display of at least 1366 × 768. Run `node --test vault.test.cjs access.test.cjs installer.test.cjs`, `node practice.test.cjs` and `node smoke.cjs`. Set ASAR to the extracted resources/app.asar for the latter two tests. The smoke case loads the public sign-in presentation, then replaces API responses with fixtures before form submission. The Practice test also checks the API block.
+
+The database case qa.cjs is restricted to a disposable database named hqrpos on 127.0.0.1 port 55637 with a separate local API on port 55639. Use a separate Valkey. Apply migrations and the API performance fixture. Run `node seed-qa.cjs` once after building the API. Supply a test-only loopback HTTPS certificate qa.pem, its private key qa.key and the base64 SHA-256 digest of its public key in spki under POS_TEST_DIR. The harness changes the host in an isolated staging copy, opens port 55640 on loopback and simulates print acceptance. Run once for each POS_ROLL value 58, 76 and 80. The tests create sample owners, approvals, orders and collections. Destroy the disposable database afterwards. Never run these fixtures against a shared service.
+
+## Remaining release gates
+
+- Validate on the actual Windows computers, including install/uninstall, protected storage, single-instance lock, display scale, login methods, sounds, keyboard and touch, sleep, scanner, printers, drawer, power failure and network loss. Test each assigned role and close and reconcile whole shifts before rollout.
+- Establish trusted distribution and test upgrades and rollback outside active shifts. The build policy controls which versions can connect. Installation and updates are manual.
+- Offline cash queueing is experimental. Use draft-only mode until conflict, stock, price and closed-shift recovery tests pass. No offline card, transfer verification, PMS posting or shared local kitchen service. Manual POS confirmation still requires a separately approved bank terminal slip.
+- Exercise external sign-in, provider redirects, room charges, financial recovery and kitchen routing on staging. Passkey and SSO sign-in use a one-time browser handoff. Test the Windows protocol association with the intended browser. Existing staff workspaces outside the till use their compact portal layouts.
+
+### RC3 print checks
+
+The print window validates the receipt in its sandbox. Thermal pages keep their roll width and gain 3 mm top clearance. PDF export preserves vector text. The print test forces Letter paper through Chromium in addition to checking direct PDF sizes and marked reprints. Use the Windows driver for final hardware checks. Run the desktop database test on a fresh isolated fixture for each suite. It interrupts one successful cash collection response and verifies the retry, remaining balance, closing count and manual payment confirmations.
+
+For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.

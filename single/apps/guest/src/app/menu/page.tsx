@@ -1,3 +1,4 @@
+import { HotelContact } from '../hotel-contact';
 import { guestLogoBrand } from '../lib/public-branding';
 import { GuestLogo } from '../components/guest-logo';
 import { MenuPhotoCredits } from './photo-credits';
@@ -158,6 +159,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
           {presentation.showReservationLink && context.reservationHandoffAvailable ? (
             <ReservationHandoff label={copy.bookAnotherStay} guidance={copy.bookingHandoff} />
           ) : null}
+          <HotelContact hotel={context.branding.brandKit} />
         </div>
         <OrderDock language={menu.language} sticky={presentation.stickyBasket} context={context} />
       </OrderPanelProvider>

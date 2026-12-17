@@ -210,73 +210,26 @@ html body .owner-sidebar__brand .hotel-logo[data-image='false'] {
   border-radius: 50%;
   background: #2b6950;
 }
-.owner-navigation-group {
-  margin-block-start: 10px;
-  padding-block-start: 7px;
-  border-block-start: 1px solid #2a4336;
-}
-.owner-sidebar nav .owner-navigation-group__toggle {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 11px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 7px;
-  color: #c8dbcf;
-  background: transparent;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  text-align: start;
-}
-.owner-sidebar nav .owner-navigation-group__toggle > span {
-  flex: 1;
-  width: auto;
-  color: inherit;
-  text-align: start;
-}
-.owner-navigation-group__toggle > svg:first-child {
-  color: #8ead98;
-}
-.owner-navigation-group__toggle > svg:last-child {
-  margin-inline-start: 1px;
-  color: #a4bdaa;
-  transition: transform 150ms;
-}
-.owner-navigation-group__toggle[aria-expanded='true'] > svg:last-child {
-  transform: rotate(180deg);
-}
-.owner-sidebar nav .owner-navigation-group__toggle:hover {
-  color: #f5fcf7;
-  background: #203c2e;
-}
-.owner-navigation-group__current {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #b0dcba;
-}
-.owner-navigation-group__items {
+.owner-sidebar nav .owner-navigation-group {
   display: grid;
   gap: 2px;
-  margin: 4px 0 0 8px;
-  padding-inline-start: 7px;
-  border-inline-start: 1px solid #3a5543;
+  margin: 0;
+  padding: 0;
 }
-.owner-navigation-group__items[hidden] {
-  display: none;
+.owner-sidebar nav .owner-navigation-group + .owner-navigation-group {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
-.owner-sidebar .owner-navigation-group__items .owner-nav-link {
-  min-height: 42px;
-  padding: 9px 10px;
-  font-size: 13px;
-}
-.owner-navigation-group__items .owner-nav-link > svg {
-  width: 16px;
-  height: 16px;
+.owner-sidebar nav .owner-navigation-group h2 {
+  margin: 6px 12px;
+  color: #aecbbb;
+  line-height: 1.5;
+  font-family: inherit;
+  font-weight: 650;
+  font-size: 11px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
 }
 .owner-nav-results {
   margin: 16px 12px 0;
@@ -487,16 +440,7 @@ html body .owner-sidebar__brand .hotel-logo[data-image='false'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .owner-sidebar .owner-nav-link,
-  .owner-navigation-group__toggle > svg:last-child {
+  .owner-sidebar .owner-nav-link {
     transition: none;
   }
-}
-
-.owner-sidebar nav .owner-navigation-group__toggle[data-current] {
-  color: #e4f1e8;
-  background: #1c392c;
-}
-.owner-sidebar .owner-navigation-group__items .owner-nav-link {
-  font-size: 13px;
 }

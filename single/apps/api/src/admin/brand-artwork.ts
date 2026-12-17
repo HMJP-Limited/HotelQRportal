@@ -1,52 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
-import { BrandIdentitySchema, BrandingConfigSchema } from '@hotelqr/contracts';
+import { storedBrand } from '../common/hotel-identity.js';
+export {storedBrand};
 import { artworkBrand } from './qr-artwork.js';
-
-export function storedBrand(property: { name: string; branding: unknown }) {
-  const raw = (property.branding ?? {}) as Record<string, unknown>;
-  const profile = (raw.hotelProfile ?? {}) as Record<string, unknown>;
-  const address = profile.address as Record<string, string> | undefined;
-  const defaults = {
-    displayName: property.name,
-    tagline: profile.tagline ?? '',
-    websiteUrl: profile.websiteUrl ?? null,
-    email: profile.email ?? null,
-    phone: profile.telephone ?? '',
-    address: address
-      ? [
-          address.streetAddress,
-          address.city,
-          address.region,
-          address.postalCode,
-          address.countryCode,
-        ]
-          .filter(Boolean)
-          .join(', ')
-      : '',
-  };
-  const identity = BrandIdentitySchema.safeParse({
-    ...defaults,
-    ...((raw.brandKit as object) ?? {}),
-  });
-  const parsed = BrandingConfigSchema.safeParse({
-    ...raw,
-    logoUrl: null,
-    heroImageUrl: null,
-    brandKit: undefined,
-  });
-  const branding = parsed.success ? parsed.data : BrandingConfigSchema.parse({});
-  return {
-    identity: identity.success
-      ? identity.data
-      : BrandIdentitySchema.parse({ displayName: property.name }),
-    palette: {
-      primaryColor: branding.primaryColor,
-      primaryForegroundColor: branding.primaryForegroundColor,
-      accentColor: branding.accentColor,
-      surfaceColor: branding.surfaceColor,
-    },
-  };
-}
 
 /** Only locally validated raster bytes are embedded; renderers never fetch an asset URL. */
 export async function resolveArtworkBrand(

@@ -1,3 +1,6 @@
+import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';
+import {BrandIdentitySchema} from '@hotelqr/contracts';
+import {receiptContacts,receiptHeader,storedBrand,invoiceName} from '../common/hotel-identity.js';
 import {
   BadRequestException,
   ConflictException,
@@ -21,7 +24,7 @@ import {
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { documentData, documentInclude, digitalSummary } from './document-data.js';
+import { documentData, documentInclude, digitalSummary, receiptStaffName } from './document-data.js';
 import {
   buildReceiptPdf,
   hasRecordedPayment,
@@ -30,7 +33,7 @@ import {
   receiptSettlement,
 } from './receipt-pdf.js';
 import {
-  BrandIdentitySchema,
+
   DEFAULT_RECEIPT_PRINT,
   ReceiptPrintValuesSchema,
 } from '@hotelqr/contracts';
@@ -420,6 +423,7 @@ export class OrderService {
       order.property.timeZone,
       this.receiptRate(order.property.taxConfig),
     );
+    const issuer = invoiceIssuer(order);
     return {
       ...this.formatOrderResponse({
         ...order,
@@ -427,13 +431,17 @@ export class OrderService {
           (record) => record.invoiceRevision === order.financialRevision,
         ),
       }),
-      document: digitalSummary(order, data),
+      document: {
+        ...digitalSummary(order, data),
+        ...receiptContacts(order.property.branding),
+        staffName: await receiptStaffName(this.prisma, order),
+      },
       vatAvailable: !!(
         data.vatRate &&
         !['cancelled', 'expired', 'voided'].includes(order.status) &&
-        order.property.receiptRegistration &&
+        issuer.registration &&
         order.buyerName &&
-        objectRecord(objectRecord(order.property.branding).brandKit as Prisma.JsonValue).address &&
+        issuer.details.address &&
         !order.managerActions.length &&
         order.firsRecords.some(
           (f) =>
@@ -557,7 +565,7 @@ export class OrderService {
     reprint = false,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
-    const { order, settlements } = await this.prisma.$transaction(
+    const { order, settlements, staffName } = await this.prisma.$transaction(
       async (tx) => {
         const order = await tx.order.findUnique({
           where: { id: orderId, AND: [scope] },
@@ -580,7 +588,8 @@ export class OrderService {
                 },
               })
             : undefined;
-        return { order, settlements };
+        const staffName = order ? await receiptStaffName(tx, order) : undefined;
+        return { order, settlements, staffName };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -638,23 +647,17 @@ export class OrderService {
     }
     if (settlements) data.settlements = settlements;
     const printing = this.receiptPrintValues(order.property);
+    const style=profile(await profiles(this.prisma,order.propertyId),kind);
     const selectedPaper = ['digital', 'reconciliation'].includes(kind)
       ? 'a4'
-      : (paper ?? printing.paper);
+      : (paper ?? style.paper ?? printing.paper);
     const receipt = this.formatOrderResponse({
       ...order,
       firsRecords: guestBill
         ? []
         : order.firsRecords.filter((record) => record.invoiceRevision === order.financialRevision),
     });
-    const brand = objectRecord(order.property.branding);
-    const identity = BrandIdentitySchema.safeParse({
-      displayName: order.property.name,
-      ...objectRecord((brand.brandKit ?? null) as Prisma.JsonValue),
-    });
-    const hotel = identity.success
-      ? identity.data
-      : BrandIdentitySchema.parse({ displayName: order.property.name });
+    const {printedName,registration,details}=kind==='vat' ? invoiceIssuer(order) : receiptIssuer(order.property);
     let logo: Uint8Array | undefined;
     const asset = order.property.brandAssets[0];
     if (asset && asset.data.byteLength <= 2_000_000) {
@@ -670,8 +673,8 @@ export class OrderService {
     if (kind === 'vat') {
       if (
         !order.buyerName?.trim() ||
-        !hotel.address?.trim() ||
-        !order.property.receiptRegistration?.trim() ||
+        !details.address?.trim() ||
+        !registration?.trim() ||
         !data.vatRate
       )
         throw new ConflictException(
@@ -694,20 +697,18 @@ export class OrderService {
     }
     const prefix = kind === 'sales' ? 'receipt' : kind === 'check' ? 'bill' : kind;
     return {
-      bytes: await buildReceiptPdf(receipt, hotel.displayName, {
-        ...data,
+      bytes: await buildReceiptPdf(receipt, printedName, {
+        ...data,style,
+        staffName,
         kind,
         guestBill,
         reprint,
-        registration: order.property.receiptRegistration ?? undefined,
+        registration: registration ?? undefined,
         design: printing.design,
         paper: selectedPaper,
         thermalMarginMm: printing.thermalMarginMm,
         hotel: {
-          address: hotel.address,
-          phone: hotel.phone,
-          email: hotel.email ?? undefined,
-          website: hotel.websiteUrl ?? undefined,
+          ...receiptHeader(order.property.branding, details),
           logo,
         },
       }),
@@ -1571,4 +1572,23 @@ class AssistedReview extends Error {
   ) {
     super('Review complete');
   }
+}
+
+type IssuingHotel = {name:string;branding:unknown;receiptRegistration:string|null};
+
+function receiptIssuer(property: IssuingHotel) {
+  const details = storedBrand(property).identity;
+  return {printedName:details.displayName,registration:property.receiptRegistration,details};
+}
+
+// Both the guest download option and VAT reprints use the original supplier snapshot.
+function invoiceIssuer(order:{property:IssuingHotel;financialRevision:number;firsRecords:Array<{invoiceRevision:number;payload:Prisma.JsonValue}>}) {
+  const record=order.firsRecords.find(f=>f.invoiceRevision===order.financialRevision);
+  const supplier=objectRecord(record?.payload ?? null);
+  const contact=BrandIdentitySchema.safeParse(supplier.contact);
+  return {
+    printedName:typeof supplier.merchantName==='string' ? supplier.merchantName : invoiceName(order.property),
+    registration:typeof supplier.registration==='string' ? supplier.registration : order.property.receiptRegistration,
+    details:contact.success ? contact.data : storedBrand(order.property).identity,
+  };
 }

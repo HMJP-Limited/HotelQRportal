@@ -1,4 +1,4 @@
-html[data-pos] button.pos-guide-trigger {
+html button.pos-guide-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -25,7 +25,7 @@ html[data-pos] button.pos-guide-login {
   font-size: 11px;
   opacity: 0.8;
 }
-html[data-pos] button.pos-guide-trigger:hover {
+html button.pos-guide-trigger:hover {
   border-color: currentColor;
 }
 .pos-guide {
@@ -308,7 +308,7 @@ html[data-pos] button.pos-guide-trigger:hover {
   }
 }
 @media print {
-  html[data-pos] button.pos-guide-trigger,
+  html button.pos-guide-trigger,
   .pos-guide[open] {
     display: none;
   }

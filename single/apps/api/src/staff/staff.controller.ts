@@ -25,6 +25,11 @@ export class StaffController {
     private readonly deliveryProof: DeliveryProofService,
   ) {}
 
+  @Get('hotel-information/:propertyId')
+  hotelInformation(@CurrentUser() user: StaffUserData, @Param('propertyId') propertyId:string) {
+    return this.staffService.hotelInformation(user,propertyId);
+  }
+
   @Get('outlets')
   getAccessibleOutlets(@CurrentUser() user: StaffUserData) {
     return this.staffService.getAccessibleOutlets(user.id);

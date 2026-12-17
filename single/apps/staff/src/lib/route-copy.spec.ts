@@ -12,6 +12,8 @@ describe('operational route copy', () => {
   it('preserves dynamic domain values and English source copy', () => {
     expect(translateRouteText('ORD-1042', 'fr')).toBe('ORD-1042');
     expect(translateRouteText('Live tickets', 'en')).toBe('Live tickets');
-    expect(translateRouteText('Live tickets', 'ar')).toBe('Live tickets');
+    expect(translateRouteText('Live tickets', 'ar')).toBe('التذاكر الحالية');
+    expect(translateRouteText('My orders', 'ar')).toBe('طلباتي');
+    expect(translateRouteText('constructor', 'fr')).toBe('constructor');
   });
 });

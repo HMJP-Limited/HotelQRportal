@@ -1,0 +1,601 @@
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  session,
+  safeStorage,
+  shell,
+  Menu,
+  powerMonitor,
+} = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { randomBytes, createHash } = require('node:crypto');
+const { bindComputer } = require('./machine.cjs');
+const { openVault } = require('./vault.cjs');
+const { receiptQueue, receiptOptions } = require('./printer.cjs');
+const practice = process.argv.includes('--practice');
+if (practice) app.setPath('userData', path.join(app.getPath('appData'), 'HotelQR Practice'));
+const origin = 'https://staff.ternopildew.ltd.ng';
+const { terminalAccess, browserTransfer } = require('./access.cjs');
+const shared = !practice && process.platform === 'win32' && app.isPackaged;
+if (shared) {
+  // A legacy per-user app must never inherit this installation's registration.
+  const profile = path.join(app.getPath('appData'), 'HotelQR Shared POS');
+  fs.mkdirSync(profile, { recursive: true });
+  app.setPath('userData', profile);
+  app.setPath('sessionData', profile);
+}
+const access = terminalAccess(practice);
+const transfer = browserTransfer();
+const bundle = path.join(__dirname, 'renderer');
+const secure = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  webSecurity: true,
+  webviewTag: false,
+  allowRunningInsecureContent: false,
+};
+let win,
+  store,
+  printing = false,
+  printWindow;
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.wav': 'audio/wav',
+};
+const policy =
+  "default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https:; connect-src 'self' wss://staff.ternopildew.ltd.ng; worker-src 'self' blob:; frame-ancestors 'none'; form-action 'self'";
+function trusted(event) {
+  const frame = event.senderFrame;
+  if (
+    !frame ||
+    event.sender !== win.webContents ||
+    frame !== win.webContents.mainFrame ||
+    new URL(frame.url).origin !== origin
+  )
+    throw Error('Untrusted frame');
+}
+function ipc(channel, fn) {
+  ipcMain.handle('pos:' + channel, (e, ...args) => {
+    trusted(e);
+    return fn(...args);
+  });
+}
+function jobKey(operator) {
+  if (
+    operator !== access.operator() ||
+    typeof operator !== 'string' ||
+    !/^[a-zA-Z0-9-]{1,64}$/.test(operator)
+  )
+    throw Error('Unknown operator');
+  return 'jobs.' + operator;
+}
+function jobs(operator) {
+  return JSON.parse(store('read', jobKey(operator)) || '[]');
+}
+function submitJob(contents, options) {
+  return new Promise((resolve, reject) => {
+    const finish = (error) => {
+      clearTimeout(timer);
+      contents.removeListener('destroyed', interrupted);
+      if (error) reject(error);
+      else resolve();
+    };
+    const interrupted = () => finish(Error('Printing interrupted. Check printer before retrying.'));
+    const timer = setTimeout(interrupted, 90000);
+    contents.once('destroyed', interrupted);
+    try {
+      contents.print(options, (success) =>
+        finish(success ? null : Error('Print not confirmed. Check printer.')),
+      );
+    } catch (error) {
+      finish(error);
+    }
+  });
+}
+async function print(bytes, ref, outlet, operator, eventId) {
+  if (
+    eventId !== undefined &&
+    (typeof eventId !== 'string' || !/^[a-zA-Z0-9:-]{1,100}$/.test(eventId))
+  )
+    throw Error('Invalid collection reference');
+  if (
+    printing ||
+    !(bytes instanceof ArrayBuffer) ||
+    bytes.byteLength > 15000000 ||
+    Buffer.from(bytes).subarray(0, 5).toString() !== '%PDF-' ||
+    typeof ref !== 'string' ||
+    ref.length > 120 ||
+    typeof outlet !== 'string' ||
+    outlet.length > 64
+  )
+    throw Error('Printer busy or invalid receipt');
+  const logKey = jobKey(operator);
+  printing = true;
+  let job;
+  const data = Buffer.from(bytes);
+  const key =
+    'print.' +
+    createHash('sha256')
+      .update(outlet + '|' + ref.replace(/-(58mm|76mm|80mm|letter|a5|a4)$/, ''))
+      .digest('hex');
+  try {
+    const eventKey =
+      eventId &&
+      'auto.' +
+        createHash('sha256')
+          .update(key + '|' + eventId)
+          .digest('hex');
+    if (eventKey && store('read', eventKey)) return 'Already sent. Check the printer.';
+    const { printer, xp80, save } = receiptQueue(
+      access.printer(),
+      await win.webContents.getPrintersAsync(),
+      !!eventKey,
+    );
+    const previous = !eventKey && store('read', key);
+    let reason = '';
+    if (previous) {
+      const reasons = ['Paper or printer fault', 'Guest copy', 'Supervisor copy'];
+      const decision = await dialog.showMessageBox(win, {
+        message: 'This document was previously submitted or interrupted. Check the paper first.',
+        detail: 'Select a reason to print a marked copy.',
+        buttons: ['Cancel', ...reasons],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (!decision.response) return 'Reprint cancelled.';
+      reason = reasons[decision.response - 1];
+    }
+    job = new BrowserWindow({ show: false, webPreferences: { ...secure, partition: 'receipt' } });
+    printWindow = job;
+    await job.loadFile(path.join(__dirname, 'print.html'));
+    const rendered = await job.webContents.executeJavaScript(
+      "window.renderReceipt('" + data.toString('base64') + "'," + !!previous + ',' + save + ')',
+    );
+    const verifyOperator = () => {
+      if (job.isDestroyed() || access.operator() !== operator)
+        throw Error('Sign in before printing.');
+    };
+    verifyOperator();
+    const at = Date.now();
+    const previousJobs = jobs(operator).slice(0, 49);
+    const record = (state) => {
+      const item = { ref, state, at, printer, operator, reason };
+      if (eventKey) store('write', eventKey, state);
+      store('write', key, JSON.stringify(item));
+      store('write', logKey, JSON.stringify([item, ...previousJobs]));
+    };
+    if (save) {
+      const result = await dialog.showSaveDialog(win, {
+        title: 'Save receipt to a secure location',
+        filters: [{ name: 'PDF', extensions: ['pdf'] }],
+        defaultPath:
+          'HotelQR-' + ref.replace(/[^a-zA-Z0-9_-]/g, '_') + (previous ? '-copy' : '') + '.pdf',
+      });
+      if (result.canceled || !result.filePath) return 'Save cancelled.';
+      if (path.extname(result.filePath).toLowerCase() !== '.pdf')
+        throw Error('Choose a PDF filename.');
+      verifyOperator();
+      const pdf = Buffer.from(rendered, 'base64');
+      if (pdf.subarray(0, 5).toString() !== '%PDF-') throw Error('Receipt export failed.');
+      record('check output');
+      try {
+        fs.writeFileSync(result.filePath, pdf, { flag: 'wx', mode: 0o600 });
+      } catch (error) {
+        if (error.code === 'EEXIST')
+          throw Error('File already exists. Save with a new filename.', { cause: error });
+        throw Error('Could not save receipt. Check the destination before retrying.', {
+          cause: error,
+        });
+      }
+      record('saved PDF');
+      return 'PDF saved at receipt size.';
+    }
+    const options = receiptOptions(printer, xp80, rendered);
+    record('check output');
+    await submitJob(job.webContents, options);
+    record('submitted');
+    return previous?'Submitted to Windows as a reprint. Check printed output.':'Submitted to Windows. Check printed output.';
+  } finally {
+    printWindow = undefined;
+    job?.destroy();
+    printing = false;
+  }
+}
+async function start() {
+  const folder = app.getPath('userData');
+  if (process.platform === 'linux' && !app.isPackaged && process.env.HQR_TEST_PROFILE === folder)
+    safeStorage.setUsePlainTextEncryption(true);
+  const file = path.join(folder, 'storage.key');
+  if (!safeStorage.isEncryptionAvailable()) throw Error('Protected storage unavailable');
+  if (!fs.existsSync(file)) {
+    if (fs.existsSync(path.join(folder, 'journal.sqlite'))) throw Error('Missing encryption key');
+    fs.writeFileSync(file, safeStorage.encryptString(randomBytes(32).toString('hex')), {
+      flag: 'wx',
+      mode: 0o600,
+    });
+  }
+  store = openVault(
+    path.join(folder, 'journal.sqlite'),
+    Buffer.from(safeStorage.decryptString(fs.readFileSync(file)), 'hex'),
+  );
+  const ses = session.defaultSession;
+  if (practice)
+    ses.webRequest.onBeforeRequest((details, done) => done({ cancel: /^wss?:/.test(details.url) }));
+  // Always require fresh sign-in at launch. Preserve only the device cookie and UI preferences.
+  await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
+  if (shared) await bindComputer(ses.cookies, origin);
+  ses.setUserAgent(
+    ses.getUserAgent() +
+      ' HotelQRStaff/' +
+      app.getVersion() +
+      ' HotelQRDesktop/' +
+      app.getVersion(),
+  );
+  ses.setPermissionCheckHandler(
+    (contents, permission, requestingOrigin, details) =>
+      contents === win?.webContents &&
+      permission === 'media' &&
+      requestingOrigin === origin &&
+      details.mediaType === 'video',
+  );
+  ses.setPermissionRequestHandler((contents, permission, done, details) =>
+    done(
+      contents === win?.webContents &&
+        permission === 'media' &&
+        details.isMainFrame &&
+        details.mediaTypes?.every((t) => t === 'video') === true,
+    ),
+  );
+  ses.protocol.handle('https', async (req) => {
+    const url = new URL(req.url);
+    if (url.origin === origin && req.method === 'GET') {
+      if (url.pathname === '/login' && req.headers.get('accept')?.includes('text/html')) {
+        access.reset();
+        transfer.cancel();
+        await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
+      }
+      const asset = /^\/assets\/[\w.-]+$/.test(url.pathname);
+      if (
+        asset ||
+        (!url.pathname.startsWith('/api/') && req.headers.get('accept')?.includes('text/html'))
+      ) {
+        const file = asset ? path.join(bundle, url.pathname) : path.join(bundle, 'index.html');
+        const type = types[path.extname(file)];
+        if (!type || !fs.existsSync(file)) return new Response(null, { status: 404 });
+        return new Response(fs.readFileSync(file), {
+          headers: {
+            'Content-Type': type,
+            'Content-Security-Policy': policy,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
+    }
+    if (practice) {
+      if (
+        url.origin === origin &&
+        /^\/samples\/(items\.json|TDH-(RED|BLUE)-\d+\.webp)$/.test(url.pathname)
+      )
+        return new Response(fs.readFileSync(path.join(__dirname, url.pathname)), {
+          headers: {
+            'Content-Type': url.pathname.endsWith('.json') ? 'application/json' : 'image/webp',
+          },
+        });
+      return new Response(null, { status: 403 });
+    }
+    if (url.origin !== origin && req.destination !== 'image')
+      return new Response(null, { status: 403 });
+    const send = () => ses.fetch(req, { bypassCustomProtocolHandlers: true });
+    return url.origin === origin ? access.request(req, send) : send();
+  });
+  win = new BrowserWindow({
+    width: 1024,
+    height: 768,
+    minWidth: process.platform === 'win32' ? 600 : 720,
+    minHeight: process.platform === 'win32' ? 400 : 510,
+    backgroundColor: '#eef4f1',
+    show: false,
+    webPreferences: {
+      ...secure,
+      // Keep the signed-in order feed and its audio running when the POS is minimized.
+      backgroundThrottling: practice,
+      preload: path.join(__dirname, 'preload.cjs'),
+      devTools: !app.isPackaged,
+    },
+  });
+  Menu.setApplicationMenu(null);
+  const wc = win.webContents;
+  win.on('page-title-updated', (event, title) => {
+    event.preventDefault();
+    win.setTitle(`${title || 'HotelQR POS'} · v${app.getVersion()}`);
+  });
+  if (process.platform === 'win32') {
+    const { terminalZoom } = require('./display.cjs');
+    const fit = () => {
+      if (win.isMinimized() || wc.isDestroyed()) return;
+      const zoom = terminalZoom(...win.getContentSize());
+      if (Math.abs(wc.getZoomFactor() - zoom) > 0.0001) wc.setZoomFactor(zoom);
+    };
+    win.on('resize', fit);
+    wc.on('did-finish-load', fit);
+  }
+  let locking = false;
+  // Hide the workspace immediately. Revoke the family before dropping the
+  // cookie, even on OS lock/suspend when the renderer can be frozen.
+  async function endOperator() {
+    if (practice) return;
+    const url = origin + '/api/v1/auth/logout';
+    const [cookie] = await ses.cookies.get({ url, name: 'hqr_staff_refresh' });
+    if (cookie) {
+      // Supply the token explicitly. A late server response must never clear
+      // the next user's cookie. The logout endpoint is idempotent.
+      const response = await ses.fetch(url, {
+        bypassCustomProtocolHandlers: true,
+        credentials: 'omit',
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(4000),
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ refreshToken: cookie.value }),
+      });
+      if (!response.ok) throw Error('Server logout unavailable');
+    }
+  }
+  const lock = async () => {
+    transfer.cancel();
+    access.reset();
+    if (locking || win.isDestroyed()) return;
+    locking = true;
+    win.hide();
+    printWindow?.destroy();
+    try {
+      for (const child of BrowserWindow.getAllWindows())
+        if (child !== win && child.isVisible()) child.destroy();
+      await endOperator().catch(() =>
+        console.warn('Offline lock. The server session will expire at its deadline.'),
+      );
+      await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
+      await win.loadURL(origin + '/login');
+      wc.navigationHistory.clear();
+      win.show();
+    } catch {
+      win.destroy();
+    } finally {
+      locking = false;
+    }
+  };
+  ipc('browserSignIn', async () => {
+    if (practice || locking || new URL(wc.getURL()).pathname !== '/login') return null;
+    if (process.platform === 'win32') {
+      const handler = await app
+        .getApplicationInfoForProtocol('hotelqr-native://signin')
+        .catch(() => null);
+      if (!handler || handler.path.toLowerCase() !== process.execPath.toLowerCase()) return null;
+    }
+    return transfer.begin((fragment) => shell.openExternal(origin + '/login' + fragment));
+  });
+  ipc('cancelSignIn', () => transfer.cancel());
+  ipcMain.on('pos:storage', (event, op, k, v) => {
+    try {
+      trusted(event);
+      if (op === 'practice') {
+        event.returnValue = { ok: true, value: practice };
+        return;
+      }
+      if (op !== 'version' && !/^(settings|hotelqr)\./.test(k)) throw Error();
+      event.returnValue = {
+        ok: true,
+        value: op === 'version' ? app.getVersion() : access.storage(store, op, k, v),
+      };
+    } catch {
+      event.returnValue = { ok: false };
+    }
+  });
+  ipc('attention', () => {
+    if (!locking && !win.isFocused() && !practice) win.flashFrame(true);
+  });
+  win.on('focus', () => win.flashFrame(false));
+  function toggleFullScreen() {
+    if (win.isKiosk()) win.setKiosk(false);
+    else win.setFullScreen(!win.isFullScreen());
+  }
+  ipc('fullscreen', toggleFullScreen);
+  ipc('kiosk', () => {
+    access.operator();
+    win.setKiosk(!win.isKiosk());
+  });
+  ipc('lock', lock);
+  if (practice) {
+    ipc('staffSignIn', async () => {
+      const { response } = await dialog.showMessageBox(win, {
+        message: 'Leave practice and open HotelQR POS?',
+        detail: 'Practice orders stay here. After staff sign-in, orders and payments are live.',
+        buttons: ['Stay in practice', 'Open HotelQR POS'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return;
+      // Start a separate process with the regular profile. Never switch a
+      // training basket or its storage over to a live terminal.
+      app.relaunch({ args: [] });
+      app.quit();
+    });
+  }
+  ipc('printers', async () => {
+    access.operator();
+    return (await wc.getPrintersAsync()).map((p) => p.name);
+  });
+  ipc('print', print);
+  ipc('saveSummary', async (bytes, format, operator, documentName) => {
+    jobKey(operator);
+    if (
+      !(bytes instanceof ArrayBuffer) ||
+      bytes.byteLength > 15000000 ||
+      !['pdf', 'xlsx'].includes(format) ||
+      !Buffer.from(bytes)
+        .subarray(0, format === 'pdf' ? 5 : 2)
+        .equals(Buffer.from(format === 'pdf' ? '%PDF-' : 'PK'))
+    )
+      throw Error('Invalid summary');
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath:
+        format === 'pdf' &&
+        typeof documentName === 'string' &&
+        /^(guest-folio|digital-|reconciliation-|vat-|refund-)[a-zA-Z0-9_-]{0,80}$/.test(
+          documentName,
+        )
+          ? documentName + '.pdf'
+          : 'Daily-summary-' + new Date().toISOString().slice(0, 10) + '.' + format,
+      filters: [{ name: 'Report', extensions: [format] }],
+    });
+    if (result.canceled || !result.filePath) return 'Export cancelled.';
+    jobKey(operator);
+    if (path.extname(result.filePath).toLowerCase() !== '.' + format)
+      throw Error('Keep the original file extension.');
+    await fs.promises.writeFile(result.filePath, Buffer.from(bytes), { flag: 'wx', mode: 0o600 });
+    return documentName ? 'Document saved.' : 'Summary saved.';
+  });
+  // A combined table check uses the existing guest-bill print stylesheet.
+  ipc('tableBill', async () => {
+    if (printing || practice) throw Error('Printer unavailable.');
+    const operator = access.operator();
+    printing = true;
+    try {
+      const { printer, save } = receiptQueue(access.printer(), await wc.getPrintersAsync(), false);
+      if (
+        save ||
+        !operator ||
+        access.operator() !== operator ||
+        new URL(wc.getURL()).pathname !== '/assisted-orders/table-checks' ||
+        !(await wc.executeJavaScript("Boolean(document.querySelector('.dining-check-print'))"))
+      )
+        throw Error('Open a table check and select a physical receipt printer.');
+      await submitJob(wc, {
+        silent: true,
+        deviceName: printer,
+        usePrinterDefaultPageSize: true,
+        margins: { marginType: 'none' },
+      });
+      return 'Guest bill sent to ' + printer + '.';
+    } finally {
+      printing = false;
+    }
+  });
+  ipc('jobs', jobs);
+  ipc('checkPrint', (operator, at) => {
+    if (printing) throw Error('Wait for printing to finish.');
+    const history = jobs(operator);
+    const item = history.find((j) => j.at === at && j.state === 'check output');
+    if (!item) throw Error('Print no longer pending.');
+    item.state = 'checked';
+    store('write', jobKey(operator), JSON.stringify(history));
+    return history;
+  });
+  powerMonitor.on('lock-screen', () => void lock());
+  powerMonitor.on('suspend', () => void lock());
+  wc.on('render-process-gone', () => void lock());
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+    if (input.key === 'F12' && !practice && new URL(wc.getURL()).pathname !== '/login') {
+      event.preventDefault();
+      void lock();
+      return;
+    }
+    if (input.key === 'F11') {
+      event.preventDefault();
+      toggleFullScreen();
+    }
+  });
+  const restrictNavigation = (e, url) => {
+    const u = new URL(url);
+    if (u.origin !== origin || u.protocol !== 'https:' || u.pathname.startsWith('/api/'))
+      e.preventDefault();
+  };
+  wc.on('will-navigate', restrictNavigation);
+  wc.on('will-redirect', restrictNavigation);
+  wc.on('did-create-window', (child) => {
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    child.webContents.on('will-navigate', (e, url) => {
+      if (!url.startsWith('blob:' + origin + '/')) e.preventDefault();
+    });
+  });
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') && !url.startsWith(origin + '/')) {
+      void dialog
+        .showMessageBox(win, {
+          message: 'Open ' + new URL(url).hostname + ' in your browser?',
+          buttons: ['Cancel', 'Open browser'],
+          cancelId: 0,
+        })
+        .then(({ response }) => {
+          if (response) void shell.openExternal(url);
+        });
+    }
+    if (url === 'about:blank' || url.startsWith('blob:' + origin + '/'))
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { webPreferences: { ...secure, preload: undefined } },
+      };
+    return { action: 'deny' };
+  });
+  wc.on('will-attach-webview', (e) => e.preventDefault());
+  let closing = false;
+  win.on('close', (e) => {
+    if (
+      !practice &&
+      !printing &&
+      !closing &&
+      !locking &&
+      new URL(wc.getURL()).pathname !== '/login'
+    ) {
+      e.preventDefault();
+      closing = true;
+      win.hide();
+      void endOperator()
+        .catch(() => {})
+        .finally(() => win.destroy());
+      return;
+    }
+    if (printing) {
+      e.preventDefault();
+      return;
+    }
+  });
+  win.once('ready-to-show', () => {
+    win.maximize();
+    win.show();
+  });
+  await win.loadURL(origin + '/login');
+}
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', (_event, argv) => {
+    for (const arg of argv) if (transfer.complete(arg)) break;
+    win?.restore();
+    win?.focus();
+  });
+  app.on('window-all-closed', () => app.quit());
+  app
+    .whenReady()
+    .then(start)
+    .catch((err) => {
+      console.error(err.message);
+      dialog.showErrorBox(
+        'HotelQR POS',
+        'Unable to open the protected workspace. Keep your application data and contact support.',
+      );
+      app.quit();
+    });
+}

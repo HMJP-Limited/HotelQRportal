@@ -48,7 +48,14 @@ export function PosGuide({ pages, incoming, trigger }: GuideProps) {
       </button>
       {open &&
         createPortal(
-          <GuidePage topics={guideTopics(pages, incoming)} close={() => setOpen(false)} />,
+          <GuidePage
+            topics={
+              window.hotelPOS
+                ? guideTopics(pages, incoming)
+                : browserGuide(guideTopics(pages, incoming))
+            }
+            close={() => setOpen(false)}
+          />,
           document.body,
         )}
     </>
@@ -189,4 +196,60 @@ function GuidePage({ topics, close }: { topics: Topic[]; close: () => void }) {
       </div>
     </dialog>
   );
+}
+
+function browserGuide(topics: Topic[]): Topic[] {
+  return topics
+    .filter(
+      (t) =>
+        ![
+          'Keyboard shortcuts',
+          'Terminal approval',
+          'Sign in to the POS',
+          'Lock or sign out',
+          'Connection issues',
+        ].includes(t.title),
+    )
+    .map((t) => {
+      const clean = (v: string) =>
+        v
+          .replace(/Use the bottom bar or open More \(F10\)/g, 'Use the sidebar or Find a page')
+          .replace(/Till \(F6\)/g, 'Cashier & payments')
+          .replace(/Order \(F3\)/g, 'Place an order')
+          .replace(/More → My orders/g, 'Overview → My orders')
+          .replace(/ \(F[0-9]+\)/g, '');
+      if (t.title === 'Receipt printing')
+        return {
+          ...t,
+          steps: [
+            [
+              'Find the order',
+              'Open Overview → My orders or Incoming orders. Check the outlet and order number.',
+            ],
+            ['Print', 'Select Print and use the PDF viewer to choose your printer and paper size.'],
+          ],
+          tip: 'Use Daily summary for sales and payment totals.',
+        };
+      if (t.title === 'Hold and resume')
+        return {
+          ...t,
+          steps: [
+            [
+              'Open counter view',
+              'In Place an order choose Counter view. Add items and press Hold.',
+            ],
+            [
+              'Resume',
+              'Open Saved and choose the draft. Check prices and availability before submitting.',
+            ],
+          ],
+          tip: 'Held drafts are available only in the current browser tab until sign-out.',
+        };
+      return {
+        ...t,
+        key: undefined,
+        tip: clean(t.tip),
+        steps: t.steps.map(([a, b]): [string, string] => [clean(a), clean(b)]),
+      };
+    });
 }

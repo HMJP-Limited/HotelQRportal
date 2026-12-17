@@ -12,7 +12,14 @@ const optionalHttps = z
   .trim()
   .url()
   .max(2048)
-  .refine((value) => new URL(value).protocol === 'https:', 'Use an HTTPS website address')
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }, 'Use a public HTTPS website address without credentials')
   .nullable();
 export const BrandIdentitySchema = z
   .object({

@@ -53,6 +53,13 @@ export const RECEIPT_PAPERS = {
   a4: { label: 'A4 · 210 × 297 mm', widthMm: 210, heightMm: 297, thermal: false },
   letter: { label: 'US Letter · 8.5 × 11 in', widthMm: 215.9, heightMm: 279.4, thermal: false },
 } as const;
+// Wide thermal queues such as the XP-80 can clip at 72 mm from the print
+// origin even when the spooler accepts a page as wide as the physical roll.
+export function receiptPrintWidthMm(paper: ReceiptPaper): number {
+  const { thermal, widthMm } = RECEIPT_PAPERS[paper];
+  return thermal ? Math.min(widthMm, 72) : widthMm;
+}
+
 export const ReceiptPrintValuesSchema = z
   .object({
     registration: z
@@ -87,6 +94,10 @@ export const ReceiptPreviewQuerySchema = ReceiptPrintValuesSchema.extend({
 export type ReceiptPreviewQuery = z.infer<typeof ReceiptPreviewQuerySchema>;
 
 export const DigitalReceiptDetailsSchema = z.object({
+  staffName: z.string().optional(),
+  receiptPhone: z.boolean().optional(),
+  receiptEmail: z.boolean().optional(),
+  receiptWebsite: z.boolean().optional(),
   subtotal: z.string(),
   status: z.string(),
   vat: z.string(),

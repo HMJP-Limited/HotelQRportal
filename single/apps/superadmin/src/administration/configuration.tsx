@@ -124,10 +124,10 @@ export function HotelConfigurationPage({
   }> = [
     {
       title: 'Hotel details',
-      detail: 'Name, guest language, local time and base currency.',
+      detail: 'Hotel identity, contacts and invoice details.',
       value: basics ? 'Saved' : 'Review details',
       recorded: basics,
-      feature: find('settings/general'),
+      feature: find('settings/hotel-information'),
     },
     {
       title: 'Service outlets',
@@ -274,7 +274,7 @@ export function HotelConfigurationPage({
         </div>
         <div>
           {[
-            ['settings/general', 'Edit hotel details', Settings2],
+            ['settings/hotel-information', 'Edit hotel details', Settings2],
             ['outlets', 'Manage outlets', Building2],
             ['access/staff', 'Manage staff', Users],
             ['settings/appearance', 'Change portal themes', Globe2],
