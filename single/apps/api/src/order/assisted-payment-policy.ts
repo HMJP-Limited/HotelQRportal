@@ -1,11 +1,15 @@
+import { IntegrationKeys, deploymentGatewayReady } from '../integrations/integration-keys.js';
 import { folioBridge } from '../integrations/hotel-bridge.js';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 
 @Injectable()
 export class AssistedPaymentPolicy {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly keys?: IntegrationKeys,
+  ) {}
   async forProperty(db: Prisma.TransactionClient, propertyId: string) {
     const saved = await db.propertyIntegrationConfig.findUnique({
       where: { propertyId },
@@ -13,29 +17,20 @@ export class AssistedPaymentPolicy {
     });
     const defaultProvider = this.config.get<string>('psp.provider') ?? 'paystack';
     const provider = saved?.pspProvider ?? defaultProvider;
-    const secret = this.config.get<string>(`psp.${provider}SecretKey`);
-    const generic = this.config.get<string>('psp.secretKey');
-    const webhook = this.config.get<string>(`psp.${provider}WebhookSecret`);
-    const genericWebhook = this.config.get<string>('psp.webhookSecret');
-    // Generic credentials belong to the deployment's selected provider.
-    const usable = (specific: string | undefined, fallback: string | undefined) =>
-      Boolean(specific?.trim() && (provider === defaultProvider || specific !== fallback));
-    const keyReady =
-      usable(secret, generic) || Boolean(provider === defaultProvider && generic?.trim());
-    const webhookReady =
-      usable(webhook, genericWebhook) ||
-      Boolean(provider === defaultProvider && genericWebhook?.trim());
+    const ready =
+      deploymentGatewayReady(this.config, provider) ||
+      !!(await this.keys?.credentials(propertyId, provider));
     const pms = saved?.pmsProvider ?? this.config.get<string>('pms.adapter') ?? 'local_ledger';
     return {
       provider,
       card:
         ['paystack', 'stripe', 'flutterwave'].includes(provider) &&
-        keyReady &&
-        (provider === 'paystack' || webhookReady) &&
+        ready &&
         Boolean(this.config.get<string>('staff.publicOrigin')),
       roomCharge:
         Buffer.byteLength(this.config.get<string>('jwt.secret') ?? '') >= 32 &&
-        (pms === 'local_ledger' || !!folioBridge(propertyId, pms)),
+        (pms === 'local_ledger' ||
+          !!(this.keys ? await this.keys.bridge(propertyId, pms) : folioBridge(propertyId, pms))),
     };
   }
 }

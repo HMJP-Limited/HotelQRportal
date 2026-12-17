@@ -62,6 +62,7 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
 }
 
 interface TicketInput {
+  kind?: 'bot' | 'kot';
   number: string;
   outletName: string;
   destination: string;
@@ -129,6 +130,7 @@ export class PrinterService {
     const tickets = groups.map(({ printer, lines }) => ({
       printer,
       payload: renderEscPosTicket({
+        kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
         number: order.number,
         outletName: localized(order.outlet.nameI18n),
         destination: order.room
@@ -146,14 +148,18 @@ export class PrinterService {
           return {
             quantity: item.quantity,
             name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
-            modifiers: array(snapshot.modifiers)
-              .map((entry) => {
-                if (typeof entry === 'string') return entry;
-                const selected = object(entry);
-                const option = options.find((candidate) => candidate.id === selected.optionId);
-                return option ? localized(option.nameI18n) : '';
-              })
-              .filter(Boolean),
+            modifiers: array(snapshot.modifierDescriptions).length
+              ? array(snapshot.modifierDescriptions).filter(
+                  (m): m is string => typeof m === 'string',
+                )
+              : array(snapshot.modifiers)
+                  .map((entry) => {
+                    if (typeof entry === 'string') return entry;
+                    const selected = object(entry);
+                    const option = options.find((candidate) => candidate.id === selected.optionId);
+                    return option ? localized(option.nameI18n) : '';
+                  })
+                  .filter(Boolean),
             allergens:
               order.property?.allergensEnabled === false
                 ? []
@@ -325,6 +331,7 @@ export class PrinterService {
 
 export function renderEscPosTicket(ticket: TicketInput) {
   const lines = [
+    ticket.kind === 'bot' ? 'BAR ORDER TICKET (BOT)' : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
     ticket.destination,

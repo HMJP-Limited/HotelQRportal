@@ -1,3 +1,5 @@
+import { DayScheduler, DayRulesController } from './pos-day.js';
+import { SummaryController } from './pos-summary.js';
 import { CartModule } from '../cart/cart.module.js';
 import { ServiceChargesController } from './service-charges.controller.js';
 import { CheckoutMethodsController } from './checkout-methods.controller.js';
@@ -12,6 +14,8 @@ import { FinanceService } from './finance.service.js';
 @Module({
   imports: [AuthModule, CartModule],
   controllers: [
+    DayRulesController,
+    SummaryController,
     ServiceChargesController,
     CheckoutMethodsController,
     ManualPaymentsController,
@@ -19,7 +23,7 @@ import { FinanceService } from './finance.service.js';
     TillController,
     SettlementController,
   ],
-  providers: [FinanceService],
+  providers: [FinanceService, DayScheduler],
   exports: [FinanceService],
 })
 export class FinanceModule {}

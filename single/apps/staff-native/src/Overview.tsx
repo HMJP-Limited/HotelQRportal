@@ -7,7 +7,7 @@ import { Details } from './Action';
 export function Recovery() {
   const { client, o, access, online, refresh } = useWork();
   const keys = [
-    ...(access.has('cashier') ? ['cash:', 'split:', 'checkout:'] : []),
+    ...(access.has('cashier') ? ['cash:', 'manual:', 'split:', 'checkout:'] : []),
     ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
   ];
   return (
@@ -15,6 +15,7 @@ export function Recovery() {
       {keys
         .flatMap((key) => client.records(o, key))
         .map(({ ref, value: v, created }) => {
+          const verifiable = v.path?.endsWith('/till/collect') || ref.startsWith('manual:');
           const dismiss = () => {
             client.save(o, ref);
             refresh();
@@ -37,10 +38,44 @@ export function Recovery() {
                   <Text style={s.small}>
                     Check the receipt before retrying. Do not collect cash twice.
                   </Text>
+                  {verifiable && (
+                    <Button
+                      title="Check collection"
+                      disabled={!online}
+                      onPress={async () => {
+                        const r = await client.checkCollection(o, ref);
+                        refresh();
+                        Alert.alert(
+                          r.confirmed ? 'Payment confirmed' : 'No matching collection yet',
+                          r.number +
+                            ' · ' +
+                            money(r.dueMinor, r.currency) +
+                            ' outstanding. ' +
+                            (r.warning ||
+                              (!r.confirmed
+                                ? 'Verify the original payment before retrying. Do not collect twice.'
+                                : '')),
+                        );
+                      }}
+                    />
+                  )}
                   <Button
                     disabled={!online || Date.now() - created > 8 * 3600000}
                     title="Retry original request"
                     onPress={async () => {
+                      if (verifiable) {
+                        const checked = await client.checkCollection(o, ref);
+                        if (checked.confirmed) {
+                          refresh();
+                          Alert.alert(
+                            'Payment already recorded',
+                            checked.warning || checked.number,
+                          );
+                          return;
+                        }
+                        if (checked.dueMinor < v.payload.amountMinor)
+                          throw Error('Balance changed. Reconcile this bill first.');
+                      }
                       const result = await client.submit(
                         o,
                         v.path,
@@ -50,7 +85,16 @@ export function Recovery() {
                         v.title,
                       );
                       refresh();
-                      Alert.alert('Confirmed', result?.status ?? v.title);
+                      if (verifiable) {
+                        const event = ref.startsWith('manual:')
+                          ? 'manual:' + v.path.split('/').at(-2)
+                          : 'cash:' + result.id;
+                        const number = ref.startsWith('manual:')
+                          ? v.path.split('/').at(-2)
+                          : v.payload.orderId;
+                        const warning = await client.automaticReceipt(o, number, event);
+                        Alert.alert('Confirmed', warning || v.title);
+                      } else Alert.alert('Confirmed', result?.status ?? v.title);
                     }}
                   />
                 </>

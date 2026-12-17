@@ -17,3 +17,25 @@ export function assistedOutletScope(
       .map(({ propertyId, outletId }) => ({ propertyId, ...(outletId ? { id: outletId } : {}) })),
   };
 }
+
+// Both reference lookup and rendering must use the role at the requested outlet.
+export function documentScope(actor: StaffUserData, kind?: string): Prisma.OutletWhereInput {
+  const station =
+    kind === 'kot'
+      ? 'kitchen'
+      : kind === 'bot'
+        ? 'bar'
+        : kind === 'reconciliation'
+          ? 'accountant'
+          : null;
+  if (!station) return assistedOutletScope(actor);
+  return {
+    OR: actor.roles
+      .filter(
+        (r) =>
+          (r.role === 'group_admin' && !r.outletId) ||
+          ['property_admin', 'manager', station].includes(r.role),
+      )
+      .map((r) => ({ propertyId: r.propertyId, ...(r.outletId ? { id: r.outletId } : {}) })),
+  };
+}

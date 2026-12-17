@@ -68,6 +68,11 @@ export class PmsService {
     this.logger.log(`PMS adapter: ${this.adapterName}`);
   }
 
+  private async bridge(propertyId: string, provider: string) {
+    return this.integrations?.keys
+      ? this.integrations.keys.bridge(propertyId, provider)
+      : folioBridge(propertyId, provider);
+  }
   async supportsRoomCharge(guestSessionId: string) {
     const session = await this.prisma.guestSession.findUnique({
       where: { id: guestSessionId },
@@ -75,7 +80,9 @@ export class PmsService {
     });
     if (!session) return false;
     const provider = await this.providerForProperty(session.outlet.propertyId);
-    return provider === 'local_ledger' || !!folioBridge(session.outlet.propertyId, provider);
+    return (
+      provider === 'local_ledger' || !!(await this.bridge(session.outlet.propertyId, provider))
+    );
   }
 
   /** Post a folio charge for a room-charge order (FR-PA-001). */
@@ -96,7 +103,7 @@ export class PmsService {
       return { skipped: true };
     const provider = await this.providerForProperty(order.propertyId);
     if (provider === 'none') return { blocked: true, reason: 'pms_disabled' };
-    const external = folioBridge(order.propertyId, provider);
+    const external = await this.bridge(order.propertyId, provider);
     if (provider !== 'local_ledger' && (!external || !(order.placedAt >= new Date(external.start))))
       return { blocked: true, reason: 'pms_adapter_unavailable' };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
@@ -200,7 +207,7 @@ export class PmsService {
       description: `Room Service Order ${order.number}`,
     };
     const result = external
-      ? await postToHotel(order.propertyId, provider, idempotencyKey, input)
+      ? await postToHotel(order.propertyId, provider, idempotencyKey, input, false, external)
       : await this.adapter.postFolio(input);
 
     const terminalFailure = !result.success && attempts >= 5;
@@ -300,6 +307,7 @@ export class PmsService {
               posting.idempotencyKey,
               input,
               true,
+              await this.bridge(order.propertyId, posting.pmsVendor),
             );
       results.push(
         await this.prisma.pmsPosting.update({

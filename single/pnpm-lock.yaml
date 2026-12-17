@@ -483,6 +483,9 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.78.0
         version: 1.170.32(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       lucide-react:
         specifier: ^1.50.0
         version: 1.67.0(@types/react@19.2.18)(react@19.2.3)
@@ -602,6 +605,12 @@ importers:
       '@expo-google-fonts/plus-jakarta-sans':
         specifier: 0.4.2
         version: 0.4.2
+      base64-js:
+        specifier: 1.5.1
+        version: 1.5.1
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       expo:
         specifier: 57.0.20
         version: 57.0.20(@babel/core@7.29.7)(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native-web@0.21.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react-native-webview@13.16.1(react-native@0.86.3(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3))(react-native@0.86.3(@babel/core@7.29.7)(@types/react@19.2.18)(react@19.2.3))(react@19.2.3)(typescript@6.0.3)

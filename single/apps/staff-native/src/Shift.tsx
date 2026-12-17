@@ -1,3 +1,4 @@
+import { Tools } from './PrintCentre';
 import React from 'react';
 import { NativeModules, Pressable, Text, View } from 'react-native';
 import { ArrowUpRight, Bell, CloudCheck, CloudOff, Printer, CreditCard } from 'lucide-react-native';
@@ -125,6 +126,7 @@ export function Shift() {
           ))}
         </Pressable>
       )}
+      <Tools />
       {cashier && bills.status}
       {(orders || kds) && (
         <View style={s.card}>

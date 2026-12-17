@@ -3,67 +3,15 @@ import { useLanguage } from './locale';
 import { Rows } from './Pages';
 import { matches } from './mobile';
 import React, { useState } from 'react';
-import * as Print from 'expo-print';
-import { systemPrint } from './systemPrint';
-import { NativeModules, View, Text, Alert, Linking } from 'react-native';
+import { StationTicket } from './PrintCentre';
+
+import { View, Text, Alert, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { fetch as upload } from 'expo/fetch';
 import { consentKey } from './safety';
 import { Action } from './Action';
 import { s, Button, Field, Tabs, Choice, pretty, useFeed, useWork, red } from './ui';
-async function printTicket(t: any, outlet: string, station: string) {
-  const lines = [
-    outlet,
-    (station === 'bar' ? 'BAR · ' : 'KITCHEN · ') + t.number,
-    station.toUpperCase() + ' · ' + pretty(t.status),
-    new Date(t.placedAt).toLocaleString(),
-    t.scheduledFor ? 'Scheduled ' + new Date(t.scheduledFor).toLocaleString() : '',
-    t.notes,
-  ];
-  for (const item of t.items) {
-    const m = item.menuItemSnapshot;
-    lines.push(
-      '--------------------',
-      item.quantity + ' × ' + m.name + ' · ' + item.outletMenuItem.kitchenStation,
-      m.notes,
-      ...(m.modifiers ?? []).map(
-        (a: any) => (a.qty ?? 1) + ' × ' + (a.name || a.optionName || a.optionId),
-      ),
-    );
-    if (t.allergensEnabled !== false) {
-      if (m.allergenTags?.length) lines.push('Allergens · ' + m.allergenTags.join(', '));
-      if (m.allergenAcknowledgements?.length)
-        lines.push('Acknowledged · ' + m.allergenAcknowledgements.join(', '));
-    }
-  }
-  const text = lines
-    .filter(Boolean)
-    .join('\n')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
-  const html =
-    '<!doctype html><html><body style="font: bold 26px monospace;white-space:pre-wrap;overflow-wrap:anywhere">' +
-    text +
-    '</body></html>';
-  const pdf = await Print.printToFileAsync({ html, width: 520, height: 1000, base64: true });
-  const f = new File(pdf.uri);
-  try {
-    if (
-      pdf.base64 &&
-      NativeModules.HotelPrinter &&
-      (await NativeModules.HotelPrinter.directFor(
-        station === 'bar' ? 'bar' : 'kitchen',
-        'data:application/pdf;base64,' + pdf.base64,
-      ))
-    )
-      return;
-    await systemPrint(pdf.uri);
-  } finally {
-    if (f.exists) f.delete();
-  }
-}
 function Chat({ base }: { base: string }) {
   const { data, status } = useFeed(base, 9000);
   return (
@@ -147,18 +95,9 @@ function Exception({ item, base }: { item: any; base: string }) {
     </>
   );
 }
-function Ticket({
-  ticket: t,
-  kitchen,
-  station,
-}: {
-  ticket: any;
-  kitchen: boolean;
-  station: string;
-}) {
+function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
   const {
     client,
-    o,
     access: { has },
     refresh,
   } = useWork();
@@ -344,12 +283,12 @@ function Ticket({
                 }}
               />
             )}
-            <Button
-              small
-              title="Print ticket"
-              light
-              onPress={() => client.print(o, () => printTicket(t, o.nameI18n.en, station))}
-            />
+            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation !== 'bar') && (
+              <StationTicket number={t.number} kind="kot" />
+            )}
+            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation === 'bar') && (
+              <StationTicket number={t.number} kind="bot" />
+            )}
             {['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
             )}
@@ -637,7 +576,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
             )}
           </View>
         ) : (
-          <Ticket station={station} ticket={t} kitchen={kitchen} key={t.id} />
+          <Ticket ticket={t} kitchen={kitchen} key={t.id} />
         )
       }
     />

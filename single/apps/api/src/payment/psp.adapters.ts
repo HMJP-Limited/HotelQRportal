@@ -20,7 +20,17 @@ export interface PaymentIntentResult {
   checkoutUrl: string;
 }
 
+function lastFour(value: unknown) {
+  return typeof value === 'string' && /^\d{4}$/.test(value) ? { cardLastFour: value } : {};
+}
+function paymentDate(value: unknown) {
+  if (typeof value !== 'string' || !/(Z|[+-]\d{2}:?\d{2})$/i.test(value)) return {};
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? { paidAt: new Date(time) } : {};
+}
 export interface PaymentVerification {
+  paidAt?: Date;
+  cardLastFour?: string;
   providerRef: string;
   providerTransactionId: string | null;
   status: 'authorised' | 'captured' | 'pending' | 'failed';
@@ -106,6 +116,8 @@ export class PaystackAdapter implements PspAdapter {
     const payload = await this.request(`/transaction/verify/${encodeURIComponent(providerRef)}`);
     const data = object(payload.data);
     return {
+      ...paymentDate(data.paid_at ?? data.paidAt),
+      ...lastFour(object(data.authorization).last4),
       providerRef: stringValue(data.reference, 'Paystack reference'),
       providerTransactionId: data.id === null || data.id === undefined ? null : String(data.id),
       status:
@@ -218,6 +230,8 @@ export class FlutterwaveAdapter implements PspAdapter {
     const data = object(payload.data);
     const status = typeof data.status === 'string' ? data.status : '';
     return {
+      ...paymentDate(data.paid_at),
+      ...lastFour(object(data.card).last_4digits),
       providerRef: stringValue(data.tx_ref, 'Flutterwave reference'),
       providerTransactionId:
         data.id === null || data.id === undefined

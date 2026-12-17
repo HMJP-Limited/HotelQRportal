@@ -1693,6 +1693,7 @@ registry.registerPath({
   },
 });
 
+import { CustomerReceiptSchema, ReceiptPaperSchema } from './schemas/receipt-printing.js';
 registry.registerPath({
   method: 'get',
   path: '/api/v1/orders/{id}/receipt',
@@ -1701,8 +1702,8 @@ registry.registerPath({
   request: { params: z.object({ id: z.string().uuid() }) },
   responses: {
     200: {
-      description: 'Receipt data, including the latest FIRS reference and QR when available',
-      content: { 'application/json': { schema: PlaceOrderResponseSchema } },
+      description: 'Customer document and VAT invoice availability',
+      content: { 'application/json': { schema: CustomerReceiptSchema } },
     },
     409: { description: 'Payment pending or B2B/B2G FIRS clearance pending' },
   },
@@ -1713,7 +1714,14 @@ registry.registerPath({
   path: '/api/v1/orders/{id}/receipt.pdf',
   tags: ['guest'],
   summary: 'Download a printable PDF receipt after the same payment and FIRS gates',
-  request: { params: z.object({ id: z.string().uuid() }) },
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    query: z.object({
+      paper: ReceiptPaperSchema.optional(),
+      document: z.enum(['check', 'sales', 'vat', 'digital', 'refund']).optional(),
+      reprint: z.literal('1').optional(),
+    }),
+  },
   responses: {
     200: { description: 'PDF receipt', content: { 'application/pdf': { schema: z.string() } } },
     409: { description: 'Payment pending or B2B/B2G FIRS clearance pending' },

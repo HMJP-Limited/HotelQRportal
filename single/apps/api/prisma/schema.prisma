@@ -10,6 +10,8 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  integrationSecrets IntegrationSecret[]
+  posDayRules PosDayRule[]
   staffReleases StaffRelease[]
   approvedMobileOnly Boolean @default(false)
   staffDevices StaffDevice[]
@@ -52,6 +54,7 @@ model Property {
   qrCardDesignRevision Int       @default(0)
   guestInformationCard Json?
   guestInformationRevision Int @default(0)
+  receiptRegistration String?
   receiptPrintDesign   String    @default("classic")
   receiptPrintPaper    String    @default("a4")
   receiptPrintMarginMm Int       @default(3)
@@ -157,6 +160,7 @@ model FinancialArchive {
 }
 
 model Outlet {
+  posDayRule PosDayRule?
   mobileAlertReads MobileAlertRead[]
   printRoutes Json?
   routeRevision Int @default(0)
@@ -227,6 +231,7 @@ model RoomStay {
   @@index([folioGroupId])
   id              String    @id @default(uuid())
   roomId          String
+  stayCharges Json?
   guestNameDigest String
   folioRef        String
   source          String    @default("local_ledger")
@@ -1036,6 +1041,7 @@ model Order {
   cancelledAt            DateTime?
   cancelReason           String?
   subtotalMinor          Int
+  appliedVatRate String?
   taxMinor               Int
   serviceChargeMinor     Int
   posCollection String?
@@ -1372,6 +1378,8 @@ model Payment {
   method                String
   provider              String
   providerRef           String?   @unique
+  paidAt                DateTime?
+  cardLastFour          String?
   providerTransactionId String?
   amountMinor           Int
   currency              String    @default("NGN")
@@ -2324,4 +2332,41 @@ model StaffRelease {
   url String
   @@id([propertyId, platform])
   @@map("staff_releases")
+}
+
+model PosDayRule {
+  outletId String @id
+  propertyId String
+  actorId String
+  startTime String
+  floatMinor Int
+  enabled Boolean
+  revision Int @default(1)
+  updatedAt DateTime @default(now())
+  outlet Outlet @relation(fields:[outletId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  @@map("pos_day_rules")
+}
+
+model PosCloseout {
+  id String @id
+  propertyId String
+  outletId String
+  cashierId String?
+  kind String
+  createdAt DateTime @default(now())
+  snapshot Json
+  @@index([propertyId,outletId,createdAt],map:"pos_closeouts_lookup")
+  @@map("pos_closeouts")
+}
+
+model IntegrationSecret {
+  propertyId String
+  service String
+  ciphertext String
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  @@id([propertyId, service])
+  @@map("integration_secrets")
 }

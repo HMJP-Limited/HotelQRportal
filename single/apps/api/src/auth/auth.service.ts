@@ -568,6 +568,20 @@ export class AuthService {
       create: { ...key, platform, lastUser: row.user.name },
       update: { seenAt: new Date(), lastUser: row.user.name },
     });
+    // A one-time browser transfer rotates once before its first device binding.
+    const firstBinding =
+      platform === 'windows' &&
+      (row.id === row.familyId
+        ? !row.mobileDeviceId
+        : !!(await this.prisma.staffRefreshSession.findFirst({
+            where: {
+              id: row.familyId,
+              mobileDeviceId: null,
+              mobilePlatform: 'pending',
+              revokedAt: null,
+            },
+            select: { id: true },
+          })));
     const bound = await this.prisma.staffRefreshSession.updateMany({
       where: {
         id: row.familyId,
@@ -610,6 +624,17 @@ export class AuthService {
       const policy = checkTerminal(device, row.user.roleAssignments);
       if (policy?.channel === 'stable' && !/^\d+\.\d+\.\d+$/.test(version ?? ''))
         throw new ForbiddenException('This terminal requires a stable Windows release.');
+      // Only a new, approved Windows family receives the terminal clock. Refresh
+      // rotation must never restart the maximum shift duration.
+      if (policy && firstBinding && !policy.idleLock) {
+        const hours = policy.shiftHours ?? 24;
+        const expiresAt = new Date(Date.now() + hours * 3600000);
+        const changed = await this.prisma.staffRefreshSession.updateMany({
+          where: { familyId: row.familyId, revokedAt: null, id: { in: [row.familyId, row.id] } },
+          data: { expiresAt, idleUntil: expiresAt, idleMinutes: hours * 60 },
+        });
+        if (!changed.count) throw new ForbiddenException('Sign in again on this terminal.');
+      }
     } catch (e) {
       await this.logout(token);
       throw e;

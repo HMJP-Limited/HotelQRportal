@@ -1,3 +1,4 @@
+import { Practice } from './Guide';
 import { nativeKeys, ceremony } from './passkey';
 import { Activation } from './Access';
 import * as Crypto from 'expo-crypto';
@@ -531,7 +532,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
               </>
             )}
             {!verify && !recovery && (
-              <Choice label="Language" items={languages} value={locale} set={change} />
+              <>
+                <Choice label="Language" items={languages} value={locale} set={change} />
+                <Practice />
+              </>
             )}
             <View style={[s.row, { justifyContent: 'center', paddingTop: 4 }]}>
               <View style={[s.fill, { height: 1, backgroundColor: line }]} />

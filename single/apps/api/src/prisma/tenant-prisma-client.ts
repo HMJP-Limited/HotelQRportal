@@ -46,6 +46,7 @@ const directPropertyModels = new Set([
   'WebhookEvent',
   'FirsProviderConfig',
   'PropertyIntegrationConfig',
+  'IntegrationSecret',
   'AuditLog',
   'FinancialArchive',
   'PrintJob',
@@ -55,6 +56,8 @@ const directPropertyModels = new Set([
   'Expense',
   'Budget',
   'BusinessDay',
+  'PosDayRule',
+  'PosCloseout',
 ]);
 
 // These records are deliberately global: throttles are keyed only by a one-way

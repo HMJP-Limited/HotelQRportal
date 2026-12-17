@@ -1,0 +1,412 @@
+import {
+  BadRequestException,
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Prisma, PrismaClient, type BusinessDay, type TillShift } from '@prisma/client';
+import { z } from 'zod';
+import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { billPayments, dueOnBill } from './bill-balance.js';
+import { clock } from './pos-day.js';
+
+type Tx = Prisma.TransactionClient;
+const leaders = ['accountant', 'manager', 'property_admin', 'group_admin'];
+const roles = [...ASSISTED_ORDER_ROLES, ...leaders];
+const outletSelect = {
+  id: true,
+  propertyId: true,
+  nameI18n: true,
+  property: { select: { name: true, timeZone: true, baseCurrency: true, receiptPrintPaper: true } },
+} satisfies Prisma.OutletSelect;
+type Site = Prisma.OutletGetPayload<{ select: typeof outletSelect }>;
+function label(o: Site) {
+  return String((o.nameI18n as any)?.en ?? Object.values(o.nameI18n ?? {})[0] ?? 'Outlet');
+}
+function can(actor: StaffUserData, o: Site, allowed: string[], whole = false) {
+  return actor.roles.some(
+    (r) =>
+      allowed.includes(r.role) &&
+      r.propertyId === o.propertyId &&
+      (!r.outletId || (!whole && r.outletId === o.id)),
+  );
+}
+export function localMidnight(day: string, zone: string) {
+  // Find the first instant of the local calendar date, including DST changes.
+  const stamp = Date.parse(day);
+  let left = stamp - 86400000,
+    right = stamp + 86400000;
+  while (right - left > 1) {
+    const mid = Math.floor((left + right) / 2);
+    if (clock(zone, new Date(mid)).date < day) left = mid;
+    else right = mid;
+  }
+  return new Date(right);
+}
+type Window = {
+  start: Date;
+  end: Date;
+  operator?: string;
+  shift?: TillShift;
+  day?: BusinessDay;
+  scope: string;
+  final?: boolean;
+};
+async function summary(tx: Tx, sites: Site[], w: Window) {
+  const site = sites[0]!,
+    p = site.property,
+    propertyId = site.propertyId;
+  const currency = p.baseCurrency,
+    zone = p.timeZone;
+  const span = { gte: w.start, lt: w.end };
+  const base = {
+    propertyId,
+    outletId: { in: sites.map((o) => o.id) },
+    isSynthetic: false,
+    currency,
+  };
+  const who = w.operator;
+  const operator = who
+    ? (await tx.user.findUnique({ where: { id: who }, select: { name: true } }))?.name
+    : null;
+  const orders = await tx.order.findMany({
+    where: {
+      ...base,
+      placedAt: span,
+      ...(who
+        ? { events: { some: { revision: 1, actorType: 'staff', actorId: who, fromStatus: null } } }
+        : {}),
+    },
+    orderBy: { placedAt: 'asc' },
+    select: {
+      ...billPayments,
+      number: true,
+      placedAt: true,
+      status: true,
+      totalMinor: true,
+      taxMinor: true,
+      serviceChargeMinor: true,
+      items: {
+        select: { menuItemSnapshot: true, quantity: true, linePriceMinor: true, status: true },
+      },
+    },
+  });
+  const items = new Map<string, { name: string; qty: number; amount: number }>();
+  const totals = {
+    orders: 0,
+    cancelled: 0,
+    sales: 0,
+    vat: 0,
+    service: 0,
+    credits: 0,
+    outstanding: 0,
+    cash: 0,
+    transfer: 0,
+    terminal: 0,
+    online: 0,
+    room: 0,
+    payout: 0,
+    refunded: 0,
+    net: 0,
+  };
+  const bills = orders.map((o) => {
+    const cancelled = ['voided', 'cancelled', 'expired'].includes(o.status);
+    let amount = 0;
+    if (cancelled) totals.cancelled++;
+    else {
+      totals.orders++;
+      const credit = o.managerActions.reduce((s, a) => s + a.amountMinor, 0);
+      amount = Math.max(0, o.totalMinor - credit);
+      totals.credits += credit;
+      totals.sales += amount;
+      totals.vat += o.taxMinor;
+      totals.service += o.serviceChargeMinor;
+      totals.outstanding += dueOnBill(o);
+      for (const i of o.items) {
+        if (['cancelled', 'voided'].includes(i.status)) continue;
+        const name = String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
+        const row = items.get(name) ?? { name, qty: 0, amount: 0 };
+        row.qty += i.quantity;
+        row.amount += i.linePriceMinor;
+        items.set(name, row);
+      }
+    }
+    return { number: o.number, at: o.placedAt, status: o.status, amount };
+  });
+  const cashScope = w.shift
+    ? { shiftId: w.shift.id }
+    : w.day
+      ? { shift: { businessDayId: w.day.id } }
+      : null;
+  const order = { select: { number: true } };
+  const receipts: { number: string; at: Date; method: string; amount: number }[] = [];
+  for (const c of await tx.cashCollection.findMany({
+    where: {
+      order: base,
+      ...(cashScope ?? { collectedAt: span }),
+      ...(who ? { collectorId: who } : {}),
+    },
+    select: { order, amountMinor: true, collectedAt: true },
+  })) {
+    totals.cash += c.amountMinor;
+    receipts.push({
+      number: c.order.number,
+      at: c.collectedAt,
+      method: 'Cash',
+      amount: c.amountMinor,
+    });
+  }
+  for (const c of await tx.cashPayout.findMany({
+    where: { order: base, ...(cashScope ?? { createdAt: span }), ...(who ? { paidBy: who } : {}) },
+    select: { order, amountMinor: true, createdAt: true },
+  })) {
+    totals.payout += c.amountMinor;
+    receipts.push({
+      number: c.order.number,
+      at: c.createdAt,
+      method: 'Payout',
+      amount: -c.amountMinor,
+    });
+  }
+  // Manual payment IDs are recorded atomically with the confirming cashier.
+  const verified = who
+    ? new Set(
+        (
+          await tx.auditLog.findMany({
+            where: {
+              propertyId,
+              action: 'manual.payment.confirmed',
+              actorId: who,
+              createdAt: { gte: new Date(+w.start - 60000), lt: new Date(+w.end + 60000) },
+            },
+            select: { after: true },
+          })
+        ).map((a) => (a.after as { paymentId?: string })?.paymentId),
+      )
+    : null;
+  for (const c of await tx.payment.findMany({
+    where: {
+      order: base,
+      currency,
+      capturedAt: span,
+      status: billPayments.payments.where.status,
+      ...(who ? { provider: 'hotel_manual' } : {}),
+    },
+    select: {
+      id: true,
+      method: true,
+      order,
+      capturedAt: true,
+      amountMinor: true,
+      refundedAmountMinor: true,
+    },
+  })) {
+    if (verified && !verified.has(c.id)) continue;
+    const method =
+      c.method === 'manual_transfer'
+        ? 'transfer'
+        : c.method === 'manual_pos'
+          ? 'terminal'
+          : 'online';
+    totals[method] += c.amountMinor;
+    totals.refunded += c.refundedAmountMinor ?? 0;
+    receipts.push({ number: c.order.number, at: c.capturedAt!, method, amount: c.amountMinor });
+    if (c.refundedAmountMinor)
+      receipts.push({
+        number: c.order.number,
+        at: c.capturedAt!,
+        method: 'Refund on capture',
+        amount: -c.refundedAmountMinor,
+      });
+  }
+  if (!who)
+    for (const c of await tx.pmsPosting.findMany({
+      where: { order: base, status: 'posted', updatedAt: span },
+      select: { amountMinor: true, order, updatedAt: true },
+    })) {
+      totals.room += c.amountMinor;
+      receipts.push({
+        number: c.order.number,
+        at: c.updatedAt,
+        method: 'Room',
+        amount: c.amountMinor,
+      });
+    }
+  totals.net =
+    totals.cash +
+    totals.transfer +
+    totals.terminal +
+    totals.online -
+    totals.payout -
+    totals.refunded;
+  const shift = w.shift,
+    d = w.day;
+  const till = shift
+    ? {
+        name: shift.registerName,
+        opening: shift.openingMinor,
+        expected: shift.expectedMinor ?? shift.openingMinor + totals.cash - totals.payout,
+        counted: shift.countedMinor,
+      }
+    : d
+      ? {
+          name: 'Outlet',
+          opening: d.openingFloatMinor,
+          expected: d.expectedClosingCashMinor,
+          counted: d.countedClosingCashMinor,
+        }
+      : null;
+  return {
+    kind: w.final ? 'Z' : 'X',
+    scope: w.scope,
+    property: p.name,
+    outlet: w.scope === 'hotel' ? 'All outlets' : label(site),
+    outletId: site.id,
+    operator,
+    currency,
+    zone,
+    paper: p.receiptPrintPaper,
+    from: w.start,
+    to: w.end,
+    issued: new Date(),
+    totals,
+    till,
+    items: [...items.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    bills,
+    receipts: receipts.sort((a, b) => +a.at - +b.at),
+  };
+}
+export async function seal(tx: Tx, day: BusinessDay, shift?: TillShift) {
+  const { propertyId, outletId } = day;
+  const site = await tx.outlet.findFirstOrThrow({
+    where: { id: outletId, propertyId },
+    select: outletSelect,
+  });
+  const record = shift ?? day,
+    kind = shift ? 'shift' : 'day',
+    id = kind + '-' + record.id;
+  const report = await summary(tx, [site], {
+    start: record.openedAt,
+    end: record.closedAt!,
+    operator: shift?.cashierId,
+    shift,
+    day,
+    scope: kind,
+    final: true,
+  });
+  await tx.$executeRaw`INSERT INTO pos_closeouts (id,"propertyId","outletId","cashierId",kind,snapshot) VALUES (${id},${propertyId},${outletId},${shift?.cashierId ?? null},${kind},${JSON.stringify({ ...report, id })}::jsonb)`;
+}
+const params = z
+  .object({
+    site: z.string().uuid(),
+    mode: z.enum(['mine', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    start: z.string().date().optional(),
+    end: z.string().date().optional(),
+    id: z.string().max(64).optional(),
+  })
+  .strict();
+@Controller('api/v1/staff/pos-summary')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(...roles)
+export class SummaryController {
+  constructor(private db: PrismaClient) {}
+  private async sites(a: StaffUserData) {
+    return this.db.outlet.findMany({
+      where: {
+        OR: a.roles
+          .filter((r) => roles.includes(r.role))
+          .map((r) => ({ propertyId: r.propertyId, ...(r.outletId ? { id: r.outletId } : {}) })),
+      },
+      select: outletSelect,
+    });
+  }
+  @Get('options')
+  async options(@CurrentUser() a: StaffUserData) {
+    const sites = await this.sites(a);
+    return Promise.all(
+      sites.map(async (o) => {
+        const finance = can(a, o, leaders);
+        const archive = await this.db.$queryRaw<
+          { id: string; kind: string; createdAt: Date }[]
+        >`SELECT id,kind,"createdAt" FROM pos_closeouts WHERE "propertyId"=${o.propertyId} AND "outletId"=${o.id} AND (${finance} OR "cashierId"=${a.id}) ORDER BY "createdAt" DESC LIMIT 60`;
+        const shift = await this.db.tillShift.findFirst({
+          where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },
+          select: { id: true },
+        });
+        return {
+          id: o.id,
+          name: label(o),
+          today: clock(o.property.timeZone).date,
+          zone: o.property.timeZone,
+          finance,
+          hotel: can(a, o, leaders, true),
+          archive,
+          shift: Boolean(shift),
+        };
+      }),
+    );
+  }
+  @Get()
+  async read(
+    @CurrentUser() a: StaffUserData,
+    @Query(new ZodValidationPipe(params)) q: z.infer<typeof params>,
+  ) {
+    const all = await this.sites(a),
+      o = all.find((s) => s.id === q.site);
+    if (!o) throw new ForbiddenException();
+    const finance = can(a, o, leaders),
+      scope = q.mode;
+    if (scope === 'archive') {
+      const [saved] = await this.db.$queryRaw<
+        { snapshot: unknown }[]
+      >`SELECT snapshot FROM pos_closeouts WHERE "propertyId"=${o.propertyId} AND "outletId"=${o.id} AND id=${q.id ?? ''} AND (${finance} OR "cashierId"=${a.id})`;
+      if (!saved) throw new NotFoundException();
+      return saved.snapshot;
+    }
+    if ((scope === 'hotel' && !can(a, o, leaders, true)) || (scope === 'outlet' && !finance))
+      throw new ForbiddenException();
+    return this.db.$transaction(
+      async (tx) => {
+        if (scope === 'shift') {
+          const shift = await tx.tillShift.findFirst({
+            where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },
+          });
+          if (!shift) throw new BadRequestException('Open your shift first.');
+          return summary(tx, [o], {
+            start: shift.openedAt,
+            end: new Date(),
+            operator: a.id,
+            shift,
+            scope,
+          });
+        }
+        const zone = o.property.timeZone,
+          today = clock(zone).date,
+          start = q.start ?? today,
+          end = q.end ?? start;
+        if (start > end || end > today || Date.parse(end) - Date.parse(start) > 30 * 86400000)
+          throw new BadRequestException('Choose up to 31 calendar days ending today or earlier.');
+        const tomorrow = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
+        return summary(
+          tx,
+          scope === 'hotel' ? all.filter((s) => s.propertyId === o.propertyId) : [o],
+          {
+            start: localMidnight(start, zone),
+            end: localMidnight(tomorrow, zone),
+            operator: scope === 'mine' ? a.id : undefined,
+            scope,
+          },
+        );
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 20000 },
+    );
+  }
+}

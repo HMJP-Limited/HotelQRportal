@@ -295,6 +295,7 @@ export class LoyaltyService {
         amountMinor: redemption.valueMinor,
         currency,
         status: 'captured',
+        paidAt: new Date(),
         capturedAt: new Date(),
         idempotencyKey: `loyalty:${orderId}`,
       },

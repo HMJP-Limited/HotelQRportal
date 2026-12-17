@@ -1,3 +1,5 @@
+import { appliedRate } from '../order/document-data.js';
+import { vatLabel } from '../order/receipt-pdf.js';
 import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
@@ -70,12 +72,25 @@ export class CheckController {
       where: { outletId: id, closedAt: null },
       orderBy: { openedAt: 'asc' },
       include: {
+        outlet: {
+          select: { nameI18n: true, property: { select: { name: true, taxConfig: true } } },
+        },
         orders: {
+          where: {
+            isSynthetic: false,
+            status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
+          },
           orderBy: { placedAt: 'asc' },
           include: {
             ...billPayments,
             items: {
-              select: { id: true, quantity: true, menuItemSnapshot: true, linePriceMinor: true },
+              select: {
+                id: true,
+                quantity: true,
+                menuItemSnapshot: true,
+                linePriceMinor: true,
+                unitPriceMinor: true,
+              },
             },
           },
         },
@@ -85,18 +100,40 @@ export class CheckController {
       id: c.id,
       tableId: c.tableId,
       openedAt: c.openedAt,
+      hotel: c.outlet.property.name,
+      outlet:
+        (c.outlet.nameI18n as { en?: string }).en ??
+        Object.values(c.outlet.nameI18n as Record<string, string>)[0],
       rounds: c.orders.map((o) => ({
         id: o.id,
         number: o.number,
         status: o.status,
         paymentMethod: o.paymentMethod,
-        totalMinor: o.totalMinor,
+        totalMinor: Math.max(
+          0,
+          o.totalMinor - o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
+        ),
+        vat: vatLabel(
+          appliedRate(o, Number((c.outlet.property.taxConfig as { vatRate?: number })?.vatRate)),
+        ),
+        taxMinor: o.taxMinor,
+        serviceChargeMinor: o.serviceChargeMinor,
+        tipMinor: o.tipMinor,
+        creditMinor: o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
         dueMinor: dueOnBill(o),
         lines: o.items.map((i) => ({
           id: i.id,
           quantity: i.quantity,
           name: String((i.menuItemSnapshot as { name?: string })?.name ?? 'Item'),
           amountMinor: i.linePriceMinor,
+          unitMinor: i.unitPriceMinor,
+          modifiers: Array.isArray(
+            (i.menuItemSnapshot as { modifierDescriptions?: unknown })?.modifierDescriptions,
+          )
+            ? (
+                i.menuItemSnapshot as { modifierDescriptions: unknown[] }
+              ).modifierDescriptions.filter((m) => typeof m === 'string' && m.trim())
+            : [],
         })),
       })),
     }));

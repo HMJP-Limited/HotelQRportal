@@ -11,12 +11,42 @@ import {
 } from '@hotelqr/contracts';
 
 export type { ReceiptPaper } from '@hotelqr/contracts';
+export const documentNames = {
+  sales: 'Sales receipt',
+  check: 'Guest check',
+  digital: 'Detailed digital receipt',
+  vat: 'VAT invoice',
+  refund: 'Refund receipt',
+  reconciliation: 'Payment reconciliation report',
+  kot: 'Kitchen order ticket (KOT)',
+  bot: 'Bar order ticket (BOT)',
+} as const;
+export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
+  kind?: OrderDocument;
+  vatRate?: string | null;
+  registration?: string;
+  reprint?: boolean;
+  promotionMinor?: string;
+  discountMinor?: string;
+  adjustedMinor?: string;
+  postedAt?: Date;
+  staffNotes?: string | null;
+  settlements?: Array<{
+    reference: string;
+    provider: string;
+    batch: string;
+    amountMinor: number;
+    currency: string;
+    createdAt: Date;
+  }>;
+
   guestBill?: boolean;
   paper?: ReceiptPaper;
   design?: ReceiptDesign;
   thermalMarginMm?: number;
   hotel?: { address?: string; phone?: string; email?: string; website?: string; logo?: Uint8Array };
+  supplyDate?: Date | string;
   placedAt?: Date | string;
   printedAt?: Date | string;
   timeZone?: string;
@@ -32,6 +62,7 @@ export interface ReceiptPrintContext {
     id: string;
     unitMinor: string;
     status?: string;
+    allergens?: string[];
     modifiers?: string[];
     notes?: string;
   }>;
@@ -42,7 +73,12 @@ export interface ReceiptPrintContext {
     status: string;
     amountMinor: string;
     refundedMinor?: string;
+    paidAt?: Date | null;
     capturedAt?: Date | null;
+    tenderedMinor?: string;
+    cardLastFour?: string | null;
+    customerReference?: string;
+    providerTransactionId?: string | null;
     currency: string;
   }>;
   postedToRoomMinor?: string;
@@ -84,7 +120,9 @@ export function receiptSettlement(
     } else refunded += BigInt(payment.refundedMinor ?? '0');
   }
   const posted = BigInt(context.postedToRoomMinor ?? '0');
-  const balance = BigInt(total) - captured + refunded - posted;
+  const net =
+    BigInt(total) - BigInt(context.discountMinor ?? '0') - BigInt(context.adjustedMinor ?? '0');
+  const balance = net - captured + refunded - posted;
   const known = context.payments !== undefined;
   const adjusted = [
     'expired',
@@ -94,22 +132,29 @@ export function receiptSettlement(
     'completed_with_comp',
   ].includes(orderStatus);
   // Refunds/cancellations require reconciliation; an original order total is not fresh debt.
-  const showBalance = known && !adjusted && !refundUncertain && refunded === 0n;
+  const showBalance =
+    known &&
+    balance > 0n &&
+    !refundUncertain &&
+    !['cancelled', 'voided', 'expired'].includes(orderStatus) &&
+    ((!adjusted && refunded === 0n) || context.adjustedMinor !== undefined);
   const status = !known
     ? 'Payment not verified'
     : refundUncertain
       ? 'Refund confirmation pending'
       : refunded > 0n
-        ? 'Refund recorded'
-        : adjusted
-          ? 'Order adjusted · review settlement'
+        ? refunded >= captured
+          ? 'Refunded'
+          : 'Partially Refunded'
+        : posted > 0n && balance <= 0n
+          ? 'Charged to room'
           : balance > 0n
-            ? 'Balance outstanding'
-            : posted > 0n
-              ? 'Charged to room'
-              : captured > 0n
-                ? 'Paid'
-                : 'No amount due';
+            ? captured + posted > 0n
+              ? 'Partially Paid'
+              : 'Unpaid'
+            : net <= 0n && !captured
+              ? 'No amount due'
+              : 'Paid';
   return {
     captured,
     refunded,
@@ -123,12 +168,67 @@ export function receiptSettlement(
   };
 }
 
+export function paymentLabel(method: string) {
+  switch (method.toLowerCase()) {
+    case 'manual_transfer':
+    case 'transfer':
+    case 'bank_transfer':
+      return 'Bank Transfer';
+    case 'pos':
+    case 'manual_pos':
+    case 'pos_terminal':
+      return 'POS';
+    case 'cash':
+    case 'cash_on_delivery':
+      return 'Cash';
+    case 'room_charge':
+      return 'Room Charge';
+    case 'loyalty':
+    case 'loyalty_points':
+      return 'Loyalty points';
+    case 'card':
+    case 'paystack':
+    case 'stripe':
+    case 'flutterwave':
+    case 'online':
+      return 'Card';
+    default:
+      return 'Payment';
+  }
+}
+export function customerPayments(context: ReceiptPrintContext) {
+  return (context.payments ?? [])
+    .filter((p) => hasRecordedPayment(p.status) && BigInt(p.amountMinor) > 0n)
+    .map((p) => {
+      const cash = paymentLabel(p.method) === 'Cash';
+      const tendered = cash && p.tenderedMinor ? BigInt(p.tenderedMinor) : 0n;
+      const change = tendered - BigInt(p.amountMinor);
+      const suffix =
+        /^\d{4}$/.test(p.cardLastFour ?? '') && ['Card', 'POS'].includes(paymentLabel(p.method))
+          ? ' •••• ' + p.cardLastFour
+          : '';
+      return {
+        method: paymentLabel(p.method) + suffix,
+        amount: p.amountMinor,
+        currency: p.currency,
+        reference: p.customerReference,
+        time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
+        tendered: change > 0n ? tendered.toString() : null,
+        change: change > 0n ? change.toString() : null,
+      };
+    });
+}
+export function vatLabel(rate?: string | null) {
+  return rate != null && Number.isFinite(Number(rate))
+    ? 'VAT ' + Number((Number(rate) * 100).toFixed(4)) + '% (incl.)'
+    : 'VAT (incl.)';
+}
 function words(value: unknown) {
   return String(value ?? '')
     .replaceAll('_', ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
-function stamp(value: Date | string | undefined, zone: string) {
+export function stamp(value: Date | string | undefined, zone: string) {
   if (!value) return null;
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
@@ -139,7 +239,7 @@ function stamp(value: Date | string | undefined, zone: string) {
       timeZone: zone,
     }).format(date);
   } catch {
-    return date.toISOString();
+    return date.toISOString().slice(0, 16).replace('T', ' ');
   }
 }
 
@@ -167,10 +267,13 @@ export async function buildReceiptPdf(
       .filter((c) => c >= ' ' || c === '\n')
       .map((c) => (c === '\n' || charset.has(c.codePointAt(0)!) ? c : '?'))
       .join('');
-  const documentType = context.guestBill ? 'Guest bill' : 'Order receipt';
+  const kind = context.kind ?? (context.guestBill ? 'check' : 'sales');
+  const ticket = kind === 'kot' || kind === 'bot',
+    internal = kind === 'reconciliation';
+  const documentType = documentNames[kind];
   document.setTitle(`${propertyName} ${documentType} ${receipt.order.number}`);
   document.setAuthor(propertyName);
-  document.setCreator('HotelQR Receipt Printing');
+  document.setCreator(propertyName);
   const paper = RECEIPT_PAPERS[context.paper ?? 'a4'];
   const design = context.design ?? 'classic';
   const thermal = paper.thermal;
@@ -246,15 +349,7 @@ export async function buildReceiptPdf(
     }
     return result;
   };
-  const provenance = [
-    `Printed: ${stamp(context.printedAt ?? new Date(), zone)} · ${zone}`,
-    context.financialRevision === undefined
-      ? null
-      : `Financial revision: ${context.financialRevision}`,
-  ]
-    .filter((value): value is string => Boolean(value))
-    .flatMap((value) => wrap(value, content, regular, 7));
-  const footerSpace = Math.max(58, provenance.length * 9 + 38);
+  const footerSpace = thermal ? margin + 9 : margin + 12;
   const draw = (
     text: string,
     x: number,
@@ -266,7 +361,7 @@ export async function buildReceiptPdf(
   const newPage = () => {
     if (page) ends.push(y);
     page = document.addPage([width, height]);
-    y = height - margin;
+    y = height - margin - (thermal ? 9 : 5);
     if (document.getPageCount() > 1) {
       for (const line of wrap(propertyName, content, bold)) {
         draw(line, margin, y, bold);
@@ -308,7 +403,7 @@ export async function buildReceiptPdf(
       draw(line, margin, y, font);
       y -= lineHeight;
     }
-    y -= smallSheet ? 2 : 3;
+    y -= thermal ? 1 : smallSheet ? 2 : 3;
   };
   const divider = () => {
     ensure(18);
@@ -319,7 +414,7 @@ export async function buildReceiptPdf(
       thickness: 0.6,
       color: rule,
     });
-    y -= smallSheet ? 10 : 14;
+    y -= thermal ? 10 : smallSheet ? 10 : 14;
   };
   const section = (name: string) => {
     ensure(52);
@@ -438,108 +533,77 @@ export async function buildReceiptPdf(
       context.hotel?.website,
     ])
       if (value) aligned(value, align, false, thermal ? 7 : smallSheet ? 7.5 : 8.5, grey);
-    y -= compact ? 4 : smallSheet ? 6 : 12;
+    y -= thermal ? 3 : compact ? 4 : smallSheet ? 6 : 12;
   };
-  const statusBand = (outline: boolean) => {
-    const pad = smallSheet || thermal ? 6 : 9;
-    const lines = wrap(settlement.status, content - pad * 2, bold, thermal ? 8 : 10);
-    const bandHeight = lines.length * lineHeight + pad * 2;
-    ensure(bandHeight + 8);
-    if (outline)
-      page!.drawRectangle({
-        x: margin,
-        y: y - bandHeight + 3,
-        width: content,
-        height: bandHeight,
-        borderColor: ink,
-        borderWidth: design === 'heritage' ? 0.8 : 0.5,
-      });
-    y -= pad;
-    for (const status of lines) {
-      draw(
-        status,
-        margin + (content - measured(status, bold, thermal ? 8 : 10)) / 2,
-        y,
-        bold,
-        thermal ? 8 : 10,
-      );
-      y -= lineHeight;
-    }
-    y -= pad + 8;
-  };
-  const receiptTitle = (align: 'left' | 'center', large = true) => {
-    aligned(
-      context.synthetic ? 'SAMPLE · NOT VALID FOR PAYMENT' : documentType.toUpperCase(),
-      align,
-      true,
-      thermal ? 7 : 8,
-      grey,
-    );
-    y -= smallSheet ? 1 : 3;
-    aligned(
-      receipt.order.number,
-      align,
-      true,
-      thermal ? (large ? 11 : 9) : smallSheet ? 13 : large ? 17 : 13,
-    );
-    y -= smallSheet ? 4 : large ? 8 : 4;
-  };
-  // These are intentionally independent receipt compositions, not colour aliases.
-  switch (design) {
-    case 'classic':
-      hotelIdentity('center');
-      line();
-      receiptTitle('center');
-      statusBand(true);
-      break;
-    case 'signature':
-      line(2.2, ink);
-      y -= 3;
-      hotelIdentity('left');
-      receiptTitle('left');
-      aligned(settlement.status, 'left', true, thermal ? 9 : 11);
-      y -= 7;
-      line(1.2, ink);
-      break;
-    case 'minimal':
-      hotelIdentity('left', true);
-      y -= thermal ? 5 : 12;
-      receiptTitle('left');
-      aligned(settlement.status, 'left', true);
-      y -= thermal ? 10 : 18;
-      break;
-    case 'ledger':
-      hotelIdentity('left', true);
-      line(1.2, ink);
-      receiptTitle('left', false);
-      statusBand(true);
-      break;
-    case 'compact':
-      hotelIdentity('center', true);
-      receiptTitle('left', false);
-      aligned(settlement.status, 'left', true, 8);
-      y -= 5;
-      break;
-    case 'heritage':
-      line(1.2, ink);
-      line(0.5, ink, thermal ? 4 : 12);
-      hotelIdentity('center');
-      line(0.5, ink, thermal ? 4 : 12);
-      receiptTitle('center');
-      aligned(settlement.status, 'center', true);
-      y -= 5;
-      line(1.2, ink);
-      break;
-  }
+  const center = design === 'classic' || design === 'heritage' || design === 'compact';
+  const alignment = center ? 'center' : 'left';
+  if (!ticket)
+    hotelIdentity(alignment, design === 'compact' || design === 'minimal' || design === 'ledger');
+  if (context.synthetic)
+    aligned('SAMPLE · NOT VALID FOR PAYMENT', alignment, true, thermal ? 7 : 10);
+  if (internal) aligned('INTERNAL · FINANCE ONLY', 'left', true, 10);
+  if (context.reprint)
+    aligned('REPRINT · ' + stamp(context.printedAt ?? new Date(), zone), alignment, true);
+  aligned(
+    documentType.toUpperCase(),
+    alignment,
+    true,
+    thermal
+      ? design === 'compact'
+        ? 9
+        : design === 'heritage'
+          ? 11
+          : 10
+      : design === 'heritage'
+        ? 16
+        : 15,
+  );
+  const ref =
+    kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
+  const heading = ticket || internal ? ref : ref + ' · ' + settlement.status;
+  aligned(heading, alignment, true, thermal ? 8 : 11);
+  y -= thermal ? 4 : 10;
+  if (design === 'ledger' || design === 'signature') line(design === 'ledger' ? 0.55 : 1, ink);
+  const paid = customerPayments(context);
+  const latest = [
+    ...(context.payments ?? [])
+      .filter((p) => hasRecordedPayment(p.status) && BigInt(p.amountMinor) > 0n)
+      .map((p) => p.paidAt),
+    context.postedAt,
+  ]
+    .filter((v): v is Date => !!v)
+    .sort((a, b) => +b - +a)[0];
+  const buyer = context.billing ?? receipt.firs?.buyer;
+  const destination = context.destination
+    ?.replace(/^Table Table /i, 'Table ')
+    .replace(/^Room Room /i, 'Room ');
+  const location = [
+    context.outlet,
+    destination && destination !== 'Pickup' ? '(' + destination + ')' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   type Detail = [string, string | null | undefined];
   const details: Detail[] = [
-    ['Ordered', stamp(context.placedAt, zone)],
-    ['Order status', words(receipt.order.status)],
-    ['Outlet', context.outlet],
-    ['Location', context.destination],
-    ['Payment method', context.paymentMethod ? words(context.paymentMethod) : null],
-    ['Timezone', zone],
-    ['Scheduled', receipt.order.scheduledFor ? stamp(receipt.order.scheduledFor, zone) : null],
+    ['Outlet', location],
+    [
+      kind === 'vat' ? 'Supply date' : 'Ordered',
+      !latest || kind === 'digital' || kind === 'vat' || ticket || internal
+        ? stamp(kind === 'vat' ? (context.supplyDate ?? context.placedAt) : context.placedAt, zone)
+        : null,
+    ],
+    [
+      'Payment time',
+      !ticket && !(kind === 'digital' && paid.length > 1) ? stamp(latest, zone) : null,
+    ],
+    [
+      'Scheduled',
+      ticket && receipt.order.scheduledFor ? stamp(receipt.order.scheduledFor, zone) : null,
+    ],
+    ['Customer', !ticket ? buyer?.name : null],
+    ['Buyer TIN', kind === 'vat' ? buyer?.tin : null],
+    ['Supplier TIN', kind === 'vat' ? receipt.firs?.merchantTin : null],
+    ['Registration', kind === 'vat' ? context.registration : null],
   ];
   const metadata = (fields: Detail[]) => {
     const valid = fields.filter((field): field is [string, string] => Boolean(field[1]));
@@ -556,7 +620,7 @@ export async function buildReceiptPdf(
           if (values[i]) draw(values[i]!, margin + labelWidth + gap, y, bold);
           y -= lineHeight;
         }
-        y -= design === 'compact' ? 2 : 5;
+        y -= thermal ? 1 : design === 'compact' ? 2 : 5;
       }
     } else {
       const gap = smallSheet ? 16 : 22;
@@ -589,136 +653,110 @@ export async function buildReceiptPdf(
       }
     }
   };
-  metadata(details);
-  const buyer = context.billing ?? receipt.firs?.buyer;
-  if (buyer?.name || buyer?.tin) {
-    y -= 3;
-    metadata([
-      ['Bill to', buyer.name],
-      ['Buyer TIN', buyer.tin],
-    ]);
-  }
-  section('Items');
-  for (const item of receipt.order.items) {
-    const detail = context.items?.find((entry) => entry.id === item.id);
-    row(
-      `${item.quantity} × ${item.name}`,
-      receiptMoney(item.lineMinor, receipt.order.currency),
-      true,
-    );
-    if (detail?.unitMinor)
-      text(
-        `Unit price (selected options included): ${receiptMoney(detail.unitMinor, receipt.order.currency)}`,
-        false,
-        grey,
-        thermal ? 7 : smallSheet ? 8 : 9,
-      );
-    for (const modifier of detail?.modifiers ?? [])
-      text(`+ ${modifier}`, false, grey, thermal ? 7 : smallSheet ? 8 : 9);
-    const note = detail?.notes ?? item.notes;
-    if (note) text(`Note: ${note}`, false, grey, thermal ? 7 : smallSheet ? 8 : 9);
-    if (detail?.status === 'voided' || detail?.status === 'cancelled')
-      text(`Line status: ${words(detail.status)}`, true);
-    y -= smallSheet ? 5 : 8;
-  }
-  section('Totals');
-  row(
-    'Items subtotal (VAT included)',
-    receiptMoney(receipt.order.totalsMinor.itemsSubtotal, receipt.order.currency),
-  );
-  row(
-    'VAT included above',
-    receiptMoney(receipt.order.totalsMinor.ofWhichVat, receipt.order.currency),
-  );
-  row(
-    'Service charge',
-    receiptMoney(receipt.order.totalsMinor.serviceCharge, receipt.order.currency),
-  );
-  if (BigInt(receipt.order.totalsMinor.gratuity ?? '0') > 0n)
-    row('Gratuity', receiptMoney(receipt.order.totalsMinor.gratuity!, receipt.order.currency));
-  row('Order total', receiptMoney(receipt.order.totalsMinor.total, receipt.order.currency), true);
-  if (settlement.known) {
-    row('Payments captured', receiptMoney(settlement.captured.toString(), receipt.order.currency));
-    if (settlement.refunded > 0n)
-      row('Refunds recorded', receiptMoney(settlement.refunded.toString(), receipt.order.currency));
-    if (settlement.refundUncertain)
-      text('Refund is in progress or its outcome is unconfirmed.', false, grey);
-    if (settlement.pendingRefund > 0n)
-      row(
-        'Refund amount awaiting confirmation',
-        receiptMoney(settlement.pendingRefund.toString(), receipt.order.currency),
-      );
-    if (settlement.posted > 0n)
-      row(
-        'Posted to room account',
-        receiptMoney(settlement.posted.toString(), receipt.order.currency),
-      );
-    if (settlement.showBalance)
-      row(
-        settlement.balance < 0n ? 'Payment credit' : 'Balance outstanding',
-        receiptMoney(
-          (settlement.balance < 0n ? -settlement.balance : settlement.balance).toString(),
-          receipt.order.currency,
-        ),
-        true,
-      );
-    else
-      text(
-        'Order adjustments or refunds apply. Contact the hotel for the final settlement; no balance due is asserted here.',
-        false,
-        grey,
-        thermal ? 7 : 8,
-      );
-  }
-  text(
-    'VAT is included above. Totals use the settlement currency; payment records show their recorded currency.',
-    false,
-    grey,
-    thermal ? 7 : 8,
-  );
-  if (settlement.posted > 0n)
-    text(
-      'Room charges settle through the hotel account. This is not a cash-payment confirmation.',
-      false,
-      grey,
-      thermal ? 7 : 8,
-    );
-  if (context.payments?.length) {
-    section('Payment record');
-    for (const payment of context.payments) {
-      row(
-        `${words(payment.method)} · ${words(payment.status)}`,
-        receiptMoney(payment.amountMinor, payment.currency),
-      );
-      text(`Provider: ${payment.provider}`, false, grey);
-      if (payment.reference)
-        text(`Reference: ${payment.reference}`, false, grey, thermal ? 7 : smallSheet ? 8 : 9);
-      if (payment.capturedAt)
-        text(
-          `Captured: ${stamp(payment.capturedAt, zone)}`,
-          false,
-          grey,
-          thermal ? 7 : smallSheet ? 8 : 9,
-        );
-      y -= 5;
+  if (details.some(([, v]) => v)) metadata(details);
+  const { currency, totalsMinor: totals } = receipt.order;
+  const money = (v: string | bigint, c: string = currency) => receiptMoney(String(v), c);
+  if (receipt.order.items.length && kind !== 'refund') {
+    if (thermal) divider();
+    else section('Items');
+    for (const item of receipt.order.items) {
+      const detail = context.items?.find((d) => d.id === item.id);
+      const name = item.quantity + ' × ' + item.name;
+      if (ticket) text(name, true, ink, thermal ? 10 : 12);
+      else row(name, money(item.lineMinor), true);
+      if (
+        !ticket &&
+        detail?.unitMinor &&
+        (item.quantity > 1 || detail.unitMinor !== item.lineMinor)
+      )
+        text('@ ' + money(detail.unitMinor), false, grey);
+      for (const modifier of detail?.modifiers ?? [])
+        if (modifier.trim()) text('+ ' + modifier, false, grey);
+      if (ticket && detail?.allergens?.length)
+        text('ALLERGENS: ' + detail.allergens.join(', ').toUpperCase(), true);
+      const note = detail?.notes ?? item.notes;
+      if (note && (ticket || kind === 'digital')) text('Note: ' + note, ticket, grey);
+      if (detail?.status === 'voided' || detail?.status === 'cancelled')
+        text(words(detail.status), true);
+      if (!thermal) y -= 3;
     }
   }
-  if (context.firsRevisionPending)
-    text(
-      'An updated e-invoice for this financial revision is pending. Previous invoice details are not reproduced.',
-      false,
-      grey,
-    );
-  if (receipt.firs) {
-    section(context.firsSandbox ? 'FIRS sandbox · test e-invoice' : 'FIRS e-invoice');
-    if (context.firsSandbox) text('Sandbox record — not a live cleared tax invoice.', true);
-    for (const [label, value] of [
-      ['Invoice', receipt.firs.invoiceNumber],
-      ['Status', words(receipt.firs.status)],
-      ['Hotel TIN', receipt.firs.merchantTin],
-      ['Reference', receipt.firs.firsReference],
-    ])
-      if (value) text(`${label}: ${value}`);
+  if (ticket) {
+    if (context.staffNotes) text('Special: ' + context.staffNotes, true);
+  } else {
+    const discount = BigInt(context.discountMinor ?? '0'),
+      adjustment = BigInt(context.adjustedMinor ?? '0');
+    const net = BigInt(totals.total) - discount - adjustment;
+    if (kind !== 'refund') {
+      divider();
+      const promotion = BigInt(context.promotionMinor ?? '0');
+      if (totals.itemsSubtotal !== totals.total || discount || adjustment)
+        row('Subtotal', money(totals.itemsSubtotal));
+      if (promotion > 0n) row('Discount (included)', money(promotion));
+      if (discount > 0n) row('Discount', money(-discount));
+      if (adjustment > 0n) row('Adjustment', money(-adjustment));
+      if (BigInt(totals.serviceCharge) > 0n) row('Service charge', money(totals.serviceCharge));
+      if (BigInt(totals.gratuity ?? '0') > 0n) row('Gratuity', money(totals.gratuity!));
+      if (BigInt(totals.ofWhichVat) > 0n || kind === 'vat')
+        row(vatLabel(context.vatRate), money(totals.ofWhichVat));
+      row('TOTAL', money(net > 0n ? net : 0n), true);
+    }
+    if (
+      paid.length ||
+      settlement.posted ||
+      settlement.refunded ||
+      settlement.showBalance ||
+      settlement.refundUncertain
+    )
+      divider();
+    for (const entry of paid) {
+      row(
+        (kind === 'refund' ? 'Original ' : '') + entry.method,
+        money(entry.amount, entry.currency),
+      );
+      if (entry.tendered && entry.change) {
+        row('Tendered', money(entry.tendered, entry.currency));
+        row('Change', money(entry.change, entry.currency));
+      }
+      if (entry.reference) text('Ref ' + entry.reference, false, grey);
+      if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false, grey);
+    }
+    if (settlement.posted > 0n) row('Room charge', money(settlement.posted));
+    if (settlement.refunded > 0n) {
+      row('Refunded', money(settlement.refunded), true);
+      if (settlement.captured > settlement.refunded)
+        row('Net paid', money(settlement.captured - settlement.refunded));
+    }
+    if (settlement.refundUncertain && settlement.pendingRefund > 0n)
+      row('Refund pending', money(settlement.pendingRefund));
+    if (settlement.showBalance) row('Balance outstanding', money(settlement.balance), true);
+    if (internal) {
+      section('Reconciliation');
+      row('Financial revision', String(context.financialRevision));
+      row('Captured', money(settlement.captured));
+      for (const p of context.payments ?? []) {
+        row([p.method, p.provider, p.status].join(' · '), money(p.amountMinor, p.currency));
+        if (p.customerReference) text('Receipt ref: ' + p.customerReference);
+        if (p.reference) text('Reference: ' + p.reference);
+        if (p.providerTransactionId) text('Transaction: ' + p.providerTransactionId);
+        if (p.capturedAt) text('Captured: ' + p.capturedAt.toISOString());
+      }
+      if (context.settlements?.length) {
+        section('Settlement lines');
+        for (const entry of context.settlements) {
+          row(
+            entry.provider + ' · ' + entry.batch,
+            money(String(entry.amountMinor), entry.currency),
+          );
+          text(entry.reference + ' · ' + entry.createdAt.toISOString());
+        }
+      } else text('No settlement lines matched.');
+    }
+  }
+  if (receipt.firs && (kind === 'vat' || kind === 'digital' || internal)) {
+    section(context.firsSandbox ? 'FIRS sandbox · test only' : 'FIRS e-invoice');
+    if (kind !== 'vat') text('Supplier TIN: ' + receipt.firs.merchantTin);
+    if (receipt.firs.firsReference) text('Reference: ' + receipt.firs.firsReference);
     if (receipt.firs.firsQr) {
       try {
         let bytes: Uint8Array | undefined;
@@ -752,37 +790,18 @@ export async function buildReceiptPdf(
       }
     }
   }
+  if (!ticket && !internal) {
+    ensure(18);
+    y -= 5;
+    aligned('Thank you for choosing us.', 'center', false, thermal ? 7 : 9, grey);
+  }
   ends.push(y);
-  for (const [index, sheet] of document.getPages().entries()) {
-    if (thermal) {
-      const bottom = Math.max(0, ends[index]! - footerSpace);
+  if (thermal)
+    for (const [index, sheet] of document.getPages().entries()) {
+      const bottom = Math.max(0, ends[index]! - margin);
       sheet.translateContent(0, -bottom);
       sheet.setSize(width, height - bottom);
-      // Close the translation before adding the footer to the resized roll.
       sheet.resetPosition();
     }
-    if (index === document.getPageCount() - 1) {
-      provenance.forEach((value, lineIndex) =>
-        sheet.drawText(clean(value), {
-          x: margin,
-          y: 36 + (provenance.length - 1 - lineIndex) * 9,
-          size: 7,
-          font: regular,
-          color: grey,
-        }),
-      );
-      sheet.drawText('Thank you for choosing us.', {
-        x: margin,
-        y: 23,
-        size: 7,
-        font: regular,
-        color: grey,
-      });
-    }
-    sheet.drawText(
-      `HotelQR · ${context.synthetic ? 'SAMPLE · ' : ''}${index + 1} / ${document.getPageCount()}`,
-      { x: margin, y: 12, size: 7, font: regular, color: grey },
-    );
-  }
   return document.save({ useObjectStreams: true });
 }

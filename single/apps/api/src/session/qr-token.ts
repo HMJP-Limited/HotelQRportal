@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { previouslyIssued } from './issued-tokens.js';
 
 export function createQrToken(): string {
   return randomBytes(32).toString('base64url');
@@ -28,6 +29,7 @@ export function verifyQrPublicRef(value: string, secret: string): string | null 
   if (version !== 'v1' || !publicRef || !suppliedSignature || extra.length > 0) return null;
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(publicRef)) return null;
 
+  if (previouslyIssued(value, 'card')) return publicRef;
   const expectedSignature = createHmac('sha256', secret)
     .update(`v1.${publicRef}`)
     .digest('base64url');

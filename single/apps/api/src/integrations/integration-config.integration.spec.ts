@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AuditService } from '../audit/audit.service.js';
 import { FirsSandboxAdapter } from '../firs/firs.adapters.js';
 import { FirsService } from '../firs/firs.service.js';
+import { IntegrationKeys } from './integration-keys.js';
+import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import { IntegrationConfigService } from './integration-config.service.js';
 
@@ -86,7 +88,142 @@ describe('FR-AC-009 / FR-FE-010/011 property integration configuration', () => {
     }
   });
 
+  it('preserves the current settings when a replacement lacks credentials or a folio bridge', async () => {
+    const service = new IntegrationConfigService(
+      prisma,
+      config,
+      audit,
+      new IntegrationKeys(prisma, config),
+    );
+    const input = {
+      pmsProvider: 'local_ledger',
+      pmsCredentialsRef: null,
+      pspProvider: 'paystack',
+      pspCredentialsRef: null,
+      printerProvider: 'none',
+      printerEndpoint: null,
+      printerCredentialsRef: null,
+    } as const;
+    await expect(
+      service.update(propertyIds[1]!, { ...input, pspProvider: 'stripe' }, 'integration-admin'),
+    ).rejects.toThrow(/credentials/);
+    await expect(
+      service.update(propertyIds[1]!, { ...input, pmsProvider: 'opera' }, 'integration-admin'),
+    ).rejects.toThrow(/bridge/);
+    expect(await service.get(propertyIds[1]!)).toMatchObject(input);
+  });
+
+  it('encrypts credentials per property and service, rejects stale writes and never returns secrets', async () => {
+    const [a, b] = [propertyIds[0]!, propertyIds[1]!];
+    const keys = new IntegrationKeys(prisma, config);
+    const secretKey = randomUUID(),
+      webhookSecret = randomUUID(),
+      actor = 'integration-admin';
+    const initial = { revision: 0, values: { secretKey, webhookSecret } };
+    const saved = await keys.save(a, 'stripe', initial, actor);
+    expect(saved).toMatchObject({ revision: 1, fields: {} });
+    await expect(keys.save(a, 'stripe', initial, actor)).rejects.toThrow(/changed/);
+    await expect(
+      keys.save(a, 'stripe', { revision: 1, values: { token: randomUUID() } }, actor),
+    ).rejects.toThrow(/Unexpected/);
+    await expect(keys.credentials(b, 'stripe')).resolves.toBeNull();
+    await expect(keys.credentials(a, 'flutterwave')).resolves.toBeNull();
+    const next = randomUUID();
+    await keys.save(a, 'stripe', { revision: 1, values: { secretKey: next } }, actor);
+    await expect(keys.credentials(a, 'stripe')).resolves.toEqual({
+      secretKey: next,
+      webhookSecret,
+    });
+    const rows = await prisma.integrationSecret.findMany({
+      where: { propertyId: a, service: 'stripe' },
+    });
+    const logs = await prisma.auditLog.findMany({
+      where: { propertyId: a, action: 'admin.integration_credentials.updated' },
+    });
+    expect(logs).toHaveLength(2);
+    for (const value of [secretKey, next, webhookSecret])
+      expect(JSON.stringify({ logs, rows, saved })).not.toContain(value);
+    await prisma.integrationSecret.create({
+      data: { propertyId: b, service: 'stripe', ciphertext: rows[0]!.ciphertext },
+    });
+    await expect(keys.credentials(b, 'stripe')).rejects.toThrow();
+  });
+
+  it('requires the correct hotel signature and deduplicates delivery of the same event', async () => {
+    const keys = new IntegrationKeys(prisma, config);
+    const service = new PaymentService(
+      prisma,
+      config,
+      undefined,
+      undefined,
+      new IntegrationConfigService(prisma, config, audit, keys),
+    );
+    const secretKey = randomUUID(),
+      other = randomUUID(),
+      reference = randomUUID();
+    for (const [index, key] of [secretKey, other].entries())
+      await keys.save(
+        propertyIds[index]!,
+        'paystack',
+        { revision: 0, values: { secretKey: key } },
+        'integration-admin',
+      );
+    const payment = await prisma.payment.create({
+      data: {
+        orderId: orderIds[0]!,
+        method: 'card',
+        provider: 'paystack',
+        providerRef: reference,
+        amountMinor: 10750,
+        idempotencyKey: randomUUID(),
+      },
+    });
+    const event = { event: 'charge.failed', data: { id: marker, reference } };
+    const raw = Buffer.from(JSON.stringify(event));
+    const send = (key: string) =>
+      service.handleWebhook(
+        raw,
+        event,
+        createHmac('sha512', key).update(raw).digest('hex'),
+        'paystack',
+      );
+    await expect(send(other)).rejects.toThrow();
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe(
+      'pending',
+    );
+    await expect(send(secretKey)).resolves.toEqual({ received: true });
+    await expect(send(secretKey)).resolves.toMatchObject({ duplicate: true });
+    expect((await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } })).status).toBe(
+      'failed',
+    );
+  });
+  it('blocks NInvoiceX activation without credentials for the selected mode', async () => {
+    const service = new IntegrationConfigService(
+      prisma,
+      config,
+      audit,
+      new IntegrationKeys(prisma, config),
+    );
+    await expect(
+      service.updateFirs(
+        propertyIds[1]!,
+        {
+          mode: 'live',
+          provider: 'nibss_ninvoicex',
+          merchantTin: '12345678',
+          credentialsRef: 'managed',
+          transmissionSchedule: '24h',
+        },
+        'integration-admin',
+      ),
+    ).rejects.toThrow(/Configure credentials/);
+  });
+
   afterAll(async () => {
+    await prisma.idempotencyRecord.deleteMany({
+      where: { scope: 'psp-webhook:paystack:' + propertyIds[0] },
+    });
+    await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.firsInvoiceRecord.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });

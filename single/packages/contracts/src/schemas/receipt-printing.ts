@@ -55,6 +55,12 @@ export const RECEIPT_PAPERS = {
 } as const;
 export const ReceiptPrintValuesSchema = z
   .object({
+    registration: z
+      .string()
+      .trim()
+      .max(64)
+      .regex(/^[A-Za-z0-9 ./-]*$/)
+      .optional(),
     design: ReceiptDesignSchema,
     paper: ReceiptPaperSchema,
     thermalMarginMm: z.number().int().min(2).max(6),
@@ -79,3 +85,57 @@ export const ReceiptPreviewQuerySchema = ReceiptPrintValuesSchema.extend({
   thermalMarginMm: z.coerce.number().int().min(2).max(6).default(3),
 });
 export type ReceiptPreviewQuery = z.infer<typeof ReceiptPreviewQuerySchema>;
+
+export const DigitalReceiptDetailsSchema = z.object({
+  subtotal: z.string(),
+  status: z.string(),
+  vat: z.string(),
+  outlet: z.string(),
+  destination: z.string(),
+  date: z.string().nullable(),
+  customer: z.string().nullable().optional(),
+  items: z.array(z.object({ unit: z.string(), modifiers: z.array(z.string()).optional() })),
+  payments: z.array(
+    z.object({
+      method: z.string(),
+      amount: z.string(),
+      currency: z.string(),
+      time: z.string().nullable(),
+      reference: z.string().optional(),
+      tendered: z.string().nullable(),
+      change: z.string().nullable(),
+    }),
+  ),
+  posted: z.string(),
+  refunded: z.string(),
+  outstanding: z.string(),
+  promotion: z.string(),
+  discount: z.string(),
+  adjustment: z.string(),
+  total: z.string(),
+});
+
+// Allowlist the fields that can leave the hotel on the customer receipt endpoint.
+export const CustomerReceiptSchema = z.object({
+  printing: ReceiptPrintValuesSchema,
+  document: DigitalReceiptDetailsSchema,
+  vatAvailable: z.boolean(),
+  order: z.object({
+    number: z.string(),
+    currency: z.string().length(3),
+    items: z.array(
+      z.object({
+        name: z.string(),
+        quantity: z.number(),
+        lineMinor: z.string(),
+        notes: z.string().nullish(),
+      }),
+    ),
+    totalsMinor: z.object({
+      serviceCharge: z.string(),
+      gratuity: z.string().nullish(),
+      ofWhichVat: z.string(),
+      total: z.string(),
+    }),
+  }),
+});

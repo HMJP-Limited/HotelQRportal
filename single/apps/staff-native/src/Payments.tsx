@@ -1,10 +1,12 @@
+import { Recovery } from './Overview';
+import { Tools } from './PrintCentre';
 import { billHtml } from './operations';
 import * as Print from 'expo-print';
 import { File } from 'expo-file-system';
 import { paymentTotals } from './mobile';
 import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
-import { View, Text, Alert, Linking } from 'react-native';
+import { View, Text, Alert, Linking, NativeModules } from 'react-native';
 import { canSplit, bill } from './safety';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
@@ -122,6 +124,7 @@ export function Cashier() {
     ) : null;
   return (
     <>
+      <Recovery />
       <Tabs
         value={tab}
         set={(id) => {
@@ -147,6 +150,7 @@ export function Cashier() {
           />
         )}
         <Field label="Bill or receipt number" value={ref} onChangeText={print} />
+        <Tools compact initial={ref} />
         {!!ref.trim() && <Documents reference={ref.trim()} />}
       </View>
       {status}
@@ -264,6 +268,7 @@ export function Cashier() {
                   )}
                   <Action
                     title="Confirm payment"
+                    disabled={!!client.read(o, 'manual:' + path + '/' + b.id + '/confirm')}
                     after={async () => {
                       client.save(o, 'terminal:' + b.id);
                       const warning = await client.automaticReceipt(o, b.number, 'manual:' + b.id);
@@ -287,6 +292,7 @@ export function Cashier() {
                     {b.dueMinor > 0 && (
                       <Action
                         title="Collect cash"
+                        disabled={!!client.read(o, 'cash:' + path + '/collect:' + b.id)}
                         hint={(v) => {
                           const change = Number(v.tenderedMinor) - Number(v.amountMinor);
                           return Number.isFinite(change) && change >= 0
@@ -399,7 +405,24 @@ export function Checks() {
                     });
                     try {
                       if (!pdf.base64) throw Error('No printable statement');
-                      await client.output('data:application/pdf;base64,' + pdf.base64);
+                      // Combined bills start as HTML without a physical paper size.
+                      const mm = await NativeModules.HotelPrinter?.rollWidth?.('receipt');
+                      if (mm) {
+                        const { PDFDocument } = await import('pdf-lib');
+                        const doc = await PDFDocument.load(pdf.base64);
+                        for (const page of doc.getPages()) {
+                          const factor = (mm * 72) / 25.4 / page.getWidth();
+                          page.scale(factor, factor);
+                        }
+                        await client.output(await doc.saveAsBase64({ dataUri: true }));
+                      } else
+                        await client.output(
+                          'data:application/pdf;base64,' + pdf.base64,
+                          false,
+                          'pdf',
+                          'receipt',
+                          true,
+                        );
                     } finally {
                       const f = new File(pdf.uri);
                       if (f.exists) f.delete();

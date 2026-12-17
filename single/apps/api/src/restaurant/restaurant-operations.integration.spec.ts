@@ -1,3 +1,4 @@
+import { documentData, documentInclude, digitalSummary } from '../order/document-data.js';
 import { TillController } from '../finance/till.controller.js';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -209,11 +210,25 @@ describe.sequential('restaurant operations, finance, and immutable closeout', ()
     const tills = new TillController(prisma);
     const unpaid = await finance.businessDaySummary(day.id, admin);
     expect(unpaid.cashSalesMinor).toBe(0);
-    const shift = await tills.open(outletId, admin, {
+    await expect(
+      tills.open(outletId, admin, { registerName: 'Counter', openingMinor: 1000 }),
+    ).rejects.toMatchObject({ status: 404 });
+    const counterCashier: StaffUserData = {
+      ...admin,
+      roles: [{ role: 'cashier', propertyId, outletId }],
+    };
+    const barCashier: StaffUserData = {
+      ...manager,
+      roles: [{ role: 'cashier', propertyId, outletId }],
+    };
+    const shift = await tills.open(outletId, counterCashier, {
       registerName: 'Counter',
       openingMinor: 1000,
     });
-    const second = await tills.open(outletId, manager, { registerName: 'Bar', openingMinor: 500 });
+    const second = await tills.open(outletId, barCashier, {
+      registerName: 'Bar',
+      openingMinor: 500,
+    });
     const first = {
       requestId: randomUUID(),
       shiftId: shift.id,
@@ -222,28 +237,42 @@ describe.sequential('restaurant operations, finance, and immutable closeout', ()
       tenderedMinor: 5000,
     };
     const attempts = await Promise.all([
-      tills.collect(outletId, admin, first),
-      tills.collect(outletId, admin, first),
+      tills.collect(outletId, counterCashier, first),
+      tills.collect(outletId, counterCashier, first),
     ]);
     expect(attempts[0].id).toBe(attempts[1].id);
     await expect(
-      tills.collect(outletId, manager, { ...first, requestId: randomUUID() }),
+      tills.collect(outletId, barCashier, { ...first, requestId: randomUUID() }),
     ).rejects.toMatchObject({ status: 404 });
     const remainder = { ...first, shiftId: second.id, amountMinor: 2000, tenderedMinor: 2000 };
     const race = await Promise.allSettled(
-      [1, 2].map(() => tills.collect(outletId, manager, { ...remainder, requestId: randomUUID() })),
+      [1, 2].map(() =>
+        tills.collect(outletId, barCashier, { ...remainder, requestId: randomUUID() }),
+      ),
     );
     expect(race.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
-    expect((await tills.dashboard(outletId, admin, sale.number)).orders[0]?.dueMinor).toBe(0);
+    expect((await tills.dashboard(outletId, counterCashier, sale.number)).orders[0]?.dueMinor).toBe(
+      0,
+    );
     await expect(
       finance.closeBusinessDay(day.id, { countedClosingCashMinor: 0 }, admin),
     ).rejects.toMatchObject({ status: 409 });
     expect(
-      (await tills.close(outletId, shift.id, admin, { countedMinor: 4000 })).expectedMinor,
+      (await tills.close(outletId, shift.id, counterCashier, { countedMinor: 4000 })).expectedMinor,
     ).toBe(4000);
     expect(
-      (await tills.close(outletId, second.id, manager, { countedMinor: 2400 })).expectedMinor,
+      (await tills.close(outletId, second.id, barCashier, { countedMinor: 2400 })).expectedMinor,
     ).toBe(2500);
+    const collected = await prisma.order.findUniqueOrThrow({
+      where: { id: sale.id },
+      include: documentInclude,
+    });
+    const summaryReceipt = digitalSummary(collected, documentData(collected, 'UTC', 0));
+    expect(summaryReceipt).toMatchObject({ status: 'Paid', total: '5000', outstanding: '0' });
+    expect(summaryReceipt.payments).toHaveLength(2);
+    expect(summaryReceipt.payments).toContainEqual(
+      expect.objectContaining({ method: 'Cash', tendered: '5000', change: '2000', amount: '3000' }),
+    );
     expect(sale.id).toBeTruthy();
     const expense = await finance.createExpense(
       {

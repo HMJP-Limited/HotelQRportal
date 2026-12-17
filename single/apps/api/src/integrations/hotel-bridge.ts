@@ -15,6 +15,7 @@ const connection = z.object({
   token: z.string().min(32),
 });
 const pms = connection.extend({
+  token: connection.shape.token.optional(),
   vendor: z.enum(['opera', 'protel', 'cloudbeds', 'mews']),
   start: z.string().datetime(),
 });
@@ -37,12 +38,17 @@ function find<T extends { propertyId: string }>(
     return;
   }
 }
-export const folioBridge = (propertyId: string, vendor: string) =>
+export const folioDestination = (propertyId: string, vendor: string) =>
   find(
     pms,
     process.env.HOTELQR_FOLIO_BRIDGES,
     (v) => v.propertyId === propertyId && v.vendor === vendor && Date.parse(v.start) <= Date.now(),
   );
+export function folioBridge(propertyId: string, vendor: string, managedToken?: string) {
+  const target = folioDestination(propertyId, vendor);
+  const token = managedToken ?? target?.token;
+  if (target && token) return { ...target, token };
+}
 export const terminalBridge = (propertyId: string, outletId: string, target: string) =>
   find(
     terminal,
@@ -80,10 +86,12 @@ export async function postToHotel(
   key: string,
   posting: PmsPostingInput,
   reverse = false,
+  config = folioBridge(propertyId, vendor),
 ): Promise<PmsPostingResult> {
-  const config = folioBridge(propertyId, vendor);
   if (
     !config ||
+    config.propertyId !== propertyId ||
+    config.vendor !== vendor ||
     !posting.folioRef ||
     !Number.isSafeInteger(posting.amountMinor) ||
     posting.amountMinor <= 0

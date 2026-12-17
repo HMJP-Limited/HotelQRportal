@@ -21,7 +21,14 @@ import {
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { buildReceiptPdf, hasRecordedPayment, type ReceiptPaper } from './receipt-pdf.js';
+import { documentData, documentInclude, digitalSummary } from './document-data.js';
+import {
+  buildReceiptPdf,
+  hasRecordedPayment,
+  type ReceiptPaper,
+  type OrderDocument,
+  receiptSettlement,
+} from './receipt-pdf.js';
 import {
   BrandIdentitySchema,
   DEFAULT_RECEIPT_PRINT,
@@ -30,7 +37,7 @@ import {
 import sharp from 'sharp';
 import { createHash, randomUUID } from 'node:crypto';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
-import { assistedOutletScope } from './assisted-scope.js';
+import { assistedOutletScope, documentScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -68,6 +75,7 @@ export function isValidOrderTransition(from: string, to: string): boolean {
 export class OrderService {
   private readonly cancelGraceMinutes: number;
   private readonly firsMode: string;
+  private readonly defaultVat: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -84,6 +92,7 @@ export class OrderService {
     @Optional() private readonly assistedPolicy?: AssistedPaymentPolicy,
   ) {
     this.cancelGraceMinutes = config.get<number>('orderCancelGraceMinutes') ?? 5;
+    this.defaultVat = config.get<number>('hotel.vatRate') ?? 0.075;
     this.firsMode = config.get<string>('firs.mode') ?? 'disabled';
     if (
       !Number.isInteger(this.cancelGraceMinutes) ||
@@ -392,21 +401,25 @@ export class OrderService {
         property: {
           select: {
             firsProviderConfig: { select: { mode: true } },
+            name: true,
+            branding: true,
+            receiptRegistration: true,
+            timeZone: true,
+            taxConfig: true,
             receiptPrintDesign: true,
             receiptPrintPaper: true,
             receiptPrintMarginMm: true,
           },
         },
-        items: true,
-        payments: true,
-        cashCollections: true,
-        cashPayouts: true,
-        managerActions: { where: { status: 'completed' } },
-        pmsPostings: { where: { status: 'posted' } },
-        firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+        ...documentInclude,
       },
     });
     this.assertReceiptIssuable(order, guestSessionId);
+    const data = documentData(
+      order,
+      order.property.timeZone,
+      this.receiptRate(order.property.taxConfig),
+    );
     return {
       ...this.formatOrderResponse({
         ...order,
@@ -414,8 +427,29 @@ export class OrderService {
           (record) => record.invoiceRevision === order.financialRevision,
         ),
       }),
+      document: digitalSummary(order, data),
+      vatAvailable: !!(
+        data.vatRate &&
+        !['cancelled', 'expired', 'voided'].includes(order.status) &&
+        order.property.receiptRegistration &&
+        order.buyerName &&
+        objectRecord(objectRecord(order.property.branding).brandKit as Prisma.JsonValue).address &&
+        !order.managerActions.length &&
+        order.firsRecords.some(
+          (f) =>
+            !f.sandbox &&
+            f.invoiceRevision === order.financialRevision &&
+            ['reported', 'cleared'].includes(f.status),
+        )
+      ),
       printing: this.receiptPrintValues(order.property),
     };
+  }
+
+  private receiptRate(taxConfig: Prisma.JsonValue) {
+    const cfg = objectRecord(taxConfig);
+    const rate = cfg.vatRate ?? cfg.rate;
+    return typeof rate === 'number' || typeof rate === 'string' ? rate : this.defaultVat;
   }
 
   private receiptPrintValues(property?: {
@@ -470,8 +504,16 @@ export class OrderService {
     }
   }
 
-  async getReceiptPdf(orderId: string, guestSessionId: string, paper?: ReceiptPaper) {
-    return this.renderAuthorizedReceipt(orderId, { guestSessionId }, paper);
+  async getReceiptPdf(
+    orderId: string,
+    guestSessionId: string,
+    paper?: ReceiptPaper,
+    kind?: OrderDocument,
+    reprint = false,
+  ) {
+    if (kind && !['sales', 'check', 'refund', 'digital', 'vat'].includes(kind))
+      throw new BadRequestException('Unsupported customer document');
+    return this.renderAuthorizedReceipt(orderId, { guestSessionId }, paper, false, kind, reprint);
   }
 
   async getStaffReceiptPdf(
@@ -487,16 +529,22 @@ export class OrderService {
     );
   }
 
-  async getStaffOrderPrint(orderId: string, outletId: string, actor: StaffUserData) {
+  async getStaffOrderPrint(
+    orderId: string,
+    outletId: string,
+    actor: StaffUserData,
+    kind?: OrderDocument,
+    paper?: ReceiptPaper,
+    reprint = false,
+  ) {
+    const outlet = documentScope(actor, kind);
     return this.renderAuthorizedReceipt(
       orderId,
-      {
-        outletId,
-        outlet: assistedOutletScope(actor),
-        isSynthetic: false,
-      },
-      undefined,
+      { outletId, outlet, isSynthetic: false },
+      paper,
       true,
+      kind,
+      reprint,
     );
   }
 
@@ -505,55 +553,94 @@ export class OrderService {
     scope: Prisma.OrderWhereInput,
     paper?: ReceiptPaper,
     chooseBillOrReceipt = false,
+    requested?: OrderDocument,
+    reprint = false,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
-    const order = await this.prisma.$transaction(
-      (tx) =>
-        tx.order.findUnique({
+    const { order, settlements } = await this.prisma.$transaction(
+      async (tx) => {
+        const order = await tx.order.findUnique({
           where: { id: orderId, AND: [scope] },
           include: {
             property: {
               include: {
                 brandAssets: { where: { kind: 'logo' } },
-                firsProviderConfig: { select: { mode: true } },
+                firsProviderConfig: { select: { mode: true, merchantTin: true } },
               },
             },
-            outlet: { select: { nameI18n: true } },
-            room: { select: { number: true } },
-            table: { select: { label: true } },
-            items: true,
-            payments: { orderBy: { createdAt: 'asc' } },
-            cashCollections: true,
-            cashPayouts: true,
-            managerActions: { where: { status: 'completed' } },
-            pmsPostings: { where: { status: 'posted' } },
-            firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
+            ...documentInclude,
           },
-        }),
+        });
+        const settlements =
+          requested === 'reconciliation' && order
+            ? await tx.settlementLine.findMany({
+                where: {
+                  outletId: order.outletId,
+                  paymentId: { in: order.payments.map((p) => p.id) },
+                },
+              })
+            : undefined;
+        return { order, settlements };
+      },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
     if (!order) this.orderNotFound();
     const recordedPayment =
-      chooseBillOrReceipt &&
-      (order.cashCollections?.some((entry) => entry.amountMinor > 0) ||
-        order.pmsPostings.some((entry) => entry.amountMinor > 0) ||
-        order.payments.some(
-          (entry) =>
-            entry.currency === order.currency &&
-            entry.amountMinor > 0 &&
-            hasRecordedPayment(entry.status),
-        ));
-    const guestBill = chooseBillOrReceipt && !recordedPayment;
-    if (!guestBill) {
+      order.cashCollections?.some((entry) => entry.amountMinor > 0) ||
+      order.pmsPostings.some((entry) => entry.amountMinor > 0) ||
+      order.payments.some(
+        (entry) =>
+          entry.currency === order.currency &&
+          entry.amountMinor > 0 &&
+          hasRecordedPayment(entry.status),
+      );
+    const kind = requested ?? (recordedPayment ? 'sales' : 'check');
+    const ticket = kind === 'kot' || kind === 'bot';
+    const guestBill = kind === 'check';
+    if (kind === 'sales' && !recordedPayment)
+      throw new ConflictException('No payment has been received. Print a guest check.');
+    if (!chooseBillOrReceipt || (!guestBill && !ticket && kind !== 'reconciliation')) {
       this.assertReceiptIssuable(
         order,
-        typeof scope.guestSessionId === 'string'
-          ? scope.guestSessionId
-          : (order?.guestSessionId ?? null),
+        typeof scope.guestSessionId === 'string' ? scope.guestSessionId : order.guestSessionId,
       );
     }
+    const data = documentData(
+      order,
+      order.property.timeZone,
+      this.receiptRate(order.property.taxConfig),
+    );
+    const settlement = receiptSettlement(
+      String(order.totalMinor),
+      data,
+      order.currency,
+      order.status,
+    );
+    if (kind === 'refund' && settlement.refunded <= 0n)
+      throw new ConflictException('No confirmed refund for this order.');
+    if (guestBill && (!settlement.showBalance || settlement.refunded > 0n))
+      throw new ConflictException('There is no open guest check for this order.');
+    if (ticket) {
+      if (['cart_pending', 'voided', 'expired', 'cancelled'].includes(order.status))
+        throw new ConflictException('Order is not available for preparation.');
+      data.staffNotes = order.notes;
+      if (order.property.allergensEnabled === false)
+        for (const item of data.items ?? []) item.allergens = [];
+      order.items = order.items.filter(
+        (item) =>
+          !['cancelled', 'voided'].includes(item.status) &&
+          ((objectRecord(item.menuItemSnapshot).kitchenStation ??
+            item.outletMenuItem.kitchenStation) ===
+            'bar') ===
+            (kind === 'bot'),
+      );
+      if (!order.items.length) throw new ConflictException('No items for this station.');
+    }
+    if (settlements) data.settlements = settlements;
     const printing = this.receiptPrintValues(order.property);
-    const selectedPaper = paper ?? printing.paper;
+    const selectedPaper = ['digital', 'reconciliation'].includes(kind)
+      ? 'a4'
+      : (paper ?? printing.paper);
     const receipt = this.formatOrderResponse({
       ...order,
       firsRecords: guestBill
@@ -580,9 +667,39 @@ export class OrderService {
         /* Use the hotel name when stored artwork is unreadable. */
       }
     }
+    if (kind === 'vat') {
+      if (
+        !order.buyerName?.trim() ||
+        !hotel.address?.trim() ||
+        !order.property.receiptRegistration?.trim() ||
+        !data.vatRate
+      )
+        throw new ConflictException(
+          'VAT invoice needs a buyer name, supplier address, registration number and verified VAT rate.',
+        );
+      if (
+        !receipt.firs?.merchantTin ||
+        data.firsSandbox ||
+        !['cleared', 'reported'].includes(receipt.firs.status)
+      )
+        throw new ConflictException(
+          'A current live FIRS invoice is required. Check the TIN and invoice status.',
+        );
+      if (
+        data.adjustedMinor ||
+        data.discountMinor ||
+        ['cancelled', 'expired', 'voided'].includes(order.status)
+      )
+        throw new ConflictException('Reconcile the tax adjustment before issuing this invoice.');
+    }
+    const prefix = kind === 'sales' ? 'receipt' : kind === 'check' ? 'bill' : kind;
     return {
       bytes: await buildReceiptPdf(receipt, hotel.displayName, {
+        ...data,
+        kind,
         guestBill,
+        reprint,
+        registration: order.property.receiptRegistration ?? undefined,
         design: printing.design,
         paper: selectedPaper,
         thermalMarginMm: printing.thermalMarginMm,
@@ -593,85 +710,8 @@ export class OrderService {
           website: hotel.websiteUrl ?? undefined,
           logo,
         },
-        placedAt: order.placedAt,
-        timeZone: order.property.timeZone,
-        outlet: String(
-          objectRecord(order.outlet.nameI18n).en ??
-            Object.values(objectRecord(order.outlet.nameI18n))[0] ??
-            'Outlet',
-        ),
-        destination: order.room
-          ? `Room ${order.room.number}`
-          : order.table
-            ? `Table ${order.table.label}`
-            : 'Pickup',
-        paymentMethod: order.paymentMethod,
-        billing: { name: order.buyerName, tin: order.buyerTin, kind: order.invoiceType },
-        financialRevision: order.financialRevision,
-        firsSandbox: order.firsRecords.find(
-          (record) => record.invoiceRevision === order.financialRevision,
-        )?.sandbox,
-        firsRevisionPending:
-          order.firsRecords.length > 0 &&
-          !order.firsRecords.some((record) => record.invoiceRevision === order.financialRevision),
-        synthetic: order.isSynthetic,
-        postedToRoomMinor: String(
-          order.pmsPostings.reduce((sum, entry) => sum + entry.amountMinor, 0),
-        ),
-        items: order.items.map((item) => {
-          const snapshot = objectRecord(item.menuItemSnapshot);
-          const named = Array.isArray(snapshot.modifierDescriptions)
-            ? snapshot.modifierDescriptions.filter(
-                (value): value is string => typeof value === 'string',
-              )
-            : [];
-          const legacy = Array.isArray(snapshot.modifiers) ? snapshot.modifiers : [];
-          return {
-            id: item.id,
-            unitMinor: String(item.unitPriceMinor),
-            status: item.status,
-            notes: typeof snapshot.notes === 'string' ? snapshot.notes : undefined,
-            modifiers: named.length
-              ? named
-              : legacy.length
-                ? [`${legacy.length} selected option(s); historical labels unavailable`]
-                : [],
-          };
-        }),
-        payments: [
-          ...order.payments.map((entry) => ({
-            method: entry.method,
-            provider: entry.provider,
-            reference: entry.providerRef,
-            status: entry.status,
-            amountMinor: String(entry.amountMinor),
-            refundedMinor: String(entry.refundedAmountMinor ?? 0),
-            capturedAt: entry.capturedAt,
-            currency: entry.currency,
-          })),
-          ...(order.cashCollections ?? []).map((c) => ({
-            method: 'cash',
-            provider: 'Cashier till',
-            reference: c.id,
-            status: 'captured',
-            amountMinor: String(c.amountMinor),
-            refundedMinor: '0',
-            currency: order.currency,
-            capturedAt: c.collectedAt,
-          })),
-          ...(order.cashPayouts ?? []).map((p) => ({
-            method: 'cash',
-            provider: 'Cashier till',
-            reference: p.id,
-            status: 'refunded',
-            amountMinor: '0',
-            refundedMinor: String(p.amountMinor),
-            currency: order.currency,
-            capturedAt: p.createdAt,
-          })),
-        ],
       }),
-      fileName: `${guestBill ? 'bill' : 'receipt'}-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
+      fileName: `${prefix}-${receipt.order.number.replace(/[^A-Za-z0-9._-]/g, '-')}${selectedPaper === 'a4' ? '' : `-${selectedPaper}`}.pdf`,
     };
   }
 
@@ -1049,8 +1089,13 @@ export class OrderService {
         );
       }
 
+      const sellingPrice = effectivePriceMinor(
+        menuItem,
+        cart.outlet.property.timeZone,
+        fulfilmentAt,
+      );
       const currentPrice = this.pricing.computeLinePrice(
-        effectivePriceMinor(menuItem, cart.outlet.property.timeZone, fulfilmentAt),
+        sellingPrice,
         cartItem.quantity,
         selected.deltas,
       );
@@ -1069,6 +1114,8 @@ export class OrderService {
       orderItems.push({
         outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
+          discountMinor: Math.max(0, menuItem.priceMinor - sellingPrice) * cartItem.quantity,
+          kitchenStation: menuItem.kitchenStation,
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
           imageUrl: menuItem.menuItem.imageUrl,
           allergenTags:
@@ -1190,6 +1237,7 @@ export class OrderService {
           ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)
           : null,
         subtotalMinor: subtotal,
+        appliedVatRate: String(chargePolicy.vatRate),
         taxMinor: Number(totals.ofWhichVat),
         serviceChargeMinor: Number(totals.serviceCharge),
         posCollection:

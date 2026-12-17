@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import java.io.ByteArrayOutputStream
 import android.graphics.pdf.PdfRenderer
 import android.hardware.usb.*
 import android.net.Uri
@@ -46,6 +47,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   override fun getName() = "HotelPrinter"
   private fun profile(role:String) = ctx.getSharedPreferences(
     if(role=="bar" || role=="kitchen") "staff.printers."+role else "staff.printers",Context.MODE_PRIVATE)
+  @ReactMethod fun rollWidth(role:String,promise:Promise) {
+    val prefs=profile(role)
+    val width=when(prefs.getInt("width",384)){512->76;576->80;else->58}
+    promise.resolve(if(prefs.getString("address","").isNullOrEmpty()) 0 else width)
+  }
   @ReactMethod fun printerStatus(role:String,promise:Promise) {
     val target=profile(role).getString("address","").orEmpty()
     worker.execute {
@@ -73,7 +79,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           else -> "System dialog"
         }
       }.getOrDefault("Check connection")
-      promise.resolve(state)
+      val prefs=profile(role)
+      val paper=when(prefs.getInt("width",384)){512->76;576->80;else->58}
+      val model=if(prefs.getBoolean("xp80",false)) "Xprinter XP-80" else "ESC/POS"
+      val mode=if(prefs.getBoolean("silent",false)) "Silent" else "Confirm"
+      promise.resolve(if(target.isEmpty()) state else "$state · $model · $paper mm · $mode")
     }
   }
   @Suppress("DEPRECATION")
@@ -193,8 +203,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private fun choose(a:Activity,to:String,role:String){
     val prefs=profile(role)
     AlertDialog.Builder(a).setTitle("ESC/POS raster width")
-      .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots")){_,i->
-        prefs.edit().putString("address",to).putInt("width",listOf(384,512,576)[i]).putBoolean("silent",false).apply()
+      .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots","Xprinter XP-80 · 80 mm · 576 dots")){_,i->
+        prefs.edit().putString("address",to).putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
         toast("Printer saved. Print a test from Printer settings.")
       }.show()
   }
@@ -308,6 +318,36 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }
 
+  // Render only the selected page. No guest document is left in shared storage.
+  @ReactMethod fun preview(pdf:String,index:Int,promise:Promise) {
+    worker.execute {
+      try {
+        val temp=File.createTempFile("preview",".pdf",ctx.cacheDir)
+        try {
+          temp.writeBytes(Base64.decode(pdf.substringAfter(','),Base64.DEFAULT))
+          PdfRenderer(ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
+            doc.openPage(index).use { page ->
+              val w=minOf(960,6000*page.width/page.height).coerceAtLeast(1)
+              val h=(page.height*w/page.width).coerceAtLeast(1)
+              val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+              try {
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val bytes=ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes)
+                promise.resolve(Arguments.createMap().apply {
+                  putInt("pages",doc.pageCount)
+                  putDouble("aspect",w.toDouble()/h)
+                  putString("uri","data:image/png;base64,"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP))
+                })
+              } finally { bitmap.recycle() }
+            }
+          }
+        } finally { temp.delete() }
+      } catch(e:Exception){promise.reject("PREVIEW","Unable to preview this document.",e)}
+    }
+  }
+  private class RollMismatch(message:String):Exception(message)
   @ReactMethod fun direct(pdf:String,promise:Promise)=directFor("receipt",pdf,promise)
   @ReactMethod fun directFor(role:String,pdf:String,promise:Promise){
     val prefs=profile(role)
@@ -321,8 +361,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           temp.writeBytes(Base64.decode(pdf.substringAfter(','),Base64.DEFAULT))
           PdfRenderer(ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY)).use{doc->
             val w=width
+            // Check every page before opening the printer, including long multi-page jobs.
+            val mm=when(width){384->58;512->76;576->80;else->error("Unsupported width")}
+            for(i in 0 until doc.pageCount) doc.openPage(i).use { page ->
+              if(kotlin.math.abs(page.width*25.4/72-mm)>0.6)
+                throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
+            }
             connect(address){write->
               write(byteArrayOf(27,64))
+              if(prefs.getBoolean("xp80",false)) write(byteArrayOf(27,74,24))
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
                 require(h<=30000)
@@ -351,14 +398,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           }
         }finally{temp.delete()}
         promise.resolve(true)
-      }catch(e:Exception){promise.reject("PRINT_FAILED","Check the physical ticket before retrying. Reconnect or select another printer.",e)}
+      }catch(e:RollMismatch){promise.reject("ROLL_WIDTH",e.message,e)}
+      catch(e:Exception){promise.reject("PRINT_FAILED","Check the physical ticket before retrying. Reconnect or select another printer.",e)}
     }}
     if(prefs.getBoolean("silent",false))run.run()
     else UiThreadUtil.runOnUiThread{
       val a=ctx.currentActivity
-      if(a==null){promise.resolve(true);return@runOnUiThread}
+      if(a==null || a.isFinishing || a.isDestroyed){promise.reject("PRINT_UNAVAILABLE","Open the app and try again.");return@runOnUiThread}
       AlertDialog.Builder(a).setTitle("Print on "+address+"?").setPositiveButton("Print"){_,_->run.run()}
-        .setNegativeButton("Cancel"){_,_->promise.resolve(true)}.setOnCancelListener{promise.resolve(true)}.show()
+        .setNegativeButton("Cancel"){_,_->promise.reject("CANCELLED","Print cancelled.")}.setOnCancelListener{promise.reject("CANCELLED","Print cancelled.")}.show()
     }
   }
   override fun invalidate(){worker.shutdownNow();super.invalidate()}

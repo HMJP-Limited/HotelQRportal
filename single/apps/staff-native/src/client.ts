@@ -1,3 +1,18 @@
+import { Alert } from 'react-native';
+import {
+  kinds,
+  printPath,
+  routeFor,
+  forcedA4,
+  sheets,
+  isCopy,
+  savedCopy,
+  type Kind,
+  type Job,
+  type Output,
+  type Route,
+  type FileData,
+} from './printing';
 import { accessKey, cacheKind, deliveryMatch } from './operations';
 import * as push from './push';
 import { QueueReads } from './mobile';
@@ -45,7 +60,7 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.3 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent': 'HotelQRStaff/1.0.4 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -61,7 +76,11 @@ export async function send(
         v.error?.code,
       );
     }
-    if (file) return r.blob();
+    if (file)
+      return Object.assign(await r.blob(), {
+        orderId: r.headers.get('X-Order-Id') ?? undefined,
+        orderKind: r.headers.get('X-Order-Document') ?? undefined,
+      });
     const text = await r.text();
     return text ? JSON.parse(text) : null;
   } finally {
@@ -271,6 +290,32 @@ export class Client {
         Date.now(),
       );
   }
+  async checkCollection(o: Outlet, ref: string) {
+    const v = this.read(o, ref);
+    if (!v || !scope(this.user, o).has('cashier') || intentKey(v.path, v.payload) !== ref)
+      throw Error('Refresh the payment queue.');
+    const base = '/staff/outlets/' + o.id;
+    const manual = v.path.startsWith(base + '/manual-payments/') && v.path.endsWith('/confirm');
+    if (!manual && v.path !== base + '/till/collect') throw Error('Review the original outlet.');
+    const orderId = manual ? v.path.split('/').at(-2) : v.payload.orderId;
+    const result = await this.api(base + '/till/verify', {
+      ...v.payload,
+      orderId,
+      kind: manual ? 'manual' : 'cash',
+    });
+    if (result.confirmed && this.read(o, ref)?.id === v.id) {
+      this.save(o, ref);
+      if (manual) this.save(o, 'terminal:' + orderId);
+      this.queues.clear();
+      this.onChange();
+      result.warning = await this.automaticReceipt(
+        o,
+        result.number,
+        manual ? 'manual:' + orderId : 'cash:' + result.id,
+      );
+    }
+    return result;
+  }
   async submit(o: Outlet, path: string, payload: any, method: string, id: string, title: string) {
     const key = intentKey(path, payload);
     if (!key) return this.api(path, payload, method);
@@ -286,6 +331,12 @@ export class Client {
         'Unconfirmed transaction. Review the original in Home before changing the amount or method.',
       );
     const intent = previous ?? { path, payload, id, method, title };
+    if (
+      previous &&
+      id !== previous.id &&
+      (key.startsWith('manual:') || path.endsWith('/till/collect'))
+    )
+      throw Error('Check collection first in the payment queue.');
     if (!previous) this.save(o, key, intent);
     this.onChange();
     try {
@@ -445,53 +496,183 @@ export class Client {
     this.save(o, 'printed:' + key, true);
     try {
       await this.print(o, () =>
-        this.document(orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(number)),
+        this.document(
+          orders + '/outlets/' + o.id + '/print/' + encodeURIComponent(number),
+          false,
+          'pdf',
+          false,
+          key,
+        ),
       );
     } catch {
       // Collection already succeeded. Never retry a payment on a printer error.
       return 'Payment recorded. Check paper before reprinting ' + number + '.';
     }
   }
-  async document(path: string, share = false, ext = 'pdf', offline = false) {
-    const outlet = this.outlets.find((o) =>
-      path.startsWith(orders + '/outlets/' + o.id + '/print/'),
-    );
+  private printing = false;
+  history(o: Outlet): Job[] {
+    return this.read(o, 'print-journal') ?? [];
+  }
+  async orderFile(o: Outlet, path: string, offline: boolean): Promise<FileData> {
     if (offline) {
-      const cached = outlet && this.cachedPdf(outlet, path);
-      if (!cached) throw Error('Open the bill online before printing a saved copy.');
-      return this.output(cached.uri, share, ext);
+      const saved = this.cachedPdf(o, path);
+      if (!saved) throw Error('Open the bill online before printing a saved copy.');
+      return saved;
     }
-    if (outlet) this.save(outlet, 'pdf:' + path);
-    const blob: Blob = await this.api(path, undefined, undefined, true);
-    const uri = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(Error('File unavailable'));
-      reader.onload = () => resolve(String(reader.result));
-      reader.readAsDataURL(blob);
-    });
-    if (ext === 'pdf' && !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
-    if (!this.closed && outlet && ext === 'pdf' && uri.length <= 1800000) {
-      const key = 'pdf:' + path;
-      this.save(outlet, key, { uri, at: Date.now(), key: accessKey(this.user, outlet) });
+    const blob = await this.api(path, undefined, undefined, true);
+    const uri = await readFile(blob);
+    if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
+    const file = {
+      uri,
+      kind: blob.orderKind,
+      orderId: blob.orderId,
+      at: Date.now(),
+      key: accessKey(this.user, o),
+    };
+    if (
+      !this.closed &&
+      uri.length <= 1800000 &&
+      !path.includes('reprint=') &&
+      !path.includes('document=')
+    ) {
+      this.save(o, 'pdf:' + path, file);
       const stale = store.getAllSync<{ ref: string }>(
         "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC LIMIT -1 OFFSET 12",
         this.user.id,
-        outlet.id,
+        o.id,
       );
-      for (const row of stale) this.save(outlet, row.ref);
+      for (const row of stale) this.save(o, row.ref);
     }
-    if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
+    return file;
+  }
+  async issue(
+    o: Outlet,
+    ref: string,
+    requested: Kind,
+    mode: Output,
+    options: { paper?: string; offline?: boolean; event?: string; forceCopy?: boolean } = {},
+  ) {
+    if (this.printing) throw Error('Wait for the current print job.');
+    this.printing = true;
+    try {
+      const assertAccess = () => {
+        if (
+          this.closed ||
+          Date.now() >= this.deadline ||
+          !this.outlets.some((v) => v.id === o.id) ||
+          !kinds(scope(this.user, o)).includes(requested)
+        )
+          throw Error('Check your outlet and sign in again.');
+      };
+      assertAccess();
+      const { paper = '', offline = false, event } = options;
+      const path = printPath(
+        o.id,
+        ref,
+        requested,
+        paper,
+        mode === 'preview' && !offline && options.forceCopy,
+      );
+      let file = await this.orderFile(o, path, offline);
+      const kind = file.kind ?? requested,
+        orderId = file.orderId ?? ref;
+      if (requested !== 'auto' && file.kind && file.kind !== requested)
+        throw Error('Unexpected document returned.');
+      assertAccess();
+      if (mode === 'preview') return offline ? savedCopy(file) : file.uri;
+      if (mode === 'share' && !offline && !options.forceCopy) return this.output(file.uri, true);
+      const previous = this.history(o);
+      let reason = '';
+      if (!event && (options.forceCopy || offline || isCopy(previous, orderId, kind))) {
+        reason = await new Promise<string>((resolve) =>
+          Alert.alert(
+            'Print a marked copy',
+            'Check the paper first. Choose a reason or go back.',
+            [
+              { text: 'Printer fault', onPress: () => resolve('Printer fault') },
+              { text: 'Guest copy', onPress: () => resolve('Guest copy') },
+              { text: 'Supervisor copy', onPress: () => resolve('Supervisor copy') },
+            ],
+            { cancelable: true, onDismiss: () => resolve('') },
+          ),
+        );
+        if (!reason) return;
+        if (offline) file = { ...file, uri: await savedCopy(file) };
+        else file = await this.orderFile(o, printPath(o.id, orderId, kind, paper, true), false);
+      }
+      assertAccess();
+      const route = routeFor(kind);
+      const system = mode === 'system' || forcedA4(kind) || sheets.includes(paper);
+      const job: Job = {
+        id: Crypto.randomUUID(),
+        ref,
+        kind,
+        orderId,
+        reason,
+        event,
+        at: Date.now(),
+        route: mode === 'share' ? 'Share' : system ? 'System' : route,
+        state: 'Interrupted · check paper',
+      };
+      const log = (state: string) => {
+        job.state = state;
+        this.save(o, 'print-journal', [job, ...previous.slice(0, 49)]);
+        this.onChange();
+      };
+      log(job.state);
+      try {
+        const result = await this.output(file.uri, mode === 'share', 'pdf', route, system);
+        log(result);
+      } catch (e: any) {
+        log(
+          e.code === 'CANCELLED'
+            ? 'Cancelled'
+            : e.code === 'ROLL_WIDTH'
+              ? 'Width mismatch'
+              : 'Failed · check paper',
+        );
+        throw e;
+      }
+    } finally {
+      this.printing = false;
+    }
+  }
+  async document(path: string, share = false, ext = 'pdf', offline = false, event?: string) {
+    const outlet = this.outlets.find((o) =>
+      path.startsWith(orders + '/outlets/' + o.id + '/print/'),
+    );
+    if (outlet)
+      return this.issue(
+        outlet,
+        decodeURIComponent(path.split('/').pop()!),
+        event ? 'sales' : 'auto',
+        share ? 'share' : 'print',
+        { offline, event },
+      );
+    const uri = await readFile(await this.api(path, undefined, undefined, true));
+    if (ext === 'pdf' && !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     return this.output(uri, share, ext);
   }
-  async output(uri: string, share = false, ext = 'pdf') {
-    if (!share && NativeModules.HotelPrinter && (await NativeModules.HotelPrinter.direct(uri)))
-      return;
+  async output(uri: string, share = false, ext = 'pdf', route: Route = 'receipt', system = false) {
+    if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
+    const printer = NativeModules.HotelPrinter;
+    if (
+      !share &&
+      !system &&
+      printer &&
+      (await (route === 'receipt' ? printer.direct(uri) : printer.directFor(route, uri)))
+    )
+      return 'Sent to printer';
     const file = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.' + ext);
     try {
       file.create();
       file.write(uri.split(',')[1]!, { encoding: 'base64' });
-      if (share) await Sharing.shareAsync(file.uri);
-      else await systemPrint(file.uri);
+      if (share) {
+        await Sharing.shareAsync(file.uri);
+        return 'Share dialog opened';
+      }
+      await systemPrint(file.uri);
+      return 'System dialog opened';
     } finally {
       if (file.exists) file.delete();
     }
@@ -586,4 +767,13 @@ export class Client {
     }
   }
   onSynced = (_o: Outlet, _number: string) => {};
+}
+
+function readFile(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(Error('File unavailable'));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  });
 }

@@ -32,6 +32,7 @@ export function dateRange(from: string, to: string) {
   );
 }
 export function intentKey(path: string, body: any) {
+  if (/\/manual-payments\/[^/]+\/confirm$/.test(path)) return 'manual:' + path;
   if (path.endsWith('/manager-action')) return 'correction:' + path;
   if (/\/till\/(collect|payout)$/.test(path)) return 'cash:' + path + ':' + body.orderId;
   if (/\/rounds\/[^/]+\/pay$/.test(path)) return 'split:' + path;

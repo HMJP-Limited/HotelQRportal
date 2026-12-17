@@ -48,9 +48,10 @@ export function splitTickets<T extends { outletMenuItem: { kitchenStation: strin
         (station === 'bar' ? routes.bar : null) ??
         routes.kitchen ??
         '';
-      const row = groups.get(target) ?? [];
+      const key = (station === 'bar' ? 'bot' : 'kot') + ':' + target;
+      const row = groups.get(key) ?? [];
       row.push(item);
-      groups.set(target, row);
+      groups.set(key, row);
     }
-  return Array.from(groups, ([printer, lines]) => ({ printer, lines }));
+  return Array.from(groups, ([key, lines]) => ({ printer: key.slice(4), lines }));
 }

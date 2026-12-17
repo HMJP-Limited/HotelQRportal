@@ -1,3 +1,4 @@
+/* global Blob, Response */
 import { afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
 
@@ -103,7 +104,10 @@ describe('Local recovery and replay', () => {
     await expect(
       c.submit(o, args[0], { ...args[1], amountMinor: 600 }, 'POST', 'second', 'Cash'),
     ).rejects.toThrow('Unconfirmed');
-    await c.submit(o, args[0], { ...args[1], requestId: 'new' }, 'POST', 'new', 'Cash');
+    await expect(
+      c.submit(o, args[0], { ...args[1], requestId: 'new' }, 'POST', 'new', 'Cash'),
+    ).rejects.toThrow('Check collection first');
+    await c.submit(o, ...args);
     expect(fetch).toHaveBeenCalledTimes(2);
     for (const [, opts] of fetch.mock.calls) {
       expect(opts.headers['Idempotency-Key']).toBe('original');
@@ -223,5 +227,35 @@ describe('Offline feeds, dispatch and receipts', () => {
     expect(await c.automaticReceipt(o, 'ABC', 'cash:42')).toContain('Payment recorded');
     await c.automaticReceipt(o, 'ABC', 'cash:42');
     expect(c.document).toHaveBeenCalledTimes(1);
+  });
+});
+describe('Check collection', () => {
+  it('checks a lost manual confirmation with its original reference without posting it again', async () => {
+    const c = client('verify', 'cashier');
+    c.outlets = [o];
+    const path = '/staff/outlets/' + o.id + '/manual-payments/order/confirm';
+    const api = vi
+      .spyOn(c, 'api')
+      .mockRejectedValueOnce(Error('lost'))
+      .mockResolvedValueOnce({ confirmed: false })
+      .mockResolvedValueOnce({ confirmed: true, number: 'Bill' });
+    await expect(
+      c.submit(o, path, { reference: 'TEST', amountMinor: 100 }, 'POST', 'a', 'Payment'),
+    ).rejects.toThrow();
+    const ref = 'manual:' + path;
+    await c.checkCollection(o, ref);
+    expect(c.read(o, ref)).toBeTruthy();
+    await c.checkCollection(o, ref);
+    expect(c.read(o, ref)).toBeUndefined();
+    expect(api.mock.calls.map((x) => x[0])).toEqual([
+      path,
+      ...Array(2).fill('/staff/outlets/' + o.id + '/till/verify'),
+    ]);
+    expect(api.mock.calls[2][1]).toEqual({
+      orderId: 'order',
+      reference: 'TEST',
+      amountMinor: 100,
+      kind: 'manual',
+    });
   });
 });

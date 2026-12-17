@@ -9,6 +9,7 @@ import {
   Logger,
   NotFoundException,
   Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -26,31 +27,20 @@ import {
   type PspAdapter,
 } from './psp.adapters.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import {
+  deploymentGatewayFields,
+  deploymentGatewayReady,
+} from '../integrations/integration-keys.js';
 import { IntegrationConfigService } from '../integrations/integration-config.service.js';
 
 export const PSP_ADAPTER = Symbol('PSP_ADAPTER');
 
 export function configuredPspAdapter(config: ConfigService, selectedProvider?: string): PspAdapter {
   const provider = selectedProvider ?? config.get<string>('psp.provider') ?? 'paystack';
-  if (provider === 'flutterwave') {
-    return new FlutterwaveAdapter(
-      config.get<string>('psp.flutterwaveSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
-      config.get<string>('psp.flutterwaveWebhookSecret') ??
-        config.get<string>('psp.webhookSecret') ??
-        '',
-    );
-  }
-  if (provider === 'stripe') {
-    return new StripeAdapter(
-      config.get<string>('psp.stripeSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
-      config.get<string>('psp.stripeWebhookSecret') ??
-        config.get<string>('psp.webhookSecret') ??
-        '',
-    );
-  }
-  return new PaystackAdapter(
-    config.get<string>('psp.paystackSecretKey') ?? config.get<string>('psp.secretKey') ?? '',
-  );
+  const { secretKey, webhookSecret } = deploymentGatewayFields(config, provider);
+  if (provider === 'flutterwave') return new FlutterwaveAdapter(secretKey, webhookSecret);
+  if (provider === 'stripe') return new StripeAdapter(secretKey, webhookSecret);
+  return new PaystackAdapter(secretKey);
 }
 
 @Injectable()
@@ -67,7 +57,11 @@ export class PaymentService {
   ) {
     this.guestOrigin =
       this.config.get<string>('hotel.guestOrigin') ?? 'http://hotelqrportal-guest:3000';
-    if (this.config.get<string>('nodeEnv') === 'production') {
+    if (this.config.get('psp.propertyOnly') === true) {
+      // Only a scoped credential from QR Admin may authorize online payments.
+      // scopedAdapter rejects unconfigured providers before creating an intent.
+      if (!this.integrations?.keys) throw new Error('Property payment settings are required');
+    } else if (this.config.get<string>('nodeEnv') === 'production') {
       if (
         !this.config.get<string>('psp.secretKey') &&
         !this.config.get<string>(`psp.${this.adapter.provider}SecretKey`)
@@ -347,24 +341,36 @@ export class PaymentService {
     signature: string,
     provider?: 'paystack' | 'flutterwave' | 'stripe',
   ) {
-    const adapter = this.adapterForProvider(provider ?? this.adapter.provider);
+    // Resolve only the key owner before verification. Nothing is recorded until the signature passes.
+    const parser = this.adapterForProvider(provider ?? this.adapter.provider);
+    const event = parser.parseWebhook(body);
+    const payment = event.providerRef
+      ? await this.prisma.payment.findUnique({
+          where: { providerRef: event.providerRef },
+          include: { order: { select: { propertyId: true } } },
+        })
+      : null;
+    const adapter =
+      payment?.order && payment.provider === parser.provider
+        ? await this.scopedAdapter(payment.order.propertyId, payment.provider)
+        : parser;
     if (!adapter.verifyWebhook(rawBody, signature)) {
       throw new UnauthorizedException({
         error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });
     }
-    const event = adapter.parseWebhook(body);
     const key = event.eventId ?? createHash('sha256').update(rawBody).digest('hex');
-    const scope = `psp-webhook:${adapter.provider}`;
+    const scope =
+      `psp-webhook:${adapter.provider}` +
+      (payment?.order && payment.provider === adapter.provider
+        ? ':' + payment.order.propertyId
+        : '');
     const requestHash = createHash('sha256').update(rawBody).digest('hex');
     const prior = await this.prisma.idempotencyRecord.findUnique({
       where: { scope_key: { scope, key } },
     });
     if (prior) return { received: true, duplicate: true };
 
-    const payment = event.providerRef
-      ? await this.prisma.payment.findUnique({ where: { providerRef: event.providerRef } })
-      : null;
     if (!payment || payment.provider !== adapter.provider || event.status === 'ignored') {
       await this.recordWebhook(scope, key, requestHash, payment?.id, { ignored: true });
       if (!payment && event.providerRef) this.logger.warn('Webhook for unknown payment reference');
@@ -390,7 +396,8 @@ export class PaymentService {
         status: verified.status,
         ...(verified.status === 'authorised'
           ? { authorisedAt: new Date() }
-          : { capturedAt: new Date() }),
+          : { paidAt: verified.paidAt ?? new Date(), capturedAt: new Date() }),
+        cardLastFour: verified.cardLastFour,
         providerTransactionId: verified.providerTransactionId,
       });
       if (promoted) await this.realtime?.publishPlacedOrder(payment.orderId);
@@ -414,10 +421,9 @@ export class PaymentService {
     let failed = 0;
     for (const payment of payments) {
       try {
-        const verified = await this.adapterForProvider(payment.provider).verifyPayment(
-          payment.providerRef!,
-          payment.providerTransactionId,
-        );
+        const verified = await (
+          await this.paymentAdapter(payment)
+        ).verifyPayment(payment.providerRef!, payment.providerTransactionId);
         if (
           verified.providerRef !== payment.providerRef ||
           verified.amountMinor !== payment.amountMinor ||
@@ -434,7 +440,8 @@ export class PaymentService {
                 status: verified.status,
                 ...(verified.status === 'authorised'
                   ? { authorisedAt: new Date() }
-                  : { capturedAt: new Date() }),
+                  : { paidAt: verified.paidAt ?? new Date(), capturedAt: new Date() }),
+                cardLastFour: verified.cardLastFour,
                 providerTransactionId: verified.providerTransactionId,
               },
             });
@@ -477,11 +484,9 @@ export class PaymentService {
     if (payment.status !== 'authorised' || !payment.providerRef) {
       this.paymentConflict('PAYMENT_NOT_AUTHORISED');
     }
-    const verified = await this.adapterForProvider(payment.provider).capture(
-      payment.providerRef,
-      payment.providerTransactionId,
-      payment.amountMinor,
-    );
+    const verified = await (
+      await this.paymentAdapter(payment)
+    ).capture(payment.providerRef, payment.providerTransactionId, payment.amountMinor);
     if (
       verified.status !== 'captured' ||
       verified.amountMinor !== payment.amountMinor ||
@@ -495,7 +500,9 @@ export class PaymentService {
         where: { id: paymentId },
         data: {
           status: 'captured',
+          paidAt: payment.paidAt ?? verified.paidAt ?? new Date(),
           capturedAt: payment.capturedAt ?? new Date(),
+          cardLastFour: verified.cardLastFour,
           providerTransactionId: verified.providerTransactionId,
         },
       });
@@ -532,10 +539,9 @@ export class PaymentService {
     if (payment.status !== 'authorised' || !payment.providerRef) {
       this.paymentConflict('PAYMENT_NOT_AUTHORISED');
     }
-    await this.adapterForProvider(payment.provider).voidAuthorization(
-      payment.providerRef,
-      payment.providerTransactionId,
-    );
+    await (
+      await this.paymentAdapter(payment)
+    ).voidAuthorization(payment.providerRef, payment.providerTransactionId);
     await this.writeActionRecord(scope, idempotencyKey, requestHash, paymentId);
     return this.prisma.payment.update({ where: { id: paymentId }, data: { status: 'voided' } });
   }
@@ -593,11 +599,9 @@ export class PaymentService {
       return this.requirePayment(paymentId);
     }
     try {
-      const result = await this.adapterForProvider(payment.provider).refund(
-        payment.providerRef!,
-        payment.providerTransactionId,
-        refundAmount,
-      );
+      const result = await (
+        await this.paymentAdapter(payment)
+      ).refund(payment.providerRef!, payment.providerTransactionId, refundAmount);
       const updated = await this.prisma.$transaction(async (tx) => {
         const value = await tx.payment.update({
           where: { id: paymentId },
@@ -630,7 +634,33 @@ export class PaymentService {
   private async adapterForProperty(propertyId: string) {
     if (!this.integrations) return this.adapter;
     const provider = (await this.integrations.get(propertyId)).pspProvider;
-    return this.adapterForProvider(provider);
+    return this.scopedAdapter(propertyId, provider);
+  }
+
+  private async scopedAdapter(propertyId: string, provider: string) {
+    if (!['paystack', 'stripe', 'flutterwave'].includes(provider))
+      throw new Error('Unsupported online provider');
+    const keys = await this.integrations?.keys?.credentials(propertyId, provider);
+    if (!keys) {
+      if (this.integrations?.keys && !deploymentGatewayReady(this.config, provider))
+        throw new ServiceUnavailableException('The online provider has not been configured.');
+      return this.adapterForProvider(provider);
+    }
+    return configuredPspAdapter(
+      new ConfigService({
+        psp: { provider, secretKey: keys.secretKey, webhookSecret: keys.webhookSecret },
+      }),
+      provider,
+    );
+  }
+
+  private async paymentAdapter(payment: { provider: string; orderId: string }) {
+    if (!this.integrations?.keys) return this.adapterForProvider(payment.provider);
+    const order = await this.prisma.order.findUniqueOrThrow({
+      where: { id: payment.orderId },
+      select: { propertyId: true },
+    });
+    return this.scopedAdapter(order.propertyId, payment.provider);
   }
 
   private adapterForProvider(provider: string) {

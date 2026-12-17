@@ -18,6 +18,8 @@ export const terminalPolicy = z
       '/reports',
     ]),
     cash: z.boolean(),
+    idleLock: z.boolean().optional(),
+    shiftHours: z.number().int().min(1).max(24).optional(),
     station: z.enum(['all', 'general', 'hot', 'cold', 'bar', 'pastry']).optional(),
     channel: z.enum(['pilot', 'stable']).optional(),
   })

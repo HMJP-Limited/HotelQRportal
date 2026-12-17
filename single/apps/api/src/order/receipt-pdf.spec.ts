@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PDFDocument, PDFPage, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
+import { PDFDocument, PDFPage } from 'pdf-lib';
 import sharp from 'sharp';
 import {
   RECEIPT_DESIGNS,
@@ -80,7 +80,8 @@ const context: ReceiptPrintContext = {
       status: 'captured',
       amountMinor: '750000',
       currency: 'NGN',
-      capturedAt: new Date('2026-12-01T10:16:00Z'),
+      paidAt: new Date('2026-12-01T10:16:00Z'),
+      capturedAt: new Date('2026-12-01T10:17:00Z'),
     },
   ],
 };
@@ -101,7 +102,7 @@ describe('receipt printing', () => {
     const result = receiptSettlement('750000', { payments }, 'NGN');
     expect(result.captured).toBe(0n);
     expect(result.balance).toBe(750000n);
-    expect(result.status).toBe('Balance outstanding');
+    expect(result.status).toBe('Unpaid');
     expect(receiptSettlement('750000', {}, 'NGN').status).toBe('Payment not verified');
   });
   it('handles partial payments, refunds, and foreign currency records honestly', () => {
@@ -123,7 +124,7 @@ describe('receipt printing', () => {
     expect(result.captured).toBe(400000n);
     expect(result.refunded).toBe(100000n);
     expect(result.balance).toBe(450000n);
-    expect(result.status).toBe('Refund recorded');
+    expect(result.status).toBe('Partially Refunded');
   });
   it('does not present pending or unknown refunds as completed, or reversed orders as new debt', () => {
     for (const status of ['refund_initiating', 'refund_pending', 'refund_unknown']) {
@@ -174,8 +175,8 @@ describe('receipt printing', () => {
           payments: guestBill ? [] : context.payments,
         });
         const headings = draw.mock.calls.map(([text]) => text);
-        expect(headings).toContain(guestBill ? 'GUEST BILL' : 'ORDER RECEIPT');
-        expect(headings.join(' ')).toContain(guestBill ? 'Balance outstanding' : 'Paid');
+        expect(headings).toContain(guestBill ? 'GUEST CHECK' : 'SALES RECEIPT');
+        expect(headings.join(' ')).toContain(guestBill ? 'Unpaid' : 'Paid');
         expect((await PDFDocument.load(bytes)).getPage(0).getWidth()).toBeCloseTo(164.41, 1);
       } finally {
         draw.mockRestore();
@@ -314,17 +315,24 @@ describe('receipt printing', () => {
             'Table 04',
             'Paid',
             'Sample Corporate Guest',
-            'SAMPLE-TIN',
-            'Financial revision:',
-            'Printed:',
+            'TOTAL',
+            'Thank you for choosing us.',
           ])
             expect(full).toContain(phrase);
-          expect(calls.findIndex((value) => value === 'ITEMS')).toBeGreaterThan(
-            calls.findIndex((value) => value.includes('Palm Court')),
-          );
-          expect(calls.findIndex((value) => value.startsWith('Printed:'))).toBeGreaterThan(
-            calls.findIndex((value) => value === 'ITEMS'),
-          );
+          for (const privateText of [
+            'SAMPLE-TIN',
+            'Financial revision',
+            'Printed:',
+            'HotelQR',
+            'sample-provider',
+            'Captured:',
+            'Payment record',
+            'Order status',
+            'Timezone',
+            'Balance outstanding',
+          ])
+            expect(full).not.toContain(privateText);
+          expect(full.indexOf('Jollof')).toBeGreaterThan(full.indexOf('Palm Court'));
           if (paper === 'a4') proofs.add(coordinates.join('|'));
           if (process.env.RECEIPT_DESIGN_SAMPLE_DIR) {
             const { mkdir, writeFile, readFile } = await import('node:fs/promises');
@@ -367,7 +375,7 @@ describe('receipt printing', () => {
     } finally {
       spy.mockRestore();
     }
-    expect(printed).toContain('Order adjusted · review settlement');
+    expect(printed.join(' ')).toContain('Unpaid');
     expect(printed).not.toContain('Paid');
     expect(printed).not.toContain('Balance outstanding');
   });
@@ -403,40 +411,86 @@ describe('receipt printing', () => {
       spy.mockRestore();
     }
   }, 30000);
-  it('places roll provenance and page numbers outside the body crop translation', async () => {
-    const bytes = await buildReceiptPdf(sample, 'Sample Hotel', { ...context, paper: '58mm' });
-    const pdf = await PDFDocument.load(bytes);
-    for (const page of pdf.getPages()) {
-      const streams = page.node
-        .Contents()!
-        .asArray()
-        .map((ref) => {
-          const stream = pdf.context.lookup(ref, PDFRawStream);
-          return Buffer.from(decodePDFRawStream(stream).decode()).toString();
-        });
-      // The final text stream must follow the matching Q that closes the crop transform.
-      expect(streams.at(-2)?.trim()).toBe('Q');
-      expect(streams.at(-1)).toContain('BT');
-      expect(streams.at(-1)).not.toContain(' cm');
+  it('shows only confirmed amounts, customer references and masked card details on split payments', async () => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const cash = {
+        ...context.payments![0]!,
+        method: 'cash',
+        amountMinor: '500000',
+        tenderedMinor: '600000',
+      };
+      await buildReceiptPdf(sample, 'Test Hotel', {
+        ...context,
+        kind: 'sales',
+        synthetic: false,
+        vatRate: '0.075',
+        payments: [
+          cash,
+          {
+            ...cash,
+            method: 'manual_pos',
+            cardLastFour: '0987',
+            amountMinor: '150000',
+            customerReference: 'ABC123',
+          },
+          { ...cash, method: 'manual_transfer', status: 'pending' },
+        ],
+      });
+      const full = draw.mock.calls.map(([text]) => text).join(' ');
+      for (const field of [
+        'Partially Paid',
+        'POS •••• 0987',
+        'VAT 7.5%',
+        'Ref ABC123',
+        'Cash',
+        'Tendered',
+        'Change',
+        'Balance outstanding',
+        '1,000.00',
+      ])
+        expect(full).toContain(field);
+      expect(full).not.toMatch(/Bank Transfer|NOT-A-REAL|sample-provider|Printed|Captured|REPRINT/);
+    } finally {
+      draw.mockRestore();
     }
   });
-  it('retains the buyer tax identifier even when the stored billing name is absent', async () => {
-    const original = PDFPage.prototype.drawText;
-    const printed: string[] = [];
-    const spy = vi
-      .spyOn(PDFPage.prototype, 'drawText')
-      .mockImplementation(function (value, options) {
-        printed.push(value);
-        return original.call(this, value, options);
-      });
+  it('marks copies, hides zero values and keeps original payment time', async () => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
     try {
-      await buildReceiptPdf(sample, 'Sample Hotel', {
-        ...context,
-        billing: { tin: 'TIN-ONLY-SAMPLE' },
+      const order = structuredClone(sample);
+      Object.assign(order.order.totalsMinor, {
+        gratuity: '0',
+        serviceCharge: '0',
+        total: '650000',
       });
+      await buildReceiptPdf(order, 'Hotel', {
+        ...context,
+        reprint: true,
+        payments: [{ ...context.payments![0]!, amountMinor: '650000' }],
+      });
+      const full = draw.mock.calls.map(([text]) => text).join(' ');
+      expect(full).toContain('REPRINT');
+      expect(full).toContain('11:16');
+      expect(full).toContain('12:00');
+      expect(full).not.toMatch(
+        /Service charge|Discount|Gratuity|Balance outstanding|Subtotal|Timezone|Financial revision|Order total/,
+      );
     } finally {
-      spy.mockRestore();
+      draw.mockRestore();
     }
-    expect(printed).toContain('TIN-ONLY-SAMPLE');
+  });
+  it('limits the buyer tax identifier to VAT invoices', async () => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      await buildReceiptPdf(sample, 'Hotel', {
+        ...context,
+        kind: 'vat',
+        billing: { name: 'Company', tin: 'TIN-ONLY-SAMPLE' },
+      });
+      expect(draw.mock.calls.map(([value]) => value)).toContain('TIN-ONLY-SAMPLE');
+    } finally {
+      draw.mockRestore();
+    }
   });
 });

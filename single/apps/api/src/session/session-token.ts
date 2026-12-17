@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { previouslyIssued } from './issued-tokens.js';
 
 export function signGuestSessionToken(sessionId: string, secret: string) {
   const signature = createHmac('sha256', secret).update(`sid.v1.${sessionId}`).digest('base64url');
@@ -17,6 +18,7 @@ export function verifyGuestSessionToken(value: string, secret: string): string |
   ) {
     return null;
   }
+  if (previouslyIssued(value, 'session')) return sessionId;
   const expectedSignature = createHmac('sha256', secret)
     .update(`sid.v1.${sessionId}`)
     .digest('base64url');

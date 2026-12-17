@@ -1,4 +1,7 @@
+import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
+import type { FastifyReply } from 'fastify';
 import {
+  Res,
   Body,
   ConflictException,
   Controller,
@@ -18,6 +21,10 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 
+const stayStatementInput = stayAmounts.extend({
+  revision: z.number().int().nonnegative(),
+  currency: z.string().length(3),
+});
 const change = z.discriminatedUnion('action', [
   z.object({ action: z.literal('charging'), canCharge: z.boolean() }).strict(),
   z
@@ -40,19 +47,165 @@ export class FolioController {
   }
   @Get('rooms')
   async rooms(@CurrentUser() actor: StaffUserData) {
-    return this.db.room.findMany({
+    const rooms = await this.db.room.findMany({
       where: { propertyId: { in: this.properties(actor) } },
       orderBy: { number: 'asc' },
       select: {
         id: true,
         number: true,
         propertyId: true,
+        property: { select: { baseCurrency: true } },
         stays: {
           where: { checkedOutAt: null },
-          select: { id: true, folioRef: true, canCharge: true },
+          select: {
+            id: true,
+            folioRef: true,
+            canCharge: true,
+            folioGroupId: true,
+            stayCharges: true,
+          },
         },
       },
     });
+    const roots = await this.db.roomStay.findMany({
+      where: {
+        id: {
+          in: rooms.flatMap((r) =>
+            r.stays.flatMap((s) => (s.folioGroupId ? [s.folioGroupId] : [])),
+          ),
+        },
+        room: { propertyId: { in: this.properties(actor) } },
+      },
+      select: { id: true, stayCharges: true },
+    });
+    return rooms.map((r) => ({
+      ...r,
+      stays: r.stays.map((s) => ({
+        ...s,
+        stayCharges: s.folioGroupId
+          ? roots.find((t) => t.id === s.folioGroupId)?.stayCharges
+          : s.stayCharges,
+      })),
+    }));
+  }
+  @Post('stays/:id/statement')
+  async saveStatement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(stayStatementInput)) input: z.infer<typeof stayStatementInput>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const stay = await tx.roomStay.findFirst({
+        where: { id, checkedOutAt: null, room: { propertyId: { in: this.properties(actor) } } },
+        include: { room: { include: { property: { select: { baseCurrency: true } } } } },
+      });
+      if (!stay) throw new NotFoundException('Active stay unavailable');
+      const root = stay.folioGroupId ?? id;
+      await tx.$queryRaw`SELECT id FROM room_stays WHERE id=${root} FOR UPDATE`;
+      const first = await tx.roomStay.findFirstOrThrow({
+        where: { id: root, room: { propertyId: stay.room.propertyId } },
+      });
+      const before = first.stayCharges ? stayStatement.parse(first.stayCharges) : null;
+      if (
+        (before?.revision ?? 0) !== input.revision ||
+        input.currency !== stay.room.property.baseCurrency
+      )
+        throw new ConflictException('Folio details changed. Reload before saving.');
+      const after = stayStatement.parse({ ...input, revision: input.revision + 1 });
+      await tx.roomStay.update({ where: { id: root }, data: { stayCharges: after } });
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId: stay.room.propertyId,
+          action: 'folio.statement.updated',
+          targetType: 'room_stay',
+          targetId: root,
+          before: before ?? undefined,
+          after,
+        },
+      });
+      return after;
+    });
+  }
+  @Get('stays/:id/folio.pdf')
+  async pdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Res() reply: FastifyReply,
+  ) {
+    const snapshot = await this.db.$transaction(
+      async (tx) => {
+        const selected = await tx.roomStay.findFirst({
+          where: { id, room: { propertyId: { in: this.properties(actor) } } },
+          include: { room: { include: { property: { select: { name: true, timeZone: true } } } } },
+        });
+        if (!selected) throw new NotFoundException('Folio unavailable');
+        const root = selected.folioGroupId ?? id;
+        const stays = await tx.roomStay.findMany({
+          where: {
+            room: { propertyId: selected.room.propertyId },
+            OR: [{ id: root }, { folioGroupId: root }],
+          },
+          include: { room: true },
+          orderBy: { checkedInAt: 'asc' },
+        });
+        const first = stays.find((s) => s.id === root);
+        if (!first?.stayCharges)
+          throw new ConflictException('Confirm the accommodation total and deposits first.');
+        const amounts = stayStatement.parse(first.stayCharges);
+        const orders = await tx.order.findMany({
+          where: {
+            propertyId: selected.room.propertyId,
+            roomStayId: { in: stays.map((s) => s.id) },
+            isSynthetic: false,
+            OR: [{ paymentMethod: 'room_charge' }, { pmsPostings: { some: {} } }],
+          },
+          include: { ...billPayments, outlet: true, pmsPostings: true },
+          orderBy: { placedAt: 'asc' },
+        });
+        const charges = orders.flatMap((o) => {
+          const posted = o.pmsPostings.filter((p) => p.status === 'posted');
+          const amount = posted.reduce((sum, p) => sum + p.amountMinor, 0);
+          if (
+            o.pmsPostings.some((p) => ['pending', 'failed', 'posting'].includes(p.status)) ||
+            (o.paymentMethod === 'room_charge' && dueOnBill({ ...o, pmsPostings: posted }) > 0) ||
+            (amount && o.currency !== amounts.currency)
+          )
+            throw new ConflictException(
+              'Resolve unposted charges or mixed currencies before issuing this folio.',
+            );
+          return amount
+            ? [
+                {
+                  date: o.placedAt,
+                  order: o.number,
+                  outlet: (o.outlet.nameI18n as { en?: string }).en ?? 'Room service',
+                  amount,
+                  currency: o.currency,
+                },
+              ]
+            : [];
+        });
+        return {
+          hotel: selected.room.property.name,
+          zone: selected.room.property.timeZone,
+          reference: first.folioRef,
+          arrival: first.checkedInAt,
+          departure: stays.at(-1)?.checkedOutAt,
+          rooms: stays.map((s) => s.room.number),
+          amounts,
+          charges,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+    const bytes = await buildFolioPdf(snapshot);
+    return reply
+      .type('application/pdf')
+      .header('Cache-Control', 'private, no-store')
+      .header('Content-Disposition', 'attachment; filename="guest-folio.pdf"')
+      .send(Buffer.from(bytes));
   }
   @Get('stays/:id')
   async read(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {

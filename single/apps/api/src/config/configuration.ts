@@ -67,6 +67,7 @@ export default () => ({
   },
 
   psp: {
+    propertyOnly: process.env.PSP_CREDENTIAL_SOURCE === 'property',
     provider: process.env.PSP_PROVIDER ?? 'paystack',
     secretKey: process.env.PSP_SECRET_KEY ?? '',
     paystackSecretKey: process.env.PAYSTACK_SECRET_KEY ?? process.env.PSP_SECRET_KEY ?? '',

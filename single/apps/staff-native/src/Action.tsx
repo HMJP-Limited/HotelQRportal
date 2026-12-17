@@ -107,6 +107,14 @@ export function Action({
               />
             );
           })}
+          {inputs.some((i) => i.key === 'tenderedMinor') && (
+            <Button
+              small
+              light
+              title="Exact cash"
+              onPress={() => set({ ...data, tenderedMinor: data.amountMinor })}
+            />
+          )}
           {hint && <Text style={s.text}>{hint(data)}</Text>}
           <Button
             disabled={working || (!online && !queued)}

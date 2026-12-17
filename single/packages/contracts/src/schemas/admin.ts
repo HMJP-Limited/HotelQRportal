@@ -129,7 +129,7 @@ export const FirsProviderConfigInputSchema = z
     provider: z.enum(['none', 'local_sandbox', 'nibss_ninvoicex']),
     mode: z.enum(['disabled', 'sandbox', 'live']),
     merchantTin: z.string().min(8).max(32).nullable(),
-    credentialsRef: CredentialReferenceSchema.nullable(),
+    credentialsRef: CredentialReferenceSchema.or(z.literal('managed')).nullable(),
     transmissionSchedule: z.enum(['immediate', '24h']),
   })
   .strict()
@@ -159,7 +159,7 @@ export const FirsProviderConfigInputSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['credentialsRef'],
-        message: 'NIBSS NInvoiceX requires a vaulted credential reference',
+        message: 'NIBSS NInvoiceX requires saved credentials',
       });
     }
   });
@@ -751,3 +751,58 @@ export const SaveStaffTimeoutPolicySchema = z
     revision: z.number().int().nonnegative(),
   })
   .strict();
+
+// These are the fields consumed by the hosted checkout, folio and NInvoiceX adapters.
+// Network destinations stay under deployment control.
+const gatewayFields = { secretKey: 'Secret API key', webhookSecret: 'Webhook signing secret' };
+const bridgeFields = { token: 'Folio bridge token' };
+const invoiceFields = {
+  clientId: 'Client ID',
+  clientSecret: 'Client secret',
+  businessId: 'Business ID',
+  supplierEmail: 'Supplier email',
+  supplierPhone: 'Supplier phone',
+  supplierStreet: 'Street address',
+  supplierCity: 'City',
+  supplierPostalZone: 'Postal code',
+  supplierLga: 'Local government area',
+  supplierState: 'State',
+};
+export const integrationFields = {
+  paystack: { secretKey: 'Secret API key' },
+  flutterwave: gatewayFields,
+  stripe: gatewayFields,
+  opera: bridgeFields,
+  protel: bridgeFields,
+  cloudbeds: bridgeFields,
+  mews: bridgeFields,
+  'nibss-sandbox': invoiceFields,
+  'nibss-live': invoiceFields,
+};
+export type IntegrationService = keyof typeof integrationFields;
+export const IntegrationServiceSchema = z.enum(
+  Object.keys(integrationFields) as [IntegrationService, ...IntegrationService[]],
+);
+export const privateIntegrationField = (field: string) =>
+  ['secretKey', 'webhookSecret', 'token', 'clientSecret'].includes(field);
+export const IntegrationWriteSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    values: z.record(
+      z.string().max(40),
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(2048)
+        .regex(/^[^\p{Cc}]+$/u),
+    ),
+  })
+  .strict();
+export type IntegrationWrite = z.infer<typeof IntegrationWriteSchema>;
+export interface IntegrationStatus {
+  revision: number;
+  fields: Record<string, string>;
+  endpointReady: boolean;
+  serverConfigured: boolean;
+}

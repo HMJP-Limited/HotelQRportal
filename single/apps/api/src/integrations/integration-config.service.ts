@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { IntegrationKeys } from './integration-keys.js';
+import { BadRequestException, Optional, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { FirsProviderConfigInput, PropertyIntegrationConfig } from '@hotelqr/contracts';
@@ -10,6 +11,7 @@ export class IntegrationConfigService {
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
+    @Optional() readonly keys?: IntegrationKeys,
   ) {}
 
   async get(propertyId: string) {
@@ -22,6 +24,22 @@ export class IntegrationConfigService {
 
   async update(propertyId: string, input: PropertyIntegrationConfig, actorId: string) {
     const before = await this.get(propertyId);
+    if (this.keys && input.pspProvider !== before.pspProvider) {
+      const status = await this.keys.status(propertyId, input.pspProvider);
+      if (!status.revision && !status.serverConfigured)
+        throw new BadRequestException(
+          'Set up credentials for this payment provider before switching.',
+        );
+    }
+    if (
+      this.keys &&
+      input.pmsProvider !== before.pmsProvider &&
+      !['none', 'local_ledger'].includes(input.pmsProvider) &&
+      !(await this.keys.bridge(propertyId, input.pmsProvider))
+    )
+      throw new BadRequestException(
+        'Configure the approved folio bridge and token before switching.',
+      );
     const updated = await this.prisma.propertyIntegrationConfig.upsert({
       where: { propertyId },
       create: { propertyId, ...input },
@@ -48,6 +66,20 @@ export class IntegrationConfigService {
 
   async updateFirs(propertyId: string, input: FirsProviderConfigInput, actorId: string) {
     const before = await this.getFirs(propertyId);
+    if (input.provider === 'nibss_ninvoicex') {
+      const status = await this.keys?.status(
+        propertyId,
+        input.mode === 'live' ? 'nibss-live' : 'nibss-sandbox',
+      );
+      if (
+        !status?.endpointReady ||
+        (!status.revision && !status.serverConfigured) ||
+        (input.credentialsRef === 'managed' && !status.revision)
+      )
+        throw new BadRequestException(
+          'Configure credentials and approved NInvoiceX endpoints for this mode before enabling it.',
+        );
+    }
     const updated = await this.prisma.firsProviderConfig.upsert({
       where: { propertyId },
       create: { propertyId, ...input },

@@ -36,6 +36,8 @@
     "expo-secure-store": "57.0.3",
     "expo-sharing": "~57.0.18",
     "expo-sqlite": "~57.0.2",
+    "base64-js": "1.5.1",
+    "pdf-lib": "1.17.1",
     "lucide-react-native": "^0.562.0",
     "react": "19.2.3",
     "react-native": "0.86.3",

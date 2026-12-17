@@ -1,3 +1,5 @@
+import { FolioController } from '../pms/folio.controller.js';
+import { OrderController } from './order.controller.js';
 import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -233,6 +235,83 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     });
     expect(recordCount).toBe(1);
     expect(postingCount).toBe(1);
+  });
+
+  it('separates guest downloads from internal records and rejects a sandbox VAT invoice', async () => {
+    const guest = await new OrderController(orders).getReceipt(
+      { id: guestSessionId } as never,
+      successfulOrderId,
+    );
+    expect(guest.document).toMatchObject({
+      status: 'Charged to room',
+      vat: 'VAT 7.5% (incl.)',
+      posted: '1175000',
+      outstanding: '0',
+    });
+    expect(guest.vatAvailable).toBe(false);
+    expect(guest.order).not.toHaveProperty('id');
+    expect(guest).not.toHaveProperty('firs');
+    await expect(
+      orders.getReceiptPdf(successfulOrderId, guestSessionId, 'a4', 'vat'),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      orders.getReceiptPdf(successfulOrderId, guestSessionId, 'a4', 'reconciliation'),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      orders.getStaffOrderPrint(
+        successfulOrderId,
+        outletId,
+        { ...staff(), roles: [{ role: 'front_desk', propertyId }] },
+        'reconciliation',
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    const report = await orders.getStaffOrderPrint(
+      successfulOrderId,
+      outletId,
+      staff(),
+      'reconciliation',
+    );
+    expect(report.fileName).toMatch(/^reconciliation-/);
+    expect(Buffer.from(report.bytes).toString('ascii', 0, 4)).toBe('%PDF');
+  });
+  it('issues a folio for an authorized stay with confirmed charges and guards against stale edits', async () => {
+    const folios = new FolioController(prisma);
+    const actor: StaffUserData = {
+      ...staff(),
+      id: randomUUID(),
+      roles: [{ role: 'front_desk', propertyId }],
+    };
+    const input = { accommodation: 5000000, paid: 500000, other: 0, revision: 0, currency: 'NGN' };
+    const reply = {
+      type() {
+        return this;
+      },
+      header() {
+        return this;
+      },
+      send(v: Buffer) {
+        return v;
+      },
+    };
+    await expect(folios.pdf(stayId, actor, reply as never)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      folios.saveStatement(
+        stayId,
+        { ...actor, roles: [{ role: 'front_desk', propertyId: randomUUID() }] },
+        input,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(await folios.saveStatement(stayId, actor, input)).toMatchObject({ revision: 1 });
+    await expect(folios.saveStatement(stayId, actor, input)).rejects.toMatchObject({ status: 409 });
+    await expect(
+      folios.pdf(
+        stayId,
+        { ...actor, roles: [{ role: 'front_desk', propertyId, outletId }] },
+        reply as never,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    const bytes = await folios.pdf(stayId, actor, reply as never);
+    expect((bytes as unknown as Buffer).toString('ascii', 0, 4)).toBe('%PDF');
   });
 
   it('creates an immutable financial revision and posts only the room-tip delta', async () => {

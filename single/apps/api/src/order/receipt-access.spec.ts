@@ -106,7 +106,7 @@ describe('receipt snapshot and issuance access', () => {
         payments: [expect.objectContaining({ amountMinor: '11000', reference: 'REF-01' })],
         items: [
           expect.objectContaining({
-            modifiers: ['1 selected option(s); historical labels unavailable'],
+            modifiers: [],
           }),
         ],
       }),
@@ -205,6 +205,54 @@ describe('receipt snapshot and issuance access', () => {
       expect.any(String),
       expect.objectContaining({ firsRevisionPending: true }),
     );
+  });
+  it('includes the verified room on table transfers and preserves the historical VAT rate', async () => {
+    const { service } = fixture({
+      roomStay: { room: { number: '305' } },
+      pmsPostings: [{ amountMinor: 11000, updatedAt: new Date() }],
+      payments: [],
+      appliedVatRate: '0.05',
+    });
+    await service.getReceiptPdf('order-1', 'guest-1');
+    expect(buildReceiptPdf).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ destination: 'Table 04 · Room 305', vatRate: '0.05' }),
+    );
+  });
+  it('issues a VAT document only for verified data, defaulting to the hotel roll', async () => {
+    const property = {
+      ...fixture().order.property,
+      receiptRegistration: 'RC-123',
+      receiptPrintPaper: '80mm',
+    };
+    const firsRecords = [
+      {
+        invoiceRevision: 2,
+        sandbox: false,
+        status: 'reported',
+        invoiceNumber: 'INV-TEST',
+        merchantTin: 'TEST',
+      },
+    ];
+    const { service } = fixture({ property, firsRecords, appliedVatRate: '0.075' });
+    const result = await service.getReceiptPdf('order-1', 'guest-1', undefined, 'vat');
+    expect(result.fileName).toBe('vat-TEST-001-80mm.pdf');
+    for (const override of [
+      { firsRecords: [{ ...firsRecords[0], sandbox: true }] },
+      { taxMinor: 500 },
+      { buyerName: null },
+      { property: { ...property, receiptRegistration: null } },
+    ]) {
+      await expect(
+        fixture({ property, firsRecords, ...override }).service.getReceiptPdf(
+          'order-1',
+          'guest-1',
+          'a4',
+          'vat',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+    }
   });
   it('rejects invalid paper formats before calling the service', async () => {
     const service = { getReceiptPdf: vi.fn() };

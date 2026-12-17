@@ -1,3 +1,5 @@
+import { ensureDay, clock } from './pos-day.js';
+import { seal } from './pos-summary.js';
 import { sendEquipment } from '../printer/equipment.js';
 import { readRoutes } from '../printer/routes.js';
 import { IntegrationConfigService } from '../integrations/integration-config.service.js';
@@ -9,6 +11,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -40,6 +43,31 @@ const collectionSchema = z
   })
   .strict()
   .refine((x) => x.tenderedMinor >= x.amountMinor, 'Cash received must cover the amount applied');
+const verification = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('cash'),
+      orderId: z.string().uuid(),
+      requestId: z.string().uuid(),
+      shiftId: z.string().uuid(),
+      amountMinor: minor.positive(),
+      tenderedMinor: minor,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('manual'),
+      orderId: z.string().uuid(),
+      amountMinor: minor.positive(),
+      reference: z
+        .string()
+        .trim()
+        .min(4)
+        .max(80)
+        .regex(/^[A-Za-z0-9][A-Za-z0-9./_-]+$/),
+    })
+    .strict(),
+]);
 const closeSchema = z.object({ countedMinor: minor }).strict();
 const payable = [
   'placed',
@@ -62,6 +90,69 @@ export class TillController {
     private readonly db: PrismaClient,
     private readonly config?: IntegrationConfigService,
   ) {}
+  // Read only. Never invoke a gateway or open a day to resolve a lost response.
+  @Post('verify')
+  @HttpCode(200)
+  async verify(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Body(new ZodValidationPipe(verification)) q: z.infer<typeof verification>,
+  ) {
+    await this.outlet(outletId, actor);
+    return this.db.$transaction(
+      async (tx) => {
+        const order = await tx.order.findFirst({
+          where: {
+            id: q.orderId,
+            outletId,
+            isSynthetic: false,
+            outlet: assistedOutletScope(actor, true),
+            paymentMethod:
+              q.kind === 'cash' ? 'cash_on_delivery' : { in: ['manual_pos', 'manual_transfer'] },
+          },
+          include: billPayments,
+        });
+        if (!order) throw new NotFoundException('Bill unavailable.');
+        const entry =
+          q.kind === 'cash'
+            ? await tx.cashCollection.findFirst({
+                where: {
+                  requestId: q.requestId,
+                  orderId: q.orderId,
+                  collectorId: actor.id,
+                  shiftId: q.shiftId,
+                  amountMinor: q.amountMinor,
+                  tenderedMinor: q.tenderedMinor,
+                },
+                select: { id: true },
+              })
+            : await tx.payment.findFirst({
+                where: {
+                  orderId: q.orderId,
+                  provider: 'hotel_manual',
+                  providerRef: [
+                    'manual',
+                    order.propertyId,
+                    order.paymentMethod,
+                    q.reference.toUpperCase(),
+                  ].join(':'),
+                  amountMinor: q.amountMinor,
+                  currency: order.currency,
+                  status: 'captured',
+                },
+                select: { id: true },
+              });
+        return {
+          confirmed: Boolean(entry),
+          id: entry?.id,
+          number: order.number,
+          currency: order.currency,
+          dueMinor: dueOnBill(order),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
   private async outlet(id: string, actor: StaffUserData) {
     const outlet = await this.db.outlet.findFirst({
       where: { id, ...assistedOutletScope(actor, true) },
@@ -69,7 +160,7 @@ export class TillController {
         id: true,
         propertyId: true,
         printRoutes: true,
-        property: { select: { baseCurrency: true } },
+        property: { select: { baseCurrency: true, timeZone: true } },
       },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
@@ -96,9 +187,10 @@ export class TillController {
     if (cursor !== undefined && !z.string().uuid().safeParse(cursor).success)
       throw new BadRequestException('Enter a valid order cursor.');
     const outlet = await this.outlet(id, actor);
+    await ensureDay(this.db, id, outlet.propertyId);
     const day = await this.db.businessDay.findFirst({
       where: { outletId: id, status: 'open' },
-      select: { id: true, collectionMode: true, openedAt: true },
+      select: { id: true, collectionMode: true, openedAt: true, businessDate: true },
     });
     const shift =
       day &&
@@ -131,6 +223,8 @@ export class TillController {
     });
     return {
       day,
+      today: clock(outlet.property.timeZone).date,
+      propertyId: outlet.propertyId,
       shift,
       currency: outlet.property.baseCurrency,
       nextCursor: orders.length > 40 ? orders[39]!.id : null,
@@ -343,35 +437,44 @@ export class TillController {
     @Body(new ZodValidationPipe(closeSchema)) input: z.infer<typeof closeSchema>,
   ) {
     await this.outlet(id, actor);
-    return this.db.$transaction(async (tx) => {
-      const owned = { id: shiftId, cashierId: actor.id, businessDay: { outletId: id } };
-      let shift = await tx.tillShift.findFirst({ where: owned });
-      if (!shift) throw new NotFoundException('Till unavailable');
-      if (!shift.closedAt) {
-        await this.lockDay(tx, id);
-        shift = await tx.tillShift.findFirstOrThrow({ where: owned });
-      }
-      if (shift.closedAt) {
-        if (shift.countedMinor !== input.countedMinor)
-          throw new ConflictException('Shift already closed with another count.');
-        return shift;
-      }
-      const result = await tx.cashCollection.aggregate({
-        where: { shiftId },
-        _sum: { amountMinor: true },
-      });
-      const refunds = await tx.cashPayout.aggregate({
-        where: { shiftId },
-        _sum: { amountMinor: true },
-      });
-      const expected =
-        shift.openingMinor + (result._sum.amountMinor ?? 0) - (refunds._sum.amountMinor ?? 0);
-      if (expected > 2147483647)
-        throw new ConflictException('Till total exceeds the supported range.');
-      return tx.tillShift.update({
-        where: { id: shiftId },
-        data: { closedAt: new Date(), expectedMinor: expected, countedMinor: input.countedMinor },
-      });
-    });
+    return this.db.$transaction(
+      async (tx) => {
+        const owned = { id: shiftId, cashierId: actor.id, businessDay: { outletId: id } };
+        let shift = await tx.tillShift.findFirst({ where: owned });
+        if (!shift) throw new NotFoundException('Till unavailable');
+        if (!shift.closedAt) {
+          await this.lockDay(tx, id);
+          shift = await tx.tillShift.findFirstOrThrow({ where: owned });
+        }
+        if (shift.closedAt) {
+          if (shift.countedMinor !== input.countedMinor)
+            throw new ConflictException('Shift already closed with another count.');
+          return shift;
+        }
+        const result = await tx.cashCollection.aggregate({
+          where: { shiftId },
+          _sum: { amountMinor: true },
+        });
+        const refunds = await tx.cashPayout.aggregate({
+          where: { shiftId },
+          _sum: { amountMinor: true },
+        });
+        const expected =
+          shift.openingMinor + (result._sum.amountMinor ?? 0) - (refunds._sum.amountMinor ?? 0);
+        if (expected > 2147483647)
+          throw new ConflictException('Till total exceeds the supported range.');
+        const closed = await tx.tillShift.update({
+          where: { id: shiftId },
+          data: { closedAt: new Date(), expectedMinor: expected, countedMinor: input.countedMinor },
+        });
+        await seal(
+          tx,
+          await tx.businessDay.findUniqueOrThrow({ where: { id: shift.businessDayId } }),
+          closed,
+        );
+        return closed;
+      },
+      { timeout: 20000 },
+    );
   }
 }

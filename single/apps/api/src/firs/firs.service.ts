@@ -154,7 +154,20 @@ export class FirsService {
       return this.prisma.firsInvoiceRecord.findUniqueOrThrow({ where: { id: record.id } });
     }
     try {
-      const result = await this.adapterFor(record.provider).transmit(payload);
+      if (
+        currentConfig.provider !== record.provider ||
+        record.sandbox !== (currentConfig.mode === 'sandbox') ||
+        record.merchantTin !== currentConfig.merchantTin
+      )
+        throw new Error(
+          'Invoice provider, mode or TIN changed. Reconcile this invoice before retrying.',
+        );
+      const adapter = await this.adapterFor(
+        record.provider,
+        record.order.propertyId,
+        currentConfig.mode,
+      );
+      const result = await adapter.transmit(payload);
       const finalStatus = record.invoiceType === 'b2c' ? 'reported' : 'cleared';
       const now = new Date();
       return this.prisma.firsInvoiceRecord.update({
@@ -314,9 +327,12 @@ export class FirsService {
         quantity: item.quantity,
         unitPriceExclMinor: roundHalfUp(BigInt(taxExclusive), BigInt(item.quantity)),
         lineTaxExclusiveMinor: taxExclusive,
-        vatRate: order.property.taxConfig
-          ? Number((order.property.taxConfig as Record<string, unknown>).vatRate ?? 0.075)
-          : 0.075,
+        vatRate:
+          order.appliedVatRate != null
+            ? Number(order.appliedVatRate)
+            : order.property.taxConfig
+              ? Number((order.property.taxConfig as Record<string, unknown>).vatRate ?? 0.075)
+              : 0.075,
         vatMinor: item.linePriceMinor - taxExclusive,
         lineTotalMinor: item.linePriceMinor,
       };
@@ -361,8 +377,15 @@ export class FirsService {
     };
   }
 
-  private adapterFor(provider: string) {
-    return provider === 'local_sandbox' ? new FirsSandboxAdapter() : this.adapter;
+  private async adapterFor(provider: string, propertyId: string, mode: string) {
+    if (provider === 'local_sandbox' && mode === 'sandbox') return new FirsSandboxAdapter();
+    if (provider === 'nibss_ninvoicex') {
+      const managed = await this.integrations?.keys?.invoice(propertyId, mode);
+      if (managed) return new NibssNinvoiceAdapter(managed);
+      if (this.config.get('firs.provider') === provider && this.config.get('firs.mode') === mode)
+        return this.adapter;
+    }
+    throw new Error('Invoice credentials are unavailable for this mode.');
   }
 
   private providerConfig(propertyId: string) {

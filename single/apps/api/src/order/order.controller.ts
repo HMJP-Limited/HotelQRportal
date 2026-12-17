@@ -13,12 +13,14 @@ import {
   Res,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { z } from 'zod';
 import { OrderService } from './order.service.js';
 import {
   AddTipInputSchema,
   IdempotencyKeySchema,
   OrderReviewInputSchema,
   PlaceOrderInputSchema,
+  CustomerReceiptSchema,
   ReceiptPaperSchema,
 } from '@hotelqr/contracts';
 import type { AddTipInput, OrderReviewInput, PlaceOrderInput } from '@hotelqr/contracts';
@@ -51,7 +53,7 @@ export class OrderController {
   /** GET /api/v1/orders/:id/receipt — enforce payment and FIRS issuance gates. */
   @Get(':id/receipt')
   async getReceipt(@GuestSession() session: GuestSessionData, @Param('id') id: string) {
-    return this.orderService.getReceipt(id, session.id);
+    return CustomerReceiptSchema.parse(await this.orderService.getReceipt(id, session.id));
   }
 
   /** GET /api/v1/orders/:id/receipt.pdf — printable/downloadable receipt. */
@@ -61,10 +63,27 @@ export class OrderController {
     @Param('id') id: string,
     @Res() reply: FastifyReply,
     @Query('paper') paper?: string,
+    @Query('document') requested?: string,
+    @Query('reprint') copy?: string,
   ) {
     const parsed = ReceiptPaperSchema.optional().safeParse(paper);
     if (!parsed.success) throw new BadRequestException('Choose a supported receipt paper size');
-    const pdf = await this.orderService.getReceiptPdf(id, session.id, parsed.data);
+    const kind = z
+      .enum(['sales', 'digital', 'check', 'refund', 'vat'])
+      .optional()
+      .safeParse(requested);
+    if (!kind.success || (copy !== undefined && copy !== '1'))
+      throw new BadRequestException('Invalid document request.');
+    const pdf =
+      kind.data || copy
+        ? await this.orderService.getReceiptPdf(
+            id,
+            session.id,
+            parsed.data,
+            kind.data,
+            copy === '1',
+          )
+        : await this.orderService.getReceiptPdf(id, session.id, parsed.data);
     reply
       .type('application/pdf')
       .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)

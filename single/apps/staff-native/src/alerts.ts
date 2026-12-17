@@ -105,7 +105,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         if (!valid || client.closed) return;
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
-          version: '1.0.3',
+          version: '1.0.4',
           ...(Platform.OS === 'ios'
             ? fcmToken
               ? { apnsToken: fcmToken }

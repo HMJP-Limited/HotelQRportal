@@ -154,6 +154,7 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
       method: 'POST',
       headers: correlationHeaders({ 'Content-Type': 'application/x-www-form-urlencoded' }),
       body,
+      redirect: 'error',
       signal: AbortSignal.timeout(15_000),
     });
     const payload = object(await response.json().catch(() => null));
@@ -170,6 +171,7 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
         'Content-Type': 'application/json',
       }),
       ...(body ? { body: JSON.stringify(body) } : {}),
+      redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     });
     const payload = object(await response.json().catch(() => null));

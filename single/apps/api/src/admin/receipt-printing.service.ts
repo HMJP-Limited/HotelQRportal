@@ -25,6 +25,7 @@ import { buildReceiptPdf } from '../order/receipt-pdf.js';
 
 const settingsSelect = {
   id: true,
+  receiptRegistration: true,
   receiptPrintDesign: true,
   receiptPrintPaper: true,
   receiptPrintMarginMm: true,
@@ -32,6 +33,7 @@ const settingsSelect = {
 } as const;
 type StoredSettings = {
   id: string;
+  receiptRegistration?: string | null;
   receiptPrintDesign: string;
   receiptPrintPaper: string;
   receiptPrintMarginMm: number;
@@ -40,6 +42,7 @@ type StoredSettings = {
 const response = (row: StoredSettings): ReceiptPrintSettings =>
   ReceiptPrintSettingsSchema.parse({
     propertyId: row.id,
+    ...(row.receiptRegistration ? { registration: row.receiptRegistration } : {}),
     design: row.receiptPrintDesign,
     paper: row.receiptPrintPaper,
     thermalMarginMm: row.receiptPrintMarginMm,
@@ -92,6 +95,8 @@ export class ReceiptPrintingService {
       if (!before) throw new NotFoundException('Hotel not found');
       if (before.receiptPrintRevision !== data.expectedRevision) throw stale();
       if (
+        (data.registration === undefined ||
+          data.registration === (before.receiptRegistration ?? '')) &&
         before.receiptPrintDesign === data.design &&
         before.receiptPrintPaper === data.paper &&
         before.receiptPrintMarginMm === data.thermalMarginMm
@@ -100,6 +105,9 @@ export class ReceiptPrintingService {
       const changed = await tx.property.updateMany({
         where: { id: propertyId, receiptPrintRevision: data.expectedRevision },
         data: {
+          ...(data.registration !== undefined
+            ? { receiptRegistration: data.registration || null }
+            : {}),
           receiptPrintDesign: data.design,
           receiptPrintPaper: data.paper,
           receiptPrintMarginMm: data.thermalMarginMm,
@@ -200,6 +208,7 @@ export class ReceiptPrintingService {
     const bytes = await buildReceiptPdf(receipt, hotel.displayName, {
       ...settings,
       synthetic: true,
+      vatRate: '0.075',
       hotel: {
         address: hotel.address,
         phone: hotel.phone,
@@ -232,7 +241,8 @@ export class ReceiptPrintingService {
           status: 'captured',
           amountMinor: '750000',
           currency: property.baseCurrency,
-          capturedAt: new Date('2026-12-01T10:16:00Z'),
+          paidAt: new Date('2026-12-01T10:16:00Z'),
+          capturedAt: new Date('2026-12-01T10:17:00Z'),
         },
       ],
     });

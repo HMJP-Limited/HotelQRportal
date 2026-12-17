@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { ReceiptPaperSchema } from '@hotelqr/contracts';
 import { PricingService } from '../cart/pricing.service.js';
 import {
   Body,
@@ -35,7 +37,7 @@ import { Public } from '../auth/public.decorator.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { OrderService } from './order.service.js';
 import { personalOrders, historyQuery, personalStats, statsQuery } from './assisted-history.js';
-import { assistedOutletScope } from './assisted-scope.js';
+import { assistedOutletScope, documentScope } from './assisted-scope.js';
 
 @Controller('api/v1/staff/assisted-orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -154,25 +156,56 @@ export class AssistedOrderController {
   }
 
   @Get('outlets/:outletId/print/:reference')
+  @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'accountant')
   async printOrder(
     @CurrentUser() actor: StaffUserData,
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('reference') reference: string,
     @Res() reply: FastifyReply,
+    @Query(
+      new ZodValidationPipe(
+        z
+          .object({
+            document: z
+              .enum(['sales', 'digital', 'refund', 'check', 'vat', 'reconciliation', 'kot', 'bot'])
+              .optional(),
+            paper: ReceiptPaperSchema.optional(),
+            reprint: z.literal('1').optional(),
+          })
+          .strict(),
+      ),
+    )
+    query: {
+      document?: import('./receipt-pdf.js').OrderDocument;
+      paper?: import('./receipt-pdf.js').ReceiptPaper;
+      reprint?: '1';
+    } = {},
   ) {
     const order = await this.db.order.findFirst({
       where: {
         outletId,
-        outlet: assistedOutletScope(actor),
+        outlet: documentScope(actor, query.document),
         isSynthetic: false,
         OR: [{ id: reference }, { number: reference }],
       },
       select: { id: true },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
-    const pdf = await this.orders.getStaffOrderPrint(order.id, outletId, actor);
+    const pdf = await this.orders.getStaffOrderPrint(
+      order.id,
+      outletId,
+      actor,
+      query.document,
+      query.paper,
+      query.reprint === '1',
+    );
     return reply
       .type('application/pdf')
+      .header('X-Order-Id', order.id)
+      .header(
+        'X-Order-Document',
+        query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check'),
+      )
       .header('Content-Disposition', `inline; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')

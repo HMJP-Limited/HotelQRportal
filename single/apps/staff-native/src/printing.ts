@@ -1,0 +1,98 @@
+import { fromByteArray } from 'base64-js';
+import type { scope } from './policy';
+
+export const documents = {
+  auto: 'Automatic bill or receipt',
+  check: 'Guest check',
+  sales: 'Sales receipt',
+  vat: 'VAT invoice',
+  digital: 'Digital receipt',
+  refund: 'Refund receipt',
+  kot: 'Kitchen ticket',
+  bot: 'Bar ticket',
+  reconciliation: 'Reconciliation',
+};
+export type Kind = keyof typeof documents;
+export type Route = 'receipt' | 'kitchen' | 'bar';
+export type Output = 'print' | 'share' | 'preview' | 'system';
+export type Job = {
+  id: string;
+  at: number;
+  ref: string;
+  kind: Kind;
+  orderId: string;
+  reason?: string;
+  route: string;
+  state: string;
+  event?: string;
+};
+export type FileData = { uri: string; orderId?: string; kind?: Kind; at?: number };
+export function kinds(access: ReturnType<typeof scope>) {
+  const leader = access.has('manager', 'property_admin');
+  const sale = access.pages.some((p) => p.to === '/assisted-orders');
+  return (Object.keys(documents) as Kind[]).filter((k) =>
+    k === 'kot'
+      ? leader || access.has('kitchen')
+      : k === 'bot'
+        ? leader || access.has('bar')
+        : k === 'reconciliation'
+          ? leader || access.has('accountant')
+          : sale,
+  );
+}
+export function routeFor(kind: Kind): Route {
+  return kind === 'kot' ? 'kitchen' : kind === 'bot' ? 'bar' : 'receipt';
+}
+export const sheets = ['a4', 'a5', 'letter'];
+export const forcedA4 = (kind: Kind) => kind === 'digital' || kind === 'reconciliation';
+export function printPath(
+  outlet: string,
+  ref: string,
+  kind: Kind = 'auto',
+  paper = '',
+  copy = false,
+) {
+  const name = ref.trim();
+  if (!name || name.length > 100 || name.includes('..')) throw Error('Check the order number.');
+  const size = forcedA4(kind) ? 'a4' : paper;
+  const args = [kind !== 'auto' && 'document=' + kind, size && 'paper=' + size, copy && 'reprint=1']
+    .filter(Boolean)
+    .join('&');
+  return (
+    '/staff/assisted-orders/outlets/' +
+    outlet +
+    '/print/' +
+    encodeURIComponent(name) +
+    (args ? '?' + args : '')
+  );
+}
+export function dataUrl(bytes: ArrayBuffer, ext = 'pdf') {
+  return (
+    'data:application/' +
+    (ext === 'pdf' ? 'pdf' : 'vnd.openxmlformats-officedocument.spreadsheetml.sheet') +
+    ';base64,' +
+    fromByteArray(new Uint8Array(bytes))
+  );
+}
+export function isCopy(jobs: Job[], orderId: string, kind: Kind) {
+  return jobs.some(
+    (j) =>
+      j.orderId === orderId &&
+      j.kind === kind &&
+      !['Cancelled', 'Width mismatch'].includes(j.state),
+  );
+}
+export async function savedCopy(file: FileData) {
+  const { PDFDocument } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(file.uri);
+  for (const p of pdf.getPages()) {
+    const { height, width } = p.getSize();
+    p.setSize(width, height + 18);
+    p.drawText('REPRINT / OFFLINE  ' + new Date(file.at!).toISOString().slice(0, 16) + ' UTC', {
+      x: 6,
+      y: height + 5,
+      size: 7,
+    });
+  }
+  return dataUrl((await pdf.save()).slice().buffer);
+}

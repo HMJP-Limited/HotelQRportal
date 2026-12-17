@@ -230,6 +230,7 @@ export class ManualPaymentsController {
           status: 'captured',
           amountMinor: body.amountMinor,
           currency: order.currency,
+          paidAt: new Date(),
           capturedAt: new Date(),
         },
       });

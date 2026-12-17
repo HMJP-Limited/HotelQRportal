@@ -1,3 +1,4 @@
+import {seal} from './pos-summary.js';
 import {
   BadRequestException,
   ConflictException,
@@ -839,8 +840,9 @@ export class FinanceService {
           closingNotes: input.notes ?? null,
         },
       });
+      await seal(tx,result);
       return { result, summary };
-    });
+    },{timeout:20000});
     await this.log(
       actor,
       day.propertyId,
