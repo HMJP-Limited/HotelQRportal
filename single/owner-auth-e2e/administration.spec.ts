@@ -33,9 +33,7 @@ test('QR Admin owns settings, payments, staff management and audit workspaces', 
   await expect(page.locator('.form-success[role=status]')).toContainText('Changes saved');
   expect(f.writes.at(-1)?.body.name).toBe('Updated Test Hotel');
   await page.goto('/payments/providers');
-  await page
-    .getByRole('combobox', { name: 'Payment provider', exact: true })
-    .selectOption('flutterwave');
+  await page.getByRole('radio', { name: /Flutterwave/ }).check();
   await page.getByRole('button', { name: 'Save payment provider' }).click();
   await expect(page.locator('.policy-save-status[role=status]')).toContainText('Changes saved');
   expect(f.writes.at(-1)?.body).toMatchObject({

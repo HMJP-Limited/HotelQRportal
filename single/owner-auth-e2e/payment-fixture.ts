@@ -15,6 +15,26 @@ export async function paymentFixture(page: Page) {
     failRead = false,
     hold = false;
   let release: (() => void) | undefined;
+  const revisions = new Map<string, number>();
+  await page.route(/\/integrations\/credentials\/[^/]+$/, async (route) => {
+    const request = route.request(),
+      url = request.url();
+    let revision = revisions.get(url) ?? 0;
+    if (request.method() === 'PUT') {
+      const input = request.postDataJSON();
+      if (input.revision !== revision)
+        return route.fulfill({ status: 409, json: { error: { message: 'Stale revision' } } });
+      if (failSave)
+        return route.fulfill({
+          status: 503,
+          json: { error: { message: 'Credential save failed' } },
+        });
+      revisions.set(url, ++revision);
+    }
+    return route.fulfill({
+      json: { revision, fields: {}, endpointReady: true, serverConfigured: false },
+    });
+  });
   await page.route(
     /\/api\/v1\/admin\/properties\/[^/]+\/integrations(?:\/firs)?(?:\?.*)?$/,
     async (route) => {

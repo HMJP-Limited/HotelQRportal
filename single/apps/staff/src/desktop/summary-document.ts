@@ -109,7 +109,7 @@ export async function sheet(r: Report) {
   ];
   const esc = (s: string) =>
     s
-      .replace(/[\x00-\x1F]/g, ' ')
+      .replace(/[^\x20-\uFFFF]/g, ' ')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');

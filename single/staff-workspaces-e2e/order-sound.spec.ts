@@ -8,9 +8,13 @@ test('staff chime only rings for new orders in the authorized workspace', async 
   await page.getByRole('button', { name: /^Notifications/ }).click();
   await page.getByRole('button', { name: 'Enable new order sound' }).click();
   await expect.poll(sound.notes).toBe(2);
+  const firstAt = Date.now();
+  await page.clock.setFixedTime(firstAt);
   await sound.emit('order.new', { id: 'other', outletId: 'another-outlet' });
   await sound.emit('order.new', { id: 'first', outletId });
   await expect.poll(sound.notes).toBe(4);
+  // A new order outside the 750 ms burst window should ring. A replay must stay silent.
+  await page.clock.setFixedTime(firstAt + 1000);
   await sound.emit('order.new', { id: 'first', outletId });
   await sound.emit('order.new', { id: 'second', outletId });
   await expect.poll(sound.notes).toBe(6);

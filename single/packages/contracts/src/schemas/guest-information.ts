@@ -35,7 +35,7 @@ const field = (max: number) =>
     .trim()
     .min(1)
     .max(max)
-    .regex(/^[^\u0000-\u001f\u007f]+$/u, 'Use printable text.');
+    .regex(/^[\u0020-\u007e\u0080-\u{10ffff}]+$/u, 'Use printable text.');
 export const GUEST_HEADING_FONTS = {
   'barlow-semi-condensed': 'Barlow Semi Condensed',
   spectral: 'Spectral',

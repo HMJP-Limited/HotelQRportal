@@ -1,6 +1,23 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { paymentFixture } from './payment-fixture.js';
+const providerOption = (page: import('@playwright/test').Page, value: string) =>
+  page.locator(`input[type=radio][value="${value}"]`);
+const setup = async (page: import('@playwright/test').Page) => {
+  await page.getByRole('button', { name: 'Set up credentials' }).click();
+  const dialog = page.getByRole('dialog');
+  for (const field of await dialog.locator('input').all()) {
+    await field.fill(
+      (await field.getAttribute('type')) === 'email'
+        ? 'test@example.test'
+        : 'test-only-credential'.repeat(2),
+    );
+  }
+  await dialog.getByRole('button', { name: 'Save credentials' }).click();
+  await expect(
+    page.locator('.payment-selection-tag').filter({ hasText: 'Credentials saved' }),
+  ).toBeVisible();
+};
 const saved = (page: import('@playwright/test').Page) =>
   expect(page.locator('.policy-save-status')).toContainText('Changes saved.');
 const review = async (page: import('@playwright/test').Page) => {
@@ -14,15 +31,13 @@ test('all payment gateways save and reload without changing PMS or printer setti
 }) => {
   const f = await paymentFixture(page);
   await page.goto('/payments/providers');
-  await expect(page.getByLabel('Payment provider', { exact: true }).locator('option')).toHaveCount(
-    3,
-  );
+  await expect(page.locator('input[name=pspProvider]')).toHaveCount(3);
   for (const provider of ['flutterwave', 'stripe', 'paystack']) {
-    await page.getByLabel('Payment provider', { exact: true }).selectOption(provider);
-    await page
-      .getByLabel('Payment credential reference', { exact: true })
-      .fill(`vault://hotel/${provider}`);
-    await expect(page.locator('.studio-summary').first()).not.toContainText('Draft selection');
+    await providerOption(page, provider).check();
+    await setup(page);
+    await expect(page.locator('.studio-saved-values')).toContainText(
+      new RegExp('Unsaved · ' + provider, 'i'),
+    );
     await page.getByRole('button', { name: 'Save payment provider', exact: true }).click();
     await saved(page);
     expect(f.attempts.at(-1)?.body).toMatchObject({
@@ -34,11 +49,9 @@ test('all payment gateways save and reload without changing PMS or printer setti
     expect(f.attempts.at(-1)?.body).not.toHaveProperty('updatedAt');
     expect(f.attempts.at(-1)?.body).not.toHaveProperty('id');
     await page.reload();
-    await expect(page.getByLabel('Payment provider', { exact: true })).toHaveValue(provider);
+    await expect(providerOption(page, provider)).toBeChecked();
+    await expect(page.getByRole('button', { name: 'Update credentials' })).toBeVisible();
   }
-  await page.getByLabel('Payment credential reference', { exact: true }).fill('');
-  await page.getByRole('button', { name: 'Save payment provider', exact: true }).click();
-  await saved(page);
   expect(f.integration.pspCredentialsRef).toBeNull();
 });
 
@@ -47,22 +60,28 @@ test('credential validation and failed payment saves keep the editable draft for
 }) => {
   const f = await paymentFixture(page);
   await page.goto('/payments/providers');
-  await page.getByLabel('Payment credential reference', { exact: true }).fill('an-api-key');
-  await page.getByRole('button', { name: 'Save payment provider', exact: true }).click();
-  await expect(page.getByLabel('Payment credential reference', { exact: true })).toHaveAttribute(
-    'aria-invalid',
-    'true',
-  );
+  await page.getByRole('button', { name: 'Set up credentials' }).click();
+  const dialog = page.getByRole('dialog');
+  const secret = dialog.getByLabel('Secret API key');
+  await secret.fill('short');
+  await dialog.getByRole('button', { name: 'Save credentials' }).click();
+  await expect(secret).toBeFocused();
   expect(f.attempts).toHaveLength(0);
-  await page
-    .getByLabel('Payment credential reference', { exact: true })
-    .fill('aws-sm://hotel/paystack');
+  await secret.fill('test-only-secret');
+  f.failSave(true);
+  await dialog.getByRole('button', { name: 'Save credentials' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(secret).toHaveValue('test-only-secret');
+  f.failSave(false);
+  await dialog.getByRole('button', { name: 'Save credentials' }).click();
+  await page.getByRole('button', { name: 'Update credentials' }).click();
+  await expect(secret).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await providerOption(page, 'stripe').check();
   f.failSave(true);
   await page.getByRole('button', { name: 'Save payment provider', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('kept for retry');
-  await expect(page.getByLabel('Payment credential reference', { exact: true })).toHaveValue(
-    'aws-sm://hotel/paystack',
-  );
+  await expect(providerOption(page, 'stripe')).toBeChecked();
   f.failSave(false);
   await page.getByRole('button', { name: 'Save payment provider', exact: true }).click();
   await saved(page);
@@ -73,12 +92,10 @@ test('all PMS providers preserve unrelated settings and disabling clears the sav
 }) => {
   const f = await paymentFixture(page);
   await page.goto('/payments/room-charges');
-  await expect(page.getByLabel('PMS provider', { exact: true }).locator('option')).toHaveCount(4);
-  for (const provider of ['opera', 'protel', 'local_ledger']) {
-    await page.getByLabel('PMS provider', { exact: true }).selectOption(provider);
-    await page
-      .getByLabel('PMS credential reference', { exact: true })
-      .fill(`gcp-sm://hotel/${provider}`);
+  await expect(page.locator('input[name=pmsProvider]')).toHaveCount(6);
+  for (const provider of ['opera', 'protel', 'cloudbeds', 'mews', 'local_ledger']) {
+    await providerOption(page, provider).check();
+    if (provider !== 'local_ledger') await setup(page);
     await page.getByRole('button', { name: 'Save room-charge integration', exact: true }).click();
     await saved(page);
     expect(f.attempts.at(-1)?.body).toMatchObject({
@@ -88,16 +105,16 @@ test('all PMS providers preserve unrelated settings and disabling clears the sav
       printerProvider: 'none',
     });
     await page.reload();
-    await expect(page.getByLabel('PMS provider', { exact: true })).toHaveValue(provider);
+    await expect(providerOption(page, provider)).toBeChecked();
   }
-  await page.getByLabel('PMS provider', { exact: true }).selectOption('none');
-  await expect(page.getByLabel('PMS credential reference', { exact: true })).toBeDisabled();
+  await providerOption(page, 'none').check();
+  await expect(page.locator('.connection-profile')).toHaveCount(0);
   expect(f.integration.pmsProvider).toBe('local_ledger');
   await page.getByRole('button', { name: 'Save room-charge integration', exact: true }).click();
   await saved(page);
   expect(f.integration.pmsCredentialsRef).toBeNull();
   await page.reload();
-  await expect(page.getByLabel('PMS provider', { exact: true })).toHaveValue('none');
+  await expect(providerOption(page, 'none')).toBeChecked();
 });
 
 test('FIRS local sandbox validates TIN, reviews changes and persists both transmission schedules', async ({
@@ -108,7 +125,7 @@ test('FIRS local sandbox validates TIN, reviews changes and persists both transm
   await expect(page.getByRole('radio')).toHaveCount(3);
   await page.getByRole('radio', { name: /Sandbox \/ test/ }).check();
   await expect(page.getByLabel('Provider', { exact: true })).toHaveValue('local_sandbox');
-  await expect(page.getByLabel('FIRS credential reference', { exact: true })).toBeDisabled();
+  await expect(page.locator('.connection-profile')).toHaveCount(0);
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
   await expect(page.getByLabel('Hotel TIN', { exact: true })).toHaveAttribute(
     'aria-invalid',
@@ -142,7 +159,7 @@ test('FIRS local sandbox validates TIN, reviews changes and persists both transm
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('FIRS provider sandbox and live require a vaulted credential; disabling clears identity and preserves timing', async ({
+test('FIRS provider sandbox and live use separate managed credentials; disabling clears identity and preserves timing', async ({
   page,
 }) => {
   const f = await paymentFixture(page);
@@ -150,22 +167,18 @@ test('FIRS provider sandbox and live require a vaulted credential; disabling cle
   await page.getByRole('radio', { name: /Sandbox \/ test/ }).check();
   await page.getByLabel('Provider', { exact: true }).selectOption('nibss_ninvoicex');
   await page.getByLabel('Hotel TIN', { exact: true }).fill('12345678');
-  await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
-  await expect(page.getByLabel('FIRS credential reference', { exact: true })).toHaveAttribute(
-    'aria-invalid',
-    'true',
-  );
-  await page.getByLabel('FIRS credential reference', { exact: true }).fill('azure-kv://hotel/firs');
+  await setup(page);
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
   await review(page);
   await saved(page);
   expect(f.firs).toMatchObject({
     mode: 'sandbox',
     provider: 'nibss_ninvoicex',
-    credentialsRef: 'azure-kv://hotel/firs',
+    credentialsRef: 'managed',
   });
   await page.getByRole('radio', { name: /Live/ }).check();
   await expect(page.getByLabel('Provider', { exact: true })).toBeDisabled();
+  await setup(page);
   await page.getByLabel('Transmission schedule', { exact: true }).selectOption('24h');
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
   await review(page);
@@ -193,7 +206,7 @@ test('FIRS errors remain in the review dialog and retry succeeds without losing 
   await page.goto('/payments/firs');
   await page.getByRole('radio', { name: /Live/ }).check();
   await page.getByLabel('Hotel TIN', { exact: true }).fill('12345678');
-  await page.getByLabel('FIRS credential reference', { exact: true }).fill('vault://hotel/firs');
+  await setup(page);
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
   f.failSave(true);
   await review(page);
@@ -207,8 +220,8 @@ test('FIRS errors remain in the review dialog and retry succeeds without losing 
 });
 
 for (const [path, label, change] of [
-  ['providers', 'Save payment provider', 'Payment credential reference'],
-  ['room-charges', 'Save room-charge integration', 'PMS credential reference'],
+  ['providers', 'Save payment provider', 'stripe'],
+  ['room-charges', 'Save room-charge integration', 'opera'],
   ['firs', 'Save FIRS configuration', 'Transmission schedule'],
 ] as const) {
   test(`${path}: changed saved configuration preserves the draft until explicit reload`, async ({
@@ -220,7 +233,7 @@ for (const [path, label, change] of [
       await page.getByLabel(change, { exact: true }).selectOption('24h');
       f.firs.transmissionSchedule = '24h';
     } else {
-      await page.getByLabel(change, { exact: true }).fill('vault://hotel/draft');
+      await providerOption(page, change).check();
       if (path === 'providers') f.integration.pspCredentialsRef = 'vault://hotel/another-admin';
       else f.integration.pmsCredentialsRef = 'vault://hotel/another-admin';
     }
@@ -229,14 +242,13 @@ for (const [path, label, change] of [
       page.getByRole('button', { name: 'Load latest settings', exact: true }),
     ).toBeVisible();
     expect(f.attempts).toHaveLength(0);
-    if (path !== 'firs')
-      await expect(page.getByLabel(change, { exact: true })).toHaveValue('vault://hotel/draft');
+    if (path !== 'firs') await expect(providerOption(page, change)).toBeChecked();
     await page.getByRole('button', { name: 'Load latest settings', exact: true }).click();
     await expect(page.getByRole('button', { name: label, exact: true })).toBeDisabled();
     if (path !== 'firs')
-      await expect(page.getByLabel(change, { exact: true })).toHaveValue(
-        'vault://hotel/another-admin',
-      );
+      await expect(
+        providerOption(page, path === 'providers' ? 'paystack' : 'local_ledger'),
+      ).toBeChecked();
   });
   test(`${path}: navigation guards preserve unsaved settings and pending writes cannot duplicate`, async ({
     page,
@@ -244,7 +256,7 @@ for (const [path, label, change] of [
     const f = await paymentFixture(page);
     await page.goto(`/payments/${path}`);
     if (path === 'firs') await page.getByLabel(change, { exact: true }).selectOption('24h');
-    else await page.getByLabel(change, { exact: true }).fill('vault://hotel/draft');
+    else await providerOption(page, change).check();
     page.once('dialog', (dialog) => dialog.dismiss());
     const other = page
       .getByRole('navigation', { name: 'Payment settings pages' })
@@ -290,21 +302,19 @@ for (const [path, label, change] of [
     const f = await paymentFixture(page);
     await page.goto(`/payments/${path}`);
     if (path === 'firs') await page.getByLabel(change, { exact: true }).selectOption('24h');
-    else await page.getByLabel(change, { exact: true }).fill('vault://hotel/kept-draft');
+    else await providerOption(page, change).check();
     f.failRead(true);
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Refresh page', exact: true }).click();
     await expect(page.locator('.general-refresh-warning')).toBeVisible({ timeout: 20000 });
-    await expect(page.getByLabel(change, { exact: true })).toHaveValue(
-      path === 'firs' ? '24h' : 'vault://hotel/kept-draft',
-    );
+    if (path === 'firs') await expect(page.getByLabel(change, { exact: true })).toHaveValue('24h');
+    else await expect(providerOption(page, change)).toBeChecked();
     f.failRead(false);
     page.once('dialog', (dialog) => dialog.accept());
     await page.getByRole('button', { name: 'Refresh page', exact: true }).click();
     await expect(page.locator('.general-refresh-warning')).toHaveCount(0);
-    await expect(page.getByLabel(change, { exact: true })).toHaveValue(
-      path === 'firs' ? '24h' : 'vault://hotel/kept-draft',
-    );
+    if (path === 'firs') await expect(page.getByLabel(change, { exact: true })).toHaveValue('24h');
+    else await expect(providerOption(page, change)).toBeChecked();
     expect(f.attempts).toHaveLength(0);
   });
   test(`${path}: responsive forms and keyboard focus fit all supported sizes`, async ({ page }) => {
@@ -329,7 +339,9 @@ for (const [path, label, change] of [
         `${path} ${width}px overflow`,
       ).toBe(true);
       for (const control of await page
-        .locator('.payment-field input:not(:disabled),.payment-field select:not(:disabled)')
+        .locator(
+          'input[name=pspProvider],input[name=pmsProvider],.payment-field input:not(:disabled),.payment-field select:not(:disabled)',
+        )
         .all()) {
         await control.focus();
         await expect(control).toBeInViewport();
@@ -369,7 +381,7 @@ test('FIRS review dialog fits narrow screens, traps focus and restores the edito
   await page.goto('/payments/firs');
   await page.getByRole('radio', { name: /Live/ }).check();
   await page.getByLabel('Hotel TIN', { exact: true }).fill('12345678');
-  await page.getByLabel('FIRS credential reference', { exact: true }).fill('vault://hotel/firs');
+  await setup(page);
   for (const [width, height] of [
     [1440, 1000],
     [768, 1024],
@@ -400,7 +412,7 @@ test('saving payment settings merges printer and PMS changes made by another adm
 }) => {
   const f = await paymentFixture(page);
   await page.goto('/payments/providers');
-  await page.getByLabel('Payment provider', { exact: true }).selectOption('stripe');
+  await providerOption(page, 'stripe').check();
   Object.assign(f.integration, {
     printerProvider: 'epson_escpos',
     printerEndpoint: 'https://printer.example.test/new',
@@ -427,7 +439,7 @@ test('pending FIRS review blocks closing and submits only one configuration writ
   await page.goto('/payments/firs');
   await page.getByRole('radio', { name: /Live/ }).check();
   await page.getByLabel('Hotel TIN', { exact: true }).fill('12345678');
-  await page.getByLabel('FIRS credential reference', { exact: true }).fill('vault://hotel/firs');
+  await setup(page);
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
   f.hold(true);
   await review(page);

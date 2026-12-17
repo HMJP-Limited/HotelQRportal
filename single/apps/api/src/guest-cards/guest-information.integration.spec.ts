@@ -26,7 +26,7 @@ describe.sequential('property guest information management', () => {
     });
   });
   afterAll(async () => {
-    await db.auditLog.deleteMany({ where: { propertyId } });
+    // Audit records are append-only and remain until the test database is discarded.
     await db.property.deleteMany({ where: { id: { in: [propertyId, other] } } });
     await db.$disconnect();
   });
