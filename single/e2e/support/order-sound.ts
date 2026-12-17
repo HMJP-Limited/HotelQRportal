@@ -9,7 +9,34 @@ export async function soundFixture(page: Page) {
       return original.call(this);
     };
   });
-  const sockets = new Set<WebSocketRoute>();
+  const sockets = new Set<Pick<WebSocketRoute, 'send'>>();
+  // Simulate Engine.IO long polling on the same origin as guest checkout.
+  const packets: string[] = [];
+  const polling = {
+    send: (message: string | Buffer) => {
+      packets.push(String(message));
+    },
+  };
+  await page.route('**/socket.io/guest?*', async (route) => {
+    const req = route.request();
+    const response = (body: string) => route.fulfill({ contentType: 'text/plain', body });
+    if (req.method() === 'POST') {
+      const message = req.postData() ?? '';
+      if (message.startsWith('40/realtime,')) {
+        sockets.add(polling);
+        packets.push('40/realtime,{"sid":"test"}');
+      }
+      if (message.startsWith('41')) sockets.delete(polling);
+      return response('ok');
+    }
+    if (!new URL(req.url()).searchParams.has('sid'))
+      return response(
+        '0' +
+          JSON.stringify({ sid: 'test', upgrades: [], pingInterval: 60000, pingTimeout: 60000 }),
+      );
+    if (!packets.length) await new Promise((resolve) => setTimeout(resolve, 80));
+    return response(packets.shift() ?? '6');
+  });
   await page.routeWebSocket('**/socket.io/**', (socket) => {
     socket.send(
       '0' + JSON.stringify({ sid: 'test', upgrades: [], pingInterval: 60000, pingTimeout: 60000 }),

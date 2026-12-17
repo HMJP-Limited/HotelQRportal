@@ -19,6 +19,8 @@ export interface AlertOrder {
   id: string;
   number: string;
   status: string;
+  table?: { label: string } | null;
+  room?: { number: string } | null;
   ageSeconds?: number;
   outletId?: string;
   sla?: string;
@@ -49,11 +51,16 @@ export function orderAlert(
       ['placed', 'accepted', 'preparing'].includes(order.status) &&
       safeAge >= 1200);
   if (!urgent && !['ready', 'placed'].includes(order.status)) return;
+  const location = order.table?.label
+    ? order.table.label.replace(/^(?!table\b)/i, 'Table ')
+    : order.room?.number
+      ? order.room.number.replace(/^(?!room\b)/i, 'Room ')
+      : '';
   const kind = urgent ? 'attention' : order.status === 'placed' ? 'new' : 'ready';
   return {
     id: `order:${order.id}:${kind}`,
     title: `Order #${order.number} ${urgent ? 'needs attention' : order.status === 'placed' ? 'is waiting for acceptance' : 'is ready'}`,
-    detail: `${outlet}${safeAge ? ` · ${Math.floor(safeAge / 60)} min elapsed` : ''}`,
+    detail: `${outlet}${location ? ' · ' + location : ''}${safeAge ? ` · ${Math.floor(safeAge / 60)} min elapsed` : ''}`,
     priority: urgent ? 'urgent' : order.status === 'placed' ? 'notice' : 'ready',
     to,
     outletId: order.outletId,

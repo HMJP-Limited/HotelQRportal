@@ -1,4 +1,5 @@
 'use client';
+import { useGuestOrderSounds } from '../components/guest-order-sounds';
 import { GuestPageAction } from '../components/guest-action-layout';
 
 import { checkoutMetric } from '../lib/order-metrics';
@@ -47,6 +48,8 @@ export function CheckoutForm({
   const [buyerKind, setBuyerKind] = useState<'b2b' | 'b2g'>('b2b');
   const [buyerTin, setBuyerTin] = useState('');
   const [buyerName, setBuyerName] = useState('');
+  const sound = useGuestOrderSounds();
+  const [withSound, setWithSound] = useState(false);
   const [smsOptIn, setSmsOptIn] = useState(false);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -103,6 +106,8 @@ export function CheckoutForm({
       );
       return;
     }
+    const notifyHere = withSound && method !== 'card';
+    if (notifyHere) sound.prepare();
     checkoutMetric(cart.cartId, 'checkout_submitted', method);
     inFlight.current = true;
     setBusy(true);
@@ -167,6 +172,12 @@ export function CheckoutForm({
         return;
       }
       navigating = true;
+      if (notifyHere)
+        sound.confirm({
+          id: placed.order.id,
+          revision: placed.order.revision,
+          status: placed.status,
+        });
       router.push(`/orders/${placed.order.id}`);
       router.refresh();
     } catch (caught) {
@@ -512,6 +523,17 @@ export function CheckoutForm({
         {rateDisclosure(context) ? (
           <p className="currency-disclosure">{rateDisclosure(context)}</p>
         ) : null}
+        {method !== 'card' && (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={withSound}
+              disabled={busy || !!pendingOrder}
+              onChange={(event) => setWithSound(event.currentTarget.checked)}
+            />
+            {t('Play a sound for confirmation and status updates while this page is open')}
+          </label>
+        )}
         {error ? (
           <div className="form-error" role="alert" tabIndex={-1} ref={errorRef}>
             {error}

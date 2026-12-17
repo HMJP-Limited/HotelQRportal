@@ -1,0 +1,91 @@
+.pos-shortcuts {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.pos-shortcuts a,
+.terminal-settings button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--staff-ink);
+  font-weight: 650;
+  font-size: 13px;
+  border-radius: 10px;
+  text-decoration: none;
+  background: var(--staff-subtle);
+}
+.pos-shortcuts a[data-status='active'],
+.terminal-settings button:last-child {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand);
+}
+.terminal-settings {
+  margin: auto;
+  padding: 22px;
+  border: 1px solid var(--staff-line);
+  border-radius: 16px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  width: min(420px, 90vw);
+  max-height: 90vh;
+}
+.terminal-settings::backdrop {
+  background: #10232d88;
+}
+.terminal-settings :is(form, fieldset, label) {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+}
+.terminal-settings :is(input, select) {
+  background: var(--staff-paper);
+  color: inherit;
+  border: 1px solid var(--staff-line);
+  padding: 10px;
+  border-radius: 7px;
+  min-height: 44px;
+  min-width: 0;
+}
+.terminal-settings small {
+  color: var(--staff-muted);
+}
+html[data-pos] .staff-shell--fixed .staff-topbar .staff-shell-search,
+html[data-pos] .staff-topbar .staff-header-refresh {
+  display: none;
+}
+html[data-pos] .staff-topbar__leading {
+  min-width: 0;
+  flex: 1;
+}
+html[data-pos] .staff-topbar__actions {
+  flex-shrink: 0;
+  gap: 6px;
+}
+@media (max-width: 940px) {
+  html[data-pos] .staff-topbar .staff-topbar__context {
+    display: none;
+  }
+  .pos-shortcuts a {
+    padding: 0 7px;
+  }
+}
+.terminal-settings dl {
+  display: grid;
+  gap: 4px;
+}
+.terminal-settings dt {
+  font-size: 13px;
+  color: var(--staff-muted);
+}
+.terminal-settings dd {
+  margin: 0 0 8px;
+  font-weight: 650;
+}
+.terminal-settings dd,
+.terminal-settings details {
+  overflow-wrap: anywhere;
+}

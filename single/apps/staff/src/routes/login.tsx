@@ -1,3 +1,5 @@
+import { PosGuide } from '../desktop/guide.js';
+import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -43,6 +45,12 @@ function LoginPage() {
   const { t } = useStaffI18n();
   const navigate = useNavigate();
   const finishNavigation = async () => {
+    if (!(await activateTerminal())) {
+      setError(
+        'Could not verify this till. Check your connection and ask the owner to check POS terminals in QR Admin. Use Practice for local testing.',
+      );
+      return;
+    }
     if (await returnToNative()) return;
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);
@@ -184,7 +192,13 @@ function LoginPage() {
       }
       await finishNavigation();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('login.failed'));
+      setError(
+        reason instanceof SyntaxError
+          ? 'The sign-in service returned an incomplete response. Check your connection and try again.'
+          : reason instanceof Error
+            ? reason.message
+            : t('login.failed'),
+      );
     } finally {
       setBusy(false);
     }
@@ -211,7 +225,43 @@ function LoginPage() {
     await finishNavigation();
   };
 
+  const [waitingForBrowser, waitForBrowser] = useState(false);
+  useEffect(
+    () => () => {
+      void window.hotelPOS?.cancelSignIn();
+    },
+    [],
+  );
+  const browserLogin = async () => {
+    const terminal = window.hotelPOS;
+    if (!terminal || busy) return;
+    setError('');
+    setBusy(true);
+    waitForBrowser(true);
+    try {
+      const transfer = await terminal.browserSignIn();
+      waitForBrowser(false);
+      if (!transfer) {
+        setError('Browser sign-in ended. Try again or sign in here with your staff account.');
+        return;
+      }
+      const result = await fetch('/api/v1/auth/native/exchange', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(transfer),
+        signal: AbortSignal.timeout(15000),
+      });
+      await saveLoginResponse(result);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Browser sign-in failed.');
+    } finally {
+      waitForBrowser(false);
+      setBusy(false);
+    }
+  };
+
   const signInWithPasskey = async () => {
+    if (window.hotelPOS) return browserLogin();
     setBusy(true);
     setError('');
     try {
@@ -282,8 +332,15 @@ function LoginPage() {
       busy={busy}
       error={error}
       notice={notice}
-      ssoEnabled={ssoEnabled}
-      ssoLabel={ssoLabel}
+      ssoEnabled={ssoEnabled || !!window.hotelPOS}
+      ssoLabel={
+        window.hotelPOS
+          ? ssoEnabled
+            ? 'Browser sign-in · ' + (ssoLabel || 'SSO')
+            : 'Sign in via browser'
+          : ssoLabel
+      }
+      onBrowser={window.hotelPOS ? browserLogin : undefined}
       passkeyEnabled={passkeyEnabled}
       badgeEnabled={badgeEnabled}
       mfaRequired={mfaRequired}
@@ -338,27 +395,26 @@ function LoginPage() {
           : step === 'email'
             ? 'We’ll guide you through the next step.'
             : 'Sign in with the staff account assigned to you.';
+  const signInStep = enrolling
+    ? 'Security · Authenticator enrollment'
+    : verifying
+      ? theme === 'quiet_focus' || theme === 'prompt'
+        ? 'Step 3 of 3 · Verify'
+        : 'Step 2 of 2 · Verify'
+      : step === 'choice'
+        ? 'Staff portal · Access options'
+        : step === 'email'
+          ? 'Step 1 of 3 · Work email'
+          : theme === 'quiet_focus' || theme === 'prompt'
+            ? 'Step 2 of 3 · Password'
+            : 'Step 1 of 2 · Sign in';
   return (
     <AuthDesignFrame
       theme={theme}
       hotelName={hotelName}
       title={title}
       description={description}
-      kicker={
-        enrolling
-          ? 'Security · Authenticator enrollment'
-          : verifying
-            ? theme === 'quiet_focus' || theme === 'prompt'
-              ? 'Step 3 of 3 · Verify'
-              : 'Step 2 of 2 · Verify'
-            : step === 'choice'
-              ? 'Staff portal · Access options'
-              : step === 'email'
-                ? 'Step 1 of 3 · Work email'
-                : theme === 'quiet_focus' || theme === 'prompt'
-                  ? 'Step 2 of 3 · Password'
-                  : 'Step 1 of 2 · Sign in'
-      }
+      kicker={window.hotelPOS ? `POS v${window.hotelPOS.version} · ${signInStep}` : signInStep}
       stage={enrolling ? 'enroll' : verifying ? 'verify' : 'signin'}
       method={method}
       step={step}
@@ -376,7 +432,25 @@ function LoginPage() {
       busy={busy}
       preview={Boolean(queryTheme)}
     >
-      {form}
+      {window.hotelPOS && <PosGuide />}
+      {waitingForBrowser ? (
+        <div role="status" className="staff-browser-login">
+          <h2>Finish sign-in in your browser</h2>
+          <p>
+            Sign in to the staff portal, confirm your account and open HotelQR POS when prompted.
+            This request expires in five minutes.
+          </p>
+          <button
+            type="button"
+            className="ops-button"
+            onClick={() => void window.hotelPOS?.cancelSignIn()}
+          >
+            Cancel browser sign-in
+          </button>
+        </div>
+      ) : (
+        form
+      )}
       <ThemePreview theme={theme} onChange={setTheme} />
     </AuthDesignFrame>
   );
@@ -387,6 +461,7 @@ interface CredentialFormProps {
   busy: boolean;
   error: string;
   notice: string;
+  onBrowser?: () => Promise<void>;
   ssoEnabled: boolean;
   ssoLabel: string;
   passkeyEnabled: boolean;
@@ -412,6 +487,7 @@ function CredentialForm({
   busy,
   error,
   notice,
+  onBrowser,
   ssoEnabled,
   ssoLabel,
   passkeyEnabled,
@@ -591,7 +667,18 @@ function CredentialForm({
           </p>
         )}
         {ssoEnabled && (
-          <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
+          <a
+            className="staff-auth-sso"
+            onClick={
+              onBrowser
+                ? (e) => {
+                    e.preventDefault();
+                    void onBrowser();
+                  }
+                : undefined
+            }
+            href="/api/v1/auth/sso/start"
+          >
             {ssoLabel || t('login.sso')}
           </a>
         )}
@@ -709,7 +796,18 @@ function CredentialForm({
       {ssoEnabled &&
       theme !== 'prompt' &&
       (theme !== 'access_hub' || (!badgeEnabled && !passkeyEnabled)) ? (
-        <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
+        <a
+          className="staff-auth-sso"
+          onClick={
+            onBrowser
+              ? (e) => {
+                  e.preventDefault();
+                  void onBrowser();
+                }
+              : undefined
+          }
+          href="/api/v1/auth/sso/start"
+        >
           {ssoLabel || t('login.sso')} <span aria-hidden="true">→</span>
         </a>
       ) : null}
@@ -772,7 +870,18 @@ function CredentialForm({
             </button>
           )}
           {ssoEnabled && (
-            <a className="staff-auth-sso" href="/api/v1/auth/sso/start">
+            <a
+              className="staff-auth-sso"
+              onClick={
+                onBrowser
+                  ? (e) => {
+                      e.preventDefault();
+                      void onBrowser();
+                    }
+                  : undefined
+              }
+              href="/api/v1/auth/sso/start"
+            >
               {ssoLabel || t('login.sso')} <span aria-hidden="true">→</span>
             </a>
           )}

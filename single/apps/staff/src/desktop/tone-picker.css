@@ -1,0 +1,41 @@
+.pos-tone,
+.pos-tone label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pos-tone select {
+  padding: 7px;
+  min-height: 44px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.pos-tone label {
+  flex-wrap: nowrap;
+  min-width: 118px;
+}
+.pos-tone input[type='range'] {
+  accent-color: var(--staff-brand);
+  width: 80px;
+  padding: 0;
+  cursor: pointer;
+  min-height: 38px;
+}
+.pos-arrivals footer {
+  border-top: 1px solid var(--staff-line);
+}
+html[data-pos] .pos-tone select {
+  width: auto;
+  max-width: 185px;
+  flex: none;
+}
+.pos-arrivals .pos-tone {
+  justify-content: space-between;
+  flex: 1;
+}

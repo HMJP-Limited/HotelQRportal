@@ -1,8 +1,11 @@
+import { SummaryDialog } from '../../desktop/daily-summary.js';
+import { CashKeys } from '../../desktop/cash.js';
+import { pos, vault } from '../../desktop/bridge.js';
 import { Wallet } from 'lucide-react';
-import { PrintOrder } from '../assisted-orders/print-order.js';
+import { PrintOrder, automaticReceipt } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
@@ -15,8 +18,10 @@ type Bill = {
   dueMinor: number;
 };
 type Till = {
+  today: string;
+  propertyId: string;
   currency: string;
-  day: { id: string; collectionMode: string } | null;
+  day: { businessDate: string; id: string; collectionMode: string } | null;
   shift: { id: string; registerName: string } | null;
   orders: Bill[];
   nextCursor: string | null;
@@ -34,17 +39,25 @@ function parseMoney(value: string) {
   const amount = Number(whole) * 100 + Number(cents.padEnd(2, '0'));
   return amount <= 2147483647 ? amount : NaN;
 }
-export function TillPanel({ outletId }: { outletId: string }) {
+export function TillPanel({
+  outletId,
+  initialNumber = '',
+}: {
+  outletId: string;
+  initialNumber?: string;
+}) {
+  const [closed, finish] = useState('');
   const actor = currentUser()!;
+  const client = useQueryClient();
   const key = 'hotelqr.cash.pending.' + actor.id + '.' + outletId;
   const [pending, setPending] = useState<Collection | null>(() => {
     try {
-      return JSON.parse(sessionStorage.getItem(key) ?? 'null');
+      return JSON.parse(vault.getItem(key) ?? 'null');
     } catch {
       return null;
     }
   });
-  const [number, search] = useState(''),
+  const [number, search] = useState(initialNumber),
     [cursor, page] = useState(''),
     [id, pick] = useState('');
   const [register, name] = useState(''),
@@ -72,8 +85,10 @@ export function TillPanel({ outletId }: { outletId: string }) {
     working(true);
     announce('');
     try {
-      announce(await action());
-      await query.refetch();
+      const result = await action();
+      // A cashier may immediately reopen a partial bill under another search.
+      await client.invalidateQueries({ queryKey: ['cashier-till', actor.id, outletId] });
+      announce(result);
     } catch (e) {
       announce(e instanceof Error ? e.message : 'Request failed. Check your connection and retry.');
     } finally {
@@ -84,7 +99,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
     return api<T>(base + '/' + path, { method: 'POST', body: JSON.stringify(body) });
   }
   async function collect(input: Collection) {
-    sessionStorage.setItem(key, JSON.stringify(input));
+    vault.setItem(key, JSON.stringify(input));
     setPending(input);
     let drawerFailed: boolean;
     try {
@@ -97,13 +112,15 @@ export function TillPanel({ outletId }: { outletId: string }) {
         'status' in e &&
         [400, 403, 404, 409].includes(Number(e.status))
       ) {
-        sessionStorage.removeItem(key);
+        vault.removeItem(key);
         setPending(null);
       }
       throw e;
     }
-    sessionStorage.removeItem(key);
+    vault.removeItem(key);
     setPending(null);
+    announce('Payment recorded. Preparing receipt…');
+    const printed = await automaticReceipt(outletId, input.orderId, input.requestId);
     setLastCollection(input.orderId);
     pick('');
     apply('');
@@ -113,17 +130,27 @@ export function TillPanel({ outletId }: { outletId: string }) {
       money(input.amountMinor) +
       '. Change due ' +
       money(input.tenderedMinor - input.amountMinor) +
-      (drawerFailed ? '. Check the cash drawer. Do not collect again.' : '.')
+      (drawerFailed ? '. Check the cash drawer. Do not collect again.' : '.') +
+      printed
     );
   }
   return (
-    <section className="assisted-panel" aria-label="Cashier till">
+    <section className="assisted-panel cashier-till" aria-label="Cashier till">
       <header className="assisted-heading">
         <span className="assisted-symbol">
           <Wallet aria-hidden size={21} />
         </span>
         <h2>Cashier till</h2>
       </header>
+      {closed && pos && (
+        <SummaryDialog site={outletId} final={closed} close={() => void pos?.lock()} />
+      )}
+      {data?.day?.businessDate && data.day.businessDate.slice(0, 10) < data.today && (
+        <p role="alert">
+          Still on {data.day.businessDate.slice(0, 10)}. Ask Finance to reconcile before starting
+          today.
+        </p>
+      )}
       {notice && <p role="status">{notice}</p>}
       {lastCollection && (
         <PrintOrder outletId={outletId} reference={lastCollection} label="Print payment receipt" />
@@ -145,7 +172,64 @@ export function TillPanel({ outletId }: { outletId: string }) {
       {!pending &&
         data &&
         (!data.day ? (
-          <p>Open the outlet business day in Finance to start collecting cash.</p>
+          <div>
+            <p>
+              Waiting for the business day. Finance can open it manually. Scheduled openings are
+              checked every minute.
+            </p>
+            {data.today &&
+              actor.roles.some(
+                (r) =>
+                  r.propertyId === data.propertyId &&
+                  (!r.outletId || r.outletId === outletId) &&
+                  ['front_desk', 'accountant', 'manager', 'property_admin', 'group_admin'].includes(
+                    r.role,
+                  ),
+              ) && (
+                <form
+                  className="assisted-editor"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const n = parseMoney(float);
+                    if (
+                      !Number.isFinite(n) ||
+                      !confirm('Open ' + data.today + ' with outlet float ' + money(n) + '?')
+                    )
+                      return;
+                    void submit(async () => {
+                      await api('/api/v1/admin/finance/business-days/open', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          outletId,
+                          propertyId: data.propertyId,
+                          businessDate: data.today,
+                          openingFloatMinor: n,
+                          currency,
+                        }),
+                      });
+                      opening('');
+                      return 'Business day opened. Count your own till float.';
+                    });
+                  }}
+                >
+                  <label>
+                    Outlet float ({currency})
+                    <input
+                      required
+                      inputMode="decimal"
+                      value={float}
+                      onChange={(e) => opening(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    className="ops-button"
+                    disabled={busy || !Number.isFinite(parseMoney(float))}
+                  >
+                    Open business day · {data.today}
+                  </button>
+                </form>
+              )}
+          </div>
         ) : data.day.collectionMode === 'legacy' ? (
           <p>
             This business day uses delivery-based closeout. Cashier tills start with the next
@@ -193,44 +277,55 @@ export function TillPanel({ outletId }: { outletId: string }) {
         ) : (
           <>
             <strong>{data.shift.registerName}</strong>
-            <label>
-              Find a cash bill
-              <input
-                type="search"
-                value={number}
-                placeholder="Order number"
-                onChange={(e) => {
-                  search(e.target.value);
-                  page('');
-                  pick('');
-                }}
-              />
-            </label>
-            <label>
-              Bill
-              <select
-                value={id}
-                onChange={(e) => {
-                  pick(e.target.value);
-                  const row = data.orders.find((x) => x.id === e.target.value);
-                  apply(row ? (row.dueMinor / 100).toFixed(2) : '');
-                  tender('');
-                }}
-              >
-                <option value="">Select a bill</option>
-                {data.orders.map((row) => (
-                  <option disabled={!row.dueMinor && !row.refundMinor} key={row.id} value={row.id}>
-                    {row.number} · {row.status} ·{' '}
-                    {row.refundMinor
-                      ? money(row.refundMinor) + ' refund due'
-                      : money(row.dueMinor) + ' due'}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="cashier-find">
+              <label>
+                Find a cash bill
+                <input
+                  type="search"
+                  disabled={busy}
+                  value={number}
+                  placeholder="Order number"
+                  onChange={(e) => {
+                    search(e.target.value);
+                    page('');
+                    pick('');
+                  }}
+                />
+              </label>
+              <label>
+                Bill
+                <select
+                  disabled={busy || query.isFetching || query.isError}
+                  value={id}
+                  onChange={(e) => {
+                    announce('');
+                    setLastCollection('');
+                    pick(e.target.value);
+                    const row = data.orders.find((x) => x.id === e.target.value);
+                    apply(row ? (row.dueMinor / 100).toFixed(2) : '');
+                    tender('');
+                  }}
+                >
+                  <option value="">Select a bill</option>
+                  {data.orders.map((row) => (
+                    <option
+                      disabled={!row.dueMinor && !row.refundMinor}
+                      key={row.id}
+                      value={row.id}
+                    >
+                      {row.number} · {row.status} ·{' '}
+                      {row.refundMinor
+                        ? money(row.refundMinor) + ' refund due'
+                        : money(row.dueMinor) + ' due'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <div>
               {cursor && (
                 <button
+                  disabled={busy}
                   className="ops-button"
                   onClick={() => {
                     page('');
@@ -242,6 +337,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
               )}{' '}
               {data.nextCursor && (
                 <button
+                  disabled={busy}
                   className="ops-button"
                   onClick={() => {
                     page(data.nextCursor!);
@@ -272,7 +368,20 @@ export function TillPanel({ outletId }: { outletId: string }) {
                 Record refund paid · {money(bill.refundMinor)}
               </button>
             )}
-            {bill && <PrintOrder outletId={outletId} reference={bill.id} />}
+            {bill && (
+              <div className={pos ? 'pos-cash-actions' : undefined}>
+                <PrintOrder outletId={outletId} reference={bill.id} />
+                {pos && bill.dueMinor > 0 && (
+                  <CashKeys
+                    key={bill.id}
+                    amount={amount}
+                    currency={currency}
+                    busy={busy}
+                    tender={tender}
+                  />
+                )}
+              </div>
+            )}
             {bill && bill.dueMinor > 0 && (
               <form
                 className="assisted-editor"
@@ -311,6 +420,7 @@ export function TillPanel({ outletId }: { outletId: string }) {
                   className="ops-button is-primary"
                   disabled={
                     busy ||
+                    query.isError ||
                     !Number.isFinite(change) ||
                     change < 0 ||
                     parseMoney(amount) <= 0 ||
@@ -332,7 +442,12 @@ export function TillPanel({ outletId }: { outletId: string }) {
                       data.shift!.id + '/close',
                       { countedMinor: parseMoney(count) },
                     );
+                    if (pos) finish('shift-' + data.shift!.id);
                     counted('');
+                    setLastCollection('');
+                    opening('');
+                    name('');
+                    pick('');
                     return 'Till closed. Variance ' + money(r.countedMinor - r.expectedMinor) + '.';
                   });
                 }}

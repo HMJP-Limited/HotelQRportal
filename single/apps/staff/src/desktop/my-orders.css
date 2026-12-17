@@ -1,0 +1,301 @@
+.pos-launcher button.pos-open-history {
+  width: auto;
+  height: auto;
+  min-height: 96px;
+  flex-direction: column;
+  font-size: 14px;
+}
+.pos-launcher .pos-open-history svg {
+  color: var(--staff-brand);
+}
+@media (max-width: 1100px) {
+  html[data-pos] .pos-shortcuts:has(> :nth-child(7)) kbd {
+    display: none;
+  }
+}
+.pos-history {
+  width: min(1120px, 96vw);
+  height: min(820px, 94dvh);
+  max-height: 96dvh;
+  max-width: 98vw;
+  margin: auto;
+  border: 1px solid var(--staff-line);
+  border-radius: 16px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  padding: 0;
+  box-shadow: 0 12px 64px #0003;
+  font:
+    14px/1.4 'Inter Variable',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.pos-history[open] {
+  display: flex;
+  flex-direction: column;
+}
+.pos-history::backdrop {
+  background: #071420a6;
+}
+.pos-history :is(header, footer, .history-filters, .history-days) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos-history header {
+  padding: 14px 18px;
+  flex-wrap: wrap;
+}
+.pos-history header > svg {
+  color: var(--staff-brand);
+  margin-right: 4px;
+}
+.pos-history h2,
+.pos-history h3 {
+  margin: 0;
+  letter-spacing: -0.03em;
+  color: inherit;
+  font-weight: 650;
+  font-size: 22px;
+}
+.pos-history small {
+  display: block;
+  font-size: 12px;
+  color: var(--staff-muted);
+}
+.pos-history :is(button, input, select) {
+  min-width: 0;
+  min-height: 44px;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+  padding: 8px 12px;
+}
+.pos-history button {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  min-width: 44px;
+}
+.pos-history button:hover {
+  border-color: var(--staff-brand);
+  background: var(--staff-soft);
+}
+.pos-history button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.history-days {
+  margin-inline-start: auto;
+}
+.history-days button[aria-pressed='true'],
+.history-detail footer button {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand);
+  border-color: var(--staff-brand);
+}
+.history-filters {
+  background: var(--staff-subtle);
+  border-block: 1px solid var(--staff-line);
+  padding: 10px 18px;
+}
+.history-filters input {
+  flex: 1.55;
+}
+.history-filters select {
+  flex: 1;
+}
+.history-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.history-results,
+.history-detail {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.history-results {
+  border-inline-end: 1px solid var(--staff-line);
+}
+.history-list,
+.history-lines {
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.pos-history .history-list button {
+  justify-content: space-between;
+  text-align: start;
+  padding: 13px 18px;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--staff-line);
+  border-radius: 0;
+  width: 100%;
+  font-weight: 400;
+}
+.history-list button[aria-pressed='true'] {
+  box-shadow: inset 4px 0 var(--staff-brand);
+  background: var(--staff-soft);
+}
+.history-list button span:last-child {
+  text-align: end;
+}
+.history-list small {
+  margin-top: 3px;
+}
+.pos-history .history-badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--staff-brand);
+  background: color-mix(in srgb, var(--staff-brand) 9%, var(--staff-paper));
+  letter-spacing: normal;
+}
+.history-lines {
+  padding: 20px 24px;
+}
+.history-lines h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 5px 0;
+  gap: 6px;
+}
+.history-lines ul {
+  padding: 12px 0;
+  margin: 18px 0 12px;
+  list-style: none;
+  border-block: 1px dashed var(--staff-line);
+}
+.history-lines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+}
+.history-lines dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 8px;
+  margin: 12px 0;
+}
+.history-lines dd {
+  margin: 0;
+  text-align: end;
+}
+.history-lines dl :nth-last-child(-n + 2) {
+  font-weight: 700;
+  font-size: 18px;
+  margin-top: 6px;
+}
+.pos-history footer {
+  border-top: 1px solid var(--staff-line);
+  padding: 10px 18px;
+  min-height: 70px;
+}
+.history-results footer span {
+  margin-inline-end: auto;
+  color: var(--staff-muted);
+}
+.history-detail footer {
+  flex-direction: column;
+  justify-content: center;
+}
+.history-detail footer button {
+  width: 100%;
+}
+.history-detail footer button:hover {
+  color: var(--staff-ink);
+}
+.history-empty {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+}
+@media (max-width: 850px) {
+  .pos-history header {
+    gap: 4px;
+    padding: 8px;
+  }
+  .pos-history :is(button, input, select) {
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+  .pos-history header > svg {
+    display: none;
+  }
+  .history-lines {
+    padding: 14px;
+  }
+  .pos-history .history-list button {
+    padding: 10px;
+  }
+}
+html[data-pos] .pos-history header input[type='date'] {
+  width: 152px;
+  flex: none;
+  font-size: 14px;
+}
+.pos-history .history-list button > span:last-child {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  flex: none;
+  max-width: 45%;
+}
+.pos-history .history-detail footer {
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-direction: row;
+}
+.pos-history .history-detail footer button {
+  flex: 1;
+  min-width: 0;
+  padding: 7px;
+  line-height: 1.15;
+  font-size: 13px;
+}
+.pos-history .history-detail footer button:not(:only-of-type):first-of-type {
+  background: var(--staff-paper);
+  color: var(--staff-brand);
+}
+.pos-history .history-detail footer small {
+  width: 100%;
+  text-align: center;
+}
+.pos-history .history-due {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 10px;
+  background: var(--staff-soft);
+  border-radius: 8px;
+  gap: 6px;
+}
+.pos-history .history-due + small {
+  margin-top: 5px;
+}
+@media (max-width: 850px) {
+  html[data-pos] .pos-history header input[type='date'] {
+    width: 130px;
+    font-size: 13px;
+  }
+  .pos-history header small {
+    font-size: 11px;
+  }
+}

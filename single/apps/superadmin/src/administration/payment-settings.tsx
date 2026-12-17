@@ -1,3 +1,5 @@
+import { ConnectionProfile } from './connection-profile.js';
+import { IntegrationServiceSchema } from '@hotelqr/contracts';
 import { CheckoutMethods } from './checkout-methods.js';
 import { type MouseEvent, type ReactNode } from 'react';
 import {
@@ -7,7 +9,6 @@ import {
   CreditCard,
   Receipt,
   FileText,
-  KeyRound,
   Layers3,
   ShieldCheck,
   Wallet,
@@ -20,7 +21,7 @@ import { useWorkspace } from './context.js';
 import { integrationValues } from './integration-values.js';
 import { usePaymentDraft } from './payment-draft.js';
 import { PolicyCard, PolicyForm } from './policy-ui.js';
-import { StudioSaveBar, StudioSummary } from './settings-studio.js';
+import { StudioSaveBar } from './settings-studio.js';
 import type { OwnerSection } from './navigation-data.js';
 import './payment-settings.css';
 
@@ -34,6 +35,7 @@ export function PaymentLinks({
   const links = [
     ['payments/providers', 'Payment Providers', CreditCard],
     ['payments/vat-service-charges', 'VAT & Service Charges', Receipt],
+    ['payments/business-days', 'Business days', Receipt],
     ['payments/firs', 'FIRS eInvoicing', FileText],
     ['payments/room-charges', 'Room Charges & PMS', Building2],
   ] as const;
@@ -150,21 +152,6 @@ export function PaymentSaved({ children }: { children: ReactNode }) {
     </div>
   );
 }
-export function CredentialHelp() {
-  return (
-    <aside className="payment-credential-help">
-      <ShieldCheck aria-hidden="true" />
-      <h2>Credential references</h2>
-      <p>Enter a secret-store reference, rather than an API key or password.</p>
-      <p>
-        Supported stores: Vault, AWS Secrets Manager, Google Secret Manager and Azure Key Vault.
-      </p>
-      <code>vault://hotel/property/integration</code>
-      <p>The reference must point to credentials configured for the selected provider.</p>
-    </aside>
-  );
-}
-
 type ConnectionDraft = { provider: string; credentialsRef: string | null };
 const readPayment = (data: PropertyIntegrationConfig): ConnectionDraft => ({
   provider: data.pspProvider,
@@ -273,7 +260,7 @@ export function ConnectionSettings({
               result.error.issues.map((issue) => [
                 String(issue.path[0]),
                 issue.path[0] === credentialKey
-                  ? 'Use a valid secret-store reference, for example vault://hotel/property/integration.'
+                  ? 'Check the saved connection settings.'
                   : issue.message,
               ]),
             ),
@@ -283,9 +270,7 @@ export function ConnectionSettings({
   const choices = isPms ? pmsProviders : gateways,
     active = choices.find((option) => option.id === read(integration).provider),
     selected = choices.find((option) => option.id === editor.draft.provider);
-  const label = isPms ? 'PMS provider' : 'Payment provider',
-    credentialLabel = isPms ? 'PMS credential reference' : 'Payment credential reference';
-  const disabled = isPms && editor.draft.provider === 'none';
+  const service = IntegrationServiceSchema.safeParse(editor.draft.provider);
   return (
     <div className="policy-settings studio-settings payment-settings">
       <PaymentLinks
@@ -293,26 +278,6 @@ export function ConnectionSettings({
         navigate={navigate}
       />
       {!isPms && <CheckoutMethods key={propertyId} propertyId={propertyId} />}
-      <div className="studio-summary-grid">
-        <StudioSummary
-          icon={isPms ? Building2 : CreditCard}
-          eyebrow={isPms ? 'SAVED ROOM-CHARGE PROVIDER' : 'SAVED PAYMENT PROVIDER'}
-          title={active?.name ?? 'Unavailable'}
-          description={currentProperty.name}
-        />
-        <StudioSummary
-          icon={KeyRound}
-          eyebrow="SAVED CREDENTIAL REFERENCE"
-          title={
-            isPms && integration.pmsProvider === 'none'
-              ? 'Not in use'
-              : read(integration).credentialsRef
-                ? 'Reference saved'
-                : 'No reference saved'
-          }
-          description="Configuration details · connection availability is not tested here"
-        />
-      </div>
       <PolicyForm
         label={isPms ? 'Room-charge settings' : 'Payment provider settings'}
         submit={(event) => {
@@ -347,83 +312,47 @@ export function ConnectionSettings({
                   : 'Choose the provider used for online guest payments.'
               }
             >
-              <div className="studio-fields">
-                <PaymentField
-                  name={providerKey}
-                  label={label}
-                  help={
-                    isPms
-                      ? 'Choose Disabled to stop using the configured PMS connection.'
-                      : 'Only one online payment provider is active for this hotel.'
-                  }
-                  error={editor.errors[providerKey]}
-                >
-                  <select
-                    id={providerKey}
-                    name={providerKey}
-                    aria-invalid={Boolean(editor.errors[providerKey])}
-                    aria-describedby={`${providerKey}-help${editor.errors[providerKey] ? ` ${providerKey}-error` : ''}`}
-                    value={editor.draft.provider}
-                    onChange={(event) => editor.change({ provider: event.target.value })}
-                  >
-                    {choices.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
-                      </option>
-                    ))}
-                  </select>
-                </PaymentField>
-                <div className="payment-provider-detail">
-                  <span className="payment-provider-mark" aria-hidden="true">
-                    {selected?.mark}
-                  </span>
-                  <div>
-                    <strong>{selected?.name}</strong>
-                    <p>{selected?.description}</p>
-                  </div>
-                  <span className="payment-selection-tag">
-                    {editor.dirty ? 'Draft selection' : 'Saved selection'}
-                  </span>
-                </div>
-              </div>
-            </PolicyCard>
-            <PolicyCard
-              icon={KeyRound}
-              title="Credentials"
-              description={
-                isPms
-                  ? 'Configure the reference used by this room-charge integration.'
-                  : 'Configure the reference used by the selected payment provider.'
-              }
-            >
-              <PaymentField
-                name={credentialKey}
-                label={credentialLabel}
-                help={
-                  disabled
-                    ? 'Saving Disabled clears the saved PMS credential reference.'
-                    : 'Optional in this configuration. Leave blank to save without a hotel credential reference.'
-                }
-                error={editor.errors[credentialKey]}
-              >
-                <input
-                  id={credentialKey}
-                  name={credentialKey}
-                  value={editor.draft.credentialsRef ?? ''}
-                  disabled={disabled}
-                  onChange={(event) => editor.change({ credentialsRef: event.target.value })}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  placeholder="vault://hotel/property/integration"
-                  maxLength={512}
-                  aria-invalid={Boolean(editor.errors[credentialKey])}
-                  aria-describedby={`${credentialKey}-help${editor.errors[credentialKey] ? ` ${credentialKey}-error` : ''}`}
+              <fieldset className="provider-options">
+                <legend className="policy-sr-only">
+                  {isPms ? 'PMS provider' : 'Payment provider'}
+                </legend>
+                {choices.map((option) => (
+                  <label key={option.id} data-selected={option.id === editor.draft.provider}>
+                    <span className="payment-provider-mark" aria-hidden="true">
+                      {option.mark}
+                    </span>
+                    <span>
+                      <strong>{option.name}</strong>
+                      <small>{option.description}</small>
+                    </span>
+                    <input
+                      type="radio"
+                      name={providerKey}
+                      value={option.id}
+                      checked={editor.draft.provider === option.id}
+                      onChange={() =>
+                        editor.change({
+                          provider: option.id,
+                          credentialsRef:
+                            option.id === editor.base.provider ? editor.base.credentialsRef : null,
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+              </fieldset>
+              {service.success ? (
+                <ConnectionProfile
+                  key={service.data}
+                  service={service.data}
+                  name={selected?.name ?? ''}
+                  legacy={!!editor.draft.credentialsRef}
                 />
-              </PaymentField>
-              {disabled && (
+              ) : (
                 <p className="payment-context-note">
-                  The saved connection stays unchanged until you save this selection.
+                  {editor.draft.provider === 'none'
+                    ? 'Room posting will be unavailable after saving.'
+                    : 'The local ledger works without external credentials. Verify the guest stay before posting.'}
                 </p>
               )}
             </PolicyCard>
@@ -447,12 +376,26 @@ export function ConnectionSettings({
                   <dd>{currentProperty.name}</dd>
                 </div>
                 <div>
-                  <dt>{credentialLabel}</dt>
-                  <dd>{read(integration).credentialsRef ?? 'Not configured'}</dd>
+                  <dt>Selection</dt>
+                  <dd>{editor.dirty ? 'Unsaved · ' + selected?.name : 'Saved'}</dd>
                 </div>
               </dl>
             </PaymentSaved>
-            <CredentialHelp />
+            <aside className="payment-credential-help">
+              <ShieldCheck aria-hidden="true" />
+              <h2>{isPms ? 'Room posting' : 'Before going live'}</h2>
+              <p>
+                {isPms
+                  ? 'Only a verified stay can receive a room charge. Check the folio and test a posting and reversal before enabling guest checkout.'
+                  : 'Check that the gateway account and webhook belong to the same environment. Test a payment and confirm it in Finance before enabling online checkout.'}
+              </p>
+              {!isPms && (
+                <>
+                  <strong>Webhook path</strong>
+                  <code>/api/v1/payments/webhook</code>
+                </>
+              )}
+            </aside>
           </aside>
         </div>
       </PolicyForm>

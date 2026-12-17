@@ -48,6 +48,14 @@ const queryClient = new QueryClient({
   },
 });
 
+if (window.hotelPOS) {
+  document.documentElement.dataset.pos = 'true';
+  if (location.pathname === '/login') {
+    localStorage.removeItem('hotelqr.staff.user');
+    localStorage.removeItem('hotelqr.staff.session');
+    sessionStorage.clear();
+  }
+}
 if (inApp()) {
   document.documentElement.dataset.mobileApp = 'true';
   if (location.pathname === '/' && !location.search && !location.hash && isAuthenticated()) {
@@ -70,14 +78,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <HotelBrandProvider portal="Staff">
-        <StaffI18nProvider>
-          <RouterProvider router={router} />
-        </StaffI18nProvider>
-      </HotelBrandProvider>
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+const root = ReactDOM.createRoot(document.getElementById('root')!);
+if (window.hotelPOS?.practice) {
+  void import('./desktop/practice.js').then(({ Practice }) => root.render(<Practice />));
+} else
+  root.render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <HotelBrandProvider portal="Staff">
+          <StaffI18nProvider>
+            <RouterProvider router={router} />
+          </StaffI18nProvider>
+        </HotelBrandProvider>
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );

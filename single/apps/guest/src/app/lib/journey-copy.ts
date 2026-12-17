@@ -193,6 +193,10 @@ const phrases: Record<string, readonly [string, string]> = {
   'Send feedback': ['Send your feedback', 'إرسال الملاحظات'],
   'Enabling…': ['E dey turn on…', 'جارٍ التفعيل…'],
   'Order status updated': ['Your order status don change', 'تم تحديث حالة طلبك'],
+  'Play a sound for confirmation and status updates while this page is open': [
+    'Make sound when dem get my order or the status change while this page dey open',
+    'شغّل صوتاً عند تأكيد الطلب وتغيّر حالته ما دامت هذه الصفحة مفتوحة',
+  ],
   'Enable order sounds': ['Turn on order sound', 'تفعيل صوت تحديثات الطلب'],
   'Mute order sounds': ['Mute order sound', 'كتم صوت تحديثات الطلب'],
   'Sound could not start. Check your browser audio settings.': [

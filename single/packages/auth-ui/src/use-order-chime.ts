@@ -1,13 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** A short two-note cue. Start the audio context from the viewer's own button press. */
-export function useOrderChime() {
+export function useOrderChime(cue?: { url: string; volume: number }) {
+  const decoded = useRef<{ url: string; buffer: AudioBuffer } | null>(null);
+  const playing = useRef<AudioBufferSourceNode | null>(null);
+  const current = useRef(cue);
+  useEffect(() => {
+    current.current = cue;
+  }, [cue]);
   const audio = useRef<AudioContext | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [failed, setFailed] = useState(false);
-  const play = useCallback(() => {
+  const play = useCallback(async () => {
     const context = audio.current;
     if (context?.state !== 'running') return;
+    const tone = current.current;
+    if (tone) {
+      try {
+        if (decoded.current?.url !== tone.url) {
+          const file = await fetch(tone.url);
+          if (!file.ok) throw Error('Missing tone');
+          const buffer = await context.decodeAudioData(await file.arrayBuffer());
+          if (context !== audio.current || current.current?.url !== tone.url) return;
+          decoded.current = { url: tone.url, buffer };
+        }
+        playing.current?.stop();
+        const source = context.createBufferSource();
+        const level = context.createGain();
+        source.buffer = decoded.current.buffer;
+        level.gain.value = tone.volume;
+        source.connect(level).connect(context.destination);
+        source.onended = () => {
+          source.disconnect();
+          level.disconnect();
+          if (playing.current === source) playing.current = null;
+        };
+        playing.current = source;
+        source.start();
+        setFailed(false);
+        return;
+      } catch {
+        if (context !== audio.current || current.current?.url !== tone.url) return;
+        // Keep a built-in cue available if a packaged sound cannot be decoded.
+        setFailed(true);
+      }
+    }
     for (const [index, frequency] of [660, 880].entries()) {
       const start = context.currentTime + 0.02 + index * 0.16;
       const oscillator = context.createOscillator();
@@ -27,6 +64,7 @@ export function useOrderChime() {
   }, []);
   const close = useCallback(() => {
     const context = audio.current;
+    playing.current = null;
     audio.current = null;
     if (context) {
       context.onstatechange = null;

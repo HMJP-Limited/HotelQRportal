@@ -23,7 +23,7 @@ import './access-studio.css';
 export const accessPages = [
   ['access/groups', 'Staff Access Groups', Users],
   ['access/timeouts', 'Session & Link Timeouts', Clock3],
-  ['access/mobile', 'Staff mobile', Smartphone],
+  ['access/mobile', 'Staff Mobile', Smartphone],
   ['access/terminals', 'POS Terminals', MonitorCog],
   ['access/staff-mcp', 'Staff Operations MCP', Workflow],
   ['access/security', 'Account Security', ShieldCheck],

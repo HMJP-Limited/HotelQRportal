@@ -10,10 +10,12 @@ const accessKey = 'hotelqr.staff.access';
 const userKey = 'hotelqr.staff.user';
 const sessionHintKey = 'hotelqr.staff.session';
 
+const identityStore = () => (window.hotelPOS ? sessionStorage : localStorage);
+
 export function saveSession(session: { accessToken: string; user: StaffIdentity }) {
   sessionStorage.setItem(accessKey, session.accessToken);
-  localStorage.setItem(userKey, JSON.stringify(session.user));
-  localStorage.setItem(sessionHintKey, '1');
+  identityStore().setItem(userKey, JSON.stringify(session.user));
+  identityStore().setItem(sessionHintKey, '1');
   // Remove refresh credentials stored by pre-cookie application releases.
   localStorage.removeItem('hotelqr.staff.refresh');
 }
@@ -27,12 +29,12 @@ export function accessToken() {
 }
 
 export function hasSessionHint() {
-  return typeof window !== 'undefined' && localStorage.getItem(sessionHintKey) === '1';
+  return typeof window !== 'undefined' && identityStore().getItem(sessionHintKey) === '1';
 }
 
 export function currentUser(): StaffIdentity | null {
   if (typeof window === 'undefined') return null;
-  const value = localStorage.getItem(userKey);
+  const value = identityStore().getItem(userKey);
   if (!value) return null;
   try {
     return JSON.parse(value) as StaffIdentity;
@@ -62,8 +64,8 @@ export function clearSession() {
     if (key?.startsWith('hotelqr.mobile.draft.')) sessionStorage.removeItem(key);
   }
   sessionStorage.removeItem(accessKey);
-  localStorage.removeItem(userKey);
-  localStorage.removeItem(sessionHintKey);
+  identityStore().removeItem(userKey);
+  identityStore().removeItem(sessionHintKey);
   localStorage.removeItem('hotelqr.staff.refresh');
 }
 

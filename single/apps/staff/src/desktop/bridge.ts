@@ -1,0 +1,60 @@
+type TerminalBridge = {
+  version: string;
+  practice: boolean;
+  staffSignIn: () => Promise<void>;
+  read: (key: string) => string | null;
+  write: (key: string, value: string | null) => boolean;
+  keys: (prefix: string) => string[];
+  tableBill: () => Promise<string>;
+  saveSummary: (
+    bytes: ArrayBuffer,
+    format: 'xlsx' | 'pdf',
+    operator: string,
+    documentName?: string,
+  ) => Promise<string>;
+  printers: () => Promise<string[]>;
+  print: (
+    bytes: ArrayBuffer,
+    reference: string,
+    outlet: string,
+    operator: string,
+    eventId?: string,
+  ) => Promise<string>;
+  jobs: (
+    operator: string,
+  ) => Promise<Array<{ ref: string; state: string; at: number; reason: string }>>;
+  checkPrint: (operator: string, at: number) => ReturnType<TerminalBridge['jobs']>;
+  browserSignIn: () => Promise<{ code: string; verifier: string } | null>;
+  cancelSignIn: () => Promise<void>;
+  attention: () => Promise<void>;
+  kiosk: () => Promise<void>;
+  fullscreen: () => Promise<void>;
+  lock: () => Promise<void>;
+};
+declare global {
+  interface Window {
+    hotelPOS?: TerminalBridge;
+  }
+}
+export const pos = typeof window !== 'undefined' ? window.hotelPOS : undefined;
+export const vault = {
+  getItem(key: string) {
+    return pos ? pos.read(key) : sessionStorage.getItem(key);
+  },
+  setItem(key: string, value: string) {
+    if (!pos) return sessionStorage.setItem(key, value);
+    if (!pos.write(key, value))
+      throw new Error(
+        'Cannot save to protected terminal storage. Check disk space before continuing.',
+      );
+  },
+  removeItem(key: string) {
+    if (!pos) return sessionStorage.removeItem(key);
+    if (!pos.write(key, null))
+      throw new Error('Could not clear local record. Verify the last transaction.');
+  },
+};
+export const deskSetting = (key: string) => pos?.read('settings.' + key) ?? '';
+
+export const receiptPrinter = () => deskSetting('printer').trim() || 'Xprinter XP-80';
+export const usesXp80 = () => receiptPrinter().toLowerCase() === 'xprinter xp-80';

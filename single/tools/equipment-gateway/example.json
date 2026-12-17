@@ -1,7 +1,30 @@
 {
-  "default": {"actions":["ticket","test","status"], "host":"192.168.10.11","realtimeStatus":true},
-  "bar": {"actions":["ticket","test","status"], "path":"/dev/usb/lp0"},
-  "counter": {"actions":["receipt","test","status","drawer"],"queue":"Counter","host":"192.168.10.12"},
-  "pos-a": {"actions":["terminal"],"provider":"Provider-A","model":"Model-A","terminalId":"COUNTER-1","endpoint":"https://provider-a.invalid/present","tokenEnv":"POS_A_TOKEN"},
-  "pos-b": {"actions":["terminal"],"provider":"Provider-B","model":"Model-B","terminalId":"BAR-1","endpoint":"https://provider-b.invalid/present","tokenEnv":"POS_B_TOKEN","fields":{"amountMinor":"amount_smallest_unit","terminalId":"device"}}
+  "default": {
+    "actions": ["ticket", "test", "status"],
+    "host": "192.168.10.11",
+    "realtimeStatus": true
+  },
+  "bar": { "actions": ["ticket", "test", "status"], "path": "/dev/usb/lp0" },
+  "counter": {
+    "actions": ["receipt", "test", "status", "drawer"],
+    "queue": "Counter",
+    "host": "192.168.10.12"
+  },
+  "pos-a": {
+    "actions": ["terminal"],
+    "provider": "Provider-A",
+    "model": "Model-A",
+    "terminalId": "COUNTER-1",
+    "endpoint": "https://provider-a.invalid/present",
+    "tokenEnv": "POS_A_TOKEN"
+  },
+  "pos-b": {
+    "actions": ["terminal"],
+    "provider": "Provider-B",
+    "model": "Model-B",
+    "terminalId": "BAR-1",
+    "endpoint": "https://provider-b.invalid/present",
+    "tokenEnv": "POS_B_TOKEN",
+    "fields": { "amountMinor": "amount_smallest_unit", "terminalId": "device" }
+  }
 }

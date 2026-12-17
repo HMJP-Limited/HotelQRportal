@@ -1,3 +1,5 @@
+import { currentUser } from '../../lib/auth.js';
+import { pos, usesXp80 } from '../../desktop/bridge.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 export function useEquipment(outletId: string) {
@@ -13,16 +15,33 @@ export function useEquipment(outletId: string) {
 import { inApp, printPDF } from '../../lib/mobile.js';
 import { Printer } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { fetchPrintPdf } from '../../lib/api.js';
+import { orderDocument, printPosOrder } from './order-document.js';
+
+// Run only after financial confirmation, never on refresh, remount or an unconfirmed attempt.
+export async function automaticReceipt(outletId: string, reference: string, eventId: string) {
+  if (!pos || pos.practice) return '';
+  try {
+    if (!usesXp80()) return ' Print the receipt manually for this printer.';
+    const operator = currentUser()?.id;
+    if (!operator) throw Error();
+    const { blob, name } = await orderDocument(outletId, reference);
+    if (!name?.startsWith('receipt-')) throw Error();
+    return ' ' + (await pos.print(await blob.arrayBuffer(), name, outletId, operator, eventId));
+  } catch {
+    return ' Receipt unconfirmed. Check printer before reprinting. Do not collect again.';
+  }
+}
 
 export function PrintOrder({
   outletId,
   reference,
   label = 'Print bill or receipt',
+  options = '',
 }: {
   outletId: string;
   reference: string;
   label?: string;
+  options?: string;
 }) {
   const devices = useEquipment(outletId);
   const [notice, tell] = useState('');
@@ -36,22 +55,22 @@ export function PrintOrder({
     [fallback],
   );
   async function openDocument() {
-    const preview = inApp() ? null : window.open('about:blank', '_blank');
+    const preview = inApp() || pos ? null : window.open('about:blank', '_blank');
     if (preview) {
       preview.opener = null;
       preview.document.title = 'Preparing print preview';
       preview.document.body.textContent = 'Preparing order document…';
     }
     setBusy(true);
+    tell('');
     setError('');
     setFallback('');
     try {
-      const pdf = await fetchPrintPdf(
-        '/api/v1/staff/assisted-orders/outlets/' +
-          encodeURIComponent(outletId) +
-          '/print/' +
-          encodeURIComponent(reference.trim()),
-      );
+      if (pos) {
+        tell(await printPosOrder(outletId, reference, options));
+        return;
+      }
+      const { blob: pdf } = await orderDocument(outletId, reference, options);
       if (inApp()) return await printPDF(pdf);
       const url = URL.createObjectURL(pdf);
       if (preview && !preview.closed) {
@@ -81,7 +100,7 @@ export function PrintOrder({
         <Printer size={16} aria-hidden />
         {busy ? 'Preparing document…' : label}
       </button>
-      {devices.data?.counter && (
+      {!options && devices.data?.counter && (
         <button
           className="ops-button"
           type="button"
@@ -119,6 +138,16 @@ export function PrintOrder({
 
 export function PrintLookup({ outletId }: { outletId: string }) {
   const [number, setNumber] = useState('');
+  const [document, choose] = useState('');
+  const [copy, setCopy] = useState(false);
+  const canReview = currentUser()?.roles.some(
+    (r) =>
+      ['group_admin', 'manager', 'property_admin'].includes(r.role) &&
+      (!r.outletId || r.outletId === outletId),
+  );
+  const options = [document, !pos && copy ? 'reprint=1' : ''].filter(Boolean).join('&');
+  const save = document.includes('paper=a4');
+
   return (
     <section className="assisted-panel cashier-reprint">
       <header className="assisted-heading">
@@ -128,14 +157,49 @@ export function PrintLookup({ outletId }: { outletId: string }) {
         <h2>Print an order document</h2>
       </header>
       <p>
-        Enter the order number to open its guest bill or payment receipt. Use the PDF viewer to
-        print.
+        {pos
+          ? 'Enter the order number to print a bill or receipt.'
+          : 'Enter the order number to open its guest bill or payment receipt. Use the PDF viewer to print.'}
       </p>
-      <label>
-        Order number
-        <input value={number} maxLength={80} onChange={(e) => setNumber(e.target.value)} />
-      </label>
-      <PrintOrder key={number} outletId={outletId} reference={number} />
+      <div className="document-choice">
+        <label>
+          Order number
+          <input value={number} maxLength={80} onChange={(e) => setNumber(e.target.value)} />
+        </label>
+        <label>
+          Document
+          <select value={document} onChange={(e) => choose(e.target.value)}>
+            <option value="">Automatic</option>
+            <option value="document=check">Guest check</option>
+            <option value="document=sales">Sales receipt</option>
+            <option value="document=vat">VAT invoice</option>
+            <option value="document=vat&paper=a4">VAT invoice · A4</option>
+            <option value="document=digital&paper=a4">Digital receipt · A4</option>
+            <option value="document=refund">Refund receipt</option>
+            <option value="document=refund&paper=a4">Refund · A4</option>
+            {canReview && (
+              <>
+                <option value="document=kot">Kitchen ticket</option>
+                <option value="document=bot">Bar ticket</option>
+                <option value="document=reconciliation&paper=a4">Reconciliation · A4</option>
+              </>
+            )}
+          </select>
+        </label>
+        {!pos && (
+          <label className="document-copy">
+            <input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
+            Reprint
+          </label>
+        )}
+      </div>
+      <PrintOrder
+        key={number + options}
+        outletId={outletId}
+        reference={number}
+        options={options}
+        label={options ? (save ? (pos ? 'Save PDF' : 'Open PDF') : 'Print') : undefined}
+      />
     </section>
   );
 }

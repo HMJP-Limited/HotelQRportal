@@ -1,0 +1,168 @@
+import { useEffect, useRef, useState } from 'react';
+import { LockKeyhole, MonitorCog, Maximize2, Scan } from 'lucide-react';
+
+import { pos, deskSetting, receiptPrinter, usesXp80 } from './bridge.js';
+import { mobileWorkspaces } from '../lib/mobile.js';
+import { type StaffIdentity } from '../lib/auth.js';
+
+import { api, ApiError } from '../lib/api.js';
+import './toolbar.css';
+
+export function DesktopBar({ user }: { user: StaffIdentity }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [printers, set] = useState<string[]>([]),
+    [message, tell] = useState('');
+  const [history, setHistory] = useState<Awaited<ReturnType<NonNullable<typeof pos>['jobs']>>>([]);
+  const [display, setDisplay] = useState('');
+  useEffect(() => {
+    const update = () => setDisplay(innerWidth + ' × ' + innerHeight);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  const links = mobileWorkspaces(user);
+  const config = {
+    name: deskSetting('name'),
+    printer: receiptPrinter(),
+    start: deskSetting('start'),
+  };
+  useEffect(() => {
+    if (!pos || pos.practice) return;
+    const terminal = pos;
+    let active = true;
+    const report = async () => {
+      try {
+        const jobs = await terminal.jobs(user.id);
+        if (!active) return;
+        await api('/api/v1/staff/mobile/terminal', {
+          method: 'POST',
+          body: JSON.stringify({
+            version: terminal.version,
+            pendingPrints: jobs.filter((job) => job.state === 'check output').length,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+      } catch (error) {
+        // Connectivity loss should preserve the operator's draft. Explicit revocation locks the till.
+        if (active && error instanceof ApiError && [401, 403].includes(error.status))
+          void terminal.lock();
+      }
+    };
+    void report();
+    const timer = window.setInterval(report, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [user.id]);
+  return (
+    <>
+      <button
+        className="staff-shell-icon"
+        aria-label="POS terminal"
+        title="POS terminal"
+        onClick={() => {
+          ref.current?.showModal();
+          void pos!
+            .jobs(user.id)
+            .then(setHistory)
+            .catch(() => tell('Print history unavailable.'));
+          void pos!
+            .printers()
+            .then(set)
+            .catch(() => tell('Unable to list printers.'));
+        }}
+      >
+        <MonitorCog />
+      </button>
+      <button
+        className="staff-shell-icon"
+        aria-label="Lock terminal"
+        title="Lock terminal or switch operator (F12)"
+        onClick={() => {
+          void pos!.lock();
+        }}
+      >
+        <LockKeyhole />
+      </button>
+      <dialog ref={ref} className="terminal-settings">
+        <form method="dialog">
+          <h2>POS terminal</h2>
+          <small>HotelQR POS {pos!.version} · Shared computer · Managed by QR Admin</small>
+          <dl>
+            <dt>Terminal</dt>
+            <dd>{config.name}</dd>
+            <dt>Automatic layout · usable area</dt>
+            <dd>{display}</dd>
+            <dt>Start workspace</dt>
+            <dd>{links.find((l) => l.to === config.start)?.title || 'Automatic by role'}</dd>
+            <dt>Cash orders during interruptions</dt>
+            <dd>
+              {sessionStorage.getItem('pos.cash') === 'true' ? 'Queue locally' : 'Drafts only'}
+            </dd>
+            <dt>Receipt printer</dt>
+            <dd>
+              {config.printer} ·{' '}
+              {printers.some((name) => name.toLowerCase() === config.printer.toLowerCase())
+                ? 'Installed'
+                : 'Check Windows queue'}
+            </dd>
+          </dl>
+          <details>
+            <summary>Installed printers ({printers.length})</summary>
+            {printers.map((printer) => (
+              <p key={printer}>{printer}</p>
+            ))}
+            <small>Copy the exact printer name to QR Admin → POS Terminals.</small>
+          </details>
+          <small>
+            {usesXp80()
+              ? 'Bills print directly. Confirmed cashier payments print automatically. Paper size and design come from QR Admin.'
+              : /^Microsoft Print to PDF/i.test(config.printer)
+                ? 'Choose where to save the receipt PDF.'
+                : 'Use Print to send the receipt to your selected printer.'}{' '}
+            Kitchen and cash drawer routes use outlet equipment settings.
+          </small>
+          <details>
+            <summary>My recent print jobs ({history.length})</summary>
+            {history.map((job) => (
+              <p key={job.at}>
+                {job.ref} · {new Date(job.at).toLocaleString()} · {job.state} {job.reason}
+                {job.state === 'check output' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void pos!
+                        .checkPrint(user.id, job.at)
+                        .then(setHistory)
+                        .catch(() =>
+                          tell(
+                            'Cannot update this job. Wait for printing to finish and try again.',
+                          ),
+                        );
+                    }}
+                  >
+                    Mark output checked
+                  </button>
+                )}
+              </p>
+            ))}
+            <small>
+              Submitted jobs went to the print queue. Check the paper before printing again.
+            </small>
+          </details>
+          {message && <p role="status">{message}</p>}
+          <button type="button" onClick={() => void pos!.fullscreen()}>
+            <Maximize2 size={17} /> Toggle full screen · F11
+          </button>
+          <button type="button" onClick={() => void pos!.kiosk()}>
+            <Scan size={17} />
+            Toggle kiosk mode
+          </button>
+          <small>F11 exits kiosk mode. Windows access policies are managed separately.</small>
+          <button>Done</button>
+        </form>
+      </dialog>
+    </>
+  );
+}

@@ -75,7 +75,10 @@ export function LiveOrderTracker({
       if (typeof update.etaSeconds === 'number') setEta(update.etaSeconds);
     }
     const socket = io(realtimeNamespace(), {
-      transports: ['websocket'],
+      // A suffix keeps the guest router from redirecting the transport's trailing slash.
+      path: '/socket.io/guest',
+      addTrailingSlash: false,
+      transports: ['polling'],
       reconnection: true,
       reconnectionDelayMax: 5_000,
     });

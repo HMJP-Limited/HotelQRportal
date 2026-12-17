@@ -1,0 +1,108 @@
+.pos-stats {
+  margin-block: 12px 22px;
+  display: grid;
+  gap: 12px;
+}
+.pos-stats-tools,
+.pos-stats-period,
+.pos-stats-tabs,
+.pos-stat-cards article span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pos-stats-tools,
+.pos-stat-cards article span {
+  justify-content: space-between;
+}
+.pos-stats-tools h2 {
+  margin: 0 0 3px;
+  font-size: 19px;
+}
+.pos-stats small {
+  color: var(--staff-muted);
+  font-size: 12px;
+}
+.pos-stats-tabs {
+  padding: 4px;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 11px;
+  gap: 4px;
+}
+.pos-stats button {
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 8px 14px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pos-stats-tabs button {
+  border-color: transparent;
+}
+.pos-stats button:hover {
+  border-color: var(--staff-brand);
+}
+.pos-stats button[aria-pressed='true'] {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand);
+}
+.pos-stats button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pos-stats-period b {
+  font-size: 13px;
+  text-align: center;
+  padding: 0 5px;
+}
+.pos-stat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.pos-stat-cards article {
+  min-height: 120px;
+  padding: 15px;
+  display: grid;
+  gap: 6px;
+  border-radius: 12px;
+  align-content: space-between;
+}
+.pos-stat-cards article span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pos-stat-cards strong {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pos-stat-cards .stat-money {
+  font-size: clamp(18px, 2.1vw, 27px);
+}
+.pos-stat-cards[aria-busy='true'] {
+  opacity: 0.5;
+}
+@media (max-width: 870px) {
+  .pos-stat-cards {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pos-stat-cards article {
+    padding: 10px;
+    min-height: 94px;
+  }
+  .pos-stats button {
+    padding: 7px 10px;
+  }
+}

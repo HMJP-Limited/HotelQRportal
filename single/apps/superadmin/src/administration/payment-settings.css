@@ -455,3 +455,217 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* These grids respond to the space left by the QR Admin sidebar. */
+.payment-settings .checkout-form,
+.payment-settings .connection-profile,
+.profile-form,
+.profile-form fieldset {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.payment-settings .checkout-panel > header {
+  flex-wrap: wrap;
+}
+.checkout-panel > header div {
+  flex: 1 1 270px;
+}
+.method-count {
+  font-size: 12px;
+  padding: 7px 12px;
+  color: var(--policy-ink);
+  background: #edf5ee;
+  border-radius: 20px;
+}
+.payment-settings :is(.checkout-options, .bank-instructions, .provider-options),
+.profile-form fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.checkout-options,
+.provider-options,
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 182px), 1fr));
+  gap: 12px;
+}
+.payment-settings :is(.checkout-options, .provider-options) > label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: start;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  min-width: 0;
+  cursor: pointer;
+  border: 1px solid var(--policy-line);
+  border-radius: 12px;
+  color: var(--policy-ink);
+}
+.payment-settings :is(.checkout-options, .provider-options) > label[data-selected='true'] {
+  background: color-mix(in srgb, var(--owner-brand, #156245) 5%, white);
+  border-color: color-mix(in srgb, var(--owner-brand, #156245) 64%, white);
+}
+.payment-settings :is(.checkout-options, .provider-options) > label:hover {
+  border-color: var(--owner-brand, #156245);
+}
+.payment-settings :is(.checkout-options, .provider-options) > label:focus-within {
+  outline: 2px solid var(--owner-brand, #156245);
+  outline-offset: 2px;
+}
+.payment-settings :is(.checkout-options, .provider-options) > label > span:nth-child(2) {
+  grid-area: 2/1/3/3;
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.payment-settings :is(.checkout-options, .provider-options) small,
+.method-footer small,
+.connection-profile p,
+.profile-form p,
+.bank-instructions p {
+  font-size: 12px;
+  color: var(--policy-muted, #51685c);
+  line-height: 1.6;
+  font-weight: 400;
+  margin: 0;
+}
+.method-icon,
+.payment-settings .payment-provider-mark {
+  background: #e9f1e9;
+  color: var(--owner-brand, #135e43);
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+.checkout-options label[data-selected='true'] .method-icon,
+.provider-options label[data-selected='true'] .payment-provider-mark {
+  background: var(--owner-brand, #135e43);
+  color: white;
+}
+.payment-settings .checkout-options input[role='switch'] {
+  appearance: none;
+  box-sizing: border-box;
+  cursor: pointer;
+  border: none;
+  background: #85938b;
+  width: 40px;
+  height: 24px;
+  min-height: 0;
+  border-radius: 20px;
+  padding: 3px;
+  margin: 0;
+}
+.checkout-options input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+}
+.payment-settings .checkout-options input[role='switch']:checked {
+  background: var(--owner-brand, #135e43);
+}
+.checkout-options input[role='switch']:checked::before {
+  margin-inline-start: auto;
+}
+.payment-settings :is(.provider-options, .bank-switch) input {
+  min-height: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--owner-brand, #135e43);
+}
+.collection-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: 22px;
+  border-block: 1px solid var(--policy-line);
+  padding-block: 20px;
+}
+.payment-settings :is(.bank-instructions legend, .terminal-choice) {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 0;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.payment-settings .bank-switch,
+.method-footer,
+.connection-profile > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.payment-settings .bank-switch {
+  margin-top: 12px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.method-footer small {
+  margin-inline-end: auto;
+}
+.payment-settings .terminal-choice select {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  max-width: 100%;
+  min-height: 44px;
+  font-size: 13px;
+}
+.receiving-account,
+.profile-form label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+}
+.receiving-account {
+  margin-top: 16px;
+}
+.receiving-account input,
+.profile-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+.connection-profile {
+  border-top: 1px solid var(--policy-line);
+  margin-top: 20px;
+  padding-top: 18px;
+  justify-items: start;
+}
+.profile-form {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.profile-form [role='alert'] {
+  color: #a43423;
+}
+@media (max-width: 600px) {
+  .payment-settings :is(.checkout-options, .provider-options) > label {
+    grid-template-columns: auto 1fr auto;
+    gap: 10px;
+    padding: 12px;
+  }
+  .payment-settings :is(.checkout-options, .provider-options) > label > span:nth-child(2) {
+    grid-area: auto;
+  }
+  .method-footer button {
+    width: 100%;
+  }
+}
+@media (forced-colors: active) {
+  .payment-settings .checkout-options input[role='switch'] {
+    appearance: auto;
+  }
+}

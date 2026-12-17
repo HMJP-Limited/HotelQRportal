@@ -1,3 +1,4 @@
+import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -25,6 +26,12 @@ function SsoCallbackPage() {
     code = useRef(search.code),
     started = useRef(false);
   const finishNavigation = async () => {
+    if (!(await activateTerminal())) {
+      setError(
+        'Could not verify this till. Check your connection and ask the owner to check POS terminals in QR Admin. Use Practice for local testing.',
+      );
+      return;
+    }
     if (await returnToNative()) return;
     const report = consumeReportLink('staff');
     if (report) window.location.assign(report);

@@ -1,7 +1,8 @@
+import { pos } from '../../desktop/bridge.js';
 import { Landmark } from 'lucide-react';
-import { PrintOrder, useEquipment } from '../assisted-orders/print-order.js';
+import { PrintOrder, useEquipment, automaticReceipt } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
@@ -13,21 +14,75 @@ type Bill = {
   dueMinor: number;
 };
 
-export function ManualPayments({ outletId }: { outletId: string }) {
+export function ManualPayments({
+  outletId,
+  initialNumber = '',
+}: {
+  outletId: string;
+  initialNumber?: string;
+}) {
   const devices = useEquipment(outletId);
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
-  const [number, search] = useState(''),
+  const [number, search] = useState(initialNumber),
     [bill, select] = useState<Bill | null>(null),
     [reference, setReference] = useState(''),
     [amount, setAmount] = useState(''),
     [busy, setBusy] = useState(false),
     [message, notify] = useState('');
   const [confirmed, setConfirmed] = useState<Bill | null>(null);
+  const [method, choose] = useState('');
   const bills = useQuery({
     queryKey: ['manual-bills', outletId, number],
-    queryFn: () => api<Bill[]>(path + '?number=' + encodeURIComponent(number)),
+    queryFn: async ({ signal }) => {
+      const url = path + '?number=' + encodeURIComponent(number);
+      if (!pos) return api<Bill[]>(url);
+      const all = new Map<string, Bill>();
+      const seen = new Set<string>();
+      let cursor = '';
+      do {
+        if (seen.has(cursor)) throw Error('Repeated payment page');
+        seen.add(cursor);
+        const result: Bill[] | { orders: Bill[]; nextCursor: string | null } = await api(
+          url + '&view=mobile&after=' + cursor,
+          { signal },
+        );
+        if (Array.isArray(result)) return result;
+        for (const row of result.orders) all.set(row.id, row);
+        cursor = result.nextCursor ?? '';
+      } while (cursor);
+      return [...all.values()];
+    },
     refetchInterval: 30000,
   });
+  const [page, setPage] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
+  const [pageSize, setSize] = useState(3);
+  const filtered = method ? bills.data?.filter((o) => o.method === method) : bills.data;
+  const count = filtered?.length ?? 0;
+  useEffect(() => {
+    const ul = list.current;
+    const panel = ul?.closest('section');
+    if (!pos || !ul || !panel) return;
+    const calculate = () => {
+      const rect = panel.getBoundingClientRect();
+      if (!rect.height) return;
+      const available =
+        rect.bottom -
+        ul.getBoundingClientRect().top -
+        Number.parseFloat(getComputedStyle(panel).paddingBottom) -
+        4;
+      const step = ul.firstElementChild?.getBoundingClientRect().height || 46;
+      setSize(Math.max(1, Math.floor((available - (available >= count * step ? 0 : 54)) / step)));
+    };
+    const observer = new ResizeObserver(calculate);
+    observer.observe(panel);
+    observer.observe(ul);
+    calculate();
+    return () => observer.disconnect();
+  }, [count, bill, message, confirmed]);
+  const current = Math.min(page, Math.max(0, Math.ceil(count / pageSize) - 1));
+  const first = current * pageSize;
+  const visible = pos ? filtered?.slice(first, first + pageSize) : bills.data;
   const money = (b: Bill) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency: b.currency }).format(
       b.dueMinor / 100,
@@ -39,7 +94,7 @@ export function ManualPayments({ outletId }: { outletId: string }) {
           <Landmark aria-hidden size={21} />
         </span>
         <div>
-          <h2>Confirm a manual payment</h2>
+          <h2>{pos ? 'POS & bank transfers' : 'Confirm a manual payment'}</h2>
           <p>Match the hotel’s bank credit or approved terminal receipt to the order.</p>
         </div>
       </header>
@@ -59,8 +114,10 @@ export function ManualPayments({ outletId }: { outletId: string }) {
                 method: 'POST',
                 body: JSON.stringify({ reference, amountMinor: bill.dueMinor }),
               });
+              notify('Payment confirmed.');
+              const printed = await automaticReceipt(outletId, bill.id, 'manual:' + bill.id);
               setConfirmed(bill);
-              notify('Payment confirmed for ' + bill.number + '.');
+              notify('Payment confirmed for ' + bill.number + '.' + printed);
               select(null);
               await bills.refetch();
             } catch (error) {
@@ -142,46 +199,91 @@ export function ManualPayments({ outletId }: { outletId: string }) {
         </form>
       ) : (
         <>
-          <label>
-            Find an order by number
-            <input
-              type="search"
-              value={number}
-              maxLength={80}
-              onChange={(e) => search(e.target.value)}
-            />
-          </label>
+          <div className="pos-payment-filter">
+            <label>
+              Find an order by number
+              <input
+                placeholder={pos ? 'Search outstanding payments' : undefined}
+                type="search"
+                value={number}
+                maxLength={80}
+                onChange={(e) => {
+                  setPage(0);
+                  search(e.target.value);
+                }}
+              />
+            </label>
+            {pos && (
+              <select
+                aria-label="Payment type"
+                value={method}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  setPage(0);
+                }}
+              >
+                <option value="">All methods</option>
+                <option value="manual_pos">Terminal</option>
+                <option value="manual_transfer">Transfer</option>
+              </select>
+            )}
+          </div>
           {bills.isError ? (
             <p role="alert">
               Could not load orders. <button onClick={() => void bills.refetch()}>Retry</button>
             </p>
           ) : bills.isLoading ? (
             <LoadingSkeleton label="Loading orders…" />
-          ) : bills.data?.length ? (
-            <ul>
-              {bills.data.map((b) => (
-                <li key={b.id}>
-                  <div className="cashier-order-identity">
-                    <strong>{b.number}</strong>
-                    <small>{checkoutLabels[b.method]}</small>
-                  </div>
-                  <strong className="cashier-balance">{money(b)}</strong>
-                  <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
+          ) : count ? (
+            <>
+              <ul ref={list}>
+                {visible?.map((b) => (
+                  <li key={b.id}>
+                    <div className="cashier-order-identity">
+                      <strong>{b.number}</strong>
+                      <small>{checkoutLabels[b.method]}</small>
+                    </div>
+                    <strong className="cashier-balance">{money(b)}</strong>
+                    <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
+                    <button
+                      className="ops-button"
+                      onClick={() => {
+                        setConfirmed(null);
+                        select(b);
+                        setAmount('');
+                        setReference('');
+                        notify('');
+                      }}
+                    >
+                      Review payment
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {pos && count > pageSize && (
+                <nav aria-label="Manual payment pages" className="cashier-pages">
                   <button
+                    type="button"
                     className="ops-button"
-                    onClick={() => {
-                      setConfirmed(null);
-                      select(b);
-                      setAmount('');
-                      setReference('');
-                      notify('');
-                    }}
+                    disabled={!current}
+                    onClick={() => setPage(current - 1)}
                   >
-                    Review payment
+                    Previous
                   </button>
-                </li>
-              ))}
-            </ul>
+                  <span aria-live="polite">
+                    {first + 1}–{Math.min(first + pageSize, count)} of {count}
+                  </span>
+                  <button
+                    type="button"
+                    className="ops-button"
+                    disabled={first + pageSize >= count}
+                    onClick={() => setPage(current + 1)}
+                  >
+                    Next
+                  </button>
+                </nav>
+              )}
+            </>
           ) : (
             <p>No outstanding manual payments match this search.</p>
           )}

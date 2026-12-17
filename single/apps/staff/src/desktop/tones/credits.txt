@@ -1,0 +1,8 @@
+HotelQR incoming order tones
+01, 03 MouseBYTE • https://opengameart.org/content/chimey-ui-sounds
+02 PWL • https://opengameart.org/content/bell-dingschimes
+04, 05 Robin Lamb • https://opengameart.org/content/ui-sound-effects-button-clicks-user-feedback-notifications
+06 https://commons.wikimedia.org/wiki/File:GLASS_BELL_TAPPING_SOUND.wav
+01–06 CC0 1.0, converted to mono, normalized and resampled at 24 kHz
+https://creativecommons.org/publicdomain/zero/1.0/
+07–20 Original synthesized HotelQR tones

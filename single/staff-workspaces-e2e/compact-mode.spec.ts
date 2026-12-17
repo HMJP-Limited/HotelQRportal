@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fixture, outletId } from './fixtures.js';
+import { fixture, outletId, propertyId } from './fixtures.js';
 
 test('workspace layout follows the screen and remembers the terminal preference', async ({
   page,
@@ -39,11 +39,11 @@ test('workspace layout follows the screen and remembers the terminal preference'
 });
 
 test('cashier can use payment lookup and till side by side at POS size', async ({ page }) => {
-  await fixture(page);
+  await fixture(page, 'cashier');
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.route('**/assisted-orders/outlets', (route) =>
     route.fulfill({
-      json: [{ id: outletId, name: 'Palm Court', property: 'Test Hotel', open: true }],
+      json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
   await page.route('**/assisted-orders/outlets/' + outletId, (route) =>

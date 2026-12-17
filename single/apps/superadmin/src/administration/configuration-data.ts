@@ -185,6 +185,7 @@ export const configurationGroups = [
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(
         'payments/vat-service-charges',
+        'payments/business-days',
         'Manage hotel VAT and compare service charges across outlets.',
       ),
       setting(

@@ -1,3 +1,4 @@
+import { PosDays } from './administration/pos-days.js';
 import { MobileSessions } from './administration/mobile-sessions.js';
 import { GuestInformationPage } from './guest-information.js';
 import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -989,6 +990,9 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'payments/business-days' && (
+              <PosDays key={propertyId} propertyId={propertyId} navigate={navigate} />
+            )}
             {section === 'payments/vat-service-charges' && (
               <OutletServiceCharges key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}

@@ -1,3 +1,4 @@
+import { ConnectionProfile } from './connection-profile.js';
 import { useState } from 'react';
 import { Clock3, FileCheck2, FileText, FlaskConical, Radio, ShieldCheck } from 'lucide-react';
 import { FirsProviderConfigInputSchema, type FirsProviderConfigInput } from '@hotelqr/contracts';
@@ -8,7 +9,6 @@ import {
   PaymentFeedback,
   PaymentField,
   PaymentLinks,
-  CredentialHelp,
   paymentNavigate,
 } from './payment-settings.js';
 import { PolicyCard, PolicyForm } from './policy-ui.js';
@@ -29,7 +29,7 @@ const normalize = (draft: FirsProviderConfigInput): FirsProviderConfigInput => (
   credentialsRef:
     draft.mode === 'disabled' || draft.provider === 'local_sandbox'
       ? null
-      : draft.credentialsRef?.trim() || null,
+      : draft.credentialsRef?.trim() || 'managed',
 });
 const modes = [
   {
@@ -72,7 +72,7 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
       const result = FirsProviderConfigInputSchema.safeParse(draft);
       const messages: Record<string, string> = {
         merchantTin: 'Enter the hotel TIN using 8–32 characters.',
-        credentialsRef: 'Enter a valid secret-store reference for NIBSS NInvoiceX.',
+        credentialsRef: 'Set up NInvoiceX credentials for this mode.',
       };
       return result.success
         ? { success: true }
@@ -95,6 +95,7 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
   function changeMode(mode: FirsProviderConfigInput['mode']) {
     editor.change({
       mode,
+      credentialsRef: mode === active.mode ? active.credentialsRef : null,
       provider:
         mode === 'disabled'
           ? 'none'
@@ -253,40 +254,21 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
                   />
                 </PaymentField>
                 <div className="payment-field-wide">
-                  <PaymentField
-                    name="credentialsRef"
-                    label="FIRS credential reference"
-                    help={
-                      needsCredentials
-                        ? 'Required for NIBSS NInvoiceX. Enter the reference configured in your secret store.'
-                        : draft.mode === 'sandbox'
-                          ? 'The local sandbox does not require a credential reference.'
-                          : 'Not used while invoicing is disabled.'
-                    }
-                    error={editor.errors.credentialsRef}
-                  >
-                    <input
-                      id="credentialsRef"
-                      name="credentialsRef"
-                      value={draft.credentialsRef ?? ''}
-                      onChange={(event) => editor.change({ credentialsRef: event.target.value })}
-                      disabled={!needsCredentials}
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      maxLength={512}
-                      placeholder="vault://hotel/property/firs"
-                      aria-required={needsCredentials}
-                      aria-invalid={Boolean(editor.errors.credentialsRef)}
-                      aria-describedby={describedBy('credentialsRef')}
+                  {needsCredentials && (
+                    <ConnectionProfile
+                      key={draft.mode}
+                      service={draft.mode === 'live' ? 'nibss-live' : 'nibss-sandbox'}
+                      name="NInvoiceX"
+                      legacy={!!draft.credentialsRef}
+                      onSaved={() => editor.change({ credentialsRef: 'managed' })}
                     />
-                  </PaymentField>
+                  )}
                 </div>
               </div>
               {!enabled && (
                 <p className="payment-context-note">
-                  Saving Disabled clears the saved hotel TIN and credential reference and sets the
-                  provider to None.
+                  Disabling invoicing clears the TIN and disconnects the provider. Saved credentials
+                  are retained.
                 </p>
               )}
             </PolicyCard>
@@ -349,8 +331,14 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
                   <dd>{active.merchantTin ?? 'Not configured'}</dd>
                 </div>
                 <div>
-                  <dt>Credential reference</dt>
-                  <dd>{active.credentialsRef ?? 'Not configured'}</dd>
+                  <dt>Credential source</dt>
+                  <dd>
+                    {active.credentialsRef === 'managed'
+                      ? 'QR Admin'
+                      : active.credentialsRef
+                        ? 'Existing configuration'
+                        : 'Not required'}
+                  </dd>
                 </div>
                 <div>
                   <dt>Transmission schedule</dt>
@@ -361,7 +349,6 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
                 Saved configuration does not confirm provider connectivity or invoice clearance.
               </p>
             </section>
-            <CredentialHelp />
           </aside>
         </div>
       </PolicyForm>
@@ -389,8 +376,14 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
                 <dd>{selection.merchantTin ?? 'Cleared / not in use'}</dd>
               </div>
               <div>
-                <dt>Credential reference</dt>
-                <dd>{selection.credentialsRef ?? 'Cleared / not in use'}</dd>
+                <dt>Credential source</dt>
+                <dd>
+                  {selection.credentialsRef === 'managed'
+                    ? 'QR Admin'
+                    : selection.credentialsRef
+                      ? 'Existing configuration'
+                      : 'Not required'}
+                </dd>
               </div>
               <div>
                 <dt>Transmission schedule</dt>
@@ -399,10 +392,10 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
             </dl>
             <p className="payment-context-note">
               {selection.mode === 'disabled'
-                ? 'Receipts will omit FIRS fields, and no new transmissions will be queued. The saved TIN and credential reference will be cleared.'
+                ? 'Receipts will omit FIRS fields, and no new transmissions will be queued. The TIN will be cleared and credentials retained.'
                 : selection.mode === 'sandbox'
                   ? 'This saves a test configuration. Confirm the selected provider and test credentials.'
-                  : 'This saves live invoicing mode. Confirm the hotel TIN and provider credential reference.'}
+                  : 'This saves live invoicing mode. Confirm the hotel TIN and selected environment.'}
             </p>
             {editor.error && (
               <p role="alert" className="studio-error">

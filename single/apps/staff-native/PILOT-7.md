@@ -4,19 +4,19 @@ This pilot uses the existing Android application ID and pilot signing certificat
 
 ## Staff controls
 
-| Location | Procedure | Limits |
-|---|---|---|
-| My profile → Printer settings | Configure receipt, kitchen and bar printers separately. Choose the output width, print a test, and only then opt into silent printing. | Settings are device-wide. **All stations** prints a consolidated kitchen ticket. Select **Bar** for bar-only output. |
-| My profile → Check printers | Check the selected network printer or inspect USB attachment and Bluetooth pairing. Discovery looks for advertised private IPv4 raw-print endpoints. Enter the printer IP manually if necessary. | Bluetooth pairing and USB attachment alone cannot establish that paper is loaded. A successful send cannot prove that a physical ticket emerged. |
-| My profile → Print after collection | Cashiers can enable automatic printing for their current outlet. A confirmed manual payment or recorded cash collection triggers one attempt. | A cancelled or failed print requires a manual reprint. Do not collect the payment again. |
-| Cashier → Bill or receipt number | Enter a previously printed number to open the saved copy offline. | The last 12 opened PDFs per account and outlet can be retained for up to eight hours. Large files are excluded. Offline copies can be stale. Unsynced orders cannot produce paid receipts. |
-| Table checks → Print combined bill | Refresh the table online and print all current rounds, payments and credits, and the balance. | A separate guest statement, not a fiscal receipt. Individual bills and receipts still use the server PDF settings. |
-| Cashier → Open cash drawer | Requires an approved cashier route, drawer enabled, a reason and step-up verification. | Uses the existing signed equipment gateway. The audit trail records a request. Physically check the drawer. |
-| My shift | Review your own orders, deliveries and cashier collection count for the property-local day. | These are activity counts. Use the till report for shift reconciliation. |
-| My profile → Switch staff | Save the draft if prompted and sign out. Badge mode is selected when the property enables it. | The next operator must authenticate. Offline switching is unavailable. |
-| My profile → Repeat unread alerts | While the app is active, remind every two minutes for unresolved unread work. | The worker separately alerts assigned supervisors once per outlet window for unaccepted released orders after five to six minutes. |
-| Runner | Queue a claim, departure or delivery while offline. Reconnect and resolve any conflict in the delivery queue. | One action per ticket. The server assignment, status and revision must still match. No offline proof uploads. |
-| Offline orders | Open the outlet online before leaving coverage. The menu snapshot lasts up to eight hours within session limits. Kitchen, runner and table snapshots last up to 30 minutes. | Only cash orders can be queued. Sync depends on a valid session and an app process allowed to execute. Reopen or unlock and inspect pending work after connectivity returns. |
+| Location                            | Procedure                                                                                                                                                                                        | Limits                                                                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| My profile → Printer settings       | Configure receipt, kitchen and bar printers separately. Choose the output width, print a test, and only then opt into silent printing.                                                           | Settings are device-wide. **All stations** prints a consolidated kitchen ticket. Select **Bar** for bar-only output.                                                                       |
+| My profile → Check printers         | Check the selected network printer or inspect USB attachment and Bluetooth pairing. Discovery looks for advertised private IPv4 raw-print endpoints. Enter the printer IP manually if necessary. | Bluetooth pairing and USB attachment alone cannot establish that paper is loaded. A successful send cannot prove that a physical ticket emerged.                                           |
+| My profile → Print after collection | Cashiers can enable automatic printing for their current outlet. A confirmed manual payment or recorded cash collection triggers one attempt.                                                    | A cancelled or failed print requires a manual reprint. Do not collect the payment again.                                                                                                   |
+| Cashier → Bill or receipt number    | Enter a previously printed number to open the saved copy offline.                                                                                                                                | The last 12 opened PDFs per account and outlet can be retained for up to eight hours. Large files are excluded. Offline copies can be stale. Unsynced orders cannot produce paid receipts. |
+| Table checks → Print combined bill  | Refresh the table online and print all current rounds, payments and credits, and the balance.                                                                                                    | A separate guest statement, not a fiscal receipt. Individual bills and receipts still use the server PDF settings.                                                                         |
+| Cashier → Open cash drawer          | Requires an approved cashier route, drawer enabled, a reason and step-up verification.                                                                                                           | Uses the existing signed equipment gateway. The audit trail records a request. Physically check the drawer.                                                                                |
+| My shift                            | Review your own orders, deliveries and cashier collection count for the property-local day.                                                                                                      | These are activity counts. Use the till report for shift reconciliation.                                                                                                                   |
+| My profile → Switch staff           | Save the draft if prompted and sign out. Badge mode is selected when the property enables it.                                                                                                    | The next operator must authenticate. Offline switching is unavailable.                                                                                                                     |
+| My profile → Repeat unread alerts   | While the app is active, remind every two minutes for unresolved unread work.                                                                                                                    | The worker separately alerts assigned supervisors once per outlet window for unaccepted released orders after five to six minutes.                                                         |
+| Runner                              | Queue a claim, departure or delivery while offline. Reconnect and resolve any conflict in the delivery queue.                                                                                    | One action per ticket. The server assignment, status and revision must still match. No offline proof uploads.                                                                              |
+| Offline orders                      | Open the outlet online before leaving coverage. The menu snapshot lasts up to eight hours within session limits. Kitchen, runner and table snapshots last up to 30 minutes.                      | Only cash orders can be queued. Sync depends on a valid session and an app process allowed to execute. Reopen or unlock and inspect pending work after connectivity returns.               |
 
 ## Administrator rollout
 
@@ -38,7 +38,17 @@ Use a separate approved HTTPS connector for each vendor account. The following J
 The existing equipment gateway presents the amount. Configure the cashier outlet's terminal target, gateway signing key and provider-specific terminal mapping. The server looks up status independently through `HOTELQR_TERMINAL_BRIDGES`.
 
 ```json
-[{"propertyId":"<hotel UUID>","outletId":"<outlet UUID>","target":"pos-a","terminalId":"<merchant terminal ID>","provider":"paystack","url":"https://bridge.example.invalid/terminal/status","token":"<dedicated secret of at least 32 characters>"}]
+[
+  {
+    "propertyId": "<hotel UUID>",
+    "outletId": "<outlet UUID>",
+    "target": "pos-a",
+    "terminalId": "<merchant terminal ID>",
+    "provider": "paystack",
+    "url": "https://bridge.example.invalid/terminal/status",
+    "token": "<dedicated secret of at least 32 characters>"
+  }
+]
 ```
 
 Provider identifiers are `paystack`, `interswitch`, `moniepoint` and `custom`. Use the provider's merchant-issued test terminal and approved API or SDK. For each read-only POST lookup the connector must authenticate the merchant, retrieve the authoritative final settlement result and echo the verified operation, provider, propertyId, outletId, target, terminalId, orderId, currency, amountMinor and reference. The reference binds the order ID, financial revision and amount. Return status `pending` until the provider confirms capture. Only `captured` with a stable unique transactionId can settle the bill. Acknowledging a send or accepting a request never counts as settlement. Do not cache pending responses indefinitely. Never transmit PAN, PIN or CVV to HotelQR.
@@ -50,7 +60,15 @@ The cashier screen checks every five seconds for up to two minutes while that bi
 Configure `HOTELQR_FOLIO_BRIDGES` and select the corresponding property provider in QR Admin. Keep `PMS_ADAPTER` at its existing fallback. The connector must translate to the actual PMS and enforce hotel, open stay, folio, allowed posting code and currency checks.
 
 ```json
-[{"propertyId":"<hotel UUID>","vendor":"opera","url":"https://bridge.example.invalid/folio","token":"<dedicated secret of at least 32 characters>","start":"2026-12-17T00:00:00Z"}]
+[
+  {
+    "propertyId": "<hotel UUID>",
+    "vendor": "opera",
+    "url": "https://bridge.example.invalid/folio",
+    "token": "<dedicated secret of at least 32 characters>",
+    "start": "2026-12-17T00:00:00Z"
+  }
+]
 ```
 
 Vendor identifiers are `opera`, `protel`, `cloudbeds` and `mews`. Set start to the agreed UTC cutover. Old orders are excluded. Each POST authenticates with a bearer token. Persist the idempotency key before posting and return the same result for a repeat. Reject a repeat with a changed amount or folio. Verify and echo vendor, propertyId, operation, reference, original, orderId, folioRef, currency and amountMinor. Include a transactionId and status `posted` or `reversed`. Reversals carry the original posting reference. Reconcile ambiguous responses with the provider before changing configuration. Split transfers from open table checks remain local-ledger only.
@@ -65,15 +83,15 @@ Vendor identifiers are `opera`, `protel`, `cloudbeds` and `mews`. Set start to t
 
 The pilot is for engineering evaluation. No hotel rollout was performed. To test against an isolated environment, build with `EXPO_PUBLIC_STAFF_ORIGIN` set to the HTTPS test staff origin before bundling. Changing that variable after installation does not redirect an existing APK.
 
-| Check | Result | What remains to verify |
-|---|---|---|
-| Staff API and worker | 561 focused tests passed, including 390 authorization cases for ten account groups, three outlet contexts and thirteen actions | Use separate test identities on a staged installation. Confirm outlet selection, denied direct actions and logout on shared devices. |
-| Native app | 63 automated tests passed | Run on a Samsung A57, including reconnect during pending cash orders and delivery conflicts. Check all languages and right-to-left layouts. Translation coverage is incomplete. |
-| PostgreSQL | 31 integration tests passed on an isolated database after migrations | Test backup and restore, migration on a representative copy, and a rollback drill. |
-| Connector and Apple signing tests | Five additional tests passed with simulated terminal responses and a temporary signing key | No provider settlement, PMS charge, Apple delivery or hardware interaction was performed. |
-| Receipt rendering | The server generated every tested design and paper size with the expected dimensions and header fields. The long receipt and report pagination tests timed out under CPU load and passed separately. | Check margins, cutter behavior, drawer pulse, print cancellation and screen rotation on actual equipment. |
-| Android package | APK v2 and v3 signatures, pilot certificate continuity, archive, bytecode, alignment and SHA-256 checked | No emulator or device install was performed. Do a clean release build and installation test before distribution. |
-| Apple | JavaScript bundle exported | Requires a signed native iOS build, installed Apple device and APNs delivery test. |
+| Check                             | Result                                                                                                                                                                                               | What remains to verify                                                                                                                                                          |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staff API and worker              | 561 focused tests passed, including 390 authorization cases for ten account groups, three outlet contexts and thirteen actions                                                                       | Use separate test identities on a staged installation. Confirm outlet selection, denied direct actions and logout on shared devices.                                            |
+| Native app                        | 63 automated tests passed                                                                                                                                                                            | Run on a Samsung A57, including reconnect during pending cash orders and delivery conflicts. Check all languages and right-to-left layouts. Translation coverage is incomplete. |
+| PostgreSQL                        | 31 integration tests passed on an isolated database after migrations                                                                                                                                 | Test backup and restore, migration on a representative copy, and a rollback drill.                                                                                              |
+| Connector and Apple signing tests | Five additional tests passed with simulated terminal responses and a temporary signing key                                                                                                           | No provider settlement, PMS charge, Apple delivery or hardware interaction was performed.                                                                                       |
+| Receipt rendering                 | The server generated every tested design and paper size with the expected dimensions and header fields. The long receipt and report pagination tests timed out under CPU load and passed separately. | Check margins, cutter behavior, drawer pulse, print cancellation and screen rotation on actual equipment.                                                                       |
+| Android package                   | APK v2 and v3 signatures, pilot certificate continuity, archive, bytecode, alignment and SHA-256 checked                                                                                             | No emulator or device install was performed. Do a clean release build and installation test before distribution.                                                                |
+| Apple                             | JavaScript bundle exported                                                                                                                                                                           | Requires a signed native iOS build, installed Apple device and APNs delivery test.                                                                                              |
 
 For a vendor trial, start with a single test outlet and low-value sandbox transactions. Test rejection, pending status, timeout after capture, mismatched amount, duplicate reference, restart and reversal. Compare the hotel ledger with the provider ledger before enabling another outlet. Do not retry an uncertain payment as a new sale.
 

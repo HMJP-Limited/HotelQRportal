@@ -115,3 +115,192 @@
     }
   }
 }
+
+/* A 1024 × 768 till has about 697 CSS pixels after Windows chrome.
+   Keep the outlet, receipt lookup and cash entry available as the queue grows. */
+@media screen and (min-width: 840px) and (min-height: 610px) {
+  html[data-staff-theme]
+    .staff-shell--fixed[data-compact='true']
+    .staff-page[data-workspace='cash'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    gap: 10px 12px;
+    height: calc(100dvh - var(--staff-topbar-height));
+    padding: 10px 14px 12px;
+    align-content: start;
+  }
+  [data-compact='true'] .assisted-page[data-workspace='cash'] {
+    > * {
+      grid-column: 1 / -1;
+      margin-block: 0;
+    }
+    > .staff-page__header {
+      grid-column: 1;
+      grid-row: 1;
+      align-self: center;
+    }
+    > .staff-page__header p,
+    .cashier-reprint > p {
+      display: none;
+    }
+    > .assisted-outlet-select {
+      grid-column: 2;
+      grid-row: 1;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      padding: 0;
+      border: none;
+      background: none;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    > .assisted-tabs {
+      padding-block: 0;
+    }
+    > .assisted-cashier-workspace {
+      grid-template-rows: minmax(0, 1fr) auto;
+      min-height: 0;
+      gap: 10px 12px;
+      align-items: stretch;
+      height: 100%;
+    }
+    .assisted-cashier-workspace > section {
+      min-height: 0;
+      align-content: start;
+      gap: 8px;
+      overflow: auto;
+      scroll-padding-block: 10px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .cashier-till {
+      grid-area: 1 / 2 / 3 / 3;
+    }
+    .cashier-till > div:empty {
+      display: none;
+    }
+    .cashier-till > .assisted-editor,
+    .cashier-manual > form {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: end;
+    }
+    .cashier-manual > form > :not(label, button),
+    .cashier-till > .assisted-editor > button:last-child:nth-child(3) {
+      grid-column: 1 / -1;
+    }
+    .cashier-till > .assisted-editor p {
+      align-self: center;
+    }
+    .assisted-cashier-workspace label {
+      min-width: 0;
+      gap: 4px;
+    }
+    .assisted-cashier-workspace .cashier-reprint {
+      grid-column: 1;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+    }
+    .cashier-reprint > header {
+      grid-column: 1 / -1;
+    }
+    .cashier-reprint .order-print-action {
+      max-width: 245px;
+    }
+    .cashier-reprint .order-print-action:has(button + button, [role]) {
+      max-width: none;
+      grid-column: 1 / -1;
+    }
+  }
+  /* Order, Till and Tables are already in the desktop toolbar. */
+  html[data-pos] [data-compact='true'] .assisted-page[data-workspace='cash'] {
+    .assisted-tabs:not(:has([data-tool='handover'], [data-tool='folios'])),
+    .assisted-tabs [data-tool]:is([data-tool='cash'], [data-tool='order'], [data-tool='checks']) {
+      display: none;
+    }
+  }
+  [data-compact='true'] .assisted-page[data-workspace='cash'] {
+    .cashier-till > strong {
+      grid-area: 1 / 1;
+      align-self: center;
+      justify-self: end;
+      max-width: 45%;
+    }
+    .cashier-till > header {
+      grid-area: 1 / 1;
+    }
+    .cashier-manual ul {
+      min-height: 0;
+      overflow: auto;
+      padding-inline-end: 4px;
+    }
+    .cashier-manual li {
+      padding-block: 4px;
+      gap: 6px;
+    }
+    .cashier-manual .cashier-order-identity {
+      font-size: 0.8rem;
+      min-width: 0;
+      gap: 0;
+      flex: 1 1 85px;
+    }
+    .cashier-balance {
+      font-size: 0.875rem;
+    }
+    .cashier-manual li .ops-button {
+      padding-inline: 8px;
+    }
+  }
+  [data-compact='true'] .assisted-page[data-workspace='cash'] .cashier-till {
+    > details[open] .assisted-editor {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+    }
+    &:has(> details[open]) > :is(label, form, div:empty, .cashier-find, .order-print-action) {
+      display: none;
+    }
+  }
+  [data-compact='true'] .assisted-page[data-workspace='cash'] {
+    .cashier-find {
+      grid-template-columns: minmax(0, 1fr);
+      & > label:first-child {
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 10px;
+        align-items: center;
+      }
+      gap: 8px;
+      align-items: end;
+    }
+    .cashier-manual > form {
+      display: grid;
+      gap: 8px;
+    }
+    .cashier-manual > form h3 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    .cashier-manual .assisted-heading p {
+      font-size: 0.8rem;
+      line-height: 1.35;
+    }
+    .cashier-manual:has(> form) .assisted-heading h2 {
+      display: none;
+    }
+    .cashier-manual > form > button:first-of-type:nth-child(3) {
+      grid-column: 1/-1;
+    }
+    .cashier-till > strong {
+      font-size: 0.85rem;
+      overflow-wrap: anywhere;
+    }
+    .cashier-till > header {
+      max-width: 54%;
+    }
+    .cashier-reprint:has(.order-print-action [role]) .order-print-action {
+      display: contents;
+    }
+    .cashier-reprint .order-print-action [role] {
+      grid-column: 1/-1;
+    }
+  }
+}

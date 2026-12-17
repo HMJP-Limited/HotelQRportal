@@ -1,4 +1,4 @@
-import {seal} from './pos-summary.js';
+import { seal } from './pos-summary.js';
 import {
   BadRequestException,
   ConflictException,
@@ -820,29 +820,32 @@ export class FinanceService {
       ['accountant', 'manager', 'property_admin', 'group_admin'],
       day.outletId,
     );
-    const { result, summary } = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM business_days WHERE id=${id} FOR UPDATE`;
-      const locked = await tx.businessDay.findUniqueOrThrow({ where: { id } });
-      const closedAt = locked.closedAt ?? new Date();
-      const summary = await this.calculateBusinessDay(locked, closedAt, tx);
-      if (locked.status !== 'open') return { result: locked, summary };
-      if (await tx.tillShift.count({ where: { businessDayId: id, closedAt: null } }))
-        throw new ConflictException('Close all cashier shifts before closing the outlet.');
-      const result = await tx.businessDay.update({
-        where: { id },
-        data: {
-          status: 'closed',
-          expectedClosingCashMinor: summary.expectedClosingCashMinor,
-          countedClosingCashMinor: input.countedClosingCashMinor,
-          varianceMinor: input.countedClosingCashMinor - summary.expectedClosingCashMinor,
-          closedBy: actor.id,
-          closedAt,
-          closingNotes: input.notes ?? null,
-        },
-      });
-      await seal(tx,result);
-      return { result, summary };
-    },{timeout:20000});
+    const { result, summary } = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM business_days WHERE id=${id} FOR UPDATE`;
+        const locked = await tx.businessDay.findUniqueOrThrow({ where: { id } });
+        const closedAt = locked.closedAt ?? new Date();
+        const summary = await this.calculateBusinessDay(locked, closedAt, tx);
+        if (locked.status !== 'open') return { result: locked, summary };
+        if (await tx.tillShift.count({ where: { businessDayId: id, closedAt: null } }))
+          throw new ConflictException('Close all cashier shifts before closing the outlet.');
+        const result = await tx.businessDay.update({
+          where: { id },
+          data: {
+            status: 'closed',
+            expectedClosingCashMinor: summary.expectedClosingCashMinor,
+            countedClosingCashMinor: input.countedClosingCashMinor,
+            varianceMinor: input.countedClosingCashMinor - summary.expectedClosingCashMinor,
+            closedBy: actor.id,
+            closedAt,
+            closingNotes: input.notes ?? null,
+          },
+        });
+        await seal(tx, result);
+        return { result, summary };
+      },
+      { timeout: 20000 },
+    );
     await this.log(
       actor,
       day.propertyId,

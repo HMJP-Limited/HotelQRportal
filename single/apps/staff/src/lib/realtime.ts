@@ -1,10 +1,12 @@
+import { pos } from '../desktop/bridge.js';
 import { io, type Socket } from 'socket.io-client';
 import { accessToken, clearSession } from './auth.js';
 import { refreshStaffAccessToken } from './api.js';
 export function connectStaffRealtime(): Socket {
   const socket = io('/realtime', {
     auth: (callback) => callback({ token: accessToken() }),
-    transports: ['websocket'],
+    // The production HTTP proxy supports Socket.IO long polling end to end.
+    transports: pos ? ['polling'] : ['websocket'],
     reconnection: true,
     reconnectionDelayMax: 5000,
   });

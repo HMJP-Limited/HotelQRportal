@@ -1,3 +1,7 @@
+import { SummaryButton } from '../../desktop/daily-summary.js';
+import { CashTabs } from '../../desktop/cash.js';
+import { pos, vault, deskSetting } from '../../desktop/bridge.js';
+import { Desk } from '../../desktop/desk.js';
 import { orderTotals, type PricingPolicy } from '@hotelqr/contracts';
 import { enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
 import { inApp, native, draftKeyFor, draftChanged, draftLifetime } from '../../lib/mobile.js';
@@ -48,9 +52,16 @@ const toolIcons = {
 } as const;
 
 const endpoint = '/api/v1/staff/assisted-orders';
-type Outlet = { propertyId: string; id: string; name: string; property: string; open: boolean };
+export type Outlet = {
+  propertyId: string;
+  id: string;
+  name: string;
+  property: string;
+  open: boolean;
+};
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
-type Item = {
+export type Item = {
+  sku?: string;
   imageUrl?: string | null;
   photoFit?: 'cover' | 'contain' | null;
   category?: { id: string; name: string } | null;
@@ -67,7 +78,7 @@ type Item = {
     options: Option[];
   }[];
 };
-type Context = {
+export type Context = {
   pricing?: PricingPolicy;
   paused: boolean;
   currency: string;
@@ -78,8 +89,8 @@ type Context = {
   tables: { id: string; label: string }[];
   items: Item[];
 };
-type Line = AssistedDraft['items'][number] & { key: string; name: string; options: string };
-type Quote = {
+export type Line = AssistedDraft['items'][number] & { key: string; name: string; options: string };
+export type Quote = {
   verification?: string;
   itemsSubtotal: string;
   serviceCharge: string;
@@ -98,7 +109,7 @@ const post = <T,>(path: string, body: unknown) =>
   api<T>(endpoint + path, { method: 'POST', body: JSON.stringify(body) });
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Please try again.');
 
-function ItemEditor({
+export function ItemEditor({
   item,
   currency,
   onAdd,
@@ -278,14 +289,20 @@ export function AssistedOrders() {
     cashierRoles.some(
       (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outlet.id),
     );
+  const offlineCash = !!pos && sessionStorage.getItem('pos.cash') === 'true';
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
-      return JSON.parse(localStorage.getItem(storage) ?? sessionStorage.getItem(storage) ?? 'null');
+      return JSON.parse(
+        (pos
+          ? vault.getItem(storage)
+          : (localStorage.getItem(storage) ?? sessionStorage.getItem(storage))) ?? 'null',
+      );
     } catch {
       return null;
     }
   });
+  const [cashTab, setCashTab] = useState('cash');
   const [connected, setConnected] = useState(navigator.onLine);
   const outbox = useOrderOutbox(user.id, connected);
   const submitting = useRef(false);
@@ -307,7 +324,12 @@ export function AssistedOrders() {
   const handoverAccess = user.roles.some((r) =>
     ['manager', 'property_admin', 'group_admin'].includes(r.role),
   );
-  const { tool } = useSearch({ from: '/assisted-orders' });
+  const {
+    tool,
+    outletId: alertOutlet,
+    bill: targetBill,
+    collection,
+  } = useSearch({ from: '/assisted-orders' });
   const view = pathname.endsWith('/cashier')
     ? 'cash'
     : pathname.endsWith('/table-checks')
@@ -320,9 +342,9 @@ export function AssistedOrders() {
   const draftKey = draftKeyFor(user.id);
   const [restored] = useState<{ outletId: string; destination: string; lines: Line[] } | null>(
     () => {
-      if (!inApp() || pending) return null;
+      if ((!inApp() && !pos) || pending) return null;
       try {
-        const data = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+        const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
         if (
           data &&
           typeof data.outletId === 'string' &&
@@ -360,14 +382,11 @@ export function AssistedOrders() {
   const [lines, setLines] = useState<Line[]>(restored?.lines ?? []);
   const [draftError, setDraftError] = useState(false);
   useEffect(() => {
-    if (!inApp()) return;
+    if (!inApp() && !pos) return;
     try {
-      if (pending || !lines.length) sessionStorage.removeItem(draftKey);
+      if (pending || !lines.length) vault.removeItem(draftKey);
       else
-        sessionStorage.setItem(
-          draftKey,
-          JSON.stringify({ at: Date.now(), outletId, destination, lines }),
-        );
+        vault.setItem(draftKey, JSON.stringify({ at: Date.now(), outletId, destination, lines }));
       window.dispatchEvent(new Event(draftChanged));
       setDraftError(false);
     } catch {
@@ -391,11 +410,18 @@ export function AssistedOrders() {
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
   const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
   const allowedOutlets = outlets.data?.filter((o) => view !== 'cash' || canSettle(o)) ?? [];
-  const toolChoice = toolOutlets[view] ?? outletId;
+  useEffect(() => {
+    if (alertOutlet && view === 'cash') setToolOutlets((prev) => ({ ...prev, cash: alertOutlet }));
+    if (view === 'cash' && targetBill && collection) setCashTab(collection);
+  }, [alertOutlet, view, targetBill, collection]);
+  const toolChoice = toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId;
   const toolOutlet =
     allowedOutlets.find((o) => o.id === toolChoice) ??
     (allowedOutlets.length === 1 ? allowedOutlets[0] : undefined);
+  const billNumber = pos && alertOutlet === toolOutlet?.id ? targetBill : undefined;
   function setView(next: string) {
+    if (next === 'cash')
+      setCashTab(receipt?.paymentMethod.startsWith('manual_') ? 'manual' : 'cash');
     if (next === 'cash' && receipt) setToolOutlets((prev) => ({ ...prev, cash: receipt.outletId }));
     void navigate({
       to:
@@ -404,7 +430,16 @@ export function AssistedOrders() {
           : next === 'checks'
             ? '/assisted-orders/table-checks'
             : '/assisted-orders',
-      search: next === 'handover' || next === 'folios' ? { tool: next } : {},
+      search:
+        pos && next === 'cash' && receipt
+          ? {
+              outletId: receipt.outletId,
+              bill: receipt.number,
+              collection: receipt.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
+            }
+          : next === 'handover' || next === 'folios'
+            ? { tool: next }
+            : {},
     });
   }
   const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
@@ -419,7 +454,14 @@ export function AssistedOrders() {
     queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
   });
   useEffect(() => {
-    if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
+    if (
+      pos &&
+      view === 'order' &&
+      !outletId &&
+      outlets.data?.some((o) => o.id === deskSetting('outlet') && o.open)
+    )
+      setOutlet(deskSetting('outlet'));
+    else if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
       setOutlet(outlets.data[0]!.id);
   }, [outlets.data, outletId, view]);
   const menu = context.data;
@@ -514,7 +556,16 @@ export function AssistedOrders() {
     resetPayment();
   }
   useEffect(() => {
-    if (!inApp() || view !== 'order' || busy || quote || pending || receipt || lines.length) return;
+    if (
+      (!inApp() && !pos) ||
+      view !== 'order' ||
+      busy ||
+      quote ||
+      pending ||
+      receipt ||
+      lines.length
+    )
+      return;
     let active = true;
     async function scanned(event: Event) {
       const detail = (event as CustomEvent).detail;
@@ -553,7 +604,12 @@ export function AssistedOrders() {
       const id = crypto.randomUUID();
       setCheckoutId(id);
       setMethod(selected);
-      if (!connected && inApp() && selected === 'cash_on_delivery' && menu?.pricing) {
+      if (
+        !connected &&
+        (inApp() || offlineCash) &&
+        selected === 'cash_on_delivery' &&
+        menu?.pricing
+      ) {
         setQuote({
           ...orderTotals(
             lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
@@ -586,7 +642,7 @@ export function AssistedOrders() {
     setError('');
     try {
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
-      if (cash && inApp() && !navigator.onLine && menu) {
+      if (cash && (inApp() || offlineCash) && !navigator.onLine && menu) {
         enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
         setLines([]);
         setDestination('');
@@ -597,7 +653,10 @@ export function AssistedOrders() {
         window.scrollTo({ top: 0 });
         return;
       }
-      (cash ? localStorage : sessionStorage).setItem(storage, JSON.stringify(attempt));
+      (pos ? vault : cash ? localStorage : sessionStorage).setItem(
+        storage,
+        JSON.stringify(attempt),
+      );
       setPending(attempt);
       if (!navigator.onLine) {
         setError(
@@ -611,7 +670,7 @@ export function AssistedOrders() {
       setReceipt({ ...result, outletId: attempt.body.outletId });
       setPlacedAt(attempt.destination);
       resetPayment();
-      sessionStorage.removeItem(storage);
+      vault.removeItem(storage);
       localStorage.removeItem(storage);
       setPending(null);
       setQuote(null);
@@ -622,7 +681,7 @@ export function AssistedOrders() {
       void client.invalidateQueries();
     } catch (e) {
       if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) {
-        sessionStorage.removeItem(storage);
+        vault.removeItem(storage);
         localStorage.removeItem(storage);
         setPending(null);
         setQuote(null);
@@ -634,55 +693,9 @@ export function AssistedOrders() {
       setBusy(false);
     }
   }
-  return (
-    <main
-      className="staff-page ops-workspace assisted-page"
-      data-ticket={
-        inApp() && view === 'order' && !!quantity && (viewTicket || !!quote) && !pending && !receipt
-      }
-    >
-      <header className="staff-page__header">
-        <div>
-          <h1>
-            {view === 'cash'
-              ? 'Cashier & payments'
-              : view === 'checks'
-                ? 'Table checks'
-                : view === 'handover'
-                  ? 'Service handover'
-                  : view === 'folios'
-                    ? 'Reception folios'
-                    : inApp()
-                      ? 'New order'
-                      : 'Place an order'}
-          </h1>
-          <p>
-            {view === 'cash'
-              ? 'Collect payments and print order bills or receipts for your outlet.'
-              : view === 'checks'
-                ? 'Manage open tables, review rounds and settle guest bills.'
-                : view === 'order'
-                  ? 'Take a guest’s order for outlet pickup, table service or room delivery.'
-                  : null}
-          </p>
-        </div>
-        {inApp() && view === 'order' && quantity > 0 && !quote && !pending && !receipt && (
-          <button type="button" className="mobile-cart" onClick={openTicket}>
-            <ShoppingBasket size={19} aria-hidden /> View order ({quantity})
-          </button>
-        )}
-        {inApp() && view === 'order' && outletId && !lines.length && !pending && !receipt && (
-          <button
-            type="button"
-            className="mobile-scan"
-            aria-label="Scan a table or room"
-            disabled={!connected || !outlets.data?.length}
-            onClick={() => native('scan')}
-          >
-            <ScanLine size={20} aria-hidden /> Scan QR
-          </button>
-        )}
-      </header>
+  const savedOrders = (
+    <>
+      {' '}
       {outbox.error && <p role="alert">{outbox.error}</p>}
       {outbox.rows.length > 0 && (
         <section className="assisted-panel" aria-label="Offline orders">
@@ -738,6 +751,163 @@ export function AssistedOrders() {
           ))}
         </section>
       )}
+      {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (
+        <section className="assisted-panel">
+          <h2>Your orders awaiting card payment</h2>
+          <ul>
+            {unfinished.data?.map((order) => (
+              <li key={order.id}>
+                <div>
+                  <strong>{order.number}</strong>
+                  <small>{order.destination}</small>
+                </div>
+                <button
+                  className="ops-button"
+                  onClick={() => {
+                    setPlacedAt(order.destination);
+                    setReceipt(order);
+                  }}
+                >
+                  Resume payment
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+  if (pos && view === 'order' && !receipt && !pending)
+    return (
+      <Desk
+        user={user.id}
+        outlets={outlets.data ?? []}
+        outletId={outletId}
+        destination={destination}
+        label={destination ? location : (outlet?.name ?? 'Draft')}
+        menu={menu}
+        loading={outlets.isLoading || context.isLoading}
+        failed={outlets.isError || context.isError}
+        retry={() => {
+          void outlets.refetch();
+          if (outletId) void context.refetch();
+        }}
+        setOutlet={chooseOutlet}
+        setDestination={(v) => {
+          setDestination(v);
+          resetPayment();
+          setError('');
+        }}
+        lines={lines}
+        setLines={setLines}
+        payment={paymentFields}
+        method={selected}
+        allowed={
+          !!(
+            destinationValid &&
+            outlet?.open &&
+            lines.length &&
+            menu &&
+            !menu.paused &&
+            methods.length &&
+            (selected !== 'room_charge' || guestName.trim().length >= 2) &&
+            (connected || (offlineCash && menu.pricing && selected === 'cash_on_delivery'))
+          )
+        }
+        busy={busy}
+        review={() => void review()}
+        quote={quote}
+        cancel={() => setQuote(null)}
+        place={() => {
+          if (quote)
+            void submit({
+              destination: location,
+              body: {
+                ...draft(),
+                payment:
+                  method === 'room_charge'
+                    ? { method, verification: quote.verification! }
+                    : { method },
+                requestId: checkoutId,
+                expectedTotalMinor: Number(quote.total),
+              },
+            });
+        }}
+        edit={setItem}
+        editor={
+          item &&
+          menu && (
+            <ItemEditor
+              key={item.id}
+              item={item}
+              currency={menu.currency}
+              onClose={() => setItem('')}
+              onAdd={(line) => {
+                setLines([...lines, line]);
+                setItem('');
+              }}
+            />
+          )
+        }
+        error={draftError ? 'Cannot save draft. Check disk space.' : error}
+        extras={savedOrders}
+        extraCount={(unfinished.data?.length ?? 0) + outbox.rows.length}
+        connected={connected}
+        offlineCash={offlineCash}
+      />
+    );
+  return (
+    <main
+      className="staff-page ops-workspace assisted-page"
+      data-workspace={view}
+      data-ticket={
+        inApp() && view === 'order' && !!quantity && (viewTicket || !!quote) && !pending && !receipt
+      }
+    >
+      <header className="staff-page__header">
+        <div>
+          <h1>
+            {view === 'cash'
+              ? 'Cashier & payments'
+              : view === 'checks'
+                ? 'Table checks'
+                : view === 'handover'
+                  ? 'Service handover'
+                  : view === 'folios'
+                    ? 'Reception folios'
+                    : inApp()
+                      ? 'New order'
+                      : 'Place an order'}
+          </h1>
+          {view === 'cash' && <SummaryButton outletId={toolOutlet?.id} />}
+          <p>
+            {view === 'cash'
+              ? 'Collect payments and print order bills or receipts for your outlet.'
+              : view === 'checks'
+                ? 'Manage open tables, review rounds and settle guest bills.'
+                : view === 'order'
+                  ? 'Take a guest’s order for outlet pickup, table service or room delivery.'
+                  : null}
+          </p>
+        </div>
+        {inApp() && view === 'order' && quantity > 0 && !quote && !pending && !receipt && (
+          <button type="button" className="mobile-cart" onClick={openTicket}>
+            <ShoppingBasket size={19} aria-hidden /> View order ({quantity})
+          </button>
+        )}
+        {inApp() && view === 'order' && outletId && !lines.length && !pending && !receipt && (
+          <button
+            type="button"
+            className="mobile-scan"
+            aria-label="Scan a table or room"
+            disabled={!connected || !outlets.data?.length}
+            onClick={() => native('scan')}
+          >
+            <ScanLine size={20} aria-hidden /> Scan QR
+          </button>
+        )}
+      </header>
+      {savedOrders}
       {draftError && (
         <p role="alert">
           Unable to save this draft. Stay on this screen until the order is submitted.
@@ -764,6 +934,7 @@ export function AssistedOrders() {
                 className={'ops-button' + (view === value ? ' is-primary' : '')}
                 aria-pressed={view === value}
                 key={value}
+                data-tool={value}
                 onClick={() => setView(value!)}
               >
                 <Icon size={16} aria-hidden />
@@ -814,7 +985,7 @@ export function AssistedOrders() {
             </p>
           )}
           {receipt ? (
-            <section className="assisted-panel" role="status">
+            <section className="assisted-panel pos-success" role="status">
               <h2>
                 Order {receipt.number}
                 {receipt.paymentMethod === 'card' ? '' : ' placed'}
@@ -829,7 +1000,11 @@ export function AssistedOrders() {
               {canSettle(outlets.data?.find((o) => o.id === receipt.outletId)) &&
                 receipt.paymentMethod.startsWith('manual_') && (
                   <button className="ops-button" onClick={() => setView('cash')}>
-                    Review manual payments
+                    {pos
+                      ? receipt.paymentMethod === 'manual_pos'
+                        ? 'Record POS payment'
+                        : 'Record bank transfer'
+                      : 'Review manual payments'}
                   </button>
                 )}
               {canSettle(outlets.data?.find((o) => o.id === receipt.outletId)) &&
@@ -837,6 +1012,12 @@ export function AssistedOrders() {
                   <button className="ops-button is-primary" onClick={() => setView('cash')}>
                     Collect cash
                   </button>
+                )}
+              {pos &&
+                !canSettle(outlets.data?.find((o) => o.id === receipt.outletId)) &&
+                (receipt.paymentMethod.startsWith('manual_') ||
+                  receipt.paymentMethod === 'cash_on_delivery') && (
+                  <p>Give the order number to the outlet cashier to record payment in Till (F6).</p>
                 )}
               <button className="ops-button" onClick={() => setReceipt(null)}>
                 Start another order
@@ -1387,35 +1568,20 @@ export function AssistedOrders() {
         />
       )}
       {view === 'cash' && canSettle(toolOutlet) && toolOutlet && (
-        <div className="assisted-cashier-workspace">
-          <ManualPayments key={'manual' + toolOutlet.id} outletId={toolOutlet.id} />
-          <TillPanel key={toolOutlet.id} outletId={toolOutlet.id} />
+        <div className="assisted-cashier-workspace" data-task={cashTab}>
+          {pos && <CashTabs tab={cashTab} select={setCashTab} />}
+          <ManualPayments
+            key={'manual' + toolOutlet.id + (billNumber ?? '')}
+            outletId={toolOutlet.id}
+            initialNumber={collection === 'manual' ? billNumber : undefined}
+          />
+          <TillPanel
+            key={toolOutlet.id + (billNumber ?? '')}
+            outletId={toolOutlet.id}
+            initialNumber={collection === 'cash' ? billNumber : undefined}
+          />
           <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
         </div>
-      )}
-      {view === 'order' && !pending && !receipt && Boolean(unfinished.data?.length) && (
-        <section className="assisted-panel">
-          <h2>Your orders awaiting card payment</h2>
-          <ul>
-            {unfinished.data?.map((order) => (
-              <li key={order.id}>
-                <div>
-                  <strong>{order.number}</strong>
-                  <small>{order.destination}</small>
-                </div>
-                <button
-                  className="ops-button"
-                  onClick={() => {
-                    setPlacedAt(order.destination);
-                    setReceipt(order);
-                  }}
-                >
-                  Resume payment
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
     </main>
   );

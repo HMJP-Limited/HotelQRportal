@@ -98,6 +98,7 @@ export function draftQuantity(id: string): number {
 }
 export const stationKey = (id: string) => 'hotelqr.mobile.station.' + id;
 export function mobileStart(user: StaffIdentity | null) {
+  if (user && window.hotelPOS) return preferred(user, window.hotelPOS.read('settings.start')).to;
   if (!user || !inApp()) return '/';
   return preferred(user, localStorage.getItem(stationKey(user.id))).to;
 }

@@ -1,3 +1,4 @@
+import { soundFixture } from '../e2e/support/order-sound';
 import { checkActionLayout } from './action-layout';
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
@@ -240,4 +241,36 @@ test('manual transfer and POS show the approved instructions and exact charge in
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   );
+});
+
+test('checkout sound waits for confirmation and continues through QR order tracking', async ({
+  page,
+}) => {
+  const sound = await soundFixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const orderId = '99999999-9999-4999-8999-999999999999';
+  await configure(page, { location: { type: 'table', label: '04' }, orderFailure: 503 });
+  await page.route('**/guest-api/orders', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const json = await response.json();
+    json.order.id = orderId;
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/checkout');
+  await acknowledge(page);
+  await page.locator('input[value="cash_on_delivery"]').check();
+  const choice = page.getByLabel('Play a sound for confirmation');
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+  await expect.poll(sound.notes).toBe(0);
+  const place = page.getByRole('button', { name: /^Place order · / });
+  await place.click();
+  await expect(page.locator('.guest-checkout [role=alert]')).toBeVisible();
+  expect(await sound.notes()).toBe(0);
+  await place.click();
+  await expect(page.getByRole('button', { name: 'Mute order sounds' })).toBeVisible();
+  await expect.poll(sound.notes).toBe(2);
+  await sound.emit('order.status', { orderId, status: 'preparing', revision: 2 });
+  await expect.poll(sound.notes).toBe(4);
 });

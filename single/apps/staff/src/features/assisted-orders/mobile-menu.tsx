@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { pos } from '../../desktop/bridge.js';
+import { productImageUrl } from '../management/product-image-url.js';
 import { Check, LayoutGrid, Plus, Search, Utensils } from 'lucide-react';
 
 type Product = {
@@ -10,17 +12,23 @@ type Product = {
 };
 
 export function MenuPhoto({ product }: { product: Product }) {
+  // The POS serves managed catalogue photos from the staff origin. Leave local
+  // Practice assets and non-desktop clients on their original paths.
+  const src =
+    pos && !pos.practice && product.imageUrl?.startsWith('https://')
+      ? productImageUrl(product.imageUrl)
+      : product.imageUrl;
   const [failed, setFailed] = useState('');
   return (
     <span className="mobile-photo">
-      {product.imageUrl && failed !== product.imageUrl ? (
+      {src && failed !== src ? (
         <img
-          src={product.imageUrl}
+          src={src}
           alt=""
           decoding="async"
           loading="lazy"
           data-fit={product.photoFit}
-          onError={() => setFailed(product.imageUrl!)}
+          onError={() => setFailed(src)}
         />
       ) : (
         <Utensils aria-hidden size={30} />

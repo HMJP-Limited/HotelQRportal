@@ -1,0 +1,324 @@
+import { createPortal } from 'react-dom';
+import { useState, useRef, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Printer, X } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { currentUser } from '../lib/auth.js';
+import { pos } from './bridge.js';
+import {
+  documentPdf,
+  sheet,
+  stamp,
+  fields,
+  heading,
+  period,
+  type Report,
+} from './summary-document.js';
+import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import './summary.css';
+
+type Option = {
+  id: string;
+  name: string;
+  today: string;
+  zone: string;
+  shift: boolean;
+  finance: boolean;
+  hotel: boolean;
+  archive: { id: string; kind: string; createdAt: string }[];
+};
+export function SummaryButton({ outletId }: { outletId?: string }) {
+  const [open, set] = useState(false);
+  if (
+    !pos ||
+    pos.practice ||
+    !currentUser()?.roles.some((r) =>
+      [...ASSISTED_ORDER_ROLES, 'accountant', 'manager', 'property_admin', 'group_admin'].includes(
+        r.role,
+      ),
+    )
+  )
+    return null;
+  return (
+    <>
+      <button type="button" className="ops-button pos-summary-button" onClick={() => set(true)}>
+        <Printer size={16} /> Daily summary
+      </button>
+      {open && <SummaryDialog site={outletId} close={() => set(false)} />}
+    </>
+  );
+}
+const path = '/api/v1/staff/pos-summary';
+export function SummaryDialog({
+  site,
+  final,
+  close,
+}: {
+  site?: string;
+  final?: string;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [selected, choose] = useState(site ?? ''),
+    [mode, scope] = useState(final ? 'archive' : 'mine'),
+    [start, from] = useState(''),
+    [end, to] = useState(''),
+    [id, pick] = useState(final ?? ''),
+    [detail, expand] = useState(false),
+    [busy, setBusy] = useState(false),
+    [notice, note] = useState('');
+  const operator = currentUser()!.id;
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  const opts = useQuery({
+    queryKey: [path, operator, final],
+    queryFn: () => api<Option[]>(path + '/options'),
+    gcTime: 0,
+  });
+  const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
+  const dates = !['shift', 'archive'].includes(mode);
+  const params = new URLSearchParams({
+    site: o?.id ?? '',
+    mode,
+    ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
+    ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
+  });
+  const q = useQuery({
+    queryKey: [path, operator, params.toString()],
+    enabled: !!o,
+    queryFn: () => api<Report>(path + '?' + params),
+    gcTime: 0,
+    retry: false,
+  });
+  const r = q.data;
+  const money = (n: number) =>
+    (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  async function output(format: 'pdf' | 'xlsx' | 'print') {
+    if (!r || !pos || busy) return;
+    setBusy(true);
+    note('');
+    try {
+      const bytes =
+        format === 'xlsx'
+          ? await sheet(r)
+          : await documentPdf(r, detail, format === 'pdf' ? 'a4' : r.paper);
+      const ref =
+        r.id ?? ['Summary', r.scope, r.from.slice(0, 10), r.to.slice(0, 10), operator].join('-');
+      note(
+        format === 'print'
+          ? await pos.print(bytes, ref, r.outletId, operator)
+          : await pos.saveSummary(bytes, format, operator),
+      );
+    } catch (e) {
+      note(e instanceof Error ? e.message : 'Check the destination before retrying.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className="daily-summary"
+      aria-label="Daily summary"
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      onClose={close}
+    >
+      <header>
+        <div>
+          <h2>{final ? 'Till closed · Final summary' : 'Daily summary'}</h2>
+          <small>
+            {o?.zone} · {r ? heading(r) : 'Loading report'}
+          </small>
+        </div>
+        <button
+          type="button"
+          className="ops-button"
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
+          {final ? 'Lock terminal' : 'Close'} <X size={15} />
+        </button>
+      </header>
+      {!final && o && (
+        <fieldset disabled={busy} onChange={() => note('')}>
+          <label>
+            Outlet
+            <select
+              value={o.id}
+              onChange={(e) => {
+                choose(e.target.value);
+                scope('mine');
+                pick('');
+                from('');
+                to('');
+              }}
+            >
+              {opts.data?.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Report
+            <select
+              value={mode}
+              onChange={(e) => {
+                scope(e.target.value);
+                pick('');
+              }}
+            >
+              <option value="mine">My activity</option>
+              {o.shift && <option value="shift">My current shift</option>}
+              {o.finance && <option value="outlet">Whole outlet</option>}
+              {o.hotel && <option value="hotel">Whole hotel</option>}
+              {!!o.archive.length && <option value="archive">Final reports</option>}
+            </select>
+          </label>
+          {dates && (
+            <>
+              <label>
+                From
+                <input
+                  type="date"
+                  max={o.today}
+                  value={start || o.today}
+                  onChange={(e) => {
+                    from(e.target.value);
+                    to(e.target.value);
+                  }}
+                />
+              </label>
+              <label>
+                Through
+                <input
+                  type="date"
+                  min={start || o.today}
+                  max={o.today}
+                  value={end || o.today}
+                  onChange={(e) => to(e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          {mode === 'archive' && (
+            <label>
+              Closeout
+              <select value={id || o.archive[0]?.id} onChange={(e) => pick(e.target.value)}>
+                {o.archive.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.kind} · {stamp(x.createdAt, o.zone)} · {x.id.slice(-5)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </fieldset>
+      )}
+      <div className="daily-scroll">
+        {q.isError || opts.isError ? (
+          <p role="alert">
+            {q.error?.message ?? 'Summary unavailable.'}{' '}
+            <button type="button" onClick={() => void (o ? q.refetch() : opts.refetch())}>
+              Retry
+            </button>
+          </p>
+        ) : !r ? (
+          <p>{opts.data && !o ? 'No eligible outlets' : 'Preparing summary…'}</p>
+        ) : (
+          <>
+            <strong>
+              {r.property} · {r.outlet} · {r.operator ?? 'All operators'} · {r.currency}
+            </strong>
+            <p>
+              {period(r)} · Issued {stamp(r.issued, r.zone)} · {r.paper}
+            </p>
+            <dl>
+              {[
+                ['Orders', String(r.totals.orders)],
+                ['Cancelled / void', String(r.totals.cancelled)],
+                ...fields(r).map(([k, v]) => [k, money(v)]),
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <p>
+              {r.operator
+                ? 'Your orders and the payments you recorded are counted separately. '
+                : ''}
+              Room postings are separate from receipts. Refunds follow the original capture. Item
+              values and taxes are before bill credits.
+            </p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Items sold</th>
+                  <th>Qty</th>
+                  <th>Line value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.items.map((i) => (
+                  <tr key={i.name}>
+                    <td>{i.name}</td>
+                    <td>{i.qty}</td>
+                    <td>{money(i.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!r.items.length && <p>No items sold for this period.</p>}
+            {detail && (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Order / payment</th>
+                    <th>Time</th>
+                    <th>Status or method</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...r.bills, ...r.receipts].map((c, i) => (
+                    <tr key={i}>
+                      <td>{c.number}</td>
+                      <td>{stamp(c.at, r.zone)}</td>
+                      <td>{'status' in c ? c.status : c.method}</td>
+                      <td>{money(c.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </div>
+      <footer>
+        {notice && <p role="status">{notice}</p>}
+        <label>
+          <input type="checkbox" checked={detail} onChange={(e) => expand(e.target.checked)} />{' '}
+          Include transactions
+        </label>
+        {(['xlsx', 'pdf', 'print'] as const).map((f) => (
+          <button
+            type="button"
+            key={f}
+            className={'ops-button ' + (f === 'print' ? 'is-primary' : '')}
+            disabled={busy || !r || q.isError || q.isFetching}
+            onClick={() => void output(f)}
+          >
+            {f === 'print' ? 'Print daily summary' : f === 'xlsx' ? 'Excel' : 'PDF'}
+          </button>
+        ))}
+      </footer>
+    </dialog>,
+    document.body,
+  );
+}

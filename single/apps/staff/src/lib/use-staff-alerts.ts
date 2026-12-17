@@ -1,3 +1,5 @@
+import { useIncoming } from '../desktop/incoming.js';
+import { useTerminalFeeds, useTerminalReads } from '../desktop/inbox.js';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStaffOrderSound } from './use-staff-order-sound.js';
@@ -15,7 +17,12 @@ import {
   type StaffAlert,
 } from './staff-alerts.js';
 
-export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets: AlertOutlet[]) {
+export function useStaffAlerts(
+  user: StaffIdentity,
+  propertyId: string,
+  outlets: AlertOutlet[],
+  directory = outlets,
+) {
   const sound = useStaffOrderSound(user.id);
   const propertyWide =
     isHotelOwner(user) ||
@@ -84,35 +91,60 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
     .sort()
     .join(',');
   const soundWindow = useRef({ since: 0, ids: new Set<string>() });
+  const lastChime = useRef(0);
   const playOnce = useCallback(
     (id: string) => {
       const { ids } = soundWindow.current;
       if (ids.has(id)) return;
       ids.add(id);
       if (ids.size > 2000) ids.delete(ids.values().next().value!);
+      if (Date.now() - lastChime.current < 750) return;
+      lastChime.current = Date.now();
       sound.play();
     },
     [sound.play],
   );
+  const incoming = useIncoming(user, propertyId, directory, playOnce);
   useEffect(() => {
-    if (!sound.enabled || !kitchenOutletIds) return;
     soundWindow.current = { since: Date.now(), ids: new Set() };
+  }, [user.id, propertyId]);
+  // Muting the chime must never disconnect the visual arrival feed.
+  const listen = incoming.enabled || (sound.enabled && !!kitchenOutletIds);
+  useEffect(() => {
+    if (!listen) return;
     const allowed = new Set(kitchenOutletIds.split(','));
     const socket = connectStaffRealtime();
+    if (incoming.enabled) {
+      const update = () => {
+        void client.invalidateQueries({ queryKey: ['pos-incoming', user.id, propertyId] });
+      };
+      socket.on('orders.incoming', update);
+      socket.on('connect', update);
+    }
     socket.on('order.new', (order: AlertOrder) => {
       if (!order?.id || !order.outletId || !allowed.has(order.outletId)) return;
-      if (propertyWide) playOnce(order.id);
+      if (propertyWide && !incoming.enabled) playOnce(order.id);
       void client.invalidateQueries({ queryKey: ['kds', order.outletId] });
       void client.invalidateQueries({ queryKey: ['dashboard-live', user.id, propertyId] });
     });
     return () => {
       socket.disconnect();
     };
-  }, [sound.enabled, kitchenOutletIds, client, propertyId, user.id, propertyWide, playOnce]);
+  }, [
+    incoming.enabled,
+    listen,
+    kitchenOutletIds,
+    client,
+    propertyId,
+    user.id,
+    propertyWide,
+    playOnce,
+  ]);
   // The same scoped queues cover staff working in polling mode. A newly opened
   // workspace never rings for the backlog, and a socket event wins only once.
   useEffect(() => {
-    if (!sound.enabled || !kitchenOutletIds) return;
+    // On POS, use the guest-only inbox as the sound source for order takers.
+    if (incoming.enabled || !sound.enabled || !kitchenOutletIds) return;
     const allowed = new Set(kitchenOutletIds.split(','));
     const inspect = (order: AlertOrder) => {
       if (
@@ -133,7 +165,16 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
         if (targets[index]?.kind === 'kds') q.data?.forEach(inspect);
       });
     }
-  }, [sound.enabled, kitchenOutletIds, board.data, propertyWide, queues, targets, playOnce]);
+  }, [
+    incoming.enabled,
+    listen,
+    kitchenOutletIds,
+    board.data,
+    propertyWide,
+    queues,
+    targets,
+    playOnce,
+  ]);
   const alerts: StaffAlert[] = [];
   if (propertyWide)
     for (const order of board.data?.activeOrders ?? []) {
@@ -163,7 +204,8 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
         ageSeconds: 0,
         outletId: outlet.id,
       });
-  const sorted = sortStaffAlerts(alerts);
+  const terminal = useTerminalFeeds(user, outlets, propertyWide);
+  const sorted = sortStaffAlerts([...alerts, ...terminal.alerts]);
   const storageKey = `hotelqr.staff.alerts.read.${user.id}.${propertyId}`;
   const [readState, setReadState] = useState({ key: storageKey, ids: readAlertIds(storageKey) });
   const readIds = readState.key === storageKey ? readState.ids : readAlertIds(storageKey);
@@ -184,13 +226,16 @@ export function useStaffAlerts(user: StaffIdentity, propertyId: string, outlets:
       /* Reading alerts remains available when storage is restricted. */
     }
   };
-  const queries = propertyWide && propertyId ? [board] : queues;
+  const { seen, localOnly } = useTerminalReads(user, outlets, sorted, readIds);
+  const queries = [...(propertyWide && propertyId ? [board] : queues), ...terminal.queries];
   return {
     alerts: sorted,
-    canHearOrders: Boolean(kitchenOutletIds),
+    incoming,
+    canHearOrders: incoming.enabled || Boolean(kitchenOutletIds),
     sound,
-    unread: sorted.filter((a) => !readIds.includes(a.id)).length,
-    isRead: (id: string) => readIds.includes(id),
+    localOnly,
+    unread: sorted.filter((a) => !seen.has(a.id)).length,
+    isRead: (id: string) => seen.has(id),
     markRead,
     isLoading: queries.some((q) => q.isPending),
     isError: queries.some((q) => q.isError),

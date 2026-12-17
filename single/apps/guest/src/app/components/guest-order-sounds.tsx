@@ -19,6 +19,8 @@ type Tracked = { id: string; status: string; revision: number };
 type Controls = {
   enabledFor: string | null;
   failed: boolean;
+  prepare: () => void;
+  confirm: (order: Tracked) => void;
   toggle: (order: Tracked) => void;
   observe: (order: Tracked) => void;
 };
@@ -36,7 +38,7 @@ export function GuestOrderSounds({
   language: string;
   children: ReactNode;
 }) {
-  const { enabled, failed, toggle, play } = useOrderChime();
+  const { enabled, failed, toggle, play, start } = useOrderChime();
   const tracked = useRef<Tracked | null>(null);
   const [following, setFollowing] = useState<string | null>(null);
   const [notice, setNotice] = useState<Tracked | null>(null);
@@ -94,6 +96,18 @@ export function GuestOrderSounds({
         enabledFor: enabled ? following : null,
         failed,
         observe,
+        // Unlock audio during the submit gesture. Only a confirmed response
+        // changes the order being followed or makes a sound.
+        prepare() {
+          void start();
+        },
+        confirm(order) {
+          if (tracked.current?.id === order.id) return;
+          setNotice(null);
+          tracked.current = order;
+          setFollowing(order.id);
+          play();
+        },
         toggle(order) {
           setNotice(null);
           if (enabled && following === order.id) {

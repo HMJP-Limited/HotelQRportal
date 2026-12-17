@@ -1,3 +1,9 @@
+import { PosGuide } from '../desktop/guide.js';
+import { TonePicker } from '../desktop/tone-picker.js';
+import { IncomingOrders } from '../desktop/incoming.js';
+import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
+import { DesktopBar } from '../desktop/toolbar.js';
+import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
 import { inApp } from '../lib/mobile.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -46,7 +52,9 @@ import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 type Panel = 'profile' | 'notifications';
 export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
   const { t } = useStaffI18n();
-  const { layout, chooseLayout, compact } = useWorkspaceLayout();
+  const { layout, chooseLayout, compact: compactLayout } = useWorkspaceLayout();
+  const guideButton = useRef<HTMLButtonElement>(null);
+  const compact = !!pos || compactLayout;
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
   const logoSurface = ['slate_operations', 'concierge'].includes(
@@ -127,7 +135,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     (o) =>
       o.propertyId === propertyId && (!visibleScope?.outletId || o.id === visibleScope.outletId),
   );
-  const alerts = useStaffAlerts(user, propertyId, propertyOutlets);
+  const alerts = useStaffAlerts(user, propertyId, propertyOutlets, outlets.data ?? []);
   const name = user.name || t('account.fallback');
   const parts = name.trim().split(/\s+/);
   const initials = (parts[0]?.[0] ?? 'S') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '');
@@ -335,76 +343,99 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>
-      <aside id={sidebarId} className="staff-sidebar">
-        {navigation()}
-      </aside>
-      <dialog
-        className="staff-nav-drawer"
-        ref={drawer}
-        aria-label="Staff navigation"
-        onCancel={() => setDrawerOpen(false)}
-        onClose={() => setDrawerOpen(false)}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) {
-            const r = event.currentTarget.getBoundingClientRect();
-            if (
-              event.clientX < r.left ||
-              event.clientX > r.right ||
-              event.clientY < r.top ||
-              event.clientY > r.bottom
-            )
-              setDrawerOpen(false);
-          }
-        }}
-      >
-        {navigation(true)}
-      </dialog>
+      {!pos && (
+        <>
+          <aside id={sidebarId} className="staff-sidebar">
+            {navigation()}
+          </aside>
+          <dialog
+            className="staff-nav-drawer"
+            ref={drawer}
+            aria-label="Staff navigation"
+            onCancel={() => setDrawerOpen(false)}
+            onClose={() => setDrawerOpen(false)}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) {
+                const r = event.currentTarget.getBoundingClientRect();
+                if (
+                  event.clientX < r.left ||
+                  event.clientX > r.right ||
+                  event.clientY < r.top ||
+                  event.clientY > r.bottom
+                )
+                  setDrawerOpen(false);
+              }
+            }}
+          >
+            {navigation(true)}
+          </dialog>
+        </>
+      )}
       <section className="staff-content">
         <header className="staff-topbar">
-          <div className="staff-topbar__leading">
-            <button
-              type="button"
-              className="staff-shell-icon staff-menu-toggle"
-              ref={mobileTrigger}
-              aria-label="Menu"
-              aria-haspopup="dialog"
-              aria-expanded={drawerOpen}
-              aria-controls="staff-mobile-navigation"
-              onClick={() => {
-                setPanel(null);
-                setDrawerOpen(true);
-              }}
-            >
-              <Menu aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="staff-shell-icon staff-sidebar-toggle"
-              aria-controls={sidebarId}
-              aria-expanded={!sidebarCollapsed}
-              aria-label={sidebarLabel}
-              title={sidebarLabel}
-              onClick={toggleSidebar}
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen aria-hidden="true" />
-              ) : (
-                <PanelLeftClose aria-hidden="true" />
-              )}
-            </button>
-            <div className="staff-topbar__context">
-              <div className="staff-topbar__property">
-                <Building2 aria-hidden="true" />
-                <span title={propertyName}>{propertyName}</span>
-              </div>
-              <div className="staff-topbar__breadcrumb">
-                <span>{visibleScope?.outletName || 'Staff portal'}</span>
-                <ChevronRight aria-hidden="true" />
-                <strong>{currentPage}</strong>
+          {pos ? (
+            <TerminalInfo hotel={propertyName} />
+          ) : (
+            <div className="staff-topbar__leading">
+              <button
+                type="button"
+                className="staff-shell-icon staff-menu-toggle"
+                ref={mobileTrigger}
+                aria-label="Menu"
+                aria-haspopup="dialog"
+                aria-expanded={drawerOpen}
+                aria-controls="staff-mobile-navigation"
+                onClick={() => {
+                  setPanel(null);
+                  setDrawerOpen(true);
+                }}
+              >
+                <Menu aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="staff-shell-icon staff-sidebar-toggle"
+                aria-controls={sidebarId}
+                aria-expanded={!sidebarCollapsed}
+                aria-label={sidebarLabel}
+                title={sidebarLabel}
+                onClick={toggleSidebar}
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose aria-hidden="true" />
+                )}
+              </button>
+              <div className="staff-topbar__context">
+                <div className="staff-topbar__property">
+                  <Building2 aria-hidden="true" />
+                  <span title={propertyName}>{propertyName}</span>
+                </div>
+                <div className="staff-topbar__breadcrumb">
+                  <span>{visibleScope?.outletName || 'Staff portal'}</span>
+                  <ChevronRight aria-hidden="true" />
+                  <strong>{currentPage}</strong>
+                </div>
               </div>
             </div>
-          </div>
+          )}
+          {alerts.incoming.enabled && (
+            <IncomingOrders
+              key={user.id + propertyId}
+              incoming={alerts.incoming}
+              sound={alerts.sound}
+            />
+          )}
           <div className="staff-topbar__actions">
+            {pos && (
+              <PosGuide
+                trigger={guideButton}
+                pages={items.map((item) => item.to)}
+                incoming={alerts.incoming.enabled}
+              />
+            )}
+            {pos && <DesktopBar user={user} />}
             {hasStaffRole(user, 'manager', 'property_admin') && (
               <ReportInbox request={api} hrefBase="/reports" />
             )}
@@ -517,14 +548,19 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                   </div>
                   <div className="staff-profile-locale">
                     <StaffLocaleSelect />
-                    <label className="staff-locale-select">
-                      {t('layout.label')}
-                      <select value={layout} onChange={(event) => chooseLayout(event.target.value)}>
-                        <option value="auto">{t('layout.auto')}</option>
-                        <option value="compact">{t('layout.compact')}</option>
-                        <option value="full">{t('layout.full')}</option>
-                      </select>
-                    </label>
+                    {!pos && (
+                      <label className="staff-locale-select">
+                        {t('layout.label')}
+                        <select
+                          value={layout}
+                          onChange={(event) => chooseLayout(event.target.value)}
+                        >
+                          <option value="auto">{t('layout.auto')}</option>
+                          <option value="compact">{t('layout.compact')}</option>
+                          <option value="full">{t('layout.full')}</option>
+                        </select>
+                      </label>
+                    )}
                   </div>
                   <div className="staff-profile-links">
                     <Link to="/security" onClick={() => setPanel(null)}>
@@ -550,6 +586,11 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       </p>
                     )}
                   </div>
+                  {pos && (
+                    <button className="staff-profile-signout" onClick={() => void pos?.lock()}>
+                      Switch operator · F12
+                    </button>
+                  )}
                   <button
                     className="staff-profile-signout"
                     disabled={signingOut}
@@ -582,12 +623,18 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       >
                         {alerts.sound.preferred ? 'Mute new order sound' : 'Enable new order sound'}
                       </button>
+                      {pos && alerts.sound.preferred && <TonePicker sound={alerts.sound} />}
                       {alerts.sound.failed && (
                         <small role="status">
                           Sound could not start. Check this browser’s audio settings and try again.
                         </small>
                       )}
                     </div>
+                  )}
+                  {alerts.localOnly && (
+                    <p className="staff-alert-notice" role="status">
+                      Read status is saved on this computer. Sync will retry automatically.
+                    </p>
                   )}
                   <div className="staff-alert-toolbar">
                     <span>{alerts.unread} unread</span>
@@ -694,6 +741,14 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           {children}
         </div>
       </section>
+      {pos && (
+        <TerminalDock
+          openGuide={() => guideButton.current?.click()}
+          key={user.id + propertyId}
+          user={user}
+          propertyId={propertyId}
+        />
+      )}
       {inApp() && (
         <MobileDock
           user={user}

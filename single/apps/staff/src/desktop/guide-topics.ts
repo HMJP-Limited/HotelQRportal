@@ -1,0 +1,518 @@
+import {
+  BadgeCheck,
+  Banknote,
+  BellRing,
+  BookOpen,
+  ClipboardCheck,
+  CreditCard,
+  HandCoins,
+  History,
+  Keyboard,
+  Landmark,
+  LockKeyhole,
+  MonitorCheck,
+  PackageCheck,
+  Printer,
+  ReceiptText,
+  ShoppingBasket,
+  Table2,
+  WifiOff,
+  type LucideIcon,
+} from 'lucide-react';
+import type { StaffPage } from '../lib/staff-navigation.js';
+
+export interface Topic {
+  title: string;
+  icon: LucideIcon;
+  key?: string;
+  keywords?: string;
+  steps: [string, string][];
+  tip: string;
+}
+
+const signIn: Topic[] = [
+  {
+    title: 'Sign in to the POS',
+    icon: LockKeyhole,
+    keywords: 'login password MFA passkey badge PIN',
+    steps: [
+      [
+        'Use your own account',
+        'Enter your work email and password. If offered, you can also use your registered passkey or staff badge and PIN.',
+      ],
+      [
+        'Complete verification',
+        'Follow the security prompt for your account. For browser sign-in, return to HotelQR POS when prompted.',
+      ],
+      [
+        'Check the workspace',
+        'Confirm your name and hotel before starting. Open Guide again after sign-in for instructions for your role.',
+      ],
+    ],
+    tip: 'Never share a password or verification code. Ask your manager for help if your invitation has expired.',
+  },
+  {
+    title: 'Terminal approval',
+    icon: MonitorCheck,
+    keywords: 'new computer device access blocked',
+    steps: [
+      [
+        'Start a sign-in',
+        'A new computer may need approval. If you see an approval message, note the computer name and contact the hotel owner.',
+      ],
+      [
+        'Confirm the computer',
+        'The owner checks the device under QR Admin → POS Terminals and approves the correct outlet and receipt printer.',
+      ],
+      [
+        'Sign in again',
+        'If this till is restricted to one outlet, your account must be assigned only to that outlet. Ask the owner to check Roles & scope.',
+      ],
+    ],
+    tip: 'Approval is for the computer. Every operator still signs in with their own account.',
+  },
+];
+
+export function guideTopics(pages?: readonly StaffPage[], incoming = false): Topic[] {
+  if (!pages) return signIn;
+  const topics: Topic[] = [];
+  const orders = pages.includes('/assisted-orders'),
+    cashier = pages.includes('/assisted-orders/cashier');
+  const first: Topic = {
+    title: 'Start your shift',
+    icon: BookOpen,
+    keywords: 'home overview workspace access login guide',
+    steps: [
+      [
+        'Check your station',
+        'Confirm the hotel, terminal name and your own profile at the top. Check that the POS is online.',
+      ],
+      [
+        'Choose a workspace',
+        'Use the bottom bar or open More (F10) to search your available workspaces. Check the service outlet before working on an order.',
+      ],
+      cashier
+        ? [
+            'Open your till',
+            'Choose Till (F6), select the outlet and enter your counted opening float. If the business day is closed, contact Finance.',
+          ]
+        : orders
+          ? [
+              'Take your first order',
+              'Choose Order (F3) for a new guest order. Confirm the table, room or pickup location before adding items.',
+            ]
+          : [
+              'Review the queue',
+              'Open your assigned workspace, check the selected outlet or property and refresh before acting on outstanding work.',
+            ],
+    ],
+    tip: 'Missing a workspace or outlet? Ask the owner to check Staff Management → Roles & scope in QR Admin. Sign in again after a change.',
+  };
+  topics.push(first);
+  if (orders)
+    topics.push(
+      {
+        title: 'Place an order',
+        icon: ShoppingBasket,
+        key: 'F3',
+        keywords: 'menu food add search F2 F8 cart items notes',
+        steps: [
+          [
+            'Choose the destination',
+            'Open Order and check the service outlet. Select a table, room or pickup under Current order.',
+          ],
+          [
+            'Add items',
+            'Press F2 to search or browse categories. Select a product, adjust quantities and use the pencil to add instructions.',
+          ],
+          [
+            'Review with the guest',
+            'Select an available payment method. Press F8 to review the items, destination, VAT, service charge and total.',
+          ],
+          [
+            'Place once',
+            'Choose Place order. Wait for the order number before starting another order.',
+          ],
+        ],
+        tip: 'Selecting a payment method tells the cashier how the guest intends to pay. Payment still needs to be recorded.',
+      },
+      {
+        title: 'Hold and resume',
+        icon: ClipboardCheck,
+        keywords: 'saved draft pause recover',
+        steps: [
+          [
+            'Pause an order',
+            'Choose Hold beside Current order to keep an unfinished basket on this computer.',
+          ],
+          [
+            'Find your draft',
+            'Return to the same outlet and open Saved. Hold any current basket first, then choose Resume on the correct draft.',
+          ],
+          [
+            'Check before sending',
+            'Recheck items, quantities, destination and payment method before reviewing the order.',
+          ],
+        ],
+        tip: 'A held order has not been sent to the kitchen. Use My orders for orders you have already placed.',
+      },
+      {
+        title: 'Table checks',
+        icon: Table2,
+        key: 'F4',
+        steps: [
+          ['Locate the table', 'Open Tables and select the correct outlet and table.'],
+          [
+            'Review the rounds',
+            'Check the order numbers and items in each round with the guest. Compare outstanding and settled amounts.',
+          ],
+          [
+            'Confirm the balance',
+            'Use the outstanding amount when requesting payment. Give the relevant order numbers to the outlet cashier.',
+          ],
+        ],
+        tip: 'Check the table and outlet together. Different outlets can have tables with the same number.',
+      },
+    );
+  if (incoming)
+    topics.push(
+      {
+        title: 'Incoming orders',
+        icon: BellRing,
+        key: 'F9',
+        keywords: 'QR code alerts notifications sound volume tone',
+        steps: [
+          [
+            'Review new tickets',
+            'Open Incoming orders. Match the outlet, table or room and order number before responding.',
+          ],
+          [
+            'Print or acknowledge',
+            'Print sends a copy to the configured printer. Choose Mark seen separately once you have reviewed the order.',
+          ],
+          [
+            'Set your alert',
+            'Choose Enable sound, select a tone and set the volume. Use Test sound and check the Windows speaker volume.',
+          ],
+        ],
+        tip: 'Mark seen acknowledges the alert. It does not collect payment or change the kitchen status.',
+      },
+      {
+        title: 'My orders',
+        icon: History,
+        key: 'F7',
+        keywords: 'past today reprint history all dates',
+        steps: [
+          [
+            'Find a sale',
+            'Open My orders to see orders you placed today. Pick a date or All dates for earlier sales.',
+          ],
+          [
+            'Check the details',
+            'Search for the order number. Select the matching order and confirm the outlet, destination and amount due.',
+          ],
+          cashier
+            ? [
+                'Act on the order',
+                'Choose Print bill or receipt, or Record payment for an eligible unpaid order at an outlet where you have Cashier access.',
+              ]
+            : [
+                'Print or request payment',
+                'Choose Print bill or receipt. Ask the outlet cashier to record any outstanding payment.',
+              ],
+        ],
+        tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders only lists sales you entered.',
+      },
+    );
+  if (pages.includes('/finance'))
+    topics.push({
+      title: 'Open a business day',
+      icon: Landmark,
+      keywords: 'finance outlet cash opening',
+      steps: [
+        [
+          'Go to Finance',
+          'Pick the correct property and outlet. Check whether a business day is already open.',
+        ],
+        [
+          'Open the day',
+          'If authorised, select Open business day, review the date and opening details and confirm.',
+        ],
+        [
+          'Check collection mode',
+          'Confirm the outlet uses cashier tills before asking the cashier to open a shift.',
+        ],
+      ],
+      tip: 'If an earlier day is still open, check with the shift manager before closing it.',
+    });
+  if (cashier)
+    topics.push(
+      {
+        title: 'Open the till',
+        icon: ReceiptText,
+        key: 'F6',
+        keywords: 'cashier payments business day register',
+        steps: [
+          [
+            'Select the outlet',
+            'Open Till and check Service outlet. On smaller screens choose Cash till.',
+          ],
+          [
+            'Check the business day',
+            'If it is closed, ask Finance to open the outlet business day. If a shift is already open, confirm who owns it before continuing.',
+          ],
+          [
+            'Count the float',
+            'Enter the till name and actual opening float. Choose Open till and verify the register.',
+          ],
+        ],
+        tip: 'Cashier access is outlet-specific. A role change requires a fresh sign-in.',
+      },
+      {
+        title: 'Collect cash',
+        icon: Banknote,
+        keywords: 'cash payment change split partial tender',
+        steps: [
+          [
+            'Find the bill',
+            'In Till (F6), use Find a cash bill. Select the correct order and check the amount due.',
+          ],
+          [
+            'Count the money',
+            'Set Apply to bill to the amount being paid, including for a partial payment. Enter the actual cash handed over in Cash received.',
+          ],
+          [
+            'Record collection',
+            'Choose Record collection once. Wait for confirmation, return the displayed change and check the receipt.',
+          ],
+          [
+            'Check the balance',
+            'For a partial payment, confirm the remaining amount before collecting again.',
+          ],
+        ],
+        tip: 'If the response is interrupted, check the last collection and balance before retrying. Never collect twice because a receipt did not print.',
+      },
+    );
+  if (cashier)
+    topics.push({
+      title: 'Daily summary',
+      icon: ClipboardCheck,
+      keywords: 'print X Z report day cash Excel PDF',
+      steps: [
+        [
+          'Review the day',
+          'Choose Daily summary from Home, My orders or Till. Select the outlet and dates. My activity counts your sales separately from payments you took.',
+        ],
+        [
+          'Check a shift',
+          'My current shift shows your drawer total. An interim X report leaves the till open.',
+        ],
+        [
+          'Print or save',
+          'Choose Include transactions if needed, then Print daily summary, PDF or Excel. Store financial exports securely.',
+        ],
+        [
+          'Finish',
+          'Count and close the till to save a final Z report. Print it before locking, or find it again in Final reports.',
+        ],
+      ],
+      tip: 'The owner can schedule automatic opening under Payment Settings → Business days. Previous days require manual reconciliation.',
+    });
+  if (cashier)
+    for (const transfer of [true, false])
+      topics.push({
+        title: transfer ? 'Bank transfer' : 'POS terminal payment',
+        icon: transfer ? Landmark : CreditCard,
+        keywords:
+          'manual payment transaction reference verify ' + (transfer ? 'credit' : 'card machine'),
+        steps: [
+          [
+            'Look up the order',
+            'In Till (F6), open POS & transfer if shown. Search by order number and choose Review payment.',
+          ],
+          transfer
+            ? [
+                'Verify the bank credit',
+                'Confirm the credit in the hotel’s bank records. Match the amount and reference to this order. A guest screenshot alone is insufficient.',
+              ]
+            : [
+                'Verify the terminal slip',
+                'Check that the physical POS terminal approved the transaction. Match the amount and use the transaction reference on the slip.',
+              ],
+          [
+            'Record the payment',
+            'Enter the exact amount received and transaction reference. Choose Confirm verified payment once.',
+          ],
+          [
+            'Check confirmation',
+            'Verify that the order has cleared from outstanding payments and check the receipt.',
+          ],
+        ],
+        tip: transfer
+          ? 'If the transfer is pending or the amount differs, leave it unconfirmed and contact the supervisor.'
+          : 'This records a payment already taken on the card terminal. Never enter the card number or PIN in the POS app.',
+      });
+  if (pages.includes('/kds'))
+    topics.push({
+      title: 'Kitchen and bar',
+      icon: ClipboardCheck,
+      keywords: 'prep tickets ready station',
+      steps: [
+        [
+          'Choose your station',
+          'Open the kitchen or bar workspace. Check the outlet and station filters.',
+        ],
+        [
+          'Review the ticket',
+          'Match the order number, quantities and special instructions. Clarify any allergy concern before preparation.',
+        ],
+        [
+          'Update progress',
+          'Accept the ticket and update its preparation stage. Mark it ready only when the items are ready for handoff.',
+        ],
+      ],
+      tip: 'If a ticket seems missing, check the station and stage filters before preparing another copy.',
+    });
+  if (pages.includes('/runner'))
+    topics.push({
+      title: 'Deliver an order',
+      icon: PackageCheck,
+      keywords: 'runner delivery guest requests handoff',
+      steps: [
+        [
+          'Choose a delivery',
+          'Open Delivery or Runner and select the outlet. Check available deliveries and claim the correct order.',
+        ],
+        [
+          'Check the destination',
+          'Match the order number, items and table or room before leaving the station.',
+        ],
+        [
+          'Complete the handoff',
+          'Follow the delivery prompts and confirm completion after handing over the order. Report any issue to the shift lead.',
+        ],
+      ],
+      tip: 'Check Guest requests separately for service requests at this outlet.',
+    });
+  topics.push(
+    {
+      title: 'Receipt printing',
+      icon: Printer,
+      keywords: 'paper reprint Xprinter printer Windows',
+      steps: [
+        [
+          'Check the printer',
+          'Open POS terminal using the monitor settings icon. Check the receipt printer name and Installed printers.',
+        ],
+        [
+          'Check the output',
+          'Look at the paper, power and Windows print queue. Review My recent print jobs for a submitted job.',
+        ],
+        [
+          'Reprint carefully',
+          'Use Print bill or receipt when available. Confirm the order number and supply a reason if asked to reprint.',
+        ],
+      ],
+      tip: 'If the queue name is wrong, ask the owner to update QR Admin → POS Terminals. A submitted job still needs a paper check.',
+    },
+    {
+      title: 'Connection issues',
+      icon: WifiOff,
+      keywords: 'offline network error retry failed',
+      steps: [
+        [
+          'Check the connection',
+          'Look for Online in the top bar. Check the network and ask the shift lead for help if the connection stays down.',
+        ],
+        [
+          'Protect unfinished work',
+          orders
+            ? 'Hold an unsent order if available. If you queued a cash order, check its status after reconnecting before placing another.'
+            : 'Keep the order number and check the latest status once the connection returns.',
+        ],
+        [
+          'Verify before retrying',
+          'Refresh and check the order or payment status. Ask a supervisor to resolve uncertain transactions.',
+        ],
+      ],
+      tip: 'A queued order may still be waiting to reach the outlet. Confirm it has arrived before promising a preparation time.',
+    },
+  );
+  if (cashier)
+    topics.push({
+      title: 'Close the till',
+      icon: HandCoins,
+      keywords: 'shift closeout count balance variance drawer',
+      steps: [
+        [
+          'Review pending work',
+          'Check outstanding bills and unresolved payments with the next operator or supervisor.',
+        ],
+        [
+          'Count your drawer',
+          'In Till (F6), open Close this till. Enter the actual Counted drawer cash.',
+        ],
+        [
+          'Finish the shift',
+          'Choose Submit count and close. Check the reported variance and report discrepancies to your supervisor.',
+        ],
+      ],
+      tip: 'Closing a till ends your shift. Finance manages the outlet business day separately.',
+    });
+  topics.push({
+    title: 'Lock or sign out',
+    icon: BadgeCheck,
+    keywords: 'handover switch account logout security',
+    steps: [
+      [
+        'Finish your work',
+        'Check outstanding tasks and hand over any issues. Complete any required shift closeout.',
+      ],
+      [
+        'Secure the computer',
+        'Press F12 or use the padlock to lock the POS. Switch operator in the profile menu also returns to secure sign-in. Use your profile menu to sign out at the end of your shift.',
+      ],
+      [
+        'Switch operators',
+        'Wait for the sign-in screen. The next operator must sign in with their own account.',
+      ],
+    ],
+    tip: 'Never leave a shared computer signed in and unattended.',
+  });
+  topics.push({
+    title: 'Keyboard shortcuts',
+    icon: Keyboard,
+    keywords: 'hotkeys function keys',
+    steps: [
+      [
+        'F12 · Lock',
+        'Lock before stepping away. Sign back in with your account or, if enabled, your badge and PIN.',
+      ],
+      ['F1 · Guide', 'Open these instructions. Escape closes the guide.'],
+      ...(orders
+        ? ([
+            [
+              'F2 · Search   /   F3 · Order',
+              'Search the menu in Order, or open the order workspace.',
+            ],
+            [
+              'F4 · Tables   /   F8 · Review',
+              'View table checks or review the current order before placing it.',
+            ],
+          ] as [string, string][])
+        : []),
+      ...(cashier ? ([['F6 · Till', 'Open Cashier & payments.']] as [string, string][]) : []),
+      ...(incoming
+        ? ([
+            ['F7 · My orders   /   F9 · Incoming', 'Review your sales or check new guest orders.'],
+          ] as [string, string][])
+        : []),
+      [
+        'F10 · More   /   F11 · Full screen',
+        'Find a workspace or toggle full screen. F11 also exits kiosk mode.',
+      ],
+    ],
+    tip: 'On some keyboards, hold Fn while pressing a function key.',
+  });
+  return topics;
+}

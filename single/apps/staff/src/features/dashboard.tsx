@@ -1,3 +1,6 @@
+import { SummaryButton } from '../desktop/daily-summary.js';
+import { MyStats } from '../desktop/my-stats.js';
+import { pos } from '../desktop/bridge.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -212,7 +215,9 @@ export function DashboardPage() {
     setFilter(value);
     setLimit(12);
   };
+  const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
+    refreshStats((n) => n + 1);
     void outlets.refetch();
     if (admin) void properties.refetch();
     if (canReadLive) void board.refetch();
@@ -309,6 +314,7 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="dashboard-header-actions">
+          <SummaryButton />
           {quickOutletFilters && canReadLive && (
             <Link
               className="staff-primary overview-service-link"
@@ -359,6 +365,14 @@ export function DashboardPage() {
           </button>
         </div>
       </header>
+      {pos && !pos.practice && user && propertyId && (
+        <MyStats
+          key={propertyId + user.id}
+          user={user}
+          propertyId={propertyId}
+          refresh={statsRefresh}
+        />
+      )}
       {(outlets.isError || (admin && properties.isError) || board.isError) && (
         <p className="form-error" role="alert">
           Some service information could not be refreshed.{' '}

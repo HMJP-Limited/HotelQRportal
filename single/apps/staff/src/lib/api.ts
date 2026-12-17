@@ -179,7 +179,10 @@ export async function fetchPrintPdf(path: string) {
   if (!response.headers.get('content-type')?.startsWith('application/pdf')) {
     throw new Error('The printable document is unavailable. Try again.');
   }
-  return response.blob();
+  const name = response.headers
+    .get('content-disposition')
+    ?.match(/filename="([a-z0-9._-]+)\.pdf"/i)?.[1];
+  return { blob: await response.blob(), name };
 }
 
 export async function fetchStaffBlob(path: string) {

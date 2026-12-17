@@ -81,7 +81,7 @@ export function MobileSessions({
   return (
     <AccessPage
       section={desktop ? 'access/terminals' : 'access/mobile'}
-      title={desktop ? 'POS Terminals' : 'Staff mobile'}
+      title={desktop ? 'POS Terminals' : 'Staff Mobile'}
       navigate={navigate}
       description={
         desktop
@@ -269,6 +269,8 @@ type Terminal = {
   outletId: string;
   start: string;
   cash: boolean;
+  idleLock?: boolean;
+  shiftHours?: number;
   station?: string;
   channel?: string;
 };
@@ -400,9 +402,36 @@ function TerminalForm({
           to the kitchen display.
         </small>
         <label>
+          Security &amp; sessions
+          <select
+            value={draft.idleLock ? 'portal' : 'shift'}
+            onChange={(e) => set({ ...draft, idleLock: e.target.value === 'portal' })}
+          >
+            <option value="shift">Manual lock during shift</option>
+            <option value="portal">Use staff portal idle and login limits</option>
+          </select>
+        </label>
+        {!draft.idleLock && (
+          <label>
+            Maximum shift session (hours)
+            <input
+              type="number"
+              min={1}
+              max={24}
+              required
+              value={draft.shiftHours ?? 24}
+              onChange={(e) => set({ ...draft, shiftHours: Number(e.target.value) })}
+            />
+          </label>
+        )}
+        <small>
+          Manual lock keeps this approved Windows till signed in during quiet periods. Press F12
+          before leaving it. Each operator signs in separately. Changes end current sessions.
+        </small>
+        <label>
           Windows receipt printer
           <input
-            placeholder="Leave blank to choose at print time"
+            placeholder="Default: Xprinter XP-80"
             maxLength={220}
             value={draft.printer}
             onChange={(e) => set({ ...draft, printer: e.target.value })}

@@ -33,8 +33,12 @@ const ReceiptPdfPreview = lazy(() =>
 );
 const designName = (id: ReceiptDesign) => RECEIPT_DESIGNS.find((design) => design.id === id)!.name;
 const equal = (a: ReceiptPrintValues, b: ReceiptPrintValues) =>
-  a.design === b.design && a.paper === b.paper && a.thermalMarginMm === b.thermalMarginMm;
+  (a.registration ?? '') === (b.registration ?? '') &&
+  a.design === b.design &&
+  a.paper === b.paper &&
+  a.thermalMarginMm === b.thermalMarginMm;
 const values = (settings: ReceiptPrintValues): ReceiptPrintValues => ({
+  registration: settings.registration ?? '',
   design: settings.design,
   paper: settings.paper,
   thermalMarginMm: settings.thermalMarginMm,
@@ -302,6 +306,22 @@ export function ReceiptPrintingPage({
           )}
           <div className="receipt-studio__workspace">
             <div className="receipt-studio__controls">
+              <section className="receipt-studio__panel">
+                <label style={{ display: 'grid', gap: 8 }}>
+                  Business registration number
+                  <input
+                    maxLength={64}
+                    disabled={save.isPending}
+                    value={selected.registration ?? ''}
+                    onChange={(event) => change({ registration: event.target.value })}
+                    placeholder="RC or BN number"
+                  />
+                </label>
+                <p>
+                  Required for VAT invoices. Set your registered address in branding and supplier
+                  TIN in FIRS eInvoicing.
+                </p>
+              </section>
               <section className="receipt-studio__panel">
                 <header className="receipt-studio__section-heading">
                   <span className="receipt-studio__step">01</span>

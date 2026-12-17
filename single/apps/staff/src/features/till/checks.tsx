@@ -1,4 +1,5 @@
-import { PrintOrder } from '../assisted-orders/print-order.js';
+import { pos } from '../../desktop/bridge.js';
+import { PrintOrder, PrintLookup } from '../assisted-orders/print-order.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -6,6 +7,8 @@ import { currentUser } from '../../lib/auth.js';
 type Check = {
   id: string;
   tableId: string;
+  hotel: string;
+  outlet: string;
   openedAt: string;
   rounds: {
     id: string;
@@ -13,8 +16,20 @@ type Check = {
     status: string;
     paymentMethod: string;
     totalMinor: number;
+    vat: string;
+    taxMinor: number;
+    serviceChargeMinor: number;
+    tipMinor: number | null;
+    creditMinor: number;
     dueMinor: number;
-    lines: { id: string; quantity: number; name: string; amountMinor: number }[];
+    lines: {
+      id: string;
+      quantity: number;
+      name: string;
+      amountMinor: number;
+      unitMinor: number;
+      modifiers: string[];
+    }[];
   }[];
 };
 export function TableChecks({
@@ -64,84 +79,174 @@ export function TableChecks({
     }
   }
   return (
-    <section className="assisted-panel">
-      <h2>Table checks</h2>
-      <label>
-        Table
-        <select
-          value={table}
-          onChange={(e) => {
-            select(e.target.value);
-            say('');
-          }}
-        >
-          <option value="">Select a table</option>
-          {tables.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-              {query.data?.some((c) => c.tableId === t.id) ? ' · open' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
-      {query.isError && <p role="alert">Could not load open checks.</p>}
-      {notice && <p role="status">{notice}</p>}
-      {current && (
-        <article className="dining-check-print">
-          <h3>Table {tables.find((t) => t.id === table)?.label} · Guest bill</h3>
-          {current.rounds.length === 0 && <p>Awaiting the first round.</p>}
-          {current.rounds.map((r) => (
-            <div key={r.id}>
-              <h4>
-                {r.number} · {r.status.replaceAll('_', ' ')}
-              </h4>
-              <ul>
-                {r.lines.map((l) => (
-                  <li key={l.id}>
-                    <span>
-                      {l.quantity} × {l.name}
-                    </span>
-                    <span>{money(l.amountMinor)}</span>
-                  </li>
-                ))}
-              </ul>
-              <p>
-                Round total {money(r.totalMinor)} · Outstanding {money(r.dueMinor)}
-              </p>
-              <PrintOrder outletId={outletId} reference={r.id} />
-            </div>
-          ))}
-          <strong>Balance due {money(due)}</strong>
-        </article>
+    <section className={pos ? 'assisted-panel pos-tables' : 'assisted-panel'}>
+      {pos && (
+        <div className="pos-table-grid">
+          {tables.map((t) => {
+            const opened = query.data?.find((c) => c.tableId === t.id);
+            const outstanding = opened?.rounds.reduce((sum, r) => sum + r.dueMinor, 0);
+            return (
+              <button
+                className="ops-button"
+                type="button"
+                key={t.id}
+                aria-pressed={t.id === table}
+                data-open={!!opened}
+                onClick={() => {
+                  select(t.id);
+                  say('');
+                }}
+              >
+                <strong>Table {t.label}</strong>
+                <small>
+                  {query.isError
+                    ? 'Unavailable'
+                    : !query.data
+                      ? 'Checking…'
+                      : !opened
+                        ? 'No open check'
+                        : outstanding
+                          ? money(outstanding)
+                          : 'Open · no balance'}
+                </small>
+              </button>
+            );
+          })}
+          {!tables.length && <p>No tables assigned to this outlet.</p>}
+        </div>
       )}
-      {canSettle &&
-        current &&
-        current.rounds.some((r) => r.dueMinor > 0 && r.paymentMethod === 'cash_on_delivery') &&
-        (card || rooms.length > 0) && (
-          <CheckPayment
-            key={current.id}
-            check={current}
-            base={base}
-            currency={currency}
-            rooms={rooms}
-            card={card}
-            transfer={transfer}
-            refresh={() => query.refetch()}
-          />
-        )}
-      <div>
+      <div
+        className={pos ? 'pos-check-panel' : undefined}
+        style={!pos ? { display: 'contents' } : undefined}
+      >
+        <h2>Table checks</h2>
+        <details>
+          <summary className="ops-button">Print order documents</summary>
+          <PrintLookup key={outletId} outletId={outletId} />
+        </details>
+        <label>
+          Table
+          <select
+            value={table}
+            onChange={(e) => {
+              select(e.target.value);
+              say('');
+            }}
+          >
+            <option value="">Select a table</option>
+            {tables.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+                {query.data?.some((c) => c.tableId === t.id) ? ' · open' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {query.isError && <p role="alert">Could not load open checks.</p>}
+        {notice && <p role="status">{notice}</p>}
         {current && (
-          <button className="ops-button" onClick={() => window.print()}>
-            Print guest bill
+          <article className="dining-check-print">
+            <h3>{current.hotel} · Guest check</h3>
+            <strong>
+              {current.outlet} (Table{' '}
+              {tables.find((t) => t.id === table)?.label.replace(/^table\s+/i, '')})
+            </strong>
+            {current.rounds.length === 0 && <p>Awaiting the first round.</p>}
+            {current.rounds.map((r) => (
+              <div key={r.id}>
+                <h4>{r.number}</h4>
+                <ul>
+                  {r.lines.map((l) => (
+                    <li key={l.id}>
+                      <span>
+                        {l.quantity} × {l.name}
+                        {l.quantity > 1 && l.unitMinor != null && (
+                          <small> @ {money(l.unitMinor)}</small>
+                        )}
+                        {l.modifiers?.map((mod, i) => (
+                          <small key={i} style={{ display: 'block' }}>
+                            + {mod}
+                          </small>
+                        ))}
+                      </span>
+                      <span>{money(l.amountMinor)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {r.creditMinor > 0 && <small>Adjustment −{money(r.creditMinor)}</small>}
+                {r.serviceChargeMinor > 0 && (
+                  <small>Service charge {money(r.serviceChargeMinor)}</small>
+                )}
+                {!!r.tipMinor && <small>Gratuity {money(r.tipMinor)}</small>}
+                {r.taxMinor > 0 && (
+                  <small>
+                    {r.vat} {money(r.taxMinor)}
+                  </small>
+                )}
+                {current.rounds.length > 1 && (
+                  <p>
+                    Round total {money(r.totalMinor)}
+                    {r.dueMinor > 0 ? ' · Outstanding ' + money(r.dueMinor) : ''}
+                  </p>
+                )}
+                <PrintOrder outletId={outletId} reference={r.id} />
+              </div>
+            ))}
+            {current.rounds.length > 0 && (
+              <>
+                <strong>
+                  TOTAL {money(current.rounds.reduce((sum, r) => sum + r.totalMinor, 0))}
+                </strong>
+                <strong>{due > 0 ? 'Balance outstanding ' + money(due) : 'Paid'}</strong>
+                <small>Thank you for choosing us.</small>
+              </>
+            )}
+          </article>
+        )}
+        {canSettle &&
+          current &&
+          current.rounds.some((r) => r.dueMinor > 0 && r.paymentMethod === 'cash_on_delivery') &&
+          (card || rooms.length > 0) && (
+            <CheckPayment
+              key={current.id}
+              check={current}
+              base={base}
+              currency={currency}
+              rooms={rooms}
+              card={card}
+              transfer={transfer}
+              refresh={() => query.refetch()}
+            />
+          )}
+        <div>
+          {current && (
+            <button
+              className="ops-button"
+              disabled={busy}
+              onClick={async () => {
+                if (!pos) return window.print();
+                working(true);
+                say('');
+                try {
+                  say(await pos.tableBill());
+                } catch {
+                  say('Bill not confirmed. Check the receipt printer before retrying.');
+                } finally {
+                  working(false);
+                }
+              }}
+            >
+              Print guest check
+            </button>
+          )}{' '}
+          <button
+            className="ops-button"
+            disabled={!table || !query.isSuccess || busy || due > 0}
+            onClick={() => void submit()}
+          >
+            {current ? 'Close settled check' : 'Open table check'}
           </button>
-        )}{' '}
-        <button
-          className="ops-button"
-          disabled={!table || !query.isSuccess || busy || due > 0}
-          onClick={() => void submit()}
-        >
-          {current ? 'Close settled check' : 'Open table check'}
-        </button>
+        </div>
       </div>
     </section>
   );

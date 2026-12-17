@@ -1,0 +1,399 @@
+import { SummaryButton } from './daily-summary.js';
+import { useNavigate } from '@tanstack/react-router';
+import { methodNames, type Method } from '../features/assisted-orders/payment-result.js';
+import type { StaffIdentity } from '../lib/auth.js';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useMutation } from '@tanstack/react-query';
+import { OrderStatusSchema } from '@hotelqr/contracts';
+import {
+  History,
+  ChevronLeft,
+  ChevronRight,
+  Printer,
+  RefreshCw,
+  X,
+  ReceiptText,
+} from 'lucide-react';
+import { api, ApiError } from '../lib/api.js';
+import { printPosOrder } from '../features/assisted-orders/order-document.js';
+import './my-orders.css';
+
+type Order = {
+  id: string;
+  number: string;
+  outletId: string;
+  table: string | null;
+  room: string | null;
+  placedAt: string;
+  status: string;
+  dueMinor: number;
+  paymentMethod: string;
+  currency: string;
+  totalMinor: number;
+  subtotalMinor: number;
+  serviceChargeMinor: number;
+  taxMinor: number;
+  tipMinor: number | null;
+  items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
+};
+type Results = {
+  outlets: { id: string; name: string }[];
+  orders: Order[];
+  total: number;
+  pageSize: number;
+  timeZone: string;
+  today: string;
+};
+function label(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ');
+}
+function place(o: Order) {
+  if (o.table) return /^table\b/i.test(o.table) ? o.table : 'Table ' + o.table;
+  if (o.room) return /^room\b/i.test(o.room) ? o.room : 'Room ' + o.room;
+  return 'Pickup';
+}
+function price(o: Order, amount = o.totalMinor) {
+  return new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
+    amount / 100,
+  );
+}
+export function MyOrders({
+  propertyId,
+  user,
+  close,
+}: {
+  propertyId: string;
+  user: StaffIdentity;
+  close: () => void;
+}) {
+  const userId = user.id;
+  const navigate = useNavigate();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [selected, select] = useState('');
+  const [page, setPage] = useState(1);
+  const [day, setDay] = useState('today');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [outlet, setOutlet] = useState('');
+  const [status, setStatus] = useState('');
+  const [catalog, setCatalog] = useState<Results['outlets']>([]);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  function reset() {
+    select('');
+    setPage(1);
+  }
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search.trim() !== query) {
+        setQuery(search.trim());
+        reset();
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+  const params = new URLSearchParams({ day, page: String(page) });
+  if (query) params.set('q', query);
+  if (outlet) params.set('outletId', outlet);
+  if (status) params.set('status', status);
+  const key = params.toString();
+  const result = useQuery({
+    queryKey: ['personal-orders', userId, propertyId, key],
+    queryFn: ({ signal }) =>
+      api<Results>(
+        '/api/v1/staff/assisted-orders/history/' + encodeURIComponent(propertyId) + '?' + key,
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) },
+      ),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 60000,
+  });
+  const data = result.isError ? undefined : result.data;
+  useEffect(() => {
+    if (!data) return;
+    setCatalog(data.outlets);
+    if (page > 1 && !data.orders.length)
+      setPage(Math.max(1, Math.ceil(data.total / data.pageSize)));
+  }, [data, page]);
+  useEffect(() => {
+    list.current?.scrollTo(0, 0);
+  }, [key]);
+  const order = data?.orders.find((o) => o.id === selected) ?? data?.orders[0];
+  const print = useMutation({
+    mutationFn: (o: Order) => printPosOrder(o.outletId, o.id),
+    retry: false,
+  });
+  const format = new Intl.DateTimeFormat('en-GB', {
+    timeZone: data?.timeZone,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const outletName = (o: Order) => data?.outlets.find((a) => a.id === o.outletId)?.name ?? 'Outlet';
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
+  const collect =
+    order &&
+    order.dueMinor > 0 &&
+    ['cash_on_delivery', 'manual_pos', 'manual_transfer'].includes(order.paymentMethod);
+  const cashier =
+    order &&
+    user.roles.some(
+      (r) =>
+        r.role === 'cashier' &&
+        r.propertyId === propertyId &&
+        (!r.outletId || r.outletId === order.outletId),
+    );
+  const specific = day !== 'all' && day !== 'today';
+  return (
+    <dialog ref={dialog} className="pos-history" aria-labelledby="history-title" onClose={close}>
+      <header>
+        <History size={25} />
+        <div>
+          <h2 id="history-title">My orders</h2>
+          <small>Orders you placed{data ? ' · ' + data.timeZone : ''}</small>
+        </div>
+        <SummaryButton />
+        <div className="history-days">
+          {['today', 'all'].map((d) => (
+            <button
+              key={d}
+              aria-pressed={day === d}
+              onClick={() => {
+                setDay(d);
+                reset();
+              }}
+            >
+              {d === 'all' ? 'All dates' : 'Today'}
+            </button>
+          ))}
+        </div>
+        <input
+          type="date"
+          aria-label="Specific order date"
+          value={specific ? day : ''}
+          onChange={(e) => {
+            setDay(e.target.value || 'today');
+            reset();
+          }}
+        />
+        <button
+          aria-label="Refresh my orders"
+          disabled={result.isFetching}
+          onClick={() => void result.refetch()}
+        >
+          <RefreshCw size={17} />
+        </button>
+        <button aria-label="Close my orders" onClick={() => dialog.current?.close()}>
+          <X size={20} />
+        </button>
+      </header>
+      <div className="history-filters">
+        <input
+          type="search"
+          aria-label="Search my orders"
+          placeholder="Order number, table or room"
+          maxLength={80}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          aria-label="Filter by outlet"
+          value={outlet}
+          onChange={(e) => {
+            setOutlet(e.target.value);
+            reset();
+          }}
+        >
+          <option value="">All my outlets</option>
+          {catalog.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Filter by status"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value);
+            reset();
+          }}
+        >
+          <option value="">All statuses</option>
+          {OrderStatusSchema.options.map((s) => (
+            <option key={s} value={s}>
+              {label(s)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {result.isError ? (
+        <div className="history-empty" role="alert">
+          {denied
+            ? 'You no longer have access to these orders.'
+            : 'Could not load orders. Check your connection.'}
+          <button onClick={() => void result.refetch()}>Try again</button>
+        </div>
+      ) : !data ? (
+        <div className="history-empty" role="status">
+          Loading your orders…
+        </div>
+      ) : !order ? (
+        <div className="history-empty" role="status">
+          <ReceiptText size={38} />
+          <b>
+            {day === 'today' && !query && !status && !outlet
+              ? 'You have not placed any orders today.'
+              : 'No matching orders'}
+          </b>
+          <button
+            onClick={() => {
+              setDay('all');
+              setSearch('');
+              setQuery('');
+              setOutlet('');
+              setStatus('');
+              reset();
+            }}
+          >
+            Show all my orders
+          </button>
+        </div>
+      ) : (
+        <div className="history-body">
+          <div className="history-results">
+            <div className="history-list" ref={list} aria-label="Matching orders">
+              {data.orders.map((o) => (
+                <button key={o.id} aria-pressed={o.id === order.id} onClick={() => select(o.id)}>
+                  <span>
+                    <b>
+                      {place(o)} · {outletName(o)}
+                    </b>
+                    <small>#{o.number}</small>
+                    <small>{format.format(new Date(o.placedAt))}</small>
+                  </span>
+                  <span>
+                    <b>{price(o)}</b>
+                    <small className="history-badge">{label(o.status)}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <footer>
+              <span>
+                {data.total} {data.total === 1 ? 'order' : 'orders'}
+              </span>
+              <button
+                aria-label="Previous orders"
+                disabled={page === 1}
+                onClick={() => {
+                  select('');
+                  setPage(page - 1);
+                }}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              {page} / {pages}
+              <button
+                aria-label="Next orders"
+                disabled={page >= pages}
+                onClick={() => {
+                  select('');
+                  setPage(page + 1);
+                }}
+              >
+                <ChevronRight size={18} />
+              </button>
+            </footer>
+          </div>
+          <section key={order.id} className="history-detail" aria-label="Order details">
+            <div className="history-lines">
+              <small>
+                {outletName(order)} · {format.format(new Date(order.placedAt))}
+              </small>
+              <h3>
+                {place(order)} <span className="history-badge">{label(order.status)}</span>
+              </h3>
+              <strong>#{order.number}</strong>
+              <ul>
+                {order.items.map((item, i) => (
+                  <li key={i}>
+                    <span>
+                      {item.quantity} × {item.name}
+                      {item.status === 'voided' ? ' (voided)' : ''}
+                    </span>
+                    <b>{price(order, item.linePriceMinor)}</b>
+                  </li>
+                ))}
+              </ul>
+              <dl>
+                <dt>Subtotal</dt>
+                <dd>{price(order, order.subtotalMinor)}</dd>
+                <dt>VAT included</dt>
+                <dd>{price(order, order.taxMinor)}</dd>
+                <dt>Service charge</dt>
+                <dd>{price(order, order.serviceChargeMinor)}</dd>
+                {!!order.tipMinor && (
+                  <>
+                    <dt>Tip</dt>
+                    <dd>{price(order, order.tipMinor)}</dd>
+                  </>
+                )}
+                <dt>Order total</dt>
+                <dd>{price(order)}</dd>
+              </dl>
+              <small>
+                Payment method ·{' '}
+                {methodNames[order.paymentMethod as Method] ?? label(order.paymentMethod)}
+              </small>
+              <div className="history-due">
+                <span>Balance due</span>
+                <strong>{price(order, order.dueMinor)}</strong>
+              </div>
+              {collect && !cashier && (
+                <small>Ask the outlet cashier to record payment in Till (F6).</small>
+              )}
+            </div>
+            <footer>
+              {print.variables?.id === order.id && (print.isError || print.isSuccess) && (
+                <small role={print.isError ? 'alert' : 'status'}>
+                  {print.error?.message ?? print.data}
+                </small>
+              )}
+              <button
+                disabled={print.isPending || search.trim() !== query}
+                onClick={() => print.mutate(order)}
+              >
+                <Printer size={18} />
+                {print.isPending ? 'Printing…' : 'Print bill or receipt'}
+              </button>
+              {collect && cashier && (
+                <button
+                  disabled={print.isPending || search.trim() !== query}
+                  onClick={() => {
+                    void navigate({
+                      to: '/assisted-orders/cashier',
+                      search: {
+                        outletId: order.outletId,
+                        bill: order.number,
+                        collection: order.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
+                      },
+                    });
+                    dialog.current?.close();
+                  }}
+                >
+                  Record payment
+                </button>
+              )}
+            </footer>
+          </section>
+        </div>
+      )}
+    </dialog>
+  );
+}

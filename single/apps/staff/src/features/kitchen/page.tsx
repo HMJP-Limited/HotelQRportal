@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Route } from '../../routes/kds.js';
 import { api, ApiError } from '../../lib/api.js';
+import { pos, deskSetting, vault } from '../../desktop/bridge.js';
 import { inApp } from '../../lib/mobile.js';
 import { currentUser } from '../../lib/auth.js';
 import { connectStaffRealtime } from '../../lib/realtime.js';
@@ -60,12 +61,14 @@ const stages = [
 type Focus = 'all' | 'allergy' | 'printer';
 export function KitchenPage() {
   const account = currentUser()!.id;
-  const storageKey = inApp() ? queueKey + '.' + account : queueKey;
+  const configuredStation = deskSetting('station');
+  const pinned = stations.find(([id]) => id === configuredStation)?.[0] ?? 'all';
+  const storageKey = pos || inApp() ? queueKey + '.' + account : queueKey;
   const requestedOutlet = Route.useSearch().outletId,
     navigate = Route.useNavigate(),
     client = useQueryClient();
   const [outletId, setOutletId] = useState(''),
-    [station, setStation] = useState<'all' | KitchenStation>('all');
+    [station, setStation] = useState<'all' | KitchenStation>(pinned);
   const [focus, setFocus] = useState<Focus>('all'),
     [search, setSearch] = useState(''),
     [stage, setStage] = useState('all');
@@ -289,7 +292,7 @@ export function KitchenPage() {
     setSearch('');
     setStage('all');
     setFocus('all');
-    setStation('all');
+    setStation(pinned);
     setLimit(12);
   };
   const run = (command: KitchenCommand) => {
@@ -361,6 +364,7 @@ export function KitchenPage() {
           Station
           <select
             value={station}
+            disabled={pinned !== 'all'}
             onChange={(event) => setStation(event.target.value as 'all' | KitchenStation)}
           >
             {stations.map(([id, name]) => (
@@ -704,7 +708,7 @@ export function KitchenPage() {
                   <span>{hasSnapshot ? count : '—'}</span>
                 </button>
               ))}
-              {(search || stage !== 'all' || focus !== 'all' || station !== 'all') && (
+              {(search || stage !== 'all' || focus !== 'all' || station !== pinned) && (
                 <button className="kitchen-button kitchen-clear" onClick={clearFilters}>
                   <X aria-hidden="true" />
                   Clear filters
@@ -838,10 +842,10 @@ export function KitchenPage() {
   );
 }
 function readQueue(key: string): OfflineOperation[] {
-  return parseOfflineQueue(localStorage.getItem(key));
+  return parseOfflineQueue((pos ? vault : localStorage).getItem(key));
 }
 function writeQueue(key: string, queue: OfflineOperation[]) {
-  localStorage.setItem(key, serializeOfflineQueue(queue));
+  (pos ? vault : localStorage).setItem(key, serializeOfflineQueue(queue));
 }
 const flushing = new Map<string, Promise<number>>();
 function flushQueue(key: string, account: string): Promise<number> {

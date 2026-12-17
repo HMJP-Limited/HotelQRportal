@@ -1,3 +1,4 @@
+import { pos, vault } from '../desktop/bridge.js';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AssistedPlacement } from '@hotelqr/contracts';
@@ -17,16 +18,18 @@ const key = (user: string, row: Entry) => prefix(user) + row.body.requestId;
 const update = 'hotelqr:outbox';
 function read(user: string): Entry[] {
   const rows: Entry[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i);
+  const keys = pos
+    ? pos.keys(prefix(user))
+    : Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+  for (const k of keys) {
     if (!k?.startsWith(prefix(user))) continue;
-    const row = JSON.parse(localStorage.getItem(k)!) as Entry;
+    const row = JSON.parse((pos ? vault : localStorage).getItem(k)!) as Entry;
     if (row?.body?.payment?.method === 'cash_on_delivery' && key(user, row) === k) rows.push(row);
   }
   return rows.sort((a, b) => a.at - b.at);
 }
 function write(user: string, row: Entry) {
-  localStorage.setItem(key(user, row), JSON.stringify(row));
+  (pos ? vault : localStorage).setItem(key(user, row), JSON.stringify(row));
   window.dispatchEvent(new Event(update));
 }
 export function enqueueCash(user: string, row: Entry) {
@@ -35,6 +38,8 @@ export function enqueueCash(user: string, row: Entry) {
   write(user, row);
 }
 export async function syncCash(user: string, only?: string) {
+  if (pos && sessionStorage.getItem('pos.cash') !== 'true')
+    throw new Error('Cash replay disabled on this till.');
   for (const row of read(user)) {
     if (!navigator.onLine || currentUser()?.id !== user) return;
     if (row.number || (only ? row.body.requestId !== only : row.failure)) continue;
@@ -68,7 +73,7 @@ export function useOrderOutbox(user: string, active: boolean) {
   const [busy, wait] = useState(false);
   const [error, warn] = useState('');
   useEffect(() => {
-    if (!inApp()) return;
+    if (!inApp() && !pos) return;
     function refresh() {
       try {
         set(read(user));
@@ -98,7 +103,15 @@ export function useOrderOutbox(user: string, active: boolean) {
   }
   const pending = rows.some((r) => !r.number && !r.failure);
   useEffect(() => {
-    if (active && pending && !busy && !error && navigator.onLine) void send();
+    if (
+      (!pos || sessionStorage.getItem('pos.cash') === 'true') &&
+      active &&
+      pending &&
+      !busy &&
+      !error &&
+      navigator.onLine
+    )
+      void send();
   }, [active, pending, busy, user, error]);
   return {
     rows,
@@ -106,7 +119,7 @@ export function useOrderOutbox(user: string, active: boolean) {
     error,
     send,
     dismiss: (r: Entry) => {
-      localStorage.removeItem(key(user, r));
+      (pos ? vault : localStorage).removeItem(key(user, r));
       window.dispatchEvent(new Event(update));
     },
   };

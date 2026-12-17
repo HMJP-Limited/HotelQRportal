@@ -1,12 +1,25 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../lib/api.js';
+import { pos } from '../../desktop/bridge.js';
+import { api, download, fetchPrintPdf } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 type Room = {
   id: string;
   propertyId: string;
   number: string;
-  stays: { id: string; folioRef: string; canCharge: boolean }[];
+  property: { baseCurrency: string };
+  stays: {
+    stayCharges?: {
+      currency: string;
+      revision: number;
+      accommodation: number;
+      other: number;
+      paid: number;
+    } | null;
+    id: string;
+    folioRef: string;
+    canCharge: boolean;
+  }[];
 };
 type Charge = {
   id: string;
@@ -109,6 +122,86 @@ export function Folios() {
           <strong>
             {stay.folioRef} · {stay.canCharge ? 'Room charges enabled' : 'Room charges blocked'}
           </strong>
+          <details key={stay.id + '-' + (stay.stayCharges?.revision ?? 0)}>
+            <summary>Guest folio · A4 PDF</summary>
+            <form
+              className="assisted-editor"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const f = new FormData(e.currentTarget);
+                const amount = (key: string) => Math.round(Number(f.get(key)) * 100);
+                await send(base + '/statement', 'POST', {
+                  accommodation: amount('accommodation'),
+                  other: amount('other'),
+                  paid: amount('paid'),
+                  currency: room!.property.baseCurrency,
+                  revision: stay.stayCharges?.revision ?? 0,
+                });
+              }}
+            >
+              <p>
+                Enter verified PMS totals for this entire stay in {room!.property.baseCurrency}.
+                HotelQR adds posted orders separately. These amounts only appear on the statement.
+              </p>
+              {(['accommodation', 'other', 'paid'] as const).map((field) => (
+                <label key={field}>
+                  {
+                    {
+                      accommodation: 'Accommodation',
+                      other: 'Other charges excluding HotelQR orders',
+                      paid: 'Payments and deposits in the PMS',
+                    }[field]
+                  }
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="21474836.47"
+                    name={field}
+                    required
+                    defaultValue={
+                      stay.stayCharges
+                        ? (stay.stayCharges[field] / 100).toFixed(2)
+                        : field === 'accommodation'
+                          ? ''
+                          : '0.00'
+                    }
+                  />
+                </label>
+              ))}
+              <button type="submit" className="ops-button" disabled={busy}>
+                Save statement amounts
+              </button>
+            </form>
+            {stay.stayCharges && (
+              <button
+                className="ops-button"
+                disabled={busy}
+                onClick={async () => {
+                  working(true);
+                  try {
+                    if (pos) {
+                      const { blob } = await fetchPrintPdf(base + '/folio.pdf');
+                      say(
+                        await pos.saveSummary(
+                          await blob.arrayBuffer(),
+                          'pdf',
+                          user.id,
+                          'guest-folio',
+                        ),
+                      );
+                    } else await download(base + '/folio.pdf');
+                  } catch (e) {
+                    say(e instanceof Error ? e.message : 'Folio unavailable.');
+                  } finally {
+                    working(false);
+                  }
+                }}
+              >
+                Download saved folio
+              </button>
+            )}
+          </details>
           {charges.isError && <p role="alert">Could not load room postings.</p>}
           {charges.data?.length === 0 && <p>No room charges for this stay.</p>}
           {charges.data?.map((c) => (
