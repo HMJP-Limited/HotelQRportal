@@ -1,0 +1,47 @@
+import { expect, it } from 'vitest';
+import { windowsInstallers } from './windows-installers.js';
+
+const standard = {
+  version: '1.0.0-rc.26',
+  sha256: 'a'.repeat(64),
+  size: 177787576,
+  expires: 4102444800,
+};
+const legacy = {
+  ...standard,
+  version: '1.0.0-rc.26-legacy',
+  sha256: '997a54b5d18a2c4371c63b00e6962bf67c1c145143447838a1522ee5b9e28901',
+  size: 117323200,
+};
+
+it('pairs Standard with the separate manual setup without modifying rollout metadata', () => {
+  const releases = [Object.freeze(legacy), standard];
+  const cards = windowsInstallers(releases);
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toMatchObject({ ...standard, title: 'Standard' });
+  expect(cards[1]).toMatchObject({
+    title: 'Legacy Auto Setup',
+    sha256: 'fff5ef6c3e3fd872c5355eb8dfd45f0f1c3fa449e1606775fa042e9b57fe07fe',
+    size: 375108104,
+  });
+});
+
+it('does not advertise a missing, invalid or expired release', () => {
+  expect(windowsInstallers([])).toEqual([]);
+  expect(
+    windowsInstallers([
+      { ...legacy, expires: 1 },
+      { ...standard, sha256: 'bad' },
+    ]),
+  ).toEqual([]);
+  expect(windowsInstallers([standard])).toHaveLength(1);
+});
+
+it('does not reuse the bootstrap for a replaced or newer Legacy build', () => {
+  for (const other of [
+    { ...legacy, sha256: 'b'.repeat(64) },
+    { ...legacy, version: '1.0.0-rc.27-legacy' },
+  ]) {
+    expect(windowsInstallers([other, legacy])).toMatchObject([{ ...other, title: 'Legacy' }]);
+  }
+});

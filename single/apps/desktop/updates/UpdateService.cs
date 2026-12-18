@@ -45,7 +45,12 @@ public class Updater : ServiceBase {
    Check(rsa.VerifyData(bytes,"SHA256",Convert.FromBase64String(file.signature)),"manifest signature");
   }
   var p=Decode<Release>(bytes);
-  Check(p.product=="HotelQR POS"&&p.platform=="win-x64"&&p.publisher==Publisher&&Regex.IsMatch(p.sha256,"^[0-9a-f]{64}$")
+#if LEGACY
+  Check(p.platform=="win7-x64"&&p.version.EndsWith("-legacy",StringComparison.Ordinal),"wrong edition");
+#else
+  Check(p.platform=="win-x64"&&!p.version.EndsWith("-legacy",StringComparison.Ordinal),"wrong edition");
+#endif
+  Check(p.product=="HotelQR POS"&&p.publisher==Publisher&&Regex.IsMatch(p.sha256,"^[0-9a-f]{64}$")
     && p.size>0&&p.size<450000000&&(restore||p.expires>DateTimeOffset.UtcNow.ToUnixTimeSeconds()),"incompatible or expired release");
   return p;
  }
@@ -171,12 +176,35 @@ public class Updater : ServiceBase {
   return 10;
  }
  readonly ManualResetEvent stopping=new ManualResetEvent(false);
+ // A local signal can only request a normal, policy-checked poll.
+ static bool Requested(DateTime since){
+  try{
+   using(var users=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")){
+    foreach(var name in users.GetSubKeyNames())using(var key=users.OpenSubKey(name)){
+     var profile=key.GetValue("ProfileImagePath") as string;
+     if(String.IsNullOrEmpty(profile))continue;
+     var stamp=File.GetLastWriteTimeUtc(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\check-updates"));
+     if(stamp>since && stamp<=DateTime.UtcNow)return true;
+    }
+   }
+  }catch(Exception){/* Scheduled checks are independent of manual requests. */}
+  return false;
+ }
+ bool StopOrWait(int seconds,DateTime since){
+  for(int n=0;n<seconds;n+=5){
+   if(stopping.WaitOne(TimeSpan.FromSeconds(Math.Min(5,seconds-n))))return true;
+   if(Requested(since))break;
+  }
+  return false;
+ }
  protected override void OnStop(){stopping.Set();}
  protected override void OnStart(string[] args){
   ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
   new Thread(()=>{
    int wait=8;
-   while(!stopping.WaitOne(TimeSpan.FromSeconds(wait))){
+   var since=DateTime.UtcNow;
+   while(!StopOrWait(wait,since)){
+    since=DateTime.UtcNow;
     try{wait=Cycle();}catch(Exception e){Write("Check failed "+e.GetType().Name+" "+(e is WebException?((WebException)e).Status.ToString():e is MissingMethodException?e.Message:""));wait=60;}
    }
   }){IsBackground=true}.Start();

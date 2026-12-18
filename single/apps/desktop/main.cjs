@@ -13,6 +13,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { randomBytes, createHash } = require('node:crypto');
 const { bindComputer } = require('./machine.cjs');
+const legacy = require('./package.json').legacy === true;
 const { openVault } = require('./vault.cjs');
 const { receiptQueue, receiptOptions, reprintStamp } = require('./printer.cjs');
 const practice = process.argv.includes('--practice');
@@ -25,9 +26,9 @@ if (shared) {
   const profile = path.join(app.getPath('appData'), 'HotelQR Shared POS');
   fs.mkdirSync(profile, { recursive: true });
   app.setPath('userData', profile);
-  app.setPath('sessionData', profile);
+  if (!legacy) app.setPath('sessionData', profile);
 }
-const updateHome = path.join(path.dirname(path.dirname(process.execPath)), 'HotelQR Updates');
+const updateHome=path.join(path.dirname(path.dirname(process.execPath)),'HotelQR Updates');
 const access = terminalAccess(practice);
 const transfer = browserTransfer();
 const bundle = path.join(__dirname, 'renderer');
@@ -165,13 +166,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     const at = Date.now();
     const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
-      "window.renderReceipt('" +
-        data.toString('base64') +
-        "'," +
-        JSON.stringify(stamp) +
-        ',' +
-        save +
-        ')',
+      "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ')',
     );
     const verifyOperator = () => {
       if (job.isDestroyed() || access.operator() !== operator)
@@ -215,9 +210,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     record('check output');
     await submitJob(job.webContents, options);
     record('submitted');
-    return previous
-      ? 'Submitted to Windows as a reprint. Check printed output.'
-      : 'Submitted to Windows. Check printed output.';
+    return previous?'Submitted to Windows as a reprint. Check printed output.':'Submitted to Windows. Check printed output.';
   } finally {
     printWindow = undefined;
     job?.destroy();
@@ -225,9 +218,10 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
   }
 }
 async function start() {
+  if (legacy) await require('./legacy.cjs').prepare(session.defaultSession, origin);
   const folder = app.getPath('userData');
   if (process.platform === 'linux' && !app.isPackaged && process.env.HQR_TEST_PROFILE === folder)
-    safeStorage.setUsePlainTextEncryption(true);
+    safeStorage.setUsePlainTextEncryption?.(true);
   const file = path.join(folder, 'storage.key');
   if (!safeStorage.isEncryptionAvailable()) throw Error('Protected storage unavailable');
   if (!fs.existsSync(file)) {
@@ -381,33 +375,22 @@ async function start() {
       );
       await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
       await win.loadURL(origin + '/login');
-      if (shared) {
-        let last = 0;
-        const remind = () => {
-          try {
-            const version = fs.readFileSync(path.join(updateHome, 'pending.txt'), 'utf8').trim();
-            if (
-              !/^[0-9.]+(-rc[.][0-9]+)?$/.test(version) ||
-              version === app.getVersion() ||
-              Date.now() - last < 900000
-            )
-              return;
-            last = Date.now();
-            const { Notification } = require('electron');
-            if (Notification.isSupported())
-              new Notification({
-                title: 'HotelQR POS update ready',
-                body:
-                  'Version ' +
-                  version +
-                  ' will install after you finish your shift, sync pending work and close POS.',
-              }).show();
-          } catch {}
-        };
-        setInterval(remind, 60000).unref();
-        remind();
-      }
-      wc.navigationHistory.clear();
+  if (shared) {
+    let last = 0;
+    const remind = () => {
+      try {
+        const version = fs.readFileSync(path.join(updateHome, 'pending.txt'), 'utf8').trim();
+        if (!/^[0-9.]+(-rc[.][0-9]+)?(-legacy)?$/.test(version) || version===app.getVersion() || Date.now()-last<900000) return;
+        last=Date.now();
+        const {Notification} = require('electron');
+        if (Notification.isSupported()) new Notification({title:'HotelQR POS update ready',body:'Version '+version+' will install after you finish your shift, sync pending work and close POS.'}).show();
+      } catch {}
+    };
+    setInterval(remind, 60000).unref();
+    remind();
+  }
+      if (legacy) wc.clearHistory();
+      else wc.navigationHistory.clear();
       win.show();
     } catch {
       win.destroy();
@@ -456,6 +439,35 @@ async function start() {
     win.setKiosk(!win.isKiosk());
   });
   ipc('lock', lock);
+  ipc('update', async (mode, version) => {
+    const operator = access.operator();
+    if (!shared) return 'Windows installation required.';
+    const signal = () => fs.writeFileSync(path.join(folder, 'check-updates'), '1');
+    const check = () => {
+      if (locking || closing || access.operator() !== operator) throw Error('Session changed');
+      if (printing || jobs(operator).some(j => j.state === 'check output'))
+        return 'Finish printing and review pending print jobs first.';
+      if (fs.existsSync(path.join(folder, 'pending-work'))) return 'Sync pending work first.';
+      try {
+        if (version && version !== app.getVersion() &&
+            fs.readFileSync(path.join(updateHome, 'pending.txt'), 'utf8').trim() === version)
+          return 'staged';
+      } catch {}
+      return 'Waiting for the Windows service to download and verify the release.';
+    };
+    if (mode === 'request') signal();
+    const status = check();
+    if (mode !== 'install' || status !== 'staged') return status;
+    const {response} = await dialog.showMessageBox(win, {
+      message: 'Close POS to install ' + version + '?',
+      detail: 'Save your order and close POS in all Windows sessions. The service will recheck approval before installing. Reopen POS after installation.',
+      buttons: ['Cancel','Close POS and install'],defaultId: 0,cancelId: 0,
+    });
+    if (response !== 1) return 'staged';
+    const final = check();
+    if (final === 'staged') {signal();win.close();}
+    return final;
+  });
   if (practice) {
     ipc('staffSignIn', async () => {
       const { response } = await dialog.showMessageBox(win, {
@@ -619,7 +631,7 @@ async function start() {
   await win.loadURL(origin + '/login');
 }
 if (shared && fs.existsSync(path.join(updateHome, 'applying'))) {
-  dialog.showErrorBox('HotelQR update', 'An update is in progress. Please reopen POS in a moment.');
+  dialog.showErrorBox('HotelQR update','An update is in progress. Please reopen POS in a moment.');
   app.quit();
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {

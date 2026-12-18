@@ -1,6 +1,12 @@
 # HotelQR POS for Windows x64
 
-Version 1.0.0-rc.21 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+Version 1.0.0-rc.26 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+
+## Choose the Windows edition
+
+Use Standard on supported Windows x64 computers. Legacy is a temporary compatibility pilot for Windows 7 SP1 x64 with SHA-2 support, .NET Framework 4.8, PowerShell 5.1 and working TLS 1.2. Windows 7 and Electron 22 are out of support. Test Legacy in isolation. Verify the printer, manual lock and the available sign-in options before considering any operational use.
+
+For the first Legacy install use [Legacy Auto Setup](legacy/setup/Install.txt) as administrator. It checks and installs prerequisites and can repair an earlier Standard installation. Complete the interactive repair if prompted. Release approvals and rollback stay within one edition. RC26 Legacy is the first baseline and has no earlier Legacy release to restore.
 
 ## Finding help
 
@@ -10,18 +16,18 @@ Choose **Sign-in guide** for account and terminal approval help. After signing i
 
 The app measures the available space automatically. Check **POS terminal → Automatic layout** for the usable size. On a 1024 × 768 till with 100% scaling, expect 16 photo tiles with a 320-pixel ticket. The same layout fits a 1024 × 697 window. At higher scaling, Windows gives applications a smaller working area. The layout may show fewer tiles. Use full screen to recover space. On very small displays use the Cash till, POS & transfer and Print receipt tabs.
 
-| Action                           | Touch control                     | Keyboard |
-| -------------------------------- | --------------------------------- | -------- |
-| Open the staff guide             | Guide                             | F1       |
-| Search the catalogue             | Find an item                      | F2       |
-| Open order entry                 | Order                             | F3       |
-| Open table checks                | Tables                            | F4       |
-| Take payments                    | Till                              | F6       |
-| Find orders you placed           | My orders                         | F7       |
-| Review the basket                | Review order                      | F8       |
-| Check guest orders               | Incoming orders                   | F9       |
-| Find another permitted page      | More                              | F10      |
-| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11      |
+| Action | Touch control | Keyboard |
+| --- | --- | --- |
+| Open the staff guide | Guide | F1 |
+| Search the catalogue | Find an item | F2 |
+| Open order entry | Order | F3 |
+| Open table checks | Tables | F4 |
+| Take payments | Till | F6 |
+| Find orders you placed | My orders | F7 |
+| Review the basket | Review order | F8 |
+| Check guest orders | Incoming orders | F9 |
+| Find another permitted page | More | F10 |
+| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11 |
 
 - Choose the correct outlet and destination. Use the list or photo icon to switch display modes. The heart marks a favourite. Use the pencil for kitchen notes. Hold saves a draft. Use Saved to resume it with an empty ticket.
 - In Tables, select a table to see its rounds and balance. Confirm the full order number and destination before settling a bill.
@@ -44,7 +50,7 @@ The elevated installer creates a random 32-byte identifier on first install, sto
 
 ## Rebuild and verify
 
-Use the repository's Node and pnpm versions. Install the workspace with the frozen lockfile and build shared packages and the API first. On Linux, supply Python 3, NSIS 3 with MUI2, curl and MinGW-w64 x64 (set MINGW_CC to override x86_64-w64-mingw32-gcc-posix). From apps/desktop run `bash build.sh`. POS_CACHE overrides the download cache. OUT_DIR overrides release/. The Windows runtime is SHA-256 pinned. The package step installs build tools into a temporary directory, builds the renderer, embeds the archive digest and creates the all-users installer. For a signed build install osslsigncode and set HQR_SIGN_DIR to a protected absolute directory containing sign.crt, an encrypted sign.key and a private passfile. The build signs and verifies the device helper, application, uninstaller and installer. Omit the variable only for unsigned development packages. Never package the private key or passfile.
+Use the repository's Node and pnpm versions. Install the workspace with the frozen lockfile and build shared packages and the API first. On Linux, supply Python 3, NSIS 3 with MUI2, curl and MinGW-w64 x64 (set MINGW_CC to override x86_64-w64-mingw32-gcc-posix). From apps/desktop run `OUT_DIR=release/standard bash build.sh` and `HQR_LEGACY=1 OUT_DIR=release/legacy bash build.sh`. Keep one installer per release directory. Legacy pins Electron 22 and packages the compatibility dependencies from legacy/package-lock.json. POS_CACHE overrides the download cache. OUT_DIR overrides release/. The Windows runtime is SHA-256 pinned. The package step installs build tools into a temporary directory, builds the renderer, embeds the archive digest and creates the all-users installer. For a signed build install osslsigncode and set HQR_SIGN_DIR to a protected absolute directory containing sign.crt, an encrypted sign.key and a private passfile. The build signs and verifies the device helper, application, uninstaller and installer. Omit the variable only for unsigned development packages. Never package the private key or passfile.
 
 RC21 uses a private code-signing authority and RFC 3161 timestamps. Read the [release and update instructions](updates/README.md) before building or distributing signed versions.
 
@@ -64,3 +70,8 @@ The database case qa.cjs is restricted to a disposable database named hqrpos on 
 The print window validates the receipt in its sandbox. Thermal pages keep their roll width and gain 3 mm top clearance. PDF export preserves vector text. The print test forces Letter paper through Chromium in addition to checking direct PDF sizes and marked reprints. Use the Windows driver for final hardware checks. Run the desktop database test on a fresh isolated fixture for each suite. It interrupts one successful cash collection response and verifies the retry, remaining balance, closing count and manual payment confirmations.
 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
+
+### Check for updates
+Open POS terminal → Check for updates. QR Admin assigns releases. Leave POS open while the Windows service stages both signed packages. Finish print reviews, sync work and close tills. During the approved window, choose Close POS and install and confirm. Close all other POS sessions, then reopen after installation and check the version. An interactive RC24 or RC25 installation upgrades the service for immediate checks. Older service versions stage on their existing polling interval.
+
+RC25 keeps the update dialog polling while other POS widgets refresh. Leave the dialog open after checking. Once Windows verifies the assigned release and rollback package, the install action appears automatically.

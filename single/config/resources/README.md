@@ -1,0 +1,7 @@
+# Server Resources
+
+The host service runs independently of the QR Admin browser. It samples the root filesystem every 15 seconds, records one sample per hour, and keeps 100 recent events across restarts. Disk usage is used blocks divided by the sum of used and non-reserved free blocks. The 80%, 90% and 95% thresholds are checked before rounding for display. Alert changes appear in the system journal and a banner for the configured property in QR Admin. There is no outbound message delivery.
+
+Provision /etc/hotelqr-resources/property with the owner property's UUID, install monitor.py as /usr/local/libexec/hotelqr-resources and enable hotelqr-resources.service. Ensure the three cache roots in the service exist. Mount /run/hotelqr-resources read-only at the same path in the API and add its existing hotelqr-broker supplementary group. Keep the API unprivileged. The controller checks both the owner's scope and fresh MFA for mutations. The host checks the configured property independently.
+
+The default check is daily at 03:45 Africa/Lagos at 80% or higher. Weekly checks use the selected weekday. A missed check runs once on startup. A manual run bypasses the usage threshold and respects the saved retention period. Only old, root-owned package archives, registry metadata and npm diagnostic logs are eligible. No custom directory or executable is accepted. Use journalctl -u hotelqr-resources and systemctl status hotelqr-resources for diagnostics. Run python3 -m unittest from this directory in a disposable test environment.

@@ -30,6 +30,7 @@ type TerminalBridge = {
   attention: () => Promise<void>;
   kiosk: () => Promise<void>;
   fullscreen: () => Promise<void>;
+  update: (mode: 'request' | 'inspect' | 'install', version: string) => Promise<string>;
   lock: () => Promise<void>;
 };
 declare global {

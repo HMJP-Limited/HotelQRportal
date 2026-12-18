@@ -4,6 +4,7 @@ Unicode true
 !endif
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "WinVer.nsh"
 !ifdef HQR_SIGN
 !include "install.nsh"
 !endif
@@ -46,6 +47,30 @@ Function un.onInit
  !insertmacro RequireClosed
 FunctionEnd
 Function .onInit
+!ifdef HQR_LEGACY
+ ${IfNot} ${IsWin7}
+ ${OrIfNot} ${AtLeastServicePack} 1
+   MessageBox MB_ICONSTOP "Legacy is for Windows 7 SP1 x64 only." /SD IDOK
+   SetErrorLevel 1150
+   Abort
+ ${EndIf}
+ SetRegView 64
+ ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full" "Release"
+ ReadRegStr $1 HKLM "SOFTWARE\Microsoft\PowerShell\3\PowerShellEngine" "PowerShellVersion"
+ StrCpy $1 $1 3
+ ${If} $0 < 528040
+ ${OrIf} $1 != "5.1"
+   MessageBox MB_ICONSTOP "Install .NET Framework 4.8 and Windows PowerShell 5.1 before Legacy setup." /SD IDOK
+   SetErrorLevel 1150
+   Abort
+ ${EndIf}
+!else
+ ${IfNot} ${AtLeastWin10}
+   MessageBox MB_ICONSTOP "This Windows version cannot run HotelQR POS. Windows 7, 8 and 8.1 are unsupported. Use a supported Windows x64 PC, preferably Windows 11." /SD IDOK
+   SetErrorLevel 1150
+   Abort
+ ${EndIf}
+!endif
  !insertmacro AllUsers
  !insertmacro RequireClosed
  ${IfNot} ${RunningX64}

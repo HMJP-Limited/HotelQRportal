@@ -1,0 +1,32 @@
+[Unit]
+Description=HotelQR host resource monitor and scheduled cache cleanup
+After=local-fs.target
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-resources
+Restart=on-failure
+RestartSec=10
+RuntimeDirectory=hotelqr-resources
+RuntimeDirectoryPreserve=yes
+RuntimeDirectoryMode=0755
+StateDirectory=hotelqr-resources
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/cache/apt/archives /root/.cache/pnpm/metadata /root/.npm/_logs
+InaccessiblePaths=-/root/.local/share -/root/hotelqr-secrets -/srv -/mnt -/var/backups -/etc/hotelqr-signing-backup -/var/lib/docker -/run/docker.sock
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_CHOWN
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=128M
+[Install]
+WantedBy=multi-user.target

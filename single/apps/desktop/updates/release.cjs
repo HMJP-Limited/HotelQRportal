@@ -6,7 +6,7 @@ const [folder, channel, notes, dest] = process.argv.slice(2);
 const key = process.env.HQR_SIGN_DIR;
 const files = fs.readdirSync(folder).filter((n) => n.endsWith('.exe'));
 assert.equal(files.length, 1);
-const [name, version] = /^HotelQR-POS-([0-9.rc-]+)-AllUsers-x64\.exe$/.exec(files[0]);
+const [name, version] = /^HotelQR-POS-([0-9.rc-]+(?:-legacy)?)-AllUsers-x64\.exe$/.exec(files[0]);
 assert(
   ['pilot', 'stable', 'emergency'].includes(channel) &&
     (!version.includes('-rc.') || channel === 'pilot'),
@@ -34,7 +34,7 @@ const bytes = Buffer.from(
     channel,
     notes,
     product: 'HotelQR POS',
-    platform: 'win-x64',
+    platform: version.endsWith('-legacy') ? 'win7-x64' : 'win-x64',
     sha256,
     size: fs.statSync(file).size,
     app,

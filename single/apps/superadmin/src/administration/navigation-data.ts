@@ -44,6 +44,8 @@ import {
 
 export const adminPages = {
   'software/signing': 'Certificates & Signing',
+  'software/backups': 'Backup Settings',
+  'software/resources': 'Server Resources',
   'software/history': 'Update History',
   'software/policy': 'Update Policies',
   'software/releases': 'Release Management',
@@ -213,6 +215,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'software/policy': CalendarClock,
   'software/history': History,
   'software/signing': Certificate,
+  'software/backups': Archive,
+  'software/resources': Activity,
   'access/terminals': MonitorCog,
   'access/staff-mcp': Workflow,
   'access/groups': Users,
@@ -250,6 +254,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
     'model context protocol integration tools specification roadmap operations approval',
   'access/departments': 'staff department directory profile invitation',
   'access/job-titles': 'staff employment job title position profile invitation',
+  'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
+  'software/backups': 'storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
   'access/groups': 'roles permissions access groups matrix comparison responsibilities',
   'access/cards': 'badge PIN staff employee ID card issuance',
   'access/sso': 'Microsoft Entra Google Workspace Okta sign in',

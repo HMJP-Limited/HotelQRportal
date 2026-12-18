@@ -1,0 +1,44 @@
+type Release = { version: string; sha256: string; size: number; expires: number };
+
+// Auto Setup wraps this exact signed release. Never send the interactive
+// bootstrap to the update service or associate it with a different payload.
+const autoSetup = {
+  version: '1.0.0-rc.26-legacy',
+  payload: '997a54b5d18a2c4371c63b00e6962bf67c1c145143447838a1522ee5b9e28901',
+  sha256: 'fff5ef6c3e3fd872c5355eb8dfd45f0f1c3fa449e1606775fa042e9b57fe07fe',
+  size: 375108104,
+};
+
+export function available(release: Release) {
+  return /^[a-f0-9]{64}$/.test(release.sha256) && release.expires * 1000 > Date.now();
+}
+
+export function windowsInstallers(releases: Release[]) {
+  const valid = releases.filter(available);
+  const standard = valid.find((r) => !r.version.endsWith('-legacy'));
+  const legacy = valid.find((r) => r.version.endsWith('-legacy'));
+  const cards = [];
+  if (standard) {
+    cards.push({
+      ...standard,
+      title: 'Standard',
+      os: 'Windows 11 or Windows 10 · x64',
+      description:
+        'Choose Windows 11 for new tills. Use Windows 10 only if it still receives security updates. The PC must trust the hotel publisher.',
+    });
+  }
+  if (legacy) {
+    const bundled = legacy.version === autoSetup.version && legacy.sha256 === autoSetup.payload;
+    cards.push({
+      ...legacy,
+      title: bundled ? 'Legacy Auto Setup' : 'Legacy',
+      os: 'Windows 7 SP1 · x64 only',
+      sha256: bundled ? autoSetup.sha256 : legacy.sha256,
+      size: bundled ? autoSetup.size : legacy.size,
+      description: bundled
+        ? 'Installs missing prerequisites and POS. Allow 5 GB free. After each restart, sign back in as administrator to continue.'
+        : 'For prepared PCs with SHA-2 support, .NET Framework 4.8, PowerShell 5.1 and trusted hotel certificates already installed.',
+    });
+  }
+  return cards;
+}

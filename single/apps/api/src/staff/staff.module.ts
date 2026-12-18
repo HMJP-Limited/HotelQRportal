@@ -1,3 +1,5 @@
+import { ResourcesController } from './resources.controller.js';
+import { BackupSettingsController } from './backup-settings.controller.js';
 import { UpdateAdmin, UpdateClient } from './pos-updates.controller.js';
 import { MobileInboxController } from './mobile-inbox.controller.js';
 import { EquipmentController } from './equipment.controller.js';
@@ -20,6 +22,8 @@ import { ConfigService } from '@nestjs/config';
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [
+    BackupSettingsController,
+    ResourcesController,
     UpdateAdmin,
     UpdateClient,
     MobileInboxController,

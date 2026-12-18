@@ -1,0 +1,48 @@
+HotelQR POS RC26 Legacy Auto Setup | Windows 7 SP1 x64 | Hotel IT pilot
+
+Use one copy for every eligible till. This setup includes RC26 Legacy and its
+prerequisite packages. Do not run Standard or the old install script as well.
+
+Before starting
+- Use a single test till first. Windows 7 is unsupported. Isolate this machine
+  from other business systems and plan an OS upgrade.
+- Confirm Windows 7 Service Pack 1, 64-bit, built-in .NET 3.5.1 available,
+  at least 5 GB free and correct clock. Back up the PC before OS changes.
+  The original Windows 7 release without SP1 needs servicing by IT first.
+- Finish the shift, sync pending work and close POS in every Windows session.
+  Keep the PC on mains power. Connect it for signature and update checks.
+- Verify the file before elevation, especially if Windows shows Unknown publisher.
+  In a command prompt in the download folder run
+  certutil -hashfile HotelQR-POS-RC26-Legacy-AutoSetup-x64.exe SHA256
+  Compare the entire result with the checksum from the trusted release.
+  If these differ, stop. Do not disable Windows signature checks.
+
+Installation
+1. Run HotelQR-POS-RC26-Legacy-AutoSetup-x64.exe as administrator.
+2. Review the missing components. Approve only if authorised to accept
+   Microsoft terms and install machine-wide certificate trust. HotelQR CA SHA256
+   d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf
+   The hotel CA and publisher and the Microsoft 2011, ISRG X1 and USERTrust
+   RSA roots will be added to this computer if missing.
+3. Allow setup to finish. Windows may require several restarts. Choose Yes
+   to restart now or No to restart later. Save work before choosing Yes.
+   Sign in as a Windows administrator and approve continuation after each
+   restart. If it does not resume, run the same original EXE again.
+4. If an earlier update service needs repair, complete the POS installer
+   wizard when it opens. Wait for the final Auto Setup result.
+5. Check the update connection result. Start HotelQR POS as a normal user.
+   Confirm RC26 Legacy, sign in, approve the terminal in QR Admin if needed,
+   then run Check for updates. Confirm sign-in and lock at 1024 x 768.
+6. Confirm the existing Xprinter XP-80 queue and paper width. Print a test
+   check, receipt, reprint and daily summary. Confirm right-hand amounts,
+   silent printing and no duplicate copies before wider rollout.
+
+Troubleshooting
+- Setup log after approval
+  %ProgramFiles%\HotelQR Legacy Setup RC26\setup.log
+- For blocked TLS policy, WMF 3.0 conflicts, stuck servicing or invalid
+  signatures, stop and refer the message and log to hotel IT.
+- This package does not install SP1, repair a disabled Windows runtime,
+  provision printer drivers, approve the terminal or bypass security policy.
+  It does not change automatic update channels or publish any fleet rollout.
+  POS rollback does not undo Windows patches or certificate changes.

@@ -1,0 +1,21 @@
+[Unit]
+Description=HotelQR signing backup and recovery verification
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hotelqr-signing-backup run
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=/var/backups/hotelqr-signing /etc/hotelqr-signing-backup /dev/shm
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0

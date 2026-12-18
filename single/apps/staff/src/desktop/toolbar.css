@@ -89,3 +89,17 @@ html[data-pos] .staff-topbar__actions {
 .terminal-settings details {
   overflow-wrap: anywhere;
 }
+.pos-release {
+  display: grid;
+  gap: 7px;
+  line-height: 1.4;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.pos-release [role='status']:empty {
+  display: none;
+}
+.terminal-settings .pos-release button {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand);
+}

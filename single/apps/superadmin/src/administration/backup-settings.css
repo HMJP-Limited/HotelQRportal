@@ -1,0 +1,93 @@
+.bk,
+.bk-list,
+.bk-editor,
+.bk-editor fieldset {
+  display: grid;
+  gap: 15px;
+  min-width: 0;
+  align-content: start;
+}
+.bk-layout,
+.bk-providers,
+.bk-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(280px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.bk-layout > .sw-box {
+  align-content: start;
+}
+.bk-providers {
+  grid-template-columns: minmax(185px, 0.75fr) minmax(0, 1.5fr);
+}
+.bk-editor fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.bk-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bk-list {
+  gap: 6px;
+}
+.bk .bk-list button {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 44px;
+}
+.bk svg {
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+.bk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bk h3,
+.bk p {
+  margin: 0;
+}
+.bk p,
+.bk small {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.bk .sw-tile b {
+  font-size: 18px;
+}
+
+.bk .bk-warn,
+.bk [role='alert'] {
+  color: #a53a1a;
+}
+.bk .bk-primary {
+  background: var(--sw);
+  color: white;
+}
+.bk details {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.bk summary {
+  cursor: pointer;
+  color: var(--sw);
+}
+@media (max-width: 1250px) {
+  .bk-layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .bk-providers,
+  .bk-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bk-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

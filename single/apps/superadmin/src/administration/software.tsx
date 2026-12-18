@@ -1,3 +1,5 @@
+import { Resources } from './resources.js';
+import { BackupSettings } from './backup-settings.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Monitor, Download, ShieldCheck, AlertCircle, RefreshCw, History } from 'lucide-react';
@@ -5,6 +7,7 @@ import { ownerApi } from '../api.js';
 import { StudioPage, useSettingsGuard } from './settings-studio.js';
 import { accessDate, useAccessMutation, type AccessNavigation } from './access-ui.js';
 import { adminPages, type OwnerSection } from './navigation-data.js';
+import { available, windowsInstallers } from './windows-installers.js';
 import './software.css';
 
 type Policy = { enabled: boolean; minutes: number; start: string; end: string };
@@ -40,6 +43,60 @@ type Fleet = {
     after: { name?: string; version?: string; target?: string; start?: string; end?: string };
   }[];
 };
+function InstallerLink({
+  release,
+  label,
+}: {
+  release: Parameters<typeof available>[0];
+  label: string;
+}) {
+  if (!available(release)) return null;
+  return (
+    <a
+      className="sw-installer"
+      href={`https://updates.ternopildew.com/windows/${release.sha256}.exe`}
+      referrerPolicy="no-referrer"
+    >
+      <Download size={17} aria-hidden="true" />
+      {label}
+    </a>
+  );
+}
+
+function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
+  const installers = windowsInstallers(releases);
+  if (!installers.length) return <p>No current Windows installers are available.</p>;
+  return (
+    <section className="sw-downloads" aria-label="Windows POS installers">
+      <h2>Download HotelQR POS</h2>
+      <div className="sw-editions">
+        {installers.map((item) => (
+          <section className="sw-download" key={item.version}>
+            <div className="sw-edition-title">
+              <h3>{item.title}</h3>
+              <small>
+                {item.version} · {(item.size / 1048576).toFixed(1)} MB
+              </small>
+            </div>
+            <strong>{item.os}</strong>
+            <p>{item.description}</p>
+            <InstallerLink release={item} label={'Download ' + item.title} />
+            <details>
+              <summary>Verify file · SHA-256</summary>
+              <code>{item.sha256}</code>
+            </details>
+          </section>
+        ))}
+      </div>
+      <p>
+        Close POS in every session, verify the download and run as administrator. Windows 7 is a
+        compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or
+        8.1, or 32-bit Windows.
+      </p>
+    </section>
+  );
+}
+
 const tabs = [
   'software/updates',
   'software/mobile',
@@ -47,6 +104,8 @@ const tabs = [
   'software/policy',
   'software/history',
   'software/signing',
+  'software/backups',
+  'software/resources',
 ] as const;
 const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
@@ -135,7 +194,23 @@ function PolicyEditor({
     </form>
   );
 }
-export function Software({
+export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
+  if (props.page === 'software/resources')
+    return <Resources key={props.propertyId} propertyId={props.propertyId} />;
+  if (props.page === 'software/backups')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Backup Settings"
+        description="Manage encrypted backups of the Windows POS signing keys. Hotel records and order data are excluded."
+        className="sw-page"
+      >
+        <BackupSettings key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
+  return <SoftwarePanel {...props} />;
+}
+function SoftwarePanel({
   propertyId,
   page,
   navigate,
@@ -179,6 +254,7 @@ export function Software({
     (d) =>
       d.version &&
       d.version !== target &&
+      d.version.endsWith('-legacy') === target.endsWith('-legacy') &&
       d.status !== 'installing' &&
       f?.releases.some(
         (r) => r.version === target && (r.channel !== 'pilot' || d.channel === 'pilot'),
@@ -235,6 +311,9 @@ export function Software({
               {failed.length} terminal(s) need attention. Check update history before retrying.
             </p>
           )}
+          {(page === 'software/updates' || page === 'software/releases') && (
+            <WindowsDownloads releases={f.releases} />
+          )}
           {page === 'software/updates' && (
             <>
               <div className="sw-grid">
@@ -267,9 +346,9 @@ export function Software({
                   <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
                 </div>
                 <p>
-                  Only approved computers appear here. Install RC21 once with administrator access
-                  on older terminals. A computer without a check-in may still be running a previous
-                  version.
+                  Only approved computers appear here. For immediate update checks on older PCs, run
+                  the current Windows installer once as administrator. A missing check-in may
+                  indicate an older version.
                 </p>
                 <div className="sw-grid">
                   <label>
@@ -376,7 +455,12 @@ export function Software({
                                 [
                                   d.paused ? 'resume' : 'pause',
                                   ...(failed.includes(d) ? ['retry'] : []),
-                                  ...(d.previous && d.version !== d.previous ? ['rollback'] : []),
+                                  ...(d.previous &&
+                                  d.version.endsWith('-legacy') ===
+                                    d.previous.endsWith('-legacy') &&
+                                  d.version !== d.previous
+                                    ? ['rollback']
+                                    : []),
                                 ].map((action) => (
                                   <button
                                     key={action}
@@ -411,10 +495,11 @@ export function Software({
           )}
           {page === 'software/releases' && (
             <section className="sw-box">
-              <h2>Verified packages</h2>
+              <h2>Signed update packages</h2>
               <p>
-                Hotel IT publishes signed builds. Choose eligible terminals in Software Updates to
-                approve deployment. Pilot builds are restricted to pilot computers.
+                For manual installation, use the downloads above. The Legacy update package below
+                requires a prepared PC. Choose eligible terminals in Software Updates to approve
+                deployment. Pilot builds are restricted to pilot computers.
               </p>
               {f.releases.map((r) => (
                 <article key={r.version}>
@@ -427,6 +512,10 @@ export function Software({
                     {accessDate(new Date(r.expires * 1000).toISOString())}
                   </small>
                   <code>SHA-256 {r.sha256}</code>
+                  <InstallerLink
+                    release={r}
+                    label={`Download ${r.version.endsWith('-legacy') ? 'Legacy' : 'Standard'} update package · ${r.version}`}
+                  />
                 </article>
               ))}
               {!f.releases.length && <p>No verified releases available.</p>}

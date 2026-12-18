@@ -1,0 +1,458 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  Activity,
+  Clock3,
+  Cpu,
+  Database,
+  HardDrive,
+  MemoryStick,
+  Network,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { ownerApi } from '../api.js';
+import { StudioPage, useSettingsGuard } from './settings-studio.js';
+import './resources.css';
+
+type Schedule = {
+  enabled: boolean;
+  time: string;
+  frequency: 'daily' | 'weekly';
+  weekday: number;
+  days: number;
+  minimum: number;
+};
+type Report = {
+  revision: number;
+  settings: Schedule;
+  next: number | null;
+  level: number;
+  since: number;
+  pending: number | null;
+  thresholds: number[];
+  metrics: {
+    at: number;
+    disk: { percent: number; total: number; free: number; inodes: number };
+    cpu: number;
+    cores: number;
+    load: number;
+    ram: number;
+    available: number;
+    swap: number;
+    swapFree: number;
+    inbound: number;
+    outbound: number;
+    uptime: number;
+  };
+  preview: { name: string; files: number; bytes: number; skipped: number }[];
+  history: {
+    at: number;
+    kind: string;
+    message: string;
+    freed?: number;
+    skipped?: number;
+    percent?: number;
+  }[];
+  samples: { at: number; percent: number }[];
+};
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+function size(bytes: number) {
+  const scale = bytes >= 1e9 ? 3 : bytes >= 1e6 ? 2 : bytes >= 1e3 ? 1 : 0;
+  return (
+    (bytes / 1000 ** scale).toLocaleString('en-GB', { maximumFractionDigits: 2 }) +
+    ' ' +
+    ['B', 'KB', 'MB', 'GB'][scale]
+  );
+}
+const stamp = (time: number) =>
+  new Date(time * 1000).toLocaleString('en-GB', {
+    timeZone: 'Africa/Lagos',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+const pct = (n: number) => n.toFixed(1) + '%';
+const endpoint = (id: string) => '/api/v1/superadmin/resources/' + id;
+function useResources(id: string, page: boolean) {
+  const path = endpoint(id);
+  return useQuery({
+    queryKey: [path],
+    queryFn: () => ownerApi<Report>(path),
+    retry: false,
+    staleTime: 12000,
+    refetchInterval: (q) => (q.state.data?.pending ? 4000 : page ? 20000 : 60000),
+  });
+}
+
+export function ResourceAlert({ propertyId, open }: { propertyId: string; open: () => void }) {
+  const { data, isError } = useResources(propertyId, false);
+  if (!data?.level || isError) return null;
+  return (
+    <div className="host-alert" role="status" data-level={data.level}>
+      <AlertTriangle size={17} aria-hidden="true" />
+      <strong>Disk usage {pct(data.metrics.disk.percent)}</strong>
+      <span>
+        {size(data.metrics.disk.free)} free · {data.level}% threshold
+      </span>
+      <button type="button" onClick={open}>
+        View server resources →
+      </button>
+    </div>
+  );
+}
+
+export function Resources({ propertyId }: { propertyId: string }) {
+  const path = endpoint(propertyId),
+    q = useResources(propertyId, true),
+    cache = useQueryClient();
+  const [draft, setDraft] = useState<{ s: Schedule; rev: number }>();
+  const [sending, send] = useState(false),
+    [error, fail] = useState(''),
+    [notice, show] = useState('');
+  const [all, expand] = useState(false);
+  const d = q.data;
+  const dirty = !!draft && JSON.stringify(draft.s) !== JSON.stringify(d?.settings);
+  useSettingsGuard(dirty, sending);
+  if (!d)
+    return q.isPending ? (
+      <div className="sw-page">
+        <div role="status" className="sw-loading" aria-label="Loading server resources" />
+      </div>
+    ) : (
+      <p role="alert">
+        Server monitoring is unavailable for this property.{' '}
+        <button onClick={() => q.refetch()}>Retry</button>
+      </p>
+    );
+  const m = d.metrics,
+    disk = m.disk,
+    s = draft?.s ?? d.settings;
+  const stale = q.isError || Date.now() / 1000 - m.at > 120;
+  const changed = !!draft && draft.rev !== d.revision;
+  const busy = sending || !!d.pending || stale;
+  const total = d.preview.reduce((sum, c) => sum + c.bytes, 0);
+  const count = d.preview.reduce((sum, c) => sum + c.files, 0);
+  const update = (patch: Partial<Schedule>) => {
+    setDraft({ s: { ...s, ...patch }, rev: draft?.rev ?? d.revision });
+    show('');
+    fail('');
+  };
+  async function submit(action: 'save' | 'run') {
+    if (!d || busy || changed) return;
+    if (
+      action === 'run' &&
+      (dirty ||
+        !window.confirm(
+          'Remove eligible cache files for this server now? This ignores the scheduled disk threshold. The saved retention period still applies.',
+        ))
+    )
+      return;
+    send(true);
+    show('');
+    fail('');
+    try {
+      await cache.cancelQueries({ queryKey: [path] });
+      const result = await ownerApi<Report>(path, {
+        method: 'POST',
+        body: JSON.stringify({
+          action,
+          revision: d.revision,
+          ...(action === 'run' ? { confirm: true } : { settings: s }),
+        }),
+      });
+      cache.setQueryData([path], result);
+      setDraft(undefined);
+      show(
+        action === 'save'
+          ? 'Schedule saved.'
+          : 'Cleanup requested. See activity below for the result.',
+      );
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Request failed. Refresh to check the latest state.');
+    } finally {
+      send(false);
+    }
+  }
+  const stats = [
+    {
+      icon: Cpu,
+      label: 'CPU',
+      value: pct(m.cpu),
+      hint: m.cores + ' cores · ' + m.load.toFixed(2) + ' load (1 min)',
+    },
+    {
+      icon: MemoryStick,
+      label: 'Memory',
+      value: pct((1 - m.available / m.ram) * 100),
+      hint: size(m.available) + ' available of ' + size(m.ram),
+    },
+    {
+      icon: Database,
+      label: 'Swap',
+      value: m.swap ? pct((1 - m.swapFree / m.swap) * 100) : 'Off',
+      hint: size(m.swap - m.swapFree) + ' used of ' + size(m.swap),
+    },
+    {
+      icon: Network,
+      label: 'Network',
+      value: size(m.inbound) + '/s',
+      hint: 'Incoming · ' + size(m.outbound) + '/s outgoing',
+    },
+  ];
+  return (
+    <StudioPage
+      eyebrow="Software & Devices"
+      title="Server Resources"
+      description="Monitor this server and manage scheduled disk cleanup. Times are shown in Africa/Lagos."
+      className="sw-page"
+    >
+      <div className="host-panel">
+        <div className="sw-line">
+          <span role="status">
+            Last sample {stamp(m.at)} · Uptime {Math.floor(m.uptime / 86400)}d{' '}
+            {Math.floor((m.uptime % 86400) / 3600)}h
+          </span>
+          <button disabled={q.isFetching || sending} onClick={() => q.refetch()}>
+            <RefreshCw size={15} /> Refresh
+          </button>
+        </div>
+        {stale && (
+          <p role="alert">The monitor has stopped reporting. These readings may be outdated.</p>
+        )}
+        <section className="sw-box host-disk" data-level={d.level}>
+          <div className="sw-line">
+            <h2>
+              <HardDrive size={19} /> Disk usage
+            </h2>
+            <strong className="host-level">
+              {d.level
+                ? ({ 80: 'Warning', 90: 'High', 95: 'Critical' } as Record<number, string>)[
+                    d.level
+                  ] +
+                  ' since ' +
+                  stamp(d.since)
+                : 'Normal'}
+            </strong>
+          </div>
+          <div className="host-size">
+            <strong>{pct(disk.percent)}</strong>
+            <span>
+              {size(disk.total - disk.free)} used of {size(disk.total)} ·{' '}
+              <b>{size(disk.free)} free</b>
+            </span>
+          </div>
+          <div
+            className="host-meter"
+            role="meter"
+            aria-label="Disk usage"
+            aria-valuenow={Number(disk.percent.toFixed(2))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
+            <span style={{ width: pct(disk.percent) }} />
+            {d.thresholds.map((n) => (
+              <i key={n} style={{ left: n + '%' }} />
+            ))}
+          </div>
+          <div className="sw-line">
+            <span>File entries used {pct(disk.inodes)}</span>
+            <span>Alerts in QR Admin at 80% · 90% · 95%</span>
+          </div>
+          {d.samples.length > 1 && (
+            <div className="host-samples">
+              <small>Hourly samples · last {d.samples.length} readings</small>
+              <div>
+                {d.samples.map((x) => (
+                  <span
+                    key={x.at}
+                    title={stamp(x.at) + ' · ' + pct(x.percent)}
+                    style={{ height: pct(x.percent) }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+        <div className="host-stats">
+          {stats.map(({ icon: Icon, label, value, hint }) => (
+            <section className="sw-box" key={label}>
+              <h3>
+                <Icon size={16} /> {label}
+              </h3>
+              <strong>{value}</strong>
+              <small>{hint}</small>
+            </section>
+          ))}
+        </div>
+        <div className="host-columns">
+          <form
+            className="sw-box"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit('save');
+            }}
+          >
+            <h2>
+              <Clock3 size={18} /> Cleanup schedule
+            </h2>
+            <label className="host-toggle">
+              <input
+                type="checkbox"
+                checked={s.enabled}
+                disabled={busy}
+                onChange={(e) => update({ enabled: e.target.checked })}
+              />{' '}
+              Enable scheduled cleanup
+            </label>
+            <div className="host-fields">
+              <label>
+                Repeat
+                <select
+                  disabled={busy || !s.enabled}
+                  value={s.frequency}
+                  onChange={(e) => update({ frequency: e.target.value as Schedule['frequency'] })}
+                >
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                </select>
+              </label>
+              <label>
+                Time in Lagos
+                <input
+                  type="time"
+                  required
+                  value={s.time}
+                  disabled={busy || !s.enabled}
+                  onChange={(e) => update({ time: e.target.value })}
+                />
+              </label>
+              {s.frequency === 'weekly' && (
+                <label>
+                  Day of week
+                  <select
+                    disabled={busy || !s.enabled}
+                    value={s.weekday}
+                    onChange={(e) => update({ weekday: Number(e.target.value) })}
+                  >
+                    {weekdays.map((day, i) => (
+                      <option key={day} value={i}>
+                        {day}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Minimum disk usage
+                <select
+                  disabled={busy || !s.enabled}
+                  value={s.minimum}
+                  onChange={(e) => update({ minimum: Number(e.target.value) })}
+                >
+                  {[0, ...d.thresholds].map((n) => (
+                    <option key={n} value={n}>
+                      {n ? n + '%' : 'Any usage'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Keep unused files (days)
+                <input
+                  type="number"
+                  disabled={busy}
+                  required
+                  min={7}
+                  max={180}
+                  value={s.days || ''}
+                  onChange={(e) => update({ days: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <small>
+              {d.next ? 'Next scheduled check · ' + stamp(d.next) : 'Scheduled cleanup is off.'}
+            </small>
+            {changed && (
+              <p role="alert">
+                Schedule changed in another session. Discard your draft to load the latest settings.
+              </p>
+            )}
+            <div className="host-actions">
+              <button
+                type="button"
+                disabled={!draft || sending}
+                onClick={() => setDraft(undefined)}
+              >
+                Discard
+              </button>
+              <button className="host-primary" disabled={busy || !dirty || changed}>
+                Save schedule
+              </button>
+            </div>
+          </form>
+          <section className="sw-box">
+            <h2>
+              <ShieldCheck size={18} /> Safe cleanup
+            </h2>
+            <div className="host-size">
+              <strong>{size(total)}</strong>
+              <span>eligible · {count} files</span>
+            </div>
+            <small>
+              Estimate for the saved {d.settings.days}-day retention period. Only these caches are
+              included.
+            </small>
+            <div>
+              {d.preview.map((c) => (
+                <div className="host-row" key={c.name}>
+                  <span>{c.name}</span>
+                  <b>{c.skipped ? 'Scan incomplete' : size(c.bytes)}</b>
+                </div>
+              ))}
+            </div>
+            <small>
+              Orders, databases, backups, signing keys, application releases and rollback packages
+              are excluded.
+            </small>
+            <button
+              type="button"
+              disabled={busy || dirty || changed || !count}
+              onClick={() => submit('run')}
+            >
+              {d.pending ? 'Cleaning…' : count ? 'Clean now' : 'No eligible files'}
+            </button>
+          </section>
+        </div>
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+        <section className="sw-box">
+          <h2>
+            <Activity size={18} /> Alerts & cleanup activity
+          </h2>
+          <div>
+            {d.history.slice(0, all ? 100 : 6).map((x, i) => (
+              <div className="host-row" key={i}>
+                <div>
+                  <strong>{x.message}</strong>
+                  {x.percent != null && ' · ' + pct(x.percent)}
+                  {x.freed != null && ' · ' + size(x.freed) + ' released'}
+                  {!!x.skipped && ' · ' + x.skipped + ' skipped'}
+                </div>
+                <small>{stamp(x.at)}</small>
+              </div>
+            ))}
+            {!d.history.length && <p>No events recorded yet.</p>}
+          </div>
+          {d.history.length > 6 && (
+            <button onClick={() => expand(!all)}>
+              {all ? 'Show recent events' : 'Show all events'}
+            </button>
+          )}
+        </section>
+      </div>
+    </StudioPage>
+  );
+}

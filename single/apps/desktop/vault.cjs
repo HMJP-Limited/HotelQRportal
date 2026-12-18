@@ -1,7 +1,8 @@
 // SQLite stores only sealed values. AAD binds each ciphertext to its operator/record key.
-const { DatabaseSync } = require('node:sqlite');
+
 const { randomBytes, createCipheriv, createDecipheriv } = require('node:crypto');
 function openVault(filename, key) {
+  const { DatabaseSync } = require('./package.json').legacy ? require('./legacy.cjs') : require('node:sqlite');
   const db = new DatabaseSync(filename);
   db.exec(
     'PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS records(k TEXT PRIMARY KEY, payload BLOB NOT NULL)',

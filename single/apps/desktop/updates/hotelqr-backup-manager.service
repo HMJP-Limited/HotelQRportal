@@ -1,0 +1,29 @@
+[Unit]
+Description=HotelQR signing backup scheduler and settings broker
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/hotelqr-backup-manager
+RuntimeDirectory=hotelqr-backup
+RuntimeDirectoryPreserve=yes
+RuntimeDirectoryMode=0755
+UMask=0077
+Restart=on-failure
+RestartSec=10
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectHome=read-only
+ProtectSystem=strict
+ReadWritePaths=/var/backups/hotelqr-signing /etc/hotelqr-signing-backup /dev/shm
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+IPAddressDeny=localhost link-local 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=127.0.0.53
+[Install]
+WantedBy=multi-user.target

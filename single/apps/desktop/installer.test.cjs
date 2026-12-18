@@ -23,3 +23,12 @@ test('machine-wide shortcuts open staff sign-in without launching as administrat
     assert(install.includes('Delete "' + dir + '\\HotelQR POS Practice.lnk"'));
   }
 });
+
+test('rejects incompatible editions before changing files or trusting certificates', () => {
+  const init = script.split('Function .onInit')[1].split('FunctionEnd')[0];
+  assert.match(init, /HQR_LEGACY[\s\S]*IsWin7[\s\S]*AtLeastServicePack[\s\S]*528040/);
+  assert.match(init, /AtLeastWin10[\s\S]*SetErrorLevel 1150\s+Abort/);
+  const setup = require('node:fs').readFileSync(__dirname + '/updates/bootstrap.cjs', 'utf8');
+  assert.match(setup, /CurrentMajorVersionNumber -lt 10.*Is64BitOperatingSystem/);
+  assert(setup.indexOf('exit /b 1') < setup.indexOf('function Add-HotelCertificate'));
+});

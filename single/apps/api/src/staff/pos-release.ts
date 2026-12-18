@@ -15,16 +15,17 @@ export const publisher = 'd06f9866ec0d924aaa81c0204306fe243b214363913ce9e7dd6bd4
 export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
-  .regex(/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.[1-9]\d{0,3})?$/);
+  .regex(/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.[1-9]\d{0,3})?(?:-legacy)?$/);
+export const sameEdition = (a: string, b: string) => a.endsWith('-legacy') === b.endsWith('-legacy');
 export const rank = (v: string) => {
-  const [base, rc] = version.parse(v).split('-rc.');
+  const [base, rc] = version.parse(v).replace(/-legacy$/, '').split('-rc.');
   return [...base.split('.'), rc ?? '10000'].reduce((n, x) => n * 10001 + Number(x), 0);
 };
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const metadata = z
   .object({
     product: z.literal('HotelQR POS'),
-    platform: z.literal('win-x64'),
+    platform: z.enum(['win-x64', 'win7-x64']),
     version,
     sha256: hash,
     archive: hash,
@@ -48,6 +49,7 @@ export function unpack(row: { version: string; envelope: Envelope }) {
     const now = Date.now() / 1000;
     if (
       p.version !== row.version ||
+      (p.platform === 'win7-x64') !== p.version.endsWith('-legacy') ||
       p.expires <= now ||
       p.issued > now ||
       (p.version.includes('-rc.') && p.channel !== 'pilot')

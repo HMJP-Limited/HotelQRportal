@@ -26,3 +26,16 @@ describe('POS Terminals navigation', () => {
     },
   );
 });
+it('makes signing backup settings discoverable once from Software & Devices', () => {
+  const found = navigationGroups
+    .flatMap((g) => g.items)
+    .filter((item) => item.section === 'software/backups');
+  expect(found).toHaveLength(1);
+  expect(matchesNavigation(found[0]!, 'storage box')).toBe(true);
+});
+
+it('links server resources to Software & Devices and disk cleanup searches',()=>{
+ const found=navigationGroups.flatMap(g=>g.items).filter(i=>i.section==='software/resources');
+ expect(found).toHaveLength(1);
+ expect(matchesNavigation(found[0]!, 'disk cleanup')).toBe(true);
+});

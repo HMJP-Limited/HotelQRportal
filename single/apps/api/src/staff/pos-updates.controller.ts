@@ -16,7 +16,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { digest } from '../auth/mobile-device.js';
-import { terminalPolicy } from '../auth/terminal.js';
+import { checkTerminal, terminalPolicy } from '../auth/terminal.js';
 import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -30,6 +30,7 @@ import {
   inWindow,
   publisher,
   rank,
+  sameEdition,
   settings,
   unpack,
   version,
@@ -193,6 +194,7 @@ export class UpdateAdmin {
               !meta ||
               !target ||
               !releases.some((r) => r.meta.version === d.version) ||
+              !sameEdition(target, d.version) ||
               target === d.version ||
               (!rollback && rank(target) <= rank(d.version)) ||
               (meta.channel === 'pilot' && d.channel === 'stable') ||
@@ -231,9 +233,104 @@ export class UpdateAdmin {
   }
 }
 
+async function readiness(
+  tx: Tx,
+  p: string,
+  id: string,
+  d: Awaited<ReturnType<typeof fleet>>[number],
+  config: typeof defaults,
+) {
+  const { timeZone } = await tx.property.findUniqueOrThrow({
+    where: { id: p },
+    select: { timeZone: true },
+  });
+  const open = await tx.tillShift.count({
+    where: {
+      closedAt: null,
+      businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
+    },
+  });
+  const printing = await tx.staffRefreshSession.count({
+    where: {
+      mobileDeviceId: id,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      pendingPrints: { gt: 0 },
+    },
+  });
+  const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
+  return { ready, open, printing, timeZone };
+}
 @Controller('api/v1/staff/pos-updates')
 export class UpdateClient {
   constructor(private db: PrismaClient) {}
+  @Get('available')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  async available(@CurrentUser() actor: StaffUserData) {
+    if (!actor.familyId) throw new ForbiddenException();
+    return this.db.$transaction(async (tx) => {
+      const session = await tx.staffRefreshSession.findFirst({
+        where: {
+          id: actor.familyId,
+          userId: actor.id,
+          revokedAt: null,
+          mobilePlatform: 'windows',
+          expiresAt: { gt: new Date() },
+        },
+        select: { mobileDeviceId: true, mobileVersion: true },
+      });
+      const id = session?.mobileDeviceId;
+      if (!id) throw new ForbiddenException();
+      const device = await tx.staffDevice.findUnique({ where: { id } });
+      if (
+        !device ||
+        device.platform !== 'windows' ||
+        !actor.roles.some((role) => role.propertyId === device.propertyId) ||
+        device.status !== 'approved' ||
+        !checkTerminal(device, actor.roles)
+      )
+        throw new ForbiddenException();
+      const p = device.propertyId;
+      const d = (await fleet(tx, p)).find((row) => row.id === id);
+      if (!d) throw new ForbiddenException();
+      const config = await policy(tx, p);
+      if (!config.enabled || d.paused) return { state: 'paused' };
+      if (!d.version || (session.mobileVersion && d.version !== session.mobileVersion))
+        return { state: 'sync' };
+      if (['failed', 'recovered', 'installing'].includes(d.status)) return { state: d.status };
+      const releases = await catalogue(tx, p);
+      const eligible = releases.filter((r) => sameEdition(r.meta.version, d.version!) &&
+        (d.channel !== 'stable' || r.meta.channel !== 'pilot'));
+      if (!d.target || !d.job || d.target === d.version)
+        return {
+          state: eligible.some((r) => rank(r.meta.version) > rank(d.version!))
+            ? 'approval'
+            : 'current',
+        };
+      const target = eligible.find((r) => r.meta.version === d.target);
+      if (
+        !target ||
+        !releases.some((r) => r.meta.version === d.version) ||
+        !(d.rollback ? d.previous === d.target : rank(d.target) > rank(d.version))
+      )
+        return { state: 'unavailable' };
+      const gate = await readiness(tx, p, id, d, config);
+      return {
+        state: gate.ready
+          ? 'ready'
+          : gate.open
+            ? 'shift'
+            : gate.printing
+              ? 'printing'
+              : 'scheduled',
+        target: d.target,
+        rollback: d.rollback,
+        notes: target.meta.notes,
+        window: config.start + ' – ' + config.end + ' ' + gate.timeZone,
+      };
+    });
+  }
   @Post()
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
@@ -258,7 +355,8 @@ export class UpdateClient {
       const changed = d.version !== b.version;
       let status = b.status === 'check' ? (changed ? 'idle' : d.status) : b.status;
       const cancelled = changed && b.status === 'check';
-      const previous = finished && changed ? d.version : d.previous;
+      if (finished && d.version && !sameEdition(d.version, b.version)) invalid();
+      const previous = cancelled ? null : finished && changed ? d.version : d.previous;
       if (
         !finished &&
         !cancelled &&
@@ -275,28 +373,11 @@ export class UpdateClient {
         if (
           t &&
           r &&
+          sameEdition(t.meta.version, r.meta.version) &&
           (d.channel !== 'stable' || t.meta.channel !== 'pilot') &&
           (d.rollback ? d.previous === d.target : rank(d.target) > rank(b.version))
         ) {
-          const { timeZone } = await tx.property.findUniqueOrThrow({
-            where: { id: p },
-            select: { timeZone: true },
-          });
-          const open = await tx.tillShift.count({
-            where: {
-              closedAt: null,
-              businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
-            },
-          });
-          const printing = await tx.staffRefreshSession.count({
-            where: {
-              mobileDeviceId: id,
-              revokedAt: null,
-              expiresAt: { gt: new Date() },
-              pendingPrints: { gt: 0 },
-            },
-          });
-          const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
+          const { ready, open, printing } = await readiness(tx, p, id, d, config);
           if (!ready && ['staged', 'installing'].includes(status))
             status = open ? 'open_shift' : printing ? 'printing' : 'scheduled';
           await save();

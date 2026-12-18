@@ -25,3 +25,5 @@
 ## Cloudflare Tunnel
 
 Use a public hostname of updates.ternopildew.com with the path blank and service HTTP to hotelqr-updates:8080 on the shared Docker network. Keep the public connection HTTPS-only. Run origin.cjs as a non-root service with a read-only /artifacts mount. No public host port is required. Allow machine GET and HEAD requests to /health and /windows/<lowercase-sha256>.exe without a browser challenge. Do not mount the signing directory. Health returns HotelQR Updates OK. The separate device check-in API at staff.ternopildew.ltd.ng/api/v1/staff/pos-updates controls assignment. No Cloudflare token goes into the installer.
+
+See [signing backup operations](SIGNING-BACKUPS.md) for destination selection and recovery.

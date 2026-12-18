@@ -89,6 +89,7 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
         <form method="dialog">
           <h2>POS terminal</h2>
           <small>HotelQR POS {pos!.version} · Shared computer · Managed by QR Admin</small>
+          {!pos!.practice && <DesktopUpdates />}
           <dl>
             <dt>Terminal</dt>
             <dd>{config.name}</dd>
@@ -164,5 +165,95 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
         </form>
       </dialog>
     </>
+  );
+}
+
+type Release = {
+  state: string;
+  target?: string;
+  notes?: string;
+  rollback?: boolean;
+  window?: string;
+};
+const progress: Record<string, string> = {
+  current: 'This terminal is up to date.',
+  approval: 'A newer version is awaiting assignment in QR Admin.',
+  paused: 'Updates are paused in QR Admin.',
+  sync: 'Waiting for the Windows service to report this installation.',
+  failed: 'The last update failed. Ask hotel IT to review and retry.',
+  recovered: 'Windows restored the previous version. Ask hotel IT to retry.',
+  installing: 'Installation in progress.',
+  unavailable: 'This release or its recovery package needs review in QR Admin.',
+  shift: 'Close open till shifts before installing.',
+  printing: 'Review outstanding print jobs first.',
+};
+function DesktopUpdates() {
+  const [release, setRelease] = useState<Release>();
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [watch, setWatch] = useState(false);
+  async function check(mode: 'request' | 'inspect' | 'install') {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const next = await api<Release>('/api/v1/staff/pos-updates/available', {
+        signal: AbortSignal.timeout(10000),
+      });
+      setRelease(next);
+      const install =
+        mode === 'install' && next.state === 'ready' && next.target === release?.target;
+      const local =
+        next.target || next.state === 'sync'
+          ? await pos!.update(
+              install ? 'install' : mode === 'request' ? 'request' : 'inspect',
+              next.target || '',
+            )
+          : '';
+      setStatus(
+        next.state === 'scheduled'
+          ? 'Installation window · ' + next.window
+          : progress[next.state] || local,
+      );
+      setWatch(
+        (next.state === 'sync' || local.startsWith('Waiting')) && next.state !== 'scheduled',
+      );
+    } catch {
+      setStatus('Could not check for updates. Check your connection and try again.');
+      setWatch(false);
+      setRelease(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    if (!watch || busy) return;
+    const timer = setTimeout(() => {
+      if (document.querySelector('.terminal-settings[open]')) void check('inspect');
+      else setWatch(false);
+    }, 8000);
+    return () => clearTimeout(timer);
+  });
+  return (
+    <div className="pos-release">
+      <button type="button" disabled={busy} onClick={() => void check('request')}>
+        {busy ? 'Checking…' : 'Check for updates'}
+      </button>
+      {release?.target && (
+        <>
+          <strong>
+            {release.rollback ? 'Rollback' : 'Approved update'} · {release.target}
+          </strong>
+          <small>{release.notes}</small>
+        </>
+      )}
+      <div role="status">
+        {status === 'staged' ? 'Verified and ready. Save your work before closing POS.' : status}
+      </div>
+      {release?.state === 'ready' && status === 'staged' && (
+        <button type="button" disabled={busy} onClick={() => void check('install')}>
+          Close POS and install {release.target}
+        </button>
+      )}
+    </div>
   );
 }

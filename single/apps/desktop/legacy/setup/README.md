@@ -1,0 +1,44 @@
+# RC26 Legacy prerequisite bootstrap
+
+Internal Windows 7 SP1 x64 pilot. See [the installation checklist](Install.txt).
+Distribute the single signed setup EXE separately from the service's much
+smaller Legacy installer. Never feed this interactive bootstrap to the updater.
+
+## Rebuilding
+
+Use the desktop release signing environment with HQR_SIGN_DIR and HQR_TIMESTAMP_URL.
+Set NET35_REFS to the .NET Framework v3.5 reference assemblies, PAYLOAD to a
+protected directory of release inputs and OUT_DIR to the build output.
+Run bash build.sh with Mono mcs, Node and the x86_64-w64-mingw32 resource compiler.
+The bootstrap targets CLR 2 and has no prior PowerShell or .NET 4 dependency.
+
+Verify source signatures and hashes independently before changing payload.sha256.
+The SHA-256 list pins the inputs. Use only public DER certificates from the
+approved hotel release and named Microsoft, ISRG and USERTrust roots. Legacy.exe
+is the signed RC26 Legacy all-users NSIS installer. Setup.cs additionally pins
+the installed application and updater. Update all version and hash checks and
+the resume path together for a new release. Preserve the existing release.
+Do not place signing keys in PAYLOAD.
+
+## Regression checks
+
+Compile Plan.cs and PlanTests.cs together with mcs and run the test executable.
+On a build host use the signed EXE with /verify to check embedded bytes without
+invoking installation. Check Authenticode independently. Test an altered copy
+for a failing return code. Pilot on an isolated clean SP1 x64 PC, a prepared PC
+and a PC with an earlier Standard install. Exercise deferring a restart, admin
+logon continuation, running setup twice, service startup and the printer.
+A passing plan test cannot certify Windows servicing or physical peripherals.
+
+## Release inputs
+
+Rename the three Microsoft Update Catalog packages to their KB numbers with
+the .msu extension. Extract Win7AndW2K8R2-KB3191566-x64.msu from the WMF ZIP as
+3191566.msu. Rename the .NET installer to net48.exe and Microsoft root to ms2011.crt.
+
+- https://catalog.s.download.windowsupdate.com/c/msdownload/update/software/updt/2017/05/windows6.1-kb4019990-x64_35cc310e81ef23439ba0ec1f11d7b71dd34adfe5.msu
+- https://catalog.s.download.windowsupdate.com/c/msdownload/update/software/secu/2019/09/windows6.1-kb4474419-v3-x64_b5614c6cea5cb4e198717789633dca16308ef79c.msu
+- https://catalog.s.download.windowsupdate.com/c/msdownload/update/software/secu/2019/03/windows6.1-kb4490628-x64_d3de52d6987f7c8bdc2c015dca69eac96047c76e.msu
+- https://download.microsoft.com/download/f/3/a/f3a6af84-da23-40a5-8d1c-49cc10c8e76f/NDP48-x86-x64-AllOS-ENU.exe
+- https://download.microsoft.com/download/6/f/5/6f5ff66c-6775-42b0-86c4-47d41f2da187/Win7AndW2K8R2-KB3191566-x64.zip
+- https://www.microsoft.com/pki/certs/MicRooCerAut2011_2011_03_22.crt

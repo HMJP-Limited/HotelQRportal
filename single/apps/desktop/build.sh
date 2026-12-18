@@ -6,14 +6,23 @@ mkdir -p "$out"
 out=$(realpath "$out")
 cache="${POS_CACHE:-$HOME/.cache/hotelqr}"
 mkdir -p "$cache"
+defines=()
+if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
+  defines+=(-define:LEGACY)
+  zip="$cache/electron-v22.3.27-win32-x64.zip"
+  test -f "$zip" || curl -fSL "https://github.com/electron/electron/releases/download/v22.3.27/$(basename "$zip")" -o "$zip"
+  echo "ad723ed7dad32f9459f7a9de1fd6d718cf713c4809c2431503bea62ce8f786e6  $zip" | sha256sum -c -
+else
 zip="$cache/electron-v45.7.0-win32-x64.zip"
 test -f "$zip" || curl -fSL "https://github.com/electron/electron/releases/download/v45.7.0/$(basename "$zip")" -o "$zip"
 echo "911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82  $zip" | sha256sum -c -
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 (cd ../staff && node_modules/.bin/tsc --noEmit && node_modules/.bin/vite build --sourcemap false)
 version=$(node -p "require('./package.json').version")
 bash stage.sh "$tmp/app"
+if [[ "${HQR_LEGACY:-0}" == 1 ]]; then node legacy/verify-storage.cjs "$tmp/app"; fi
 node icon.cjs "$tmp/hotel.ico"
 if [[ -n "${HQR_SIGN_DIR:-}" ]];then
   : "${HQR_TIMESTAMP_URL:?RFC 3161 timestamp required}"
@@ -24,7 +33,7 @@ if [[ -n "${HQR_SIGN_DIR:-}" ]];then
   for name in mscorlib System System.Core System.Xml System.ServiceProcess System.Security System.Runtime.Serialization; do
     refs+=("-r:${HQR_NET48_REFS:?Windows .NET Framework 4.8 reference directory required}/$name.dll")
   done
-  "${MCS:-mcs}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs"
+  "${MCS:-mcs}" "${defines[@]}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs"
   cp updates/install.nsh "$tmp/"
 fi
 cp windows.mjs installer.nsi sign.sh terminal-id.c "$tmp/"
@@ -38,6 +47,11 @@ fi
 node windows.mjs
 "${MINGW_CC:-x86_64-w64-mingw32-gcc-posix}" -Os -Wall -Wextra -Werror -s -o win/resources/HotelQRDevice.exe terminal-id.c -lcrypt32 -lbcrypt -ladvapi32
 options=()
+if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
+  options+=(-DHQR_LEGACY)
+  version=$(node -p "require('./app/package.json').version")
+  [[ "$version" == *-legacy ]]
+fi
 if [[ -n "${HQR_SIGN_DIR:-}" ]]; then
   bash sign.sh HotelQRUpdates.exe
   bash sign.sh win/resources/HotelQRDevice.exe

@@ -12,7 +12,7 @@ let app, page;
     args: [
       '--no-sandbox',
       '--disable-gpu',
-      '--password-store=basic',
+      process.env.HQR_LEGACY === '1' ? '--password-store=gnome-libsecret' : '--password-store=basic',
       '--user-data-dir=' + userData,
       process.env.ASAR || dir + '/app',
     ],
@@ -31,7 +31,7 @@ let app, page;
   assert.equal(await page.evaluate(() => window.hotelPOS.practice), false);
   assert.equal(new URL(page.url()).pathname, '/login');
   assert.equal(await page.locator('.pos-practice').count(), 0);
-  const version = require('./package.json').version;
+  const version = require('./package.json').version + (process.env.HQR_LEGACY === '1' ? '-legacy' : '');
   await page.setViewportSize({ width: 1024, height: 768 });
   assert.equal(await page.evaluate(() => window.hotelPOS.version), version);
   assert((await page.locator('.hq-kicker').first().textContent()).includes('v' + version));
@@ -166,7 +166,7 @@ let app, page;
           /^TDH-(RED|BLUE)-\d+\.webp$/.test(p.split('/').pop())
         )
           return new Response(
-            process.getBuiltinModule('node:fs').readFileSync(images + '/' + p.split('/').pop()),
+            (process.getBuiltinModule?.('node:fs') ?? process.mainModule.require('fs')).readFileSync(images + '/' + p.split('/').pop()),
             { headers: { 'content-type': 'image/webp' } },
           );
         if (p === ep + '/stats/' + outlet.propertyId) {
@@ -261,6 +261,7 @@ let app, page;
             },
           });
         }
+        if (p === '/api/v1/staff/mobile/activity/' + outletId) return ok({ zone: 'Africa/Lagos' });
         const feed = '/api/v1/staff/mobile/inbox/incoming/' + outlet.propertyId;
         if (p === feed) return ok(globalThis.arrivals);
         if (p.startsWith(feed + '/') && p.endsWith('/seen') && req.method === 'POST') {
@@ -295,6 +296,15 @@ let app, page;
             status: 'placed',
           });
         }
+        if (p.endsWith('/checks/check1/print.pdf'))
+          return new Response(Buffer.from(globalThis.printPdf, 'base64'), {
+            headers: {
+              'content-type': 'application/pdf',
+              'content-disposition': 'inline; filename="check-TEST-101-80mm.pdf"',
+            },
+          });
+        if (p.endsWith('/pos-updates/available'))
+          return ok(globalThis.testRelease ?? { state: 'current' });
         if (p.endsWith('/checks'))
           return ok([
             {
@@ -532,7 +542,10 @@ let app, page;
     .getByRole('status')
     .filter({ hasText: 'Submitted to Windows' })
     .waitFor({ timeout: 10000 });
-  assert.equal(await inbox.locator('article[data-new=true]').count(), 3);
+  await quickPrint.waitFor({ state: 'hidden' });
+  assert.equal(await inbox.locator('article[data-new=true]').count(), 2);
+  await button('View seen').click();
+  await quickPrint.waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.printRequests), ['arrival-0', 'arrival-0']);
   const [submitted] = await app.evaluate(() => globalThis.printJobs);
   assert.equal(submitted.deviceName, 'Xprinter XP-80');
@@ -543,15 +556,18 @@ let app, page;
   assert.equal(await app.evaluate(() => globalThis.printJobs.length), 1);
   assert.equal(await app.evaluate(() => globalThis.reprints), 1);
   console.log(
-    'PASS incoming order print, missing queue, 80 mm, silent Xprinter, independent unread count and duplicate protection',
+    'PASS incoming order print, missing queue, 80 mm, silent Xprinter, dismissal after spooler success and duplicate protection',
   );
   await button('Refresh incoming orders').click();
+  await button('New orders').click();
   const search = inbox.getByRole('searchbox');
   await search.fill('12');
   assert.equal(await inbox.locator('article').count(), 1);
   assert.equal(await notes(), 1, 'refresh must not ring twice');
   await button('Mark Table 12 order QR-1002 seen').click();
-  await inbox.getByText('Seen', { exact: true }).waitFor();
+  await inbox.getByText('No matching orders').waitFor();
+  await button('View seen').click();
+  await inbox.getByText('Seen', { exact: true }).first().waitFor();
   await button('Print Table 12 order QR-1002').click();
   await inbox
     .getByRole('status')
@@ -560,13 +576,25 @@ let app, page;
   assert.equal(await app.evaluate(() => globalThis.printJobs.length), 2);
 
   await search.fill('');
-  await button('New only').click();
-  assert.equal(await inbox.locator('article').count(), 2);
+  await button('Close incoming orders').click();
+  await page.keyboard.press('F9');
+  await button('View seen').waitFor();
+  assert.equal(await inbox.locator('article').count(), 1);
+  await button('Mark Room 06 order QR-1001 seen').click();
+  await inbox.getByText('No new guest orders').waitFor();
+  await button('Refresh incoming orders').click();
+  await badge.filter({ hasText: 'All clear' }).waitFor();
+  await page.screenshot({ path: dir + '/cleared.png' });
+  await button('View seen').click();
+  assert.equal(await inbox.locator('article').count(), 3);
+  await page.screenshot({ path: dir + '/seen.png' });
+  await button('New orders').click();
   await button('Mute alerts').click();
   await app.evaluate(() => {
     globalThis.arrivals.unshift({
       ...globalThis.arrivals[0],
       id: 'muted',
+      seen: false,
       table: '08',
       number: 'QR-1004',
     });
@@ -596,7 +624,7 @@ let app, page;
     globalThis.arrivals = [];
   });
   await button('Refresh incoming orders').click();
-  await inbox.getByText('No guest orders waiting').waitFor();
+  await inbox.getByText('No new guest orders').waitFor();
   await button('Close incoming orders').click();
   assert.match(await badge.innerText(), /All clear/);
   console.log(
@@ -653,7 +681,7 @@ let app, page;
     await history.getByText(/Ask the outlet cashier/).waitFor();
   }
   await button('Close my orders').click();
-  await app.evaluate(() => globalThis.restorePrint());
+
   console.log(
     'PASS personal order history, F7, filters, default today, basket retention and silent printing',
   );
@@ -734,6 +762,32 @@ let app, page;
   await button('POS terminal').click();
   await page.getByText('1024 × 768', { exact: true }).waitFor();
   assert((await page.locator('.terminal-settings').innerText()).includes('HotelQR POS ' + version));
+  await button('Check for updates').click();
+  await page.getByText('This terminal is up to date.').waitFor({timeout:5000});
+  await page.screenshot({path:dir+'/updates-1024.png'});
+  // Exercise the packaged dialog while its parent keeps rendering during staging.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.testRelease = { state: 'ready', target: '1.0.0-rc.24', rollback: true };
+    globalThis.updateCalls = [];
+    ipcMain.removeHandler('pos:update');
+    ipcMain.handle('pos:update', (_, mode) => {
+      globalThis.updateCalls.push(mode);
+      return mode === 'inspect' ? 'staged' : 'Waiting for the Windows service';
+    });
+  });
+  await button('Check for updates').click();
+  await page.getByText('Waiting for the Windows service', { exact: true }).waitFor();
+  for (let i = 0; i < 10; i++) {
+    await page.setViewportSize({ width: 1024, height: i % 2 ? 768 : 767 });
+    await page.waitForTimeout(900);
+  }
+  await button('Close POS and install 1.0.0-rc.24').waitFor({ timeout: 2500 });
+  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), ['request', 'inspect']);
+  await app.evaluate(() => { delete globalThis.testRelease; });
+  await button('Check for updates').click();
+  await page.getByText('This terminal is up to date.').waitFor({ timeout: 5000 });
+  console.log('PASS automatic update dialog refresh during repeated parent renders');
+
   await button('Toggle kiosk mode').click();
   assert(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()));
   await button('Toggle full screen · F11').click();
@@ -869,18 +923,11 @@ let app, page;
         await page.getByRole('combobox', { name: 'Table', exact: true }).inputValue(),
         '4',
       );
-      await app.evaluate(({ BrowserWindow }) => {
-        const wc = BrowserWindow.getAllWindows()[0].webContents;
-        wc.getPrintersAsync = async () => [{ name: 'Xprinter XP-80' }];
-        wc.print = (opts, cb) => {
-          globalThis.tableOptions = opts;
-          cb(true);
-        };
-      });
       await page.screenshot({ path: dir + '/table.png' });
       await button('Print guest check').click();
-      await page.getByText('Guest bill sent to Xprinter XP-80.').waitFor();
-      const options = await app.evaluate(() => globalThis.tableOptions);
+      await page.getByText(/Submitted to Windows/).waitFor({ timeout: 10000 });
+      await app.evaluate(() => globalThis.restorePrint());
+      const options = await app.evaluate(() => globalThis.printJobs[3]);
       assert.equal(options.silent, true);
       assert.equal(options.deviceName, 'Xprinter XP-80');
       console.log('PASS combined table bill silent printing');

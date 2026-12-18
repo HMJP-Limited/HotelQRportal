@@ -17,7 +17,7 @@ let app, page;
       '--practice',
       '--no-sandbox',
       '--disable-gpu',
-      '--password-store=basic',
+      process.env.HQR_LEGACY === '1' ? '--password-store=gnome-libsecret' : '--password-store=basic',
       process.env.ASAR || dir + '/app',
     ],
     timeout: 18000,
@@ -29,7 +29,7 @@ let app, page;
   await page.locator('.pos-ticket').waitFor();
   assert.equal(
     await page.locator('.pos-practice .pos-version').textContent(),
-    'v' + require('./package.json').version,
+    'v' + require('./package.json').version + (process.env.HQR_LEGACY === '1' ? '-legacy' : ''),
   );
   await page.getByLabel('Destination', { exact: true }).selectOption('table/4');
   await button('Add Jollof Rice').click();
