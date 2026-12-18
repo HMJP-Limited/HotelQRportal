@@ -207,6 +207,18 @@
   cursor: pointer;
   padding: 4px 0;
 }
+.sw-page .sw-file {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.sw-page .sw-filename {
+  color: #355546;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .sw-page .sw-download .sw-installer {
   width: 100%;
   box-sizing: border-box;

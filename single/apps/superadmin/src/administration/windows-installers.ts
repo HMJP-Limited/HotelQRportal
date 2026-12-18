@@ -21,6 +21,19 @@ export function available(release: Release) {
   return /^[a-f0-9]{64}$/.test(release.sha256) && release.expires * 1000 > Date.now();
 }
 
+// Match the filenames approved by desktop/updates/origin.cjs. The setup
+// wrapper and the unattended payload share a version but never a digest.
+export function installerName({ version, sha256 }: Release) {
+  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+))?(-legacy)?$/.exec(version);
+  if (!match) return null;
+  const label = match[2] ? 'RC' + match[2] : 'v' + match[1];
+  const setup = autoSetups.some((s) => s.version === version && s.sha256 === sha256);
+  const edition = match[3]
+    ? 'Legacy-' + (setup ? 'AutoSetup' : 'Update') + '-Windows7-SP1'
+    : 'Standard-Windows10-11';
+  return 'HotelQR-POS-' + label + '-' + edition + '-x64.exe';
+}
+
 export function windowsInstallers(releases: Release[]) {
   const valid = releases.filter(available);
   const standard = valid.find((r) => !r.version.endsWith('-legacy'));

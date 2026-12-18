@@ -27,6 +27,18 @@ test('manual downloads use the approved filename and identical updater bytes', a
     assert.equal(res.headers.get('content-disposition'), 'attachment; filename="' + name + '"');
     assert.equal(await res.text(), method === 'HEAD' ? '' : 'test installer');
   }
+  const named = base + '/downloads/' + sha + '/' + name;
+  for (const method of ['GET', 'HEAD']) {
+    const res = await fetch(named, { method });
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="' + name + '"');
+    assert.equal(await res.text(), method === 'HEAD' ? '' : 'test installer');
+  }
+  for (const wrong of [
+    named.replace('RC26', 'RC27'),
+    named.replace('AutoSetup', 'Update'),
+    named.replace('/downloads/', '/windows/'),
+    named + '?name=wrong.exe',
+  ]) assert.equal((await fetch(wrong)).status, 404);
   const old = await fetch(base + '/windows/' + sha + '.exe');
   assert.equal(old.headers.has('content-disposition'), false);
   assert.equal(await old.text(), 'test installer');

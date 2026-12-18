@@ -30,6 +30,6 @@ See [signing backup operations](SIGNING-BACKUPS.md) for destination selection an
 
 ### Portal downloads
 
-Allow GET and HEAD on `/downloads/<lowercase-sha256>.exe` for staff downloads. Publish the release tool's matching `<sha256>.name` file next to the executable. It supplies the version, edition, supported Windows versions and architecture in the browser's attachment filename. A missing or invalid name disables that manual download. For the separately signed Legacy Auto Setup, publish its own hash and matching setup filename and pin the embedded payload hash in QR Admin.
+Allow GET and HEAD on `/downloads/<lowercase-sha256>/<filename>` for staff downloads. The final path component must match the published name exactly. Existing `/downloads/<lowercase-sha256>.exe` links remain valid. Publish the release tool's matching `<sha256>.name` file next to the executable. It supplies the version, edition, supported Windows versions and architecture in the browser's attachment filename. A missing or invalid name disables that manual download. For the separately signed Legacy Auto Setup, publish its own hash and matching setup filename and pin the embedded payload hash in QR Admin.
 
 Keep the machine update and recovery path on `/windows/<lowercase-sha256>.exe`. Only the signed inner Legacy update belongs in the rollout catalogue. Never assign Auto Setup as an unattended upgrade.

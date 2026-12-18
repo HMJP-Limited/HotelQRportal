@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { windowsInstallers } from './windows-installers.js';
+import { installerName, windowsInstallers } from './windows-installers.js';
 
 const standard = {
   version: '1.0.0-rc.26',
@@ -59,4 +59,14 @@ it('offers the RC27 bootstrap only for its matching Legacy payload', () => {
       size: 375109136,
     },
   ]);
+});
+
+it('distinguishes browser filenames for Standard, Legacy Auto Setup and Legacy updates', () => {
+  const cards = windowsInstallers([standard, legacy]);
+  expect(cards.map(installerName)).toEqual([
+    'HotelQR-POS-RC26-Standard-Windows10-11-x64.exe',
+    'HotelQR-POS-RC26-Legacy-AutoSetup-Windows7-SP1-x64.exe',
+  ]);
+  expect(installerName(legacy)).toBe('HotelQR-POS-RC26-Legacy-Update-Windows7-SP1-x64.exe');
+  expect(installerName({ ...standard, version: '../bad' })).toBeNull();
 });

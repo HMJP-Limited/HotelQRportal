@@ -7,7 +7,7 @@ import { ownerApi } from '../api.js';
 import { StudioPage, useSettingsGuard } from './settings-studio.js';
 import { accessDate, useAccessMutation, type AccessNavigation } from './access-ui.js';
 import { adminPages, type OwnerSection } from './navigation-data.js';
-import { available, windowsInstallers } from './windows-installers.js';
+import { available, installerName, windowsInstallers } from './windows-installers.js';
 import './software.css';
 
 type Policy = { enabled: boolean; minutes: number; start: string; end: string };
@@ -50,16 +50,21 @@ function InstallerLink({
   release: Parameters<typeof available>[0];
   label: string;
 }) {
-  if (!available(release)) return null;
+  const filename = installerName(release);
+  if (!available(release) || !filename) return null;
   return (
-    <a
-      className="sw-installer"
-      href={`https://updates.ternopildew.com/downloads/${release.sha256}.exe`}
-      referrerPolicy="no-referrer"
-    >
-      <Download size={17} aria-hidden="true" />
-      {label}
-    </a>
+    <div className="sw-file">
+      <span className="sw-filename">{filename}</span>
+      <a
+        className="sw-installer"
+        href={`https://updates.ternopildew.com/downloads/${release.sha256}/${filename}`}
+        download={filename}
+        referrerPolicy="no-referrer"
+      >
+        <Download size={17} aria-hidden="true" />
+        {label}
+      </a>
+    </div>
   );
 }
 

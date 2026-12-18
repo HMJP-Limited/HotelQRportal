@@ -18,18 +18,18 @@ function origin(directory) {
     if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
     if (req.url === '/health')
       return res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }).end('HotelQR Updates OK\n');
-    const match = /^\/(windows|downloads)\/([a-f0-9]{64})\.exe$/.exec(req.url);
-    if (!match) return res.writeHead(404).end();
+    const match = /^\/(windows|downloads)\/([a-f0-9]{64})(?:\.exe|\/(HotelQR-POS-[A-Za-z0-9.-]{1,100}-x64\.exe))$/.exec(req.url);
+    if (!match || (match[3] && match[1] !== 'downloads')) return res.writeHead(404).end();
     const base = directory + '/' + match[2];
     try {
       const file = base + '.exe';
       const stat = await fs.promises.stat(file);
       if (!stat.isFile()) return res.writeHead(404).end();
       // Keep updater URLs and byte hashes unchanged. The manual route has a
-      // separate cache key and accepts no client-provided filename.
+      // separate cache key. Only serve the name approved for this digest.
       if (match[1] === 'downloads') {
         const name = (await fs.promises.readFile(base + '.name', 'utf8')).trim();
-        if (!/^HotelQR-POS-[A-Za-z0-9.-]{1,100}-x64\.exe$/.test(name))
+        if ((match[3] && name !== match[3]) || !/^HotelQR-POS-[A-Za-z0-9.-]{1,100}-x64\.exe$/.test(name))
           return res.writeHead(404).end();
         res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
       }
