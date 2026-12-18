@@ -1,16 +1,49 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const { pipeline } = require('node:stream');
-http.createServer((req,res)=>{
- res.setHeader('X-Content-Type-Options','nosniff');
- if(!['GET','HEAD'].includes(req.method)) return res.writeHead(405).end();
- if(req.url==='/health') return res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('HotelQR Updates OK\n');
- if(!/^\/windows\/[a-f0-9]{64}\.exe$/.test(req.url)) return res.writeHead(404).end();
- const file='/artifacts/'+req.url.slice(9);
- fs.stat(file,(error,s)=>{
-  if(error||!s.isFile())return res.writeHead(404).end();
-  res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':s.size,'Cache-Control':'public, max-age=31536000, immutable'});
-  if(req.method==='HEAD')return res.end();
-  pipeline(fs.createReadStream(file),res,()=>{});
- });
-}).listen(8080);
+
+function downloadName(version, autoSetup = false) {
+  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+))?(-legacy)?$/.exec(version);
+  if (!match || (autoSetup && !match[3])) throw Error('Unsupported POS version');
+  const label = match[2] ? 'RC' + match[2] : 'v' + match[1];
+  const edition = match[3]
+    ? 'Legacy-' + (autoSetup ? 'AutoSetup' : 'Update') + '-Windows7-SP1'
+    : 'Standard-Windows10-11';
+  return 'HotelQR-POS-' + label + '-' + edition + '-x64.exe';
+}
+
+function origin(directory) {
+  return http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405).end();
+    if (req.url === '/health')
+      return res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }).end('HotelQR Updates OK\n');
+    const match = /^\/(windows|downloads)\/([a-f0-9]{64})\.exe$/.exec(req.url);
+    if (!match) return res.writeHead(404).end();
+    const base = directory + '/' + match[2];
+    try {
+      const file = base + '.exe';
+      const stat = await fs.promises.stat(file);
+      if (!stat.isFile()) return res.writeHead(404).end();
+      // Keep updater URLs and byte hashes unchanged. The manual route has a
+      // separate cache key and accepts no client-provided filename.
+      if (match[1] === 'downloads') {
+        const name = (await fs.promises.readFile(base + '.name', 'utf8')).trim();
+        if (!/^HotelQR-POS-[A-Za-z0-9.-]{1,100}-x64\.exe$/.test(name))
+          return res.writeHead(404).end();
+        res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
+      }
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': stat.size,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      });
+      if (req.method === 'HEAD') return res.end();
+      pipeline(fs.createReadStream(file), res, () => {});
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+}
+if (require.main === module) origin('/artifacts').listen(8080);
+module.exports = { origin, downloadName };

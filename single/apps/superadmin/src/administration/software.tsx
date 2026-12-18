@@ -54,7 +54,7 @@ function InstallerLink({
   return (
     <a
       className="sw-installer"
-      href={`https://updates.ternopildew.com/windows/${release.sha256}.exe`}
+      href={`https://updates.ternopildew.com/downloads/${release.sha256}.exe`}
       referrerPolicy="no-referrer"
     >
       <Download size={17} aria-hidden="true" />

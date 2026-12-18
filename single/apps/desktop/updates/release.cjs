@@ -53,6 +53,8 @@ assert(crypto.verify('sha256', bytes, fs.readFileSync(path.join(key, 'manifest.p
 fs.copyFileSync(file, path.join(dest, sha256 + '.tmp'));
 fs.chmodSync(path.join(dest, sha256 + '.tmp'), 0o644);
 fs.renameSync(path.join(dest, sha256 + '.tmp'), path.join(dest, sha256 + '.exe'));
+fs.writeFileSync(path.join(dest, sha256 + '.name'), require('./origin.cjs').downloadName(version), { mode: 0o644 });
+fs.chmodSync(path.join(dest, sha256 + '.name'), 0o644);
 fs.writeFileSync(
   path.join(folder, 'release.json'),
   JSON.stringify({ data: bytes.toString('base64'), signature: signature.toString('base64') }),

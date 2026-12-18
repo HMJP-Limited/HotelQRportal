@@ -27,3 +27,9 @@
 Use a public hostname of updates.ternopildew.com with the path blank and service HTTP to hotelqr-updates:8080 on the shared Docker network. Keep the public connection HTTPS-only. Run origin.cjs as a non-root service with a read-only /artifacts mount. No public host port is required. Allow machine GET and HEAD requests to /health and /windows/<lowercase-sha256>.exe without a browser challenge. Do not mount the signing directory. Health returns HotelQR Updates OK. The separate device check-in API at staff.ternopildew.ltd.ng/api/v1/staff/pos-updates controls assignment. No Cloudflare token goes into the installer.
 
 See [signing backup operations](SIGNING-BACKUPS.md) for destination selection and recovery.
+
+### Portal downloads
+
+Allow GET and HEAD on `/downloads/<lowercase-sha256>.exe` for staff downloads. Publish the release tool's matching `<sha256>.name` file next to the executable. It supplies the version, edition, supported Windows versions and architecture in the browser's attachment filename. A missing or invalid name disables that manual download. For the separately signed Legacy Auto Setup, publish its own hash and matching setup filename and pin the embedded payload hash in QR Admin.
+
+Keep the machine update and recovery path on `/windows/<lowercase-sha256>.exe`. Only the signed inner Legacy update belongs in the rollout catalogue. Never assign Auto Setup as an unattended upgrade.

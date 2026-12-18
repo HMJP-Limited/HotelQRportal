@@ -14,7 +14,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api.js';
-import type { StaffIdentity } from '../lib/auth.js';
+import { currentUser, type StaffIdentity } from '../lib/auth.js';
 import type { useStaffOrderSound } from '../lib/use-staff-order-sound.js';
 import { staffOutletName, type AlertOutlet } from '../lib/staff-alerts.js';
 import { printPosOrder } from '../features/assisted-orders/order-document.js';
@@ -129,7 +129,7 @@ export function useIncoming(
       ),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
-  return { enabled, tickets, unread, seen, feed };
+  return { enabled, tickets, unread, seen, feed, operator: user.id };
 }
 
 export function IncomingOrders({
@@ -143,10 +143,20 @@ export function IncomingOrders({
   const print = useMutation({
     mutationFn: (ticket: Ticket) => printPosOrder(ticket.outletId, ticket.id),
     retry: false,
+    onSuccess: (result, ticket) => {
+      // Saving a PDF or cancelling a reprint does not confirm spooler submission.
+      if (
+        !ticket.seen &&
+        result.startsWith('Submitted to Windows') &&
+        currentUser()?.id === incoming.operator
+      ) {
+        seen.mutate(ticket.id);
+      }
+    },
   });
   const dialog = useRef<HTMLDialogElement>(null);
   const [filter, setFilter] = useState('');
-  const [onlyNew, setOnlyNew] = useState(false);
+  const [showSeen, setShowSeen] = useState(false);
   const latest = unread[0];
   const open = () => dialog.current?.showModal();
   useEffect(() => {
@@ -159,7 +169,9 @@ export function IncomingOrders({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
-  const visible = [...unread, ...tickets.filter((t) => t.seen && !onlyNew)].filter((t) =>
+  const acknowledged = tickets.filter((t) => t.seen);
+  const rows = showSeen ? acknowledged : unread;
+  const visible = rows.filter((t) =>
     [t.outlet, t.destination, t.number]
       .join(' ')
       .toLowerCase()
@@ -171,9 +183,7 @@ export function IncomingOrders({
       ? 'Check connection'
       : feed.isPending
         ? 'Connecting…'
-        : tickets.length
-          ? tickets.length + ' waiting'
-          : 'All clear';
+        : 'All clear';
   const AudioIcon = sound.enabled ? Volume2 : VolumeX;
   return (
     <>
@@ -205,8 +215,8 @@ export function IncomingOrders({
         aria-label="Incoming guest orders"
         onClose={() => {
           setFilter('');
-          setOnlyNew(false);
-          seen.reset();
+          setShowSeen(false);
+          if (!seen.isPending) seen.reset();
           if (!print.isPending) print.reset();
         }}
       >
@@ -216,7 +226,7 @@ export function IncomingOrders({
               Incoming guest orders <kbd>F9</kbd>
             </h2>
             <p>
-              {unread.length} new · {tickets.length} waiting for acceptance
+              {unread.length} new · {acknowledged.length} seen
             </p>
           </div>
           <button aria-label="Close incoming orders" onClick={() => dialog.current?.close()}>
@@ -231,8 +241,14 @@ export function IncomingOrders({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          <button aria-pressed={onlyNew} onClick={() => setOnlyNew(!onlyNew)}>
-            New only
+          <button
+            aria-pressed={showSeen}
+            onClick={() => {
+              setShowSeen(!showSeen);
+              setFilter('');
+            }}
+          >
+            {showSeen ? 'New orders' : 'View seen'}
           </button>
           <button
             onClick={() => void feed.refetch()}
@@ -247,7 +263,7 @@ export function IncomingOrders({
         )}
         {seen.isError && (
           <p role="alert">
-            Could not mark this order seen. Refresh to check if it is still waiting.
+            Could not mark this order seen. Refresh and retry Mark seen without printing again.
           </p>
         )}
         {print.variables && (print.isError || print.isSuccess) && (
@@ -277,7 +293,7 @@ export function IncomingOrders({
                   type="button"
                   aria-label={'Print ' + t.destination + ' order ' + t.number}
                   title="Print guest bill or payment receipt"
-                  disabled={print.isPending || feed.isError}
+                  disabled={print.isPending || seen.isPending || feed.isError}
                   onClick={() => print.mutate(t)}
                 >
                   <Printer size={16} aria-hidden />
@@ -291,7 +307,7 @@ export function IncomingOrders({
                   <button
                     className="pos-arrival-seen"
                     aria-label={'Mark ' + t.destination + ' order ' + t.number + ' seen'}
-                    disabled={seen.isPending || feed.isError}
+                    disabled={print.isPending || seen.isPending || feed.isError}
                     onClick={() => seen.mutate(t.id)}
                   >
                     <Check size={16} /> Mark seen
@@ -306,9 +322,11 @@ export function IncomingOrders({
               <p>
                 {feed.isPending
                   ? 'Checking for orders…'
-                  : tickets.length
+                  : rows.length
                     ? 'No matching orders'
-                    : 'No guest orders waiting'}
+                    : showSeen
+                      ? 'No seen orders awaiting acceptance'
+                      : 'No new guest orders'}
               </p>
             </div>
           )}
@@ -324,7 +342,7 @@ export function IncomingOrders({
               ? 'Tone unavailable. Check your audio settings.'
               : sound.preferred && !sound.enabled
                 ? 'Tap Test sound to activate audio.'
-                : 'Marking seen only updates your inbox.'}
+                : 'Print or Mark seen clears your alert only.'}
           </small>
         </footer>
       </dialog>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { LockKeyhole, MonitorCog, Maximize2, Scan } from 'lucide-react';
 
 import { pos, deskSetting, receiptPrinter, usesXp80 } from './bridge.js';
@@ -225,14 +225,16 @@ function DesktopUpdates() {
       setBusy(false);
     }
   }
+  // Inbox refreshes re-render the shell. Keep them from restarting the staging timer.
+  const inspect = useEffectEvent(() => {
+    if (document.querySelector('.terminal-settings[open]')) void check('inspect');
+    else setWatch(false);
+  });
   useEffect(() => {
     if (!watch || busy) return;
-    const timer = setTimeout(() => {
-      if (document.querySelector('.terminal-settings[open]')) void check('inspect');
-      else setWatch(false);
-    }, 8000);
+    const timer = setTimeout(() => inspect(), 8000);
     return () => clearTimeout(timer);
-  });
+  }, [watch, busy]);
   return (
     <div className="pos-release">
       <button type="button" disabled={busy} onClick={() => void check('request')}>

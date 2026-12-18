@@ -22,7 +22,7 @@ if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
   cp legacy.cjs legacy/compat.js "$target/"
   cp legacy/compat.js "$target/renderer/assets/legacy-compat.js"
   sed -i 's|<head>|<head><script src="/assets/legacy-compat.js"></script>|' "$target/renderer/index.html"
-  sed -i "s/page.render({ canvas, viewport })/page.render({ canvasContext: canvas.getContext('2d'), viewport })/" "$target/print.mjs"
+  sed -i "s/page.render({ canvas, /page.render({ canvasContext: canvas.getContext('2d'), /" "$target/print.mjs"
   sed -i '/<script src="\.\/pdf-lib/i <script src="./compat.js"></script>' "$target/print.html"
   node -e "const fs=require('fs');const file=process.argv[1];const p=JSON.parse(fs.readFileSync(file));p.legacy=true;p.version+='-legacy';fs.writeFileSync(file,JSON.stringify(p))" "$target/package.json"
 else

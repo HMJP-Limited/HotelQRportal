@@ -32,7 +32,7 @@ window.renderReceipt = async (base64, reprint, save) => {
   const header = roll ? 9 + (reprint ? 15 : 0) : 0;
   height += header;
   let output = bytes;
-  if (save || reprint || roll) {
+  if (save || reprint) {
     const { PDFDocument } = window.PDFLib;
     const clean = await PDFDocument.create();
     for (const sheet of await clean.embedPdf(
@@ -51,17 +51,19 @@ window.renderReceipt = async (base64, reprint, save) => {
     if (save) return output.toBase64();
   }
   const doc =
-    reprint || roll ? await getDocument({ data: output, isEvalSupported: false }).promise : pdf;
+    reprint ? await getDocument({ data: output, isEvalSupported: false }).promise : pdf;
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
-    const viewport = page.getViewport({ scale: 3 });
+    // Original roll prints need only the top clearance, not another PDF and parser.
+    const inset = reprint ? 0 : header * 3;
+    const viewport = page.getViewport({ scale: 3, offsetY: inset });
     const canvas = document.createElement('canvas');
     canvas.width = Math.ceil(viewport.width);
-    canvas.height = Math.ceil(viewport.height);
+    canvas.height = Math.ceil(viewport.height + inset);
     // Allow one CSS pixel for print layout rounding, especially on full-length rolls.
     canvas.style.width = viewport.width / 3 - 1 + 'pt';
     document.body.append(canvas);
-    await page.render({ canvas, viewport }).promise;
+    await page.render({ canvas, viewport, intent: 'print' }).promise;
   }
   return { width: Math.round((width * 25400) / 72), height: Math.ceil((height * 25400) / 72) };
 };

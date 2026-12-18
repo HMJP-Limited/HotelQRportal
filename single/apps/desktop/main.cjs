@@ -139,11 +139,6 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
           .update(key + '|' + eventId)
           .digest('hex');
     if (eventKey && store('read', eventKey)) return 'Already sent. Check the printer.';
-    const { printer, xp80, save } = receiptQueue(
-      access.printer(),
-      await win.webContents.getPrintersAsync(),
-      !!eventKey,
-    );
     const previous = !eventKey && store('read', key);
     let reason = '';
     if (previous) {
@@ -160,9 +155,17 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
       if (!decision.response) return 'Reprint cancelled.';
       reason = reasons[decision.response - 1];
     }
-    job = new BrowserWindow({ show: false, webPreferences: { ...secure, partition: 'receipt' } });
+    // The short-lived renderer must run at full speed even though it never becomes visible.
+    job = new BrowserWindow({
+      show: false,
+      webPreferences: { ...secure, partition: 'receipt', backgroundThrottling: false },
+    });
     printWindow = job;
-    await job.loadFile(path.join(__dirname, 'print.html'));
+    const [queues] = await Promise.all([
+      win.webContents.getPrintersAsync(),
+      job.loadFile(path.join(__dirname, 'print.html')),
+    ]);
+    const { printer, xp80, save } = receiptQueue(access.printer(), queues, !!eventKey);
     const at = Date.now();
     const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
@@ -176,9 +179,10 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     const previousJobs = jobs(operator).slice(0, 49);
     const record = (state) => {
       const item = { ref, state, at, printer, operator, reason };
-      if (eventKey) store('write', eventKey, state);
-      store('write', key, JSON.stringify(item));
-      store('write', logKey, JSON.stringify([item, ...previousJobs]));
+      // Commit the duplicate guard and job history together, once per state.
+      const rows = [[key, JSON.stringify(item)], [logKey, JSON.stringify([item, ...previousJobs])]];
+      if (eventKey) rows.push([eventKey, state]);
+      store('printBatch', rows);
     };
     if (save) {
       const result = await dialog.showSaveDialog(win, {

@@ -188,7 +188,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           ],
           [
             'Print or acknowledge',
-            'Print sends a copy to the configured printer. Choose Mark seen separately once you have reviewed the order.',
+            'Mark seen clears your alert. Print also clears it once Windows accepts the print job. If printing fails, retry or mark it seen manually. Choose View seen to reprint while the order awaits acceptance.',
           ],
           [
             'Set your alert',

@@ -45,3 +45,18 @@ it('does not reuse the bootstrap for a replaced or newer Legacy build', () => {
     expect(windowsInstallers([other, legacy])).toMatchObject([{ ...other, title: 'Legacy' }]);
   }
 });
+
+it('offers the RC27 bootstrap only for its matching Legacy payload', () => {
+  const update = {
+    ...legacy,
+    version: '1.0.0-rc.27-legacy',
+    sha256: 'a98e4681c0b95ca9864f585d873c2736429320ff7dc9d21282c1bfe55ae997f1',
+  };
+  expect(windowsInstallers([update, legacy])).toMatchObject([
+    {
+      title: 'Legacy Auto Setup',
+      sha256: '0f22ae93bc8badcc83652b2dbf14217f6841d94d942a3ddb0860a9c28886e6d1',
+      size: 375109136,
+    },
+  ]);
+});
