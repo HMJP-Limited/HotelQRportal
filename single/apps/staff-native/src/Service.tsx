@@ -1,3 +1,5 @@
+import { formats } from './i18n';
+import { Text, Alert } from './locale';
 import { routeLabel } from './mobile';
 import { useLanguage } from './locale';
 import { Rows } from './Pages';
@@ -5,7 +7,7 @@ import { matches } from './mobile';
 import React, { useState } from 'react';
 import { StationTicket } from './PrintCentre';
 
-import { useWindowDimensions, ScrollView, View, Text, Alert, Linking } from 'react-native';
+import { useWindowDimensions, ScrollView, View, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { fetch as upload } from 'expo/fetch';
@@ -141,7 +143,9 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
             ? 'Table ' + t.table.label
             : t.locationLabel || 'Outlet pickup'}
       </Text>
-      <Text style={s.h}>{t.number}</Text>
+      <Text verbatim style={s.h}>
+        {t.number}
+      </Text>
       {!!(t.placedAt || t.readyAt) && (
         <Text style={s.cap}>
           {Math.max(0, Math.floor((Date.now() - Date.parse(t.placedAt || t.readyAt)) / 60000))} min
@@ -149,7 +153,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
         </Text>
       )}
       {!!t.scheduledFor && (
-        <Text style={s.text}>Scheduled · {new Date(t.scheduledFor).toLocaleString()}</Text>
+        <Text style={s.text}>Scheduled · {new Date(t.scheduledFor).toLocaleString(formats())}</Text>
       )}
       {!!t.routeRank && <Text style={s.text}>{routeLabel(t)}</Text>}
       {t.deliveryExceptions?.map((e: any, i: number) => (
@@ -159,7 +163,9 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
       ))}
       <Text style={s.small}>
         {[
-          t.placedAt || t.readyAt ? new Date(t.placedAt || t.readyAt).toLocaleString() : null,
+          t.placedAt || t.readyAt
+            ? new Date(t.placedAt || t.readyAt).toLocaleString(formats())
+            : null,
           location?.directions,
           t.notes,
         ]

@@ -1,5 +1,6 @@
+import { Text } from './locale';
 import React, { useState } from 'react';
-import { Text, View, Image } from 'react-native';
+import { View, Image } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as Picker from 'expo-image-picker';
@@ -66,7 +67,9 @@ export function Studio({ item }: { item: any }) {
           active = assigned.includes(x.id);
         return (
           <View key={x.id} style={s.card}>
-            <Text style={s.text}>{name(x)}</Text>
+            <Text verbatim style={s.text}>
+              {name(x)}
+            </Text>
             <Text style={s.small}>
               {active && b
                 ? money(b.priceMinor, b.currency) +

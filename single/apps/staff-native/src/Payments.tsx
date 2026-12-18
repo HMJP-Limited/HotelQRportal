@@ -1,3 +1,5 @@
+import { formats } from './i18n';
+import { Text, Alert } from './locale';
 import { tint } from './theme';
 import { Readiness } from './Control';
 import { useLanguage } from './locale';
@@ -5,7 +7,7 @@ import { Recovery } from './Overview';
 import { Tools, FinalShift } from './PrintCentre';
 import { paymentTotals } from './mobile';
 import React, { useEffect, useState } from 'react';
-import { View, Text, Alert, Linking } from 'react-native';
+import { View, Linking } from 'react-native';
 import { canSplit, bill } from './safety';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
@@ -264,8 +266,12 @@ export function Cashier() {
           {bills?.map((b: any) => (
             <View key={b.id} style={s.card}>
               <View style={s.row}>
-                <Text style={[s.h, s.fill]}>{b.number}</Text>
-                {b.placedAt && <Text style={s.small}>{new Date(b.placedAt).toLocaleString()}</Text>}
+                <Text verbatim style={[s.h, s.fill]}>
+                  {b.number}
+                </Text>
+                {b.placedAt && (
+                  <Text style={s.small}>{new Date(b.placedAt).toLocaleString(formats())}</Text>
+                )}
               </View>
               <Text style={s.text}>
                 {b.method === 'manual_transfer'

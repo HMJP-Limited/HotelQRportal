@@ -17,6 +17,10 @@ import { NativeModules, AppState, Platform } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
+type Review = {
+  minutes: number;
+  counts: { kind: 'placed' | 'ready' | 'payment'; through: string; count: number }[];
+};
 export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
   const updates = useUpdates(client, online, o);
   const key = 'alerts.' + client.user.id;
@@ -33,6 +37,23 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
       .map((r) => r.role)
       .sort()
       .join('.');
+  const supervisor = client.user.roles.some(
+    (r) =>
+      r.propertyId === o.propertyId &&
+      ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+      (!r.outletId || (r.role !== 'group_admin' && r.outletId === o.id)),
+  );
+  const reviewPath = '/staff/mobile/inbox/supervisor/' + o.id;
+  const [snapshot, snapshotSet] = useState<{ key: string; value?: Review }>();
+  const supervision =
+    supervisor && online && snapshot?.key === scopeKey ? snapshot.value : undefined;
+  const revision = useRef(0);
+  async function updateReview(body: unknown) {
+    if (!supervisor || !online) throw Error('Check your access.');
+    const value = await client.api(reviewPath, body);
+    revision.current++;
+    if (!client.closed) snapshotSet({ key: scopeKey, value });
+  }
   const cached = () => client.read(o, 'history');
   const read = (): Entry[] => {
     const data = cached();
@@ -180,6 +201,16 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
       running = true;
       working(true);
       try {
+        if (supervisor) {
+          const rev = revision.current;
+          try {
+            const value = await client.api(reviewPath);
+            if (allowed() && rev === revision.current) snapshotSet({ key: scopeKey, value });
+          } catch {
+            if (allowed() && rev === revision.current) snapshotSet({ key: scopeKey });
+          }
+          if (!allowed()) return;
+        }
         const results = await Promise.allSettled(
           feeds.map(async (feed) => {
             const response = await client.queue(o, feed.path, generation.current);
@@ -266,19 +297,11 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
           if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
             client.save(o, 'reminded', now);
             const first = pending.sort((a, b) => a.time - b.time)[0]!;
-            const supervisor = client.user.roles.some(
-              (r) =>
-                ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
-                (!r.outletId || r.outletId === o.id) &&
-                r.propertyId === o.propertyId,
-            );
             await Promise.resolve(
               push.local(
                 first.type,
                 o.id,
-                supervisor && now - first.time >= 60000 * Number(client.read(o, 'escalate') || 5)
-                  ? 'Manager review needed'
-                  : 'Unread service alerts',
+                'Unread service alerts',
                 pending.length + ' waiting · Open the inbox',
               ),
             ).catch(() => error(true));
@@ -318,7 +341,11 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     runner.current();
   }, [tick, scopeKey, online, client]);
   return {
+    supervisor,
+    supervision,
+    updateReview,
     updates,
+    supervisionFailed: snapshot?.key === scopeKey && !snapshot.value,
     on,
     remote,
     toggle,
@@ -326,6 +353,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     supported: !!feeds.length,
     entries,
     unread,
+    escalated: supervision?.counts.reduce((sum, c) => sum + c.count, 0) ?? 0,
     failed,
     localOnly,
     busy,

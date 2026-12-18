@@ -1,10 +1,11 @@
+import { Text } from './locale';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Sheet } from './ui';
 import { nativeKeys, ceremony } from './passkey';
 import { matches } from './mobile';
 import React, { useState } from 'react';
 import { MCP } from './Access';
-import { Linking, View, Text, Image } from 'react-native';
+import { Linking, View, Image } from 'react-native';
 import { productCatalogueGroup } from '../../staff/src/features/management/catalogue-groups';
 import { SvgXml } from 'react-native-svg';
 import { Studio, Pricing, Inventory, Gallery, ExportList, tags } from './Products';
@@ -411,7 +412,9 @@ function Locations({ outlets }: { outlets: boolean }) {
         )
         .map((r: any) => (
           <View key={r.id} style={s.card}>
-            <Text style={s.h}>{name(r)}</Text>
+            <Text verbatim style={s.h}>
+              {name(r)}
+            </Text>
             <Text style={s.text}>
               {[
                 r.type,
@@ -517,7 +520,9 @@ function Restaurant() {
         ?.filter((r: any) => (name(r) + ' ' + r.code).toLowerCase().includes(q.toLowerCase()))
         .map((r: any) => (
           <View style={s.card} key={r.id}>
-            <Text style={s.h}>{name(r)}</Text>
+            <Text verbatim style={s.h}>
+              {name(r)}
+            </Text>
             <Text style={s.small}>{r.code}</Text>
             {access.propertyWide && (
               <Action
@@ -755,7 +760,9 @@ function Catalogue({ path }: { path: string }) {
               <ProductActions item={item} key={item.revision} />
             </>
           )}
-          <Text style={s.cap}>{name(o)}</Text>
+          <Text verbatim style={s.cap}>
+            {name(o)}
+          </Text>
           {binding && (
             <Text style={s.h}>
               {money(binding.priceMinor, binding.currency)} ·{' '}
@@ -1004,7 +1011,9 @@ function Catalogue({ path }: { path: string }) {
                         }}
                       />
                     )}
-                    <Text style={s.small}>{r.sku}</Text>
+                    <Text verbatim style={s.small}>
+                      {r.sku}
+                    </Text>
                     <Text style={[s.text, { flexGrow: 1 }]}>{r.baseNameI18n.en}</Text>
                     <Text style={s.small}>
                       {b ? money(b.priceMinor, b.currency) : 'Unassigned'} ·{' '}

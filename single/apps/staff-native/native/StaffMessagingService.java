@@ -31,18 +31,23 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             case "placed": title = "New order"; break;
             case "payment": title = "Payment to verify"; break;
             case "ready": title = "Ready for collection"; break;
+            case "supervisor": title = "Supervisor review needed"; break;
             default: return;
         }
         post(this, event, outlet, title, "Open HotelQR Staff to review your queue.");
         StaffPush.signal("staffAlert");
     }
 
+    private static String tr(Context ctx, String key) {
+        return ctx.getSharedPreferences("staffStrings", MODE_PRIVATE).getString(key, key);
+    }
+
     static void channels(Context ctx) {
         if (android.os.Build.VERSION.SDK_INT < 26) return;
         NotificationManager manager = ctx.getSystemService(NotificationManager.class);
-        String[][] channels = {{"placed", "New orders"}, {"ready", "Ready for collection"}, {"payment", "Payment review"}};
+        String[][] channels = {{"placed", "New orders"}, {"ready", "Ready for collection"}, {"payment", "Payment review"}, {"supervisor", "Supervisor alerts"}};
         for (String[] row : channels) {
-            NotificationChannel channel = new NotificationChannel(row[0], row[1], NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel channel = new NotificationChannel(row[0], tr(ctx, row[1]), NotificationManager.IMPORTANCE_HIGH);
             channel.enableVibration(true);
             channel.setVibrationPattern(new long[]{0, 200, 100, 200});
             manager.createNotificationChannel(channel);
@@ -65,7 +70,7 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             ? new Notification.Builder(ctx, kind)
             : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
         manager.notify(id, builder.setSmallIcon(R.drawable.staff_alert)
-            .setContentTitle(title).setContentText(body)
+            .setContentTitle(tr(ctx, title)).setContentText(tr(ctx, body))
             .setColor(0xff195545).setCategory(Notification.CATEGORY_EVENT)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open).setAutoCancel(true).build());

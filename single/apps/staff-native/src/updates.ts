@@ -1,9 +1,9 @@
+import { Alert } from './localized-alert';
 import {
   NativeModules,
   DeviceEventEmitter,
   PermissionsAndroid,
   Platform,
-  Alert,
   AppState,
   Linking,
 } from 'react-native';
@@ -11,7 +11,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.1.0';
+export const appVersion = '1.1.1';
 const messages = {
   current: 'Up to date',
   unassigned: 'No update assigned',

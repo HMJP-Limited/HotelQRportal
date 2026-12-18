@@ -1,6 +1,8 @@
+import { formats } from './i18n';
+import { Text, Alert } from './locale';
 import { matches } from './mobile';
 import React, { useState } from 'react';
-import { View, Text, Alert, Linking } from 'react-native';
+import { View, Linking } from 'react-native';
 import { Button, Field, Tabs, Sheet, s, useWork, useFeed, money, pretty, red } from './ui';
 import { Details } from './Action';
 
@@ -24,7 +26,7 @@ export function Recovery() {
             <View style={s.card} key={ref}>
               <Text style={s.cap}>{v.url ? 'Checkout link' : 'Unconfirmed transaction'}</Text>
               <Text style={s.h}>
-                {v.title} · {new Date(created).toLocaleString()}
+                {v.title} · {new Date(created).toLocaleString(formats())}
               </Text>
               <Details data={v.payload} />
               {v.url ? (

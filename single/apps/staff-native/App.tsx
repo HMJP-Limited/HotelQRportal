@@ -1,3 +1,4 @@
+import { Text, Pressable, Alert } from './src/locale';
 import { tint, surface, night } from './src/theme';
 import { Control } from './src/Control';
 import { History } from './src/MyWork';
@@ -10,17 +11,7 @@ import { DestinationScanner } from './src/DestinationScanner';
 import * as push from './src/push';
 import { LanguageProvider, useLanguage } from './src/locale';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  KeyboardAvoidingView,
-  Pressable,
-  AppState,
-  StatusBar,
-  Alert,
-  BackHandler,
-  Modal,
-} from 'react-native';
+import { View, KeyboardAvoidingView, AppState, StatusBar, BackHandler, Modal } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
@@ -419,7 +410,7 @@ function Portal({ client: c }: { client: Client }) {
         online,
         access,
         tick,
-        unread: alerts.unread,
+        unread: alerts.unread + alerts.escalated,
         showAlerts: () => open('alerts'),
         notice,
         dismiss: () => notify(''),
@@ -444,7 +435,7 @@ function Portal({ client: c }: { client: Client }) {
           }
         }}
       >
-        <StaffHeader open={open} unread={alerts.unread} />
+        <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
         {remaining > 0 && !locked && (
           <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
             <Text style={s.small}>

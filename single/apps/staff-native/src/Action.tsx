@@ -1,5 +1,7 @@
+import { formats } from './i18n';
+import { Alert, Text } from './locale';
 import React, { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Button, Field, Choice, Sheet, s, useWork, money, pretty } from './ui';
 type Values = Record<string, any>;
@@ -206,7 +208,7 @@ export function Details({
                     : typeof v === 'string' &&
                         /^\d{4}-\d{2}-\d{2}T/.test(v) &&
                         Number.isFinite(Date.parse(v))
-                      ? new Date(v).toLocaleString()
+                      ? new Date(v).toLocaleString(formats())
                       : String(v)}
               </Text>
             </View>

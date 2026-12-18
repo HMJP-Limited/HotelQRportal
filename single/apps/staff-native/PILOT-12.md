@@ -1,6 +1,6 @@
 # HotelQR Staff · Pilot 12
 
-Android 1.1.0 (build 11) uses the native staff application ID and pilot signer. Install over Pilot 11 after synchronizing outstanding work. Keep the existing installation and encrypted local data. This pilot follows the Desktop RC27 service workflows. The Windows installer, print drivers and Windows update service remain specific to Windows.
+Android 1.1.1 (build 12) uses the native staff application ID and pilot signer. Install over the earlier pilot after synchronizing outstanding work. Keep the existing installation and encrypted local data. This pilot follows the Desktop RC27 service workflows. The Windows installer, print drivers and Windows update service remain specific to Windows.
 
 ## First shift
 
@@ -15,7 +15,18 @@ Android 1.1.0 (build 11) uses the native staff application ID and pilot signer. 
 - **Incoming** separates New and Seen. A direct submission marks the alert seen for the current operator. Check the physical copy before handing over the order. The Android system print dialog cannot confirm output. Mark the alert seen manually after checking paper.
 - In **Sync centre → Printing**, retry a failed acknowledgement without printing again. Review uncertain output before requesting a reason-coded copy. A second print can duplicate a ticket even if the device lost the original response.
 - If an automatic receipt is waiting for preparation, check the payment first, then retry preparation. Never take payment again to trigger a print. Review queued work before switching users, updating, or clearing device storage.
-- **Shift readiness** summarizes local work and authorized payment queues. Verify the till balance, complete closeout and print the final Z report. Alert reminders and the supervisor threshold apply on the local device.
+- **Shift readiness** summarizes local work and authorized payment queues. Verify the till balance, complete closeout and print the final Z report.
+
+## Supervisor alerts
+
+1. Select the outlet. A shift manager, property administrator or hotel owner with access to that outlet can open **My profile → Supervisor alerts**. Set **Escalate unread work after** to 2, 5, 10 or 15 minutes or **Off**, then tap **Save outlet alert settings**. The default is five minutes. This setting applies to every supervisor at that outlet. Changes are recorded in the audit history.
+2. On each phone, open **Notifications → Order alerts**. Grant notification permission and check that **Push enabled** appears. If the phone is limited to foreground sound, keep the app open. Silent mode and Android channel settings can affect delivery.
+3. The server checks every minute for unread orders awaiting acceptance, orders awaiting collection and unverified manual transfers or terminal payments. Push alerts cover work less than 24 hours old. Only signed-in supervisors with an active session and an eligible device are targeted. Staff can open Notifications to see older outstanding reminders. The lock-screen message omits guest and payment details.
+4. **Reviewed** clears your reminders for the displayed group up to the latest item shown. Other supervisors retain their reminders. Check the original queue separately. Only authorized staff can accept an order, dispatch it or verify a payment. Personal sound reminders remain separate from escalation.
+
+## Language
+
+Choose **Language** at sign-in or in **My profile**. English, Naijá, Français and العربية are available. The choice is saved on the device. Arabic uses right-to-left layout. Product names use the hotel's translation when available. The hotel controls printed documents, and their language may differ from your screen. Android controls system dialogs and notification permissions.
 
 ## Managed update checks
 

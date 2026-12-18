@@ -1,3 +1,5 @@
+import { formats } from './i18n';
+import { Alert, TextInput, Text, Pressable } from './locale';
 import { tint, surface } from './theme';
 import { Page, Rows } from './Pages';
 import { recentIds, repeatLine } from './mobile';
@@ -6,13 +8,9 @@ import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
 import {
   DeviceEventEmitter,
-  Alert,
   ScrollView,
-  TextInput,
   View,
   Image,
-  Text,
-  Pressable,
   Linking,
   useWindowDimensions,
 } from 'react-native';
@@ -107,7 +105,9 @@ function Editor({
       )}
       {item.modifierGroups?.map((g: any) => (
         <View key={g.id} style={s.card}>
-          <Text style={s.h}>{g.name}</Text>
+          <Text verbatim style={s.h}>
+            {g.name}
+          </Text>
           <Text style={s.small}>
             Choose {g.min || 0} to {g.max ?? 'any'}
           </Text>
@@ -154,7 +154,9 @@ function Result({ receipt, reset }: { receipt: any; reset: () => void }) {
   return (
     <View style={s.card}>
       <CheckCircle2 color={green} size={32} />
-      <Text style={s.h}>{receipt.number}</Text>
+      <Text verbatim style={s.h}>
+        {receipt.number}
+      </Text>
       <Text style={s.title}>{money(receipt.totalMinor, receipt.currency)}</Text>
       <Text style={s.text}>
         {methods[receipt.paymentMethod]} · {check.data?.paymentStatus ?? receipt.status}
@@ -805,7 +807,7 @@ export function Order() {
                       <View key={h.at} style={s.card}>
                         <Text style={s.h}>
                           {dests.find((i) => i.id === h.dest)?.name ?? h.dest} ·{' '}
-                          {new Date(h.at).toLocaleTimeString()}
+                          {new Date(h.at).toLocaleTimeString(formats())}
                         </Text>
                         {h.cart.map((line, i) => (
                           <Text key={i} style={s.text}>
@@ -1021,7 +1023,9 @@ export function Order() {
                 <View style={[s.card, s.row, { padding: 9, gap: 5 }]}>
                   {favourite(r)}
                   <Pressable style={s.fill} accessibilityRole="button" onPress={() => edit(r)}>
-                    <Text style={s.text}>{r.name}</Text>
+                    <Text verbatim style={s.text}>
+                      {r.name}
+                    </Text>
                     <Text style={s.small}>{money(r.priceMinor, currency)}</Text>
                   </Pressable>
                   <Pressable

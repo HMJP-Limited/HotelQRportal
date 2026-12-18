@@ -1,5 +1,6 @@
+import { Text } from './locale';
 import React from 'react';
-import { FlatList, RefreshControl, ScrollView, Text, View, type ViewStyle } from 'react-native';
+import { FlatList, RefreshControl, ScrollView, View, type ViewStyle } from 'react-native';
 import { useWork, s } from './ui';
 import { useLanguage } from './locale';
 

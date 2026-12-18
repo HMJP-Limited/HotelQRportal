@@ -1,6 +1,7 @@
+import { Text } from './locale';
 import { tint } from './theme';
 import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 import { Sheet, Button, Field, s, useWork, money, green } from './ui';
 import { minor } from './Action';
 

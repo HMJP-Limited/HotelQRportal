@@ -1,8 +1,10 @@
+import { formats } from './i18n';
+import { Pressable, Text } from './locale';
 import { tint } from './theme';
 import { MyWork } from './MyWork';
 import { Tools } from './PrintCentre';
 import React from 'react';
-import { NativeModules, Pressable, Text, View } from 'react-native';
+import { NativeModules, View } from 'react-native';
 import { ArrowUpRight, Bell, CloudCheck, CloudOff, Printer, CreditCard } from 'lucide-react-native';
 import { Button, green, ink, muted, red, s, useFeed, useWork, name } from './ui';
 import { useLanguage } from './locale';
@@ -143,7 +145,7 @@ export function Shift() {
           </View>
           <Text style={s.small}>
             {t('Last confirmed here')} ·{' '}
-            {last ? new Date(last).toLocaleString() : t('No confirmations yet')}
+            {last ? new Date(last).toLocaleString(formats()) : t('No confirmations yet')}
           </Text>
           {!!client.read(o, 'print-results')?.length && (
             <Text style={s.small}>
@@ -214,7 +216,7 @@ export function Shift() {
           {print && (
             <Text style={[s.small, { color: print.failed ? red : muted }]}>
               {t(print.failed ? 'Print failed' : 'Print requested')} ·{' '}
-              {new Date(print.at).toLocaleString()}
+              {new Date(print.at).toLocaleString(formats())}
             </Text>
           )}
           {NativeModules.HotelPrinter && (

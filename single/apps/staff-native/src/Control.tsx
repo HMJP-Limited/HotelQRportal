@@ -1,5 +1,7 @@
+import { formats } from './i18n';
+import { Alert, Text } from './locale';
 import React, { useState } from 'react';
-import { Alert, Text, View, NativeModules, Linking } from 'react-native';
+import { View, NativeModules, Linking } from 'react-native';
 import { Button, Sheet, Tabs, s, pretty, useWork, useFeed, red, green, name } from './ui';
 import { orders } from './client';
 import { permission } from './push';
@@ -83,7 +85,9 @@ export function Control({ close }: { close: () => void }) {
   );
   return (
     <Sheet title={t('Sync centre') + ' · ' + count} close={close}>
-      <Text style={s.h}>{name(o)}</Text>
+      <Text verbatim style={s.h}>
+        {name(o)}
+      </Text>
       <Tabs
         items={{
           work: 'Pending work',
@@ -134,7 +138,7 @@ export function Control({ close }: { close: () => void }) {
                   {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
                 </Text>
                 <Text style={s.small}>
-                  {new Date(created).toLocaleString()} {value.problem}
+                  {new Date(created).toLocaleString(formats())} {value.problem}
                 </Text>
                 <Button light title="Review original" onPress={() => navigate(path)} />
               </View>

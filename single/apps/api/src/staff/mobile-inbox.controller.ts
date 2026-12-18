@@ -17,6 +17,16 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 
+const supervision = z.union([
+  z
+    .object({
+      minutes: z.union([z.literal(0), z.literal(2), z.literal(5), z.literal(10), z.literal(15)]),
+    })
+    .strict(),
+  z
+    .object({ kind: z.enum(['placed', 'ready', 'payment']), through: z.string().datetime() })
+    .strict(),
+]);
 const request = z
   .object({
     kind: z.enum(['placed', 'ready', 'payment']),
@@ -35,6 +45,71 @@ const roles: Record<string, string[]> = {
 @UseGuards(JwtAuthGuard)
 export class MobileInboxController {
   constructor(private db: PrismaClient) {}
+  private async supervisor(actor: StaffUserData, outletId: string) {
+    const properties = actor.roles
+      .filter(
+        (r) =>
+          ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+          (!r.outletId || (r.role !== 'group_admin' && r.outletId === outletId)),
+      )
+      .map((r) => r.propertyId);
+    const outlet = await this.db.outlet.findFirst({
+      where: { id: outletId, status: 'active', propertyId: { in: properties } },
+      select: { propertyId: true },
+    });
+    if (!outlet) throw new ForbiddenException();
+    return outlet.propertyId;
+  }
+  @Get('supervisor/:outletId')
+  @Header('Cache-Control', 'private, no-store')
+  async review(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    await this.supervisor(actor, outletId);
+    const [policy] = await this.db.$queryRaw<
+      { minutes: number }[]
+    >`SELECT minutes FROM mobile_supervisor_settings WHERE "outletId"=${outletId}`;
+    const counts = await this.db.$queryRaw<{ kind: string; count: number; through: Date }[]>`
+     SELECT q.kind,count(*)::integer AS count,max(q."startedAt") AS through FROM mobile_supervisor_due q
+     WHERE q."outletId"=${outletId} AND NOT EXISTS(
+      SELECT 1 FROM mobile_alert_reads r WHERE r."orderId"=q."orderId" AND r."userId"=${actor.id}
+      AND r."outletId"=${outletId} AND r.kind='supervisor_'||q.kind AND r."seenAt">=q."startedAt")
+     GROUP BY q.kind ORDER BY q.kind`;
+    return { minutes: policy?.minutes ?? 5, counts };
+  }
+  @Post('supervisor/:outletId')
+  async configure(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(supervision)) body: z.infer<typeof supervision>,
+  ) {
+    const propertyId = await this.supervisor(actor, outletId);
+    await this.db.$transaction(async (tx) => {
+      if ('minutes' in body) {
+        await tx.$executeRaw`INSERT INTO mobile_supervisor_settings ("outletId",minutes,"updatedBy") VALUES
+          (${outletId},${body.minutes},${actor.id}) ON CONFLICT ("outletId") DO UPDATE SET
+          minutes=excluded.minutes,"updatedBy"=excluded."updatedBy","updatedAt"=now()`;
+      } else {
+        await tx.$executeRaw`INSERT INTO mobile_alert_reads ("userId","outletId",kind,"orderId")
+          SELECT ${actor.id},${outletId},'supervisor_'||kind,"orderId" FROM mobile_supervisor_due
+          WHERE "outletId"=${outletId} AND kind=${body.kind} AND "startedAt"<=${new Date(body.through)}
+          ON CONFLICT ("userId","outletId",kind,"orderId") DO UPDATE SET "seenAt"=now()`;
+      }
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId,
+          action: 'minutes' in body ? 'mobile.supervisor.policy' : 'mobile.supervisor.reviewed',
+          targetType: 'outlet',
+          targetId: outletId,
+          after: body,
+        },
+      });
+    });
+    return this.review(outletId, actor);
+  }
   private incomingScope(propertyId: string, actor: StaffUserData): Prisma.OrderWhereInput {
     const scope = assistedOutletScope(actor);
     if (!scope.OR?.some((entry) => entry.propertyId === propertyId)) throw new ForbiddenException();

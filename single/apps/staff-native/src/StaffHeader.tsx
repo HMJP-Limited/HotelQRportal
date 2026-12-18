@@ -1,3 +1,6 @@
+import { formats } from './i18n';
+import { Alert, Pressable, Text } from './locale';
+import { Supervisor } from './Supervisor';
 import { tint, surface } from './theme';
 import { outstanding } from './Control';
 import { appVersion } from './updates';
@@ -6,7 +9,7 @@ import { Linking } from 'react-native';
 import { Vibrate } from 'lucide-react-native';
 import { feedback } from './feedback';
 import React, { useState } from 'react';
-import { Alert, NativeModules, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { NativeModules, StyleSheet, Switch, View } from 'react-native';
 import {
   ArrowUpRight,
   Bell,
@@ -395,7 +398,6 @@ export function Profile({
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
-  const [threshold, setThreshold] = useState(String(client.read(o, 'escalate') ?? 5));
   const [awake, setAwake] = useState(!!client.read(o, 'awake'));
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
   const [repeat, setRepeat] = useState(!!client.read(o, 'repeat'));
@@ -415,7 +417,9 @@ export function Profile({
         <View style={css.row}>
           <Avatar large />
           <View style={s.fill}>
-            <Text style={[s.h, { color: 'white' }]}>{client.user.name}</Text>
+            <Text verbatim style={[s.h, { color: 'white' }]}>
+              {client.user.name}
+            </Text>
             <Text selectable style={[s.small, { color: '#d0e4d7' }]}>
               {client.user.email}
             </Text>
@@ -427,7 +431,9 @@ export function Profile({
               {t(role)}
             </Text>
           ))}
-          <Text style={[s.small, { color: '#f5fbf7' }]}>{name(o)}</Text>
+          <Text verbatim style={[s.small, { color: '#f5fbf7' }]}>
+            {name(o)}
+          </Text>
         </View>
       </View>
       <View style={css.group}>
@@ -463,17 +469,7 @@ export function Profile({
             client.onChange();
           }}
         />
-        {repeat && (
-          <Choice
-            label="Supervisor alert after"
-            items={[2, 5, 10, 15].map((n) => ({ id: String(n), name: n + ' min' }))}
-            value={threshold}
-            set={(v) => {
-              client.save(o, 'escalate', Number(v));
-              setThreshold(v);
-            }}
-          />
-        )}
+        <Supervisor alerts={alerts} settings />
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
@@ -637,7 +633,7 @@ export function InboxSheet({
           </Text>
           <Text style={s.small}>
             {e.number} ·{' '}
-            {new Date(e.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            {new Date(e.time).toLocaleTimeString(formats(), { hour: '2-digit', minute: '2-digit' })}
           </Text>
           {e.resolved && <Text style={s.small}>{t('No longer in queue')}</Text>}
         </View>
@@ -648,12 +644,15 @@ export function InboxSheet({
   }
   return (
     <Sheet title="Notifications" close={close}>
+      <Supervisor alerts={a} />
       <View style={css.row}>
         <View style={s.fill}>
           <Text style={s.h}>
             {a.unread} {t('unread')}
           </Text>
-          <Text style={s.small}>{name(o)}</Text>
+          <Text verbatim style={s.small}>
+            {name(o)}
+          </Text>
         </View>
         {a.supported && (
           <Pressable

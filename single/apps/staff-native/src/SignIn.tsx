@@ -1,3 +1,4 @@
+import { Text, Pressable, TextInput } from './locale';
 import { tint, surface } from './theme';
 import { Practice } from './Guide';
 import { nativeKeys, ceremony } from './passkey';
@@ -9,10 +10,7 @@ import { languages, useLanguage } from './locale';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Text,
   Image,
-  Pressable,
-  TextInput,
   ScrollView,
   KeyboardAvoidingView,
   Keyboard,

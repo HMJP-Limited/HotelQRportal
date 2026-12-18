@@ -1,5 +1,7 @@
+import { formats } from './i18n';
+import { Text } from './locale';
 import React, { useState } from 'react';
-import { NativeModules, Text, View, Image } from 'react-native';
+import { NativeModules, View, Image } from 'react-native';
 import { Printer, ChartColumn, BookOpen } from 'lucide-react-native';
 import { Button, Field, Choice, Sheet, s, useWork, useFeed, green, money, pretty } from './ui';
 import {
@@ -183,7 +185,7 @@ function Records({ available }: { available: Extra[] }) {
         return (
           <View style={s.card} key={row.id}>
             <Text style={s.h}>{row.title}</Text>
-            <Text style={s.small}>{new Date(row.at).toLocaleString()}</Text>
+            <Text style={s.small}>{new Date(row.at).toLocaleString(formats())}</Text>
             <View style={s.row}>
               <Button
                 small
@@ -412,7 +414,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
                 {documents[j.kind as Kind] ?? additional[j.kind as Extra]} · {j.ref}
               </Text>
               <Text style={s.small}>
-                {new Date(j.at).toLocaleString('en-GB', { timeZone: zone || undefined })} ·{' '}
+                {new Date(j.at).toLocaleString(formats(), { timeZone: zone || undefined })} ·{' '}
                 {zone || 'Device time'} · {j.route}
               </Text>
               <Text style={s.text}>
@@ -571,7 +573,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
                   name:
                     pretty(a.kind) +
                     ' · ' +
-                    new Date(a.createdAt).toLocaleString('en-GB', { timeZone: site.zone }),
+                    new Date(a.createdAt).toLocaleString(formats(), { timeZone: site.zone }),
                 }))}
                 value={id}
                 set={pick}

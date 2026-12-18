@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 import { DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 
 export type OpenAlert = { event: string; outletId: string; time: number };
@@ -14,7 +15,7 @@ export function enable(on: boolean) {
   native.enable(on);
 }
 export function local(kind: string, id: string, title: string, message: string) {
-  native.local(kind, id, title, message);
+  native.local(kind, id, translate(title), translate(message));
 }
 export function onToken(fn: () => void) {
   return DeviceEventEmitter.addListener('staffTokenChanged', fn);

@@ -1,5 +1,7 @@
+import { formats } from './i18n';
+import { Text, Alert } from './locale';
 import React, { useState } from 'react';
-import { Text, Linking, Alert, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { Field, Choice, Button, Sheet, s, useWork } from './ui';
 import { send, origin } from './client';
 
@@ -57,7 +59,7 @@ export function Activation({ close, initial = '' }: { close: () => void; initial
         <>
           <Text style={s.h}>{user.hotelName}</Text>
           <Text style={s.text}>
-            {user.email} · Expires {new Date(user.expiresAt).toLocaleString()}
+            {user.email} · Expires {new Date(user.expiresAt).toLocaleString(formats())}
           </Text>
           {user.purpose === 'invite' && user.profile && (
             <>
@@ -204,7 +206,7 @@ export function MCP() {
           ) : (
             <>
               <Text style={s.text}>
-                {review.tool} · {new Date(review.expiresAt).toLocaleString()}
+                {review.tool} · {new Date(review.expiresAt).toLocaleString(formats())}
               </Text>
               <Text selectable style={s.small}>
                 {JSON.stringify(review.preview, null, 2)}

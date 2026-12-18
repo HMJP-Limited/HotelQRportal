@@ -1,7 +1,8 @@
+import { Text } from './locale';
 import { tint } from './theme';
 import { feedback } from './feedback';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, View } from 'react-native';
 import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
 import * as Picker from 'expo-image-picker';
 import { Camera, Flashlight, Image, MapPin, ScanLine } from 'lucide-react-native';
@@ -95,7 +96,9 @@ export function DestinationScanner({
         <View style={s.col}>
           <View style={[s.card, { backgroundColor: tint('#edf4ed') }]}>
             <MapPin size={24} color={green} />
-            <Text style={s.cap}>{name(found.outlet)}</Text>
+            <Text verbatim style={s.cap}>
+              {name(found.outlet)}
+            </Text>
             <Text style={s.title}>{t(found.label)}</Text>
             {found.outlet.id !== o.id && (
               <Text style={s.small}>

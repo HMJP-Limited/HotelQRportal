@@ -1,5 +1,7 @@
+import { formats } from './i18n';
+import { Text } from './locale';
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { Tabs, Button, Field, Choice, Sheet, s, useWork, useFeed, money, pretty } from './ui';
 import { orders } from './client';
 import { useLanguage } from './locale';
@@ -246,7 +248,7 @@ export function History({ incoming }: { incoming: boolean }) {
             · {incoming ? t(row.seen ? 'Seen' : 'New') : pretty(row.status)}
           </Text>
           <Text style={s.small}>
-            {new Date(row.placedAt).toLocaleString(undefined, { timeZone: data.timeZone })}
+            {new Date(row.placedAt).toLocaleString(formats(), { timeZone: data.timeZone })}
           </Text>
           {row.items.map((item: any, n: number) => (
             <Text key={n} style={s.text}>

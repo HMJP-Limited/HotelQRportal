@@ -1,3 +1,4 @@
+import { translate } from './i18n';
 // Native APNs tokens go directly to the hotel API.
 import * as N from 'expo-notifications';
 N.setNotificationHandler({
@@ -20,7 +21,12 @@ export function enable(on: boolean) {
 }
 export function local(event: string, outletId: string, title: string, body: string) {
   return N.scheduleNotificationAsync({
-    content: { title, body, sound: 'default', data: { event, outletId } },
+    content: {
+      title: translate(title),
+      body: translate(body),
+      sound: 'default',
+      data: { event, outletId },
+    },
     trigger: null,
   });
 }

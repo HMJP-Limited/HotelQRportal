@@ -1,16 +1,15 @@
+import { formats } from './i18n';
+import { appLanguage, translate } from './i18n';
+import { Text, Pressable, TextInput, Alert } from './locale';
 import { tint, surface } from './theme';
 import { useLanguage } from './locale';
 import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
 import {
   View,
-  Text,
-  Pressable,
-  TextInput,
   ScrollView,
   Modal,
   KeyboardAvoidingView,
   StyleSheet,
-  Alert,
   ActivityIndicator,
   type TextInputProps,
 } from 'react-native';
@@ -78,9 +77,16 @@ export const s = StyleSheet.create({
   },
 });
 export const money = (v: any, c = 'NGN') =>
-  new Intl.NumberFormat('en-NG', { style: 'currency', currency: c }).format(Number(v) / 100);
+  new Intl.NumberFormat(formats(), { style: 'currency', currency: c }).format(Number(v) / 100);
 export const name = (r: any) =>
-  r?.nameI18n?.en || r?.name || r?.label || r?.number || r?.title || r?.type || r?.id;
+  r?.nameI18n?.[appLanguage()] ||
+  r?.nameI18n?.en ||
+  r?.name ||
+  r?.label ||
+  r?.number ||
+  r?.title ||
+  r?.type ||
+  r?.id;
 export const pretty = (v: any) =>
   String(v ?? '')
     .replaceAll('_', ' ')
@@ -240,7 +246,7 @@ export function Choice({
   set,
 }: {
   label: string;
-  items: any[];
+  items: readonly any[];
   value: string;
   set: (id: string) => void;
 }) {
@@ -248,6 +254,12 @@ export function Choice({
     [q, search] = useState('');
   label = useLanguage().t(label);
   const current = items.find((r) => r.id === value);
+  const display = (row: any) => {
+    const value = name(row);
+    if (!value) return translate('Choose…');
+    if (row.nameI18n || row.number || /^[0-9a-f]{8}-/i.test(row.id)) return value;
+    return translate(String(value));
+  };
   return (
     <View style={{ gap: 5 }}>
       <Text style={s.small}>{label}</Text>
@@ -259,14 +271,16 @@ export function Choice({
         accessibilityRole="button"
         style={[s.input, s.row]}
       >
-        <Text style={[s.text, s.fill]}>{name(current) || 'Choose…'}</Text>
+        <Text verbatim style={[s.text, s.fill]}>
+          {display(current)}
+        </Text>
         <ChevronDown size={17} color={green} />
       </Pressable>
       {open && (
         <Sheet title={label} close={() => show(false)}>
           {items.length > 8 && <Field label="Search" value={q} onChangeText={search} />}
           {items
-            .filter((r) => String(name(r)).toLowerCase().includes(q.toLowerCase()))
+            .filter((r) => String(display(r)).toLowerCase().includes(q.toLowerCase()))
             .map((r) => (
               <Pressable
                 key={r.id}
@@ -276,7 +290,9 @@ export function Choice({
                 }}
                 style={[s.row, s.input]}
               >
-                <Text style={[s.fill, s.text]}>{name(r)}</Text>
+                <Text verbatim style={[s.fill, s.text]}>
+                  {display(r)}
+                </Text>
                 {r.id === value && <Check size={18} color={green} />}
               </Pressable>
             ))}
@@ -382,7 +398,8 @@ export function Documents({ reference }: { reference: string }) {
     <View style={s.row}>
       {saved && (
         <Text style={s.small}>
-          Offline copy · {new Date(saved.at).toLocaleString()} · Recheck payment and balance online.
+          Offline copy · {new Date(saved.at).toLocaleString(formats())} · Recheck payment and
+          balance online.
         </Text>
       )}
       <Button

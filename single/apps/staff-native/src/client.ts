@@ -1,5 +1,5 @@
 import { appVersion } from './updates';
-import { Alert } from 'react-native';
+import { Alert } from './localized-alert';
 import {
   kinds,
   printPath,

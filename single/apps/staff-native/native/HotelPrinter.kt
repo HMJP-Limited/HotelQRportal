@@ -45,6 +45,20 @@ class HotelPackage: ReactPackage {
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
+  private val strings = ctx.getSharedPreferences("staffStrings", Context.MODE_PRIVATE)
+  @ReactMethod fun translations(payload:String) {
+    val data=org.json.JSONObject(payload)
+    val edit=strings.edit().clear()
+    data.keys().forEach { key -> edit.putString(key,data.getString(key)) }
+    edit.apply()
+  }
+  private fun tr(text:String):String {
+    strings.getString(text,null)?.let{return it}
+    return text.split(" · ").joinToString(" · ") { part ->
+      if (part.endsWith(" dots")) part.removeSuffix("dots")+strings.getString("dots","dots")
+      else strings.getString(part,part)?:part
+    }
+  }
   private var tonePlayer:android.media.MediaPlayer?=null
   @ReactMethod fun playTone(index:Int) {
     if(index !in 1..20) return
@@ -145,8 +159,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(!a.isDestroyed && !a.isFinishing && a===ctx.currentActivity){
         val items=addresses.toTypedArray()
         if(items.isEmpty())toast("No advertised printers found. Enter the IP manually.")
-        else AlertDialog.Builder(a).setTitle("Network printers · "+role)
-          .setItems(items){_,i->choose(a,"lan:"+items[i],role)}.setNegativeButton("Cancel",null).show()
+        else AlertDialog.Builder(a).setTitle(tr("Network printers")+" · "+tr(role.replaceFirstChar{it.uppercase()}))
+          .setItems(items){_,i->choose(a,"lan:"+items[i],role)}.setNegativeButton(tr("Cancel"),null).show()
       }
     },4500)
   }
@@ -154,7 +168,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private val usb get() = ctx.getSystemService(UsbManager::class.java)
   private val bluetooth get() = ctx.getSystemService(BluetoothManager::class.java)?.adapter
 
-  private fun toast(text:String) = UiThreadUtil.runOnUiThread { Toast.makeText(ctx,text,Toast.LENGTH_LONG).show() }
+  private fun toast(text:String) = UiThreadUtil.runOnUiThread { Toast.makeText(ctx,tr(text),Toast.LENGTH_LONG).show() }
 
   // The host removes the listener on lock, logout and rotation.
   private var keyView:android.view.View?=null
@@ -276,8 +290,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     entries.add("Discover network printers" to { discover(a,role) })
     entries.add("Network printer · enter IP address" to {
       val input = EditText(a).apply { hint="192.168.1.50:9100"; setSingleLine() }
-      AlertDialog.Builder(a).setTitle("Local ESC/POS printer").setView(input)
-        .setPositiveButton("Continue") { _,_ ->
+      AlertDialog.Builder(a).setTitle(tr("Local ESC/POS printer")).setView(input)
+        .setPositiveButton(tr("Continue")) { _,_ ->
           val text = input.text.toString().trim()
           val ip = text.substringBefore(':').split('.').mapNotNull{ it.toIntOrNull() }
           val port = text.substringAfter(':',"9100").toIntOrNull()
@@ -285,7 +299,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             (ip[0]==10 || (ip[0]==192 && ip[1]==168) || (ip[0]==172 && ip[1] in 16..31)))
             choose(a,"lan:"+ip.joinToString(".")+":"+port,role)
           else toast("Enter a private IPv4 address and printer port.")
-        }.setNegativeButton("Cancel",null).show()
+        }.setNegativeButton(tr("Cancel"),null).show()
       Unit
     })
     if(address.isNotEmpty()){
@@ -293,8 +307,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       entries.add((if(backup.isEmpty()) "Set backup LAN printer · same paper and model" else "Remove backup · "+backup) to {
         if(backup.isNotEmpty())prefs.edit().remove("backup").apply() else {
           val field=EditText(a).apply {hint="192.168.1.51:9100";setSingleLine()}
-          AlertDialog.Builder(a).setTitle("Fallback only before any data is sent").setView(field)
-            .setPositiveButton("Save"){_,_->
+          AlertDialog.Builder(a).setTitle(tr("Fallback only before any data is sent")).setView(field)
+            .setPositiveButton(tr("Save")){_,_->
               val input=field.text.toString().trim()
               val ip=input.substringBefore(':').split('.').map{it.toIntOrNull()?:-1}
               val port=input.substringAfter(':',"9100").toIntOrNull()
@@ -303,7 +317,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                 (ip[0]==10 || (ip[0]==192 && ip[1]==168) || (ip[0]==172 && ip[1] in 16..31)))
                   prefs.edit().putString("backup",addr).apply()
               else toast("Enter a different private IPv4 address and printer port.")
-            }.setNegativeButton("Cancel",null).show()
+            }.setNegativeButton(tr("Cancel"),null).show()
         }
         Unit
       })
@@ -332,7 +346,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       val currentDots=prefs.getInt("dots",maxDots)
       entries.add("Calibrate printable width · $currentDots dots" to {
         val widths=listOf(maxDots,maxDots-16,maxDots-32,maxDots-64).distinct()
-        AlertDialog.Builder(a).setTitle("Printable area · roll unchanged")
+        AlertDialog.Builder(a).setTitle(tr("Printable area · roll unchanged"))
           .setItems(widths.map{"$it dots · "+(it/8.0)+" mm"}.toTypedArray()){_,n->
             prefs.edit().putInt("dots",widths[n]).apply()
             toast("Print a test ticket. Both edges should be visible.")
@@ -352,16 +366,16 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         prefs.edit().putBoolean("silent",!prefs.getBoolean("silent",false)).apply()
       })
     }
-    AlertDialog.Builder(a).setTitle(role+" · "+address.ifEmpty{"System"})
-      .setItems(entries.map{it.first}.toTypedArray()){_,i->runCatching{entries[i].second()}.onFailure{toast("Device unavailable")}}
-      .setNegativeButton("Close",null).show()
+    AlertDialog.Builder(a).setTitle(tr(role.replaceFirstChar{it.uppercase()})+" · "+address.ifEmpty{tr("System")})
+      .setItems(entries.map{tr(it.first)}.toTypedArray()){_,i->runCatching{entries[i].second()}.onFailure{toast("Device unavailable")}}
+      .setNegativeButton(tr("Close"),null).show()
     Unit
   }
 
   }
   private fun choose(a:Activity,to:String,role:String){
     val prefs=profile(role)
-    AlertDialog.Builder(a).setTitle("ESC/POS raster width")
+    AlertDialog.Builder(a).setTitle(tr("ESC/POS raster width"))
       .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots","Xprinter XP-80 · 80 mm · 576 dots")){_,i->
         prefs.edit().putString("address",to).remove("backup").remove("dots").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
         toast("Printer saved. Print a test from Printer settings.")
@@ -565,7 +579,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             }
             try { connect(address, transmit) } catch(e:Exception) {
               if(started || backup.isEmpty()) throw e
-              toast("Printer unavailable. Using backup for "+role)
+              toast(tr("Printer unavailable. Using backup for")+" "+tr(role.replaceFirstChar{it.uppercase()}))
               connect(backup,transmit)
             }
           }
@@ -578,8 +592,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     else UiThreadUtil.runOnUiThread{
       val a=ctx.currentActivity
       if(a==null || a.isFinishing || a.isDestroyed){promise.reject("PRINT_UNAVAILABLE","Open the app and try again.");return@runOnUiThread}
-      AlertDialog.Builder(a).setTitle("Print on "+address+"?").setPositiveButton("Print"){_,_->run.run()}
-        .setNegativeButton("Cancel"){_,_->promise.reject("CANCELLED","Print cancelled.")}.setOnCancelListener{promise.reject("CANCELLED","Print cancelled.")}.show()
+      AlertDialog.Builder(a).setTitle(tr("Print on")+" "+address+"?").setPositiveButton(tr("Print")){_,_->run.run()}
+        .setNegativeButton(tr("Cancel")){_,_->promise.reject("CANCELLED","Print cancelled.")}.setOnCancelListener{promise.reject("CANCELLED","Print cancelled.")}.show()
     }
   }
   override fun invalidate(){worker.shutdownNow();super.invalidate()}

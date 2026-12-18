@@ -1,5 +1,6 @@
+import { Text } from './locale';
 import React, { useState } from 'react';
-import { View, Text } from 'react-native';
+import { View } from 'react-native';
 import { Directory } from './Overview';
 import { cashDay, dateRange } from './safety';
 import { type Input, Action, Details } from './Action';

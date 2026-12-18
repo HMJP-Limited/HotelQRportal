@@ -14,7 +14,7 @@ export function appleSender(env = process.env) {
   let bearer = '',
     expires = 0;
   return {
-    async send(token: string, data: { event: MobileEvent; outletId: string }) {
+    async send(token: string, data: { event: MobileEvent | 'supervisor'; outletId: string }) {
       if (!/^[a-f0-9]{64}$/i.test(token)) return 'invalid';
       const now = Math.floor(Date.now() / 1000);
       if (now >= expires) {
