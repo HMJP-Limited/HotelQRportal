@@ -18,20 +18,26 @@ for (const theme of STAFF_PORTAL_THEMES) {
       await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme.id);
       const cards = page.locator('[data-staff-widgets] > *');
       await expect(cards).toHaveCount(4);
-      const surfaces = await cards.evaluateAll((els) =>
-        els.map((el) => ({
-          fill: getComputedStyle(el).backgroundImage,
-          accent: getComputedStyle(el).borderInlineStartColor,
-          duration: getComputedStyle(el, '::after').transitionDuration,
-        })),
-      );
-      expect(
-        surfaces.every((card) => card.fill.includes('gradient') && card.duration === '0s'),
-      ).toBe(true);
-      expect(new Set(surfaces.map((card) => card.accent)).size).toBeGreaterThan(2);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      ).toBe(true);
+      // The route can re-render between counting cards and reading their styles.
+      // Require all four rendered cards and every style invariant in the same pass.
+      await expect(async () => {
+        const surfaces = await cards.evaluateAll((els) =>
+          els.map((el) => ({
+            fill: getComputedStyle(el).backgroundImage,
+            accent: getComputedStyle(el).borderInlineStartColor,
+            duration: getComputedStyle(el, '::after').transitionDuration,
+          })),
+        );
+        expect(surfaces).toHaveLength(4);
+        for (const card of surfaces) {
+          expect(card.fill).toContain('gradient');
+          expect(card.duration).toBe('0s');
+        }
+        expect(new Set(surfaces.map((card) => card.accent)).size).toBeGreaterThan(2);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        ).toBe(true);
+      }).toPass({ timeout: 3000 });
     }
   });
 }
