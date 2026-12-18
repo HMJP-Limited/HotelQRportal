@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { storedBrand } from '../common/hotel-identity.js';
-export {storedBrand};
+export { storedBrand };
 import { artworkBrand } from './qr-artwork.js';
 
 /** Only locally validated raster bytes are embedded; renderers never fetch an asset URL. */

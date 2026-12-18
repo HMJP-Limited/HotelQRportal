@@ -1,5 +1,5 @@
-import {automatic,profiles,profile} from './profiles.js';
-import type {PrintStyle} from '@hotelqr/contracts';
+import { automatic, profiles, profile } from './profiles.js';
+import type { PrintStyle } from '@hotelqr/contracts';
 import { gatewayAuth } from './gateway-auth.js';
 import { readRoutes, splitTickets } from './routes.js';
 import { createHash } from 'node:crypto';
@@ -64,7 +64,9 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
 }
 
 interface TicketInput {
- zone?:string;style?:PrintStyle;paper?:string;
+  zone?: string;
+  style?: PrintStyle;
+  paper?: string;
   kind?: 'bot' | 'kot';
   number: string;
   outletName: string;
@@ -98,7 +100,7 @@ export class PrinterService {
       where: { id: orderId },
       include: {
         outlet: true,
-        property: { select: { allergensEnabled: true,timeZone:true,receiptPrintPaper:true } },
+        property: { select: { allergensEnabled: true, timeZone: true, receiptPrintPaper: true } },
         room: true,
         table: true,
         items: {
@@ -128,22 +130,42 @@ export class PrinterService {
     ) {
       return { skipped: true } as const;
     }
-    const settings=await profiles(this.prisma,order.propertyId);
-    const enabled=automatic(settings);
-    const groups = splitTickets(order.items.filter(i=>i.outletMenuItem.kitchenStation==='bar'?enabled.bar:enabled.kitchen), readRoutes(order.outlet.printRoutes));
-    if(!groups.length){
- // Record deliberately suppressed orders so re-enabling a station cannot replay them.
- if(splitTickets(order.items,readRoutes(order.outlet.printRoutes)).length){
- const payload=Buffer.alloc(0);
- await this.prisma.printJob.upsert({where:{orderId},update:{},create:{orderId,propertyId:order.propertyId,outletId:order.outletId,provider:config.printerProvider,endpoint:config.printerEndpoint,payload,payloadHash:createHash('sha256').update(payload).digest('hex'),status:'suppressed',deliveries:[]}});
- }
- return {skipped:true} as const;
- }
+    const settings = await profiles(this.prisma, order.propertyId);
+    const enabled = automatic(settings);
+    const groups = splitTickets(
+      order.items.filter((i) =>
+        i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen,
+      ),
+      readRoutes(order.outlet.printRoutes),
+    );
+    if (!groups.length) {
+      // Record deliberately suppressed orders so re-enabling a station cannot replay them.
+      if (splitTickets(order.items, readRoutes(order.outlet.printRoutes)).length) {
+        const payload = Buffer.alloc(0);
+        await this.prisma.printJob.upsert({
+          where: { orderId },
+          update: {},
+          create: {
+            orderId,
+            propertyId: order.propertyId,
+            outletId: order.outletId,
+            provider: config.printerProvider,
+            endpoint: config.printerEndpoint,
+            payload,
+            payloadHash: createHash('sha256').update(payload).digest('hex'),
+            status: 'suppressed',
+            deliveries: [],
+          },
+        });
+      }
+      return { skipped: true } as const;
+    }
     const tickets = groups.map(({ printer, lines }) => ({
       printer,
       payload: renderEscPosTicket({
-        zone:order.property?.timeZone,paper:order.property?.receiptPrintPaper,
-        style:profile(settings,lines[0]!.outletMenuItem.kitchenStation === 'bar'?'bot':'kot'),
+        zone: order.property?.timeZone,
+        paper: order.property?.receiptPrintPaper,
+        style: profile(settings, lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot'),
         kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
         number: order.number,
         outletName: localized(order.outlet.nameI18n),
@@ -344,15 +366,24 @@ export class PrinterService {
 }
 
 export function renderEscPosTicket(ticket: TicketInput) {
-  const {style}=ticket;
-  const columns=(style?.paper??ticket.paper)==='58mm'?32:42;
+  const { style } = ticket;
+  const columns = (style?.paper ?? ticket.paper) === '58mm' ? 32 : 42;
   const lines = [
     ticket.kind === 'bot' ? 'BAR ORDER TICKET (BOT)' : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
     ticket.destination,
-    ticket.zone?new Intl.DateTimeFormat('en-GB',{timeZone:ticket.zone,dateStyle:'medium',timeStyle:'short'}).format(ticket.placedAt):ticket.placedAt.toISOString(),
-    'QTY  '+ticket.items.reduce((n,i)=>n+i.quantity,0)+'   /   '+(ticket.kind==='bot'?'DRINKS':'PREPARATION'),
+    ticket.zone
+      ? new Intl.DateTimeFormat('en-GB', {
+          timeZone: ticket.zone,
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(ticket.placedAt)
+      : ticket.placedAt.toISOString(),
+    'QTY  ' +
+      ticket.items.reduce((n, i) => n + i.quantity, 0) +
+      '   /   ' +
+      (ticket.kind === 'bot' ? 'DRINKS' : 'PREPARATION'),
     '-'.repeat(columns),
     ...ticket.items.flatMap((item) => [
       `${item.quantity} x ${item.name}`,
@@ -363,18 +394,26 @@ export function renderEscPosTicket(ticket: TicketInput) {
       ...(item.notes ? [`  SPECIAL: ${item.notes}`] : []),
     ]),
     ...(ticket.notes ? ['-'.repeat(columns), `SPECIAL: ${ticket.notes}`] : []),
-    ...(style?.footer?[style.footer]:[]),
+    ...(style?.footer ? [style.footer] : []),
     '',
     '',
   ].flatMap((line) => wrap(sanitize(line), columns));
-  const body=Buffer.concat([
+  const body = Buffer.concat([
     Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]),
     Buffer.from(`${lines.slice(0, 2).join('\n')}\n`, 'utf8'),
     Buffer.from([0x1b, 0x45, 0x00, 0x1b, 0x61, 0x00]),
-    Buffer.from([0x1b,0x33,style?.spacing==='relaxed'?42:style?.spacing==='tight'?26:32,0x1d,0x21,style?.font==='large'?1:0]),
+    Buffer.from([
+      0x1b,
+      0x33,
+      style?.spacing === 'relaxed' ? 42 : style?.spacing === 'tight' ? 26 : 32,
+      0x1d,
+      0x21,
+      style?.font === 'large' ? 1 : 0,
+    ]),
     Buffer.from(`${lines.slice(2).join('\n')}\n`, 'utf8'),
     Buffer.from([0x1d, 0x56, 0x41, 0x03]),
-  ]);return Buffer.concat(Array(style?.copies??1).fill(body));
+  ]);
+  return Buffer.concat(Array(style?.copies ?? 1).fill(body));
 }
 
 function sanitize(value: string) {

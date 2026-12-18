@@ -123,8 +123,8 @@ export function SummaryDialog({
       }
       note(
         format === 'print'
-          ? (await pos.print(bytes, ref, r.outletId, operator, undefined, r.zone)) ??
-            'Could not confirm the hotel time zone. Retry the reprint.'
+          ? ((await pos.print(bytes, ref, r.outletId, operator, undefined, r.zone)) ??
+              'Could not confirm the hotel time zone. Retry the reprint.')
           : await pos.saveSummary(bytes, format, operator),
       );
     } catch (e) {

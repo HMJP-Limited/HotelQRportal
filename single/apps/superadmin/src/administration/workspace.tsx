@@ -10,7 +10,11 @@ import { SettingsPage } from './settings.js';
 import { integrationValues } from './integration-values.js';
 import type { Property, FinancialArchive } from './types.js';
 export const managementPages = {
-  information: ['Settings','Hotel Information','Manage the details guests see and the business identity used for invoices.'],
+  information: [
+    'Settings',
+    'Hotel Information',
+    'Manage the details guests see and the business identity used for invoices.',
+  ],
   general: [
     'Settings',
     'General Settings',
@@ -107,8 +111,14 @@ export function AdminSettingsWorkspace({
         client.invalidateQueries({ queryKey: ['admin-integration', propertyId] }),
         client.invalidateQueries({ queryKey: ['admin-firs-config', propertyId] }),
         client.invalidateQueries({ queryKey: ['owner-overview'] }),
-        client.invalidateQueries({queryKey:['hotel-information',propertyId]}),
-        ...(page==='information' ? [client.invalidateQueries({queryKey:['brand-settings',propertyId]}),client.invalidateQueries({queryKey:['receipt-printing',propertyId]}),client.invalidateQueries({queryKey:['receipt-print-preview',propertyId]})] : []),
+        client.invalidateQueries({ queryKey: ['hotel-information', propertyId] }),
+        ...(page === 'information'
+          ? [
+              client.invalidateQueries({ queryKey: ['brand-settings', propertyId] }),
+              client.invalidateQueries({ queryKey: ['receipt-printing', propertyId] }),
+              client.invalidateQueries({ queryKey: ['receipt-print-preview', propertyId] }),
+            ]
+          : []),
         ...(page === 'general' || page === 'information'
           ? [client.invalidateQueries({ queryKey: ['public-hotel-brand'] })]
           : []),

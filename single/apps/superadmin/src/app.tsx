@@ -1,4 +1,4 @@
-import {PosDays} from './administration/pos-days.js';
+import { PosDays } from './administration/pos-days.js';
 import { MobileSessions } from './administration/mobile-sessions.js';
 import { GuestInformationPage } from './guest-information.js';
 import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -30,7 +30,7 @@ import { buildOwnerLoginPayload } from './owner-auth-payload.js';
 import { BrandSettingsPage } from './administration/brand-settings.js';
 import { PortalAppearancePage } from './portal-appearance.js';
 import { QrCardDesignsPage } from './qr-card-designs.js';
-import {PrintManagement} from './print-management.js';
+import { PrintManagement } from './print-management.js';
 import { ReceiptPrintingPage } from './receipt-printing.js';
 import {
   isHotelSuperAdmin,
@@ -943,7 +943,14 @@ function HotelCommandCenter({
             )}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
-            {section.startsWith('printing/') && propertyId && <PrintManagement key={section+propertyId} propertyId={propertyId} page={section} navigate={navigate}/>}
+            {section.startsWith('printing/') && propertyId && (
+              <PrintManagement
+                key={section + propertyId}
+                propertyId={propertyId}
+                page={section}
+                navigate={navigate}
+              />
+            )}
             {section === 'settings/receipts' ? (
               <ReceiptPrintingPage
                 key={propertyId}
@@ -992,7 +999,9 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
-            {section === 'payments/business-days' && <PosDays key={propertyId} propertyId={propertyId} navigate={navigate}/>}
+            {section === 'payments/business-days' && (
+              <PosDays key={propertyId} propertyId={propertyId} navigate={navigate} />
+            )}
             {section === 'payments/vat-service-charges' && (
               <OutletServiceCharges key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}

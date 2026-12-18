@@ -1,4 +1,4 @@
-import {storedBrand} from './hotel-identity.js';
+import { storedBrand } from './hotel-identity.js';
 import {
   PaymentMethodSchema,
   defaultCheckoutMethods,

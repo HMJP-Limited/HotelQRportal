@@ -35,7 +35,7 @@ export const PrintStyleSchema = z
       .string()
       .trim()
       .max(120)
-      .regex(/^[^\x00-\x1f\x7f]*$/),
+      .regex(/^[\x20-\x7e\u0080-\uffff]*$/),
     copies: z.number().int().min(1).max(3),
   })
   .strict();

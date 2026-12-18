@@ -2,7 +2,7 @@ import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelq
 
 export type Report = {
   logo?: string;
-  style?:import('@hotelqr/contracts').PrintStyle;
+  style?: import('@hotelqr/contracts').PrintStyle;
   design?: string;
   preparedBy?: string;
   id?: string;
@@ -115,7 +115,7 @@ export async function sheet(r: Report) {
   ];
   const esc = (s: string) =>
     s
-      .replace(/[\x00-\x1F]/g, ' ')
+      .replace(/[^\x20-\uffff]/g, ' ')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;');
@@ -186,10 +186,10 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   // The driver starts at the print head origin, even on a wider roll.
   const pad = roll ? 12 : 32;
   const width = (roll ? receiptPrintWidthMm(format) * mm : media) - pad * 2;
-  const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5)+(r.style?.font==='large'?0.75:0);
+  const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5) + (r.style?.font === 'large' ? 0.75 : 0);
   const small = font - (narrow ? 0.5 : 1);
   const gap = roll ? 12 : 17;
-  const row = font + (r.style?.spacing==='tight'?4:r.style?.spacing==='relaxed'?7:5);
+  const row = font + (r.style?.spacing === 'tight' ? 4 : r.style?.spacing === 'relaxed' ? 7 : 5);
   const ink = grayscale(0),
     white = grayscale(1);
   const design = r.design ?? 'classic';
@@ -285,7 +285,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     y += 6;
     return true;
   }
-  if (r.logo&&r.style?.logo!==false) {
+  if (r.logo && r.style?.logo !== false) {
     try {
       const image = await pdf.embedPng(r.logo);
       const scale = Math.min(
@@ -348,8 +348,8 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       y += row;
     }
   }
-  if(r.style?.staff!==false)pair('Staff', (r.operator || 'All staff').toUpperCase());
-  if (r.style?.staff!==false&&r.preparedBy && r.preparedBy !== r.operator)
+  if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
+  if (r.style?.staff !== false && r.preparedBy && r.preparedBy !== r.operator)
     pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
   pair('Outlet', r.outlet);
   if (r.till) pair('Till', r.till.name);
@@ -510,7 +510,11 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     if (r.totals.room) center('Room postings excluded from collections.', small);
     if (r.totals.refunded) center('Refunds follow the original capture.', small);
   }
-  if(r.style?.footer){ensure(gap+row*6);y+=gap;center(r.style.footer,small)}
+  if (r.style?.footer) {
+    ensure(gap + row * 6);
+    y += gap;
+    center(r.style.footer, small);
+  }
   used.push(y);
   pdf.getPages().forEach((p, i) => {
     page = p;
@@ -530,10 +534,11 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       page.setHeight(h);
     }
   });
-  if(roll&&r.style&&r.style.copies>1){
-    const source=await PDFDocument.load(await pdf.save());
-    const output=await PDFDocument.create();
-    for(let i=0;i<r.style.copies;i++)for(const p of await output.copyPages(source,source.getPageIndices()))output.addPage(p);
+  if (roll && r.style && r.style.copies > 1) {
+    const source = await PDFDocument.load(await pdf.save());
+    const output = await PDFDocument.create();
+    for (let i = 0; i < r.style.copies; i++)
+      for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
     return (await output.save()).slice().buffer;
   }
   return (await pdf.save()).slice().buffer;

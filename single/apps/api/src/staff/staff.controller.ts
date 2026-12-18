@@ -26,8 +26,8 @@ export class StaffController {
   ) {}
 
   @Get('hotel-information/:propertyId')
-  hotelInformation(@CurrentUser() user: StaffUserData, @Param('propertyId') propertyId:string) {
-    return this.staffService.hotelInformation(user,propertyId);
+  hotelInformation(@CurrentUser() user: StaffUserData, @Param('propertyId') propertyId: string) {
+    return this.staffService.hotelInformation(user, propertyId);
   }
 
   @Get('outlets')

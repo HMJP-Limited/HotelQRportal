@@ -33,7 +33,7 @@ import {
 } from '../../lib/offline-queue.js';
 import { createRequestId } from '../../lib/request-id.js';
 import { KitchenActionDialog } from './dialog.js';
-import {printPosOrder} from '../assisted-orders/order-document.js';
+import { printPosOrder } from '../assisted-orders/order-document.js';
 import { KitchenTicket } from './ticket.js';
 import {
   ageMinutes,
@@ -781,8 +781,26 @@ export function KitchenPage() {
                                 run={run}
                                 prompt={setPrompt}
                                 print={async () => {
-                                  const kinds=new Set(items.map(i=>i.outletMenuItem.kitchenStation==='bar'?'bot':'kot'));
-                                  for(const kind of kinds)try{setNotice(await printPosOrder(outletId,ticket.id,'document='+kind))}catch(e){setNotice(e instanceof Error?e.message:'Could not prepare ticket');break}
+                                  const kinds = new Set(
+                                    items.map((i) =>
+                                      i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
+                                    ),
+                                  );
+                                  for (const kind of kinds)
+                                    try {
+                                      setNotice(
+                                        await printPosOrder(
+                                          outletId,
+                                          ticket.id,
+                                          'document=' + kind,
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      setNotice(
+                                        e instanceof Error ? e.message : 'Could not prepare ticket',
+                                      );
+                                      break;
+                                    }
                                 }}
                               />
                             ))}

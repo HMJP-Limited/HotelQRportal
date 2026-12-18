@@ -1,5 +1,6 @@
-import type {PrintStyle} from '@hotelqr/contracts';import type {OrderDocument} from '../order/receipt-pdf.js';
-import {receiptHeader,storedBrand} from '../common/hotel-identity.js';
+import type { PrintStyle } from '@hotelqr/contracts';
+import type { OrderDocument } from '../order/receipt-pdf.js';
+import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
 import {
   ConflictException,
   ForbiddenException,
@@ -8,7 +9,6 @@ import {
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import {
-
   CurrencyCodeSchema,
   ReceiptPreviewQuerySchema,
   ReceiptPrintSettingsSchema,
@@ -135,7 +135,13 @@ export class ReceiptPrintingService {
     });
   }
 
-  async preview(propertyId: string, input: ReceiptPreviewQuery, actor: StaffUserData,kind?:OrderDocument,style?:PrintStyle) {
+  async preview(
+    propertyId: string,
+    input: ReceiptPreviewQuery,
+    actor: StaffUserData,
+    kind?: OrderDocument,
+    style?: PrintStyle,
+  ) {
     await this.authorize(propertyId, actor);
     const settings = ReceiptPreviewQuerySchema.parse(input);
     const property = await this.prisma.property.findUnique({
@@ -196,9 +202,13 @@ export class ReceiptPrintingService {
       etaSeconds: 0,
       status: 'delivered',
     };
-    if(kind==='kot'||kind==='bot')receipt.order.items=[receipt.order.items[kind==='bot'?1:0]!];
+    if (kind === 'kot' || kind === 'bot')
+      receipt.order.items = [receipt.order.items[kind === 'bot' ? 1 : 0]!];
     const bytes = await buildReceiptPdf(receipt, hotel.displayName, {
-      ...settings,kind,style,guestBill:kind==="check",
+      ...settings,
+      kind,
+      style,
+      guestBill: kind === 'check',
       synthetic: true,
       staffName: 'Sample Cashier',
       vatRate: '0.075',
@@ -218,23 +228,27 @@ export class ReceiptPrintingService {
         {
           id: receipt.order.items[0]!.id,
           unitMinor: '250000',
-          modifiers: kind==='bot'?['No ice']:['Grilled vegetables', 'Mild spice'],
-          notes: kind==='bot'?'Serve chilled':'Sauce on the side',
+          modifiers: kind === 'bot' ? ['No ice'] : ['Grilled vegetables', 'Mild spice'],
+          notes: kind === 'bot' ? 'Serve chilled' : 'Sauce on the side',
         },
-        { id: (receipt.order.items[1]??receipt.order.items[0])!.id, unitMinor: '150000' },
+        { id: (receipt.order.items[1] ?? receipt.order.items[0])!.id, unitMinor: '150000' },
       ],
-      payments: kind==='check'?[]:[
-        {
-          method: 'card',
-          provider: 'sample-provider',
-          reference: 'SAMPLE-NOT-A-REAL-TRANSACTION',
-          status: kind==='refund'?'refunded':'captured',refundedMinor:kind==='refund'?'750000':'0',
-          amountMinor: '750000',
-          currency: property.baseCurrency,
-          paidAt: new Date('2026-12-01T10:16:00Z'),
-          capturedAt: new Date('2026-12-01T10:17:00Z'),
-        },
-      ],
+      payments:
+        kind === 'check'
+          ? []
+          : [
+              {
+                method: 'card',
+                provider: 'sample-provider',
+                reference: 'SAMPLE-NOT-A-REAL-TRANSACTION',
+                status: kind === 'refund' ? 'refunded' : 'captured',
+                refundedMinor: kind === 'refund' ? '750000' : '0',
+                amountMinor: '750000',
+                currency: property.baseCurrency,
+                paidAt: new Date('2026-12-01T10:16:00Z'),
+                capturedAt: new Date('2026-12-01T10:17:00Z'),
+              },
+            ],
     });
     return { bytes, fileName: `hotelqr-receipt-${settings.design}-${settings.paper}-sample.pdf` };
   }

@@ -1,4 +1,4 @@
-import type {PrintStyle} from '@hotelqr/contracts';
+import type { PrintStyle } from '@hotelqr/contracts';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
@@ -25,7 +25,7 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
- style?:PrintStyle;
+  style?: PrintStyle;
   kind?: OrderDocument;
   vatRate?: string | null;
   registration?: string;
@@ -301,9 +301,13 @@ export async function buildReceiptPdf(
   const content = width - margin * 2;
   const narrow = paper.widthMm < 65;
   const smallSheet = !thermal && paper.widthMm < 160;
-  const style=context.style;
-  const size = (thermal ? 8 : paper.widthMm < 160 ? 9 : 10)+(style?.font==='large'?1:0);
-  const lineHeight = Math.max(size*1.17,(thermal ? (design === 'compact' ? 10.5 : 11.5) : smallSheet ? 11 : 12)+(style?.spacing==='tight'?-1:style?.spacing==='relaxed'?3:0));
+  const style = context.style;
+  const size = (thermal ? 8 : paper.widthMm < 160 ? 9 : 10) + (style?.font === 'large' ? 1 : 0);
+  const lineHeight = Math.max(
+    size * 1.17,
+    (thermal ? (design === 'compact' ? 10.5 : 11.5) : smallSheet ? 11 : 12) +
+      (style?.spacing === 'tight' ? -1 : style?.spacing === 'relaxed' ? 3 : 0),
+  );
   const palette = {
     classic: [0.06, 0.18, 0.15],
     signature: [0.06, 0.22, 0.18],
@@ -433,7 +437,7 @@ export async function buildReceiptPdf(
   };
   newPage();
   let logo: PDFImage | undefined;
-  if (style?.logo!==false && context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
+  if (style?.logo !== false && context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
     try {
       const image = thermal
         ? await sharp(context.hotel.logo, { limitInputPixels: 16_000_000 })
@@ -495,15 +499,21 @@ export async function buildReceiptPdf(
       y -= 3;
     }
     const contactSize = thermal ? 7 : smallSheet ? 7.5 : 9;
-    const contacts = style?.contact===false?[]:[context.hotel?.phone, context.hotel?.email].filter(Boolean);
+    const contacts =
+      style?.contact === false ? [] : [context.hotel?.phone, context.hotel?.email].filter(Boolean);
     const combined = contacts.join(' · ');
-    const lines = measured(clean(combined), regular, contactSize) <= content ? [combined] : contacts;
-    for (const value of [kind==='vat'||style?.contact!==false?context.hotel?.address:undefined, ...lines,style?.contact===false?undefined:context.hotel?.website]) {
+    const lines =
+      measured(clean(combined), regular, contactSize) <= content ? [combined] : contacts;
+    for (const value of [
+      kind === 'vat' || style?.contact !== false ? context.hotel?.address : undefined,
+      ...lines,
+      style?.contact === false ? undefined : context.hotel?.website,
+    ]) {
       if (value) aligned(value, 'center', false, contactSize, grey);
     }
     y -= thermal ? (compact ? 9 : 13) : smallSheet ? 14 : 20;
   };
-  if (!ticket||style?.logo||style?.contact) hotelIdentity();
+  if (!ticket || style?.logo || style?.contact) hotelIdentity();
   const alignment = ticket || internal ? 'left' : 'center';
   if (context.synthetic)
     aligned('SAMPLE · NOT VALID FOR PAYMENT', alignment, true, thermal ? 7 : 10);
@@ -517,8 +527,18 @@ export async function buildReceiptPdf(
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
-    if(ticket){const units=receipt.order.items.reduce((n,i)=>n+i.quantity,0);aligned((kind==='bot'?'DRINKS':'PREPARATION')+'   /   '+units+(units===1?' unit':' units'),'left',true,thermal?9:11);}
-    else aligned('Payment status · '+settlement.status,'left',true,10);
+    if (ticket) {
+      const units = receipt.order.items.reduce((n, i) => n + i.quantity, 0);
+      aligned(
+        (kind === 'bot' ? 'DRINKS' : 'PREPARATION') +
+          '   /   ' +
+          units +
+          (units === 1 ? ' unit' : ' units'),
+        'left',
+        true,
+        thermal ? 9 : 11,
+      );
+    } else aligned('Payment status · ' + settlement.status, 'left', true, 10);
     y -= 5;
   } else {
     const headingSize = smallSheet ? 14 : 17;
@@ -624,7 +644,12 @@ export async function buildReceiptPdf(
         ? stamp(kind === 'vat' ? (context.supplyDate ?? context.placedAt) : context.placedAt, zone)
         : null,
     ],
-    ['Staff', style?.staff!==false && (!ticket||style?.staff) ? context.staffName?.trim().toUpperCase() : null],
+    [
+      'Staff',
+      style?.staff !== false && (!ticket || style?.staff)
+        ? context.staffName?.trim().toUpperCase()
+        : null,
+    ],
     [
       'Payment time',
       !ticket && !(kind === 'digital' && paid.length > 1) ? stamp(latest, zone) : null,
@@ -696,8 +721,11 @@ export async function buildReceiptPdf(
     for (const item of receipt.order.items) {
       const detail = context.items?.find((d) => d.id === item.id);
       const name = item.quantity + ' × ' + item.name;
-      if (ticket) {ensure(lineHeight*2);y-=3;text(name, true, ink, thermal ? size+2 : size+3);}
-      else row(name, money(item.lineMinor), true);
+      if (ticket) {
+        ensure(lineHeight * 2);
+        y -= 3;
+        text(name, true, ink, thermal ? size + 2 : size + 3);
+      } else row(name, money(item.lineMinor), true);
       if (
         !ticket &&
         detail?.unitMinor &&
@@ -766,15 +794,15 @@ export async function buildReceiptPdf(
     if (settlement.showBalance) row('Balance outstanding', money(settlement.balance), true);
     if (internal) {
       section('Reconciliation');
-      row('Payment records',String(context.payments?.length??0));
-      row('Settlement lines',String(context.settlements?.length??0));
+      row('Payment records', String(context.payments?.length ?? 0));
+      row('Settlement lines', String(context.settlements?.length ?? 0));
       row('Financial revision', String(context.financialRevision));
       row('Captured', money(settlement.captured));
-      let ordinal=0;
+      let ordinal = 0;
       for (const p of context.payments ?? []) {
-        ensure(lineHeight*5);
-        section('Payment '+(++ordinal)+' · '+paymentLabel(p.method));
-        if(p.paidAt)row('Payment time',stamp(p.paidAt,zone)??'');
+        ensure(lineHeight * 5);
+        section('Payment ' + ++ordinal + ' · ' + paymentLabel(p.method));
+        if (p.paidAt) row('Payment time', stamp(p.paidAt, zone) ?? '');
         row([p.method, p.provider, p.status].join(' · '), money(p.amountMinor, p.currency));
         if (p.customerReference) text('Receipt ref: ' + p.customerReference);
         if (p.reference) text('Reference: ' + p.reference);
@@ -783,9 +811,14 @@ export async function buildReceiptPdf(
       }
       if (context.settlements?.length) {
         section('Settlement lines');
-        const byCurrency=new Map<string,bigint>();
-        for(const entry of context.settlements)byCurrency.set(entry.currency,(byCurrency.get(entry.currency)??0n)+BigInt(entry.amountMinor));
-        for(const [currency,total] of byCurrency)row('Matched settlements · '+currency,money(String(total),currency),true);
+        const byCurrency = new Map<string, bigint>();
+        for (const entry of context.settlements)
+          byCurrency.set(
+            entry.currency,
+            (byCurrency.get(entry.currency) ?? 0n) + BigInt(entry.amountMinor),
+          );
+        for (const [currency, total] of byCurrency)
+          row('Matched settlements · ' + currency, money(String(total), currency), true);
         for (const entry of context.settlements) {
           row(
             entry.provider + ' · ' + entry.batch,
@@ -833,7 +866,7 @@ export async function buildReceiptPdf(
       }
     }
   }
-  const closing=style?.footer??(!ticket&&!internal?'Thank you for choosing us.':'');
+  const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {
     ensure(18);
     y -= 5;

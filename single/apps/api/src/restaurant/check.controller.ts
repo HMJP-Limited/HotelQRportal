@@ -1,6 +1,8 @@
-import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';import {letterhead} from '../printer/sheet.js';
-import {combined} from '../printer/bill.js';
-import {Res} from '@nestjs/common';import type {FastifyReply} from 'fastify';
+import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { letterhead } from '../printer/sheet.js';
+import { combined } from '../printer/bill.js';
+import { Res } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { appliedRate } from '../order/document-data.js';
 import { vatLabel } from '../order/receipt-pdf.js';
 import { assertNoPendingCorrection } from '../finance/bill-balance.js';
@@ -109,7 +111,8 @@ export class CheckController {
         Object.values(c.outlet.nameI18n as Record<string, string>)[0],
       rounds: c.orders.map((o) => ({
         id: o.id,
-        number: o.number,currency:o.currency,
+        number: o.number,
+        currency: o.currency,
         status: o.status,
         paymentMethod: o.paymentMethod,
         totalMinor: Math.max(
@@ -142,17 +145,41 @@ export class CheckController {
     }));
   }
   @Get(':id/print.pdf')
- async printBill(@Param('outletId',ParseUUIDPipe) outletId:string,@Param('id',ParseUUIDPipe) id:string,@CurrentUser() actor:StaffUserData,@Res() reply:FastifyReply){
- const c=(await this.list(outletId,actor)).find(r=>r.id===id);
- if(!c?.rounds.length)throw new NotFoundException('No open rounds for this table');
- if(new Set(c.rounds.map(r=>r.currency)).size!==1)throw new ConflictException('Print each currency separately');
- const t=await this.db.table.findFirstOrThrow({where:{id:c.tableId,outletId},include:{outlet:true}});
- const propertyId=t.outlet.propertyId;
- const style=profile(await profiles(this.db,propertyId),'combined'),head=await letterhead(this.db,propertyId);
- const bytes=await combined(head,style,c.outlet+' (Table '+t.label.replace(/^table\s+/i,'')+')',c.openedAt,c.rounds,actor.name);
- await recordDocument(this.db,propertyId,actor.id,'combined',c.rounds[0]!.number);
- return reply.header('Cache-Control','private, no-store').header('Content-Disposition','inline; filename="combined-'+(style.paper??head.paper)+'.pdf"').type('application/pdf').send(Buffer.from(await copies(bytes,style.copies)));
- }
+  async printBill(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Res() reply: FastifyReply,
+  ) {
+    const c = (await this.list(outletId, actor)).find((r) => r.id === id);
+    if (!c?.rounds.length) throw new NotFoundException('No open rounds for this table');
+    if (new Set(c.rounds.map((r) => r.currency)).size !== 1)
+      throw new ConflictException('Print each currency separately');
+    const t = await this.db.table.findFirstOrThrow({
+      where: { id: c.tableId, outletId },
+      include: { outlet: true },
+    });
+    const propertyId = t.outlet.propertyId;
+    const style = profile(await profiles(this.db, propertyId), 'combined'),
+      head = await letterhead(this.db, propertyId);
+    const bytes = await combined(
+      head,
+      style,
+      c.outlet + ' (Table ' + t.label.replace(/^table\s+/i, '') + ')',
+      c.openedAt,
+      c.rounds,
+      actor.name,
+    );
+    await recordDocument(this.db, propertyId, actor.id, 'combined', c.rounds[0]!.number);
+    return reply
+      .header('Cache-Control', 'private, no-store')
+      .header(
+        'Content-Disposition',
+        'inline; filename="combined-' + (style.paper ?? head.paper) + '.pdf"',
+      )
+      .type('application/pdf')
+      .send(Buffer.from(await copies(bytes, style.copies)));
+  }
   @Post()
   async open(
     @Param('outletId', ParseUUIDPipe) id: string,

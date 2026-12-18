@@ -1,6 +1,11 @@
-import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';
-import {BrandIdentitySchema} from '@hotelqr/contracts';
-import {receiptContacts,receiptHeader,storedBrand,invoiceName} from '../common/hotel-identity.js';
+import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { BrandIdentitySchema } from '@hotelqr/contracts';
+import {
+  receiptContacts,
+  receiptHeader,
+  storedBrand,
+  invoiceName,
+} from '../common/hotel-identity.js';
 import {
   BadRequestException,
   ConflictException,
@@ -24,7 +29,12 @@ import {
   settleOrderStock,
 } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { documentData, documentInclude, digitalSummary, receiptStaffName } from './document-data.js';
+import {
+  documentData,
+  documentInclude,
+  digitalSummary,
+  receiptStaffName,
+} from './document-data.js';
 import {
   buildReceiptPdf,
   hasRecordedPayment,
@@ -32,11 +42,7 @@ import {
   type OrderDocument,
   receiptSettlement,
 } from './receipt-pdf.js';
-import {
-
-  DEFAULT_RECEIPT_PRINT,
-  ReceiptPrintValuesSchema,
-} from '@hotelqr/contracts';
+import { DEFAULT_RECEIPT_PRINT, ReceiptPrintValuesSchema } from '@hotelqr/contracts';
 import sharp from 'sharp';
 import { createHash, randomUUID } from 'node:crypto';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
@@ -647,7 +653,7 @@ export class OrderService {
     }
     if (settlements) data.settlements = settlements;
     const printing = this.receiptPrintValues(order.property);
-    const style=profile(await profiles(this.prisma,order.propertyId),kind);
+    const style = profile(await profiles(this.prisma, order.propertyId), kind);
     const selectedPaper = ['digital', 'reconciliation'].includes(kind)
       ? 'a4'
       : (paper ?? style.paper ?? printing.paper);
@@ -657,7 +663,8 @@ export class OrderService {
         ? []
         : order.firsRecords.filter((record) => record.invoiceRevision === order.financialRevision),
     });
-    const {printedName,registration,details}=kind==='vat' ? invoiceIssuer(order) : receiptIssuer(order.property);
+    const { printedName, registration, details } =
+      kind === 'vat' ? invoiceIssuer(order) : receiptIssuer(order.property);
     let logo: Uint8Array | undefined;
     const asset = order.property.brandAssets[0];
     if (asset && asset.data.byteLength <= 2_000_000) {
@@ -698,7 +705,8 @@ export class OrderService {
     const prefix = kind === 'sales' ? 'receipt' : kind === 'check' ? 'bill' : kind;
     return {
       bytes: await buildReceiptPdf(receipt, printedName, {
-        ...data,style,
+        ...data,
+        style,
         staffName,
         kind,
         guestBill,
@@ -1574,21 +1582,31 @@ class AssistedReview extends Error {
   }
 }
 
-type IssuingHotel = {name:string;branding:unknown;receiptRegistration:string|null};
+type IssuingHotel = { name: string; branding: unknown; receiptRegistration: string | null };
 
 function receiptIssuer(property: IssuingHotel) {
   const details = storedBrand(property).identity;
-  return {printedName:details.displayName,registration:property.receiptRegistration,details};
+  return { printedName: details.displayName, registration: property.receiptRegistration, details };
 }
 
 // Both the guest download option and VAT reprints use the original supplier snapshot.
-function invoiceIssuer(order:{property:IssuingHotel;financialRevision:number;firsRecords:Array<{invoiceRevision:number;payload:Prisma.JsonValue}>}) {
-  const record=order.firsRecords.find(f=>f.invoiceRevision===order.financialRevision);
-  const supplier=objectRecord(record?.payload ?? null);
-  const contact=BrandIdentitySchema.safeParse(supplier.contact);
+function invoiceIssuer(order: {
+  property: IssuingHotel;
+  financialRevision: number;
+  firsRecords: Array<{ invoiceRevision: number; payload: Prisma.JsonValue }>;
+}) {
+  const record = order.firsRecords.find((f) => f.invoiceRevision === order.financialRevision);
+  const supplier = objectRecord(record?.payload ?? null);
+  const contact = BrandIdentitySchema.safeParse(supplier.contact);
   return {
-    printedName:typeof supplier.merchantName==='string' ? supplier.merchantName : invoiceName(order.property),
-    registration:typeof supplier.registration==='string' ? supplier.registration : order.property.receiptRegistration,
-    details:contact.success ? contact.data : storedBrand(order.property).identity,
+    printedName:
+      typeof supplier.merchantName === 'string'
+        ? supplier.merchantName
+        : invoiceName(order.property),
+    registration:
+      typeof supplier.registration === 'string'
+        ? supplier.registration
+        : order.property.receiptRegistration,
+    details: contact.success ? contact.data : storedBrand(order.property).identity,
   };
 }

@@ -192,7 +192,13 @@ function LoginPage() {
       }
       await finishNavigation();
     } catch (reason) {
-      setError(reason instanceof SyntaxError ? 'The sign-in service returned an incomplete response. Check your connection and try again.' : reason instanceof Error ? reason.message : t('login.failed'));
+      setError(
+        reason instanceof SyntaxError
+          ? 'The sign-in service returned an incomplete response. Check your connection and try again.'
+          : reason instanceof Error
+            ? reason.message
+            : t('login.failed'),
+      );
     } finally {
       setBusy(false);
     }

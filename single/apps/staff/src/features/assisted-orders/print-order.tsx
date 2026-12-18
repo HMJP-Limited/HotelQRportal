@@ -21,13 +21,22 @@ import { submitDocument, orderDocument, printPosOrder } from './order-document.j
 export async function automaticReceipt(outletId: string, reference: string, eventId: string) {
   if (!pos || pos.practice) return '';
   try {
-    if(!(await api<{sales:boolean}>('/api/v1/staff/assisted-orders/outlets/'+outletId+'/print-policy')).sales)return '';
+    if (
+      !(
+        await api<{ sales: boolean }>(
+          '/api/v1/staff/assisted-orders/outlets/' + outletId + '/print-policy',
+        )
+      ).sales
+    )
+      return '';
     if (!usesXp80()) return ' Print the receipt manually for this printer.';
     const operator = currentUser()?.id;
     if (!operator) throw Error();
-    const { blob, name } = await orderDocument(outletId, reference,'print=1');
+    const { blob, name } = await orderDocument(outletId, reference, 'print=1');
     if (!name?.startsWith('receipt-')) throw Error();
-    return ' ' + (await submitDocument(blob,name,outletId,operator,reference,'sales',eventId));
+    return (
+      ' ' + (await submitDocument(blob, name, outletId, operator, reference, 'sales', eventId))
+    );
   } catch {
     return ' Receipt unconfirmed. Check printer before reprinting. Do not collect again.';
   }

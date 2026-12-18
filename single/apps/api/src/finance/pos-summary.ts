@@ -1,4 +1,4 @@
-import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';
+import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import {
   BadRequestException,
   Controller,
@@ -27,7 +27,15 @@ const outletSelect = {
   id: true,
   propertyId: true,
   nameI18n: true,
-  property: { select: { name: true, timeZone: true, baseCurrency: true, receiptPrintPaper: true, receiptPrintDesign: true } },
+  property: {
+    select: {
+      name: true,
+      timeZone: true,
+      baseCurrency: true,
+      receiptPrintPaper: true,
+      receiptPrintDesign: true,
+    },
+  },
 } satisfies Prisma.OutletSelect;
 type Site = Prisma.OutletGetPayload<{ select: typeof outletSelect }>;
 function label(o: Site) {
@@ -378,17 +386,30 @@ export class SummaryController {
         const image = await sharp(asset.data, { limitInputPixels: 16_000_000 })
           .resize({ width: 650, height: 240, fit: 'inside', withoutEnlargement: true })
           .flatten({ background: 'white' })
-          .png().toBuffer();
+          .png()
+          .toBuffer();
         logo = image.toString('base64');
       } catch {
         // Still issue a named statement when an uploaded logo cannot be decoded.
       }
     }
-    const style=profile(await profiles(this.db,o.propertyId),'summary');
-    await recordDocument(this.db,o.propertyId,a.id,'summary',o.id,false,'document.prepared');
-    return { ...(report as object),style,...(style.paper?{paper:style.paper}:{}), logo:style.logo?logo:undefined, design: o.property.receiptPrintDesign, preparedBy: a.name };
+    const style = profile(await profiles(this.db, o.propertyId), 'summary');
+    await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
+    return {
+      ...(report as object),
+      style,
+      ...(style.paper ? { paper: style.paper } : {}),
+      logo: style.logo ? logo : undefined,
+      design: o.property.receiptPrintDesign,
+      preparedBy: a.name,
+    };
   }
-  private async authorizedReport(a: StaffUserData, q: z.infer<typeof params>, all: Site[], o: Site) {
+  private async authorizedReport(
+    a: StaffUserData,
+    q: z.infer<typeof params>,
+    all: Site[],
+    o: Site,
+  ) {
     const finance = can(a, o, leaders),
       scope = q.mode;
     if (scope === 'archive') {

@@ -21,16 +21,16 @@ The installer requires a Windows administrator. Daily operators use standard Win
 
 ## Acceptance checks
 
-| Test | Expected result |
-| --- | --- |
-| Windowed layout | Only the current Order, Tables or Till shortcut is highlighted. At 1024 × 768 the cashier controls and receipt lookup fit above the taskbar without F11. The manual payment queue uses Previous and Next. |
-| Cash | Find a bill, check its full number, apply the amount and enter the tender. Check change before recording the collection. Reconcile the drawer at close. |
-| Bank transfer and POS | Verify bank credit or an approved terminal receipt before confirmation. Enter the matching amount and reference. A terminal request alone does not confirm payment. |
-| Receipts | Test a bill, paid receipt and a marked reprint on the actual printer. Check paper width, cut, amounts and drawer behavior. A submitted job confirms spooler acceptance only. |
-| Browser sign-in | Start sign-in from POS. In the staff website use the enabled method, confirm the account, then allow Windows to return to HotelQR POS. Finish promptly. A grant expires after 60 seconds. Never approve an unsolicited prompt. |
-| Access | Lock Windows, sleep and resume, and test the configured idle and maximum session limits. Expect fresh sign-in. Switch operators and confirm saved drafts, held orders and print history stay separate. Test blocking a pilot terminal in QR Admin. |
-| Alerts | Check a new order, ready order and outstanding payment with the applicable roles. Mark read and verify the corresponding mobile alert after synchronization. Test sound and taskbar attention with POS running. |
-| Interruptions | In an isolated test environment, restore the network after a failed submission. Confirm one order, one payment and one receipt before proceeding. Check the QR scanner, printer, keyboard and touch input. |
+| Test                  | Expected result                                                                                                                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windowed layout       | Only the current Order, Tables or Till shortcut is highlighted. At 1024 × 768 the cashier controls and receipt lookup fit above the taskbar without F11. The manual payment queue uses Previous and Next.                                          |
+| Cash                  | Find a bill, check its full number, apply the amount and enter the tender. Check change before recording the collection. Reconcile the drawer at close.                                                                                            |
+| Bank transfer and POS | Verify bank credit or an approved terminal receipt before confirmation. Enter the matching amount and reference. A terminal request alone does not confirm payment.                                                                                |
+| Receipts              | Test a bill, paid receipt and a marked reprint on the actual printer. Check paper width, cut, amounts and drawer behavior. A submitted job confirms spooler acceptance only.                                                                       |
+| Browser sign-in       | Start sign-in from POS. In the staff website use the enabled method, confirm the account, then allow Windows to return to HotelQR POS. Finish promptly. A grant expires after 60 seconds. Never approve an unsolicited prompt.                     |
+| Access                | Lock Windows, sleep and resume, and test the configured idle and maximum session limits. Expect fresh sign-in. Switch operators and confirm saved drafts, held orders and print history stay separate. Test blocking a pilot terminal in QR Admin. |
+| Alerts                | Check a new order, ready order and outstanding payment with the applicable roles. Mark read and verify the corresponding mobile alert after synchronization. Test sound and taskbar attention with POS running.                                    |
+| Interruptions         | In an isolated test environment, restore the network after a failed submission. Confirm one order, one payment and one receipt before proceeding. Check the QR scanner, printer, keyboard and touch input.                                         |
 
 ## Rollout decision
 

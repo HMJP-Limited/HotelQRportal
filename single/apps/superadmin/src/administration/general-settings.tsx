@@ -479,7 +479,12 @@ export function GeneralSettingsPage({ navigate }: { navigate?: (section: OwnerSe
           <section className="general-related">
             <h2>Related settings</h2>
             <p>Give each part of your hotel the right attention.</p>
-            {related('settings/hotel-information','Hotel Information','Address, website, email, phone and registration',Building2)}
+            {related(
+              'settings/hotel-information',
+              'Hotel Information',
+              'Address, website, email, phone and registration',
+              Building2,
+            )}
             {related(
               'settings/brand',
               'Logos & Brand Kit',

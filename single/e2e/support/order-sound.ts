@@ -2,6 +2,15 @@ import { expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 export async function soundFixture(page: Page) {
   await page.addInitScript(() => {
+    // Staff alerts use decoded WAV files. Guest alerts still use synthesized notes.
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      start.apply(this, args);
+      if (this.buffer?.length) {
+        const data = document.documentElement.dataset;
+        data.testTones = String(Number(data.testTones ?? 0) + 1);
+      }
+    };
     const original = AudioContext.prototype.createOscillator;
     AudioContext.prototype.createOscillator = function () {
       const root = document.documentElement;
@@ -54,6 +63,7 @@ export async function soundFixture(page: Page) {
       await expect.poll(() => sockets.size).toBeGreaterThan(0);
       for (const socket of sockets) socket.send('42/realtime,' + JSON.stringify([type, event]));
     },
+    tones: () => page.evaluate(() => Number(document.documentElement.dataset.testTones ?? 0)),
     notes: () => page.evaluate(() => Number(document.documentElement.dataset.testNotes ?? 0)),
   };
 }

@@ -1,4 +1,5 @@
-import {profiles,profile,recordDocument,copies} from '../printer/profiles.js';import {automatic} from '../printer/profiles.js';
+import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { automatic } from '../printer/profiles.js';
 import { z } from 'zod';
 import { ReceiptPaperSchema } from '@hotelqr/contracts';
 import { PricingService } from '../cart/pricing.service.js';
@@ -158,19 +159,61 @@ export class AssistedOrderController {
 
   @Get('outlets/:outletId/print-policy')
   @Roles(...ASSISTED_ORDER_ROLES)
-  async printPolicy(@CurrentUser() actor:StaffUserData,@Param('outletId',ParseUUIDPipe) outletId:string){
-   const o=await this.db.outlet.findFirst({where:{id:outletId,...documentScope(actor,undefined)},select:{propertyId:true}});
-   if(!o)throw new NotFoundException();
-   return {sales:automatic(await profiles(this.db,o.propertyId)).sales};
+  async printPolicy(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+  ) {
+    const o = await this.db.outlet.findFirst({
+      where: { id: outletId, ...documentScope(actor, undefined) },
+      select: { propertyId: true },
+    });
+    if (!o) throw new NotFoundException();
+    return { sales: automatic(await profiles(this.db, o.propertyId)).sales };
   }
   @Post('outlets/:outletId/print-result')
-  @Roles(...ASSISTED_ORDER_ROLES,'kitchen','bar','accountant')
-  async printResult(@CurrentUser() actor:StaffUserData,@Param('outletId',ParseUUIDPipe) outletId:string,
-  @Body(new ZodValidationPipe(z.object({kind:z.enum(['sales','check','refund','combined','kot','bot','vat']),reference:z.string().min(1).max(100),submitted:z.boolean(),reprint:z.boolean()}).strict())) result:{kind:'sales'|'check'|'refund'|'combined'|'kot'|'bot'|'vat';reference:string;submitted:boolean;reprint:boolean}){
-   const order=await this.db.order.findFirst({where:{outletId,outlet:documentScope(actor,result.kind==='combined'?'check':result.kind),isSynthetic:false,OR:[{id:result.reference},{number:result.reference}]},select:{propertyId:true,number:true}});
-   if(!order)throw new NotFoundException();
-   await recordDocument(this.db,order.propertyId,actor.id,result.kind,order.number,result.reprint,result.submitted?'document.submitted':'document.unconfirmed');
-   return {ok:true};
+  @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'accountant')
+  async printResult(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            kind: z.enum(['sales', 'check', 'refund', 'combined', 'kot', 'bot', 'vat']),
+            reference: z.string().min(1).max(100),
+            submitted: z.boolean(),
+            reprint: z.boolean(),
+          })
+          .strict(),
+      ),
+    )
+    result: {
+      kind: 'sales' | 'check' | 'refund' | 'combined' | 'kot' | 'bot' | 'vat';
+      reference: string;
+      submitted: boolean;
+      reprint: boolean;
+    },
+  ) {
+    const order = await this.db.order.findFirst({
+      where: {
+        outletId,
+        outlet: documentScope(actor, result.kind === 'combined' ? 'check' : result.kind),
+        isSynthetic: false,
+        OR: [{ id: result.reference }, { number: result.reference }],
+      },
+      select: { propertyId: true, number: true },
+    });
+    if (!order) throw new NotFoundException();
+    await recordDocument(
+      this.db,
+      order.propertyId,
+      actor.id,
+      result.kind,
+      order.number,
+      result.reprint,
+      result.submitted ? 'document.submitted' : 'document.unconfirmed',
+    );
+    return { ok: true };
   }
   @Get('outlets/:outletId/print/:reference')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'accountant')
@@ -187,7 +230,8 @@ export class AssistedOrderController {
               .enum(['sales', 'digital', 'refund', 'check', 'vat', 'reconciliation', 'kot', 'bot'])
               .optional(),
             paper: ReceiptPaperSchema.optional(),
-            reprint: z.literal('1').optional(),print:z.literal('1').optional(),
+            reprint: z.literal('1').optional(),
+            print: z.literal('1').optional(),
           })
           .strict(),
       ),
@@ -195,7 +239,8 @@ export class AssistedOrderController {
     query: {
       document?: import('./receipt-pdf.js').OrderDocument;
       paper?: import('./receipt-pdf.js').ReceiptPaper;
-      reprint?: '1';print?:'1';
+      reprint?: '1';
+      print?: '1';
     } = {},
   ) {
     const order = await this.db.order.findFirst({
@@ -205,7 +250,7 @@ export class AssistedOrderController {
         isSynthetic: false,
         OR: [{ id: reference }, { number: reference }],
       },
-      select: { id: true,propertyId:true,number:true },
+      select: { id: true, propertyId: true, number: true },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
     const pdf = await this.orders.getStaffOrderPrint(
@@ -216,9 +261,9 @@ export class AssistedOrderController {
       query.paper,
       query.reprint === '1',
     );
-    const kind=query.document??(pdf.fileName.startsWith('receipt-')?'sales':'check');
-    await recordDocument(this.db,order.propertyId,actor.id,kind,order.number,!!query.reprint);
-    const count=query.print?profile(await profiles(this.db,order.propertyId),kind).copies:1;
+    const kind = query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check');
+    await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, !!query.reprint);
+    const count = query.print ? profile(await profiles(this.db, order.propertyId), kind).copies : 1;
     return reply
       .type('application/pdf')
       .header('X-Order-Id', order.id)
@@ -229,7 +274,7 @@ export class AssistedOrderController {
       .header('Content-Disposition', `inline; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')
-      .send(Buffer.from(await copies(pdf.bytes,count)));
+      .send(Buffer.from(await copies(pdf.bytes, count)));
   }
   @Get('history/:propertyId')
   @Header('Cache-Control', 'private, no-store')

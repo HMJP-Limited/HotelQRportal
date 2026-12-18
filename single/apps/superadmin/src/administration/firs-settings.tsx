@@ -267,7 +267,8 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
               </div>
               {!enabled && (
                 <p className="payment-context-note">
-                  Disabling invoicing disconnects the provider. Your TIN and saved credentials are retained.
+                  Disabling invoicing disconnects the provider. Your TIN and saved credentials are
+                  retained.
                 </p>
               )}
             </PolicyCard>

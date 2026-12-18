@@ -10,18 +10,18 @@ Choose **Sign-in guide** for account and terminal approval help. After signing i
 
 The app measures the available space automatically. Check **POS terminal → Automatic layout** for the usable size. On a 1024 × 768 till with 100% scaling, expect 16 photo tiles with a 320-pixel ticket. The same layout fits a 1024 × 697 window. At higher scaling, Windows gives applications a smaller working area. The layout may show fewer tiles. Use full screen to recover space. On very small displays use the Cash till, POS & transfer and Print receipt tabs.
 
-| Action | Touch control | Keyboard |
-| --- | --- | --- |
-| Open the staff guide | Guide | F1 |
-| Search the catalogue | Find an item | F2 |
-| Open order entry | Order | F3 |
-| Open table checks | Tables | F4 |
-| Take payments | Till | F6 |
-| Find orders you placed | My orders | F7 |
-| Review the basket | Review order | F8 |
-| Check guest orders | Incoming orders | F9 |
-| Find another permitted page | More | F10 |
-| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11 |
+| Action                           | Touch control                     | Keyboard |
+| -------------------------------- | --------------------------------- | -------- |
+| Open the staff guide             | Guide                             | F1       |
+| Search the catalogue             | Find an item                      | F2       |
+| Open order entry                 | Order                             | F3       |
+| Open table checks                | Tables                            | F4       |
+| Take payments                    | Till                              | F6       |
+| Find orders you placed           | My orders                         | F7       |
+| Review the basket                | Review order                      | F8       |
+| Check guest orders               | Incoming orders                   | F9       |
+| Find another permitted page      | More                              | F10      |
+| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11      |
 
 - Choose the correct outlet and destination. Use the list or photo icon to switch display modes. The heart marks a favourite. Use the pencil for kitchen notes. Hold saves a draft. Use Saved to resume it with an empty ticket.
 - In Tables, select a table to see its rounds and balance. Confirm the full order number and destination before settling a bill.

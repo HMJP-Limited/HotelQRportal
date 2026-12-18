@@ -64,7 +64,11 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
-      setting('settings/hotel-information', 'Edit hotel names, contact details and invoice identity.', 'address email phone website registration TIN'),
+      setting(
+        'settings/hotel-information',
+        'Edit hotel names, contact details and invoice identity.',
+        'address email phone website registration TIN',
+      ),
       setting(
         'settings/general',
         'Set hotel details, guest language and reservation links.',
@@ -186,8 +190,11 @@ export const configurationGroups = [
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(
         'payments/vat-service-charges',
-        'payments/business-days',
         'Manage hotel VAT and compare service charges across outlets.',
+      ),
+      setting(
+        'payments/business-days',
+        'Manage business days, opening floats and cashier schedules.',
       ),
       setting(
         'payments/room-charges',
