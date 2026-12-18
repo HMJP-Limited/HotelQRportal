@@ -27,3 +27,61 @@ it('permits the assigned account and enforces approval, outlet and property', ()
     expect(() => checkTerminal({ ...device, ...change }, [assigned])).toThrow();
   }
 });
+
+import { androidPolicy, androidProfile } from './terminal.js';
+const route = {
+  outletId,
+  route: 'kitchen',
+  address: '192.168.1.50:9100',
+  backup: '',
+  model: 'xp80',
+  silent: true,
+};
+const profile = {
+  outletId,
+  name: 'Tablet',
+  start: '/kds',
+  cash: false,
+  kiosk: true,
+  routes: [route],
+};
+const tablet = { ...device, platform: 'android', terminal: profile };
+it('limits managed Android access and printer discovery by outlet and version', () => {
+  expect(androidProfile(tablet, [assigned], '1.2.0')).toEqual(profile);
+  expect(() => androidProfile(tablet, [assigned], '1.1.1')).toThrow();
+  expect(() => androidProfile(tablet, [{ propertyId: 'hotel' }], '1.2.0')).toThrow();
+  expect(
+    androidProfile(
+      { ...tablet, terminal: { ...profile, outletId: '' } },
+      [{ ...assigned, outletId: 'other' }],
+      '1.2.0',
+    )?.routes,
+  ).toEqual([]);
+  expect(androidProfile({ ...tablet, terminal: null }, [assigned], '1.1.1')).toBeNull();
+});
+it('rejects duplicate, invalid and off-network printer routes', () => {
+  for (const address of [
+    '127.0.0.1:9100',
+    '172.32.10.1:9100',
+    '10.0.0.256:9100',
+    '10.0.0.1:65536',
+    'printer:9100',
+  ])
+    expect(androidPolicy.safeParse({ ...profile, routes: [{ ...route, address }] }).success).toBe(
+      false,
+    );
+  expect(androidPolicy.safeParse({ ...profile, routes: [route, route] }).success).toBe(false);
+});
+import { releaseSchema } from './staff-release.js';
+it('accepts versioned hotel APK links only in the download directory', () => {
+  const release = { platform: 'android', minimum: '1.0.0', latest: '1.2.0' };
+  const url = 'https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot13-1.2.0.apk';
+  expect(releaseSchema.safeParse({ ...release, url }).success).toBe(true);
+  for (const wrong of [
+    url + '?file=elsewhere',
+    url.replace('downloads', 'api'),
+    url.replace('staff.', 'staff.test.'),
+    url.replace('https', 'http'),
+  ])
+    expect(releaseSchema.safeParse({ ...release, url: wrong }).success).toBe(false);
+});

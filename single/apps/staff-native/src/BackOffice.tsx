@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { Directory } from './Overview';
 import { cashDay, dateRange } from './safety';
 import { type Input, Action, Details } from './Action';
-import { Choice, Sheet, s, Tabs, Field, Button, useFeed, useWork, pretty, money } from './ui';
+import { Choice, Sheet, s, Tabs, Field, Button, useFeed, useWork, pretty, money, name } from './ui';
 function propertyDate(zone?: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: zone,
@@ -32,6 +32,7 @@ function Summary({ data, currency }: { data: any; currency?: string }) {
   currency = currency ?? data.currency;
 
   const value = (r: any) => Number(r.revenueMinor ?? r.amountMinor ?? r.orderCount ?? 0);
+  const [largest, sort] = useState(false);
   const peak = Math.max(1, ...rows.map(value));
   return (
     <View style={s.card}>
@@ -43,7 +44,15 @@ function Summary({ data, currency }: { data: any; currency?: string }) {
             </Text>
           ),
       )}
-      {rows.map((r: any) => (
+      {rows.length > 1 && (
+        <Button
+          small
+          light
+          title={largest ? 'Chronological' : 'Highest first'}
+          onPress={() => sort(!largest)}
+        />
+      )}
+      {(largest ? [...rows].sort((a, b) => value(b) - value(a)) : rows).map((r: any) => (
         <View key={r.date ?? r.hour}>
           <Text style={s.small}>
             {r.date ?? r.hour} · {r.orderCount != null ? r.orderCount + ' orders ' : ''}
@@ -97,6 +106,7 @@ export function Manager() {
   const meta = useFeed('/admin/finance/workspace').data?.properties.find(
     (p: any) => p.id === o.propertyId,
   );
+  const [whole, all] = useState(false);
   const wide = access.roles.some(
     (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
   );
@@ -114,7 +124,8 @@ export function Manager() {
     live: root + 'live',
     actions: root + 'manager-actions',
     schedule: root + 'shifts?from=' + from + '&to=' + to,
-    performance: root + 'analytics?from=' + from + '&to=' + to + '&outletId=' + o.id,
+    performance:
+      root + 'analytics?from=' + from + '&to=' + to + (whole && wide ? '' : '&outletId=' + o.id),
     report: '/staff/outlet/' + o.id + '/shift-report?date=' + from,
   };
   const valid = ['live', 'actions'].includes(tab) || dateRange(from, tab === 'report' ? from : to);
@@ -140,6 +151,13 @@ export function Manager() {
               }
         }
       />
+      {wide && tab === 'performance' && (
+        <Tabs
+          value={whole ? 'all' : 'one'}
+          set={(v) => all(v === 'all')}
+          items={{ one: name(o), all: 'All outlets' }}
+        />
+      )}
       {!['live', 'actions'].includes(tab) && (
         <>
           <Field label="From · YYYY-MM-DD" value={from} onChangeText={start} />
@@ -288,10 +306,16 @@ export function Finance() {
       end(propertyDate(meta.timeZone));
     }
   }, [meta?.timeZone]);
+  const [whole, all] = useState(false);
+  const wide = access.roles.some(
+    (r) =>
+      !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
+  );
+  const aggregate = wide && whole && tab === 'report';
   const root = '/admin/finance/',
     base = root + tab,
     scope = { propertyId: o.propertyId, outletId: o.id },
-    query = '?propertyId=' + o.propertyId + '&outletId=' + o.id;
+    query = '?propertyId=' + o.propertyId + (aggregate ? '' : '&outletId=' + o.id);
   const range = ['report', 'expenses'].includes(tab);
   const valid = !range || dateRange(from, to);
   const { data, status } = useFeed(
@@ -442,6 +466,14 @@ export function Finance() {
           'recurring-expenses': 'Recurring',
         }}
       />
+      {wide && tab === 'report' && (
+        <Tabs
+          value={aggregate ? 'all' : 'one'}
+          set={(v) => all(v === 'all')}
+          items={{ one: name(o), all: 'All outlets' }}
+        />
+      )}
+      {aggregate && valid && <Comparison from={from} to={to} />}
       {range && (
         <>
           <Field label="From" value={from} onChangeText={start} />
@@ -842,5 +874,88 @@ export function Reports() {
         </View>
       ))}
     </>
+  );
+}
+
+function Comparison({ from, to }: { from: string; to: string }) {
+  const { o, client } = useWork();
+  const [rows, set] = useState<{ id: string; name: string; value?: number; currency?: string }[]>(
+    [],
+  );
+  const [metric, choose] = useState('revenueMinor');
+  const list = client.outlets.filter((x) => x.propertyId === o.propertyId);
+  const signature = list.map((x) => x.id).join(',');
+  React.useEffect(() => {
+    let active = true;
+    set([]);
+    async function load() {
+      for (const outlet of list) {
+        if (!active || client.closed) return;
+        const r = await client
+          .api(
+            '/admin/finance/report?propertyId=' +
+              o.propertyId +
+              '&outletId=' +
+              outlet.id +
+              '&from=' +
+              from +
+              '&to=' +
+              to,
+          )
+          .catch(() => undefined);
+        if (active)
+          set((prev) => [
+            ...prev,
+            {
+              id: outlet.id,
+              name: name(outlet),
+              value: r?.[metric] != null ? Number(r[metric]) : undefined,
+              currency: r?.currency,
+            },
+          ]);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [signature, client, from, to, metric]);
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Compare outlets</Text>
+      <Tabs
+        items={{
+          revenueMinor: 'Revenue',
+          operatingExpenseMinor: 'Expenses',
+          grossProfitMinor: 'Gross profit',
+        }}
+        value={metric}
+        set={choose}
+      />
+      {rows.map((r) => {
+        const max = Math.max(
+          1,
+          ...rows.filter((v) => v.currency === r.currency).map((v) => Math.abs(v.value ?? 0)),
+        );
+        return (
+          <View key={r.id}>
+            <Text style={s.text}>
+              {r.name} · {r.value == null ? '—' : money(r.value, r.currency)}
+            </Text>
+            {r.value != null && (
+              <View
+                style={{
+                  marginTop: 5,
+                  height: 7,
+                  borderRadius: 6,
+                  backgroundColor: r.value < 0 ? '#ab422c' : '#388665',
+                  width: ((Math.abs(r.value) * 100) / max + '%') as `${number}%`,
+                }}
+              />
+            )}
+          </View>
+        );
+      })}
+    </View>
   );
 }

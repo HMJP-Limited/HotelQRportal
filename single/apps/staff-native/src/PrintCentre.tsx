@@ -1,3 +1,4 @@
+import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
@@ -96,7 +97,7 @@ export function StationTicket({ number, kind }: { number: string; kind: 'bot' | 
 }
 
 function Diagnostics() {
-  const { access } = useWork();
+  const { access, client, o } = useWork();
   const [details, set] = useState<Record<string, string>>({});
   if (!printer) return null;
   const allowed = kinds(access);
@@ -106,9 +107,19 @@ function Diagnostics() {
   if (allowed.includes('bot')) routes.push('bar');
   return (
     <>
+      <Text style={s.h}>{outletName(o)}</Text>
+      <Text style={s.small}>
+        Choose a route, set paper width, then print a test ticket. Check both edges before enabling
+        silent printing.
+      </Text>
       {routes.map((route) => (
         <View key={route} style={s.card}>
-          <Text style={s.h}>{pretty(route)} printer</Text>
+          <Text style={s.h}>
+            {pretty(route)} printer{' '}
+            {client.profile?.routes.some((r) => r.outletId === o.id && r.route === route)
+              ? '· QR Admin'
+              : ''}
+          </Text>
           <Text style={s.small}>
             {details[route] || 'Choose a printer, match the roll size and send a test ticket.'}
           </Text>
@@ -119,7 +130,7 @@ function Diagnostics() {
               title="Configure"
               onPress={() => {
                 set({});
-                printer.settingsFor(route);
+                printer.settingsFor(client.printerKey(o, route));
               }}
             />
             <Button
@@ -127,7 +138,7 @@ function Diagnostics() {
               light
               title="Check connection"
               onPress={async () => {
-                const result = await printer.printerStatus(route);
+                const result = await printer.printerStatus(client.printerKey(o, route));
                 set((prev) => ({ ...prev, [route]: result }));
               }}
             />
@@ -178,7 +189,7 @@ function Records({ available }: { available: Extra[] }) {
         />
       </View>
       {status}
-      <Text style={s.small}>Up to 50 recent records · {o.nameI18n.en}</Text>
+      <Text style={s.small}>Up to 50 recent records · {outletName(o)}</Text>
       {data?.length === 0 && <Text style={s.text}>No matching records.</Text>}
       {data?.map((row: any) => {
         const path = base + '/' + row.id + '/pdf';
@@ -262,7 +273,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
         if (!busy) close();
       }}
     >
-      <Text style={s.cap}>{o.nameI18n.en}</Text>
+      <Text style={s.cap}>{outletName(o)}</Text>
       <View style={s.row}>
         {[
           ...(allowed.length ? ['Document'] : []),
@@ -551,7 +562,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
   return (
     <Sheet title={final ? 'Final shift · Close to sign out' : 'Daily summary'} close={close}>
       <Text style={s.cap}>
-        {o.nameI18n.en} · {site.zone}
+        {outletName(o)} · {site.zone}
       </Text>
       {!report ? (
         busy ? (

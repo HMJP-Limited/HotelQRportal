@@ -191,9 +191,14 @@ function Portal({ client: c }: { client: Client }) {
       count: 0,
       amount: '',
     });
+  useEffect(() => {
+    if (c.profile?.kiosk) NativeModules.HotelPrinter?.requestPin?.();
+  }, [c]);
   const count = basket.count;
   const [id, select] = useState(c.outlets[0]!.id),
-    [path, navigate] = useState(() => navigation(scope(c.user, c.outlets[0]!), saved).initial),
+    [path, navigate] = useState(
+      () => navigation(scope(c.user, c.outlets[0]!), c.profile?.start || saved).initial,
+    ),
     [modal, open] = useState(''),
     [tick, inc] = useState(0),
     [, rerender] = useState(0);
@@ -286,11 +291,12 @@ function Portal({ client: c }: { client: Client }) {
   }, [c, lock]);
   useEffect(() => {
     if (!online || !o || locked) return;
+    let active = true;
     let previous = '';
     const sync = () => {
       if (!c.closed && Date.now() < c.deadline && (AppState.currentState === 'active' || !lock))
         void c
-          .sync(o)
+          .syncOutlets(o, () => active && (AppState.currentState === 'active' || !lock))
           .then(() => {
             const failure =
               [
@@ -320,6 +326,7 @@ function Portal({ client: c }: { client: Client }) {
       void c.api(orders + '/outlets/' + o.id).catch(() => {});
     return () => {
       clearInterval(timer);
+      active = false;
       wake.remove();
       stop();
     };
@@ -555,6 +562,15 @@ function Portal({ client: c }: { client: Client }) {
       )}
       {modal === 'alerts' && !locked && (
         <InboxSheet
+          switchTo={(id) => {
+            if (id !== o.id && c.outlets.some((x) => x.id === id))
+              leave(() => {
+                focus(undefined);
+                select(id);
+                navigate('/');
+                notify('');
+              });
+          }}
           alerts={alerts}
           close={() => open('')}
           visit={(page, number) => {

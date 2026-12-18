@@ -21,8 +21,10 @@ export async function escalate(
    FROM (SELECT DISTINCT "outletId","propertyId" FROM mobile_supervisor_due WHERE "startedAt">now()-interval '1 day') q
    JOIN properties p ON p.id=q."propertyId"
    JOIN staff_devices d ON d."propertyId"=p.id AND d.status<>'blocked'
+    AND (d.terminal->>'outletId' IS NULL OR d.terminal->>'outletId' IN ('',q."outletId"))
     AND (NOT p."approvedMobileOnly" OR d.status='approved')
-   JOIN staff_refresh_sessions s ON s."mobileDeviceId"=d.id AND s."userId"=d."lastUser"
+   JOIN staff_refresh_sessions s ON s."mobileDeviceId"=d.id AND s.id=(SELECT recent.id FROM staff_refresh_sessions recent
+       WHERE recent."mobileDeviceId"=d.id ORDER BY recent."createdAt" DESC,recent.id DESC LIMIT 1)
     AND s."mobilePlatform"=d.platform AND s."revokedAt" IS NULL AND s."expiresAt">now() AND s."idleUntil">now()
    JOIN users u ON u.id=s."userId" AND u.status='active'
    JOIN role_assignments a ON a."userId"=u.id AND a."propertyId"=p.id

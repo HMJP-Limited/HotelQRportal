@@ -1,5 +1,5 @@
 import { checkVersion, releases } from './staff-release.js';
-import { checkTerminal } from './terminal.js';
+import { androidProfile, checkTerminal } from './terminal.js';
 import { createHash } from 'node:crypto';
 import { ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
@@ -41,11 +41,12 @@ export async function assertMobileDevice(db: PrismaClient, familyId: string, coo
       (await releases(db, device.propertyId)).find((r) => r.platform === device.platform),
       session.mobileVersion,
     );
-  if (device.platform === 'windows') {
+  if (device.platform === 'windows' || (device.platform === 'android' && device.terminal != null)) {
     const root = await db.staffRefreshSession.findUniqueOrThrow({
       where: { id: familyId },
       select: { user: { select: { roleAssignments: true } } },
     });
+    androidProfile(device, root.user.roleAssignments, session.mobileVersion);
     checkTerminal(device, root.user.roleAssignments);
   }
 }

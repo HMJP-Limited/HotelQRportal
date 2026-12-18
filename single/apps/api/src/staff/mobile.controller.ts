@@ -3,7 +3,7 @@ import { applePush } from '../realtime/apple-push.js';
 import { checkMobileUpdate, mobilePolicies, publication, readiness } from './mobile-updates.js';
 import { checkVersion } from '../auth/staff-release.js';
 import { firebase } from '../realtime/firebase.js';
-import { terminalPolicy, checkTerminal } from '../auth/terminal.js';
+import { androidProfile, androidPolicy, terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
   BadRequestException,
   Body,
@@ -138,6 +138,19 @@ export class MobileController {
     return { notifications: !!token, update };
   }
 
+  @Get('profile')
+  async profile(@CurrentUser() actor: StaffUserData) {
+    if (!actor.familyId || !actor.propertyId) throw new ForbiddenException();
+    const session = await this.db.staffRefreshSession.findFirst({
+      where: { id: actor.familyId, userId: actor.id, revokedAt: null },
+      select: { mobileDeviceId: true, mobileVersion: true },
+    });
+    if (!session?.mobileDeviceId) throw new ForbiddenException();
+    const device = await this.db.staffDevice.findFirstOrThrow({
+      where: { id: session.mobileDeviceId, propertyId: actor.propertyId },
+    });
+    return { profile: androidProfile(device, actor.roles, session.mobileVersion) };
+  }
   @Post('update')
   checkUpdate(
     @CurrentUser() actor: StaffUserData,
@@ -423,6 +436,16 @@ export class MobileAdminController {
     });
     return property;
   }
+  @Post('android/:id')
+  async android(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(androidPolicy)) body: z.infer<typeof androidPolicy>,
+  ) {
+    return this.saveProfile(actor, propertyId, id, step, body);
+  }
   @Post('terminals/:id')
   async configureTerminal(
     @CurrentUser() actor: StaffUserData,
@@ -431,6 +454,16 @@ export class MobileAdminController {
     @Headers('x-step-up-token') step: string,
     @Body(new ZodValidationPipe(terminalPolicy)) body: z.infer<typeof terminalPolicy>,
   ) {
+    return this.saveProfile(actor, propertyId, id, step, body);
+  }
+  private async saveProfile(
+    actor: StaffUserData,
+    propertyId: string,
+    id: string,
+    step: string,
+    body: z.infer<typeof androidPolicy> | z.infer<typeof terminalPolicy>,
+  ) {
+    const platform = 'routes' in body ? 'android' : 'windows';
     await this.scope(actor, propertyId);
     if (!this.auth.verifyStepUp(step, actor.id))
       throw new ForbiddenException({
@@ -445,8 +478,17 @@ export class MobileAdminController {
         !(await tx.outlet.findFirst({ where: { id: body.outletId, propertyId } }))
       )
         throw new NotFoundException();
+      if ('routes' in body) {
+        const ids = [...new Set(body.routes.map((r) => r.outletId))];
+        if (
+          ids.length &&
+          (await tx.outlet.count({ where: { id: { in: ids }, propertyId, status: 'active' } })) !==
+            ids.length
+        )
+          throw new NotFoundException();
+      }
       const saved = await tx.staffDevice.updateMany({
-        where: { propertyId, id, platform: 'windows' },
+        where: { propertyId, id, platform },
         data: { status: 'approved', terminal: body },
       });
       if (!saved.count) throw new NotFoundException();
@@ -466,7 +508,7 @@ export class MobileAdminController {
           propertyId,
           targetType: 'staff_device',
           targetId: id,
-          action: 'desktop.configured',
+          action: platform === 'android' ? 'android.configured' : 'desktop.configured',
           after: body,
         },
       });

@@ -11,7 +11,8 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.1.1';
+export const appVersion = '1.2.0';
+let downloading = false;
 const messages = {
   current: 'Up to date',
   unassigned: 'No update assigned',
@@ -52,6 +53,8 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
       try {
         const holdsNow = client.updateHolds();
         const device = outlet && (await NativeModules.HotelPrinter?.diagnostics?.());
+        if (Store.getItem('stage.state') === 'downloading' && !downloading)
+          Store.setItem('stage.state', 'failed');
         const installed = Store.getItem('stage.target') === appVersion;
         const health =
           device && outlet
@@ -113,6 +116,7 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
             });
             try {
               Store.setItem('stage.target', target);
+              downloading = true;
               Store.setItem('stage.state', 'downloading');
               await NativeModules.HotelPrinter.stageRelease(result.url, result.sha256, target);
               Store.setItem('stage.state', 'verified');
@@ -129,6 +133,7 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
               Store.setItem('stage.state', 'failed');
               if (valid()) set('Download or verification failed · Retry');
             } finally {
+              downloading = false;
               listener.remove();
             }
           } else await Linking.openURL(result.url);
@@ -175,6 +180,7 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
       active = false;
       request.current = () => {};
       clearTimeout(timer);
+      downloading = false;
       listener.remove();
     };
   }, [client, online, outlet?.id]);

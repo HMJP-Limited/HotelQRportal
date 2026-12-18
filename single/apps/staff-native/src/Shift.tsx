@@ -30,7 +30,7 @@ export function Shift() {
   ];
   const failures = pending.filter((j) => j.problem).length;
   const last = client.read(o, 'last-confirmed');
-  const primary = navigation(access).initial;
+  const primary = navigation(access, client.profile?.start).initial;
   const next =
     access.pages.find((p) => p.to === primary && p.to !== '/') ??
     access.pages.find((p) => p.to === '/manager') ??
@@ -71,6 +71,14 @@ export function Shift() {
             <ArrowUpRight color={ink} size={19} />
           </Pressable>
         )}
+      </View>
+      <View style={s.row}>
+        {navigation(access)
+          .stations.filter((p) => p.to !== '/' && p.to !== next?.to)
+          .slice(0, 3)
+          .map((p) => (
+            <Button key={p.to} small light title={t(p.short)} onPress={() => go(p.to)} />
+          ))}
       </View>
       {personal.data && (
         <View style={s.card}>
@@ -223,7 +231,9 @@ export function Shift() {
             <Button
               light
               title="Printer settings"
-              onPress={() => NativeModules.HotelPrinter.settings()}
+              onPress={() =>
+                NativeModules.HotelPrinter.settingsFor(client.printerKey(o, 'receipt'))
+              }
             />
           )}
         </View>

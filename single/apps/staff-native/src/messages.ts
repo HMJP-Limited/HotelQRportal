@@ -1,4 +1,82 @@
 export const messages: Record<string, [string, string, string]> = {
+  'System theme': ['Follow phone theme', 'Thème du système', 'مظهر النظام'],
+  'Compare outlets': ['Compare outlets', 'Comparer les points de vente', 'مقارنة المنافذ'],
+  'Highest first': ['Biggest first', 'Valeurs décroissantes', 'الأعلى أولاً'],
+  Chronological: ['By time', 'Par date', 'بالترتيب الزمني'],
+  'Request supervisor assistance': [
+    'Call supervisor make e help',
+    'Demander de l’aide au responsable',
+    'طلب مساعدة المشرف',
+  ],
+  'For immediate danger, call emergency services.': [
+    'If danger dey now, call emergency service.',
+    'En cas de danger immédiat, appelez les secours.',
+    'عند وجود خطر فوري اتصل بخدمات الطوارئ.',
+  ],
+  'Already requested': ['You don ask already', 'Demande déjà envoyée', 'تم الطلب بالفعل'],
+  'Request sent. Await confirmation.': [
+    'Request don go. Wait for confirmation.',
+    'Demande envoyée. Attendez la confirmation.',
+    'تم إرسال الطلب. انتظر التأكيد.',
+  ],
+  'No push confirmed. Call the supervisor directly.': [
+    'No alert confirmation. Call supervisor direct.',
+    'Aucune notification confirmée. Appelez directement le responsable.',
+    'لم يتم تأكيد الإشعار. اتصل بالمشرف مباشرة.',
+  ],
+  'Assistance requested': ['Dem need help', 'Aide demandée', 'مساعدة مطلوبة'],
+  'Acknowledge for team': [
+    'Confirm for team',
+    'Accuser réception pour l’équipe',
+    'تأكيد الاستلام للفريق',
+  ],
+  'Escalation history': ['Past supervisor alerts', 'Historique des alertes', 'سجل التصعيد'],
+  Acknowledged: ['Dem don confirm', 'Pris en compte', 'تم التأكيد'],
+  'Handover checklist': [
+    'Things to check before handover',
+    'Liste de passation',
+    'قائمة تسليم الوردية',
+  ],
+  'Review pending work': [
+    'Check work wey remain',
+    'Vérifier le travail en attente',
+    'مراجعة العمل المعلق',
+  ],
+  'Check printed copies': [
+    'Check paper copies',
+    'Vérifier les copies imprimées',
+    'مراجعة النسخ المطبوعة',
+  ],
+  'Reconcile the till': ['Balance till', 'Vérifier la caisse', 'مطابقة الصندوق'],
+  'Brief the next shift': [
+    'Tell next shift wetin remain',
+    'Informer l’équipe suivante',
+    'إبلاغ الوردية التالية',
+  ],
+  'Personal checklist only. Close your shift separately.': [
+    'Na your list. Close shift separately.',
+    'Liste personnelle. Clôturez votre service séparément.',
+    'قائمة شخصية فقط. أغلق ورديتك بشكل منفصل.',
+  ],
+  'Offline cash orders disabled on this device.': [
+    'Dis device no accept cash orders offline.',
+    'Commandes en espèces hors ligne désactivées sur cet appareil.',
+    'الطلبات النقدية دون اتصال معطلة على هذا الجهاز.',
+  ],
+  'Choose a route, set paper width, then print a test ticket. Check both edges before enabling silent printing.':
+    [
+      'Choose printer and paper size. Test both edges before silent printing.',
+      'Choisissez le circuit et la largeur du papier. Imprimez un essai et vérifiez les deux bords avant de passer en mode silencieux.',
+      'اختر المسار وعرض الورق ثم اطبع تذكرة اختبار. تحقق من الحافتين قبل تفعيل الطباعة الصامتة.',
+    ],
+  'Check device approval': [
+    'Check device approval',
+    'Vérifiez l’autorisation de l’appareil',
+    'تحقق من اعتماد الجهاز',
+  ],
+  'Alert settings': ['Alert settings', 'Paramètres des alertes', 'إعدادات التنبيه'],
+  'Pool bar': ['Pool bar', 'Bar de la piscine', 'بار المسبح'],
+  Send: ['Send', 'Envoyer', 'إرسال'],
   '% used': ['% used', '% utilisé', 'النسبة المئوية المستخدمة'],
   '. Sync sends status only.': [
     '. Na only status sync dey send.',

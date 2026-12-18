@@ -108,13 +108,43 @@ export function Control({ close }: { close: () => void }) {
               refresh();
             }}
           />
+          {client.outlets
+            .filter((v) => v.id !== o.id)
+            .map((v) => {
+              const n =
+                client.jobs(v).length +
+                ['delivery:', 'kds:', 'seen-pending:', 'review-print:'].reduce(
+                  (sum, k) => sum + client.records(v, k).length,
+                  0,
+                );
+              return n ? (
+                <Text style={s.text} key={v.id}>
+                  {name(v)} · {n}
+                </Text>
+              ) : null;
+            })}
+          {client.profile?.cash === false && (
+            <Text style={s.small}>Offline cash orders disabled on this device.</Text>
+          )}
           {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
           {jobs.map((j: any) => (
             <View key={j.id} style={s.card}>
               <Text style={s.h}>Offline order</Text>
+              <Text style={s.small}>
+                {j.label} · {j.id.slice(-8)}
+              </Text>
+              <Button
+                small
+                light
+                title="Review order"
+                onPress={() => {
+                  close();
+                  go('/assisted-orders');
+                }}
+              />
               <Text style={s.small}>{j.problem || 'Waiting for connection'}</Text>
               <Button
-                disabled={!online || j.expired}
+                disabled={!online || j.expired || client.profile?.cash === false}
                 title="Retry original order"
                 onPress={() => client.sync(o, j.id)}
               />
@@ -152,7 +182,12 @@ export function Control({ close }: { close: () => void }) {
           )}
         </>
       )}
-      {tab === 'shift' && <Readiness />}
+      {tab === 'shift' && (
+        <>
+          <Readiness />
+          <Handover key={o.id} />
+        </>
+      )}
       {tab === 'print' && (
         <>
           <Text style={s.text}>{reports} pending print reports</Text>
@@ -244,7 +279,12 @@ export function Control({ close }: { close: () => void }) {
               ];
               if (state) info.push(Math.floor(state.freeMB) + ' MB available');
               for (const route of routes)
-                if (device) info.push(pretty(route) + ' · ' + (await device.printerStatus(route)));
+                if (device)
+                  info.push(
+                    pretty(route) +
+                      ' · ' +
+                      (await device.printerStatus(client.printerKey(o, route))),
+                  );
               show(info);
             }}
           />
@@ -260,7 +300,7 @@ export function Control({ close }: { close: () => void }) {
                 key={route}
                 light
                 title={'Configure ' + route + ' printer'}
-                onPress={() => device.settingsFor(route)}
+                onPress={() => device.settingsFor(client.printerKey(o, route))}
               />
             ))}
           <Text style={s.small}>
@@ -287,5 +327,32 @@ export function Control({ close }: { close: () => void }) {
         </>
       )}
     </Sheet>
+  );
+}
+function Handover() {
+  const { client, o, access } = useWork();
+  const [done, check] = useState<string[]>([]);
+  const steps = [
+    'Review pending work',
+    'Check printed copies',
+    ...(access.has('cashier') ? ['Reconcile the till'] : []),
+    'Brief the next shift',
+  ];
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Handover checklist</Text>
+      <Text style={s.small}>
+        {name(o)} · {client.user.name} · {done.length}/{steps.length}
+      </Text>
+      {steps.map((v) => (
+        <Button
+          key={v}
+          title={(done.includes(v) ? '✓ ' : '') + v}
+          light={!done.includes(v)}
+          onPress={() => check(done.includes(v) ? done.filter((x) => x !== v) : [...done, v])}
+        />
+      ))}
+      <Text style={s.small}>Personal checklist only. Close your shift separately.</Text>
+    </View>
   );
 }

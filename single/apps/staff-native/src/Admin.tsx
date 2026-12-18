@@ -8,7 +8,7 @@ import { MCP } from './Access';
 import { Linking, View, Image } from 'react-native';
 import { productCatalogueGroup } from '../../staff/src/features/management/catalogue-groups';
 import { SvgXml } from 'react-native-svg';
-import { Studio, Pricing, Inventory, Gallery, ExportList, tags } from './Products';
+import { productName, Studio, Pricing, Inventory, Gallery, ExportList, tags } from './Products';
 import { origin } from './client';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, useFeed, useWork, name, money } from './ui';
@@ -661,16 +661,13 @@ function Catalogue({ path }: { path: string }) {
             : filter === 'review'
               ? r.reviewRequired
               : !r.imageUrl)) &&
-      [r.sku, r.baseNameI18n.en, r.category?.nameI18n?.en]
-        .join(' ')
-        .toLowerCase()
-        .includes(q.toLowerCase()),
+      [r.sku, productName(r), name(r.category)].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
   if (sort !== 'recent')
     rows.sort((a: any, b: any) =>
       sort === 'price'
         ? (a.basePriceMinor ?? 0) - (b.basePriceMinor ?? 0)
-        : a.baseNameI18n.en.localeCompare(b.baseNameI18n.en) * (sort === 'asc' ? 1 : -1),
+        : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
     );
   const item = data?.find((r: any) => r.id === id);
   const binding = byId.get(id);
@@ -750,7 +747,7 @@ function Catalogue({ path }: { path: string }) {
           }}
         />
         <View style={s.card}>
-          <Text style={s.h}>{item.baseNameI18n.en}</Text>
+          <Text style={s.h}>{productName(item)}</Text>
           <Text style={s.text}>
             {item.sku} · {item.isActive ? 'Published' : 'Hidden'}
           </Text>
@@ -814,7 +811,7 @@ function Catalogue({ path }: { path: string }) {
               {binding.recommendationsFrom?.map((r: any) => (
                 <Action
                   key={r.id}
-                  title={'Remove ' + r.type + ' · ' + r.target.menuItem.baseNameI18n.en}
+                  title={'Remove ' + r.type + ' · ' + productName(r.target.menuItem)}
                   method="DELETE"
                   danger
                   path={'/admin/recommendations/' + r.id}
@@ -829,7 +826,7 @@ function Catalogue({ path }: { path: string }) {
                     label: 'Product',
                     items: (data ?? [])
                       .filter((r: any) => r.id !== id && byId.has(r.id))
-                      .map((r: any) => ({ id: byId.get(r.id).id, name: r.baseNameI18n.en })),
+                      .map((r: any) => ({ id: byId.get(r.id).id, name: productName(r) })),
                   },
                   { key: 'type', options: ['upsell', 'cross_sell'] },
                 ]}
@@ -975,7 +972,7 @@ function Catalogue({ path }: { path: string }) {
               {rows.slice(0, limit).map((r: any) => (
                 <View key={r.id} style={s.row}>
                   <View style={s.fill}>
-                    <Text style={s.text}>{r.baseNameI18n.en}</Text>
+                    <Text style={s.text}>{productName(r)}</Text>
                     <Text style={s.small}>
                       {r.sku} · {r.isActive ? 'Active' : 'Hidden'}
                     </Text>
@@ -1014,7 +1011,7 @@ function Catalogue({ path }: { path: string }) {
                     <Text verbatim style={s.small}>
                       {r.sku}
                     </Text>
-                    <Text style={[s.text, { flexGrow: 1 }]}>{r.baseNameI18n.en}</Text>
+                    <Text style={[s.text, { flexGrow: 1 }]}>{productName(r)}</Text>
                     <Text style={s.small}>
                       {b ? money(b.priceMinor, b.currency) : 'Unassigned'} ·{' '}
                       {r.isActive ? 'Active' : 'Hidden'}

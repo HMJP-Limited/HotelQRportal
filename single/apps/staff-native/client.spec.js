@@ -425,3 +425,45 @@ describe('Pilot 12 print recovery', () => {
     expect(c.output).toHaveBeenCalledOnce();
   });
 });
+
+describe('Pilot 13 managed devices', () => {
+  it('separates receipt, bar and kitchen destinations by outlet', () => {
+    const c = client('routes');
+    c.profile = {
+      cash: false,
+      routes: [
+        {
+          outletId: o.id,
+          route: 'kitchen',
+          model: 'xp80',
+          silent: true,
+          address: '192.168.1.20:9100',
+          backup: '192.168.1.21:9100',
+        },
+      ],
+    };
+    expect(c.printerKey(o, 'kitchen')).toBe(
+      'kitchen|a|192.168.1.20:9100|192.168.1.21:9100|xp80|true',
+    );
+    expect(c.printerKey(o, 'receipt')).toBe('receipt|a');
+    expect(c.printerKey(other, 'kitchen')).toBe('kitchen|b');
+    expect(c.printerKey(o, 'bar')).toBe('bar|a');
+    expect(() => c.enqueue(o, order('denied'))).toThrow('disabled');
+  });
+  it('holds an existing cash job when the device is reassigned to online only', async () => {
+    const c = client('policy');
+    c.enqueue(o, order('held'));
+    c.profile = { cash: false, routes: [] };
+    const api = vi.spyOn(c, 'api');
+    await c.sync(o);
+    expect(api).not.toHaveBeenCalled();
+    expect(c.jobs(o)).toHaveLength(1);
+  });
+  it('uses the captured job outlet for direct printing', async () => {
+    const c = client('thermal');
+    printer.directFor = vi.fn().mockResolvedValue(true);
+    const uri = 'data:application/pdf;base64,JVBERi0xLjQ=';
+    await c.output(uri, false, 'pdf', 'receipt', false, o);
+    expect(printer.directFor).toHaveBeenCalledWith('receipt|a', uri);
+  });
+});

@@ -1,3 +1,4 @@
+import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Alert, Text } from './locale';
 import React, { useState } from 'react';
@@ -87,7 +88,7 @@ export function Action({
           }}
         >
           <Text style={s.text}>
-            {o.nameI18n.en} · {warning || 'Check the details before confirming.'}
+            {outletName(o)} · {warning || 'Check the details before confirming.'}
           </Text>
           {inputs.map((i) => {
             const label = i.label || pretty(i.key.replace('Minor', ' amount')),
@@ -110,12 +111,31 @@ export function Action({
             );
           })}
           {inputs.some((i) => i.key === 'tenderedMinor') && (
-            <Button
-              small
-              light
-              title="Exact cash"
-              onPress={() => set({ ...data, tenderedMinor: data.amountMinor })}
-            />
+            <>
+              <View style={s.row}>
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'].map((key) => (
+                  <View key={key} style={{ width: '30%', flexGrow: 1 }}>
+                    <Button
+                      light
+                      small
+                      title={key}
+                      onPress={() => {
+                        const current = String(data.tenderedMinor ?? '');
+                        const value = key === '⌫' ? current.slice(0, -1) : current + key;
+                        if (/^\d{0,10}(?:\.\d{0,2})?$/.test(value))
+                          set({ ...data, tenderedMinor: value });
+                      }}
+                    />
+                  </View>
+                ))}
+              </View>
+              <Button
+                small
+                light
+                title="Exact cash"
+                onPress={() => set({ ...data, tenderedMinor: data.amountMinor })}
+              />
+            </>
           )}
           {hint && <Text style={s.text}>{hint(data)}</Text>}
           <Button

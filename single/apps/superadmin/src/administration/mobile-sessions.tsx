@@ -108,6 +108,9 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot13-1.2.0.apk">
+            Download Android app · Pilot 13
+          </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
             Devices.
@@ -171,8 +174,12 @@ export function MobileSessions({
                   <small>
                     {accessDate(d.seenAt)} · {d.status}
                   </small>
-                  {desktop && (
+                  {(desktop || d.platform === 'android') && (
                     <TerminalForm
+                      android={!desktop}
+                      templates={rows
+                        .filter((v) => v.platform === 'android' && v.id !== d.id && v.terminal)
+                        .map((v) => v.terminal!)}
                       key={d.id + JSON.stringify(d.terminal)}
                       id={d.id}
                       value={d.terminal}
@@ -274,7 +281,17 @@ export function MobileSessions({
     </AccessPage>
   );
 }
+type PrintRoute = {
+  outletId: string;
+  route: string;
+  address: string;
+  backup: string;
+  model: string;
+  silent: boolean;
+};
 type Terminal = {
+  routes?: PrintRoute[];
+  kiosk?: boolean;
   name: string;
   printer: string;
   outletId: string;
@@ -286,6 +303,8 @@ type Terminal = {
   channel?: string;
 };
 function TerminalForm({
+  android,
+  templates,
   propertyId,
   id,
   value,
@@ -293,6 +312,8 @@ function TerminalForm({
 }: {
   propertyId: string;
   id: string;
+  android: boolean;
+  templates: Terminal[];
   value?: Terminal | null;
   refresh: () => Promise<void>;
 }) {
@@ -309,12 +330,27 @@ function TerminalForm({
   });
   const save = useAccessMutation(
     async (data: Terminal) =>
-      ownerApi('/api/v1/superadmin/mobile/' + propertyId + '/terminals/' + id, {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
+      ownerApi(
+        '/api/v1/superadmin/mobile/' + propertyId + (android ? '/android/' : '/terminals/') + id,
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            android
+              ? {
+                  name: data.name,
+                  outletId: data.outletId,
+                  start: data.start,
+                  station: data.station,
+                  cash: data.cash,
+                  kiosk: !!data.kiosk,
+                  routes: data.routes ?? [],
+                }
+              : data,
+          ),
+        },
+      ),
     async () => {
-      note('Terminal approved. Sign in again on the till.');
+      note('Approved. Sign in again on the device.');
       await refresh();
     },
   );
@@ -331,7 +367,7 @@ function TerminalForm({
         }}
       >
         <label>
-          Terminal name
+          Device name
           <input
             required
             value={draft.name}
@@ -354,7 +390,7 @@ function TerminalForm({
           </select>
         </label>
         <small>
-          On a restricted till, all roles on the account must be assigned specifically to the
+          On a restricted device, all roles on the account must be assigned specifically to the
           selected outlet.
         </small>
         <label>
@@ -398,56 +434,206 @@ function TerminalForm({
             ))}
           </select>
         </label>
-        <label>
-          Allowed desktop builds
-          <select
-            value={draft.channel ?? 'pilot'}
-            onChange={(e) => set({ ...draft, channel: e.target.value })}
-          >
-            <option value="pilot">Pilot and stable</option>
-            <option value="stable">Stable only</option>
-          </select>
-        </label>
-        <small>
-          Keep pilot access enabled to test a beta or release candidate. The station filter applies
-          to the kitchen display.
-        </small>
-        <label>
-          Security &amp; sessions
-          <select
-            value={draft.idleLock ? 'portal' : 'shift'}
-            onChange={(e) => set({ ...draft, idleLock: e.target.value === 'portal' })}
-          >
-            <option value="shift">Manual lock during shift</option>
-            <option value="portal">Use staff portal idle and login limits</option>
-          </select>
-        </label>
-        {!draft.idleLock && (
-          <label>
-            Maximum shift session (hours)
-            <input
-              type="number"
-              min={1}
-              max={24}
-              required
-              value={draft.shiftHours ?? 24}
-              onChange={(e) => set({ ...draft, shiftHours: Number(e.target.value) })}
-            />
-          </label>
-        )}
-        <small>
-          Manual lock keeps this approved Windows till signed in during quiet periods. Press F12
-          before leaving it. Each operator signs in separately. Changes end current sessions.
-        </small>
-        <label>
-          Windows receipt printer
-          <input
-            placeholder="Default: Xprinter XP-80"
-            maxLength={220}
-            value={draft.printer}
-            onChange={(e) => set({ ...draft, printer: e.target.value })}
-          />
-        </label>
+        {android ? (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={!!draft.kiosk}
+                onChange={(e) => set({ ...draft, kiosk: e.target.checked })}
+              />
+              Request Android screen pinning at sign-in
+            </label>
+            <small>
+              Requires Pilot 13 or later. Staff must approve pinning unless managed by the hotel.
+              Station is a starting filter.
+            </small>
+            {templates.length > 0 && (
+              <label>
+                Copy settings from another device
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const src = templates[Number(e.target.value)];
+                    if (
+                      e.target.value &&
+                      src &&
+                      confirm(
+                        'Replace this draft with the selected settings? The original device remains active.',
+                      )
+                    )
+                      set({ ...src, name: draft.name });
+                  }}
+                >
+                  <option value="">Select a profile</option>
+                  {templates.map((v, i) => (
+                    <option key={i} value={i}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <h3>Outlet printers</h3>
+            <small>
+              Use private LAN addresses with a port, for example 192.168.1.30:9100. Unassigned
+              routes use this device’s local settings. Match backup paper and model.
+            </small>
+            {draft.routes?.map((row, i) => {
+              const change = (patch: Partial<PrintRoute>) =>
+                set({
+                  ...draft,
+                  routes: draft.routes!.map((v, n) => (n === i ? { ...v, ...patch } : v)),
+                });
+              return (
+                <fieldset key={i}>
+                  <legend>Printer {i + 1}</legend>
+                  <label>
+                    Outlet
+                    <select
+                      required
+                      value={row.outletId}
+                      onChange={(e) => change({ outletId: e.target.value })}
+                    >
+                      <option value="">Choose outlet</option>
+                      {outlets.data
+                        ?.filter((o) => !draft.outletId || o.id === draft.outletId)
+                        .map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    Route
+                    <select value={row.route} onChange={(e) => change({ route: e.target.value })}>
+                      <option value="receipt">Receipt</option>
+                      <option value="kitchen">Kitchen</option>
+                      <option value="bar">Bar</option>
+                    </select>
+                  </label>
+                  <label>
+                    Printer preset
+                    <select value={row.model} onChange={(e) => change({ model: e.target.value })}>
+                      {['58', '76', '80', 'xp80'].map((k) => (
+                        <option key={k} value={k}>
+                          {k === 'xp80' ? 'Xprinter XP-80' : 'ESC/POS ' + k + ' mm'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Primary
+                    <input
+                      required
+                      value={row.address}
+                      onChange={(e) => change({ address: e.target.value.trim() })}
+                    />
+                  </label>
+                  <label>
+                    Backup (optional)
+                    <input
+                      value={row.backup}
+                      onChange={(e) => change({ backup: e.target.value.trim() })}
+                    />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={row.silent}
+                      onChange={(e) => change({ silent: e.target.checked })}
+                    />
+                    Send without a prompt
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      set({ ...draft, routes: draft.routes!.filter((_, n) => n !== i) })
+                    }
+                  >
+                    Remove route
+                  </button>
+                </fieldset>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() =>
+                set({
+                  ...draft,
+                  routes: [
+                    ...(draft.routes ?? []),
+                    {
+                      outletId: draft.outletId,
+                      route: 'receipt',
+                      address: '',
+                      backup: '',
+                      model: '80',
+                      silent: false,
+                    },
+                  ],
+                })
+              }
+            >
+              Add printer
+            </button>
+          </>
+        ) : (
+          <>
+            {' '}
+            <label>
+              Allowed desktop builds
+              <select
+                value={draft.channel ?? 'pilot'}
+                onChange={(e) => set({ ...draft, channel: e.target.value })}
+              >
+                <option value="pilot">Pilot and stable</option>
+                <option value="stable">Stable only</option>
+              </select>
+            </label>
+            <small>
+              Keep pilot access enabled to test a beta or release candidate. The station filter
+              applies to the kitchen display.
+            </small>
+            <label>
+              Security &amp; sessions
+              <select
+                value={draft.idleLock ? 'portal' : 'shift'}
+                onChange={(e) => set({ ...draft, idleLock: e.target.value === 'portal' })}
+              >
+                <option value="shift">Manual lock during shift</option>
+                <option value="portal">Use staff portal idle and login limits</option>
+              </select>
+            </label>
+            {!draft.idleLock && (
+              <label>
+                Maximum shift session (hours)
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  required
+                  value={draft.shiftHours ?? 24}
+                  onChange={(e) => set({ ...draft, shiftHours: Number(e.target.value) })}
+                />
+              </label>
+            )}
+            <small>
+              Manual lock keeps this approved Windows till signed in during quiet periods. Press F12
+              before leaving it. Each operator signs in separately. Changes end current sessions.
+            </small>
+            <label>
+              Windows receipt printer
+              <input
+                placeholder="Default: Xprinter XP-80"
+                maxLength={220}
+                value={draft.printer}
+                onChange={(e) => set({ ...draft, printer: e.target.value })}
+              />
+            </label>
+          </>
+        )}{' '}
         <label>
           <input
             type="checkbox"

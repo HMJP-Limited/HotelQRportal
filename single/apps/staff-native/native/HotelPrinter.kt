@@ -1,5 +1,8 @@
 package com.hotelqr.staffnative
 
+import com.sunmi.peripheral.printer.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -80,8 +83,44 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       } catch(_:Exception){player.release();tonePlayer=null}
     }
   }
-  private fun profile(role:String) = ctx.getSharedPreferences(
-    if(role=="bar" || role=="kitchen") "staff.printers."+role else "staff.printers",Context.MODE_PRIVATE)
+  // The job carries its own immutable route. A different outlet can be selected
+  // while a PDF is being prepared or while the print dialog is still open.
+  private fun profile(role:String):android.content.SharedPreferences {
+    val fields=role.split('|')
+    val prefix="staff.printers."+fields[0]+"."+fields.getOrElse(1){"unassigned"}
+    val managed=fields.size==6
+    val prefs=ctx.getSharedPreferences(prefix+if(managed) ".managed" else "",Context.MODE_PRIVATE)
+    if(managed){
+      val width=when(fields[4]){"58"->384;"76"->512;else->576}
+      if(prefs.getString("policy",null)!=role)
+        prefs.edit().clear().putString("policy",role).putInt("width",width)
+          .putBoolean("xp80",fields[4]=="xp80").putBoolean("silent",fields[5]=="true")
+          .putString("address","lan:"+fields[2])
+          .putString("backup",if(fields[3].isBlank()) "" else "lan:"+fields[3]).apply()
+    }
+    return prefs
+  }
+  private fun sunmi(job:(SunmiPrinterService)->Unit) {
+    val sdk=InnerPrinterManager.getInstance()
+    val ready=CountDownLatch(1)
+    var service:SunmiPrinterService?=null
+    val callback=object:InnerPrinterCallback(){
+      override fun onConnected(printer:SunmiPrinterService){service=printer;ready.countDown()}
+      override fun onDisconnected(){service=null;ready.countDown()}
+    }
+    check(sdk.bindService(ctx,callback))
+    try {
+      check(ready.await(5,TimeUnit.SECONDS))
+      val printer=requireNotNull(service)
+      check(sdk.hasPrinter(printer) && printer.updatePrinterState()==1)
+      job(printer)
+    }finally{runCatching{sdk.unBindService(ctx,callback)}}
+  }
+  @ReactMethod fun requestPin(){UiThreadUtil.runOnUiThread {
+    val a=ctx.currentActivity ?: return@runOnUiThread
+    runCatching{if(a.getSystemService(ActivityManager::class.java)?.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE)a.startLockTask()}
+      .onFailure{toast("Enable app pinning or contact the device administrator.")}
+  }}
   @ReactMethod fun rollWidth(role:String,promise:Promise) {
     val prefs=profile(role)
     val width=when(prefs.getInt("width",384)){512->76;576->80;else->58}
@@ -92,6 +131,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     worker.execute {
       val state=runCatching {
         when {
+          target=="sunmi" -> { sunmi{}; "SUNMI · Online" }
           target.startsWith("lan:") -> Socket().use { socket ->
             socket.soTimeout=1800
             socket.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),2500)
@@ -159,7 +199,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(!a.isDestroyed && !a.isFinishing && a===ctx.currentActivity){
         val items=addresses.toTypedArray()
         if(items.isEmpty())toast("No advertised printers found. Enter the IP manually.")
-        else AlertDialog.Builder(a).setTitle(tr("Network printers")+" · "+tr(role.replaceFirstChar{it.uppercase()}))
+        else AlertDialog.Builder(a).setTitle(tr("Network printers")+" · "+tr(role.substringBefore('|').replaceFirstChar{it.uppercase()}))
           .setItems(items){_,i->choose(a,"lan:"+items[i],role)}.setNegativeButton(tr("Cancel"),null).show()
       }
     },4500)
@@ -286,6 +326,16 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val address=prefs.getString("address","").orEmpty()
     val a = ctx.currentActivity ?: return@runOnUiThread
     val entries = mutableListOf<Pair<String,()->Unit>>()
+    if(prefs.contains("policy")){
+      entries.add("Print test ticket" to { worker.execute {
+        runCatching{ connect(address){send->send(("HotelQR Staff - "+role.substringBefore('|')+" smoke test\n\n\n").toByteArray())} }
+          .onSuccess{toast("Test sent")}.onFailure{toast("Check the printer connection")}
+      }; Unit })
+      AlertDialog.Builder(a).setTitle("QR Admin · "+address).setItems(entries.map{tr(it.first)}.toTypedArray()){_,i->entries[i].second()}.show()
+      return@runOnUiThread
+    }
+    if(android.os.Build.MANUFACTURER.contains("sunmi",true)||android.os.Build.BRAND.contains("sunmi",true))
+      entries.add("SUNMI · ESC/POS" to { choose(a,"sunmi",role) })
     entries.add("System print dialog" to { prefs.edit().clear().apply() })
     entries.add("Discover network printers" to { discover(a,role) })
     entries.add("Network printer · enter IP address" to {
@@ -366,7 +416,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         prefs.edit().putBoolean("silent",!prefs.getBoolean("silent",false)).apply()
       })
     }
-    AlertDialog.Builder(a).setTitle(tr(role.replaceFirstChar{it.uppercase()})+" · "+address.ifEmpty{tr("System")})
+    AlertDialog.Builder(a).setTitle(tr(role.substringBefore('|').replaceFirstChar{it.uppercase()})+" · "+address.ifEmpty{tr("System")})
       .setItems(entries.map{tr(it.first)}.toTypedArray()){_,i->runCatching{entries[i].second()}.onFailure{toast("Device unavailable")}}
       .setNegativeButton(tr("Close"),null).show()
     Unit
@@ -385,6 +435,19 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private fun interfaceFor(d:UsbDevice)=(0 until d.interfaceCount).map{d.getInterface(it)}.firstOrNull{it.interfaceClass==UsbConstants.USB_CLASS_PRINTER}
   private fun connect(target:String,job:((ByteArray)->Unit)->Unit){
     when(target.substringBefore(':')){
+      "sunmi" -> sunmi { printer ->
+        job { bytes ->
+          val result=CountDownLatch(1)
+          var accepted=false
+          printer.sendRAWData(bytes,object:InnerResultCallback(){
+            override fun onRunResult(ok:Boolean){accepted=ok;result.countDown()}
+            override fun onReturnString(text:String?){}
+            override fun onRaiseException(code:Int,text:String?){result.countDown()}
+            override fun onPrintResult(code:Int,text:String?){}
+          })
+          check(result.await(8,TimeUnit.SECONDS) && accepted)
+        }
+      }
       "lan" -> Socket().use{sock->
         sock.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),4500)
         val out=sock.getOutputStream();job{out.write(it)};out.flush()
@@ -579,7 +642,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             }
             try { connect(address, transmit) } catch(e:Exception) {
               if(started || backup.isEmpty()) throw e
-              toast(tr("Printer unavailable. Using backup for")+" "+tr(role.replaceFirstChar{it.uppercase()}))
+              toast(tr("Printer unavailable. Using backup for")+" "+tr(role.substringBefore('|').replaceFirstChar{it.uppercase()}))
               connect(backup,transmit)
             }
           }

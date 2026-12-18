@@ -21,6 +21,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  Download,
   ExternalLink,
   LogOut,
   Globe,
@@ -321,6 +322,17 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
         )}
       </nav>
       <div className="staff-sidebar__footer">
+        {!pos && (
+          <a
+            className="staff-sidebar__security"
+            href="/downloads/HotelQR-Staff-Pilot13-1.2.0.apk"
+            download
+            title="HotelQR Staff · Pilot 13 · 1.2.0"
+          >
+            <Download aria-hidden="true" />
+            <span>Download Android app</span>
+          </a>
+        )}
         <Link
           to="/security"
           className="staff-sidebar__security"
@@ -590,6 +602,15 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                     )}
                   </div>
                   <div className="staff-profile-links">
+                    {!pos && (
+                      <a href="/downloads/HotelQR-Staff-Pilot13-1.2.0.apk" download>
+                        <Download aria-hidden="true" />
+                        <span>
+                          Download Android app<small>HotelQR Staff · Pilot 13 · 1.2.0</small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </a>
+                    )}
                     <Link to="/security" onClick={() => setPanel(null)}>
                       <ShieldCheck aria-hidden="true" />
                       <span>

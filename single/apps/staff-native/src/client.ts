@@ -110,6 +110,30 @@ export class Client {
   private token: string;
   user: User;
   outlets: Outlet[] = [];
+  profile?: {
+    name: string;
+    outletId: string;
+    start: string;
+    station?: string;
+    cash: boolean;
+    kiosk: boolean;
+    routes: {
+      route: string;
+      outletId: string;
+      address: string;
+      backup: string;
+      model: string;
+      silent: boolean;
+    }[];
+  } | null;
+  printerKey(o: Outlet, route: string) {
+    const row = this.profile?.routes.find((v) => v.outletId === o.id && v.route === route);
+    return [
+      route,
+      o.id,
+      ...(row ? [row.address, row.backup, row.model, String(row.silent)] : []),
+    ].join('|');
+  }
   closed = false;
   unread = new Set<string>();
   private queues = new QueueReads();
@@ -257,8 +281,17 @@ export class Client {
     this.deadline = Math.min(r.idleUntil, r.expiresAt);
   }
   async access() {
+    if (this.profile === undefined) {
+      const config = await this.api('/staff/mobile/profile');
+      if (!config || !('profile' in config)) throw Error('Check device approval');
+      this.profile = config.profile;
+    }
     const list: Outlet[] = await this.api('/staff/outlets');
-    this.outlets = list.filter((o) => scope(this.user, o).roles.length);
+    this.outlets = list.filter(
+      (o) =>
+        (!this.profile?.outletId || o.id === this.profile.outletId) &&
+        scope(this.user, o).roles.length,
+    );
     this.onChange();
   }
   private async renew() {
@@ -829,7 +862,7 @@ export class Client {
     log(job.state);
     let result: string;
     try {
-      result = await this.output(uri, share, 'pdf', route, system);
+      result = await this.output(uri, share, 'pdf', route, system, o);
     } catch (e: any) {
       log(
         e.code === 'CANCELLED'
@@ -881,7 +914,14 @@ export class Client {
       this.reporting.delete(o.id);
     }
   }
-  async document(path: string, share = false, ext = 'pdf', offline = false, event?: string) {
+  async document(
+    path: string,
+    share = false,
+    ext = 'pdf',
+    offline = false,
+    event?: string,
+    source?: Outlet,
+  ) {
     const outlet = this.outlets.find((o) =>
       path.startsWith(orders + '/outlets/' + o.id + '/print/'),
     );
@@ -895,16 +935,25 @@ export class Client {
       );
     const uri = await readFile(await this.api(path, undefined, undefined, true));
     if (ext === 'pdf' && !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
-    return this.output(uri, share, ext);
+    return this.output(uri, share, ext, 'receipt', !source && this.outlets.length > 0, source);
   }
-  async output(uri: string, share = false, ext = 'pdf', route: Route = 'receipt', system = false) {
+  async output(
+    uri: string,
+    share = false,
+    ext = 'pdf',
+    route: Route = 'receipt',
+    system = false,
+    outlet?: Outlet,
+  ) {
     if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
     const printer = NativeModules.HotelPrinter;
     if (
       !share &&
       !system &&
       printer &&
-      (await (route === 'receipt' ? printer.direct(uri) : printer.directFor(route, uri)))
+      (await (outlet
+        ? printer.directFor(this.printerKey(outlet, route), uri)
+        : printer.direct(uri)))
     )
       return 'Sent to printer';
     const file = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.' + ext);
@@ -958,6 +1007,7 @@ export class Client {
     this.onChange();
   }
   enqueue(o: Outlet, row: any) {
+    if (this.profile?.cash === false) throw Error('Offline cash orders disabled on this device.');
     if (
       !replayable(
         { ...row, id: row.body.requestId, user: this.user.id, outlet: o.id },
@@ -980,6 +1030,22 @@ export class Client {
     });
     this.onChange();
   }
+  async syncOutlets(first: Outlet, valid: () => boolean) {
+    for (const o of [first, ...this.outlets.filter((v) => v.id !== first.id)]) {
+      if (this.closed || !valid() || Date.now() >= this.deadline) return;
+      if (
+        o !== first &&
+        !this.jobs(o).length &&
+        !['delivery:', 'kds:', 'seen-pending:'].some((k) => this.records(o, k).length) &&
+        !this.read(o, 'print-results')?.length
+      )
+        continue;
+      await this.sync(o);
+      if (!valid() || this.closed) return;
+      for (const row of this.records(o, 'seen-pending:'))
+        await this.acknowledge(o, row.ref.slice('seen-pending:'.length)).catch(() => {});
+    }
+  }
   async sync(o: Outlet, retry?: string) {
     void this.flushResults(o);
     if (this.syncing || this.closed) return;
@@ -989,6 +1055,7 @@ export class Client {
       await this.syncDeliveries(o);
       for (const row of this.jobs(o)) {
         if (
+          this.profile?.cash === false ||
           row.expired ||
           !replayable(row, this.user, o) ||
           (retry ? row.id !== retry : !!row.problem)

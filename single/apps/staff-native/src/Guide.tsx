@@ -122,6 +122,7 @@ export function Practice() {
   );
 }
 function Training({ close }: { close: () => void }) {
+  const [sample, select] = useState('Restaurant');
   const [step, go] = useState(0),
     [table, choose] = useState('Table 1'),
     [cart, set] = useState(menu.map(() => 0)),
@@ -139,7 +140,23 @@ function Training({ close }: { close: () => void }) {
   return (
     <Sheet title="Practice till" close={close}>
       <View style={[s.card, { backgroundColor: tint('#fff1d2') }]}>
-        <Text style={s.cap}>Training only · Sample outlet</Text>
+        <Text style={s.cap}>Training only · {sample}</Text>
+        {step === 0 && !total && (
+          <View style={s.row}>
+            {['Restaurant', 'Pool bar', 'Rooms'].map((v) => (
+              <Button
+                key={v}
+                title={v}
+                small
+                light={sample !== v}
+                onPress={() => {
+                  select(v);
+                  choose(v === 'Rooms' ? 'Room 201' : 'Table 1');
+                }}
+              />
+            ))}
+          </View>
+        )}
         <Text style={s.small}>
           No live orders, payments or printing. Exit to discard this session.
         </Text>
@@ -156,7 +173,12 @@ function Training({ close }: { close: () => void }) {
       </Text>
       {!step ? (
         <View style={s.row}>
-          {['Table 1', 'Room 104', 'Pickup'].map((v) => (
+          {(sample === 'Rooms'
+            ? ['Room 201', 'Room 104']
+            : sample === 'Pool bar'
+              ? ['Table 1', 'Table 4', 'Pickup']
+              : ['Table 1', 'Room 104', 'Pickup']
+          ).map((v) => (
             <Button small key={v} title={v} light={table !== v} onPress={() => choose(v)} />
           ))}
         </View>

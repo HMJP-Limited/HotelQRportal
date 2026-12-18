@@ -1,3 +1,4 @@
+import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Text } from './locale';
 import React, { useEffect, useState } from 'react';
@@ -31,7 +32,7 @@ export function MyWork() {
       )}
       {!!page && (
         <Sheet title={page} close={() => show('')}>
-          <Text style={s.cap}>{o.nameI18n.en}</Text>
+          <Text style={s.cap}>{outletName(o)}</Text>
           {page === 'My activity' ? (
             <Activity />
           ) : (
@@ -169,7 +170,7 @@ export function History({ incoming }: { incoming: boolean }) {
     ? arrivals.filter(
         (r: any) =>
           !!r.seen === (group === 'seen') &&
-          [r.number, r.room, r.table, o.nameI18n.en, ...r.items.map((i: any) => i.name)]
+          [r.number, r.room, r.table, outletName(o), ...r.items.map((i: any) => i.name)]
             .join(' ')
             .toLowerCase()
             .includes(query.toLowerCase()),

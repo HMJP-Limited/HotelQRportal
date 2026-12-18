@@ -1,3 +1,4 @@
+import { appLanguage, translate } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
 import { View, Image } from 'react-native';
@@ -23,6 +24,10 @@ export const tags = (text = '') =>
     ),
   );
 const stations = ['general', 'hot', 'cold', 'pastry', 'bar'];
+export const productName = (item: any) =>
+  item.translations?.find((r: any) => r.language === appLanguage())?.name ||
+  item.baseNameI18n?.[appLanguage()] ||
+  item.baseNameI18n.en;
 const locations = (item: any) => item.outletMenuItems ?? [];
 const binding = (item: any, id: string) => locations(item).find((b: any) => b.outletId === id);
 const revisions = (item: any) =>
@@ -150,7 +155,7 @@ export function Studio({ item }: { item: any }) {
               <Action
                 danger
                 title="Unassign"
-                warning={'Remove ' + item.baseNameI18n.en + ' from ' + name(x) + '?'}
+                warning={'Remove ' + productName(item) + ' from ' + name(x) + '?'}
                 method="PUT"
                 path="/admin/product-workspace"
                 body={patch({
@@ -175,6 +180,8 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
     [limit, more] = useState(25);
   const outlets = client.outlets.filter((x) => x.propertyId === o.propertyId);
   const [cells, setCells] = useState<Record<string, string>>({});
+  const [modes, override] = useState<Record<string, string>>({});
+  const pricing = (item: any, id: string) => modes[item.id + ':' + id] ?? mode;
   const cell = (item: any, id: string, price: string) =>
     cells[item.id + ':' + id]?.trim() || price || amount;
   const changes = Object.values(selected);
@@ -184,13 +191,13 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
       .map((x) => {
         const b = binding(item, x.id);
         return (
-          item.baseNameI18n.en +
+          productName(item) +
           ' · ' +
           name(x) +
           ' · ' +
           money(b?.priceMinor, b?.currency) +
           ' → ' +
-          (mode === 'default'
+          (pricing(item, x.id) === 'default'
             ? 'default ' + (item.basePriceMinor == null ? 'missing' : item.basePriceMinor / 100)
             : cell(item, x.id, price) || 'missing')
         );
@@ -214,7 +221,14 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
           />
         ))}
       </View>
-      <Tabs items={{ custom: 'Set price', default: 'Restore default' }} value={mode} set={change} />
+      <Tabs
+        items={{ custom: 'Set price', default: 'Restore default' }}
+        value={mode}
+        set={(v) => {
+          change(v);
+          override({});
+        }}
+      />
       {mode === 'custom' && (
         <Field
           label="Common price"
@@ -236,10 +250,13 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
             const targets = chosen.filter((id) => productAssigned(item, id));
             if (!targets.length)
               throw Error(
-                item.baseNameI18n.en + ' has no matching outlet. Deselect it or change outlets.',
+                productName(item) + ' has no matching outlet. Deselect it or change outlets.',
               );
-            if (mode === 'default' && item.basePriceMinor == null)
-              throw Error('Missing default for ' + item.baseNameI18n.en);
+            if (
+              targets.some((id) => pricing(item, id) === 'default') &&
+              item.basePriceMinor == null
+            )
+              throw Error('Missing default for ' + productName(item));
             const currencies = new Set(targets.map((id) => binding(item, id)?.currency));
             if (currencies.size > 1) throw Error('Apply one currency at a time.');
             return {
@@ -248,8 +265,10 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
               outlets: targets.map((id) => ({
                 outletId: id,
                 expectedRevision: binding(item, id).revision,
-                priceMode: mode,
-                ...(mode === 'default' ? {} : { priceMinor: minor(cell(item, id, price)) }),
+                priceMode: pricing(item, id),
+                ...(pricing(item, id) === 'default'
+                  ? {}
+                  : { priceMinor: minor(cell(item, id, price)) }),
               })),
             };
           }),
@@ -260,7 +279,7 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
           <Button
             small
             light={!selected[r.id]}
-            title={r.baseNameI18n.en}
+            title={productName(r)}
             onPress={() => {
               const next = { ...selected };
               if (next[r.id]) delete next[r.id];
@@ -268,22 +287,30 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
               pick(next);
             }}
           />
-          {mode === 'custom' &&
-            selected[r.id] &&
+          {selected[r.id] &&
             outlets
               .filter((x) => chosen.includes(x.id) && productAssigned(r, x.id))
               .map((x) => {
                 const key = r.id + ':' + x.id,
                   b = binding(r, x.id);
                 return (
-                  <Field
-                    key={key}
-                    label={name(x) + ' · ' + money(b.priceMinor, b.currency)}
-                    keyboardType="decimal-pad"
-                    value={cells[key] ?? ''}
-                    placeholder={selected[r.id].price || amount || 'Enter price'}
-                    onChangeText={(v) => setCells({ ...cells, [key]: v })}
-                  />
+                  <View key={key} style={s.col}>
+                    <Text style={s.small}>{name(x)}</Text>
+                    <Tabs
+                      items={{ custom: 'Set price', default: 'Restore default' }}
+                      value={pricing(r, x.id)}
+                      set={(v) => override({ ...modes, [key]: v })}
+                    />
+                    {pricing(r, x.id) === 'custom' && (
+                      <Field
+                        label={name(x) + ' · ' + money(b.priceMinor, b.currency)}
+                        keyboardType="decimal-pad"
+                        value={cells[key] ?? ''}
+                        placeholder={selected[r.id].price || amount || 'Enter price'}
+                        onChangeText={(v) => setCells({ ...cells, [key]: v })}
+                      />
+                    )}
+                  </View>
                 );
               })}
           {mode === 'custom' && selected[r.id] && (
@@ -471,20 +498,33 @@ export function Gallery({ item }: { item: any }) {
 }
 
 export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any> }) {
-  const { o } = useWork();
+  const { o, client } = useWork();
   const escape = (s: string) =>
     s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const create = async (detailed: boolean) => {
+    const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
     const html =
-      '<html><body style="font:14px sans-serif"><h2>' +
+      '<html dir="' +
+      (appLanguage() === 'ar' ? 'rtl' : 'ltr') +
+      '"><style>body{font:14px sans-serif;color:#193e35}h1{border-bottom:3px solid #c09e5d;padding-bottom:12px}th{background:#193e35;color:white}td,th{padding:9px}td{border-bottom:1px solid #ddd}tr:nth-child(even){background:#f4f6f3}</style><body><h1>' +
+      escape(hotel?.displayName ?? name(o)) +
+      '</h1>' +
+      escape([hotel?.address, hotel?.phone].filter(Boolean).join(' · ')) +
+      '<h2>' +
       escape(name(o)) +
-      '</h2><table style="width:100%;text-align:left"><thead><tr><th>Product</th><th>Price</th><th>Status</th></tr></thead><tbody>' +
+      '</h2><table style="width:100%;text-align:start"><thead><tr><th>' +
+      translate('Product') +
+      '</th><th>' +
+      translate('Price') +
+      '</th><th>' +
+      translate('Status') +
+      '</th></tr></thead><tbody>' +
       rows
         .map((r) => {
           const b = byId.get(r.id);
           const notes = [
-            r.baseDescI18n?.en,
-            r.category?.nameI18n?.en,
+            r.baseDescI18n?.[appLanguage()] ?? r.baseDescI18n?.en,
+            r.category?.nameI18n?.[appLanguage()] ?? r.category?.nameI18n?.en,
             ...(r.allergenTags ?? []),
             ...(r.dietaryTags ?? []),
           ]
@@ -492,14 +532,20 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
             .join(' · ');
           return (
             '<tr style="break-inside:avoid"><td>' +
-            escape(r.baseNameI18n.en) +
+            (detailed && /^\/[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(r.imageUrl ?? '')
+              ? '<img width="52" height="52" style="object-fit:contain" src="' +
+                origin +
+                r.imageUrl +
+                '"><br>'
+              : '') +
+            escape(productName(r)) +
             '<br>' +
             escape(r.sku) +
             (detailed ? '<br>' + escape(notes) : '') +
             '</td><td>' +
-            (b ? escape(money(b.priceMinor, b.currency)) : 'Unassigned') +
+            (b ? escape(money(b.priceMinor, b.currency)) : translate('Unassigned')) +
             '</td><td>' +
-            (r.isActive && b?.isAvailable ? 'Available' : 'Hidden') +
+            translate(r.isActive && b?.isAvailable ? 'Available' : 'Hidden') +
             '</td></tr>'
           );
         })

@@ -407,7 +407,7 @@ export function Documents({ reference }: { reference: string }) {
         icon={<Printer color={green} size={16} />}
         title="Print"
         busyTitle="Printing…"
-        onPress={() => client.print(o, () => client.document(url, false, 'pdf', !online))}
+        onPress={() => client.print(o, () => client.document(url, false, 'pdf', !online,undefined,o))}
       />
       <Button
         light

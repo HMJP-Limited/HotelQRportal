@@ -1,7 +1,12 @@
-const { withMainApplication, withAndroidManifest } = require('expo/config-plugins');
+const { withAppBuildGradle, withMainApplication, withAndroidManifest } = require('expo/config-plugins');
 const fs = require('node:fs');
 const path = require('node:path');
 module.exports = function printer(config) {
+  config = withAppBuildGradle(config, (mod) => {
+    if (!mod.modResults.contents.includes('com.sunmi:printerlibrary:'))
+      mod.modResults.contents += "\ndependencies { implementation 'com.sunmi:printerlibrary:1.0.24' }\n";
+    return mod;
+  });
   config = withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
     const permissions = (manifest['uses-permission'] ??= []);

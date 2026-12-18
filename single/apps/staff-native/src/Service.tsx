@@ -358,7 +358,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     base = '/staff/outlet/' + o.id;
   const [tab, set] = useState('all'),
     [q, search] = useState(initialValue ?? ''),
-    [station, choose] = useState('all'),
+    [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
     [focus, show] = useState('all'),
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const requests = tab === 'requests';

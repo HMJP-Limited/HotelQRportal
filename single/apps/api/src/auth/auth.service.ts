@@ -1,5 +1,5 @@
 import { checkVersion, releases } from './staff-release.js';
-import { checkTerminal } from './terminal.js';
+import { androidProfile, checkTerminal } from './terminal.js';
 import { digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
@@ -621,6 +621,7 @@ export class AuthService {
           (await releases(this.prisma, propertyId)).find((r) => r.platform === platform),
           version,
         );
+      androidProfile(device, row.user.roleAssignments, version);
       const policy = checkTerminal(device, row.user.roleAssignments);
       if (policy?.channel === 'stable' && !/^\d+\.\d+\.\d+$/.test(version ?? ''))
         throw new ForbiddenException('This terminal requires a stable Windows release.');

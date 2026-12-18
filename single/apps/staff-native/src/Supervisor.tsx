@@ -2,11 +2,16 @@ import { Text } from './locale';
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useLanguage } from './locale';
-import { Button, Choice, name, s, useWork } from './ui';
+import { Button, Choice, name, s, useWork, useFeed } from './ui';
 import { type Alerts } from './alerts';
 export function Supervisor({ alerts, settings = false }: { alerts: Alerts; settings?: boolean }) {
   const { o, online } = useWork();
   const { t } = useLanguage();
+  const [expanded, show] = useState(false);
+  const history = useFeed(
+    expanded && alerts.supervisor ? '/staff/mobile/inbox/history/' + o.id : '',
+    15000,
+  );
   const state = alerts.supervision;
   const [value, set] = useState('');
   useEffect(() => set(''), [o.id, state?.minutes]);
@@ -29,7 +34,7 @@ export function Supervisor({ alerts, settings = false }: { alerts: Alerts; setti
     ready: 'Waiting for collection',
     payment: 'Payments awaiting review',
   };
-  if (!settings && !state.counts.length) return null;
+
   return (
     <View style={s.card}>
       <Text style={s.h}>{t('Supervisor alerts')}</Text>
@@ -63,6 +68,42 @@ export function Supervisor({ alerts, settings = false }: { alerts: Alerts; setti
         </>
       ) : (
         <>
+          {state.help?.map((item) => (
+            <View key={item.id} style={s.card}>
+              <Text style={s.h}>Assistance requested</Text>
+              <Text verbatim style={s.text}>
+                {item.name} · {new Date(item.createdAt).toLocaleTimeString()}
+              </Text>
+              <Button
+                small
+                title="Acknowledge for team"
+                onPress={() => alerts.updateReview({ ack: item.id })}
+              />
+            </View>
+          ))}
+          <Button
+            light
+            small
+            title={expanded ? 'Hide details' : 'Escalation history'}
+            onPress={() => show(!expanded)}
+          />
+          {expanded && history.status}
+          {expanded &&
+            history.data?.map((row: any) => (
+              <Text key={row.id} style={s.small}>
+                {new Date(row.createdAt).toLocaleString()} ·{' '}
+                {t(
+                  row.action === 'mobile.help'
+                    ? 'Assistance requested'
+                    : row.action === 'mobile.help.ack'
+                      ? 'Acknowledged'
+                      : row.action === 'mobile.supervisor.policy'
+                        ? 'Alert settings'
+                        : 'Reviewed',
+                )}{' '}
+                {row.after?.kind ? t(labels[row.after.kind as keyof typeof labels]) : ''}
+              </Text>
+            ))}
           {state.counts.map((row) => (
             <View key={row.kind} style={s.row}>
               <Text style={[s.text, s.fill]}>

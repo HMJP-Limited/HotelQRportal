@@ -1,5 +1,8 @@
 import * as Store from 'expo-secure-store';
-export const theme = Store.getItem('staff.theme') ?? 'heritage';
+import { Appearance } from 'react-native';
+const pref = Store.getItem('staff.theme') ?? 'heritage';
+export const theme =
+  pref === 'auto' ? (Appearance.getColorScheme() === 'dark' ? 'night' : 'heritage') : pref;
 export const night = theme === 'night';
 export const primary = night ? '#28634f' : theme === 'ocean' ? '#21559a' : '#2d624f';
 export const surface = night ? '#1a2c31' : theme === 'ocean' ? '#ffffff' : '#fffdf8';

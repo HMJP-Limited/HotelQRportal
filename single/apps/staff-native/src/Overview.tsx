@@ -1,3 +1,4 @@
+import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
 import { matches } from './mobile';
@@ -198,7 +199,7 @@ export function Directory({ data, render }: { data: any; render?: (r: any) => Re
       {list.slice(0, limit).map((r: any) => (
         <View key={r.id} style={s.col}>
           <Text style={[s.small, attention(r) && { color: red }]}>
-            {r.outlet?.nameI18n?.en} · {location(r)} · {pretty(r.sla)} ·{' '}
+            {outletName(r.outlet)} · {location(r)} · {pretty(r.sla)} ·{' '}
             {Math.floor(r.ageSeconds / 60)} min
           </Text>
           <Button light title={r.number + ' · ' + pretty(r.status)} onPress={() => pick(r.id)} />

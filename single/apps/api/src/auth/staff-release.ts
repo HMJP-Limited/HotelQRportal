@@ -22,11 +22,14 @@ export const releaseFields = z
             !u.password &&
             !u.port &&
             !u.hash &&
-            [
-              'play.google.com',
-              'apps.apple.com',
-              ...(process.env.HOTELQR_UPDATE_HOSTS ?? '').split(','),
-            ].includes(u.hostname)
+            ((u.hostname === 'staff.ternopildew.ltd.ng' &&
+              !u.search &&
+              /^\/downloads\/HotelQR-Staff-Pilot\d+-\d+\.\d+\.\d+\.apk$/.test(u.pathname)) ||
+              [
+                'play.google.com',
+                'apps.apple.com',
+                ...(process.env.HOTELQR_UPDATE_HOSTS ?? '').split(','),
+              ].includes(u.hostname))
           );
         } catch {
           return false;

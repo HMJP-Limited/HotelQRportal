@@ -1,3 +1,4 @@
+import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
 import { Alert, Pressable, Text } from './locale';
 import { Supervisor } from './Supervisor';
@@ -395,6 +396,7 @@ export function Profile({
 }) {
   const { client, access, o, go } = useWork();
   const { t, locale, change } = useLanguage();
+  const hotel = useFeed('/staff/hotel-information/' + o.propertyId).data;
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
@@ -439,6 +441,18 @@ export function Profile({
       <View style={css.group}>
         <Row title="Change outlet" icon={Store} detail={name(o)} press={() => open('outlets')} />
         <Row title="My account security" icon={ShieldCheck} press={() => go('/security')} />
+        {hotel && (
+          <View style={s.card}>
+            <Text verbatim style={s.h}>
+              {hotel.displayName}
+            </Text>
+            <Text verbatim style={s.small}>
+              {[hotel.tagline, hotel.address, hotel.phone, hotel.email, hotel.websiteUrl]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          </View>
+        )}
         <Row
           title="App updates"
           icon={PackageCheck}
@@ -451,6 +465,7 @@ export function Profile({
             { id: 'heritage', name: 'Heritage' },
             { id: 'ocean', name: 'Ocean' },
             { id: 'night', name: 'Night' },
+            { id: 'auto', name: 'System theme' },
           ]}
           value={appearance}
           set={(v) => {
@@ -474,7 +489,14 @@ export function Profile({
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
       <View style={[css.group, { gap: 14 }]}>
-        <Choice label="Open after sign-in" value={initial} set={save} items={stations} />
+        {client.profile?.name && <Text style={s.h}>{client.profile.name} · QR Admin</Text>}
+        {client.profile?.start ? (
+          <Text style={s.small}>
+            {stations.find((v) => v.id === client.profile?.start)?.name || 'Automatic'}
+          </Text>
+        ) : (
+          <Choice label="Open after sign-in" value={initial} set={save} items={stations} />
+        )}
         <Choice label="Language" items={languages} value={locale} set={change} />
         {alerts.supported && <Sound alerts={alerts} />}
         <Setting
@@ -519,7 +541,7 @@ export function Profile({
               icon={Printer}
               title={['Receipt printer', 'Kitchen printer', 'Bar printer'][i]!}
               detail={health[role]}
-              press={() => NativeModules.HotelPrinter.settingsFor(role)}
+              press={() => NativeModules.HotelPrinter.settingsFor(client.printerKey(o, role))}
             />
           ))}
           <Button
@@ -528,7 +550,9 @@ export function Profile({
             onPress={async () => {
               const result: Record<string, string> = {};
               for (const role of ['receipt', 'kitchen', 'bar'])
-                result[role] = await NativeModules.HotelPrinter.printerStatus(role);
+                result[role] = await NativeModules.HotelPrinter.printerStatus(
+                  client.printerKey(o, role),
+                );
               setHealth(result);
             }}
           />
@@ -575,12 +599,14 @@ export function Profile({
 }
 
 export function InboxSheet({
+  switchTo,
   alerts: a,
   close,
   visit,
 }: {
   alerts: Alerts;
   close: () => void;
+  switchTo: (id: string) => void;
   visit: (path: string, number: string) => void;
 }) {
   const { o, online } = useWork();
@@ -644,7 +670,12 @@ export function InboxSheet({
   }
   return (
     <Sheet title="Notifications" close={close}>
-      <Supervisor alerts={a} />
+      <OutletInbox key={o.id} switchTo={switchTo} />
+      <Text style={s.small}>
+        {t(a.remote ? 'Push enabled' : a.on ? 'Foreground only' : 'Notifications off')} ·{' '}
+        {t('Supervisor alerts')} {a.escalated}
+      </Text>
+      <Supervisor key={o.id} alerts={a} />
       <View style={css.row}>
         <View style={s.fill}>
           <Text style={s.h}>

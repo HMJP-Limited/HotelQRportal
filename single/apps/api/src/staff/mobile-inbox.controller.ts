@@ -1,3 +1,5 @@
+import { firebase } from '../realtime/firebase.js';
+import { applePush } from '../realtime/apple-push.js';
 import {
   Body,
   Controller,
@@ -18,6 +20,7 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 
 const supervision = z.union([
+  z.object({ ack: z.string().uuid() }).strict(),
   z
     .object({
       minutes: z.union([z.literal(0), z.literal(2), z.literal(5), z.literal(10), z.literal(15)]),
@@ -60,6 +63,95 @@ export class MobileInboxController {
     if (!outlet) throw new ForbiddenException();
     return outlet.propertyId;
   }
+  @Post('help/:outletId')
+  async help(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(z.object({ requestId: z.string().uuid() }).strict()))
+    body: { requestId: string },
+  ) {
+    const outlet = await this.db.outlet.findFirst({
+      where: {
+        id: outletId,
+        status: 'active',
+        OR: actor.roles
+          .filter((r) => !r.outletId || r.outletId === outletId)
+          .map((r) => ({ propertyId: r.propertyId })),
+      },
+      select: { propertyId: true },
+    });
+    if (!outlet) throw new ForbiddenException();
+    const propertyId = outlet.propertyId;
+    const created = await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${actor.id + '-help'},0))`;
+      const where = { propertyId, action: 'mobile.help', actorId: actor.id, targetId: outletId };
+      const found = await tx.auditLog.findFirst({
+        where: {
+          ...where,
+          OR: [{ createdAt: { gte: new Date(Date.now() - 60000) } }, { reason: body.requestId }],
+        },
+      });
+      if (found) return false;
+      await tx.auditLog.create({
+        data: { ...where, actorType: 'staff', targetType: 'outlet', reason: body.requestId },
+      });
+      return true;
+    });
+    if (!created) return { duplicate: true, accepted: 0 };
+    const devices = await this.db.$queryRaw<{ token: string }[]>`
+     SELECT DISTINCT s."mobilePushToken" AS token
+     FROM staff_devices d JOIN properties p ON p.id=d."propertyId"
+     JOIN staff_refresh_sessions s ON s."mobileDeviceId"=d.id AND s.id=(SELECT recent.id FROM staff_refresh_sessions recent
+       WHERE recent."mobileDeviceId"=d.id ORDER BY recent."createdAt" DESC,recent.id DESC LIMIT 1) AND s."mobilePlatform"=d.platform
+     JOIN users u ON u.id=s."userId" AND u.status='active'
+     JOIN role_assignments a ON a."userId"=u.id AND a."propertyId"=p.id
+     WHERE p.id=${propertyId} AND u.id<>${actor.id} AND d.status<>'blocked'
+       AND (NOT p."approvedMobileOnly" OR d.status='approved') AND s."revokedAt" IS NULL AND s."expiresAt">now() AND s."idleUntil">now()
+       AND ((a.role IN ('manager','property_admin') AND (a."outletId" IS NULL OR a."outletId"=${outletId})) OR (a.role='group_admin' AND a."outletId" IS NULL))
+       AND (d.terminal->>'outletId' IS NULL OR d.terminal->>'outletId' IN ('',${outletId}))
+       AND s."mobilePushToken" IS NOT NULL`;
+    const results = await Promise.allSettled(
+      devices.map(async ({ token }) => {
+        const sender = token.startsWith('fcm:')
+          ? firebase()
+          : token.startsWith('apns:')
+            ? applePush
+            : undefined;
+        return sender?.send(token.slice(token.indexOf(':') + 1), { event: 'supervisor', outletId });
+      }),
+    );
+    return {
+      duplicate: false,
+      accepted: results.filter((r) => r.status === 'fulfilled' && r.value === 'accepted').length,
+    };
+  }
+
+  @Get('history/:outletId')
+  @Header('Cache-Control', 'private, no-store')
+  async history(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    const propertyId = await this.supervisor(actor, outletId);
+    return this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetType: 'outlet',
+        targetId: outletId,
+        action: {
+          in: [
+            'mobile.help',
+            'mobile.help.ack',
+            'mobile.supervisor.reviewed',
+            'mobile.supervisor.policy',
+          ],
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: { id: true, action: true, createdAt: true, after: true },
+    });
+  }
   @Get('supervisor/:outletId')
   @Header('Cache-Control', 'private, no-store')
   async review(
@@ -76,7 +168,12 @@ export class MobileInboxController {
       SELECT 1 FROM mobile_alert_reads r WHERE r."orderId"=q."orderId" AND r."userId"=${actor.id}
       AND r."outletId"=${outletId} AND r.kind='supervisor_'||q.kind AND r."seenAt">=q."startedAt")
      GROUP BY q.kind ORDER BY q.kind`;
-    return { minutes: policy?.minutes ?? 5, counts };
+    const help = await this.db.$queryRaw<{ id: string; createdAt: Date; name: string }[]>`
+     SELECT a.id,a."createdAt",u.name FROM audit_logs a JOIN users u ON u.id=a."actorId"
+     WHERE a.action='mobile.help' AND a."actorId"<>${actor.id} AND a."targetId"=${outletId} AND a."createdAt">now()-interval '30 minutes'
+     AND NOT EXISTS(SELECT 1 FROM audit_logs b WHERE b.action='mobile.help.ack' AND b."targetId"=${outletId} AND b.reason=a.id)
+     ORDER BY a."createdAt" DESC`;
+    return { minutes: policy?.minutes ?? 5, counts, ...(help.length ? { help } : {}) };
   }
   @Post('supervisor/:outletId')
   async configure(
@@ -86,7 +183,20 @@ export class MobileInboxController {
   ) {
     const propertyId = await this.supervisor(actor, outletId);
     await this.db.$transaction(async (tx) => {
-      if ('minutes' in body) {
+      if ('ack' in body) {
+        if (
+          !(await tx.auditLog.findFirst({
+            where: {
+              propertyId,
+              action: 'mobile.help',
+              targetId: outletId,
+              id: body.ack,
+              actorId: { not: actor.id },
+            },
+          }))
+        )
+          throw new ForbiddenException();
+      } else if ('minutes' in body) {
         await tx.$executeRaw`INSERT INTO mobile_supervisor_settings ("outletId",minutes,"updatedBy") VALUES
           (${outletId},${body.minutes},${actor.id}) ON CONFLICT ("outletId") DO UPDATE SET
           minutes=excluded.minutes,"updatedBy"=excluded."updatedBy","updatedAt"=now()`;
@@ -101,7 +211,13 @@ export class MobileInboxController {
           actorType: 'staff',
           actorId: actor.id,
           propertyId,
-          action: 'minutes' in body ? 'mobile.supervisor.policy' : 'mobile.supervisor.reviewed',
+          reason: 'ack' in body ? body.ack : null,
+          action:
+            'ack' in body
+              ? 'mobile.help.ack'
+              : 'minutes' in body
+                ? 'mobile.supervisor.policy'
+                : 'mobile.supervisor.reviewed',
           targetType: 'outlet',
           targetId: outletId,
           after: body,

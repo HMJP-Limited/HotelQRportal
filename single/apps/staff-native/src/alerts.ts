@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
 type Review = {
+  help?: { id: string; name: string; createdAt: string }[];
   minutes: number;
   counts: { kind: 'placed' | 'ready' | 'payment'; through: string; count: number }[];
 };
@@ -353,7 +354,9 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     supported: !!feeds.length,
     entries,
     unread,
-    escalated: supervision?.counts.reduce((sum, c) => sum + c.count, 0) ?? 0,
+    escalated:
+      (supervision?.counts.reduce((sum, c) => sum + c.count, 0) ?? 0) +
+      (supervision?.help?.length ?? 0),
     failed,
     localOnly,
     busy,

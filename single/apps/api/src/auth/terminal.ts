@@ -44,3 +44,68 @@ export function checkTerminal(
     throw new ForbiddenException('This terminal requires an account assigned only to its outlet.');
   return policy.data;
 }
+
+// Limit direct ESC/POS routing to private IPv4 networks. No hostnames or URLs.
+const destination = z
+  .string()
+  .regex(/^(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}:[1-9]\d{0,4}$/)
+  .refine((v) => {
+    const [host, port] = v.split(':');
+    return (
+      Number(port) <= 65535 &&
+      host!.split('.').every((x) => Number(x) <= 255 && String(Number(x)) === x)
+    );
+  });
+const printRoute = z
+  .object({
+    outletId: z.string().uuid(),
+    route: z.enum(['receipt', 'kitchen', 'bar']),
+    address: destination,
+    backup: z.union([destination, z.literal('')]),
+    model: z.enum(['58', '76', '80', 'xp80']),
+    silent: z.boolean(),
+  })
+  .strict()
+  .refine((v) => v.address !== v.backup);
+
+export const androidPolicy = terminalPolicy
+  .pick({ name: true, outletId: true, start: true, cash: true, station: true })
+  .extend({
+    kiosk: z.boolean(),
+    routes: z.array(printRoute).max(150),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.routes.every((r) => !v.outletId || r.outletId === v.outletId) &&
+      new Set(v.routes.map((r) => r.outletId + r.route)).size === v.routes.length,
+  );
+
+export function androidProfile(
+  device: { platform: string; terminal: unknown; status: string; propertyId: string },
+  roles: Assignment[],
+  version?: string | null,
+) {
+  if (device.platform !== 'android' || device.terminal == null) return null;
+  const policy = androidPolicy.safeParse(device.terminal);
+  const [major, minor] = String(version).split('.').map(Number);
+  if (
+    device.status !== 'approved' ||
+    !policy.success ||
+    !(major! > 1 || (major === 1 && minor! >= 2))
+  )
+    throw new ForbiddenException('Use Pilot 13 or later on this approved Android device.');
+  const { outletId, routes } = policy.data;
+  const assigned = roles.filter((r) => r.propertyId === device.propertyId);
+  if (
+    !assigned.length ||
+    (outletId && roles.some((r) => r.outletId !== outletId || r.propertyId !== device.propertyId))
+  )
+    throw new ForbiddenException('This device requires an account assigned only to its outlet.');
+  return {
+    ...policy.data,
+    routes: routes.filter((route) =>
+      assigned.some((r) => !r.outletId || r.outletId === route.outletId),
+    ),
+  };
+}

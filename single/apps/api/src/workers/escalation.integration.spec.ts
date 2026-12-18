@@ -56,7 +56,7 @@ it('routes outstanding work to active supervisors only and retries failed device
           id: device,
           propertyId,
           digest: uuid(),
-          lastUser: id,
+          lastUser: 'Test',
           platform: 'android',
           status: token === 'blocked' ? 'blocked' : 'approved',
         },

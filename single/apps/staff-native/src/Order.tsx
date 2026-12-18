@@ -213,7 +213,7 @@ export function Outbox() {
           <Button
             light
             title="Retry original order"
-            disabled={!online || job.expired}
+            disabled={!online || job.expired || client.profile?.cash === false}
             onPress={() => client.sync(o, job.id)}
           />
           {job.problem && (
@@ -293,7 +293,7 @@ export function Order() {
     [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt'));
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
-  const wide = width >= 880;
+  const wide = width >= 760;
   const searchField = React.useRef<TextInput>(null);
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('staffShortcut', (key) => {
@@ -353,7 +353,7 @@ export function Order() {
     ...(kind === 'room' && menu.rooms.some((r: any) => r.id === id && r.roomChargeAvailable)
       ? ['room_charge']
       : []),
-  ].filter((m) => online || m === cash);
+  ].filter((m) => online || (m === cash && client.profile?.cash !== false));
   const selected = available.includes(method) ? method : method ? undefined : available[0];
   const offline = !online;
 
