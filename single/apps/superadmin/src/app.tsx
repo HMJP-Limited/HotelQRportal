@@ -1,3 +1,4 @@
+import { Software } from './administration/software.js';
 import { PosDays } from './administration/pos-days.js';
 import { MobileSessions } from './administration/mobile-sessions.js';
 import { GuestInformationPage } from './guest-information.js';
@@ -924,6 +925,14 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section.startsWith('software/') && propertyId && (
+              <Software
+                key={propertyId + section}
+                propertyId={propertyId}
+                page={section}
+                navigate={navigate}
+              />
+            )}
             {section === 'access/terminals' && (
               <MobileSessions
                 desktop

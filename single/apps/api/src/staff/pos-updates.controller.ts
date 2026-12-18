@@ -1,0 +1,335 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { PrismaClient, Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { digest } from '../auth/mobile-device.js';
+import { terminalPolicy } from '../auth/terminal.js';
+import { AuthService } from '../auth/auth.service.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { Roles } from '../auth/roles.decorator.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
+import {
+  certExpires,
+  defaults,
+  type Envelope,
+  inWindow,
+  publisher,
+  rank,
+  settings,
+  unpack,
+  version,
+} from './pos-release.js';
+
+const change = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('policy'), policy: settings }).strict(),
+  z
+    .object({
+      action: z.literal('assign'),
+      devices: z.array(z.string().uuid()).min(1).max(500),
+      target: version,
+      immediate: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({ action: z.enum(['pause', 'resume', 'retry', 'rollback']), id: z.string().uuid() })
+    .strict(),
+]);
+const report = z
+  .object({
+    version,
+    status: z.enum([
+      'check',
+      'downloading',
+      'waiting',
+      'staged',
+      'installing',
+      'installed',
+      'rolled_back',
+      'failed',
+      'recovered',
+    ]),
+    job: z.union([z.literal(''), z.string().uuid()]),
+  })
+  .strict();
+type Row = {
+  id: string;
+  terminal: unknown;
+  version: string | null;
+  previous: string | null;
+  target: string | null;
+  job: string | null;
+  rollback: boolean;
+  paused: boolean;
+  immediate: boolean;
+  status: string;
+  seenAt: Date | null;
+  changedAt: Date;
+};
+type Tx = Prisma.TransactionClient;
+async function catalogue(tx: Tx, p: string) {
+  const rows = await tx.$queryRaw<
+    { version: string; envelope: Envelope }[]
+  >`SELECT version,envelope FROM pos_releases WHERE "propertyId" IS NULL OR "propertyId"=${p}`;
+  return rows
+    .flatMap((row) => {
+      const meta = unpack(row);
+      return meta ? [{ meta, envelope: row.envelope }] : [];
+    })
+    .sort((a, b) => rank(b.meta.version) - rank(a.meta.version));
+}
+async function policy(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    { policy: unknown }[]
+  >`SELECT policy FROM pos_update_policy WHERE "propertyId"=${p}`;
+  return row ? settings.parse(row.policy) : defaults;
+}
+async function fleet(tx: Tx, p: string, lock = false) {
+  const rows = await tx.$queryRaw<
+    Row[]
+  >`SELECT d.id,d.terminal,u.version,u.previous,u.target,u.job,u.rollback,u.paused,u.immediate,u.status,u."seenAt",u."changedAt" FROM staff_devices d LEFT JOIN pos_updates u ON u."deviceId"=d.id WHERE d."propertyId"=${p} AND d.platform='windows' AND d.status='approved' ORDER BY d.id ${lock ? Prisma.sql`FOR UPDATE OF d` : Prisma.empty}`;
+  return rows.map(({ terminal, ...r }) => {
+    const device = terminalPolicy.parse(terminal);
+    return { ...r, name: device.name, channel: device.channel ?? 'pilot', outlet: device.outletId };
+  });
+}
+function invalid(): never {
+  throw new BadRequestException(
+    'Check terminal, release channel and installed version. Refresh and retry.',
+  );
+}
+@Controller('api/v1/superadmin/pos-updates/:propertyId')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('group_admin')
+export class UpdateAdmin {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+  ) {}
+  private async owner(actor: StaffUserData, p: string) {
+    const roles = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
+    if (!roles.length || !(await resolveStaffTenantScope(this.db, roles)).propertyIds.has(p))
+      throw new ForbiddenException();
+  }
+  @Get()
+  async read(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    await this.owner(actor, p);
+    const { timeZone } = await this.db.property.findUniqueOrThrow({
+      where: { id: p },
+      select: { timeZone: true },
+    });
+    return {
+      timeZone,
+      policy: await policy(this.db, p),
+      devices: await fleet(this.db, p),
+      releases: (await catalogue(this.db, p)).map((r) => r.meta),
+      publisher,
+      certExpires,
+      history: await this.db.auditLog.findMany({
+        where: { propertyId: p, action: { startsWith: 'win.update.' } },
+        orderBy: { createdAt: 'desc' },
+        take: 150,
+        select: { createdAt: true, action: true, after: true },
+      }),
+    };
+  }
+  @Post()
+  async change(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') step: string,
+    @Body() body: unknown,
+  ) {
+    await this.owner(actor, p);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to manage updates.' },
+      });
+    const parsed = change.safeParse(body);
+    if (!parsed.success) invalid();
+    const c = parsed.data;
+    return this.db.$transaction(async (tx) => {
+      if (c.action === 'policy') {
+        await tx.$executeRaw`INSERT INTO pos_update_policy VALUES (${p},${JSON.stringify(c.policy)}::jsonb) ON CONFLICT ("propertyId") DO UPDATE SET policy=EXCLUDED.policy`;
+        await tx.auditLog.create({
+          data: {
+            propertyId: p,
+            actorId: actor.id,
+            actorType: 'staff',
+            action: 'win.update.policy',
+            targetId: p,
+            targetType: 'property',
+            after: c.policy,
+          },
+        });
+      } else {
+        const rows = await fleet(tx, p, true),
+          releases = await catalogue(tx, p);
+        const ids = c.action === 'assign' ? c.devices : [c.id];
+        for (const id of new Set(ids)) {
+          const d = rows.find((x) => x.id === id);
+          if (!d?.version || d.status === 'installing') invalid();
+          if (c.action === 'pause' || c.action === 'resume') {
+            await tx.$executeRaw`UPDATE pos_updates SET paused=${c.action === 'pause'} WHERE "deviceId"=${id}`;
+          } else {
+            const rollback = c.action === 'rollback' || (c.action === 'retry' && d.rollback);
+            const target = c.action === 'assign' ? c.target : rollback ? d.previous : d.target;
+            const meta = releases.find((r) => r.meta.version === target)?.meta;
+            if (
+              !meta ||
+              !target ||
+              !releases.some((r) => r.meta.version === d.version) ||
+              target === d.version ||
+              (!rollback && rank(target) <= rank(d.version)) ||
+              (meta.channel === 'pilot' && d.channel === 'stable') ||
+              (c.action === 'retry' && !['failed', 'recovered'].includes(d.status))
+            )
+              invalid();
+            const now =
+              c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate;
+            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status='scheduled',"changedAt"=now() WHERE "deviceId"=${id}`;
+          }
+          await tx.auditLog.create({
+            data: {
+              propertyId: p,
+              actorId: actor.id,
+              actorType: 'staff',
+              action: 'win.update.' + c.action,
+              targetId: id,
+              targetType: 'staff_device',
+              after: {
+                name: d.name,
+                version: d.version,
+                target:
+                  c.action === 'assign'
+                    ? c.target
+                    : c.action === 'rollback'
+                      ? d.previous
+                      : d.target,
+                immediate: c.action === 'assign' && c.immediate,
+              },
+            },
+          });
+        }
+      }
+      return { saved: true };
+    });
+  }
+}
+
+@Controller('api/v1/staff/pos-updates')
+export class UpdateClient {
+  constructor(private db: PrismaClient) {}
+  @Post()
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async check(@Headers('authorization') header: string, @Body() body: unknown) {
+    if (!/^Device [a-zA-Z0-9_-]{43}$/.test(header)) throw new ForbiddenException();
+    const parsed = report.safeParse(body);
+    if (!parsed.success) invalid();
+    const b = parsed.data;
+    return this.db.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { id: string; propertyId: string }[]
+      >`SELECT id,"propertyId" FROM staff_devices WHERE platform='windows' AND status='approved' AND digest=${digest(header.slice(7))} ORDER BY id FOR UPDATE`;
+      if (rows.length !== 1) throw new ForbiddenException();
+      const { id, propertyId: p } = rows[0];
+      const d = (await fleet(tx, p)).find((d) => d.id === id)!;
+      const config = await policy(tx, p);
+      const idle = { seconds: config.minutes * 60 };
+      if (b.job && b.job !== d.job) return idle;
+      const finished = ['installed', 'rolled_back', 'recovered', 'failed'].includes(b.status);
+      if (b.status !== 'check' && (!b.job || !d.target)) invalid();
+      if (['installed', 'rolled_back'].includes(b.status) && b.version !== d.target) invalid();
+      const changed = d.version !== b.version;
+      let status = b.status === 'check' ? (changed ? 'idle' : d.status) : b.status;
+      const cancelled = changed && b.status === 'check';
+      const previous = finished && changed ? d.version : d.previous;
+      if (
+        !finished &&
+        !cancelled &&
+        d.target &&
+        d.job &&
+        d.target !== b.version &&
+        config.enabled &&
+        !d.paused &&
+        !['failed', 'recovered'].includes(d.status)
+      ) {
+        const releases = await catalogue(tx, p);
+        const t = releases.find((r) => r.meta.version === d.target),
+          r = releases.find((r) => r.meta.version === b.version);
+        if (
+          t &&
+          r &&
+          (d.channel !== 'stable' || t.meta.channel !== 'pilot') &&
+          (d.rollback ? d.previous === d.target : rank(d.target) > rank(b.version))
+        ) {
+          const { timeZone } = await tx.property.findUniqueOrThrow({
+            where: { id: p },
+            select: { timeZone: true },
+          });
+          const open = await tx.tillShift.count({
+            where: {
+              closedAt: null,
+              businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
+            },
+          });
+          const printing = await tx.staffRefreshSession.count({
+            where: {
+              mobileDeviceId: id,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              pendingPrints: { gt: 0 },
+            },
+          });
+          const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
+          if (!ready && ['staged', 'installing'].includes(status))
+            status = open ? 'open_shift' : printing ? 'printing' : 'scheduled';
+          await save();
+          return {
+            job: d.job,
+            ready,
+            target: t.envelope,
+            recovery: r.envelope,
+            rollback: d.rollback,
+          };
+        }
+        status = 'failed';
+      } else if (!finished && b.status !== 'check') return idle;
+      await save();
+      return idle;
+      async function save() {
+        await tx.$executeRaw`INSERT INTO pos_updates ("deviceId",version,status,"seenAt") VALUES (${id},${b.version},${status},now())
+ ON CONFLICT ("deviceId") DO UPDATE SET version=EXCLUDED.version,status=EXCLUDED.status,"seenAt"=now(),previous=${previous ?? null},
+ "changedAt"=CASE WHEN pos_updates.status<>EXCLUDED.status THEN now() ELSE pos_updates."changedAt" END,
+ target=CASE WHEN ${cancelled} THEN NULL ELSE pos_updates.target END, job=CASE WHEN ${cancelled} THEN NULL ELSE pos_updates.job END`;
+        if (changed || status !== d.status)
+          await tx.auditLog.create({
+            data: {
+              actorType: 'device',
+              actorId: id,
+              propertyId: p,
+              action: 'win.update.' + status,
+              targetType: 'staff_device',
+              targetId: id,
+              after: { name: d.name, version: b.version, target: d.target },
+            },
+          });
+      }
+    });
+  }
+}

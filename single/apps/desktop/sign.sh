@@ -9,5 +9,5 @@ if [[ -n "${HQR_TIMESTAMP_URL:-}" ]]; then
 fi
 osslsigncode sign "${timestamp[@]}" -certs "$dir/sign.crt" -key "$dir/sign.key" -readpass "$dir/passfile" \
   -h sha256 -n 'HotelQR POS' -in "$file" -out "$file.signed"
-osslsigncode verify -CAfile "$dir/sign.crt" -in "$file.signed"
+osslsigncode verify -CAfile "$dir/root.crt" -in "$file.signed"
 mv "$file.signed" "$file"

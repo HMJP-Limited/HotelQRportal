@@ -1,3 +1,4 @@
+import { appVersion } from './updates';
 import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
 import { Vibrate } from 'lucide-react-native';
@@ -400,6 +401,12 @@ export function Profile({
       <View style={css.group}>
         <Row title="Change outlet" icon={Store} detail={name(o)} press={() => open('outlets')} />
         <Row title="My account security" icon={ShieldCheck} press={() => go('/security')} />
+        <Row
+          title="App updates"
+          icon={PackageCheck}
+          detail={'v' + appVersion + ' · ' + alerts.updates.detail}
+          press={alerts.updates.check}
+        />
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>

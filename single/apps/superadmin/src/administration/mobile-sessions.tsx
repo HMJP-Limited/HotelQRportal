@@ -105,7 +105,18 @@ export function MobileSessions({
           />
         </div>
       )}
-      {!desktop && propertyId && <MobileReleases key={propertyId} path={path + '/releases'} />}
+      {!desktop && propertyId && (
+        <section className="staff-panel ops-plan">
+          <h2>App updates &amp; diagnostics</h2>
+          <p>
+            Manage release versions, device assignments and update history in Software &amp;
+            Devices.
+          </p>
+          <button className="policy-secondary" onClick={() => navigate('software/mobile')}>
+            Mobile updates
+          </button>
+        </section>
+      )}
       <section className="staff-panel ops-plan">
         <h2>Device approval</h2>
         <p>
@@ -452,121 +463,5 @@ function TerminalForm({
         <AccessNotice error={save.error?.message || outlets.error?.message} notice={saved} />
       </form>
     </details>
-  );
-}
-
-type MobileRelease = { platform: string; minimum: string; latest: string; url: string };
-function MobileReleases({ path }: { path: string }) {
-  const [platform, choose] = useState('android');
-  const [saved, note] = useState('');
-  const query = useQuery({
-    queryKey: [path],
-    queryFn: () =>
-      ownerApi<{
-        releases: MobileRelease[];
-        failures: {
-          createdAt: string;
-          after: { platform: string; version: string; kind: string };
-        }[];
-      }>(path),
-  });
-  const save = useAccessMutation(
-    async (v: MobileRelease) => ownerApi(path, { method: 'POST', body: JSON.stringify(v) }),
-    async () => {
-      await query.refetch();
-      note('Update policy saved.');
-    },
-  );
-  const row = query.data?.releases.find((v) => v.platform === platform);
-  return (
-    <section className="staff-panel ops-plan">
-      <h2>App updates & diagnostics</h2>
-      <p>
-        Staff below the minimum version must update to continue. Use 0.0.0 to allow all installed
-        versions.
-      </p>
-      {query.isError && (
-        <p role="alert">
-          Could not load versions. <button onClick={() => void query.refetch()}>Retry</button>
-        </p>
-      )}
-      {query.data && (
-        <form
-          key={platform}
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            const minimum = String(data.get('minimum'));
-            if (
-              minimum !== '0.0.0' &&
-              !window.confirm(
-                'Block ' + platform + ' versions below ' + minimum + ' on the next access check?',
-              )
-            )
-              return;
-            note('');
-            void save.run({
-              platform,
-              minimum,
-              latest: String(data.get('latest')),
-              url: String(data.get('url')),
-            });
-          }}
-        >
-          <fieldset
-            disabled={save.isPending}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 190px),1fr))',
-              gap: 14,
-              border: 0,
-              padding: 0,
-            }}
-          >
-            <label>
-              Platform
-              <select
-                value={platform}
-                onChange={(e) => {
-                  note('');
-                  choose(e.target.value);
-                }}
-              >
-                <option value="android">Android</option>
-                <option value="ios">iOS</option>
-              </select>
-            </label>
-            <label>
-              Minimum version
-              <input name="minimum" required defaultValue={row?.minimum ?? '0.0.0'} />
-            </label>
-            <label>
-              Latest version
-              <input name="latest" required defaultValue={row?.latest} placeholder="1.0.3" />
-            </label>
-            <label>
-              Approved update link
-              <input
-                type="url"
-                required
-                name="url"
-                defaultValue={row?.url}
-                placeholder="https://…"
-              />
-            </label>
-            <button className="policy-secondary">Save update policy</button>
-          </fieldset>
-          <p role="status">{save.error?.message ?? saved}</p>
-        </form>
-      )}
-      <details>
-        <summary>Recent app failures ({query.data?.failures.length ?? 0})</summary>
-        {query.data?.failures.map((f, i) => (
-          <p key={i}>
-            {accessDate(f.createdAt)} · {f.after.platform} {f.after.version} · {f.after.kind}
-          </p>
-        ))}
-      </details>
-    </section>
   );
 }

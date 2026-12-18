@@ -1,0 +1,120 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import {
+  checkVersion,
+  releaseFields,
+  orderedVersions,
+  type Release,
+} from '../auth/staff-release.js';
+import { defaults, inWindow, settings } from './pos-release.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+
+export const rolloutSchema = z
+  .object({
+    policy: settings,
+    immediate: z.boolean(),
+    audience: z.enum(['all', 'selected']),
+    devices: z.array(z.string().uuid()).max(500),
+    notes: z.string().trim().max(500),
+  })
+  .strict()
+  .refine((v) => (v.audience === 'selected' ? v.devices.length > 0 : !v.devices.length));
+export const publication = releaseFields
+  .extend({ rollout: rolloutSchema.optional() })
+  .refine(orderedVersions);
+export const readiness = z.object({ pending: z.boolean(), printing: z.boolean() }).strict();
+type Rollout = z.infer<typeof rolloutSchema>;
+type Policy = Release & { rollout: Rollout | null };
+
+export async function mobilePolicies(db: Pick<PrismaClient, '$queryRaw'>, property: string) {
+  return db.$queryRaw<
+    Policy[]
+  >`SELECT platform,minimum,latest,url,rollout FROM staff_releases WHERE "propertyId"=${property}`;
+}
+
+// Never accept a device, tenant or installed version supplied in the check-in body.
+export async function checkMobileUpdate(
+  db: PrismaClient,
+  actor: StaffUserData,
+  body: z.infer<typeof readiness>,
+) {
+  const propertyId = actor.propertyId;
+  if (!propertyId || !actor.familyId) throw new ForbiddenException();
+  const session = await db.staffRefreshSession.findFirst({
+    where: {
+      id: actor.familyId,
+      userId: actor.id,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      idleUntil: { gt: new Date() },
+    },
+    select: { mobileDeviceId: true, mobilePlatform: true, mobileVersion: true },
+  });
+  if (
+    !session?.mobileDeviceId ||
+    !session.mobileVersion ||
+    !['android', 'ios'].includes(session.mobilePlatform ?? '')
+  )
+    throw new ForbiddenException();
+  const device = await db.staffDevice.findFirst({
+    where: {
+      id: session.mobileDeviceId,
+      propertyId,
+      platform: session.mobilePlatform!,
+      status: { not: 'blocked' },
+    },
+    select: {
+      id: true,
+      status: true,
+      property: { select: { approvedMobileOnly: true, timeZone: true } },
+    },
+  });
+  if (!device || (device.property.approvedMobileOnly && device.status !== 'approved'))
+    throw new ForbiddenException();
+  const row = (await mobilePolicies(db, propertyId)).find(
+    (v) => v.platform === session.mobilePlatform,
+  );
+  const rollout = row?.rollout ? rolloutSchema.parse(row.rollout) : null;
+  const policy = rollout?.policy ?? defaults;
+  const installed = session.mobileVersion;
+  const offer =
+    row &&
+    checkVersion(
+      { platform: row.platform, latest: row.latest, minimum: row.minimum, url: row.url },
+      installed,
+    );
+  const eligible =
+    !rollout ||
+    rollout.audience === 'all' ||
+    (device.status === 'approved' && rollout.devices.includes(device.id));
+  const target = eligible && row ? row.latest : null;
+  let status = 'current';
+  if (!target) status = 'unassigned';
+  else if (offer) {
+    if (!policy.enabled) status = 'paused';
+    else if (body.printing) status = 'printing';
+    else if (body.pending) status = 'pending';
+    else if (rollout && !rollout.immediate && !inWindow(policy, device.property.timeZone))
+      status = 'scheduled';
+    else if (
+      await db.tillShift.count({
+        where: { closedAt: null, cashierId: actor.id, businessDay: { propertyId } },
+      })
+    )
+      status = 'open_shift';
+    else status = 'ready';
+  }
+  await db.$executeRaw`INSERT INTO staff_update_status ("deviceId",version,target,status) VALUES (${device.id},${installed},${target},${status})
+ ON CONFLICT ("deviceId") DO UPDATE SET version=excluded.version,target=excluded.target,status=excluded.status,"seenAt"=now()`;
+  return {
+    status,
+    target,
+    minutes: policy.minutes,
+    window:
+      status === 'scheduled'
+        ? policy.start + '–' + policy.end + ' ' + device.property.timeZone
+        : undefined,
+    ...(status === 'ready' && offer ? { url: offer.url, notes: rollout?.notes } : {}),
+  };
+}

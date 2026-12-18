@@ -4,6 +4,9 @@ Unicode true
 !endif
 !include "MUI2.nsh"
 !include "x64.nsh"
+!ifdef HQR_SIGN
+!include "install.nsh"
+!endif
 Name "HotelQR POS ${HQR_VERSION}"
 OutFile "HotelQR-POS-${HQR_VERSION}-AllUsers-x64.exe"
 InstallDir "$PROGRAMFILES64\HotelQR POS"
@@ -77,8 +80,14 @@ Section
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS" "DisplayName" "HotelQR POS"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS" "DisplayVersion" "${HQR_VERSION}"
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+!ifdef HQR_SIGN
+ !insertmacro InstallUpdater
+!endif
 SectionEnd
 Section "Uninstall"
+!ifdef HQR_SIGN
+ !insertmacro RemoveUpdater
+!endif
  ReadRegStr $0 HKLM "Software\Classes\hotelqr-native\shell\open\command" ""
  ${If} $0 == '"$INSTDIR\HotelQR POS.exe" -- "%1"'
    DeleteRegKey HKLM "Software\Classes\hotelqr-native"

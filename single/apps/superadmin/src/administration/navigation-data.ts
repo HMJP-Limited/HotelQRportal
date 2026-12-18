@@ -1,3 +1,10 @@
+import {
+  Download,
+  PackageCheck,
+  CalendarClock,
+  History,
+  ShieldCheck as Certificate,
+} from 'lucide-react';
 import { Receipt, ChefHat, Truck, Boxes } from 'lucide-react';
 import {
   Activity,
@@ -36,6 +43,12 @@ import {
 } from 'lucide-react';
 
 export const adminPages = {
+  'software/signing': 'Certificates & Signing',
+  'software/history': 'Update History',
+  'software/policy': 'Update Policies',
+  'software/releases': 'Release Management',
+  'software/updates': 'Software Updates',
+  'software/mobile': 'Mobile Updates',
   'reports/library': 'Report Library',
   'reports/schedules': 'Report Schedules',
   'reports/recipients': 'Report Recipients',
@@ -194,6 +207,12 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'payments/room-charges': MapPin,
   'access/timeouts': Clock3,
   'access/mobile': Smartphone,
+  'software/updates': Download,
+  'software/mobile': Smartphone,
+  'software/releases': PackageCheck,
+  'software/policy': CalendarClock,
+  'software/history': History,
+  'software/signing': Certificate,
   'access/terminals': MonitorCog,
   'access/staff-mcp': Workflow,
   'access/groups': Users,
@@ -237,6 +256,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'access/privacy': 'data requests GDPR',
 };
 export const navigationGroups = [
+  { id: 'software', label: 'Software & Devices', icon: MonitorCog },
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'printing', label: 'Print & Document Management', icon: Printer },

@@ -1,0 +1,849 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Monitor, Download, ShieldCheck, AlertCircle, RefreshCw, History } from 'lucide-react';
+import { ownerApi } from '../api.js';
+import { StudioPage, useSettingsGuard } from './settings-studio.js';
+import { accessDate, useAccessMutation, type AccessNavigation } from './access-ui.js';
+import { adminPages, type OwnerSection } from './navigation-data.js';
+import './software.css';
+
+type Policy = { enabled: boolean; minutes: number; start: string; end: string };
+type Device = {
+  id: string;
+  name: string;
+  channel: string;
+  version: string | null;
+  status: string | null;
+  paused: boolean;
+  target: string | null;
+  previous: string | null;
+  seenAt: string | null;
+  immediate: boolean;
+};
+type Fleet = {
+  policy: Policy;
+  timeZone: string;
+  publisher: string;
+  certExpires: string;
+  devices: Device[];
+  releases: {
+    version: string;
+    notes: string;
+    channel: string;
+    sha256: string;
+    size: number;
+    expires: number;
+  }[];
+  history: {
+    createdAt: string;
+    action: string;
+    after: { name?: string; version?: string; target?: string; start?: string; end?: string };
+  }[];
+};
+const tabs = [
+  'software/updates',
+  'software/mobile',
+  'software/releases',
+  'software/policy',
+  'software/history',
+  'software/signing',
+] as const;
+const explain: Record<string, string> = {
+  open_shift: 'Waiting for shift close',
+  printing: 'Waiting for prints',
+  waiting: 'Waiting for POS to close or sync',
+  staged: 'Download verified',
+  scheduled: 'Scheduled',
+  installed: 'Installed',
+  rolled_back: 'Rolled back',
+  recovered: 'Recovered after failure',
+  idle: 'Ready',
+  failed: 'Failed',
+  downloading: 'Downloading',
+  installing: 'Installing',
+};
+function PolicyEditor({
+  value,
+  onSave,
+  pending,
+}: {
+  value: Policy;
+  onSave: (p: Policy) => Promise<boolean>;
+  pending: boolean;
+}) {
+  const [p, set] = useState(value);
+  const dirty = JSON.stringify(value) !== JSON.stringify(p);
+  useSettingsGuard(dirty, pending);
+  return (
+    <form
+      className="sw-box"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await onSave(p);
+      }}
+    >
+      <h2>Maintenance window</h2>
+      <p>
+        Each computer checks for approved releases on this schedule. Turning updates off pauses all
+        scheduled work. An installation already underway will finish.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={p.enabled}
+          onChange={(e) => set({ ...p, enabled: e.target.checked })}
+        />{' '}
+        Enable automatic updates
+      </label>
+      <div className="sw-grid">
+        <label>
+          Start time
+          <input
+            type="time"
+            required
+            value={p.start}
+            onChange={(e) => set({ ...p, start: e.target.value })}
+          />
+        </label>
+        <label>
+          End time
+          <input
+            type="time"
+            required
+            value={p.end}
+            onChange={(e) => set({ ...p, end: e.target.value })}
+          />
+        </label>
+        <label>
+          Check interval in minutes
+          <input
+            type="number"
+            min={1}
+            max={120}
+            required
+            value={p.minutes || ''}
+            onChange={(e) => set({ ...p, minutes: Number(e.target.value) })}
+          />
+        </label>
+      </div>
+      <p>
+        POS must be closed in every Windows session. Open shifts, pending work and pending prints
+        delay installation. Staff keep their individual sign-ins.
+      </p>
+      {p.start === p.end && <p role="alert">Choose different start and end times.</p>}
+      <button disabled={pending || !dirty || p.start === p.end}>Save update policy</button>
+    </form>
+  );
+}
+export function Software({
+  propertyId,
+  page,
+  navigate,
+}: {
+  propertyId: string;
+  page: OwnerSection;
+  navigate: AccessNavigation;
+}) {
+  const mobile = page === 'software/mobile';
+  const path = '/api/v1/superadmin/pos-updates/' + propertyId;
+  const q = useQuery({
+    queryKey: [path],
+    queryFn: () => ownerApi<Fleet>(path),
+    enabled: !mobile,
+    refetchInterval: 15000,
+  });
+  const [message, note] = useState(''),
+    [target, choose] = useState(''),
+    [now, soon] = useState(false),
+    [selected, select] = useState<string[]>([]);
+  const change = useAccessMutation(
+    async (body: Record<string, unknown>) =>
+      ownerApi(path, { method: 'POST', body: JSON.stringify(body) }),
+    async () => {
+      await q.refetch();
+      select([]);
+      note('Saved. Terminals pick up changes at their next check.');
+    },
+  );
+  function send(data: Record<string, unknown>, text: string) {
+    note('');
+    if (!window.confirm(text)) return Promise.resolve(false);
+    return change.run(data);
+  }
+  const f = q.data,
+    devices = f?.devices ?? [],
+    failed = devices.filter((d) => ['failed', 'recovered'].includes(d.status ?? ''));
+  const offline = (d: Device) =>
+    !d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000;
+  const eligible = devices.filter(
+    (d) =>
+      d.version &&
+      d.version !== target &&
+      d.status !== 'installing' &&
+      f?.releases.some(
+        (r) => r.version === target && (r.channel !== 'pilot' || d.channel === 'pilot'),
+      ) &&
+      f.releases.findIndex((r) => r.version === target) <
+        f.releases.findIndex((r) => r.version === d.version),
+  );
+  const title = adminPages[page as keyof typeof adminPages];
+  return (
+    <StudioPage
+      eyebrow="Software & Devices"
+      title={title}
+      description={
+        mobile
+          ? 'Manage Android and iOS releases for this hotel.'
+          : 'Manage Windows POS releases and monitor installations across this hotel.'
+      }
+      className="sw-page"
+    >
+      <div className="sw-tabs">
+        {tabs.map((t) => (
+          <button
+            key={t}
+            aria-current={page === t ? 'page' : undefined}
+            onClick={() => navigate(t)}
+          >
+            {adminPages[t]}
+          </button>
+        ))}
+      </div>
+      {mobile ? (
+        <MobileUpdates key={propertyId} propertyId={propertyId} navigate={navigate} />
+      ) : q.isPending ? (
+        <div className="sw-loading" aria-label="Loading devices" role="status" />
+      ) : !f ? (
+        <p role="alert">
+          Unable to load updates. <button onClick={() => q.refetch()}>Try again</button>
+        </p>
+      ) : (
+        <>
+          <div className="sw-line">
+            <span>
+              {f.policy.enabled ? 'Automatic updates enabled' : 'Automatic updates paused'} ·{' '}
+              {f.policy.start} – {f.policy.end} · {f.timeZone} · Every {f.policy.minutes} min
+            </span>
+            <button onClick={() => q.refetch()}>
+              <RefreshCw size={15} /> Refresh
+            </button>
+          </div>
+          {message && <p role="status">{message}</p>}
+          {change.error && <p role="alert">{change.error.message}</p>}
+          {failed.length > 0 && (
+            <p role="alert">
+              {failed.length} terminal(s) need attention. Check update history before retrying.
+            </p>
+          )}
+          {page === 'software/updates' && (
+            <>
+              <div className="sw-grid">
+                {[
+                  { label: 'Approved terminals', icon: Monitor, n: devices.length },
+                  {
+                    label: 'Reporting',
+                    icon: ShieldCheck,
+                    n: devices.filter((d) => !offline(d)).length,
+                  },
+                  {
+                    label: 'In progress',
+                    icon: Download,
+                    n: devices.filter(
+                      (d) => d.target && d.version !== d.target && !d.paused && !failed.includes(d),
+                    ).length,
+                  },
+                  { label: 'Needs attention', icon: AlertCircle, n: failed.length },
+                ].map((m) => (
+                  <div key={m.label} className="sw-tile">
+                    <m.icon size={20} />
+                    {m.label}
+                    <strong>{m.n}</strong>
+                  </div>
+                ))}
+              </div>
+              <section className="sw-box">
+                <div className="sw-line">
+                  <h2>Windows terminals</h2>
+                  <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
+                </div>
+                <p>
+                  Only approved computers appear here. Install RC21 once with administrator access
+                  on older terminals. A computer without a check-in may still be running a previous
+                  version.
+                </p>
+                <div className="sw-grid">
+                  <label>
+                    Signed release
+                    <select
+                      value={target}
+                      onChange={(e) => {
+                        choose(e.target.value);
+                        select([]);
+                      }}
+                    >
+                      <option value="">Choose version</option>
+                      {f.releases.map((r) => (
+                        <option key={r.version} value={r.version}>
+                          {r.version} · {r.channel}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Install
+                    <select
+                      value={now ? 'now' : 'window'}
+                      onChange={(e) => soon(e.target.value === 'now')}
+                    >
+                      <option value="window">During maintenance</option>
+                      <option value="now">As soon as safe</option>
+                    </select>
+                  </label>
+                  <button
+                    disabled={!selected.length || change.isPending || !f.policy.enabled}
+                    onClick={() =>
+                      send(
+                        { action: 'assign', devices: selected, target, immediate: now },
+                        'Approve ' +
+                          target +
+                          ' for ' +
+                          selected.length +
+                          ' terminal(s) ' +
+                          (now ? 'as soon as safe?' : 'during maintenance?'),
+                      )
+                    }
+                  >
+                    Approve update ({selected.length})
+                  </button>
+                </div>
+                {devices.length ? (
+                  <div className="sw-table">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>
+                            <input
+                              type="checkbox"
+                              aria-label="Select eligible terminals"
+                              disabled={!eligible.length}
+                              checked={!!eligible.length && eligible.length === selected.length}
+                              onChange={(e) =>
+                                select(e.target.checked ? eligible.map((d) => d.id) : [])
+                              }
+                            />
+                          </th>
+                          <th>Terminal</th>
+                          <th>Installed</th>
+                          <th>Target</th>
+                          <th>Update status</th>
+                          <th>Last check</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {devices.map((d) => (
+                          <tr key={d.id}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                aria-label={d.name}
+                                disabled={!eligible.includes(d)}
+                                checked={selected.includes(d.id)}
+                                onChange={(e) =>
+                                  select(
+                                    e.target.checked
+                                      ? [...selected, d.id]
+                                      : selected.filter((i) => i !== d.id),
+                                  )
+                                }
+                              />
+                            </td>
+                            <td>
+                              <strong>{d.name}</strong>
+                              <small>{d.channel}</small>
+                            </td>
+                            <td>{d.version || 'Awaiting setup'}</td>
+                            <td>{d.target || '—'}</td>
+                            <td>
+                              <b>
+                                {d.paused ? 'Paused' : (explain[d.status ?? ''] ?? 'No report')}
+                              </b>
+                              {offline(d) && <small>Offline or awaiting first check</small>}
+                            </td>
+                            <td>{accessDate(d.seenAt)}</td>
+                            <td>
+                              {d.version &&
+                                [
+                                  d.paused ? 'resume' : 'pause',
+                                  ...(failed.includes(d) ? ['retry'] : []),
+                                  ...(d.previous && d.version !== d.previous ? ['rollback'] : []),
+                                ].map((action) => (
+                                  <button
+                                    key={action}
+                                    disabled={change.isPending || d.status === 'installing'}
+                                    onClick={() =>
+                                      send(
+                                        { action, id: d.id },
+                                        action === 'rollback'
+                                          ? 'Restore ' +
+                                              d.previous +
+                                              ' on ' +
+                                              d.name +
+                                              ' as soon as safe?'
+                                          : action + ' updates for ' + d.name + '?',
+                                      )
+                                    }
+                                  >
+                                    {action === 'rollback' ? 'Roll back' : action}
+                                  </button>
+                                ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>No approved Windows terminals yet.</p>
+                )}
+              </section>
+            </>
+          )}
+          {page === 'software/releases' && (
+            <section className="sw-box">
+              <h2>Verified packages</h2>
+              <p>
+                Hotel IT publishes signed builds. Choose eligible terminals in Software Updates to
+                approve deployment. Pilot builds are restricted to pilot computers.
+              </p>
+              {f.releases.map((r) => (
+                <article key={r.version}>
+                  <strong>
+                    {r.version} · {r.channel}
+                  </strong>
+                  <p>{r.notes}</p>
+                  <small>
+                    {(r.size / 1048576).toFixed(1)} MB · Manifest expires{' '}
+                    {accessDate(new Date(r.expires * 1000).toISOString())}
+                  </small>
+                  <code>SHA-256 {r.sha256}</code>
+                </article>
+              ))}
+              {!f.releases.length && <p>No verified releases available.</p>}
+              <button onClick={() => navigate('software/updates')}>Select computers</button>
+            </section>
+          )}
+          {page === 'software/policy' && (
+            <PolicyEditor
+              value={f.policy}
+              pending={change.isPending}
+              onSave={(policy) =>
+                send({ action: 'policy', policy }, 'Save this hotel’s update policy?')
+              }
+            />
+          )}
+          {page === 'software/history' && (
+            <section className="sw-box">
+              <h2>
+                <History size={18} /> Recent activity
+              </h2>
+              {!f.history.length && <p>No update activity yet.</p>}
+              {f.history.map((h, i) => (
+                <article key={i} className="sw-line">
+                  <strong>
+                    {h.after.name || 'Hotel policy'} · {h.action.slice(11).replaceAll('_', ' ')}
+                  </strong>
+                  <span>
+                    {h.after.start
+                      ? h.after.start + ' – ' + h.after.end
+                      : [h.after.version, h.after.target].filter(Boolean).join(' → ')}
+                  </span>
+                  <small>{accessDate(h.createdAt)}</small>
+                </article>
+              ))}
+            </section>
+          )}
+          {page === 'software/signing' && (
+            <section className="sw-box">
+              <h2>Windows code signing</h2>
+              <p>Ternopil Dew Hotel and Suite · Internal software publisher</p>
+              <p>
+                Current certificate expires {accessDate(f.certExpires)}. IT must distribute the new
+                trust chain and updater pins before rotation.
+              </p>
+              <code>Publisher SHA-256 {f.publisher}</code>
+              <p>
+                Install the verified hotel trust package once per computer. Only public certificates
+                belong on the terminal. The Windows service checks the release signature, file
+                digest, publisher and timestamp before installation.
+              </p>
+            </section>
+          )}
+        </>
+      )}
+    </StudioPage>
+  );
+}
+
+type Rollout = {
+  audience: 'all' | 'selected';
+  devices: string[];
+  policy: Policy;
+  notes: string;
+  immediate: boolean;
+};
+type MobileRelease = {
+  platform: string;
+  minimum: string;
+  latest: string;
+  url: string;
+  rollout?: Rollout | null;
+};
+type MobileFleet = {
+  timeZone: string;
+  releases: MobileRelease[];
+  devices: {
+    id: string;
+    platform: string;
+    approval: string;
+    status: string | null;
+    version: string | null;
+    target: string | null;
+    seenAt: string | null;
+  }[];
+  history: { createdAt: string; after: MobileRelease }[];
+  failures: { createdAt: string; after: { platform: string; version: string; kind: string } }[];
+};
+function MobileUpdates({
+  propertyId,
+  navigate,
+}: {
+  propertyId: string;
+  navigate: AccessNavigation;
+}) {
+  const path = '/api/v1/superadmin/mobile/' + propertyId + '/releases';
+  const [platform, setPlatform] = useState('android');
+  const [dirty, edit] = useState(false);
+  const [notice, note] = useState('');
+  const [restore, load] = useState<MobileRelease>();
+  const [revision, increase] = useState(0);
+  const q = useQuery({
+    queryKey: [path],
+    queryFn: () => ownerApi<MobileFleet>(path),
+    refetchInterval: dirty ? false : 30000,
+    refetchOnWindowFocus: !dirty,
+    refetchOnReconnect: !dirty,
+  });
+  const save = useAccessMutation(
+    async (v: MobileRelease) => ownerApi(path, { method: 'POST', body: JSON.stringify(v) }),
+    async () => {
+      await q.refetch();
+      edit(false);
+      load(undefined);
+      increase((n) => n + 1);
+      note('Update policy saved. Devices check for changes while the app is open.');
+    },
+  );
+  useSettingsGuard(dirty, save.isPending);
+  if (!q.data)
+    return q.isPending ? (
+      <div className="sw-loading" role="status" aria-label="Loading mobile updates" />
+    ) : (
+      <p role="alert">
+        Could not load mobile updates. <button onClick={() => void q.refetch()}>Retry</button>
+      </p>
+    );
+  const fleet = q.data;
+  const devices = fleet.devices.filter((d) => d.platform === platform);
+  const approved = devices.filter((d) => d.approval === 'approved');
+  const current = fleet.releases.find((v) => v.platform === platform);
+  const draft = restore ?? current;
+  const options = draft?.rollout;
+  const history = fleet.history.filter((h) => h.after.platform === platform);
+  const status: Record<string, string> = {
+    ...explain,
+    current: 'Up to date',
+    pending: 'Work pending',
+    ready: 'Update available',
+    unassigned: 'No offer',
+  };
+  const canLeave = () =>
+    !save.isPending && (!dirty || window.confirm('Discard unsaved release settings?'));
+  return (
+    <>
+      <div className="sw-line">
+        <div className="sw-tabs">
+          {['android', 'ios'].map((os) => (
+            <button
+              key={os}
+              disabled={save.isPending}
+              aria-current={platform === os ? 'page' : undefined}
+              onClick={() => {
+                if (platform !== os && canLeave()) {
+                  load(undefined);
+                  edit(false);
+                  note('');
+                  setPlatform(os);
+                  save.reset();
+                }
+              }}
+            >
+              {os === 'android' ? 'Android' : 'iOS'}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => navigate('access/mobile')}>Manage mobile devices</button>
+      </div>
+      <div className="sw-grid">
+        <div className="sw-tile">
+          Approved devices<strong>{approved.length}</strong>
+        </div>
+        <div className="sw-tile">
+          Latest version<strong>{current?.latest ?? '—'}</strong>
+        </div>
+        <div className="sw-tile">
+          At latest version
+          <strong>{devices.filter((d) => !!current && d.version === current.latest).length}</strong>
+        </div>
+        <div className="sw-tile">
+          Waiting for work to finish
+          <strong>
+            {
+              devices.filter((d) => ['printing', 'pending', 'open_shift'].includes(d.status ?? ''))
+                .length
+            }
+          </strong>
+        </div>
+      </div>
+      <form
+        key={platform + revision + JSON.stringify(draft)}
+        className="sw-box"
+        onChange={() => {
+          edit(true);
+          note('');
+        }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const data = new FormData(e.currentTarget);
+          const text = (key: string) => String(data.get(key) ?? '').trim();
+          const audience = text('audience') === 'selected' ? 'selected' : 'all';
+          const ids = audience === 'all' ? [] : data.getAll('device').map(String);
+          if (audience === 'selected' && !ids.length) {
+            note('Select an approved device for this pilot.');
+            return;
+          }
+          if (text('start') === text('end')) {
+            note('Choose different start and end times.');
+            return;
+          }
+          const minimum = text('minimum');
+          if (
+            !window.confirm(
+              'Save ' +
+                platform +
+                ' policy for this hotel? The minimum version ' +
+                minimum +
+                ' applies to everyone on this platform, including devices outside the pilot.',
+            )
+          )
+            return;
+          void save.run({
+            platform,
+            minimum,
+            latest: text('latest'),
+            url: text('url'),
+            rollout: {
+              audience,
+              devices: ids,
+              notes: text('notes'),
+              immediate: text('timing') === 'now',
+              policy: {
+                enabled: data.has('enabled'),
+                minutes: Number(text('minutes')),
+                start: text('start'),
+                end: text('end'),
+              },
+            },
+          });
+        }}
+      >
+        <h2>Release and installation</h2>
+        <p>
+          The minimum version applies hotel-wide, even when offers are paused. Keep it at 0.0.0
+          during a pilot. Allow staff to sync work before raising it.
+        </p>
+        <fieldset className="sw-mobile-fields" disabled={save.isPending}>
+          <div className="sw-grid">
+            <label>
+              Minimum version
+              <input name="minimum" required defaultValue={draft?.minimum ?? '0.0.0'} />
+            </label>
+            <label>
+              Latest version
+              <input name="latest" required defaultValue={draft?.latest} placeholder="1.0.9" />
+            </label>
+            <label>
+              Offer updates to
+              <select
+                name="audience"
+                defaultValue={options?.audience ?? (current ? 'all' : 'selected')}
+              >
+                <option value="selected">Selected approved devices</option>
+                <option value="all">All eligible devices</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            Approved update link
+            <input
+              type="url"
+              required
+              name="url"
+              placeholder="https://…"
+              defaultValue={draft?.url}
+            />
+          </label>
+          <label>
+            Release notes
+            <input name="notes" maxLength={500} defaultValue={options?.notes} />
+          </label>
+          <div className="sw-grid">
+            <label>
+              Offer timing
+              <select name="timing" defaultValue={options?.immediate === false ? 'window' : 'now'}>
+                <option value="now">As soon as safe</option>
+                <option value="window">Hotel time window</option>
+              </select>
+            </label>
+            <label>
+              Start ({fleet.timeZone})
+              <input
+                type="time"
+                required
+                name="start"
+                defaultValue={options?.policy.start ?? '02:00'}
+              />
+            </label>
+            <label>
+              End ({fleet.timeZone})
+              <input
+                type="time"
+                required
+                name="end"
+                defaultValue={options?.policy.end ?? '05:00'}
+              />
+            </label>
+            <label>
+              Check interval in minutes
+              <input
+                type="number"
+                required
+                min={1}
+                max={120}
+                name="minutes"
+                defaultValue={options?.policy.minutes ?? 30}
+              />
+            </label>
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              name="enabled"
+              defaultChecked={options?.policy.enabled ?? true}
+            />{' '}
+            Enable optional update offers
+          </label>
+          <h3>Device assignments</h3>
+          <p>
+            Selections apply to targeted offers only. Staff confirm installation on their phone.
+            Managed offers require Staff 1.0.9 or later.
+          </p>
+          <div className="sw-grid">
+            {approved.map((d) => (
+              <label key={d.id}>
+                <input
+                  type="checkbox"
+                  name="device"
+                  value={d.id}
+                  defaultChecked={options?.devices.includes(d.id)}
+                />{' '}
+                {d.id.slice(0, 8)} · {d.version ?? 'Awaiting check-in'}
+              </label>
+            ))}
+          </div>
+          {!approved.length && <p>No approved devices for this platform.</p>}
+          <div>
+            <button type="submit">Save mobile policy</button>
+          </div>
+        </fieldset>
+        <p role="status">{save.error?.message ?? notice}</p>
+      </form>
+      <section className="sw-box">
+        <h2>Device check-ins</h2>
+        {!devices.length ? (
+          <p>No devices registered.</p>
+        ) : (
+          <div className="sw-grid">
+            {devices.map((d) => (
+              <article key={d.id}>
+                <strong>
+                  {d.id.slice(0, 8)} · {d.approval}
+                </strong>
+                <p>
+                  {d.version ?? 'Unknown version'} · {status[d.status ?? ''] ?? 'Awaiting check-in'}
+                </p>
+                <small>
+                  Target {d.target ?? '—'} · {accessDate(d.seenAt)}
+                </small>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="sw-box">
+        <h2>Policy history</h2>
+        <p>
+          Load a prior policy to review it before saving. Installed apps keep their version. Use a
+          newer signed build to deliver a corrective release.
+        </p>
+        {!history.length && <small>No saved policies.</small>}
+        {history.map((h, i) => (
+          <article className="sw-line" key={h.createdAt + i}>
+            <span>
+              {accessDate(h.createdAt)} · {h.after.latest} · Minimum {h.after.minimum} ·{' '}
+              {h.after.rollout?.policy.enabled === false
+                ? 'Paused'
+                : h.after.rollout?.audience === 'selected'
+                  ? h.after.rollout.devices.length + ' selected'
+                  : 'All eligible devices'}
+            </span>
+            <button
+              disabled={save.isPending}
+              onClick={() => {
+                if (canLeave()) {
+                  load(h.after);
+                  increase((n) => n + 1);
+                  edit(true);
+                  note('Review this policy and save to apply it.');
+                  document.querySelector('.sw-mobile-fields')?.scrollIntoView({ block: 'center' });
+                }
+              }}
+            >
+              Load policy
+            </button>
+          </article>
+        ))}
+        <details>
+          <summary>Recent app failures</summary>
+          {fleet.failures
+            .filter((f) => f.after.platform === platform)
+            .map((f, i) => (
+              <p key={i}>
+                {accessDate(f.createdAt)} · {f.after.version} · {f.after.kind}
+              </p>
+            ))}
+        </details>
+      </section>
+    </>
+  );
+}

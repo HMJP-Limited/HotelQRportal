@@ -1,0 +1,29 @@
+import { describe, it, expect } from 'vitest';
+import { defaults, inWindow, rank, unpack, settings } from './pos-release.js';
+describe('Windows releases', () => {
+  it('uses the property clock including midnight crossings', () => {
+    const window = { ...defaults, start: '22:30', end: '02:00' };
+    expect(inWindow(window, 'Africa/Lagos', new Date('2026-01-03T23:12:00Z'))).toBe(true);
+    expect(inWindow(window, 'Africa/Lagos', new Date('2026-01-03T01:00:00Z'))).toBe(false);
+    expect(inWindow(defaults, 'Africa/Lagos', new Date('2026-01-03T01:00:00Z'))).toBe(true);
+    expect(inWindow(defaults, 'Africa/Lagos', new Date('2026-01-03T04:00:00Z'))).toBe(false);
+  });
+  it('rejects invalid policies and forged packages', () => {
+    for (const p of [
+      { minutes: 0 },
+      { minutes: 900 },
+      { start: '28:10' },
+      { end: defaults.start },
+      { url: 'http://localhost' },
+    ])
+      expect(settings.safeParse({ ...defaults, ...p }).success).toBe(false);
+    expect(
+      unpack({ version: '1.0.0', envelope: { data: 'e30=', signature: 'ZmFrZQ==' } }),
+    ).toBeNull();
+  });
+  it('compares RC numbers numerically and stable versions above their RCs', () => {
+    expect(rank('1.0.0-rc.22')).toBeGreaterThan(rank('1.0.0-rc.9'));
+    expect(rank('1.0.0')).toBeGreaterThan(rank('1.0.0-rc.22'));
+    expect(rank('1.0.1-rc.1')).toBeGreaterThan(rank('1.0.0'));
+  });
+});

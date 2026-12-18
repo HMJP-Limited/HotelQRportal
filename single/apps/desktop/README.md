@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-Version 1.0.0-rc.20 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+Version 1.0.0-rc.21 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
 
 ## Finding help
 
@@ -46,7 +46,7 @@ The elevated installer creates a random 32-byte identifier on first install, sto
 
 Use the repository's Node and pnpm versions. Install the workspace with the frozen lockfile and build shared packages and the API first. On Linux, supply Python 3, NSIS 3 with MUI2, curl and MinGW-w64 x64 (set MINGW_CC to override x86_64-w64-mingw32-gcc-posix). From apps/desktop run `bash build.sh`. POS_CACHE overrides the download cache. OUT_DIR overrides release/. The Windows runtime is SHA-256 pinned. The package step installs build tools into a temporary directory, builds the renderer, embeds the archive digest and creates the all-users installer. For a signed build install osslsigncode and set HQR_SIGN_DIR to a protected absolute directory containing sign.crt, an encrypted sign.key and a private passfile. The build signs and verifies the device helper, application, uninstaller and installer. Omit the variable only for unsigned development packages. Never package the private key or passfile.
 
-The internal pilot certificate is self-signed. Compare the installer SHA-256 with the independently supplied release digest and verify the signature against the approved certificate before installation. Windows trust and timestamping must be addressed before general distribution. Do not disable host protections.
+RC21 uses a private code-signing authority and RFC 3161 timestamps. Read the [release and update instructions](updates/README.md) before building or distributing signed versions.
 
 For the desktop tests set POS_TEST_DIR to an empty test directory with the matching Linux Electron runtime in linux/. Stage the current renderer using `bash stage.sh "$POS_TEST_DIR/app"` after building. Use a disposable Linux session with an X display of at least 1366 × 768. Run `node --test vault.test.cjs access.test.cjs installer.test.cjs`, `node practice.test.cjs` and `node smoke.cjs`. Set ASAR to the extracted resources/app.asar for the latter two tests. The smoke case loads the public sign-in presentation, then replaces API responses with fixtures before form submission. The Practice test also checks the API block.
 
@@ -55,7 +55,7 @@ The database case qa.cjs is restricted to a disposable database named hqrpos on 
 ## Remaining release gates
 
 - Validate on the actual Windows computers, including install/uninstall, protected storage, single-instance lock, display scale, login methods, sounds, keyboard and touch, sleep, scanner, printers, drawer, power failure and network loss. Test each assigned role and close and reconcile whole shifts before rollout.
-- Establish trusted distribution and test upgrades and rollback outside active shifts. The build policy controls which versions can connect. Installation and updates are manual.
+- Establish trusted distribution and test upgrades and rollback outside active shifts. The build policy controls which versions can connect. Install once as an administrator. The service applies approved releases after the POS closes and safety checks pass.
 - Offline cash queueing is experimental. Use draft-only mode until conflict, stock, price and closed-shift recovery tests pass. No offline card, transfer verification, PMS posting or shared local kitchen service. Manual POS confirmation still requires a separately approved bank terminal slip.
 - Exercise external sign-in, provider redirects, room charges, financial recovery and kitchen routing on staging. Passkey and SSO sign-in use a one-time browser handoff. Test the Windows protocol association with the intended browser. Existing staff workspaces outside the till use their compact portal layouts.
 

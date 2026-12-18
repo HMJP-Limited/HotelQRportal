@@ -1,9 +1,11 @@
 import { dateWindow, localToday } from '../reports/report-calendar.js';
 import { applePush } from '../realtime/apple-push.js';
-import { releaseSchema, releases, checkVersion, type Release } from '../auth/staff-release.js';
+import { checkMobileUpdate, mobilePolicies, publication, readiness } from './mobile-updates.js';
+import { checkVersion } from '../auth/staff-release.js';
 import { firebase } from '../realtime/firebase.js';
 import { terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -68,12 +70,23 @@ export class MobileController {
     @Body(new ZodValidationPipe(Registration)) body: z.infer<typeof Registration>,
   ) {
     if (!actor.familyId || !actor.roles.length) throw new ForbiddenException();
-    const update = actor.propertyId
-      ? checkVersion(
-          (await releases(this.db, actor.propertyId)).find((v) => v.platform === body.platform),
-          body.version,
-        )
+    const policy = actor.propertyId
+      ? (await mobilePolicies(this.db, actor.propertyId)).find((v) => v.platform === body.platform)
       : undefined;
+    // Keep minimum-version enforcement on legacy clients. Only the scoped check-in
+    // may disclose optional offers once a managed rollout is configured.
+    const available =
+      policy &&
+      checkVersion(
+        {
+          platform: policy.platform,
+          latest: policy.latest,
+          minimum: policy.minimum,
+          url: policy.url,
+        },
+        body.version,
+      );
+    const update = policy?.rollout ? undefined : available;
     const familyId = actor.familyId;
     const token =
       body.platform === 'android' && body.fcmToken && firebase()
@@ -125,6 +138,13 @@ export class MobileController {
     return { notifications: !!token, update };
   }
 
+  @Post('update')
+  checkUpdate(
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(readiness)) body: z.infer<typeof readiness>,
+  ) {
+    return checkMobileUpdate(this.db, actor, body);
+  }
   @Get('activity/:outletId')
   async activity(
     @CurrentUser() actor: StaffUserData,
@@ -318,7 +338,21 @@ export class MobileAdminController {
   ) {
     await this.scope(actor, propertyId);
     return {
-      releases: await releases(this.db, propertyId),
+      releases: await mobilePolicies(this.db, propertyId),
+      history: await this.db.auditLog.findMany({
+        where: { propertyId, action: 'mobile.release' },
+        select: { createdAt: true, after: true },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+      }),
+      devices: await this.db
+        .$queryRaw`SELECT d.id,d.platform,d.status AS approval, u.version,u.status,u.target,u."seenAt" FROM staff_devices d LEFT JOIN staff_update_status u ON u."deviceId"=d.id WHERE d."propertyId"=${propertyId} AND d.platform IN ('android','ios') ORDER BY d."seenAt" DESC`,
+      timeZone: (
+        await this.db.property.findUniqueOrThrow({
+          where: { id: propertyId },
+          select: { timeZone: true },
+        })
+      ).timeZone,
       failures: await this.db.auditLog.findMany({
         where: { propertyId, action: 'mobile.failure' },
         select: { createdAt: true, after: true },
@@ -332,7 +366,7 @@ export class MobileAdminController {
     @CurrentUser() actor: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Headers('x-step-up-token') step: string,
-    @Body(new ZodValidationPipe(releaseSchema)) v: Release,
+    @Body(new ZodValidationPipe(publication)) v: z.infer<typeof publication>,
   ) {
     await this.scope(actor, propertyId);
     if (!this.auth.verifyStepUp(step, actor.id))
@@ -340,7 +374,16 @@ export class MobileAdminController {
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to manage updates.' },
       });
     return this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`INSERT INTO "staff_releases" ("propertyId","platform","minimum","latest","url") VALUES (${propertyId},${v.platform},${v.minimum},${v.latest},${v.url}) ON CONFLICT ("propertyId","platform") DO UPDATE SET "minimum"=EXCLUDED."minimum","latest"=EXCLUDED."latest","url"=EXCLUDED."url"`;
+      const ids = v.rollout?.devices ?? [];
+      if (
+        ids.length &&
+        (await tx.staffDevice.count({
+          where: { propertyId, platform: v.platform, status: 'approved', id: { in: ids } },
+        })) !== ids.length
+      )
+        throw new BadRequestException('Select approved devices from this hotel and platform.');
+      const rollout = v.rollout ? JSON.stringify(v.rollout) : null;
+      await tx.$executeRaw`INSERT INTO "staff_releases" ("propertyId","platform","minimum","latest","url",rollout) VALUES (${propertyId},${v.platform},${v.minimum},${v.latest},${v.url},${rollout}::jsonb) ON CONFLICT ("propertyId","platform") DO UPDATE SET "minimum"=EXCLUDED."minimum","latest"=EXCLUDED."latest","url"=EXCLUDED."url",rollout=COALESCE(EXCLUDED.rollout, staff_releases.rollout)`;
       await tx.auditLog.create({
         data: {
           actorId: actor.id,

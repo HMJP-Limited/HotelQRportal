@@ -15,14 +15,31 @@ trap 'rm -rf "$tmp"' EXIT
 version=$(node -p "require('./package.json').version")
 bash stage.sh "$tmp/app"
 node icon.cjs "$tmp/hotel.ico"
+if [[ -n "${HQR_SIGN_DIR:-}" ]];then
+  : "${HQR_TIMESTAMP_URL:?RFC 3161 timestamp required}"
+  node updates/compile.cjs "$tmp/UpdateService.cs"
+  # Target Windows Framework explicitly. Mono implementation assemblies can
+  # expose overloads which do not exist on the till.
+  refs=()
+  for name in mscorlib System System.Core System.Xml System.ServiceProcess System.Security System.Runtime.Serialization; do
+    refs+=("-r:${HQR_NET48_REFS:?Windows .NET Framework 4.8 reference directory required}/$name.dll")
+  done
+  "${MCS:-mcs}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs"
+  cp updates/install.nsh "$tmp/"
+fi
 cp windows.mjs installer.nsi sign.sh terminal-id.c "$tmp/"
 cd "$tmp"
 python3 -m zipfile -e "$zip" win
 npm install --ignore-scripts --no-audit --no-fund @electron/asar@4.3.4 @electron/fuses@2.1.3 resedit@3.1.1
+if [[ -n "${HQR_PILOT_SEQUENCE:-}" ]]; then
+ node -e "const fs=require('fs');const p=require('./app/package.json');if(!/^[1-9][0-9]{0,3}$/.test(process.env.HQR_PILOT_SEQUENCE))throw Error();p.version='1.0.0-rc.'+process.env.HQR_PILOT_SEQUENCE;fs.writeFileSync('app/package.json',JSON.stringify(p))"
+ version=$(node -p "require('./app/package.json').version")
+fi
 node windows.mjs
 "${MINGW_CC:-x86_64-w64-mingw32-gcc-posix}" -Os -Wall -Wextra -Werror -s -o win/resources/HotelQRDevice.exe terminal-id.c -lcrypt32 -lbcrypt -ladvapi32
 options=()
 if [[ -n "${HQR_SIGN_DIR:-}" ]]; then
+  bash sign.sh HotelQRUpdates.exe
   bash sign.sh win/resources/HotelQRDevice.exe
   bash sign.sh "win/HotelQR POS.exe"
   options+=(-DHQR_SIGN)
@@ -35,6 +52,7 @@ Path('files.nsh').write_text(''.join('Delete "$INSTDIR\\'+str(f.relative_to('win
 PY
 makensis -V3 "-DHQR_VERSION=$version" "${options[@]}" installer.nsi
 if [[ -n "${HQR_SIGN_DIR:-}" ]]; then bash sign.sh HotelQR-POS-*.exe; fi
+sha256sum 'win/HotelQR POS.exe' win/resources/app.asar win/resources/HotelQRDevice.exe HotelQRUpdates.exe >"$out/payload.sha256" 2>/dev/null || test -z "${HQR_SIGN_DIR:-}"
 cp HotelQR-POS-*.exe "$out/"
 cd "$out"
 sha256sum HotelQR-POS-*.exe >SHA256SUMS.txt

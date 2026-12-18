@@ -12,11 +12,13 @@ import { toneFor, playTone } from './tones';
 import * as push from './push';
 import * as Store from 'expo-secure-store';
 
-import { AppState, Platform, Alert, Linking } from 'react-native';
+import { appVersion, useUpdates } from './updates';
+import { AppState, Platform } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
 export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
+  const updates = useUpdates(client, online);
   const key = 'alerts.' + client.user.id;
   const [on, set] = useState(() => Store.getItem(key) === 'yes');
   const [remote, pushed] = useState(false);
@@ -107,7 +109,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         if (!valid || client.closed) return;
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
-          version: '1.0.8',
+          version: appVersion,
           ...(Platform.OS === 'ios'
             ? fcmToken
               ? { apnsToken: fcmToken }
@@ -117,24 +119,6 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         });
         if (!valid || client.closed) return;
         Store.setItem('last.failure', '');
-        const update = result.update;
-        if (
-          update?.url?.startsWith('https://') &&
-          Store.getItem('release.notice') !== update.latest
-        ) {
-          Store.setItem('release.notice', update.latest);
-          Alert.alert('HotelQR Staff ' + update.latest, 'A new version is available.', [
-            { text: 'Later' },
-            {
-              text: 'Update',
-              onPress: () => {
-                void Linking.openURL(update.url).catch(() =>
-                  Alert.alert('Open the hotel update page'),
-                );
-              },
-            },
-          ]);
-        }
         const registered = !!fcmToken && !!result.notifications;
         push.enable(registered);
         pushed(registered);
@@ -324,6 +308,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     runner.current();
   }, [tick, scopeKey, online, client]);
   return {
+    updates,
     on,
     remote,
     toggle,

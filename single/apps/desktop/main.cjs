@@ -27,6 +27,7 @@ if (shared) {
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
 }
+const updateHome = path.join(path.dirname(path.dirname(process.execPath)), 'HotelQR Updates');
 const access = terminalAccess(practice);
 const transfer = browserTransfer();
 const bundle = path.join(__dirname, 'renderer');
@@ -164,7 +165,13 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     const at = Date.now();
     const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
-      "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ')',
+      "window.renderReceipt('" +
+        data.toString('base64') +
+        "'," +
+        JSON.stringify(stamp) +
+        ',' +
+        save +
+        ')',
     );
     const verifyOperator = () => {
       if (job.isDestroyed() || access.operator() !== operator)
@@ -208,7 +215,9 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     record('check output');
     await submitJob(job.webContents, options);
     record('submitted');
-    return previous?'Submitted to Windows as a reprint. Check printed output.':'Submitted to Windows. Check printed output.';
+    return previous
+      ? 'Submitted to Windows as a reprint. Check printed output.'
+      : 'Submitted to Windows. Check printed output.';
   } finally {
     printWindow = undefined;
     job?.destroy();
@@ -232,6 +241,7 @@ async function start() {
     path.join(folder, 'journal.sqlite'),
     Buffer.from(safeStorage.decryptString(fs.readFileSync(file)), 'hex'),
   );
+  if (shared) store = require('./guard.cjs').guardedVault(store, folder);
   const ses = session.defaultSession;
   if (practice)
     ses.webRequest.onBeforeRequest((details, done) => done({ cancel: /^wss?:/.test(details.url) }));
@@ -371,6 +381,32 @@ async function start() {
       );
       await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
       await win.loadURL(origin + '/login');
+      if (shared) {
+        let last = 0;
+        const remind = () => {
+          try {
+            const version = fs.readFileSync(path.join(updateHome, 'pending.txt'), 'utf8').trim();
+            if (
+              !/^[0-9.]+(-rc[.][0-9]+)?$/.test(version) ||
+              version === app.getVersion() ||
+              Date.now() - last < 900000
+            )
+              return;
+            last = Date.now();
+            const { Notification } = require('electron');
+            if (Notification.isSupported())
+              new Notification({
+                title: 'HotelQR POS update ready',
+                body:
+                  'Version ' +
+                  version +
+                  ' will install after you finish your shift, sync pending work and close POS.',
+              }).show();
+          } catch {}
+        };
+        setInterval(remind, 60000).unref();
+        remind();
+      }
       wc.navigationHistory.clear();
       win.show();
     } catch {
@@ -582,7 +618,10 @@ async function start() {
   });
   await win.loadURL(origin + '/login');
 }
-if (!app.requestSingleInstanceLock()) app.quit();
+if (shared && fs.existsSync(path.join(updateHome, 'applying'))) {
+  dialog.showErrorBox('HotelQR update', 'An update is in progress. Please reopen POS in a moment.');
+  app.quit();
+} else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event, argv) => {
     for (const arg of argv) if (transfer.complete(arg)) break;

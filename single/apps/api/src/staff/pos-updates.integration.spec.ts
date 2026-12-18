@@ -1,0 +1,123 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { PrismaClient } from '@prisma/client';
+import { expect, it } from 'vitest';
+import { UpdateAdmin, UpdateClient } from './pos-updates.controller.js';
+import { digest } from '../auth/mobile-device.js';
+import { defaults } from './pos-release.js';
+import type { AuthService } from '../auth/auth.service.js';
+it.runIf(process.env.POS_FIXTURE)(
+  'restricts assignments to approved devices and owners, respects shifts, pauses, rollback and status validation',
+  async () => {
+    const db = new PrismaClient();
+    const admin = new UpdateAdmin(db, {
+      verifyStepUp: (s: string) => s === 'valid',
+    } as AuthService);
+    const client = new UpdateClient(db);
+    const p = randomUUID(),
+      o = randomUUID(),
+      id = randomUUID(),
+      other = randomUUID(),
+      token = randomBytes(32).toString('base64url');
+    const actor = {
+      id: randomUUID(),
+      email: 'pilot@example.invalid',
+      name: 'QA',
+      propertyId: p,
+      roles: [{ role: 'group_admin', propertyId: p }],
+    };
+    const check = (v: string, status = 'check', job = '') =>
+      client.check('Device ' + token, { version: v, status, job });
+    const action = (body: unknown) => admin.change(actor, p, 'valid', body);
+    const a = '1.0.0-rc.21',
+      b = '1.0.0-rc.22';
+    try {
+      await db.property.create({ data: { id: p, name: 'POS test ' + p } });
+      await db.outlet.create({
+        data: { id: o, propertyId: p, nameI18n: { en: 'Pilot' }, type: 'restaurant' },
+      });
+      const terminal = {
+        name: 'QA',
+        outletId: o,
+        printer: '',
+        cash: false,
+        start: '',
+        channel: 'pilot',
+      };
+      await db.staffDevice.create({
+        data: {
+          id,
+          lastUser: actor.id,
+          propertyId: p,
+          status: 'approved',
+          platform: 'windows',
+          terminal,
+          digest: digest(token),
+        },
+      });
+      for (const v of [a, b]) {
+        const payload = readFileSync(
+          process.env.POS_FIXTURE + '/' + v.slice(-2) + '/release.json',
+          'utf8',
+        );
+        await db.$executeRaw`INSERT INTO pos_releases VALUES (${v},${payload}::jsonb,${p})`;
+      }
+      await expect(client.check('', {})).rejects.toThrow();
+      await expect(admin.read(actor, other)).rejects.toThrow();
+      await expect(admin.read({ ...actor, roles: [] }, p)).rejects.toThrow();
+      await expect(admin.change(actor, p, '', {})).rejects.toThrow();
+      expect(await check(a)).toMatchObject({ seconds: 1800 });
+      expect((await admin.read(actor, p)).releases.length).toBe(2);
+      const assign = { action: 'assign', devices: [id], target: b, immediate: true };
+      await expect(action({ ...assign, devices: [other] })).rejects.toThrow();
+      await action(assign);
+      const plan = await check(a);
+      expect(plan).toMatchObject({ ready: true });
+      const job = 'job' in plan ? plan.job! : '';
+      await action({ action: 'pause', id });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'resume', id });
+      await action({ action: 'policy', policy: { ...defaults, enabled: false } });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'policy', policy: defaults });
+      await db.user.create({
+        data: {
+          id: actor.id,
+          name: 'Test',
+          email: actor.id + '@example.invalid',
+          propertyId: p,
+          passwordHash: 'disabled',
+        },
+      });
+      const day = await db.businessDay.create({
+        data: {
+          propertyId: p,
+          outletId: o,
+          openedBy: actor.id,
+          businessDate: new Date(),
+          openingFloatMinor: 0,
+        },
+      });
+      const shift = await db.tillShift.create({
+        data: { businessDayId: day.id, cashierId: actor.id, openingMinor: 0, registerName: 'Test' },
+      });
+      expect(await check(a, 'staged', job)).toMatchObject({ ready: false });
+      await db.tillShift.delete({ where: { id: shift.id } });
+      await db.businessDay.delete({ where: { id: day.id } });
+      expect(await check(a, 'installing', job)).toMatchObject({ ready: true });
+      await expect(check(a, 'installed', job)).rejects.toThrow();
+      await check(b, 'installed', job);
+      await action({ action: 'rollback', id });
+      expect(await check(b)).toMatchObject({ ready: true, rollback: true });
+      await db.staffDevice.update({ where: { id }, data: { status: 'blocked' } });
+      await expect(check(b)).rejects.toThrow();
+    } finally {
+      await db.tillShift.deleteMany({ where: { cashierId: actor.id } });
+      await db.businessDay.deleteMany({ where: { propertyId: p } });
+      await db.user.deleteMany({ where: { propertyId: p } });
+      await db.outlet.deleteMany({ where: { id: o } });
+      await db.property.deleteMany({ where: { id: p } });
+      await db.$disconnect();
+    }
+  },
+);

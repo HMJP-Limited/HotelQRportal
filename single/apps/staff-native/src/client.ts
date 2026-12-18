@@ -1,3 +1,4 @@
+import { appVersion } from './updates';
 import { Alert } from 'react-native';
 import {
   kinds,
@@ -61,7 +62,8 @@ export async function send(
       method,
       credentials: 'include',
       headers: {
-        'User-Agent': 'HotelQRStaff/1.0.8 ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
+        'User-Agent':
+          'HotelQRStaff/' + appVersion + ' ' + (Platform.OS === 'android' ? 'Android' : 'iOS'),
         ...(key ? { 'Idempotency-Key': key } : {}),
         ...(proof ? { 'x-step-up-token': proof } : {}),
         ...(token ? { Authorization: 'Bearer ' + token } : {}),
@@ -527,6 +529,24 @@ export class Client {
       // Collection already succeeded. Never retry a payment on a printer error.
       return 'Payment recorded. Check paper before reprinting ' + number + '.';
     }
+  }
+  // Check all local profiles without disclosing any other operator's records.
+  updateHolds() {
+    const has = (sql: string) => !!store.getFirstSync(sql);
+    return {
+      pending:
+        this.syncing ||
+        has('SELECT 1 FROM jobs LIMIT 1') ||
+        has(
+          `SELECT 1 FROM records WHERE ref='placing' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*'
+       OR ref GLOB 'manual:*' OR ref GLOB 'cash:*' OR ref GLOB 'split:*' OR ref GLOB 'correction:*'
+       OR ref GLOB 'checkout:*' OR ref GLOB 'pending-card:*' OR ref GLOB 'terminal:*' LIMIT 1`,
+        ),
+      printing:
+        this.printing ||
+        this.reporting.size > 0 ||
+        has("SELECT 1 FROM records WHERE ref='print-results' AND payload <> '[]' LIMIT 1"),
+    };
   }
   private printing = false;
   history(o: Outlet): Job[] {

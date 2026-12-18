@@ -66,6 +66,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+it('protects unresolved work across users and outlets until a mobile update is safe', () => {
+  const prior = client('earlier');
+  const current = client('next');
+  for (const key of [
+    'placing',
+    'delivery:job',
+    'kds:ticket',
+    'cash:order',
+    'split:check',
+    'manual:transfer',
+    'checkout:bill',
+    'pending-card:bill',
+    'terminal:bill',
+    'correction:void',
+  ]) {
+    expect(current.updateHolds().pending).toBe(false);
+    prior.save(other, key, {});
+    expect(current.updateHolds().pending).toBe(true);
+    prior.save(other, key);
+    expect(current.updateHolds().pending).toBe(false);
+  }
+  prior.save(other, 'print-results', [{ job: 'proof' }]);
+  expect(current.updateHolds().printing).toBe(true);
+  prior.save(other, 'print-results', []);
+  expect(current.updateHolds().printing).toBe(false);
+});
+
 describe('Local recovery and replay', () => {
   it('restores drafts only to the same staff member and outlet, then clears on confirmation', () => {
     const c = client();

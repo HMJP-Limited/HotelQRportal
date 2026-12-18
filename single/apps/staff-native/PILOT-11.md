@@ -1,6 +1,16 @@
 # HotelQR Staff · Pilot 11
 
-Android 1.0.8 (9) targets the Desktop RC20 workflows. Install over the previous native pilot. The separately packaged staff web application is a different product. Keep the existing app installed to preserve local orders and printer preferences.
+Android 1.0.9 (10) targets the Desktop RC21 workflows. Install over the previous native pilot. The separately packaged staff web application is a different product. Keep the existing app installed to preserve local orders and printer preferences.
+
+## Managed updates
+
+Apply the POS and mobile rollout migrations and deploy the API before publishing the QR Admin controls. Install 1.0.9 on pilot devices before assigning staged updates. Earlier versions do not support the managed rollout check. A required minimum version applies across the platform, including paused and unassigned devices. Keep the minimum at the supported baseline during a pilot.
+
+In QR Admin, open **Software & Devices → Mobile Updates**. Select a platform, approved devices, the hotel-local window and the check interval. Use a stable HTTPS address for the signed package or store listing. Confirm the settings with owner MFA. Check device status and policy history before widening the rollout.
+
+The unlocked app checks while in the foreground. Staff can check again from their profile. Finish pending transactions, sync offline work, confirm prints and close cashier shifts first. Opening an offer rechecks the policy before handing installation to the operating system. Keep the original application ID and signing identity.
+
+Pause offers to stop a rollout. Restoring a previous policy changes future offers only. To revert installed software, publish the corrected code with a higher build number. Windows POS uses the separate RC21 update service and its own signed packages.
 
 ## Before the first shift
 

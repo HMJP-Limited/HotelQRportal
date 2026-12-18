@@ -4,7 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 const version = z.string().regex(/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/);
 const rank = (v: string) =>
   version.safeParse(v).success ? v.split('.').reduce((n, i) => n * 10000 + Number(i), 0) : -1;
-export const releaseSchema = z
+export const releaseFields = z
   .object({
     platform: z.enum(['android', 'ios']),
     minimum: version,
@@ -33,8 +33,10 @@ export const releaseSchema = z
         }
       }),
   })
-  .strict()
-  .refine((v) => rank(v.minimum) <= rank(v.latest));
+  .strict();
+export const orderedVersions = (v: { minimum: string; latest: string }) =>
+  rank(v.minimum) <= rank(v.latest);
+export const releaseSchema = releaseFields.refine(orderedVersions);
 export type Release = z.infer<typeof releaseSchema>;
 export async function releases(db: Pick<PrismaClient, '$queryRaw'>, property: string) {
   return db.$queryRaw<

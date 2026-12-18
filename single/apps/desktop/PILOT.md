@@ -1,4 +1,4 @@
-# HotelQR POS 1.0.0-rc.5 · Windows x64 test guide
+# HotelQR POS 1.0.0-rc.21 · Windows x64 test guide
 
 **HotelQR POS opens staff sign-in.** After authentication, orders and payments are live. Use an authorized pilot outlet for transactions. Cashier testing requires an approved terminal and the cashier role.
 
@@ -7,8 +7,8 @@
 The installer requires a Windows administrator. Daily operators use standard Windows accounts. Registration is shared across this computer's Windows profiles for the same hotel. Every operator must sign in to HotelQR individually. Keep the Windows machine under hotel control.
 
 1. Reconcile held and queued orders, print jobs and the drawer. Sign out and close POS in every Windows session. For an RC4 migration, uninstall old per-user copies from their original Windows accounts and unpin old shortcuts. Preserve their encrypted profiles for recovery. Local drafts and pending work are not migrated. Retire the corresponding old terminal approvals in QR Admin.
-2. Compare the downloaded installer with the release SHA-256. The internal signing certificate is self-signed. Its SHA-256 fingerprint is 80E233B8698EC73F51C18EED9A9115BE42C4B5231AF27DC4E7D7D3722ECBBA31. Have hotel IT confirm the publisher and signature under its software policy. Stop if Windows blocks installation or the signature or digest differs. Keep security controls enabled.
-3. Run **HotelQR-POS-1.0.0-rc.5-AllUsers-x64.exe** with administrator approval. Choose Finish. The installer does not launch a cashier session as administrator. On each profile use **HotelQR POS** from Start or the desktop. The common executable is `C:\Program Files\HotelQR POS\HotelQR POS.exe`.
+2. Check the setup ZIP against the SHA-256 digest provided separately. Ask hotel IT to approve the [certificate chain](updates/README.md). Extract the entire ZIP locally.
+3. Right-click **Install-HotelQR.cmd** and select **Run as administrator**. Confirm trust and finish setup. The installer does not launch a cashier session as administrator. On each profile use **HotelQR POS** from Start or the desktop. The common executable is `C:\Program Files\HotelQR POS\HotelQR POS.exe`.
 4. Sign in with an authorized staff account. Match the new computer code in [QR Admin → POS Terminals](https://qr-admin.ternopildew.ltd.ng/access/terminals), directly below Staff Management. Choose the correct property, terminal name, outlet and **Pilot and stable**. Use **Automatic** for mixed roles. Confirm with owner MFA. This is a new registration even if RC4 was already approved.
 5. Sign in again. Reconcile and sign out before changing operators. If the till is outlet-restricted, every assignment on the staff account must match that outlet. Keep offline cash queueing off during the pilot.
 
@@ -17,7 +17,7 @@ The installer requires a Windows administrator. Daily operators use standard Win
 - In a second standard Windows profile, launch the same Program Files app. It should request fresh staff credentials. Use another authorized staff account for the same property and outlet. Verify access with the original approval, the correct role-specific workspace, no other operator's history and no duplicate terminal in QR Admin.
 - If a different code appears, check the executable path, Windows profile shortcuts and selected property. Stop and investigate before approving a second device. Install any printer queue under the same name for all operators.
 - On a test property, block the terminal and confirm every active profile loses access. Verify a different computer requires its own approval. Never clone an already registered installation into a deployment image.
-- For future in-place updates, close the app in every session and run the new all-users installer directly. Uninstalling removes the computer registration. Reinstallation or reimaging requires fresh approval. Revoke the old registration before disposal.
+- For future in-place updates, have the owner approve the release in Software Updates. Close POS in every session after reconciliation and leave Windows on. Uninstalling removes the computer registration. Reinstallation or reimaging requires fresh approval. Revoke the old registration before disposal.
 
 ## Acceptance checks
 
@@ -34,7 +34,7 @@ The installer requires a Windows administrator. Daily operators use standard Win
 
 ## Rollout decision
 
-Keep this build in the pilot channel until Windows installation and upgrade, the actual identity provider, hardware, a complete shift, and rollback have all passed. Distribute a trusted, timestamped release through hotel IT before broad deployment. Updates are manual. Mobile background push, biometric app unlock and direct Android USB or Bluetooth drivers are platform-specific. Windows uses the running application's alerts, Windows lock and sign-in, and installed Windows printer queues.
+Keep this build in the pilot channel until Windows installation and upgrade, the actual identity provider, hardware, a complete shift, and rollback have all passed. Distribute a trusted, timestamped release through hotel IT before broad deployment. Use Software Updates to monitor installations and request rollback. Mobile background push, biometric app unlock and direct Android USB or Bluetooth drivers are platform-specific. Windows uses the running application's alerts, Windows lock and sign-in, and installed Windows printer queues.
 
 If a check fails, stop new transactions, reconcile pending work and block the affected terminal in QR Admin. Return to the approved staff portal. Preserve the local profile for recovery. Record the version, time and failed step without including passwords, payment references or guest details.
 
