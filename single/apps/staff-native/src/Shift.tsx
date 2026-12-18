@@ -1,3 +1,4 @@
+import { tint } from './theme';
 import { MyWork } from './MyWork';
 import { Tools } from './PrintCentre';
 import React from 'react';
@@ -42,7 +43,7 @@ export function Shift() {
       <View style={[s.card, { backgroundColor: '#123d34', borderWidth: 0, gap: 14, padding: 19 }]}>
         <View style={s.row}>
           <Text style={[s.cap, s.fill, { color: '#f4daa0' }]}>{t('My shift')}</Text>
-          <Text style={[s.small, { color: '#e4efe8' }]}>
+          <Text style={[s.small, { color: tint('#e4efe8') }]}>
             {new Date().toLocaleDateString(locale === 'pcm' ? 'en-NG' : locale, {
               weekday: 'short',
               day: 'numeric',
@@ -61,7 +62,7 @@ export function Shift() {
         {next && (
           <Pressable
             accessibilityRole="button"
-            style={[s.row, { backgroundColor: '#e9d39f', padding: 13, borderRadius: 14 }]}
+            style={[s.row, { backgroundColor: tint('#e9d39f'), padding: 13, borderRadius: 14 }]}
             onPress={() => go(next.to)}
           >
             <Text style={[s.text, s.fill, { fontFamily: 'Bold' }]}>{t(next.label)}</Text>
@@ -96,14 +97,18 @@ export function Shift() {
         <Pressable
           accessibilityRole="button"
           onPress={showAlerts}
-          style={[s.card, s.fill, { backgroundColor: '#e9e4fa' }]}
+          style={[s.card, s.fill, { backgroundColor: tint('#e9e4fa') }]}
         >
           <Bell color="#57497b" size={20} />
           <Text style={s.title}>{unread}</Text>
           <Text style={s.small}>{t('Unread alerts')}</Text>
         </Pressable>
         <View
-          style={[s.card, s.fill, { backgroundColor: failures || !online ? '#fae3d6' : '#deefe7' }]}
+          style={[
+            s.card,
+            s.fill,
+            { backgroundColor: failures || !online ? tint('#fae3d6') : tint('#deefe7') },
+          ]}
         >
           {online ? <CloudCheck color={green} size={21} /> : <CloudOff color={red} size={21} />}
           <Text style={s.title}>{pending.length}</Text>

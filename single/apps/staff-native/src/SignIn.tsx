@@ -1,3 +1,4 @@
+import { tint, surface } from './theme';
 import { Practice } from './Guide';
 import { nativeKeys, ceremony } from './passkey';
 import { Activation } from './Access';
@@ -363,7 +364,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                         style={{
                           padding: 4,
                           borderRadius: 16,
-                          backgroundColor: '#e8e7dc',
+                          backgroundColor: tint('#e8e7dc'),
                           flexDirection: 'row',
                         }}
                       >
@@ -379,7 +380,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                                 borderRadius: 13,
                                 minHeight: 42,
                                 justifyContent: 'center',
-                                backgroundColor: b === badge ? '#fffdf8' : 'transparent',
+                                backgroundColor: b === badge ? surface : 'transparent',
                                 elevation: b === badge ? 1 : 0,
                                 gap: 7,
                               },

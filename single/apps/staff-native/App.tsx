@@ -1,3 +1,7 @@
+import { tint, surface, night } from './src/theme';
+import { Control } from './src/Control';
+import { History } from './src/MyWork';
+import { NativeModules, DeviceEventEmitter, useWindowDimensions } from 'react-native';
 import { feedback } from './src/feedback';
 import { Page } from './src/Pages';
 import { Shift } from './src/Shift';
@@ -106,8 +110,8 @@ function Home({ directory = false }: { directory?: boolean }) {
           <Shift />
           <View style={[s.row, { alignItems: 'stretch' }]}>
             {[
-              { feed: kitchen, path: '/kds', label: 'Kitchen tickets', bg: '#e0eee2' },
-              { feed: delivery, path: '/runner', label: 'Delivery queue', bg: '#faedd1' },
+              { feed: kitchen, path: '/kds', label: 'Kitchen tickets', bg: tint('#e0eee2') },
+              { feed: delivery, path: '/runner', label: 'Delivery queue', bg: tint('#faedd1') },
             ].map(
               ({ feed, path, label, bg }) =>
                 feed.data && (
@@ -144,7 +148,7 @@ function Home({ directory = false }: { directory?: boolean }) {
                   onPress={() => go(p.to)}
                   accessibilityRole="button"
                 >
-                  <View style={{ padding: 11, backgroundColor: '#eaf1eb', borderRadius: 13 }}>
+                  <View style={{ padding: 11, backgroundColor: tint('#eaf1eb'), borderRadius: 13 }}>
                     <Icon color={green} size={20} />
                   </View>
                   <View style={s.fill}>
@@ -356,6 +360,29 @@ function Portal({ client: c }: { client: Client }) {
     });
     return () => sub.remove();
   });
+  const { width: screenWidth } = useWindowDimensions();
+  const awake = !!o && !!c.read(o, 'awake');
+  useEffect(() => {
+    NativeModules.HotelPrinter?.workstation?.(!locked, awake);
+    return () => NativeModules.HotelPrinter?.workstation?.(false, false);
+  }, [locked, awake]);
+  useEffect(() => {
+    if (locked || modal || !o) return;
+    const sub = DeviceEventEmitter.addListener('staffShortcut', (key: number) => {
+      const routes: Record<number, string> = {
+        3: '/assisted-orders',
+        4: '/assisted-orders/table-checks',
+        6: '/assisted-orders/cashier',
+      };
+      const to = routes[key];
+      if (to && access.pages.some((p) => p.to === to)) go(to);
+      if (key === 10) go('/more');
+      if (key === 8 && path === '/assisted-orders') basket.open?.();
+      if ((key === 7 || key === 9) && access.pages.some((p) => p.to === '/assisted-orders'))
+        open(key === 7 ? 'history' : 'arrivals');
+    });
+    return () => sub.remove();
+  });
   if (!o) return <Button title="Access changed · Sign out" onPress={() => c.close()} />;
   const extra: Record<string, string> = {};
   if (access.has('manager', 'property_admin')) extra['/handover'] = 'Service handover';
@@ -445,16 +472,16 @@ function Portal({ client: c }: { client: Client }) {
             </Page>
           )}
         </View>
-        {current === '/assisted-orders' && basket.open && (
+        {current === '/assisted-orders' && screenWidth < 880 && basket.open && (
           <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
             <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
           </View>
         )}
         <View
           style={{
-            backgroundColor: '#fffdf8',
+            backgroundColor: surface,
             borderTopWidth: 1,
-            borderColor: '#e6e3d8',
+            borderColor: tint('#e6e3d8'),
             paddingHorizontal: 10,
             paddingVertical: 8,
           }}
@@ -494,18 +521,14 @@ function Portal({ client: c }: { client: Client }) {
                     backgroundColor: active ? gold : 'transparent',
                   }}
                 >
-                  <Icon
-                    size={20}
-                    color={active ? ink : '#fffdf8'}
-                    strokeWidth={active ? 2 : 1.75}
-                  />
+                  <Icon size={20} color={active ? ink : surface} strokeWidth={active ? 2 : 1.75} />
                   <Text
                     adjustsFontSizeToFit
                     numberOfLines={1}
                     style={{
                       fontSize: 11,
                       fontFamily: active ? 'Bold' : 'Semi',
-                      color: active ? ink : '#fffdf8',
+                      color: active ? ink : surface,
                     }}
                   >
                     {t.label}
@@ -533,6 +556,12 @@ function Portal({ client: c }: { client: Client }) {
           </View>
         </View>
       </View>
+      {modal === 'sync' && !locked && <Control close={() => open('')} />}
+      {scanAllowed && ['history', 'arrivals'].includes(modal) && !locked && (
+        <Sheet title={modal === 'history' ? 'My orders' : 'Incoming'} close={() => open('')}>
+          <History incoming={modal === 'arrivals'} />
+        </Sheet>
+      )}
       {modal === 'alerts' && !locked && (
         <InboxSheet
           alerts={alerts}
@@ -619,8 +648,8 @@ function Portal({ client: c }: { client: Client }) {
                       width: '48.4%',
                       padding: 13,
                       gap: 9,
-                      borderColor: active ? green : '#e7e4d8',
-                      backgroundColor: active ? '#ebeee3' : '#fffdf8',
+                      borderColor: active ? green : tint('#e7e4d8'),
+                      backgroundColor: active ? tint('#ebeee3') : surface,
                     },
                   ]}
                 >
@@ -632,8 +661,8 @@ function Portal({ client: c }: { client: Client }) {
                         backgroundColor: active
                           ? green
                           : p.to.includes('table')
-                            ? '#f4ecda'
-                            : '#eaf0e7',
+                            ? tint('#f4ecda')
+                            : tint('#eaf0e7'),
                       }}
                     >
                       <Icon color={active ? 'white' : green} size={20} />
@@ -723,7 +752,7 @@ export default function App() {
     <ScreenGuard client={client}>
       <LanguageProvider>
         <SafeAreaProvider>
-          <StatusBar barStyle={client ? 'dark-content' : 'light-content'} />
+          <StatusBar barStyle={client && !night ? 'dark-content' : 'light-content'} />
           <SafeAreaView style={{ flex: 1, backgroundColor: client ? cream : '#0d312f' }}>
             {(loaded || error) &&
               (client ? (

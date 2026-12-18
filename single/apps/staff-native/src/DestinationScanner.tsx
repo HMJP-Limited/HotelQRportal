@@ -1,3 +1,4 @@
+import { tint } from './theme';
 import { feedback } from './feedback';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, StyleSheet, Text, View } from 'react-native';
@@ -92,7 +93,7 @@ export function DestinationScanner({
         <Text style={s.text}>{t('Reconnect to verify a hotel QR code')}</Text>
       ) : found ? (
         <View style={s.col}>
-          <View style={[s.card, { backgroundColor: '#edf4ed' }]}>
+          <View style={[s.card, { backgroundColor: tint('#edf4ed') }]}>
             <MapPin size={24} color={green} />
             <Text style={s.cap}>{name(found.outlet)}</Text>
             <Text style={s.title}>{t(found.label)}</Text>

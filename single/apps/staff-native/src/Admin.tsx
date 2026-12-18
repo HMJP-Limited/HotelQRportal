@@ -1,3 +1,5 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { Sheet } from './ui';
 import { nativeKeys, ceremony } from './passkey';
 import { matches } from './mobile';
 import React, { useState } from 'react';
@@ -617,6 +619,11 @@ function ProductActions({ item }: { item: any }) {
 
 function Catalogue({ path }: { path: string }) {
   const { o, access, client } = useWork();
+  const [permission, request] = useCameraPermissions();
+  const [scan, scanning] = useState(false),
+    [category, selectCategory] = useState(''),
+    [sort, sortBy] = useState('recent'),
+    [assignedTo, setOutlet] = useState('');
   const key = 'catalogue:' + path;
   const [saved] = useState(() => client.read(o, key) ?? {});
   const [filter, choose] = useState<string>(saved.filter ?? 'all');
@@ -636,6 +643,10 @@ function Catalogue({ path }: { path: string }) {
   const byId = new Map<string, any>(assigned.data?.map((r: any) => [r.menuItemId, r]));
   const rows = (data ?? []).filter(
     (r: any) =>
+      (!category || r.categoryId === category || r.category?.id === category) &&
+      (!assignedTo ||
+        r.catalogOutletIds?.includes(assignedTo) ||
+        r.outletMenuItems?.some((v: any) => v.outletId === assignedTo)) &&
       (bindings ? byId.has(r.id) : group === 'dishes' || productCatalogueGroup(r) === group) &&
       (filter === 'all' ||
         (filter === 'active'
@@ -650,6 +661,12 @@ function Catalogue({ path }: { path: string }) {
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
+  if (sort !== 'recent')
+    rows.sort((a: any, b: any) =>
+      sort === 'price'
+        ? (a.basePriceMinor ?? 0) - (b.basePriceMinor ?? 0)
+        : a.baseNameI18n.en.localeCompare(b.baseNameI18n.en) * (sort === 'asc' ? 1 : -1),
+    );
   const item = data?.find((r: any) => r.id === id);
   const binding = byId.get(id);
   const [history, show] = useState('');
@@ -875,6 +892,55 @@ function Catalogue({ path }: { path: string }) {
         }}
       />
       <Field label="Product search" value={q} onChangeText={search} />
+      <Button
+        light
+        title="Scan SKU"
+        onPress={async () => {
+          if (permission?.granted || (await request()).granted) scanning(true);
+          else throw Error('Allow camera access to scan products.');
+        }}
+      />
+      {scan && (
+        <Sheet title="Scan SKU" close={() => scanning(false)}>
+          <CameraView
+            style={{ height: 320 }}
+            barcodeScannerSettings={{
+              barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'],
+            }}
+            onBarcodeScanned={({ data: code }) => {
+              scanning(false);
+              search(code.slice(0, 100));
+              const match = rows.find((r: any) => r.sku === code);
+              if (match) {
+                pick(match.id);
+                if (match.stockTracked && access.propertyWide) show('stock');
+              }
+            }}
+          />
+        </Sheet>
+      )}
+      <Choice
+        label="Category"
+        value={category}
+        set={selectCategory}
+        items={[{ id: '', name: 'All categories' }, ...(categories.data ?? [])]}
+      />
+      {!bindings && (
+        <Choice
+          label="Outlet"
+          value={assignedTo}
+          set={setOutlet}
+          items={[
+            { id: '', name: 'All outlets' },
+            ...client.outlets.filter((x) => x.propertyId === o.propertyId),
+          ]}
+        />
+      )}
+      <Tabs
+        value={sort}
+        set={sortBy}
+        items={{ recent: 'Default', asc: 'A–Z', desc: 'Z–A', price: 'Price' }}
+      />
       {access.propertyWide && bulk ? (
         <Pricing rows={rows} close={() => pricing(false)} />
       ) : (

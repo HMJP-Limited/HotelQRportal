@@ -171,6 +171,9 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
     [selected, pick] = useState<Record<string, any>>({}),
     [limit, more] = useState(25);
   const outlets = client.outlets.filter((x) => x.propertyId === o.propertyId);
+  const [cells, setCells] = useState<Record<string, string>>({});
+  const cell = (item: any, id: string, price: string) =>
+    cells[item.id + ':' + id]?.trim() || price || amount;
   const changes = Object.values(selected);
   const describe = changes.flatMap(({ item, price }) =>
     outlets
@@ -186,7 +189,7 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
           ' → ' +
           (mode === 'default'
             ? 'default ' + (item.basePriceMinor == null ? 'missing' : item.basePriceMinor / 100)
-            : price || amount || 'missing')
+            : cell(item, x.id, price) || 'missing')
         );
       }),
   );
@@ -243,7 +246,7 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
                 outletId: id,
                 expectedRevision: binding(item, id).revision,
                 priceMode: mode,
-                ...(mode === 'default' ? {} : { priceMinor: minor(price || amount) }),
+                ...(mode === 'default' ? {} : { priceMinor: minor(cell(item, id, price)) }),
               })),
             };
           }),
@@ -262,6 +265,24 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
               pick(next);
             }}
           />
+          {mode === 'custom' &&
+            selected[r.id] &&
+            outlets
+              .filter((x) => chosen.includes(x.id) && productAssigned(r, x.id))
+              .map((x) => {
+                const key = r.id + ':' + x.id,
+                  b = binding(r, x.id);
+                return (
+                  <Field
+                    key={key}
+                    label={name(x) + ' · ' + money(b.priceMinor, b.currency)}
+                    keyboardType="decimal-pad"
+                    value={cells[key] ?? ''}
+                    placeholder={selected[r.id].price || amount || 'Enter price'}
+                    onChangeText={(v) => setCells({ ...cells, [key]: v })}
+                  />
+                );
+              })}
           {mode === 'custom' && selected[r.id] && (
             <Field
               label="Override common price"

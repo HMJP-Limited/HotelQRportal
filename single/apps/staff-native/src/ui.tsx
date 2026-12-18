@@ -1,3 +1,4 @@
+import { tint, surface } from './theme';
 import { useLanguage } from './locale';
 import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
 import {
@@ -17,13 +18,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { X, Check, ChevronDown, Printer, Share2 } from 'lucide-react-native';
 import { type Client, message, orders } from './client';
 import type { Outlet, scope } from './policy';
-export const green = '#2d624f',
-  ink = '#233c34',
-  muted = '#465e53',
-  cream = '#f4f1e8',
-  line = '#d5d9cd',
+import { night, primary, theme } from './theme';
+export const green = night ? '#9ae6c1' : primary,
+  ink = night ? '#f0f7f6' : '#233c34',
+  muted = night ? '#b8cdca' : '#465e53',
+  cream = night ? '#0c191e' : theme === 'ocean' ? tint('#edf4fa') : '#f4f1e8',
+  line = night ? '#41585c' : '#d5d9cd',
   gold = '#e6d39b',
-  red = '#a33628';
+  red = night ? '#ffb2a1' : '#a33628';
 export const s = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -36,7 +38,7 @@ export const s = StyleSheet.create({
   fill: { flex: 1, minWidth: 0 },
   card: {
     borderRadius: 18,
-    backgroundColor: '#fffdf8',
+    backgroundColor: surface,
     padding: 16,
     borderWidth: 1,
     borderColor: line,
@@ -55,7 +57,7 @@ export const s = StyleSheet.create({
   },
   input: {
     fontFamily: 'Semi',
-    backgroundColor: '#fffdf8',
+    backgroundColor: surface,
     borderColor: '#dcded3',
     borderWidth: 1,
     minHeight: 48,
@@ -118,9 +120,15 @@ export function Button({
       style={({ pressed }) => [
         s.btn,
         flex && { flexGrow: 1 },
-        small && { paddingHorizontal: 11, minHeight: 38, paddingVertical: 7 },
+        small && { paddingHorizontal: 11, minHeight: 44, paddingVertical: 7 },
         {
-          backgroundColor: light ? (danger ? '#faece9' : '#eaf1eb') : danger ? red : green,
+          backgroundColor: light
+            ? danger
+              ? tint('#faece9')
+              : tint('#eaf1eb')
+            : danger
+              ? '#a33628'
+              : primary,
           opacity: disabled ? 0.48 : pressed ? 0.72 : 1,
         },
       ]}
@@ -191,7 +199,7 @@ export function Sheet({
           edges={['bottom']}
           style={{
             direction: locale === 'ar' ? 'rtl' : 'ltr',
-            backgroundColor: '#fffdf8',
+            backgroundColor: surface,
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             maxHeight: '92%',

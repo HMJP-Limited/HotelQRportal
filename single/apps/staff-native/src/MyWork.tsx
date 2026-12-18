@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Field, Choice, Sheet, s, useWork, useFeed, money, pretty } from './ui';
+import { Tabs, Button, Field, Choice, Sheet, s, useWork, useFeed, money, pretty } from './ui';
 import { orders } from './client';
 import { useLanguage } from './locale';
 
@@ -123,7 +123,7 @@ function Activity() {
   );
 }
 
-function History({ incoming }: { incoming: boolean }) {
+export function History({ incoming }: { incoming: boolean }) {
   const { t } = useLanguage();
   const { o, client, online, refresh, access, go } = useWork();
   const [query, search] = useState(''),
@@ -138,6 +138,8 @@ function History({ incoming }: { incoming: boolean }) {
     }, 300);
     return () => clearTimeout(timer);
   }, [input]);
+  const [group, change] = useState('new');
+  const [feedback, report] = useState('');
   const url = inbox(o.propertyId, o.id);
   const value = day === 'date' ? date : day;
   const valid = day !== 'date' || /^\d{4}-\d{2}-\d{2}$/.test(date);
@@ -157,11 +159,48 @@ function History({ incoming }: { incoming: boolean }) {
           '&day=' +
           value
         : '',
-    15000,
+    incoming ? 8000 : 15000,
   );
-  const rows = incoming ? data?.filter((row: any) => row.outletId === o.id) : data?.orders;
+  const arrivals = (incoming ? (data ?? []) : []).filter((row: any) => row.outletId === o.id);
+  const unread = arrivals.filter((r: any) => !r.seen).length;
+  const rows = incoming
+    ? arrivals.filter(
+        (r: any) =>
+          !!r.seen === (group === 'seen') &&
+          [r.number, r.room, r.table, o.nameI18n.en, ...r.items.map((i: any) => i.name)]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      )
+    : data?.orders;
   return (
     <>
+      {incoming && (
+        <>
+          <Tabs
+            value={group}
+            set={(v) => {
+              change(v);
+              edit('');
+              search('');
+            }}
+            items={{
+              new: t('New') + ' · ' + unread,
+              seen: t('Seen') + ' · ' + (arrivals.length - unread),
+            }}
+          />
+          <Field label="Order, room, table or item" value={input} onChangeText={edit} />
+          <Text style={s.small}>
+            A direct print marks your alert seen. Check the paper first if you used the system
+            dialog.
+          </Text>
+          {!!feedback && (
+            <Text accessibilityLiveRegion="polite" style={s.text}>
+              {feedback}
+            </Text>
+          )}
+        </>
+      )}
       {!incoming && (
         <>
           <Choice
@@ -225,7 +264,17 @@ function History({ incoming }: { incoming: boolean }) {
               small
               disabled={!online}
               title="Print"
-              onPress={() => client.print(o, () => client.issue(o, row.number, 'auto', 'print'))}
+              onPress={async () => {
+                report('');
+                await client.print(o, async () => {
+                  const result =
+                    incoming && !row.seen
+                      ? await client.printIncoming(o, row.id, row.number)
+                      : await client.issue(o, row.number, 'auto', 'print');
+                  report('#' + row.number + ' · ' + (result ?? 'Cancelled'));
+                });
+                refresh();
+              }}
             />
             {!incoming &&
               row.outletId === o.id &&
@@ -253,10 +302,7 @@ function History({ incoming }: { incoming: boolean }) {
                 disabled={!online}
                 title="Mark seen"
                 onPress={async () => {
-                  await client.api(
-                    '/staff/mobile/inbox/incoming/' + o.propertyId + '/' + row.id + '/seen',
-                    {},
-                  );
+                  await client.acknowledge(o, row.id);
                   refresh();
                 }}
               />

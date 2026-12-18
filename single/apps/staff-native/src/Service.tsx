@@ -5,7 +5,7 @@ import { matches } from './mobile';
 import React, { useState } from 'react';
 import { StationTicket } from './PrintCentre';
 
-import { View, Text, Alert, Linking } from 'react-native';
+import { useWindowDimensions, ScrollView, View, Text, Alert, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { fetch as upload } from 'expo/fetch';
@@ -341,6 +341,8 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
 export function Service({ kitchen }: { kitchen: boolean }) {
   const { t } = useLanguage();
   const [expanded, expand] = useState(false);
+  const wide = useWindowDimensions().width >= 880;
+  const [board, layout] = useState(true);
   const {
       o,
       access: { has },
@@ -399,7 +401,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     );
   return (
     <Rows
-      data={results}
+      data={kitchen && wide && board ? [] : results}
       header={
         <>
           <View style={s.card}>
@@ -554,6 +556,38 @@ export function Service({ kitchen }: { kitchen: boolean }) {
           <Text style={s.cap}>
             {results.length} {t('matching')}
           </Text>
+          {kitchen && wide && (
+            <Button small light title={board ? 'List' : 'Board'} onPress={() => layout(!board)} />
+          )}
+          {kitchen && wide && board && (
+            <ScrollView horizontal>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {['placed', 'accepted', 'preparing', 'ready'].map((state, index) => {
+                  const tickets = results.filter((r: any) => r.status === state);
+                  return (
+                    <View
+                      style={[
+                        s.col,
+                        {
+                          width: 274,
+                          borderTopWidth: 4,
+                          borderColor: ['#9e582a', '#436aad', '#ae841f', '#237e59'][index],
+                        },
+                      ]}
+                      key={state}
+                    >
+                      <Text style={s.h}>
+                        {t(state === 'placed' ? 'New' : pretty(state))} · {tickets.length}
+                      </Text>
+                      {tickets.map((r: any) => (
+                        <Ticket key={r.id} ticket={r} kitchen />
+                      ))}
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
+          )}
         </>
       }
       render={(t) =>

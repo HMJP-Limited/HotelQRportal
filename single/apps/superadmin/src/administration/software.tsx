@@ -580,6 +580,7 @@ function SoftwarePanel({
 }
 
 type Rollout = {
+  sha256?: string;
   audience: 'all' | 'selected';
   devices: string[];
   policy: Policy;
@@ -598,6 +599,13 @@ type MobileFleet = {
   releases: MobileRelease[];
   devices: {
     id: string;
+    health?: {
+      freeMB: number;
+      notifications: boolean;
+      printMs?: number;
+      waiting: number;
+      installation: string;
+    } | null;
     platform: string;
     approval: string;
     status: string | null;
@@ -749,6 +757,9 @@ function MobileUpdates({
             rollout: {
               audience,
               devices: ids,
+              ...(platform === 'android' && text('sha256')
+                ? { sha256: text('sha256').toLowerCase() }
+                : {}),
               notes: text('notes'),
               immediate: text('timing') === 'now',
               policy: {
@@ -774,8 +785,46 @@ function MobileUpdates({
             </label>
             <label>
               Latest version
-              <input name="latest" required defaultValue={draft?.latest} placeholder="1.0.9" />
+              <input name="latest" required defaultValue={draft?.latest} placeholder="1.1.0" />
             </label>
+            {platform === 'android' && (
+              <label>
+                APK SHA-256
+                <input
+                  name="sha256"
+                  placeholder="Optional for store links"
+                  pattern="[a-fA-F0-9]{64}"
+                  defaultValue={options?.sha256}
+                />
+                <small>
+                  For Pilot 12 and later, use a direct HTTPS APK link with its checksum. The device
+                  checks the package, version and signer before saving.
+                </small>
+                <input
+                  aria-label="Calculate APK checksum locally"
+                  type="file"
+                  accept=".apk"
+                  onChange={async (e) => {
+                    const file = e.currentTarget.files?.[0],
+                      field = e.currentTarget.form?.elements.namedItem('sha256');
+                    if (file && field instanceof HTMLInputElement) {
+                      field.value = '';
+                      if (file.size > 200 * 1024 * 1024) {
+                        note('Select an APK under 200 MB.');
+                        return;
+                      }
+                      const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+                      field.value = Array.from(new Uint8Array(hash), (x) =>
+                        x.toString(16).padStart(2, '0'),
+                      ).join('');
+                      note(
+                        'Checksum calculated locally. Publish this same APK at the release URL.',
+                      );
+                    }
+                  }}
+                />
+              </label>
+            )}
             <label>
               Offer updates to
               <select
@@ -889,6 +938,18 @@ function MobileUpdates({
                 <small>
                   Target {d.target ?? '—'} · {accessDate(d.seenAt)}
                 </small>
+                {d.health && (
+                  <>
+                    <p>
+                      {d.health.installation} · {d.health.freeMB} MB free · {d.health.waiting}{' '}
+                      pending
+                    </p>
+                    <small>
+                      Notifications {d.health.notifications ? 'allowed' : 'off'} · Last print{' '}
+                      {d.health.printMs == null ? '—' : d.health.printMs + ' ms'}
+                    </small>
+                  </>
+                )}
               </article>
             ))}
           </div>

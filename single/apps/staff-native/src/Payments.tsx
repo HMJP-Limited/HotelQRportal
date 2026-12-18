@@ -1,3 +1,5 @@
+import { tint } from './theme';
+import { Readiness } from './Control';
 import { useLanguage } from './locale';
 import { Recovery } from './Overview';
 import { Tools, FinalShift } from './PrintCentre';
@@ -206,7 +208,7 @@ export function Cashier() {
             }}
           />
           {manual && data && (
-            <View style={[s.card, { backgroundColor: '#e4eee6' }]}>
+            <View style={[s.card, { backgroundColor: tint('#e4eee6') }]}>
               <Text style={s.cap}>
                 {t('Payments to verify')} · {matching.length}
                 {data.limited ? '+' : ''}
@@ -236,6 +238,7 @@ export function Cashier() {
                   Previous day still open. Ask Finance to reconcile before starting today.
                 </Text>
               )}
+              {data.shift && <Readiness />}
               {data.shift ? (
                 <Action
                   title="Close till"

@@ -376,3 +376,52 @@ describe('Central print policy and status recovery', () => {
     expect(c.api.mock.calls[1][1]).toMatchObject({ outcome: 'unconfirmed', route: 'system' });
   });
 });
+describe('Pilot 12 print recovery', () => {
+  function sale(id) {
+    const c = client(id, 'cashier');
+    c.outlets = [o];
+    c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: 'order-id' });
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    c.api = vi.fn().mockResolvedValue({ automatic: { sales: true } });
+    return c;
+  }
+  it('retries acknowledgement only when a successful submission lost its response', async () => {
+    const c = sale('ack');
+    c.api.mockImplementation(async (path) => {
+      if (path.endsWith('/seen')) throw Error('offline');
+      return {};
+    });
+    await expect(c.printIncoming(o, 'guest', 'A')).rejects.toThrow('Retry Mark seen');
+    expect(c.records(o, 'seen-pending:')).toHaveLength(1);
+    expect(c.records(other, 'seen-pending:')).toHaveLength(0);
+    await expect(c.printIncoming(o, 'guest', 'A')).rejects.toThrow('Already submitted');
+    c.api.mockResolvedValue({});
+    await c.acknowledge(o, 'guest');
+    expect(c.output).toHaveBeenCalledOnce();
+    expect(c.records(o, 'seen-pending:')).toHaveLength(0);
+  });
+  it('never acknowledges a print dialog and retains the uncertain outcome on restart', async () => {
+    const c = sale('dialog');
+    c.output.mockResolvedValue('System dialog opened');
+    await c.printIncoming(o, 'guest', 'A');
+    expect(c.api.mock.calls.some(([path]) => path.endsWith('/seen'))).toBe(false);
+    const reopened = sale('dialog');
+    expect(reopened.updateHolds().printing).toBe(true);
+    expect(reopened.records(o, 'review-print:')).toHaveLength(1);
+    reopened.resolvePrint(o, 'receipt', true);
+    expect(reopened.records(o, 'review-print:')).toHaveLength(0);
+  });
+  it('retains a failed preparation without setting a duplicate guard until dispatch', async () => {
+    const c = sale('recover');
+    c.save(o, 'auto-print', true);
+    c.api.mockRejectedValueOnce(Error('offline'));
+    await c.automaticReceipt(o, 'ABC', 'cash:9');
+    expect(c.read(o, 'printed:cash:9')).toBeUndefined();
+    expect(c.records(o, 'receipt-queue:')).toHaveLength(1);
+    await c.automaticReceipt(o, 'ABC', 'cash:9', true);
+    expect(c.records(o, 'receipt-queue:')).toHaveLength(0);
+    expect(c.read(o, 'printed:cash:9')).toBe(true);
+    await c.automaticReceipt(o, 'ABC', 'cash:9');
+    expect(c.output).toHaveBeenCalledOnce();
+  });
+});

@@ -37,6 +37,10 @@ export type Job = {
   route: string;
   state: string;
   event?: string;
+  prepareMs?: number;
+  elapsedMs?: number;
+  incoming?: string;
+  resolution?: string;
 };
 export type FileData = { uri: string; orderId?: string; kind?: Kind; at?: number };
 export function kinds(access: ReturnType<typeof scope>) {

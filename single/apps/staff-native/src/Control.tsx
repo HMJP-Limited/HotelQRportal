@@ -1,0 +1,287 @@
+import React, { useState } from 'react';
+import { Alert, Text, View, NativeModules, Linking } from 'react-native';
+import { Button, Sheet, Tabs, s, pretty, useWork, useFeed, red, green, name } from './ui';
+import { orders } from './client';
+import { permission } from './push';
+import { kinds } from './printing';
+import { useLanguage } from './locale';
+type Context = ReturnType<typeof useWork>;
+export function outstanding({ access, client, o }: Context) {
+  const pages = access.pages.map((p) => p.to);
+  const entries = (prefix: string) => client.records(o, prefix);
+  const selling = pages.includes('/assisted-orders');
+  const cashier = access.has('cashier');
+  const actions = [
+    ...(selling ? ['placing', 'pending-card:'] : []),
+    ...(pages.includes('/runner') ? ['delivery:'] : []),
+    ...(pages.includes('/kds') ? ['kds:'] : []),
+    ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
+    ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
+  ].flatMap(entries);
+  const reviews = entries('review-print:');
+  const receipts = cashier ? entries('receipt-queue:') : [];
+  const seen = selling ? entries('seen-pending:') : [];
+  const reports = Number(client.read(o, 'print-results')?.length ?? 0);
+  const jobs = selling ? client.jobs(o) : [];
+  const count =
+    jobs.length + actions.length + reviews.length + receipts.length + seen.length + reports;
+  return { jobs, actions, reviews, receipts, seen, reports, count, selling, cashier };
+}
+export function Readiness({ open }: { open?: () => void }) {
+  const context = useWork();
+  const { o, online } = context;
+  const { jobs, reviews, actions, reports, receipts, seen, selling, cashier, count } =
+    outstanding(context);
+  const cards = useFeed(selling ? orders + '/pending-cards' : '', 30000);
+  const manual = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 30000);
+  const checks = [
+    ['Offline orders', jobs.length],
+    ['Unresolved actions', actions.length],
+    ['Print queue and audits', reviews.length + reports + receipts.length],
+    ['Order acknowledgements', seen.length],
+    ...(selling
+      ? [['Card payments', cards.data?.filter((x: any) => x.outletId === o.id).length]]
+      : []),
+    ...(cashier ? [['Transfers and POS to verify', manual.data?.orders?.length]] : []),
+  ];
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Shift readiness</Text>
+      {checks.map(([k, n]) => (
+        <View style={s.row} key={k}>
+          <Text style={[s.text, s.fill]}>{k}</Text>
+          <Text style={[s.text, { color: n === 0 ? green : red }]}>{n ?? 'Check online'}</Text>
+        </View>
+      ))}
+      <Text style={s.small}>
+        {online
+          ? 'Check outstanding balances and cash variance. Print the final Z report and complete handover after closing.'
+          : 'Reconnect before closing your shift.'}
+      </Text>
+      {open && <Button light title={'Sync centre · ' + count} onPress={open} />}
+    </View>
+  );
+}
+export function Control({ close }: { close: () => void }) {
+  const context = useWork();
+  const { o, client, online, refresh, go, access } = context;
+  const { jobs, reviews, actions, reports, receipts, seen, selling, count } = outstanding(context);
+  const [tab, set] = useState('work');
+  const [health, show] = useState<string[]>([]);
+  const { t } = useLanguage();
+  const allowed = kinds(access);
+  const navigate = (p: string) => {
+    close();
+    go(p);
+  };
+  const device = NativeModules.HotelPrinter;
+  const routes = ['receipt', 'kitchen', 'bar'].filter((_, i) =>
+    allowed.includes((['auto', 'kot', 'bot'] as const)[i]!),
+  );
+  const equipment = useFeed(
+    tab === 'devices' && selling ? '/staff/outlets/' + o.id + '/equipment' : '',
+  );
+  return (
+    <Sheet title={t('Sync centre') + ' · ' + count} close={close}>
+      <Text style={s.h}>{name(o)}</Text>
+      <Tabs
+        items={{
+          work: 'Pending work',
+          print: 'Printing',
+          devices: 'Equipment',
+          shift: 'Shift readiness',
+        }}
+        value={tab}
+        set={set}
+      />
+      {tab === 'work' && (
+        <>
+          <Button
+            disabled={!online}
+            title="Sync now"
+            onPress={async () => {
+              await client.sync(o);
+              refresh();
+            }}
+          />
+          {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
+          {jobs.map((j: any) => (
+            <View key={j.id} style={s.card}>
+              <Text style={s.h}>Offline order</Text>
+              <Text style={s.small}>{j.problem || 'Waiting for connection'}</Text>
+              <Button
+                disabled={!online || j.expired}
+                title="Retry original order"
+                onPress={() => client.sync(o, j.id)}
+              />
+            </View>
+          ))}
+          {actions.map(({ ref, value, created }) => {
+            const prefix = ref.split(':')[0]!;
+            const path =
+              prefix === 'kds'
+                ? '/kds'
+                : prefix === 'delivery'
+                  ? '/runner'
+                  : ['placing', 'pending-card'].includes(prefix)
+                    ? '/assisted-orders'
+                    : ['terminal', 'checkout'].includes(prefix)
+                      ? '/assisted-orders/cashier'
+                      : '/';
+            return (
+              <View key={ref} style={s.card}>
+                <Text style={s.h}>
+                  {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
+                </Text>
+                <Text style={s.small}>
+                  {new Date(created).toLocaleString()} {value.problem}
+                </Text>
+                <Button light title="Review original" onPress={() => navigate(path)} />
+              </View>
+            );
+          })}
+          {!!(reviews.length + reports + receipts.length + seen.length) && (
+            <Button light title="Review print queue" onPress={() => set('print')} />
+          )}
+          {access.has('manager', 'property_admin') && (
+            <Button light title="Supervisor approvals" onPress={() => navigate('/manager')} />
+          )}
+        </>
+      )}
+      {tab === 'shift' && <Readiness />}
+      {tab === 'print' && (
+        <>
+          <Text style={s.text}>{reports} pending print reports</Text>
+          <Button
+            light
+            disabled={!online}
+            title="Sync print status"
+            onPress={() => client.flushResults(o)}
+          />
+          {receipts.map(({ ref, value: v }) => (
+            <View style={s.card} key={ref}>
+              <Text style={s.h}>Queued receipt · {v.number}</Text>
+              <Button
+                disabled={!online}
+                title="Retry receipt preparation"
+                onPress={async () => {
+                  const warning = await client.automaticReceipt(o, v.number, v.key, true);
+                  if (warning) Alert.alert(warning);
+                  refresh();
+                }}
+              />
+              <Button
+                light
+                title="Already handled"
+                onPress={() =>
+                  Alert.alert(
+                    'Remove queued receipt?',
+                    'Check the receipt first. This does not change payment.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Verified',
+                        onPress: () => {
+                          client.save(o, ref);
+                          refresh();
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+          ))}
+          {seen.map(({ ref, value }) => (
+            <Button
+              key={ref}
+              disabled={!online}
+              title={'Retry Mark seen · ' + value.number}
+              onPress={async () => {
+                await client.acknowledge(o, ref.slice(13));
+                refresh();
+              }}
+            />
+          ))}
+          {reviews.map(({ ref, value: j }) => (
+            <View style={s.card} key={ref}>
+              <Text style={s.h}>
+                {j.ref} · {pretty(j.kind)}
+              </Text>
+              <Text style={s.text}>{j.state}</Text>
+              <Text style={s.small}>
+                Check the physical output before continuing. This will not send another print.
+              </Text>
+              {[true, false].map((done) => (
+                <Button
+                  key={String(done)}
+                  light={!done}
+                  title={done ? 'Confirm output' : 'No output'}
+                  onPress={() => {
+                    client.resolvePrint(o, j.id, done);
+                    refresh();
+                  }}
+                />
+              ))}
+            </View>
+          ))}
+          <Text style={s.small}>Open Print centre → History for marked copies.</Text>
+        </>
+      )}
+      {tab === 'devices' && (
+        <>
+          <Button
+            title="Check device health"
+            onPress={async () => {
+              const state = await device?.diagnostics?.();
+              const info = [
+                online ? 'Online' : 'Offline',
+                (await permission()) ? 'Notifications allowed' : 'Notifications blocked',
+              ];
+              if (state) info.push(Math.floor(state.freeMB) + ' MB available');
+              for (const route of routes)
+                if (device) info.push(pretty(route) + ' · ' + (await device.printerStatus(route)));
+              show(info);
+            }}
+          />
+          {health.map((x) => (
+            <Text key={x} style={s.text}>
+              {x}
+            </Text>
+          ))}
+          <Button light title="Open Android settings" onPress={() => Linking.openSettings()} />
+          {device &&
+            routes.map((route) => (
+              <Button
+                key={route}
+                light
+                title={'Configure ' + route + ' printer'}
+                onPress={() => device.settingsFor(route)}
+              />
+            ))}
+          <Text style={s.small}>
+            Set a backup LAN printer with matching paper. Failover is only attempted before the
+            first write.
+          </Text>
+          {equipment.data && (
+            <Text style={s.small}>
+              Outlet equipment ·{' '}
+              {Object.keys(equipment.data)
+                .filter((k) => equipment.data[k] === true)
+                .map(pretty)
+                .join(' · ') || 'Check outlet configuration'}
+            </Text>
+          )}
+          {client
+            .history(o)
+            .slice(0, 5)
+            .map((j) => (
+              <Text style={s.small} key={j.id}>
+                {j.route} · {j.state} · {j.elapsedMs ?? '—'} ms
+              </Text>
+            ))}
+        </>
+      )}
+    </Sheet>
+  );
+}

@@ -1,3 +1,4 @@
+import { tint } from './theme';
 import React, { useState } from 'react';
 import { View, Text } from 'react-native';
 import { Sheet, Button, Field, s, useWork, money, green } from './ui';
@@ -136,7 +137,7 @@ function Training({ close }: { close: () => void }) {
   };
   return (
     <Sheet title="Practice till" close={close}>
-      <View style={[s.card, { backgroundColor: '#fff1d2' }]}>
+      <View style={[s.card, { backgroundColor: tint('#fff1d2') }]}>
         <Text style={s.cap}>Training only · Sample outlet</Text>
         <Text style={s.small}>
           No live orders, payments or printing. Exit to discard this session.

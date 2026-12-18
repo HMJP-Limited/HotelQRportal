@@ -16,6 +16,10 @@ export const rolloutSchema = z
     immediate: z.boolean(),
     audience: z.enum(['all', 'selected']),
     devices: z.array(z.string().uuid()).max(500),
+    sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
     notes: z.string().trim().max(500),
   })
   .strict()
@@ -23,7 +27,22 @@ export const rolloutSchema = z
 export const publication = releaseFields
   .extend({ rollout: rolloutSchema.optional() })
   .refine(orderedVersions);
-export const readiness = z.object({ pending: z.boolean(), printing: z.boolean() }).strict();
+export const readiness = z
+  .object({
+    pending: z.boolean(),
+    printing: z.boolean(),
+    health: z
+      .object({
+        freeMB: z.number().int().min(0).max(10000000),
+        notifications: z.boolean(),
+        printMs: z.number().int().min(0).max(86400000).optional(),
+        waiting: z.number().int().min(0).max(100000),
+        installation: z.enum(['idle', 'downloading', 'verified', 'failed', 'installed']),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 type Rollout = z.infer<typeof rolloutSchema>;
 type Policy = Release & { rollout: Rollout | null };
 
@@ -105,8 +124,8 @@ export async function checkMobileUpdate(
       status = 'open_shift';
     else status = 'ready';
   }
-  await db.$executeRaw`INSERT INTO staff_update_status ("deviceId",version,target,status) VALUES (${device.id},${installed},${target},${status})
- ON CONFLICT ("deviceId") DO UPDATE SET version=excluded.version,target=excluded.target,status=excluded.status,"seenAt"=now()`;
+  await db.$executeRaw`INSERT INTO staff_update_status ("deviceId",version,target,status,health) VALUES (${device.id},${installed},${target},${status},${JSON.stringify(body.health ?? null)}::jsonb)
+ ON CONFLICT ("deviceId") DO UPDATE SET version=excluded.version,target=excluded.target,status=excluded.status,health=excluded.health,"seenAt"=now()`;
   return {
     status,
     target,
@@ -115,6 +134,8 @@ export async function checkMobileUpdate(
       status === 'scheduled'
         ? policy.start + '–' + policy.end + ' ' + device.property.timeZone
         : undefined,
-    ...(status === 'ready' && offer ? { url: offer.url, notes: rollout?.notes } : {}),
+    ...(status === 'ready' && offer
+      ? { url: offer.url, notes: rollout?.notes, sha256: rollout?.sha256 }
+      : {}),
   };
 }

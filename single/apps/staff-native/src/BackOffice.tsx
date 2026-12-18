@@ -303,6 +303,13 @@ export function Finance() {
             : '')
       : '',
   );
+  const [comparison, compare] = useState(false);
+  const duration = Date.parse(to) - Date.parse(from) + 86400000;
+  const prior = valid && tab === 'report' && comparison && Number.isFinite(duration);
+  const earlier = (day: string) => new Date(Date.parse(day) - duration).toISOString().slice(0, 10);
+  const previous = useFeed(
+    prior ? base + query + '&from=' + earlier(from) + '&to=' + earlier(to) : '',
+  );
   const days = useFeed(
     tab === 'expenses' ? root + 'business-days' + query + '&status=open' : '',
     15000,
@@ -441,6 +448,42 @@ export function Finance() {
         </>
       )}
       {status}
+      {tab === 'report' && valid && (
+        <Button
+          light
+          title={comparison ? 'Hide comparison' : 'Compare previous period'}
+          onPress={() => compare(!comparison)}
+        />
+      )}
+      {prior && previous.status}
+      {prior && previous.data && data && data.currency === previous.data.currency && (
+        <View style={s.card}>
+          <Text style={s.h}>Previous period</Text>
+          <Text style={s.small}>
+            {earlier(from)} – {earlier(to)} · change to current
+          </Text>
+          {[
+            'netRevenueMinor',
+            'revenueMinor',
+            'grossProfitMinor',
+            'operatingContributionMinor',
+            'expensesMinor',
+          ]
+            .filter((key) => data[key] != null && previous.data[key] != null)
+            .map((key) => {
+              const delta = Number(data[key]) - Number(previous.data[key]);
+              return (
+                <View style={s.row} key={key}>
+                  <Text style={[s.small, s.fill]}>{pretty(key.replace('Minor', ''))}</Text>
+                  <Text style={s.text}>
+                    {money(previous.data[key], data.currency)} · {delta > 0 ? '+' : ''}
+                    {money(delta, data.currency)}
+                  </Text>
+                </View>
+              );
+            })}
+        </View>
+      )}
       {tab === 'business-days' &&
         data &&
         (day ? (

@@ -13,12 +13,12 @@ import * as push from './push';
 import * as Store from 'expo-secure-store';
 
 import { appVersion, useUpdates } from './updates';
-import { AppState, Platform } from 'react-native';
+import { NativeModules, AppState, Platform } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
 import { type Outlet } from './policy';
 import { Failure, type Client } from './client';
 export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
-  const updates = useUpdates(client, online);
+  const updates = useUpdates(client, online, o);
   const key = 'alerts.' + client.user.id;
   const [on, set] = useState(() => Store.getItem(key) === 'yes');
   const [remote, pushed] = useState(false);
@@ -107,6 +107,15 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
           }
         }
         if (!valid || client.closed) return;
+        const diagnostics = await NativeModules.HotelPrinter?.diagnostics?.();
+        const previous = Store.getItem('last.failure');
+        const exit =
+          diagnostics?.at && String(diagnostics.at) !== Store.getItem('last.exit')
+            ? diagnostics.exit
+            : null;
+        const failure =
+          previous === 'render' ? previous : ['runtime', 'memory'].includes(exit) ? exit : null;
+        if (!valid || client.closed) return;
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
           version: appVersion,
@@ -115,10 +124,11 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
               ? { apnsToken: fcmToken }
               : { fcmToken: null }
             : { fcmToken }),
-          ...(Store.getItem('last.failure') === 'render' ? { failure: 'render' } : {}),
+          ...(failure ? { failure } : {}),
         });
         if (!valid || client.closed) return;
         Store.setItem('last.failure', '');
+        if (diagnostics?.at) Store.setItem('last.exit', String(diagnostics.at));
         const registered = !!fcmToken && !!result.notifications;
         push.enable(registered);
         pushed(registered);
@@ -266,7 +276,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
               push.local(
                 first.type,
                 o.id,
-                supervisor && now - first.time >= 300000
+                supervisor && now - first.time >= 60000 * Number(client.read(o, 'escalate') || 5)
                   ? 'Manager review needed'
                   : 'Unread service alerts',
                 pending.length + ' waiting · Open the inbox',

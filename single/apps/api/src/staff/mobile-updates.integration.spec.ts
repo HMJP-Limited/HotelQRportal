@@ -38,6 +38,7 @@ it('applies mobile release controls only to approved, bound devices and protects
       policy: defaults,
       immediate: true,
       notes: 'Pilot',
+      sha256: 'af'.repeat(32),
       audience: 'selected',
       devices: [phone],
     },
@@ -86,11 +87,36 @@ it('applies mobile release controls only to approved, bound devices and protects
     await expect(
       publish({ ...draft, rollout: { ...draft.rollout, devices: [second] } }),
     ).rejects.toThrow();
+    expect(
+      publication.safeParse({ ...draft, rollout: { ...draft.rollout, sha256: 'wrong' } }).success,
+    ).toBe(false);
     await publish();
+    const health = {
+      freeMB: 360,
+      notifications: false,
+      waiting: 1,
+      printMs: 980,
+      installation: 'idle',
+    };
+    const report = { pending: false, printing: true, health };
+    expect(
+      readiness.safeParse({ ...report, health: { ...health, guest: 'invalid' } }).success,
+    ).toBe(false);
+    expect(readiness.safeParse({ ...report, health: { ...health, freeMB: -1 } }).success).toBe(
+      false,
+    );
+    expect(await client.checkUpdate(user, readiness.parse(report))).not.toHaveProperty('sha256');
+    expect((await admin.versions(user, p)).devices).toMatchObject([
+      { id: phone, status: 'printing', health },
+    ]);
     expect(await check(true)).toMatchObject({ status: 'pending' });
     expect(await check(true)).not.toHaveProperty('url');
     expect(await check(false, true)).toMatchObject({ status: 'printing' });
-    expect(await check()).toMatchObject({ status: 'ready', url: draft.url });
+    expect(await check()).toMatchObject({
+      status: 'ready',
+      url: draft.url,
+      sha256: draft.rollout.sha256,
+    });
     await db.outlet.create({
       data: { id: o, propertyId: p, nameI18n: { en: 'Test' }, type: 'restaurant' },
     });

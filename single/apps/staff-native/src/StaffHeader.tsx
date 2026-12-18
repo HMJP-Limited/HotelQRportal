@@ -1,3 +1,5 @@
+import { tint, surface } from './theme';
+import { outstanding } from './Control';
 import { appVersion } from './updates';
 import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
@@ -53,7 +55,7 @@ const css = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     minHeight: 65,
-    backgroundColor: '#fffdf8',
+    backgroundColor: surface,
     borderBottomWidth: 1,
     borderColor: line,
   },
@@ -77,7 +79,7 @@ const css = StyleSheet.create({
     height: 20,
     borderRadius: 12,
     backgroundColor: '#b7342f',
-    borderColor: '#fffdf8',
+    borderColor: surface,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -85,14 +87,14 @@ const css = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#28775c' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
   group: {
-    backgroundColor: '#fffdf8',
+    backgroundColor: surface,
     borderWidth: 1,
     borderColor: line,
     borderRadius: 18,
     padding: 12,
     gap: 6,
   },
-  chip: { backgroundColor: '#eaf1eb', padding: 10, borderRadius: 13 },
+  chip: { backgroundColor: tint('#eaf1eb'), padding: 10, borderRadius: 13 },
   hero: { backgroundColor: '#123d34', borderRadius: 21, padding: 18, gap: 15 },
 });
 const opacity = ({ pressed }: { pressed: boolean }) => ({ opacity: pressed ? 0.62 : 1 });
@@ -132,6 +134,7 @@ type Open = (modal: string) => void;
 export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   const { o, go, online, access } = useWork();
   const { t } = useLanguage();
+  const { count } = outstanding(useWork());
   const scan = access.pages.some((p) => p.to === '/assisted-orders');
   return (
     <View style={css.head}>
@@ -169,6 +172,32 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
             {t(!online ? 'Offline' : o.isAcceptingOrders ? 'Online' : 'Orders paused')}
           </Text>
         </View>
+      </Pressable>
+      <Pressable
+        style={css.tap}
+        accessibilityRole="button"
+        accessibilityLabel={t('Sync centre') + ' · ' + count}
+        onPress={() => open('sync')}
+      >
+        <Inbox size={20} color={ink} />
+        {count > 0 && (
+          <Text
+            style={[
+              s.cap,
+              {
+                position: 'absolute',
+                right: 0,
+                top: 0,
+                color: '#fff',
+                backgroundColor: '#ae402e',
+                paddingHorizontal: 4,
+                borderRadius: 8,
+              },
+            ]}
+          >
+            {count > 99 ? '99+' : count}
+          </Text>
+        )}
       </Pressable>
       {scan && (
         <Pressable
@@ -365,6 +394,9 @@ export function Profile({
   const { t, locale, change } = useLanguage();
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
+  const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
+  const [threshold, setThreshold] = useState(String(client.read(o, 'escalate') ?? 5));
+  const [awake, setAwake] = useState(!!client.read(o, 'awake'));
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
   const [repeat, setRepeat] = useState(!!client.read(o, 'repeat'));
   const [health, setHealth] = useState<Record<string, string>>({});
@@ -407,6 +439,41 @@ export function Profile({
           detail={'v' + appVersion + ' · ' + alerts.updates.detail}
           press={alerts.updates.check}
         />
+        <Choice
+          label="Appearance"
+          items={[
+            { id: 'heritage', name: 'Heritage' },
+            { id: 'ocean', name: 'Ocean' },
+            { id: 'night', name: 'Night' },
+          ]}
+          value={appearance}
+          set={(v) => {
+            SecureStore.setItem('staff.theme', v);
+            setAppearance(v);
+            Alert.alert('Appearance saved', 'Close and reopen the app to apply your theme.');
+          }}
+        />
+        <Setting
+          title="Keep screen awake"
+          icon={Vibrate}
+          value={awake}
+          toggle={async () => {
+            client.save(o, 'awake', !awake);
+            setAwake(!awake);
+            client.onChange();
+          }}
+        />
+        {repeat && (
+          <Choice
+            label="Supervisor alert after"
+            items={[2, 5, 10, 15].map((n) => ({ id: String(n), name: n + ' min' }))}
+            value={threshold}
+            set={(v) => {
+              client.save(o, 'escalate', Number(v));
+              setThreshold(v);
+            }}
+          />
+        )}
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
@@ -540,7 +607,7 @@ export function InboxSheet({
         style={(state) => [
           css.row,
           {
-            backgroundColor: e.read ? '#fffdf8' : '#ebf3ee',
+            backgroundColor: e.read ? surface : tint('#ebf3ee'),
             padding: 12,
             borderRadius: 16,
             borderWidth: 1,
@@ -554,7 +621,11 @@ export function InboxSheet({
             css.chip,
             {
               backgroundColor:
-                e.type === 'ready' ? '#d8eadd' : e.type === 'payment' ? '#e7e5f7' : '#f6e7c8',
+                e.type === 'ready'
+                  ? '#d8eadd'
+                  : e.type === 'payment'
+                    ? tint('#e7e5f7')
+                    : tint('#f6e7c8'),
             },
           ]}
         >

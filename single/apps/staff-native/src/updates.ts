@@ -1,9 +1,17 @@
-import { Alert, AppState, Linking } from 'react-native';
+import {
+  NativeModules,
+  DeviceEventEmitter,
+  PermissionsAndroid,
+  Platform,
+  Alert,
+  AppState,
+  Linking,
+} from 'react-native';
 import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.0.9';
+export const appVersion = '1.1.0';
 const messages = {
   current: 'Up to date',
   unassigned: 'No update assigned',
@@ -18,11 +26,12 @@ type Check = {
   status: keyof typeof messages;
   target: string | null;
   url?: string;
+  sha256?: string;
   window?: string;
   notes?: string;
   minutes: number;
 };
-export function useUpdates(client: Client, online: boolean) {
+export function useUpdates(client: Client, online: boolean, outlet?: import('./policy').Outlet) {
   const [detail, set] = useState('Check for updates');
   const request = useRef(() => {});
   useEffect(() => {
@@ -41,7 +50,30 @@ export function useUpdates(client: Client, online: boolean) {
       if (manual) set('Checking…');
       let minutes = 5;
       try {
-        const result: Check = await client.api('/staff/mobile/update', client.updateHolds());
+        const holdsNow = client.updateHolds();
+        const device = outlet && (await NativeModules.HotelPrinter?.diagnostics?.());
+        const installed = Store.getItem('stage.target') === appVersion;
+        const health =
+          device && outlet
+            ? {
+                freeMB: Math.floor(device.freeMB),
+                notifications:
+                  Number(Platform.Version) < 33 ||
+                  (await PermissionsAndroid.check(
+                    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+                  )),
+                printMs: client.history(outlet)[0]?.elapsedMs,
+                waiting:
+                  client.jobs(outlet).length +
+                  client.records(outlet, 'receipt-queue:').length +
+                  client.records(outlet, 'review-print:').length,
+                installation: installed ? 'installed' : Store.getItem('stage.state') || 'idle',
+              }
+            : undefined;
+        const result: Check = await client.api('/staff/mobile/update', {
+          ...holdsNow,
+          ...(health ? { health } : {}),
+        });
         if (!valid()) return;
         if (!Object.prototype.hasOwnProperty.call(messages, result.status))
           throw Error('Invalid response');
@@ -67,9 +99,39 @@ export function useUpdates(client: Client, online: boolean) {
           return;
         }
         // Never follow a stale prompt after an assignment or release link changed.
-        const offer = target + ' ' + result.url;
+        const offer = target + ' ' + result.url + ' ' + (result.sha256 ?? '');
         if (expected === offer) {
-          await Linking.openURL(result.url);
+          if (result.sha256) {
+            if (
+              !NativeModules.HotelPrinter?.stageRelease ||
+              Platform.OS !== 'android' ||
+              Number(Platform.Version) < 29
+            )
+              throw Error('Requires Android 10');
+            const listener = DeviceEventEmitter.addListener('staffDownload', (n) => {
+              if (valid()) set('Downloading · ' + n + '%');
+            });
+            try {
+              Store.setItem('stage.target', target);
+              Store.setItem('stage.state', 'downloading');
+              await NativeModules.HotelPrinter.stageRelease(result.url, result.sha256, target);
+              Store.setItem('stage.state', 'verified');
+              if (valid()) {
+                set('Verified · ' + target);
+                Alert.alert(
+                  'Update verified',
+                  'Finish outstanding work and open HotelQR-Staff-' +
+                    target +
+                    '.apk in Downloads to install.',
+                );
+              }
+            } catch {
+              Store.setItem('stage.state', 'failed');
+              if (valid()) set('Download or verification failed · Retry');
+            } finally {
+              listener.remove();
+            }
+          } else await Linking.openURL(result.url);
           return;
         }
         const key = 'release.notice.' + client.user.id;
@@ -115,6 +177,6 @@ export function useUpdates(client: Client, online: boolean) {
       clearTimeout(timer);
       listener.remove();
     };
-  }, [client, online]);
+  }, [client, online, outlet?.id]);
   return { detail, check: () => request.current() };
 }

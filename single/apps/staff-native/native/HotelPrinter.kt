@@ -156,6 +156,107 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
 
   private fun toast(text:String) = UiThreadUtil.runOnUiThread { Toast.makeText(ctx,text,Toast.LENGTH_LONG).show() }
 
+  // The host removes the listener on lock, logout and rotation.
+  private var keyView:android.view.View?=null
+  private var listener:android.view.View.OnUnhandledKeyEventListener?=null
+  @ReactMethod fun workstation(enabled:Boolean, awake:Boolean) {UiThreadUtil.runOnUiThread {
+    val window=ctx.currentActivity?.window ?: return@runOnUiThread
+    if(awake && enabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    if(Build.VERSION.SDK_INT>=28){
+      listener?.let{ keyView?.removeOnUnhandledKeyEventListener(it) }
+      keyView=null
+      listener=null
+      if(enabled){
+        val hook=android.view.View.OnUnhandledKeyEventListener { _,e->
+          val key=e.keyCode-android.view.KeyEvent.KEYCODE_F1+1
+          if(key !in listOf(2,3,4,6,7,8,9,10)) false else {
+            if(e.action==android.view.KeyEvent.ACTION_DOWN && e.repeatCount==0 && ctx.hasActiveReactInstance())
+              ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffShortcut",key)
+            true
+          }
+        }
+        listener=hook
+        keyView=window.decorView
+        window.decorView.addOnUnhandledKeyEventListener(hook)
+      }
+    }
+  }}
+  private val downloads=Executors.newSingleThreadExecutor()
+  @ReactMethod fun stageRelease(url:String,expected:String,target:String,promise:Promise) {
+    downloads.execute {
+      val file=File(ctx.cacheDir,"staff-update.apk")
+      try {
+        require(Build.VERSION.SDK_INT>=29 && expected.matches(Regex("[0-9a-f]{64}")))
+        val conn=java.net.URL(url).openConnection() as javax.net.ssl.HttpsURLConnection
+        conn.instanceFollowRedirects=false
+        conn.connectTimeout=10000
+        conn.readTimeout=30000
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+        try {
+          check(conn.responseCode==200)
+          val size=conn.contentLengthLong
+          require(size in 1..209715200 && ctx.filesDir.usableSpace>size*3)
+          conn.inputStream.use{input->file.outputStream().use{output->
+            val buf=ByteArray(65536)
+            var last=-1
+            var count=0L
+            while(true){
+              val n=input.read(buf)
+              if(n<0)break
+              count+=n
+              require(count<=size)
+              output.write(buf,0,n)
+              digest.update(buf,0,n)
+              val percent=(100*count/size).toInt()
+              if(last!=percent && ctx.hasActiveReactInstance()) {
+                last=percent
+                ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffDownload",percent)
+              }
+            }
+            check(count==size)
+          }}
+        }finally{conn.disconnect()}
+        check(digest.digest().joinToString(""){"%02x".format(it)}==expected)
+        val pm=ctx.packageManager
+        val flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val pkg=requireNotNull(pm.getPackageArchiveInfo(file.absolutePath,flags))
+        val current=pm.getPackageInfo(ctx.packageName,flags)
+        check(pkg.packageName==current.packageName && pkg.versionName==target && pkg.longVersionCode>current.longVersionCode)
+        check(requireNotNull(pkg.signingInfo).apkContentsSigners.toSet()==requireNotNull(current.signingInfo).apkContentsSigners.toSet())
+        val resolver=ctx.contentResolver
+        val data=android.content.ContentValues().apply{
+          put("_display_name","HotelQR-Staff-"+target+".apk")
+          put("mime_type","application/vnd.android.package-archive")
+          put("is_pending",1)
+        }
+        val uri=requireNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,data))
+        try{
+          requireNotNull(resolver.openOutputStream(uri)).use{out->file.inputStream().use{it.copyTo(out)}}
+          data.clear(); data.put("is_pending",0)
+          check(resolver.update(uri,data,null,null)>0)
+        }catch(e:Exception){resolver.delete(uri,null,null);throw e}
+        promise.resolve(true)
+      }catch(e:Exception){promise.reject("UPDATE","Package download or verification failed. Check free space, release URL and signer.",e)}
+      finally{file.delete()}
+    }
+  }
+  @ReactMethod fun diagnostics(promise:Promise) {
+    val state=Arguments.createMap()
+    state.putDouble("freeMB",ctx.filesDir.usableSpace/1048576.0)
+    if(Build.VERSION.SDK_INT>=30)runCatching{
+      val info=ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(ctx.packageName,0,1).firstOrNull()
+      if(info!=null){
+        state.putString("exit",when(info.reason){
+          3->"memory"
+          4,5,6->"runtime"
+          else->"normal"
+        })
+        state.putDouble("at",info.timestamp.toDouble())
+      }
+    }
+    promise.resolve(state)
+  }
   @ReactMethod fun kiosk() {UiThreadUtil.runOnUiThread {
     val a = ctx.currentActivity ?: return@runOnUiThread
     runCatching {
@@ -187,6 +288,26 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         }.setNegativeButton("Cancel",null).show()
       Unit
     })
+    if(address.isNotEmpty()){
+      val backup=prefs.getString("backup","").orEmpty()
+      entries.add((if(backup.isEmpty()) "Set backup LAN printer · same paper and model" else "Remove backup · "+backup) to {
+        if(backup.isNotEmpty())prefs.edit().remove("backup").apply() else {
+          val field=EditText(a).apply {hint="192.168.1.51:9100";setSingleLine()}
+          AlertDialog.Builder(a).setTitle("Fallback only before any data is sent").setView(field)
+            .setPositiveButton("Save"){_,_->
+              val input=field.text.toString().trim()
+              val ip=input.substringBefore(':').split('.').map{it.toIntOrNull()?:-1}
+              val port=input.substringAfter(':',"9100").toIntOrNull()
+              val addr="lan:"+ip.joinToString(".")+":"+port
+              if(ip.size==4 && port!=null && port in 1..65535 && ip.all{it in 0..255} && addr!=address &&
+                (ip[0]==10 || (ip[0]==192 && ip[1]==168) || (ip[0]==172 && ip[1] in 16..31)))
+                  prefs.edit().putString("backup",addr).apply()
+              else toast("Enter a different private IPv4 address and printer port.")
+            }.setNegativeButton("Cancel",null).show()
+        }
+        Unit
+      })
+    }
     val requiresPermission = Build.VERSION.SDK_INT>=31 && ctx.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0
     if(requiresPermission) entries.add("Allow Bluetooth, then reopen this list" to {
       a.requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"),831)
@@ -242,7 +363,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val prefs=profile(role)
     AlertDialog.Builder(a).setTitle("ESC/POS raster width")
       .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots","Xprinter XP-80 · 80 mm · 576 dots")){_,i->
-        prefs.edit().putString("address",to).remove("dots").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
+        prefs.edit().putString("address",to).remove("backup").remove("dots").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
         toast("Printer saved. Print a test from Printer settings.")
       }.show()
   }
@@ -408,36 +529,44 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
               if(source==null || (source!=mm && !(mm==80 && source==76)))
                 throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
             }
-            connect(address){write->
+            val backup=prefs.getString("backup","").orEmpty()
+            var started=false
+            val transmit:((ByteArray)->Unit)->Unit={write->
+              started=true
               write(byteArrayOf(27,64))
               if(prefs.getBoolean("xp80",false)) write(byteArrayOf(27,74,24))
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
                 require(h<=30000)
                 // Render a bounded strip, including on long receipts. Never allocate a full-roll bitmap.
-                for(top in 0 until h step 128){
+                val pixels=IntArray(w*128)
+                val bmp=Bitmap.createBitmap(w,128,Bitmap.Config.ARGB_8888)
+                try { for(top in 0 until h step 128){
                   val rows=minOf(128,h-top)
-                  val bmp=Bitmap.createBitmap(w,rows,Bitmap.Config.ARGB_8888)
-                  try{
+
                     bmp.eraseColor(Color.WHITE)
                     val scale=w.toFloat()/page.width
                     val transform=android.graphics.Matrix().apply { setScale(scale,scale);postTranslate(0f,-top.toFloat()) }
                     page.render(bmp,null,transform,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                     val bytes=ByteArray(8+rows*w/8)
                     byteArrayOf(29,118,48,0,(w/8).toByte(),0,rows.toByte(),0).copyInto(bytes)
-                    val pixels=IntArray(w*rows)
+
                     bmp.getPixels(pixels,0,w,0,0,w,rows)
-                    pixels.forEachIndexed{j,c->
+                    for(j in 0 until w*rows){ val c=pixels[j]
                       if(Color.red(c)*3+Color.green(c)*6+Color.blue(c)<1650){
                         val k=8+j/8
                         bytes[k]=(bytes[k].toInt() or (128 shr (j%8))).toByte()
                       }
                     }
                     write(bytes)
-                  }finally{bmp.recycle()}
-                }
+                  }}finally{bmp.recycle()}
               }
               write(byteArrayOf(10,10,10,29,86,65,3))
+            }
+            try { connect(address, transmit) } catch(e:Exception) {
+              if(started || backup.isEmpty()) throw e
+              toast("Printer unavailable. Using backup for "+role)
+              connect(backup,transmit)
             }
           }
         }finally{temp.delete()}

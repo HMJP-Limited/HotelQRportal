@@ -416,6 +416,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
                 {zone || 'Device time'} · {j.route}
               </Text>
               <Text style={s.text}>
+                {j.resolution} {j.elapsedMs != null ? ' · ' + j.elapsedMs + ' ms' : ''}
                 {j.state}
                 {j.reason ? ' · ' + j.reason : ''}
               </Text>

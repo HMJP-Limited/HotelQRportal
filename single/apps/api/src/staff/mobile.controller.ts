@@ -346,7 +346,7 @@ export class MobileAdminController {
         take: 30,
       }),
       devices: await this.db
-        .$queryRaw`SELECT d.id,d.platform,d.status AS approval, u.version,u.status,u.target,u."seenAt" FROM staff_devices d LEFT JOIN staff_update_status u ON u."deviceId"=d.id WHERE d."propertyId"=${propertyId} AND d.platform IN ('android','ios') ORDER BY d."seenAt" DESC`,
+        .$queryRaw`SELECT d.id,d.platform,d.status AS approval, u.version,u.status,u.target,u.health,u."seenAt" FROM staff_devices d LEFT JOIN staff_update_status u ON u."deviceId"=d.id WHERE d."propertyId"=${propertyId} AND d.platform IN ('android','ios') ORDER BY d."seenAt" DESC`,
       timeZone: (
         await this.db.property.findUniqueOrThrow({
           where: { id: propertyId },
