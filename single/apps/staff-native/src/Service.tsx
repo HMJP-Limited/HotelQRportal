@@ -162,7 +162,8 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
           style={[
             s.cap,
             { fontSize: 16, lineHeight: 22 },
-            Date.now() - Date.parse(t.placedAt || t.readyAt) > 900000 && { color: red },
+            Date.now() - Date.parse(t.placedAt || t.readyAt) >
+              client.operations.delayMinutes * 60000 && { color: red },
           ]}
         >
           {Math.max(0, Math.floor((Date.now() - Date.parse(t.placedAt || t.readyAt)) / 60000))} min

@@ -664,7 +664,13 @@ function Catalogue({ path }: { path: string }) {
             ? !r.isActive
             : filter === 'review'
               ? r.reviewRequired
-              : !r.imageUrl)) &&
+              : filter === 'cost'
+                ? r.costPriceMinor == null
+                : filter === 'tracked'
+                  ? r.stockTracked
+                  : filter === 'untracked'
+                    ? !r.stockTracked
+                    : !r.imageUrl)) &&
       [r.sku, productName(r), name(r.category)].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
   React.useEffect(() => move(0), [q, category, assignedTo, group, filter, sort, limit, o.id]);
@@ -918,6 +924,9 @@ function Catalogue({ path }: { path: string }) {
           hidden: 'Hidden',
           review: 'Review',
           photo: 'Missing photo',
+          cost: 'Missing cost',
+          tracked: 'Tracked',
+          untracked: 'Untracked',
         }}
       />
       <Field label="Product search" value={q} onChangeText={search} />
@@ -994,7 +1003,14 @@ function Catalogue({ path }: { path: string }) {
           {pager}
           <Text style={s.cap}>Outlet price · {name(priceOutlet)}</Text>
           {readOnly && <Text style={s.small}>Switch to this outlet to edit its products.</Text>}
-          {!!assigned.data && <ExportList rows={rows} byId={byId} outletName={name(priceOutlet)} />}
+          {!!assigned.data && (
+            <ExportList
+              outletId={priceOutlet.id}
+              rows={rows}
+              byId={byId}
+              outletName={name(priceOutlet)}
+            />
+          )}
           {layout === 'table' ? (
             <View style={s.card}>
               <View style={s.row}>

@@ -833,6 +833,38 @@ export function Finance() {
     </>
   );
 }
+function PreviewRows({ rows }: { rows: any[] }) {
+  const [index, change] = useState(0);
+  const start = Math.min(index, Math.max(0, Math.floor((rows.length - 1) / 30) * 30));
+  return (
+    <>
+      {rows.slice(start, start + 30).map((row: any, i: number) => (
+        <Details key={start + i} data={row} />
+      ))}
+      {rows.length > 30 && (
+        <View style={s.row}>
+          <Button
+            small
+            light
+            disabled={!start}
+            title="Previous"
+            onPress={() => change(start - 30)}
+          />
+          <Text style={s.small}>
+            {start + 1}–{Math.min(rows.length, start + 30)} / {rows.length}
+          </Text>
+          <Button
+            small
+            light
+            disabled={start + 30 >= rows.length}
+            title="Next"
+            onPress={() => change(start + 30)}
+          />
+        </View>
+      )}
+    </>
+  );
+}
 export function Reports() {
   const { client, o } = useWork();
   const [site, selectSite] = useState(o.id);
@@ -843,7 +875,12 @@ export function Reports() {
       () => client.read(o, 'reportViews') ?? {},
     );
   const [q, set] = useState(''),
-    [cursor, page] = useState('');
+    [trail, setTrail] = useState<string[]>(['']);
+  const cursor = trail[trail.length - 1]!;
+  const page = (v: string) => {
+    pick('');
+    setTrail(v ? [...trail, v] : ['']);
+  };
   const valid =
     (!filters.from || dateRange(filters.from, filters.to || filters.from)) &&
     (!filters.to || dateRange(filters.to, filters.to)) &&
@@ -880,7 +917,9 @@ export function Reports() {
         value={site}
         items={[
           { id: '', name: 'All permitted outlets' },
-          ...client.outlets.map((x) => ({ id: x.id, name: name(x) })),
+          ...client.outlets
+            .filter((x) => x.propertyId === o.propertyId)
+            .map((x) => ({ id: x.id, name: name(x) })),
         ]}
         set={(v) => {
           page('');
@@ -923,7 +962,7 @@ export function Reports() {
             title="Save"
             disabled={!view.trim() || !valid}
             onPress={() => {
-              const next = { ...saved, [view.trim()]: { ...filters, search: q } };
+              const next = { ...saved, [view.trim()]: { ...filters, search: q, site } };
               client.save(o, 'reportViews', next);
               save(next);
               nameView('');
@@ -940,13 +979,19 @@ export function Reports() {
             }}
           />
         </View>
-        {Object.entries(saved).map(([name, { search, ...f }]) => (
+        {Object.entries(saved).map(([name, { search, site: scope, ...f }]) => (
           <View key={name} style={s.row}>
             <Button
               light
               title={name}
               onPress={() => {
                 page('');
+                if (
+                  scope &&
+                  !client.outlets.some((x) => x.id === scope && x.propertyId === o.propertyId)
+                )
+                  throw Error('Outlet no longer available.');
+                selectSite(scope ?? o.id);
                 set(search ?? '');
                 setFilters(f);
               }}
@@ -993,9 +1038,7 @@ export function Reports() {
                       }
                     />
                   )}
-                  {table.rows.slice(0, 30).map((row: any, i: number) => (
-                    <Details key={i} data={row} />
-                  ))}
+                  <PreviewRows key={selected + table.id} rows={table.rows} />
                 </View>
               ))}
             </>
@@ -1028,6 +1071,7 @@ export function Reports() {
         </View>
       ))}
       {data?.nextCursor && <Button title="Next" onPress={() => page(data.nextCursor)} />}
+      {!!cursor && <Button light title="Previous" onPress={() => setTrail(trail.slice(0, -1))} />}
       {!!cursor && <Button light title="First page" onPress={() => page('')} />}
       {inbox.data?.recipients.map((r: any) => (
         <View key={r.id} style={s.card}>

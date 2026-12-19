@@ -126,6 +126,21 @@ function Training({ close }: { close: () => void }) {
     [result, answer] = useState('');
   const drills = [
     [
+      'An unsent job is waiting after a connection loss.',
+      'Check paper and open Sync centre',
+      'Print a second original',
+    ],
+    [
+      'A report contains guest details.',
+      'Share only with authorised staff',
+      'Save to a public folder',
+    ],
+    [
+      'A payment appears twice in a statement.',
+      'Check the provider reference',
+      'Submit both entries',
+    ],
+    [
       'A terminal request shows no result after a restart.',
       'Check the original in Terminal recovery',
       'Submit another debit',

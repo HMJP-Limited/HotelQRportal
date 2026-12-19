@@ -1,3 +1,6 @@
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { appVersion } from './updates';
 import { Action } from './Action';
 import { formats } from './i18n';
 import { Alert, Text } from './locale';
@@ -89,6 +92,12 @@ export function Control({ close }: { close: () => void }) {
   const routes = ['receipt', 'kitchen', 'bar'].filter((_, i) =>
     allowed.includes((['auto', 'kot', 'bot'] as const)[i]!),
   );
+  const audit = useFeed(
+    tab === 'print' && access.has('manager', 'property_admin', 'group_admin')
+      ? '/staff/mobile/print-queue/' + o.id
+      : '',
+  );
+  const paused = !!client.read(o, 'print-paused');
   const equipment = useFeed(
     tab === 'devices' && selling ? '/staff/outlets/' + o.id + '/equipment' : '',
   );
@@ -245,6 +254,20 @@ export function Control({ close }: { close: () => void }) {
       )}
       {tab === 'print' && (
         <>
+          {!!allowed.length && (
+            <>
+              <Text style={s.small}>
+                {client.operations.attempts} attempts · {client.operations.printMinutes} min ·{' '}
+                {client.operations.retrySeconds} s
+              </Text>
+              <Button
+                light
+                disabled={!online}
+                title={paused ? 'Resume automatic retries' : 'Pause automatic retries'}
+                onPress={() => client.setRecovery(o, !paused)}
+              />
+            </>
+          )}
           {spool.map(({ ref, value }) => (
             <View key={ref} style={s.card}>
               <Text style={s.h}>
@@ -255,15 +278,45 @@ export function Control({ close }: { close: () => void }) {
                 {client.waiting(ref) ? 'Printing' : value.problem || 'Waiting'} ·{' '}
                 {new Date(value.at).toLocaleTimeString()}
               </Text>
-              <Button
-                light
-                disabled={client.waiting(ref)}
-                title="Cancel unsent job"
-                onPress={() => {
-                  client.cancelWaiting(o, ref);
-                  refresh();
-                }}
-              />
+              <Text style={s.small}>
+                {value.attempts ?? 0} / {client.operations.attempts} ·{' '}
+                {value.problem || Date.now() - value.at > client.operations.printMinutes * 60000
+                  ? 'Review required'
+                  : value.next > Date.now()
+                    ? new Date(value.next).toLocaleTimeString()
+                    : 'Waiting'}
+              </Text>
+              <View style={s.row}>
+                {(['retry', 'system', 'cancel'] as const).map((action) => {
+                  const title = {
+                    retry: 'Retry unsent job',
+                    system: 'Use Android printing',
+                    cancel: 'Cancel unsent job',
+                  }[action];
+                  return (
+                    <Button
+                      key={action}
+                      small
+                      light
+                      disabled={!online || client.waiting(ref) || !allowed.includes(value.kind)}
+                      title={title}
+                      onPress={() =>
+                        Alert.alert(title, value.ref + ' · Check the paper first.', [
+                          { text: 'Back' },
+                          {
+                            text: title,
+                            onPress: () =>
+                              void client
+                                .reviewWaiting(o, ref, action)
+                                .then(() => refresh())
+                                .catch((e) => Alert.alert(title, e.message)),
+                          },
+                        ])
+                      }
+                    />
+                  );
+                })}
+              </View>
             </View>
           ))}
           <Text style={s.text}>{reports} pending print reports</Text>
@@ -340,11 +393,44 @@ export function Control({ close }: { close: () => void }) {
               ))}
             </View>
           ))}
+          {!!audit.data?.length && (
+            <>
+              <Text style={s.h}>Outlet queue requests</Text>
+              {audit.data.map((a: any) => (
+                <Text key={a.id} style={s.small}>
+                  {new Date(a.createdAt).toLocaleString()} · {a.actorId?.slice(-6)} ·{' '}
+                  {pretty(a.after.action)} · {pretty(a.after.route)}
+                </Text>
+              ))}
+            </>
+          )}
           <Text style={s.small}>Open Print centre → History for marked copies.</Text>
         </>
       )}
       {tab === 'devices' && (
         <>
+          {selling && (
+            <>
+              <Text style={s.cap}>Order workspace</Text>
+              {client.profile?.operations ? (
+                <Text style={s.small}>{pretty(client.operations.layout)} · QR Admin</Text>
+              ) : (
+                <Tabs
+                  value={client.read(o, 'order-layout') ?? 'auto'}
+                  items={{
+                    auto: 'Automatic',
+                    mobile: 'Phone',
+                    tablet: 'Tablet',
+                    pos: 'Compact POS',
+                  }}
+                  set={(v) => {
+                    client.save(o, 'order-layout', v);
+                    refresh();
+                  }}
+                />
+              )}
+            </>
+          )}
           <Button
             title="Check device health"
             onPress={async () => {
@@ -353,7 +439,15 @@ export function Control({ close }: { close: () => void }) {
                 online ? 'Online' : 'Offline',
                 (await permission()) ? 'Notifications allowed' : 'Notifications blocked',
               ];
-              if (state) info.push(Math.floor(state.freeMB) + ' MB available');
+              if (state)
+                info.push(
+                  Math.floor(state.freeMB) + ' MB available',
+                  state.batteryPct +
+                    '% · ' +
+                    (state.camera ? 'Camera' : 'No camera') +
+                    ' · USB ' +
+                    state.usbDevices,
+                );
               for (const route of routes)
                 if (device)
                   info.push(
@@ -369,6 +463,43 @@ export function Control({ close }: { close: () => void }) {
               {x}
             </Text>
           ))}
+          {device && (
+            <Button
+              light
+              title="Share support summary"
+              onPress={async () => {
+                const d = await device.diagnostics();
+                const file = new File(Paths.cache, 'HotelQR-support-' + Date.now() + '.json');
+                try {
+                  file.create();
+                  file.write(
+                    JSON.stringify(
+                      {
+                        version: appVersion,
+                        at: new Date().toISOString(),
+                        online,
+                        battery: d.batteryPct,
+                        usbDevices: d.usbDevices,
+                        freeMB: Math.floor(d.freeMB),
+                        exit: d.exit,
+                        notifications: await permission(),
+                        operations: client.operations,
+                        waiting: spool.length,
+                        reviews: reviews.length,
+                        offline: jobs.length,
+                        paused,
+                      },
+                      null,
+                      2,
+                    ),
+                  );
+                  await Sharing.shareAsync(file.uri, { mimeType: 'application/json' });
+                } finally {
+                  if (file.exists) file.delete();
+                }
+              }}
+            />
+          )}
           <Button light title="Open Android settings" onPress={() => Linking.openSettings()} />
           {device &&
             routes.map((route) => (

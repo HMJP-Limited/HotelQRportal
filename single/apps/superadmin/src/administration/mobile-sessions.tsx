@@ -293,6 +293,14 @@ type PrintRoute = {
 type Terminal = {
   routes?: PrintRoute[];
   kiosk?: boolean;
+  operations?: {
+    layout: 'auto' | 'mobile' | 'tablet' | 'pos';
+    retrySeconds: number;
+    attempts: number;
+    orderHours: number;
+    printMinutes: number;
+    delayMinutes: number;
+  };
   name: string;
   printer: string;
   outletId: string;
@@ -344,6 +352,7 @@ function TerminalForm({
                   station: data.station,
                   cash: data.cash,
                   kiosk: !!data.kiosk,
+                  operations: data.operations,
                   routes: data.routes ?? [],
                 }
               : data,
@@ -449,6 +458,95 @@ function TerminalForm({
               Requires Pilot 13 or later. Staff must approve pinning unless managed by the hotel.
               Station is a starting filter.
             </small>
+            <fieldset style={{ minWidth: 0, gridColumn: '1/-1' }}>
+              <legend>Android workspace and queue limits</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!draft.operations}
+                  onChange={(e) =>
+                    set({
+                      ...draft,
+                      operations: e.target.checked
+                        ? {
+                            layout: 'auto',
+                            retrySeconds: 30,
+                            attempts: 3,
+                            orderHours: 8,
+                            printMinutes: 5,
+                            delayMinutes: 15,
+                          }
+                        : undefined,
+                    })
+                  }
+                />
+                Manage operations on this device
+              </label>
+              <small>
+                Upgrade to Pilot 17 first. Earlier versions cannot sign in with these limits.
+                Automatic retries apply only before a document reaches a printer.
+              </small>
+              {draft.operations && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gap: 12,
+                    gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,190px),1fr))',
+                  }}
+                >
+                  <label>
+                    Order workspace
+                    <select
+                      value={draft.operations.layout}
+                      onChange={(e) =>
+                        set({
+                          ...draft,
+                          operations: {
+                            ...draft.operations!,
+                            layout: e.target.value as NonNullable<Terminal['operations']>['layout'],
+                          },
+                        })
+                      }
+                    >
+                      <option value="auto">Automatic</option>
+                      <option value="mobile">Phone</option>
+                      <option value="tablet">Tablet</option>
+                      <option value="pos">Compact POS</option>
+                    </select>
+                  </label>
+                  {(
+                    [
+                      ['retrySeconds', 'Initial print retry in seconds', 10, 120],
+                      ['attempts', 'Print attempts', 1, 5],
+                      ['printMinutes', 'Resume printing within minutes', 1, 15],
+                      ['orderHours', 'Offline order lifetime in hours', 1, 8],
+                      ['delayMinutes', 'Order alert after minutes', 1, 90],
+                    ] as const
+                  ).map(([field, label, min, max]) => (
+                    <label key={field}>
+                      {label}
+                      <input
+                        type="number"
+                        required
+                        min={min}
+                        max={max}
+                        step="1"
+                        value={draft.operations![field] || ''}
+                        onChange={(e) =>
+                          set({
+                            ...draft,
+                            operations: { ...draft.operations!, [field]: Number(e.target.value) },
+                          })
+                        }
+                      />
+                      <small>
+                        {min}–{max}
+                      </small>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>
             {templates.length > 0 && (
               <label>
                 Copy settings from another device

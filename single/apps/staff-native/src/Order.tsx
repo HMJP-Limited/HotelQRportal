@@ -302,7 +302,9 @@ export function Order() {
     [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt'));
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
-  const wide = width >= 760;
+  const preferred = client.read(o, 'order-layout') ?? 'auto';
+  const layout = client.profile?.operations?.layout ?? preferred;
+  const wide = layout !== 'mobile' && width >= (layout === 'auto' ? 760 : 680);
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
   const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
@@ -637,7 +639,13 @@ export function Order() {
     );
   const columns = compact
     ? 1
-    : Math.max(1, Math.min(5, Math.floor((wide ? width - 330 : width) / 175)));
+    : Math.max(
+        1,
+        Math.min(
+          layout === 'pos' ? 6 : 5,
+          Math.floor((wide ? width - 330 : width) / (layout === 'pos' ? 144 : 175)),
+        ),
+      );
   function favourite(r: any) {
     const active = savedIds.includes(r.id);
     return (

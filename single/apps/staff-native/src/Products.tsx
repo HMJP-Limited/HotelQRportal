@@ -2,7 +2,10 @@ import { appLanguage, translate } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
 import { systemPrint } from './systemPrint';
-import { View, Image, ScrollView } from 'react-native';
+import { productDocument } from '../../staff/src/features/management/product-document';
+import { productPrintCss } from '../../staff/src/features/management/product-print-style';
+import { Alert } from './locale';
+import { View, Image, ScrollView, NativeModules, Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as Picker from 'expo-image-picker';
@@ -128,7 +131,7 @@ export function Studio({ item }: { item: any }) {
                 { key: 'sortOrder', initial: b?.sortOrder ?? 0 },
                 {
                   key: 'periods',
-                  label: 'Menu periods · separate with commas',
+                  label: 'Menu periods',
                   initial: b?.availabilityWindows?.join(', ') ?? 'all_day',
                 },
               ]}
@@ -590,114 +593,240 @@ export function ExportList({
   rows,
   byId,
   outletName,
+  outletId,
 }: {
   outletName: string;
+  outletId?: string;
   single?: boolean;
   rows: any[];
   byId: Map<string, any>;
 }) {
   const { o, client } = useWork();
-  const escape = (s: string) =>
-    s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const create = async (detailed: boolean, print = false) => {
-    const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
-    const image = (url?: string) =>
-      url && /^\/[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(url) && !url.includes('..') ? origin + url : '';
-    const logo = image(hotel?.logoUrl);
-    const html =
-      '<html dir="' +
-      (appLanguage() === 'ar' ? 'rtl' : 'ltr') +
-      '"><style>body{font:14px sans-serif;color:#193e35}h1{border-bottom:3px solid #c09e5d;padding-bottom:12px}th{background:#193e35;color:white}td,th{padding:9px}td{border-bottom:1px solid #ddd}tr:nth-child(even){background:#f4f6f3}</style><body>' +
-      (logo ? '<img style="max-width:180px;max-height:62px" src="' + logo + '">' : '') +
-      '<h1>' +
-      escape(hotel?.displayName ?? name(o)) +
-      '</h1>' +
-      escape([hotel?.address, hotel?.phone].filter(Boolean).join(' · ')) +
-      '<h2>' +
-      escape(outletName) +
-      '</h2><table style="width:100%;text-align:start"><thead><tr><th>' +
-      translate('Product') +
-      '</th><th>' +
-      translate('Price') +
-      '</th><th>' +
-      translate('Status') +
-      '</th></tr></thead><tbody>' +
-      rows
-        .map((r) => {
-          const b = byId.get(r.id);
-          const notes = [
-            r.baseDescI18n?.[appLanguage()] ?? r.baseDescI18n?.en,
-            r.category?.nameI18n?.[appLanguage()] ?? r.category?.nameI18n?.en,
-            b?.kitchenStation,
-            b?.stockMode,
-            ...client.outlets
-              .filter((x) => x.propertyId === o.propertyId && productAssigned(r, x.id))
-              .map((x) => {
-                const link = binding(r, x.id);
-                return link
-                  ? [
-                      name(x),
-                      money(link.priceMinor, link.currency),
-                      productPriceMode(r, link),
-                      link.stockMode + ' stock',
-                    ].join(' · ')
-                  : '';
-              }),
-            r.basePriceMinor != null && b?.currency
-              ? 'Base · ' + money(r.basePriceMinor, b.currency)
-              : '',
-            ...(r.allergenTags ?? []),
-            ...(r.dietaryTags ?? []),
-          ]
-            .filter(Boolean)
-            .join(' · ');
-          return (
-            '<tr style="break-inside:avoid"><td>' +
-            (detailed && image(r.imageUrl)
-              ? '<img width="148" height="148" style="object-fit:contain" src="' +
-                image(r.imageUrl) +
-                '"><br>'
-              : '') +
-            escape(productName(r)) +
-            '<br>' +
-            escape(r.sku) +
-            (detailed ? '<br>' + escape(notes) : '') +
-            '</td><td>' +
-            (b ? escape(money(b.priceMinor, b.currency)) : translate('Unassigned')) +
-            '</td><td>' +
-            translate(r.isActive && b?.isAvailable ? 'Available' : 'Hidden') +
-            '</td></tr>'
-          );
-        })
-        .join('') +
-      '</tbody></table></body></html>';
-    const pdf = await Print.printToFileAsync({ html });
+  const [progress, setProgress] = useState('');
+  const lock = React.useRef(false);
+  const create = async (detailed: boolean, action: 'print' | 'save' | 'share') => {
+    if (lock.current) return;
+    lock.current = true;
     try {
-      if (print) await systemPrint(pdf.uri);
-      else await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf' });
+      setProgress('Preparing PDF');
+      const target = outletId ?? o.id;
+      const outlet = client.outlets.find((x) => x.propertyId === o.propertyId && x.id === target);
+      if (!outlet || rows.some((r) => r.propertyId && r.propertyId !== o.propertyId))
+        throw Error('Review the original outlet.');
+      const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
+      const items = rows.map((r) => {
+        const b = byId.get(r.id);
+        if (b?.outletId && b.outletId !== target) throw Error('Refresh outlet prices.');
+        return { ...r, outletMenuItems: b ? [{ ...b, outletId: target }] : [] };
+      });
+      const report = productDocument(
+        items,
+        {
+          name: hotel?.displayName ?? name(o),
+          timeZone: client.hotelZone(o) || hotel?.timeZone || 'UTC',
+          baseCurrency:
+            hotel?.baseCurrency ||
+            items.find((r) => r.outletMenuItems.length)?.outletMenuItems[0].currency ||
+            'NGN',
+          branding: { logoUrl: hotel?.logoUrl },
+        } as any,
+        [outlet] as any,
+        outletName,
+        detailed,
+        target,
+      );
+      const sources = Array.from(
+        new Set(
+          [report.logoUrl, ...report.portraits.map((p) => p.url)].filter((v): v is string => !!v),
+        ),
+      );
+      const valid = new Map<string, string>();
+      let next = 0,
+        done = 0;
+      // Only load hotel-managed assets. Bound the number of simultaneous decodes on tills.
+      await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          while (next < sources.length) {
+            const path = sources[next++]!;
+            if (
+              /^\/api\/v1\/(catalog\/images|brand-assets)\/[a-zA-Z0-9_./-]+$/.test(path) &&
+              !path.includes('..')
+            ) {
+              const url = origin + path;
+              await new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 5000);
+                Image.getSize(
+                  url,
+                  () => {
+                    clearTimeout(timer);
+                    valid.set(path, url);
+                    resolve();
+                  },
+                  () => {
+                    clearTimeout(timer);
+                    resolve();
+                  },
+                );
+              });
+            }
+            setProgress(++done + ' / ' + sources.length);
+          }
+        }),
+      );
+      if (
+        valid.size < sources.length &&
+        !(await new Promise<boolean>((resolve) =>
+          Alert.alert(
+            'Some images are unavailable',
+            'Continue with placeholders?',
+            [
+              { text: 'Cancel', onPress: () => resolve(false) },
+              { text: 'Continue', onPress: () => resolve(true) },
+            ],
+            { cancelable: false },
+          ),
+        ))
+      )
+        return;
+      const esc = (text: string) =>
+        String(text ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+      const image = (path?: string, fit = 'contain') =>
+        path && valid.has(path)
+          ? '<img style="object-fit:' +
+            (fit === 'cover' ? 'cover' : 'contain') +
+            '" src="' +
+            esc(valid.get(path)!) +
+            '">'
+          : '<span class="no-photo">' + esc(translate('No photo')) + '</span>';
+      const html =
+        '<!doctype html><html dir="' +
+        (appLanguage() === 'ar' ? 'rtl' : 'ltr') +
+        '"><head><meta charset="utf-8"><style>' +
+        productPrintCss +
+        '</style></head><body class="' +
+        report.accent +
+        '" style="--accent:' +
+        { red: '#6e1d2b', blue: '#193e66', hotel: '#153a30' }[report.accent] +
+        '"><header>' +
+        (report.logoUrl && valid.has(report.logoUrl) ? image(report.logoUrl) : '') +
+        '<h1>' +
+        esc(report.property) +
+        '</h1><p>' +
+        esc(report.scope) +
+        ' · ' +
+        report.count +
+        ' ' +
+        esc(translate(report.count === 1 ? 'product' : 'products')) +
+        '</p><p>' +
+        esc(report.date) +
+        '</p></header>' +
+        report.categories
+          .map(
+            (group) =>
+              '<h2>' +
+              esc(group.name) +
+              '</h2><div class="' +
+              (detailed ? 'details' : 'cards') +
+              '">' +
+              report.portraits
+                .slice(group.start, group.end)
+                .map((item, i) => {
+                  const n = group.start + i,
+                    photo = image(item.url, item.fit);
+                  if (detailed) {
+                    const section = report.sections[n]!;
+                    return (
+                      '<section><div class="detail-title">' +
+                      photo +
+                      '<h2>' +
+                      esc(section.title) +
+                      '</h2></div><table><colgroup>' +
+                      section.widths.map((w) => '<col style="width:' + w * 100 + '%">').join('') +
+                      '</colgroup><thead><tr>' +
+                      section.columns.map((v) => '<th>' + esc(translate(v)) + '</th>').join('') +
+                      '</tr></thead><tbody>' +
+                      section.rows
+                        .map(
+                          (row) =>
+                            '<tr>' +
+                            row
+                              .map((v, k) => '<td>' + esc(k === 0 ? translate(v) : v) + '</td>')
+                              .join('') +
+                            '</tr>',
+                        )
+                        .join('') +
+                      '</tbody></table></section>'
+                    );
+                  }
+                  const row = report.sections[0]!.rows[n]!;
+                  return (
+                    '<article>' +
+                    photo +
+                    '<div><small>' +
+                    esc(item.sku) +
+                    '</small><strong>' +
+                    esc(item.name) +
+                    '</strong><span>' +
+                    esc(row[1]!) +
+                    '</span></div><footer><span>' +
+                    esc(translate(row[2]!)) +
+                    '</span><strong>' +
+                    esc(row[3]!) +
+                    '</strong></footer></article>'
+                  );
+                })
+                .join('') +
+              '</div>',
+          )
+          .join('') +
+        '</body></html>';
+      const pdf = await Print.printToFileAsync({ html, width: 595, height: 842 });
+      try {
+        if (action === 'print') await systemPrint(pdf.uri);
+        else if (action === 'save')
+          Alert.alert('Saved to Downloads', await NativeModules.HotelPrinter.savePdf(pdf.uri));
+        else await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf' });
+      } finally {
+        new File(pdf.uri).delete();
+      }
     } finally {
-      new File(pdf.uri).delete();
+      lock.current = false;
+      setProgress('');
     }
   };
   return (
-    <View style={s.row}>
-      {single ? (
-        <>
-          <Button small light title="Product PDF" onPress={() => create(true)} />
-          <Button small title="Print product card" onPress={() => create(true, true)} />
-        </>
-      ) : (
-        [false, true].map((v) => (
+    <View>
+      {!!progress && <Text style={s.small}>{progress}</Text>}
+      {(single ? [true] : [false, true]).map((v) => (
+        <View key={String(v)} style={s.row}>
           <Button
-            light
             small
-            key={String(v)}
-            title={v ? 'Detailed PDF' : 'List PDF'}
-            disabled={!rows.length}
-            onPress={() => create(v)}
+            light
+            disabled={!!progress || !rows.length}
+            title={single ? 'Product PDF' : v ? 'Detailed PDF' : 'List PDF'}
+            onPress={() => create(v, 'share')}
           />
-        ))
-      )}
+          <Button
+            small
+            disabled={!!progress || !rows.length}
+            title={single ? 'Print product card' : v ? 'Print details' : 'Print list'}
+            onPress={() => create(v, 'print')}
+          />
+          {Platform.OS === 'android' && Number(Platform.Version) >= 29 && (
+            <Button
+              small
+              light
+              disabled={!!progress || !rows.length}
+              title={v ? 'Save details' : 'Save list'}
+              onPress={() => create(v, 'save')}
+            />
+          )}
+        </View>
+      ))}
     </View>
   );
 }

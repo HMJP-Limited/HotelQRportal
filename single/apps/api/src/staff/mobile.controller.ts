@@ -32,6 +32,11 @@ import { assistedOutletScope } from '../order/assisted-scope.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
+const QueueDecision=z.object({
+  action:z.enum(['pause','resume','retry','system','cancel']),
+  route:z.enum(['receipt','kitchen','bar','all']),
+}).strict().refine(v=>['pause','resume'].includes(v.action)===(v.route==='all'));
+
 const Registration = z
   .object({
     platform: z.enum(['ios', 'android']),
@@ -158,6 +163,25 @@ export class MobileController {
   ) {
     return checkMobileUpdate(this.db, actor, body);
   }
+  private async printScope(actor:StaffUserData,outletId:string,review:boolean) {
+    if(!actor.propertyId || !actor.familyId || !actor.roles.some(r=>r.propertyId===actor.propertyId &&
+      (!r.outletId || r.outletId===outletId) && (!review || ['manager','property_admin','group_admin'].includes(r.role)))) throw new ForbiddenException();
+    const outlet=await this.db.outlet.findFirst({where:{id:outletId,propertyId:actor.propertyId,status:'active'},select:{id:true}});
+    if(!outlet) throw new ForbiddenException();
+    return actor.propertyId;
+  }
+  @Post('print-queue/:outletId')
+  async queueDecision(@CurrentUser() actor:StaffUserData,@Param('outletId', ParseUUIDPipe) outletId:string,
+    @Body(new ZodValidationPipe(QueueDecision)) body:z.infer<typeof QueueDecision>){
+    const propertyId=await this.printScope(actor,outletId,false);
+    return this.db.auditLog.create({data:{propertyId,actorId:actor.id,actorType:'staff',action:'mobile.print.request',targetType:'outlet',targetId:outletId,after:body},select:{id:true}});
+  }
+  @Get('print-queue/:outletId')
+  async queueHistory(@CurrentUser() actor:StaffUserData,@Param('outletId', ParseUUIDPipe) outletId:string){
+    const propertyId=await this.printScope(actor,outletId,true);
+    return this.db.auditLog.findMany({where:{propertyId,action:'mobile.print.request',targetType:'outlet',targetId:outletId},select:{id:true,actorId:true,createdAt:true,after:true},orderBy:{createdAt:'desc'},take:30});
+  }
+
   @Get('activity/:outletId')
   async activity(
     @CurrentUser() actor: StaffUserData,

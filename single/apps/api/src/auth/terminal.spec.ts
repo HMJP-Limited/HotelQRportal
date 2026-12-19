@@ -118,3 +118,11 @@ it('limits managed calibration to the assigned roll and capable builds',()=>{
   expect(androidPolicy.safeParse({...terminal,routes:[{...terminal.routes[0],calibration:{...calibration,...patch}}]}).success).toBe(false)
  }
 })
+it('protects operation limits and rejects incompatible clients',()=>{
+ const operations={layout:'pos',retrySeconds:30,attempts:3,orderHours:4,printMinutes:5,delayMinutes:15};
+ const terminal={...profile,operations};
+ expect(androidProfile({...tablet,terminal},[assigned],'1.6.0')?.operations).toEqual(operations)
+ expect(()=>androidProfile({...tablet,terminal},[assigned],'1.5.0')).toThrow()
+ for(const patch of [{retrySeconds:0},{attempts:6},{orderHours:9},{printMinutes:0},{delayMinutes:1.5},{layout:'unknown'},{admin:true}])
+ expect(androidPolicy.safeParse({...terminal,operations:{...operations,...patch}}).success).toBe(false)
+})

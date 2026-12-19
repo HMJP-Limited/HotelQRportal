@@ -1,8 +1,8 @@
-import { productAssigned, productLabel, outletLabel } from './product-workspace-model.js';
-import type { MenuItem, Outlet, Property } from './types.js';
-import { catalogueGroups, productCatalogueGroup } from './catalogue-groups.js';
+import { productAssigned, productLabel, outletLabel } from './product-workspace-model';
+import type { MenuItem, Outlet, Property } from './types';
+import { catalogueGroups, productCatalogueGroup } from './catalogue-groups';
 
-import { productImageUrl } from './product-image-url.js';
+import { productImageUrl } from './product-image-url';
 export interface ProductPortrait {
   name: string;
   sku: string;

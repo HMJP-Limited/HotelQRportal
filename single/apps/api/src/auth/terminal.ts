@@ -87,6 +87,14 @@ export const androidPolicy = terminalPolicy
   .pick({ name: true, outletId: true, start: true, cash: true, station: true })
   .extend({
     kiosk: z.boolean(),
+    operations: z.object({
+      layout: z.enum(['auto','mobile','tablet','pos']),
+      retrySeconds:z.number().int().min(10).max(120),
+      attempts:z.number().int().min(1).max(5),
+      orderHours:z.number().int().min(1).max(8),
+      printMinutes:z.number().int().min(1).max(15),
+      delayMinutes:z.number().int().min(1).max(90),
+    }).strict().optional(),
     routes: z.array(printRoute).max(150),
   })
   .strict()
@@ -110,6 +118,8 @@ export function androidProfile(
     !(major! > 1 || (major === 1 && minor! >= 2))
   )
     throw new ForbiddenException('Use Pilot 13 or later on this approved Android device.');
+  if (major === 1 && minor! < 6 && policy.data.operations)
+    throw new ForbiddenException('Install Pilot 17 for managed operations.');
   const { outletId, routes } = policy.data;
   if(major===1 && minor!<5 && routes.some(r=>r.calibration))throw new ForbiddenException('Install Pilot 16 for managed calibration.');
   if (major === 1 && minor! < 3 && routes.some((r) => !destination.safeParse(r.address).success))

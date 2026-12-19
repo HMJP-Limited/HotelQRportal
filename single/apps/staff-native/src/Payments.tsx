@@ -9,7 +9,8 @@ import { paymentTotals } from './mobile';
 import React, { useEffect, useState } from 'react';
 import { View, Linking } from 'react-native';
 import { canSplit, bill } from './safety';
-import { Action, Details, minor } from './Action';
+import { statementRows } from './statement';
+import { Action, Details } from './Action';
 import { s, Button, Choice, Field, Tabs, Documents, money, pretty, useFeed, useWork } from './ui';
 import { orders } from './client';
 function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
@@ -262,17 +263,14 @@ export function Cashier() {
             path={path}
             title="Reconcile statement"
             fields={[
-              'provider',
+              { key: 'provider', options: ['paystack', 'stripe', 'flutterwave'] },
               'batch',
               { key: 'lines', label: 'One row per line · reference,currency,amount', multi: true },
             ]}
             body={({ provider, batch, lines }) => ({
               provider,
               batch,
-              lines: lines.split('\n').map((line: string) => {
-                const [reference, currency, amount] = line.split(',').map((s) => s.trim());
-                return { reference, currency, amountMinor: minor(amount!) };
-              }),
+              lines: statementRows(lines),
             })}
           />
           {data?.map((row: any) => (

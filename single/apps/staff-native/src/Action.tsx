@@ -98,6 +98,31 @@ export function Action({
             const items =
               (typeof i.items === 'function' ? i.items(data) : i.items) ||
               i.options?.map((id) => ({ id, name: pretty(id) }));
+            if (i.key === 'periods') {
+              const periods = String(data[i.key] || 'all_day')
+                .split(',')
+                .map((v) => v.trim());
+              return (
+                <View key={i.key}>
+                  <Text style={s.cap}>Menu periods</Text>
+                  <View style={s.row}>
+                    {['all_day', 'breakfast', 'lunch', 'dinner', 'late_night'].map((period) => (
+                      <Button
+                        key={period}
+                        small
+                        light={!periods.includes(period)}
+                        title={pretty(period)}
+                        onPress={() => {
+                          const next = periods.filter((v) => v !== 'all_day' && v !== period);
+                          if (!periods.includes(period)) next.push(period);
+                          update(period === 'all_day' || !next.length ? 'all_day' : next.join(','));
+                        }}
+                      />
+                    ))}
+                  </View>
+                </View>
+              );
+            }
             if (i.localPicker && NativeModules.HotelPrinter?.pickShift)
               return (
                 <Button
@@ -142,6 +167,27 @@ export function Action({
                     />
                   </View>
                 ))}
+              </View>
+              <View style={s.row}>
+                {[100, 200, 500, 1000].map((amount) => (
+                  <Button
+                    small
+                    light
+                    key={amount}
+                    title={'+' + amount}
+                    onPress={() => {
+                      const value = minor(data.tenderedMinor || '0') + amount * 100;
+                      if (value <= 2147483647)
+                        set({ ...data, tenderedMinor: (value / 100).toFixed(2) });
+                    }}
+                  />
+                ))}
+                <Button
+                  small
+                  light
+                  title="Clear cash"
+                  onPress={() => set({ ...data, tenderedMinor: '' })}
+                />
               </View>
               <Button
                 small

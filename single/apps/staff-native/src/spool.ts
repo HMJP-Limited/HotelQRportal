@@ -54,5 +54,5 @@ export class Spool {
     }
   }
 }
-export const retryTime = (attempt: number, now = Date.now()) =>
-  now + Math.min(600000, 30000 * 2 ** Math.min(5, attempt - 1));
+export const retryTime = (attempt: number, now = Date.now(), seconds = 30) =>
+  now + Math.min(600000, seconds * 1000 * 2 ** Math.min(5, attempt - 1));

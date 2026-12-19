@@ -49,7 +49,12 @@ public final class StaffMessagingService extends FirebaseMessagingService {
         for (String[] row : channels) {
             NotificationChannel channel = new NotificationChannel(row[0], tr(ctx, row[1]), NotificationManager.IMPORTANCE_HIGH);
             channel.enableVibration(true);
-            channel.setVibrationPattern(new long[]{0, 200, 100, 200});
+            channel.setVibrationPattern(switch (row[0]) {
+                case "ready" -> new long[]{0, 300};
+                case "payment" -> new long[]{0, 120, 100, 350};
+                case "supervisor" -> new long[]{0, 250, 100, 250, 100, 250};
+                default -> new long[]{0, 200, 100, 200};
+            });
             manager.createNotificationChannel(channel);
         }
     }

@@ -14,7 +14,7 @@ export const documents = {
 };
 export type Kind = keyof typeof documents;
 export type Route = 'receipt' | 'kitchen' | 'bar';
-export type Output = 'print' | 'share' | 'preview' | 'system';
+export type Output = 'print' | 'share' | 'preview' | 'system' | 'save';
 export const additional = {
   dispatch: 'Delivery slip',
   room: 'Room delivery',

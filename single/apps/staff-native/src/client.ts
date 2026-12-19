@@ -119,6 +119,14 @@ export class Client {
     station?: string;
     cash: boolean;
     kiosk: boolean;
+    operations?: {
+      layout: 'auto' | 'mobile' | 'tablet' | 'pos';
+      retrySeconds: number;
+      attempts: number;
+      orderHours: number;
+      printMinutes: number;
+      delayMinutes: number;
+    };
     routes: {
       route: string;
       outletId: string;
@@ -417,7 +425,9 @@ export class Client {
       (!sameIntent(previous.payload, payload) ||
         previous.path !== path ||
         previous.method !== method ||
-        this.records(o, key).some((r) => r.ref === key && Date.now() - r.created > 8 * 3600000))
+        this.records(o, key).some(
+          (r) => r.ref === key && Date.now() - r.created > this.operations.orderHours * 3600000,
+        ))
     )
       throw Error(
         'Unconfirmed transaction. Review the original in Home before changing the amount or method.',
@@ -809,13 +819,68 @@ export class Client {
     return this.spool.busy;
   }
   paused = false;
+  get operations() {
+    return (
+      this.profile?.operations ?? {
+        layout: 'auto',
+        retrySeconds: 30,
+        attempts: 3,
+        printMinutes: 5,
+        orderHours: 8,
+        delayMinutes: 15,
+      }
+    );
+  }
+  async setRecovery(o: Outlet, paused: boolean) {
+    await this.api('/staff/mobile/print-queue/' + o.id, {
+      action: paused ? 'pause' : 'resume',
+      route: 'all',
+    });
+    this.save(o, 'print-paused', paused);
+    this.onChange();
+    if (!paused) await this.resumePrints(o);
+  }
+  async reviewWaiting(o: Outlet, id: string, action: 'retry' | 'system' | 'cancel') {
+    const original = this.read(o, id);
+    const valid = () => {
+      const v = this.read(o, id);
+      if (
+        !id.startsWith('spool:') ||
+        this.spool.has(id) ||
+        this.closed ||
+        this.paused ||
+        Date.now() >= this.deadline ||
+        !original ||
+        !v ||
+        original.at !== v.at ||
+        original.attempts !== v.attempts ||
+        v.key !== accessKey(this.user, o) ||
+        !kinds(scope(this.user, o)).includes(v.kind)
+      )
+        throw Error('Refresh the queue and check your outlet.');
+    };
+    valid();
+    await this.api('/staff/mobile/print-queue/' + o.id, { action, route: original.route });
+    valid();
+    if (action === 'cancel') return this.cancelWaiting(o, id);
+    return this.issue(
+      o,
+      original.ref,
+      original.kind,
+      action === 'system' ? 'system' : original.mode,
+      original.options,
+      id,
+    );
+  }
   async resumePrints(o: Outlet) {
     for (const { ref, value, created } of this.records(o, 'spool:')) {
       if (this.closed || this.paused || Date.now() >= this.deadline) return;
+      if (this.read(o, 'print-paused')) return;
       if (this.spool.has(ref)) continue;
       if (
         value.problem ||
-        Date.now() - Math.min(created, value.at) > 300000 ||
+        Date.now() - Math.min(created, value.at) > this.operations.printMinutes * 60000 ||
+        (value.attempts ?? 0) >= this.operations.attempts ||
         value.key !== accessKey(this.user, o) ||
         value.next > Date.now()
       )
@@ -948,6 +1013,17 @@ export class Client {
         assertAccess();
         if (mode === 'preview')
           return offline ? savedCopy(file, this.hotelZone(o), Date.now()) : file.uri;
+        if (mode === 'save' && !offline && !options.forceCopy) {
+          const pdf = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.pdf');
+          try {
+            pdf.create();
+            pdf.write(file.uri.split(',')[1]!, { encoding: 'base64' });
+            return String(await NativeModules.HotelPrinter.savePdf(pdf.uri));
+          } finally {
+            if (pdf.exists) pdf.delete();
+          }
+        }
+        if (mode === 'save') throw Error('Use Share PDF for marked copies.');
         if (mode === 'share' && !offline && !options.forceCopy) return this.output(file.uri, true);
         const previous = this.history(o);
         let reason = '';
@@ -1009,8 +1085,11 @@ export class Client {
           this.save(o, id, {
             ...row,
             attempts,
-            next: retryTime(attempts),
-            problem: !transient || attempts >= 3 ? 'Check document before retrying' : undefined,
+            next: retryTime(attempts, Date.now(), this.operations.retrySeconds),
+            problem:
+              !transient || attempts >= this.operations.attempts
+                ? 'Check document before retrying'
+                : undefined,
           });
         }
         throw error;
@@ -1284,9 +1363,9 @@ export class Client {
         id: r.id,
         user: r.actor,
         outlet: r.outlet,
-        expired: Date.now() - r.created > 8 * 3600000,
+        expired: Date.now() - r.created > this.operations.orderHours * 3600000,
         problem:
-          Date.now() - r.created > 8 * 3600000
+          Date.now() - r.created > this.operations.orderHours * 3600000
             ? 'Expired. Check service orders before taking a replacement.'
             : r.problem,
       }));

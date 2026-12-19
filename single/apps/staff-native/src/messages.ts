@@ -1,4 +1,103 @@
 export const messages: Record<string, [string, string, string]> = {
+  'Save PDF': ['Save PDF', 'Enregistrer le PDF', 'حفظ PDF'],
+  'Saved to Downloads': [
+    'E don save for Downloads',
+    'Enregistré dans Téléchargements',
+    'تم الحفظ في التنزيلات',
+  ],
+  'The file will remain in Downloads after sign-out. Only save on an approved device.': [
+    'File go remain for Downloads after you sign out. Save only for approved device.',
+    'Le fichier restera dans Téléchargements après déconnexion. Utilisez uniquement un appareil autorisé.',
+    'سيبقى الملف في التنزيلات بعد تسجيل الخروج. احفظه على جهاز معتمد فقط.',
+  ],
+  'Preparing PDF': ['We dey prepare PDF', 'Préparation du PDF', 'جارٍ إعداد PDF'],
+  'Some images are unavailable': [
+    'Some pictures no dey',
+    'Certaines images sont indisponibles',
+    'بعض الصور غير متاحة',
+  ],
+  'Continue with placeholders?': [
+    'Use blank space for pictures wey no show?',
+    'Continuer sans ces images ?',
+    'المتابعة بمواضع صور فارغة؟',
+  ],
+  'Print list': ['Print list', 'Imprimer la liste', 'طباعة القائمة'],
+  'Print details': ['Print details', 'Imprimer les détails', 'طباعة التفاصيل'],
+  'Save list': ['Save list', 'Enregistrer la liste', 'حفظ القائمة'],
+  'Save details': ['Save details', 'Enregistrer les détails', 'حفظ التفاصيل'],
+  'Pause automatic retries': [
+    'Pause automatic retry',
+    'Suspendre les nouvelles tentatives',
+    'إيقاف إعادة المحاولة مؤقتًا',
+  ],
+  'Resume automatic retries': [
+    'Start automatic retry again',
+    'Reprendre les tentatives',
+    'استئناف إعادة المحاولة',
+  ],
+  'Retry unsent job': [
+    'Try print wey never send again',
+    'Réessayer l’impression non envoyée',
+    'إعادة محاولة الطباعة غير المرسلة',
+  ],
+  'Use Android printing': [
+    'Use Android print',
+    'Utiliser l’impression Android',
+    'استخدام طباعة أندرويد',
+  ],
+  'Outlet queue requests': [
+    'Outlet print requests',
+    'Demandes de la file du point de vente',
+    'طلبات طابور المنفذ',
+  ],
+  'Order workspace': ['Where to take order', 'Espace de commande', 'مساحة الطلبات'],
+  'Compact POS': ['Small POS view', 'Caisse compacte', 'نقطة بيع مصغرة'],
+  'Share support summary': ['Share support summary', 'Partager le diagnostic', 'مشاركة ملخص الدعم'],
+  'Clear cash': ['Clear cash amount', 'Effacer le montant', 'مسح المبلغ'],
+  'Missing cost': ['Cost no dey', 'Coût manquant', 'التكلفة مفقودة'],
+  Tracked: ['We dey track am', 'Suivi', 'متتبّع'],
+  Untracked: ['We no dey track am', 'Non suivi', 'غير متتبّع'],
+  'An unsent job is waiting after a connection loss.': [
+    'Print job dey wait after network cut.',
+    'Une impression non envoyée attend après une coupure.',
+    'تنتظر مهمة غير مرسلة بعد انقطاع الاتصال.',
+  ],
+  'Check paper and open Sync centre': [
+    'Check paper and open Sync centre',
+    'Vérifier le papier et ouvrir la synchronisation',
+    'افحص الورق وافتح مركز المزامنة',
+  ],
+  'Print a second original': [
+    'Print original again',
+    'Imprimer un deuxième original',
+    'طباعة أصل ثانٍ',
+  ],
+  'A report contains guest details.': [
+    'Guest details dey report.',
+    'Un rapport contient des données client.',
+    'يحتوي التقرير على بيانات النزيل.',
+  ],
+  'Share only with authorised staff': [
+    'Share only with staff wey get permission',
+    'Partager uniquement avec le personnel autorisé',
+    'شارك مع الموظفين المخولين فقط',
+  ],
+  'Save to a public folder': [
+    'Save for public folder',
+    'Enregistrer dans un dossier public',
+    'الحفظ في مجلد عام',
+  ],
+  'A payment appears twice in a statement.': [
+    'Payment show twice for statement.',
+    'Un paiement figure deux fois sur le relevé.',
+    'تظهر دفعة مرتين في الكشف.',
+  ],
+  'Check the provider reference': [
+    'Check provider reference',
+    'Vérifier la référence du prestataire',
+    'تحقق من مرجع المزوّد',
+  ],
+  'Submit both entries': ['Send the two entries', 'Envoyer les deux entrées', 'إرسال السجلين'],
   'Text size': ['Text size', 'Taille du texte', 'حجم النص'],
   'Hold a workspace to pin or unpin it.': [
     'Hold workspace to pin am or remove am.',

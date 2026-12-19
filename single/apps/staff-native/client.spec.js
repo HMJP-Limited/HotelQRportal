@@ -503,3 +503,43 @@ it('resumes unsent jobs for the original actor but never replays an uncertain wr
   expect(next.records(o, 'spool:')).toHaveLength(0);
   expect(next.records(o, 'review-print:')).toHaveLength(1);
 });
+
+it('respects a managed retry budget, paused recovery and a failed audit', async () => {
+  const c = client('p17', 'cashier');
+  c.outlets = [o];
+  c.profile = { operations: { printMinutes: 5, attempts: 1, retrySeconds: 15 } };
+  c.orderFile = vi.fn().mockRejectedValue(new TypeError('network'));
+  await expect(c.issue(o, 'A1', 'sales', 'print')).rejects.toThrow();
+  const row = c.records(o, 'spool:')[0];
+  expect(row.value.problem).toBeTruthy();
+  c.save(o, row.ref, { ...row.value, next: 0, problem: undefined });
+  await c.resumePrints(o);
+  expect(c.orderFile).toHaveBeenCalledOnce();
+  c.profile.operations.attempts = 3;
+  c.api = vi.fn().mockResolvedValue({});
+  await c.setRecovery(o, true);
+  await c.resumePrints(o);
+  expect(c.orderFile).toHaveBeenCalledOnce();
+  c.api = vi.fn().mockRejectedValue(Error('unavailable'));
+  await expect(c.reviewWaiting(o, row.ref, 'retry')).rejects.toThrow();
+  expect(c.orderFile).toHaveBeenCalledOnce();
+  c.api = vi.fn().mockResolvedValue({});
+  await c.reviewWaiting(o, row.ref, 'cancel');
+  expect(c.records(o, 'spool:')).toHaveLength(0);
+});
+it('validates settlement imports without silently accepting duplicate rows', async () => {
+  const { statementRows } = await import('./src/statement');
+  expect(statementRows('reference,currency,amount\r\nQ1,ngn,1.10')[0]).toEqual({
+    reference: 'Q1',
+    currency: 'NGN',
+    amountMinor: 110,
+  });
+  for (const input of [
+    'ref,NGN,1,000',
+    'ref,NGN,1\nref,NGN,1',
+    'a,usd,-2',
+    'a,ngn,0.001',
+    'reference,currency,amount',
+  ])
+    expect(() => statementRows(input)).toThrow();
+});

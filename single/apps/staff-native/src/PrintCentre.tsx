@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { stats, printerHealth, rollAdvice } from './readiness';
@@ -486,6 +486,9 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       if (mode === 'preview') {
         const uri = await client.issue(o, ref.trim(), kind, mode, opts);
         if (uri) show(uri);
+      } else if (mode === 'save') {
+        const file = await client.issue(o, ref.trim(), kind, mode, opts);
+        if (file) Alert.alert('Saved to Downloads', file);
       } else if (mode === 'share') await client.issue(o, ref.trim(), kind, mode, opts);
       else await client.print(o, () => client.issue(o, ref.trim(), kind, mode, opts));
     } finally {
@@ -630,6 +633,28 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
               disabled={disabled}
               onPress={() => output('share')}
             />
+            {Platform.OS === 'android' && Number(Platform.Version) >= 29 && !copy && (
+              <Button
+                small
+                light
+                title="Save PDF"
+                disabled={disabled}
+                onPress={() =>
+                  Alert.alert(
+                    'Save PDF',
+                    'The file will remain in Downloads after sign-out. Only save on an approved device.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Save PDF',
+                        onPress: () =>
+                          void output('save').catch((e) => Alert.alert('Save PDF', e.message)),
+                      },
+                    ],
+                  )
+                }
+              />
+            )}
           </View>
           <Button
             busyTitle="Printing…"
