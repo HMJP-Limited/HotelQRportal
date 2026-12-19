@@ -139,7 +139,51 @@ it.runIf(process.env.POS_FIXTURE)(
       const job = 'job' in retry ? retry.job! : '';
       expect(job).not.toBe(firstJob);
       expect(retry).toMatchObject({ ready: true });
+      const observe = () =>
+        client.check('Device ' + token, {
+          version: a,
+          status: 'observe',
+          job,
+          blocker: 'countdown',
+        });
+      await client.check('Device ' + token, {
+        version: a,
+        status: 'downloading',
+        job,
+        percent: 55,
+      });
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({
+        percent: 55,
+        status: 'downloading',
+      });
+      expect(await observe()).toMatchObject({ ready: false });
+      await check(a, 'waiting', job);
+      expect(await observe()).toMatchObject({ ready: true, job, target: b });
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({
+        status: 'waiting',
+        blocker: 'countdown',
+      });
+      await db.staffRefreshSession.update({
+        where: { id: familyId },
+        data: { pendingPrints: 1, mobileSeenAt: new Date(Date.now() - 60000) },
+      });
+      expect(await observe()).toMatchObject({ ready: false });
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({ hold: 'printing' });
+      await db.staffRefreshSession.create({
+        data: {
+          familyId: randomUUID(),
+          userId: actor.id,
+          mobileDeviceId: id,
+          mobilePlatform: 'windows',
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 3600000),
+          mobileSeenAt: new Date(),
+          pendingPrints: 0,
+        },
+      });
+      expect(await observe()).toMatchObject({ ready: true });
       await action({ action: 'pause', id });
+      expect(await observe()).toMatchObject({ ready: false });
       expect(await check(a)).not.toHaveProperty('target');
       await action({ action: 'resume', id });
       await action({ action: 'policy', policy: { ...defaults, enabled: false } });
@@ -165,6 +209,14 @@ it.runIf(process.env.POS_FIXTURE)(
       await check(b, 'installed', job);
       await action({ action: 'rollback', id });
       expect(await check(b)).toMatchObject({ ready: true, rollback: true });
+      const rollbackPlan = await check(b);
+      if (!('job' in rollbackPlan) || !rollbackPlan.job) throw Error('Rollback job missing');
+      await check(b, 'installing', rollbackPlan.job);
+      await check(a, 'rolled_back', rollbackPlan.job);
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({
+        version: a,
+        status: 'rolled_back',
+      });
       await db.staffDevice.update({ where: { id }, data: { status: 'blocked' } });
       await expect(check(b)).rejects.toThrow();
       await expect(client.request(staff, { version: b })).rejects.toThrow();

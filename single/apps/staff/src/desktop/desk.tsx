@@ -291,6 +291,7 @@ export function Desk(p: Props) {
   return (
     <main
       className="pos-desk"
+      data-pos-clean={lines.length === 0 && !busy && !locked ? 'yes' : 'no'}
       data-text={textMode}
       style={{ '--columns': columns, '--rows': rows } as React.CSSProperties}
     >

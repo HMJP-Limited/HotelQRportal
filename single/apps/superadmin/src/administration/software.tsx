@@ -17,6 +17,9 @@ type Device = {
   channel: string;
   version: string | null;
   status: string | null;
+  percent?: number;
+  blocker?: string;
+  hold?: string;
   paused: boolean;
   target: string | null;
   previous: string | null;
@@ -135,6 +138,13 @@ const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
   printing: 'Waiting for prints',
   waiting: 'Waiting for POS to close or sync',
+  running: 'Close POS in all Windows sessions',
+  sync: 'Sync pending work or review print output on the PC',
+  review: 'Check the paper and review My recent print jobs',
+  draft: 'Finish the current task or return to Home',
+  busy: 'Waiting for two minutes of inactivity',
+  countdown: 'Closing soon · Staff can postpone',
+  postponed: 'Staff postponed for 30 minutes',
   staged: 'Download verified',
   scheduled: 'Scheduled',
   installed: 'Installed',
@@ -210,8 +220,9 @@ function PolicyEditor({
         </label>
       </div>
       <p>
-        POS must be closed in every Windows session. Open shifts, pending work and pending prints
-        delay installation. Staff keep their individual sign-ins.
+        Leave Windows on and connected. RC30 or later can close an idle sign-in screen, Home or an
+        empty order after a 60-second countdown. Staff can postpone for 30 minutes. Finish shifts,
+        sync pending work and review prints first. Exit older POS versions in all Windows sessions.
       </p>
       {p.start === p.end && <p role="alert">Choose different start and end times.</p>}
       <button disabled={pending || !dirty || p.start === p.end}>Save update policy</button>
@@ -249,7 +260,12 @@ function SoftwarePanel({
     queryKey: [path],
     queryFn: () => ownerApi<Fleet>(path),
     enabled: !mobile,
-    refetchInterval: 15000,
+    refetchInterval: (query) =>
+      query.state.data?.devices.some((d) =>
+        ['downloading', 'installing', 'waiting'].includes(d.status ?? ''),
+      )
+        ? 5000
+        : 15000,
   });
   const [message, note] = useState(''),
     [target, choose] = useState(''),
@@ -480,6 +496,28 @@ function SoftwarePanel({
                               <b>
                                 {d.paused ? 'Paused' : (explain[d.status ?? ''] ?? 'No report')}
                               </b>
+                              {!d.paused && d.status === 'downloading' && (
+                                <small>
+                                  <progress
+                                    style={{ width: '100%' }}
+                                    aria-label="Update download"
+                                    max={100}
+                                    value={d.percent}
+                                  />
+                                  {d.percent === 100
+                                    ? 'Checking recovery copy'
+                                    : d.percent != null
+                                      ? d.percent + '% downloaded'
+                                      : 'Waiting for progress'}
+                                </small>
+                              )}
+                              {!d.paused && d.hold && d.hold !== d.status && (
+                                <small>{explain[d.hold]}</small>
+                              )}
+                              {!d.paused &&
+                                d.status === 'waiting' &&
+                                d.blocker &&
+                                d.blocker !== 'idle' && <small>{explain[d.blocker]}</small>}
                               {d.status === 'failed' && (
                                 <small>
                                   {updateFailure[d.reason ?? ''] ??

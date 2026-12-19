@@ -28,3 +28,28 @@ test('pending cash and order holds survive restart and clear only after all user
   b('write', 'hotelqr.outbox.b.tx', null);
   assert.equal(marker(), false);
 });
+test('a print review survives sign-out, restart and another operator reviewing their own job', (t) => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pos-review-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const data = new Map(),
+    marker = () => fs.existsSync(path.join(dir, 'pending-work'));
+  const store = (op, key, v) =>
+    op === 'keys'
+      ? [...data.keys()].filter((k) => k.startsWith(key))
+      : op === 'printBatch'
+        ? key.forEach(([k, x]) => data.set(k, x))
+        : op === 'read'
+          ? data.get(key)
+          : data.set(key, v);
+  const a = guardedVault(store, dir);
+  a('printBatch', [
+    ['jobs.a', '[{"state":"check output"}]'],
+    ['print.1', '1'],
+  ]);
+  assert.equal(marker(), true);
+  const b = guardedVault(store, dir);
+  b('write', 'jobs.b', '[]');
+  assert.equal(marker(), true);
+  b('write', 'jobs.a', '[{"state":"checked"}]');
+  assert.equal(marker(), false);
+});

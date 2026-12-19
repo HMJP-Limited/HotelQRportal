@@ -15,6 +15,7 @@ public class SignedFile { public string data,signature; }
 public class Release { public string version,product,platform,sha256,archive,app,helper,publisher; public long expires,size; }
 public class Plan { public SignedFile target,recovery; public string job; public bool ready,rollback; public int seconds; }
 public class Report { public string version,status,job; }
+public class ProgressReport : Report { public int percent; public string blocker; }
 public class FailureReport : Report { public string reason; }
 public class Updater : ServiceBase {
  const string Api="https://staff.ternopildew.ltd.ng/api/v1/staff/pos-updates";
@@ -61,16 +62,16 @@ public class Updater : ServiceBase {
   req.UserAgent="HotelQRUpdater/1";req.Proxy=null;
   return req;
  }
- static void Copy(HttpWebRequest req,Stream dest,long limit){
+ static void Copy(HttpWebRequest req,Stream dest,long limit, Action<long> progress=null){
   using(var response=(HttpWebResponse)req.GetResponse()){
    Check(response.StatusCode==HttpStatusCode.OK&&response.ContentLength<=limit,"response");
    using(var input=response.GetResponseStream()){
     var buf=new byte[65536];int n;
-    while((n=input.Read(buf,0,buf.Length))>0){limit-=n;Check(limit>=0,"size");dest.Write(buf,0,n);}
+    while((n=input.Read(buf,0,buf.Length))>0){limit-=n;Check(limit>=0,"size");dest.Write(buf,0,n);if(progress!=null)progress(dest.Position);}
    }
   }
  }
- static Plan Poll(string status,string job="",string reason=null){
+ static Plan Poll(string status,string job="",string reason=null,int percent=-1,string blocker=null){
   var req=Request(Api);
   var encrypted=(byte[])Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\HotelQR\SharedPOS","RegistrationV1",null);
   var id=ProtectedData.Unprotect(encrypted,null,DataProtectionScope.LocalMachine);
@@ -78,7 +79,7 @@ public class Updater : ServiceBase {
   req.Headers["Authorization"]="Device "+Convert.ToBase64String(id).TrimEnd(new char[]{'='}).Replace('+','-').Replace('/','_');
   Array.Clear(id,0,id.Length);
   req.ContentType="application/json";req.Method="POST";
-  var bytes=reason==null ? Encode(new Report{version=Version(),status=status,job=job})
+  var bytes=percent>=0 ? Encode(new ProgressReport{version=Version(),status=status,job=job,percent=percent,blocker=blocker??"idle"}) : reason==null ? Encode(new Report{version=Version(),status=status,job=job})
    : Encode(new FailureReport{version=Version(),status=status,job=job,reason=reason});
   req.ContentLength=bytes.Length;
   using(var output=req.GetRequestStream())output.Write(bytes,0,bytes.Length);
@@ -109,13 +110,22 @@ public class Updater : ServiceBase {
   }
 #endif
  }
- static string Package(Release p){
+ static string Package(Release p,string job=null){
   string path=Path.Combine(home,p.sha256+".exe");
   if(!File.Exists(path)||new FileInfo(path).Length!=p.size||Hash(path)!=p.sha256){
    File.Delete(path);
    foreach(string url in new[]{Origin+p.sha256+".exe",Api+"/files/"+p.sha256}){
     try{
-     using(var f=File.Create(path+".part"))Copy(Request(url),f,p.size);
+     int last=0;
+     using(var f=File.Create(path+".part"))Copy(Request(url),f,p.size,delegate(long count){
+       if(job==null)return;
+       int pc=(int)(count*100/p.size);
+       if(pc>=last+10 && pc<100){
+         last=pc;
+         var gate=Poll("downloading",job,null,pc);
+         Check(gate.job==job,"assignment changed");
+       }
+     });
      Check(new FileInfo(path+".part").Length==p.size && Hash(path+".part")==p.sha256,"package hash");
      File.Move(path+".part",path);Write("Verified download "+new Uri(url).Host);break;
     } catch(Exception e){
@@ -143,15 +153,16 @@ public class Updater : ServiceBase {
   if(e is UnauthorizedAccessException || e is IOException)return "storage";
   return "service";
  }
- static bool Busy(){
-  if(Process.GetProcessesByName("HotelQR POS").Length!=0)return true;
+ static bool Busy(){return Blocker()!=null;}
+ static string Blocker(){
+  if(Process.GetProcessesByName("HotelQR POS").Length!=0)return "running";
   using(var users=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")){
    foreach(string sid in users.GetSubKeyNames())using(var key=users.OpenSubKey(sid)){
     string profile=key.GetValue("ProfileImagePath") as string;
-    if(!String.IsNullOrEmpty(profile)&&File.Exists(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\pending-work")))return true;
+    if(!String.IsNullOrEmpty(profile)&&File.Exists(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\pending-work")))return "sync";
    }
   }
-  return false;
+  return null;
  }
  static void Install(Release p,string path){
   Check(Hash(path)==p.sha256,"staged installer changed");
@@ -187,14 +198,17 @@ public class Updater : ServiceBase {
   Check(previous.version==Version()&&target.version!=previous.version,"source version");
   Write("Staging "+target.version);
   try{
-   Poll("downloading",plan.job);
-   var file=Package(target);Package(previous);
+   var file=Path.Combine(home,target.sha256+".exe");
+   if(!File.Exists(file))Poll("downloading",plan.job,null,0);
+   file=Package(target,plan.job);
+   if(!File.Exists(Path.Combine(home,previous.sha256+".exe")))Poll("downloading",plan.job,null,100);
+   Package(previous);
    foreach(var f in Directory.GetFiles(home,"*.exe")){
     var stem=Path.GetFileNameWithoutExtension(f);
     if(Regex.IsMatch(stem,"^[a-f0-9]{64}$")&&stem!=previous.sha256&&stem!=target.sha256)File.Delete(f);
    }
    if(!File.Exists(pending)||File.ReadAllText(pending)!=target.version)File.WriteAllText(pending,target.version);
-   var current=Poll(Busy()?"waiting":"staged",plan.job);
+   var hold=Blocker();var current=Poll(hold!=null?"waiting":"staged",plan.job,null,100,hold);
    if(current.job!=plan.job||!current.ready||Busy())return 60;
    File.WriteAllText(active,plan.job);
    try {

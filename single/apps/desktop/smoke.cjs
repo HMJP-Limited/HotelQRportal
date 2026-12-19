@@ -780,7 +780,7 @@ let app, page;
   ];
   for (const [width, height, expected] of screens) {
     await page.setViewportSize({ width, height });
-    await page.waitForTimeout(140);
+    await page.waitForFunction(count => document.querySelectorAll('.pos-product').length === count, expected);
     const result = await page.evaluate(() => {
       const dock = document.querySelector('.pos-shortcuts').getBoundingClientRect();
       const clipped = [

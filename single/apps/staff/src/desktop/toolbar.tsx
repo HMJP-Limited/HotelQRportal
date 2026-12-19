@@ -174,6 +174,7 @@ type Release = {
   candidate?: string;
   requested?: boolean;
   phase?: string;
+  percent?: number;
   notes?: string;
   rollback?: boolean;
   window?: string;
@@ -281,6 +282,18 @@ function DesktopUpdates() {
             {release.rollback ? 'Rollback' : 'Approved update'} · {release.target}
           </strong>
           <small>{release.notes}</small>
+          {release.phase === 'downloading' && release.percent != null && (
+            <div role="status">
+              <progress max={100} value={release.percent} />{' '}
+              {release.percent === 100
+                ? 'Checking recovery copy'
+                : release.percent + '% downloaded'}
+            </div>
+          )}
+          <small>
+            Leave Windows on. When safe, an idle POS will give 60 seconds’ notice and reopen at
+            sign-in after updating.
+          </small>
         </>
       )}
       <div role="status">

@@ -29,6 +29,7 @@ test('manual installation requires a verified matching stage, clean profile and 
       update = cb;
     },
     shared: true,
+    finishUpdate:async(version, safe)=>{if(safe())closed=true;},
     access: { operator: () => 'operator' },
     locking: false,
     closing: false,

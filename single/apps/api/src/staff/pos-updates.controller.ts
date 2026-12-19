@@ -55,6 +55,7 @@ const report = z
     version,
     status: z.enum([
       'check',
+      'observe',
       'downloading',
       'waiting',
       'staged',
@@ -64,12 +65,45 @@ const report = z
       'failed',
       'recovered',
     ]),
+    percent: z.number().int().min(0).max(100).optional(),
+    blocker: z
+      .enum([
+        'running',
+        'sync',
+        'review',
+        'printing',
+        'busy',
+        'draft',
+        'countdown',
+        'postponed',
+        'other_session',
+        'idle',
+      ])
+      .optional(),
     job: z.union([z.literal(''), z.string().uuid()]),
     reason: z
       .enum(['network', 'timeout', 'tls', 'publisher', 'integrity', 'storage', 'service'])
       .optional(),
   })
   .strict();
+// Ephemeral UI hints. Never use client telemetry to grant an install or clear a gate.
+type Hint = { job: string; percent?: number; blocker?: string; at: number };
+const hints = new Map<string, Hint>();
+function details(id: string, job: string | null) {
+  const hint = hints.get(id);
+  if (!hint || job !== hint.job || Date.now() - hint.at > 95000) return {};
+  return { percent: hint.percent, blocker: hint.blocker };
+}
+function observe(id: string, job: string, percent?: number, blocker?: string) {
+  if (hints.size >= 2000) hints.delete(hints.keys().next().value!);
+  const old = details(id, job);
+  hints.set(id, {
+    job,
+    percent: percent ?? old.percent,
+    blocker: blocker ?? old.blocker,
+    at: Date.now(),
+  });
+}
 type Row = {
   id: string;
   terminal: unknown;
@@ -137,6 +171,30 @@ export class UpdateAdmin {
       select: { timeZone: true },
     });
     const devices = await fleet(this.db, p);
+    const config = await policy(this.db, p);
+    const diagnostics = await Promise.all(
+      devices.map(async (d) => {
+        if (
+          !d.target ||
+          d.target === d.version ||
+          d.paused ||
+          ['failed', 'recovered', 'installed', 'rolled_back'].includes(d.status)
+        )
+          return {};
+        const gate = await readiness(this.db, p, d.id, d, config);
+        const hint = details(d.id, d.job);
+        return {
+          ...hint,
+          hold: gate.open
+            ? 'open_shift'
+            : gate.printing
+              ? 'printing'
+              : !gate.ready
+                ? 'scheduled'
+                : undefined,
+        };
+      }),
+    );
     const latest = await this.db.auditLog.findMany({
       where: {
         propertyId: p,
@@ -150,11 +208,12 @@ export class UpdateAdmin {
     return {
       timeZone,
       policy: await policy(this.db, p),
-      devices: devices.map((d) => {
+      devices: devices.map((d, index) => {
         const event = latest.find((e) => e.targetId === d.id);
         const info = event?.after as { version?: string; target?: string; reason?: string } | null;
         return {
           ...d,
+          ...diagnostics[index],
           requested:
             event?.action === 'win.update.request' && info?.version === d.version
               ? info?.target
@@ -276,14 +335,18 @@ async function readiness(
       businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
     },
   });
-  const printing = await tx.staffRefreshSession.count({
-    where: {
-      mobileDeviceId: id,
-      revokedAt: null,
-      expiresAt: { gt: new Date() },
-      pendingPrints: { gt: 0 },
-    },
-  });
+  // The job list belongs to the operator on this device. A newer explicit
+  // review snapshot supersedes their older sessions, never another operator.
+  // An absent report, or the passage of time alone, cannot confirm a print.
+  const [snapshot] = await tx.$queryRaw<{ pending: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM (
+      SELECT DISTINCT ON ("userId") "pendingPrints"
+      FROM staff_refresh_sessions
+      WHERE "mobileDeviceId"=${id} AND "mobilePlatform"='windows'
+        AND "revokedAt" IS NULL AND "expiresAt">now() AND "pendingPrints" IS NOT NULL
+      ORDER BY "userId", "mobileSeenAt" DESC NULLS LAST, "createdAt" DESC, "pendingPrints" DESC
+    ) latest WHERE "pendingPrints">0) AS pending`;
+  const printing = snapshot.pending;
   const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
   return { ready, open, printing, timeZone };
 }
@@ -408,6 +471,7 @@ export class UpdateClient {
         target: d.target,
         rollback: d.rollback,
         phase: d.status,
+        ...details(id, d.job),
         notes: target.meta.notes,
         window: config.start + ' – ' + config.end + ' ' + gate.timeZone,
       };
@@ -430,9 +494,21 @@ export class UpdateClient {
       const d = (await fleet(tx, p)).find((d) => d.id === id)!;
       const config = await policy(tx, p);
       const idle = { seconds: config.minutes * 60 };
+      const observing = b.status === 'observe';
+      if (
+        observing &&
+        (!d.job ||
+          !d.target ||
+          d.version !== b.version ||
+          !config.enabled ||
+          d.paused ||
+          d.target === d.version ||
+          ['installing', 'recovered', 'failed'].includes(d.status))
+      )
+        return { ready: false };
       if (b.job && b.job !== d.job) return idle;
       const finished = ['installed', 'rolled_back', 'recovered', 'failed'].includes(b.status);
-      if (b.status !== 'check' && (!b.job || !d.target)) invalid();
+      if (!observing && b.status !== 'check' && (!b.job || !d.target)) invalid();
       if (['installed', 'rolled_back'].includes(b.status) && b.version !== d.target) invalid();
       const changed = d.version !== b.version;
       let status = b.status === 'check' ? (changed ? 'idle' : d.status) : b.status;
@@ -460,6 +536,23 @@ export class UpdateClient {
           (d.rollback ? d.previous === d.target : rank(d.target) > rank(b.version))
         ) {
           const { ready, open, printing } = await readiness(tx, p, id, d, config);
+          if (observing) {
+            if (b.job) observe(id, d.job, b.percent, b.blocker);
+            return {
+              ready:
+                ready &&
+                !!d.seenAt &&
+                Date.now() - d.seenAt.getTime() < 120000 &&
+                ['waiting', 'staged', 'scheduled', 'open_shift', 'printing'].includes(d.status),
+              job: d.job,
+              target: d.target,
+              sha256: t.meta.sha256,
+              size: t.meta.size,
+              phase: d.status,
+              ...details(id, d.job),
+            };
+          }
+          if (b.percent != null || b.blocker) observe(id, d.job, b.percent, b.blocker);
           if (!ready && ['staged', 'installing'].includes(status))
             status = open ? 'open_shift' : printing ? 'printing' : 'scheduled';
           await save();
@@ -471,11 +564,13 @@ export class UpdateClient {
             rollback: d.rollback,
           };
         }
+        if (observing) return { ready: false };
         status = 'failed';
       } else if (!finished && b.status !== 'check') return idle;
       await save();
       return idle;
       async function save() {
+        if (finished || cancelled) hints.delete(id);
         await tx.$executeRaw`INSERT INTO pos_updates ("deviceId",version,status,"seenAt") VALUES (${id},${b.version},${status},now())
  ON CONFLICT ("deviceId") DO UPDATE SET version=EXCLUDED.version,status=EXCLUDED.status,"seenAt"=now(),previous=${previous ?? null},
  "changedAt"=CASE WHEN pos_updates.status<>EXCLUDED.status THEN now() ELSE pos_updates."changedAt" END,

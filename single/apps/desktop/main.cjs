@@ -379,20 +379,6 @@ async function start() {
       );
       await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
       await win.loadURL(origin + '/login');
-  if (shared) {
-    let last = 0;
-    const remind = () => {
-      try {
-        const version = fs.readFileSync(path.join(updateHome, 'pending.txt'), 'utf8').trim();
-        if (!/^[0-9.]+(-rc[.][0-9]+)?(-legacy)?$/.test(version) || version===app.getVersion() || Date.now()-last<900000) return;
-        last=Date.now();
-        const {Notification} = require('electron');
-        if (Notification.isSupported()) new Notification({title:'HotelQR POS update ready',body:'Version '+version+' will install after you finish your shift, sync pending work and close POS.'}).show();
-      } catch {}
-    };
-    setInterval(remind, 60000).unref();
-    remind();
-  }
       if (legacy) wc.clearHistory();
       else wc.navigationHistory.clear();
       win.show();
@@ -443,6 +429,17 @@ async function start() {
     win.setKiosk(!win.isKiosk());
   });
   ipc('lock', lock);
+  let preparing=false;
+  async function finishUpdate(target,safe){
+    if(preparing||!safe())return;
+    preparing=true;
+    try{
+      await require('./automatic.cjs').reopen();
+      if(!safe() || fs.readFileSync(path.join(updateHome,'pending.txt'),'utf8').trim()!==target)return;
+      fs.writeFileSync(path.join(folder,'check-updates'),'1');
+      win.close();
+    }finally{preparing=false;}
+  }
   ipc('update', async (mode, version) => {
     const operator = access.operator();
     if (!shared) return 'Windows installation required.';
@@ -464,12 +461,12 @@ async function start() {
     if (mode !== 'install' || status !== 'staged') return status;
     const {response} = await dialog.showMessageBox(win, {
       message: 'Close POS to install ' + version + '?',
-      detail: 'Save your order and close POS in all Windows sessions. The service will recheck approval before installing. Reopen POS after installation.',
+      detail: 'Save your order and close POS in all Windows sessions. The service will recheck approval before installing. POS will reopen at sign-in.',
       buttons: ['Cancel','Close POS and install'],defaultId: 0,cancelId: 0,
     });
     if (response !== 1) return 'staged';
     const final = check();
-    if (final === 'staged') {signal();win.close();}
+    if (final === 'staged') await finishUpdate(version,()=>check()==='staged');
     return final;
   });
   if (practice) {
@@ -626,6 +623,15 @@ async function start() {
     if (printing) {
       e.preventDefault();
       return;
+    }
+  });
+  if(shared)require('./automatic.cjs').supervise({
+    win,session:ses,origin,version:app.getVersion(),folder,home:updateHome,ipc,install:finishUpdate,
+    local:()=>{
+      if(locking||closing||win.isDestroyed()||wc.isLoading()||BrowserWindow.getAllWindows().some(w=>w!==win&&w.isVisible()))return 'busy';
+      if(printing)return 'printing';
+      if(fs.existsSync(path.join(folder,'pending-work')))return store('keys','jobs.').some(key=>JSON.parse(store('read',key)||'[]').some(j=>j.state==='check output'))?'review':'sync';
+      return null;
     }
   });
   win.once('ready-to-show', () => {
