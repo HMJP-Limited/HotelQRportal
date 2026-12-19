@@ -1,3 +1,4 @@
+import { TerminalConnection } from './desktop/connection.js';
 import { captureNativeRequest } from './lib/native-transfer.js';
 import { captureMcpIntent } from './components/mcp-dialog.js';
 import { HotelBrandProvider } from '@hotelqr/auth-ui/brand';
@@ -91,7 +92,13 @@ if (
       <QueryClientProvider client={queryClient}>
         <HotelBrandProvider portal="Staff">
           <StaffI18nProvider>
-            <RouterProvider router={router} />
+            {window.hotelPOS ? (
+              <TerminalConnection>
+                <RouterProvider router={router} />
+              </TerminalConnection>
+            ) : (
+              <RouterProvider router={router} />
+            )}
           </StaffI18nProvider>
         </HotelBrandProvider>
       </QueryClientProvider>

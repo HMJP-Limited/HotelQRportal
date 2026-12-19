@@ -103,6 +103,12 @@ let app, page;
       });
     }
   }
+  // Mix the till's tall bottles, cans and food photos on the first page.
+  for (const [index,sku] of ['062','046','086','035','068'].entries()) {
+    const row=menu.items.findIndex(i=>i.sku==='TDH-RED-'+sku);
+    assert(row>=0);
+    menu.items.splice(7+index,0,...menu.items.splice(row,1));
+  }
   menu.items[1].modifierGroups = [
     {
       id: 'portion',
@@ -269,7 +275,10 @@ let app, page;
           return ok({ seen: true });
         }
         if (p === '/api/v1/auth/login') return ok({ user, accessToken: 'fake-test-token' });
-        if (p.endsWith('/sso/status')) return ok({ hotelName: 'Ternopil Dew Hotel & Suite' });
+        if (p.endsWith('/sso/status')) {
+          if (globalThis.noLink) return new Response('Service unavailable',{status:503});
+          return ok({hotelName:'Ternopil Dew Hotel & Suite',theme:'hospitality_sand',enabled:false,issuer:null,passkeyEnabled:true,badgeEnabled:true});
+        }
         if (p.endsWith('/appearance')) return ok({ theme: 'heritage_desk' });
         if (p.endsWith('/outlets')) return ok([outlet]);
         if (p === ep + '/outlets/' + outletId) return ok(menu);
@@ -372,6 +381,37 @@ let app, page;
     },
     { menu, ep, user, outlet, outletId, images: path.resolve('../../config/hotel/product-images') },
   );
+  await page.waitForFunction(()=>localStorage.getItem('hotelqr.pos.public-brand.v1')?.includes('data:image/png;base64,'));
+  await app.evaluate(()=>{globalThis.noLink=true;});
+  await page.reload();
+  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
+  assert.equal(await page.locator('input[name=email]').count(),0);
+  assert(await page.locator('.pos-link-page img').evaluate(img=>img.src.startsWith('data:image/png') && img.naturalWidth>0));
+  await page.screenshot({path:dir+'/service-unavailable.png'});
+  await page.evaluate(()=>localStorage.removeItem('hotelqr.pos.public-brand.v1'));
+  await page.reload();
+  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
+  const link=on=>page.evaluate(value=>{
+    Object.defineProperty(navigator,'onLine',{configurable:true,value});
+    window.dispatchEvent(new Event(value?'online':'offline'));
+  },on);
+  await link(false);
+  await page.getByText('No internet connection',{exact:true}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('.pos-link-page img')?.naturalWidth>0);
+  assert(!(await page.locator('.pos-link-page img').getAttribute('src')).startsWith('data:'));
+  assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));
+  await page.screenshot({path:dir+'/offline.png'});
+  await link(true);
+  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Try again'}).click();
+  await page.getByRole('button',{name:'Try again'}).waitFor();
+  await page.getByText(/Retries every 5 seconds/).waitFor();
+  const automatic=Date.now();
+  await app.evaluate(()=>{globalThis.noLink=false;});
+  await page.locator('input[name=email]').first().waitFor({timeout:7500});
+  assert(Date.now()-automatic>=4000);
+  console.log('PASS automatic sign-in after five-second retry',Date.now()-automatic);
+  console.log('PASS offline startup, cached and bundled logos, server failure and retry');
   await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start;
     window.testNotes = 0;
@@ -399,12 +439,15 @@ let app, page;
     await page.waitForFunction(() => {
       const cards = [...document.querySelectorAll('.pos-product')];
       return (
-        cards.length === 16 &&
+        cards.length === 12 &&
         cards.every((card) => {
           const img = card.querySelector('img');
           return (
             img?.complete &&
             img.naturalWidth > 0 &&
+            getComputedStyle(img).objectFit==='contain' &&
+            img.getBoundingClientRect().height>=90 &&
+            img.getBoundingClientRect().bottom<=card.querySelector('.pos-name').getBoundingClientRect().top + 1 &&
             new URL(img.currentSrc).origin === location.origin
           );
         })
@@ -414,6 +457,16 @@ let app, page;
   await verifyPhotos();
   await page.screenshot({ path: dir + '/till.png' });
   const pendingOrder = await page.locator('.pos-ticket').innerText();
+  await link(false);
+  await page.locator('.pos-link-alert').waitFor();
+  await page.screenshot({path:dir+'/till-offline.png'});
+  const offlineTicket=await page.locator('.pos-ticket').innerText();
+  assert(offlineTicket.includes('Offline · draft only'));
+  assert.equal(offlineTicket.replace('Offline · draft only\n',''),pendingOrder);
+  await link(true);
+  await page.locator('.pos-link-alert').waitFor({state:'hidden'});
+  assert.equal(await page.locator('.pos-ticket').innerText(),pendingOrder);
+  console.log('PASS live offline indicator and in-place reconnection');
   await page.keyboard.press('F1');
   await guide.getByText('Check your station').waitFor();
   await page.screenshot({ path: dir + '/guide.png' });
@@ -610,8 +663,8 @@ let app, page;
   await button('Enable sound').click();
   await page.waitForFunction(() => window.testNotes === 2);
   const tone = inbox.getByLabel('Order alert tone');
-  assert.equal(await tone.locator('option').count(), 20);
-  for (let n = 0; n < 20; n++) {
+  assert.equal(await tone.locator('option').count(), 40);
+  for (let n = 0; n < 40; n++) {
     await tone.selectOption(String(n));
     await inbox.getByRole('button', { name: 'Test sound', exact: true }).click();
     await page.waitForFunction((count) => window.testNotes === count, n + 3);
@@ -620,7 +673,7 @@ let app, page;
   await inbox.getByLabel('Order alert volume').press('ArrowRight');
   assert.equal(await inbox.getByLabel('Order alert volume').inputValue(), '70');
   await page.screenshot({ path: dir + '/sounds.png' });
-  console.log('PASS 20 local alert tones, mute, preview and volume');
+  console.log('PASS 40 local alert tones, mute, preview and volume');
 
   await app.evaluate(() => {
     globalThis.arrivals = [];
@@ -705,23 +758,24 @@ let app, page;
   await page.keyboard.press('F3');
   await page.locator('.pos-ticket').waitFor();
   const screens = [
-    [1024, 768, 16],
-    [1024, 697, 16],
-    [800, 600, 9],
-    [820, 615, 9],
+    [1024, 768, 12],
+    [1024, 697, 12],
+    [800, 600, 6],
+    [820, 615, 6],
     [720, 510, 4],
-    [1280, 720, 20],
-    [1280, 800, 20],
-    [1280, 1024, 25],
-    [1366, 768, 20],
-    [1440, 900, 20],
-    [1600, 900, 20],
-    [1920, 1080, 30],
+    [1280, 720, 15],
+    [1280, 800, 15],
+    [1280, 1024, 20],
+    [1366, 768, 15],
+    [1440, 900, 15],
+    [1600, 900, 15],
+    [1920, 1080, 24],
+    [1920, 1009, 24],
     [2560, 1440, 30],
-    [840, 610, 9],
-    [900, 640, 9],
-    [1024, 640, 12],
-    [1092, 614, 12],
+    [840, 610, 6],
+    [900, 640, 6],
+    [1024, 640, 8],
+    [1092, 614, 8],
     [1450, 700, 15],
   ];
   for (const [width, height, expected] of screens) {
@@ -769,7 +823,7 @@ let app, page;
   await page.screenshot({path:dir+'/updates-1024.png'});
   // The local action requests approval without starting an unassigned update.
   await app.evaluate(({ ipcMain }) => {
-    globalThis.testRelease = { state: 'approval', candidate: '1.0.0-rc.29' };
+    globalThis.testRelease = { state: 'approval', candidate: '1.0.0-rc.30' };
     globalThis.updateCalls = [];
     ipcMain.removeHandler('pos:update');
     ipcMain.handle('pos:update', (_, mode) => {
@@ -781,7 +835,7 @@ let app, page;
   await button('Request update').click();
   await page.getByText('Request sent.', {exact: false}).waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), []);
-  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.29'};});
+  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.30'};});
   await button('Check for updates').click();
   await button('Start update').waitFor();
   await page.screenshot({path:dir+'/start-1024.png'});
@@ -791,11 +845,11 @@ let app, page;
     await page.setViewportSize({ width: 1024, height: i % 2 ? 768 : 767 });
     await page.waitForTimeout(900);
   }
-  await button('Close POS and install 1.0.0-rc.29').waitFor({ timeout: 3500 });
+  await button('Close POS and install 1.0.0-rc.30').waitFor({ timeout: 3500 });
   assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), ['inspect','request', 'inspect']);
   await page.screenshot({path:dir+'/install-1024.png'});
-  await app.evaluate(() => {globalThis.testRelease = {state:'shift',target:'1.0.0-rc.29'};});
-  await button('Close POS and install 1.0.0-rc.29').click();
+  await app.evaluate(() => {globalThis.testRelease = {state:'shift',target:'1.0.0-rc.30'};});
+  await button('Close POS and install 1.0.0-rc.30').click();
   await page.getByText('Close open till shifts before installing.').waitFor();
   assert(!(await app.evaluate(() => globalThis.updateCalls)).includes('install'));
   await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.24',rollback:true};});
@@ -803,7 +857,7 @@ let app, page;
   await button('Close POS and install 1.0.0-rc.24').click();
   await page.waitForTimeout(300);
   assert((await app.evaluate(() => globalThis.updateCalls)).includes('install'));
-  await app.evaluate(() => {globalThis.testRelease = {state:'failed',candidate:'1.0.0-rc.29'};});
+  await app.evaluate(() => {globalThis.testRelease = {state:'failed',candidate:'1.0.0-rc.30'};});
   await button('Check for updates').click();
   await button('Request retry').waitFor();
   console.log('PASS request, download, re-check shift before close, rollback and retry');

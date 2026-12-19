@@ -1,4 +1,4 @@
-# HotelQR POS 1.0.0-rc.28 · Windows x64 test guide
+# HotelQR POS 1.0.0-rc.29 · Windows x64 test guide
 
 **HotelQR POS opens staff sign-in.** After authentication, orders and payments are live. Use an authorized pilot outlet for transactions. Cashier testing requires an approved terminal and the cashier role.
 
@@ -7,6 +7,15 @@
 Use Standard on supported Windows x64 computers. Legacy is a temporary compatibility pilot for Windows 7 SP1 x64 with SHA-2 support, .NET Framework 4.8, PowerShell 5.1 and working TLS 1.2. Windows 7 and Electron 22 are out of support. Test Legacy in isolation. Verify the printer, manual lock and the available sign-in options before considering any operational use.
 
 The first Legacy install is manual, including on PCs where Standard setup completed but the app failed to start. Close POS everywhere and run the Legacy installer interactively as administrator so it replaces the update service. Release approvals and rollback stay within one edition. RC26 Legacy is the first baseline and has no earlier Legacy release to restore.
+
+## Test the RC28 to RC29 update on an approved till
+
+1. Finish the cashier shift and clear pending work and print jobs. Record the current version and selected order sound. Use the update service for this test so it can prepare the recovery copy.
+2. In [QR Admin → Software Updates](https://qr-admin.ternopildew.ltd.ng/software/updates), choose the matching RC29 edition and **As soon as safe**. Select only the pilot till and confirm **Approve update** with MFA.
+3. On the till, choose **Check for updates** and **Start update** if offered. Wait for verification and select **Close POS and install**. Reopen POS and check the version, terminal approval and sign-in.
+4. On an idle test till, disconnect the network. Confirm the branded offline notice before sign-in and the connection indicator during a session. Restore the network and check that the next automatic retry succeeds. The retry interval is five seconds. Never use live payments for the outage test.
+5. Check full product photos at 1024 × 768. Open **Incoming orders** with F9, enable sound if needed, and use **Test sound** to preview options 01 through 40. Confirm the previous choice was retained and a new choice persists after relaunch.
+6. In QR Admin choose **Roll back** for the test till. Let the service verify the recovery installer and close POS when prompted. Confirm RC28 opens and reports back to QR Admin, then repeat the approved upgrade to RC29.
 
 ## Install once per POS computer
 

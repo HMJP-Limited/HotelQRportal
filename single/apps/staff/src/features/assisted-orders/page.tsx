@@ -1,3 +1,4 @@
+import { usePosConnection } from '../../desktop/connection.js';
 import { SummaryButton } from '../../desktop/daily-summary.js';
 import { CashTabs } from '../../desktop/cash.js';
 import { pos, vault, deskSetting } from '../../desktop/bridge.js';
@@ -303,7 +304,9 @@ export function AssistedOrders() {
     }
   });
   const [cashTab, setCashTab] = useState('cash');
-  const [connected, setConnected] = useState(navigator.onLine);
+  const [network, setConnected] = useState(navigator.onLine);
+  const connection = usePosConnection();
+  const connected = network && (!connection || connection.state === 'online');
   const outbox = useOrderOutbox(user.id, connected);
   const submitting = useRef(false);
   useEffect(() => {

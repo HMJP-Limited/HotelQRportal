@@ -1,3 +1,4 @@
+import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
 import { IncomingOrders } from '../desktop/incoming.js';
@@ -93,7 +94,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     [panel, setPanel] = useState<Panel | null>(null);
   const [refreshing, setRefreshing] = useState(false),
     [signingOut, setSigningOut] = useState(false),
-    [online, setOnline] = useState(navigator.onLine);
+    [network, setOnline] = useState(navigator.onLine);
+  const connection = usePosConnection();
+  const online = network && (!connection || connection.state === 'online');
   const [scope, setScope] = useState<WorkspaceScope | null>(null);
   const drawer = useRef<HTMLDialogElement>(null),
     mobileTrigger = useRef<HTMLButtonElement>(null),
@@ -461,19 +464,23 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             {hasStaffRole(user, 'manager', 'property_admin') && (
               <ReportInbox request={api} hrefBase="/reports" />
             )}
-            <span
-              className={online ? 'staff-connection' : 'staff-connection is-offline'}
-              aria-live="polite"
-              aria-atomic="true"
-              title={
-                online
-                  ? 'Your device is online'
-                  : 'Your device is offline; updates will resume when connected'
-              }
-            >
-              {online ? <span aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
-              {online ? 'Online' : 'Offline'}
-            </span>
+            {connection && !online ? (
+              <ConnectionAlert connection={connection} />
+            ) : (
+              <span
+                className={online ? 'staff-connection' : 'staff-connection is-offline'}
+                aria-live="polite"
+                aria-atomic="true"
+                title={
+                  online
+                    ? 'Your device is online'
+                    : 'Your device is offline; updates will resume when connected'
+                }
+              >
+                {online ? <span aria-hidden="true" /> : <WifiOff aria-hidden="true" />}
+                {online ? 'Online' : 'Offline'}
+              </span>
+            )}
             <button
               className="staff-shell-search"
               aria-label="Search pages"

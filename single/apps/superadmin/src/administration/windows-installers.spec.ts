@@ -82,3 +82,15 @@ it('pins the RC28 Windows 7 setup separately from the service package', () => {
   expect(installerName(setup!)).toContain('RC28-Legacy-AutoSetup');
   expect(installerName(release)).toContain('RC28-Legacy-Update');
 });
+
+it('pins the RC29 Windows 7 setup separately from the service package', () => {
+  const release = {
+    ...legacy,
+    version: '1.0.0-rc.29-legacy',
+    sha256: '51a7b70d5d9cb4476da98150156354df79f9f1425539c219e232a34f17643d29',
+  };
+  const [setup] = windowsInstallers([release, legacy]);
+  expect(setup?.sha256).toBe('cdfed58f07771eadcb5d9f2af6013004743d1c076bf8759583ed8de1c8ba85ae');
+  expect(installerName(setup!)).toContain('RC29-Legacy-AutoSetup');
+  expect(installerName(release)).toContain('RC29-Legacy-Update');
+});

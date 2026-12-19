@@ -1,4 +1,4 @@
-import { tones } from './tones.js';
+import { tones, toneGroups } from './tones.js';
 import type { useStaffOrderSound } from '../lib/use-staff-order-sound.js';
 import './tone-picker.css';
 
@@ -10,11 +10,12 @@ export function TonePicker({ sound }: { sound: ReturnType<typeof useStaffOrderSo
         value={sound.tone}
         onChange={(e) => sound.save('tone', Number(e.target.value))}
       >
-        {['Classic', 'Loud'].map((group, i) => (
+        {toneGroups.map(({ group, from, to }) => (
           <optgroup key={group} label={group}>
             {tones.map(
               ({ label }, index) =>
-                index < 6 === (i === 0) && (
+                index >= from &&
+                index < to && (
                   <option key={label} value={index}>
                     {label}
                   </option>

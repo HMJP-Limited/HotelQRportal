@@ -1,3 +1,5 @@
+import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
+import type { SsoStatus } from '@hotelqr/contracts';
 import { PosGuide } from '../desktop/guide.js';
 import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
@@ -42,6 +44,12 @@ function previewTheme(): AuthTheme | null {
 }
 
 function LoginPage() {
+  const connection = usePosConnection();
+  if (connection && !connection.settings) return <ConnectionNotice connection={connection} />;
+  return <LoginForm settings={connection?.settings} />;
+}
+
+function LoginForm({ settings }: { settings?: SsoStatus }) {
   const { t } = useStaffI18n();
   const navigate = useNavigate();
   const finishNavigation = async () => {
@@ -57,17 +65,17 @@ function LoginPage() {
     else await navigate({ to: mobileStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
-  const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? 'aura');
+  const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
   // Load enabled methods before mounting inputs, including theme previews.
-  const [presentationReady, setPresentationReady] = useState(false);
-  const [hotelName, setHotelName] = useState('HotelQR');
+  const [presentationReady, setPresentationReady] = useState(Boolean(settings));
+  const [hotelName, setHotelName] = useState(settings?.hotelName ?? 'HotelQR');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ssoEnabled, setSsoEnabled] = useState(false);
-  const [ssoLabel, setSsoLabel] = useState('');
-  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
-  const [badgeEnabled, setBadgeEnabled] = useState(false);
+  const [ssoEnabled, setSsoEnabled] = useState(settings?.enabled ?? false);
+  const [ssoLabel, setSsoLabel] = useState(settings?.label ?? '');
+  const [passkeyEnabled, setPasskeyEnabled] = useState(settings?.passkeyEnabled ?? false);
+  const [badgeEnabled, setBadgeEnabled] = useState(settings?.badgeEnabled ?? false);
   const [method, setMethod] = useState<AuthMethod>('password');
   const [step, setStep] = useState<AuthStep>('password');
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -92,6 +100,7 @@ function LoginPage() {
         if (parsed.success && parsed.data.setupAvailable) void navigate({ to: '/setup' });
       })
       .catch(() => undefined);
+    if (window.hotelPOS) return;
     void fetch('/api/v1/auth/sso/status', { cache: 'no-store' })
       .then((response) => response.json())
       .then((value) => {

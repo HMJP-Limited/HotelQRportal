@@ -22,4 +22,43 @@ export const tones = [
   { label: '18 Syncopation', url: new URL('./tones/18-syncopation.wav', import.meta.url).href },
   { label: '19 Lift chime', url: new URL('./tones/19-lift-chime.wav', import.meta.url).href },
   { label: '20 Shift call', url: new URL('./tones/20-shift-call.wav', import.meta.url).href },
+  { label: '21 Lobby gong', url: new URL('./tones/21-lobby-gong.wav', import.meta.url).href },
+  { label: '22 Door chime', url: new URL('./tones/22-door-chime.wav', import.meta.url).href },
+  { label: '23 Woodblocks', url: new URL('./tones/23-woodblocks.wav', import.meta.url).href },
+  { label: '24 Mantel clock', url: new URL('./tones/24-mantel-clock.wav', import.meta.url).href },
+  { label: '25 Porcelain', url: new URL('./tones/25-porcelain.wav', import.meta.url).href },
+  { label: '26 Dew drops', url: new URL('./tones/26-dew-drops.wav', import.meta.url).href },
+  { label: '27 Soft marimba', url: new URL('./tones/27-soft-marimba.wav', import.meta.url).href },
+  { label: '28 Moonlight', url: new URL('./tones/28-moonlight.wav', import.meta.url).href },
+  { label: '29 Bamboo flute', url: new URL('./tones/29-bamboo-flute.wav', import.meta.url).href },
+  {
+    label: '30 Harp glissando',
+    url: new URL('./tones/30-harp-glissando.wav', import.meta.url).href,
+  },
+  { label: '31 Crystal suite', url: new URL('./tones/31-crystal-suite.wav', import.meta.url).href },
+  { label: '32 Velvet keys', url: new URL('./tones/32-velvet-keys.wav', import.meta.url).href },
+  { label: '33 Silver ripple', url: new URL('./tones/33-silver-ripple.wav', import.meta.url).href },
+  {
+    label: '34 Grand entrance',
+    url: new URL('./tones/34-grand-entrance.wav', import.meta.url).href,
+  },
+  { label: '35 Aurora', url: new URL('./tones/35-aurora.wav', import.meta.url).href },
+  { label: '36 Double pulse', url: new URL('./tones/36-double-pulse.wav', import.meta.url).href },
+  { label: '37 High priority', url: new URL('./tones/37-high-priority.wav', import.meta.url).href },
+  { label: '38 Kitchen call', url: new URL('./tones/38-kitchen-call.wav', import.meta.url).href },
+  {
+    label: '39 Bright fanfare',
+    url: new URL('./tones/39-bright-fanfare.wav', import.meta.url).href,
+  },
+  { label: '40 Rapid page', url: new URL('./tones/40-rapid-page.wav', import.meta.url).href },
+];
+
+// Keep the stored zero-based selection stable across releases.
+export const toneGroups = [
+  { group: 'Classic', from: 0, to: 6 },
+  { group: 'Loud', from: 6, to: 20 },
+  { group: 'Traditional bells', from: 20, to: 25 },
+  { group: 'Soft instruments', from: 25, to: 30 },
+  { group: 'Premium chimes', from: 30, to: 35 },
+  { group: 'Priority alerts', from: 35, to: 40 },
 ];

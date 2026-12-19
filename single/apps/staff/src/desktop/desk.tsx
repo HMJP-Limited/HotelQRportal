@@ -121,13 +121,13 @@ export function Desk(p: Props) {
       const cols = width >= 1160 ? 6 : width >= 865 ? 5 : width >= 630 ? 4 : width >= 455 ? 3 : 2;
       const count = textMode
         ? Math.min(9, Math.max(1, Math.floor((height + 8) / 78)))
-        : height >= 680
+        : height >= 850
           ? 5
-          : height >= 414
+          : height >= 638
             ? 4
-            : height >= 308
+            : height >= 394
               ? 3
-              : height >= 193
+              : height >= 240
                 ? 2
                 : 1;
       resize((prev) =>
