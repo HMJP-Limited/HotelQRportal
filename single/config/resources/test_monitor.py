@@ -15,6 +15,10 @@ class Tests(unittest.TestCase):
         self.root = Path(d.name)
         self.base = self.root/'cache'
         self.base.mkdir()
+        for name, result in [("build_scan", []), ("refresh", None), ("disk", {"percent": 1})]:
+            stub = patch.object(m, name, return_value=result)
+            stub.start()
+            self.addCleanup(stub.stop)
         self.now = int(datetime(2026,12,18,3,44,tzinfo=m.ZONE).timestamp())
         patches = patch.multiple(m, STATE=self.root/'state', CACHES={'test':(str(self.base),'.json')})
         patches.start()

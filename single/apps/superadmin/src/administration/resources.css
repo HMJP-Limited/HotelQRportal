@@ -169,3 +169,36 @@
   max-width: 48px;
   border-radius: 3px;
 }
+.host-choices,
+.host-archive {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: #f5f8f6;
+  border-radius: 10px;
+}
+.host-panel .host-choices label {
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+}
+.host-panel .host-choices input[type='checkbox'] {
+  margin: 2px 0 0;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+}
+.host-panel .host-choices small,
+.host-category {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}
+.host-archive > strong {
+  color: #14634c;
+}
+.host-archive > strong.host-late {
+  color: #a53614;
+}

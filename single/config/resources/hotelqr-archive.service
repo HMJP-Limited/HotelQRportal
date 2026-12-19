@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify and compact completed HotelQR recovery segments
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/hotelqr-archive-run
+StateDirectory=hotelqr-archive
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=5min
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+Nice=15
+IOSchedulingClass=idle

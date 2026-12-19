@@ -1,0 +1,9 @@
+[Unit]
+Description=Private HotelQR build maintenance socket
+[Socket]
+ListenStream=/run/hotelqr-build-cleanup.sock
+SocketMode=0600
+Accept=yes
+MaxConnections=3
+[Install]
+WantedBy=sockets.target

@@ -4,6 +4,7 @@ import grp
 import json
 import os
 import re
+import socket
 import socketserver
 import stat
 import tempfile
@@ -20,6 +21,12 @@ STATE = Path("/var/lib/hotelqr-resources/state.json")
 SOCKET = Path("/run/hotelqr-resources/admin.sock")
 LEVELS = [80, 90, 95]
 DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
+EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
+DEFAULT.update(EXTRA)
+WORKER = "/run/hotelqr-build-cleanup.sock"
+ARCHIVE = Path("/var/lib/hotelqr-archive/status.json")
+SCAN_LOCK = threading.Lock()
+refreshing = False
 # Only flat caches and registry metadata. No deployment, archive, signing or container paths.
 CACHES = {
     "Package downloads": ("/var/cache/apt/archives", ".deb"),
@@ -31,6 +38,8 @@ LOCK = threading.RLock()
 
 def validate(s):
     if (type(s) is not dict or set(s) != set(DEFAULT) or type(s["enabled"]) is not bool
+            or type(s["buildDays"]) is not int or not 1 <= s["buildDays"] <= 180
+            or any(type(s[k]) is not bool for k in ("builds", "duplicates", "development"))
             or s["frequency"] not in ("daily", "weekly")
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
             or type(s["weekday"]) is not int or not 0 <= s["weekday"] <= 6
@@ -175,19 +184,80 @@ def save(state):
     os.replace(f.name, STATE)
 
 
+def archive_report():
+    try:
+        data = json.loads(ARCHIVE.read_text())
+        return {key: int(data[key]) for key in ("at", "bytes", "files", "total_bytes", "total_files")}
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+
+
+def build_scan(settings, delete):
+    groups = [k for k in ("builds", "duplicates", "development") if settings[k]]
+    if not groups:
+        return []
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(185)
+        s.connect(WORKER)
+        request = dict(days=settings["buildDays"], groups=groups, apply=delete)
+        s.sendall(json.dumps(request).encode() + b"\n")
+        with s.makefile('rb') as reply:
+            rows = json.loads(reply.readline(4096))
+        if not isinstance(rows, list) or len(rows) != len(groups):
+            raise ValueError("Invalid worker status")
+        return rows
+
+
+def inspect_files(settings, delete=False):
+    with SCAN_LOCK:
+        try:
+            rows = build_scan(settings, delete)
+        except (ValueError, OSError):
+            rows = [dict(name="Build scan unavailable", files=0, bytes=0, skipped=1)]
+        return scan(settings["days"], delete) + rows
+
+
+def refresh():
+    global refreshing
+    if refreshing or state["pending"]:
+        return
+    refreshing = True
+
+    def task():
+        global preview, refreshing
+        try:
+            while True:
+                with LOCK:
+                    revision, settings = state["revision"], state["settings"].copy()
+                rows = inspect_files(settings)
+                with LOCK:
+                    if state["revision"] == revision:
+                        if not state["pending"]:
+                            preview = rows
+                        refreshing = False
+                        return
+        except Exception:
+            with LOCK:
+                refreshing = False
+                record(state, int(time.time()), "error", "Could not refresh the cleanup estimate")
+    threading.Thread(target=task, daemon=True).start()
+
+
 def cleanup(scheduled, actor):
     global preview
     try:
-        rows = scan(state["settings"]["days"], True)
+        settings = state["settings"].copy()
+        rows = inspect_files(settings, True)
         files = sum(x["files"] for x in rows)
         freed = sum(x["bytes"] for x in rows)
         skipped = sum(x["skipped"] for x in rows)
-        remaining = scan(state["settings"]["days"])
+        remaining = inspect_files(settings)
         with LOCK:
             preview = remaining
             record(state, int(time.time()), "partial" if skipped else "cleanup",
-                   ("Scheduled" if scheduled else "Manual") + f" cleanup removed {files} file(s)",
-                   actor=actor, freed=freed, skipped=skipped)
+                   ("Scheduled" if scheduled else "Manual") + f" cleanup processed {files} file(s)",
+                   actor=actor, freed=freed, skipped=skipped, categories=rows)
+            evaluate(state, disk()["percent"], int(time.time()))
     except Exception:
         with LOCK:
             record(state, int(time.time()), "error", "Cleanup could not finish", actor=actor)
@@ -225,8 +295,9 @@ def command(body, actor):
         if action == "save":
             s = body.get("settings")
             validate(s)
-            preview = scan(s["days"])
+            preview = []
             state.update(settings=s, revision=state["revision"]+1, next=next_run(s, now))
+            refresh()
             record(state, now, "settings", "Cleanup schedule saved", actor=actor, settings=s)
             save(state)
         elif action == "run":
@@ -235,7 +306,8 @@ def command(body, actor):
             start(now, False, actor)
         else:
             raise ValueError("Unknown operation")
-    return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS)).encode()
+    return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
+                           scanning=refreshing, archive=archive_report())).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -274,12 +346,17 @@ class Broker(socketserver.UnixStreamServer):
 if __name__ == "__main__":
     PROPERTY = str(uuid.UUID(Path("/etc/hotelqr-resources/property").read_text().strip()))
     state = json.loads(STATE.read_text()) if STATE.exists() else initial(int(time.time()))
+    if not EXTRA.keys() & state["settings"].keys():
+        state["settings"].update(EXTRA)
+        state["revision"] += 1
+        record(state, int(time.time()), "settings", "Added build maintenance with three-day retention")
     validate(state["settings"])
     if state["pending"]:
         state["pending"] = None
         record(state, int(time.time()), "error", "Cleanup interrupted. Review before retrying.")
     save(state)
-    preview = scan(state["settings"]["days"])
+    preview = []
+    refresh()
     previous = meters()
     time.sleep(.5)
     SOCKET.unlink(missing_ok=True)
@@ -296,7 +373,7 @@ if __name__ == "__main__":
                     save(state)
                 due(current["at"], pct)
                 if sample[0] - last_scan >= 900 and not state["pending"]:
-                    preview = scan(state["settings"]["days"])
+                    refresh()
                     last_scan = sample[0]
             previous = sample
             while time.monotonic() - sample[0] < 15:

@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+volume=hotelqrportal_postgres_wal
+# Never auto-create an archive volume on a misconfigured host.
+test "$(docker volume inspect -f '{{.Name}}' "$volume")" = "$volume"
+test "$(docker inspect hotelqrportal-postgres-1 -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/wal-archive"}}{{.Name}}{{end}}{{end}}')" = "$volume"
+image=$(docker image inspect -f '{{.Id}}' hotelqr-local/archive-runner:node22)
+folder=/var/lib/hotelqr-archive
+tmp=$(mktemp "$folder/.report.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+docker run --name hotelqr-archive-check --rm --pull never --network none --read-only \
+  --user 70:70 --cap-drop=ALL --security-opt no-new-privileges --pids-limit 32 \
+  --memory=384m --cpus=0.5 --entrypoint node \
+  --mount "type=volume,source=$volume,target=/archive,volume-nocopy" \
+  --mount type=bind,source=/usr/local/libexec/hotelqr-archive.cjs,target=/worker.cjs,readonly \
+  "$image" /worker.cjs > "$tmp"
+python3 -I - "$tmp" "$folder/status.json" <<'PY'
+import json,sys
+from pathlib import Path
+src,dst=map(Path,sys.argv[1:])
+report=json.loads(src.read_text())
+assert all(type(report[k]) is int and report[k]>=0 for k in ('at','files','bytes','checked','eligible'))
+previous=json.loads(dst.read_text()) if dst.exists() else {}
+for k in ('bytes','files'):
+    report['total_'+k]=previous.get('total_'+k,0)+report[k]
+src.write_text(json.dumps(report))
+print(src.read_text())
+src.replace(dst)
+PY

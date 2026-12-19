@@ -1,0 +1,36 @@
+const {test} = require('node:test');
+const fs = require('node:fs');
+const {randomBytes} = require('node:crypto');
+const assert = require('node:assert/strict');
+const {run} = require('./archive.cjs');
+
+test('only completed segments, preserving every byte, with safe recovery after interruption', t => {
+  const root = fs.mkdtempSync('/tmp/segment-test-');
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}));
+  const buf = Buffer.alloc(16777216);
+  for (const offset of [1,4080,16000000]) randomBytes(8000).copy(buf,offset);
+  const name = '000000010000000100000011';
+  const file = root+'/'+name;
+  fs.writeFileSync(file,buf,{mode:0o600});
+  fs.writeFileSync(file+'.tmp',buf);
+  fs.symlinkSync(file,file.replace(/11$/,'12'));
+  assert.equal(run(root).checked,0);
+  fs.utimesSync(file,1,1);
+  const inode=fs.statSync(file).ino;
+  fs.linkSync(file,root+'/held');
+  assert.equal(run(root).checked,0);
+  fs.unlinkSync(root+'/held');
+  fs.writeFileSync(root+'/.hqr-sparse-'+name,'partial');
+  const mock=t.mock.method(fs,'renameSync',()=>{throw Error('interrupted')});
+  assert.throws(()=>run(root),/interrupted/);
+  mock.mock.restore();
+  assert.equal(fs.statSync(file).ino,inode);
+  assert(fs.readFileSync(file).equals(buf));
+  const result=run(root);
+  assert.equal(result.files,1);
+  assert(result.bytes>15*1024*1024);
+  assert(fs.readFileSync(file).equals(buf));
+  assert.equal(fs.statSync(file).mtimeMs,1000);
+  assert.equal(fs.statSync(file).mode&511,0o600);
+  assert.equal(run(root).checked,0);
+});

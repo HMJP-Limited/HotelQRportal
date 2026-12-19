@@ -22,6 +22,10 @@ type Schedule = {
   frequency: 'daily' | 'weekly';
   weekday: number;
   days: number;
+  buildDays: number;
+  builds: boolean;
+  duplicates: boolean;
+  development: boolean;
   minimum: number;
 };
 type Report = {
@@ -31,6 +35,14 @@ type Report = {
   level: number;
   since: number;
   pending: number | null;
+  scanning: boolean;
+  archive: {
+    at: number;
+    files: number;
+    bytes: number;
+    total_bytes: number;
+    total_files: number;
+  } | null;
   thresholds: number[];
   metrics: {
     at: number;
@@ -52,6 +64,7 @@ type Report = {
     kind: string;
     message: string;
     freed?: number;
+    categories?: Report['preview'];
     skipped?: number;
     percent?: number;
   }[];
@@ -83,7 +96,8 @@ function useResources(id: string, page: boolean) {
     queryFn: () => ownerApi<Report>(path),
     retry: false,
     staleTime: 12000,
-    refetchInterval: (q) => (q.state.data?.pending ? 4000 : page ? 20000 : 60000),
+    refetchInterval: (q) =>
+      q.state.data?.pending || q.state.data?.scanning ? 4000 : page ? 20000 : 60000,
   });
 }
 
@@ -135,6 +149,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const busy = sending || !!d.pending || stale;
   const total = d.preview.reduce((sum, c) => sum + c.bytes, 0);
   const count = d.preview.reduce((sum, c) => sum + c.files, 0);
+  const archive = d.archive;
+  const archiveLate = !archive || m.at - archive.at > 25 * 60;
   const update = (patch: Partial<Schedule>) => {
     setDraft({ s: { ...s, ...patch }, rev: draft?.rev ?? d.revision });
     show('');
@@ -146,7 +162,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
       action === 'run' &&
       (dirty ||
         !window.confirm(
-          'Remove eligible cache files for this server now? This ignores the scheduled disk threshold. The saved retention period still applies.',
+          'Clean eligible temporary files and consolidate selected duplicates now? This skips the disk threshold and uses both saved retention periods.',
         ))
     )
       return;
@@ -367,10 +383,61 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   required
                   min={7}
                   max={180}
+                  aria-description="Package downloads, registry metadata and logs"
                   value={s.days || ''}
                   onChange={(e) => update({ days: Number(e.target.value) })}
                 />
               </label>
+              <label>
+                Keep build files (days)
+                <input
+                  type="number"
+                  disabled={busy}
+                  min={1}
+                  max={180}
+                  required
+                  value={s.buildDays || ''}
+                  onChange={(e) => update({ buildDays: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <small>
+              The first retention period covers package downloads, registry metadata and logs. Build
+              retention applies to the options below.
+            </small>
+            <div className="host-choices">
+              {(
+                [
+                  [
+                    'builds',
+                    'Temporary builds',
+                    'Remove old Android compilation files and guest portal build caches.',
+                  ],
+                  [
+                    'duplicates',
+                    'Duplicate staging files',
+                    'Store matching copies of identical web assets once. Both staging paths remain available.',
+                  ],
+                  [
+                    'development',
+                    'Development caches',
+                    'Clear old Node.js, Playwright and Turborepo cache entries.',
+                  ],
+                ] as const
+              ).map(([field, label, help]) => (
+                <label key={field}>
+                  <input
+                    type="checkbox"
+                    checked={s[field]}
+                    disabled={busy}
+                    onChange={(e) => update({ [field]: e.target.checked })}
+                  />
+                  <span>
+                    <strong>{label}</strong>
+                    <small>{help}</small>
+                  </span>
+                </label>
+              ))}
             </div>
             <small>
               {d.next ? 'Next scheduled check · ' + stamp(d.next) : 'Scheduled cleanup is off.'}
@@ -402,14 +469,18 @@ export function Resources({ propertyId }: { propertyId: string }) {
               <span>eligible · {count} files</span>
             </div>
             <small>
-              Estimate for the saved {d.settings.days}-day retention period. Only these caches are
-              included.
+              {d.scanning
+                ? 'Updating estimate…'
+                : 'Estimate for saved settings. Changes take effect after you save.'}
             </small>
             <div>
               {d.preview.map((c) => (
                 <div className="host-row" key={c.name}>
                   <span>{c.name}</span>
-                  <b>{c.skipped ? 'Scan incomplete' : size(c.bytes)}</b>
+                  <b>
+                    {c.files} files · {size(c.bytes)}
+                    {c.skipped > 0 && ' · Incomplete'}
+                  </b>
                 </div>
               ))}
             </div>
@@ -419,11 +490,48 @@ export function Resources({ propertyId }: { propertyId: string }) {
             </small>
             <button
               type="button"
-              disabled={busy || dirty || changed || !count}
+              disabled={busy || d.scanning || dirty || changed || !count}
               onClick={() => submit('run')}
             >
-              {d.pending ? 'Cleaning…' : count ? 'Clean now' : 'No eligible files'}
+              {d.pending
+                ? 'Cleaning…'
+                : d.scanning
+                  ? 'Scanning…'
+                  : count
+                    ? 'Clean now'
+                    : 'No eligible files'}
             </button>
+            <div className="host-archive">
+              <h3>
+                <Database size={16} />
+                Database recovery archives
+              </h3>
+              <strong className={archiveLate ? 'host-late' : undefined}>
+                {!archive
+                  ? 'Awaiting first report'
+                  : archiveLate
+                    ? 'Check overdue'
+                    : 'Running every 10 minutes'}
+              </strong>
+              {archive && (
+                <>
+                  <div className="host-row">
+                    <span>Space recovered to date</span>
+                    <b>{size(archive.total_bytes)}</b>
+                  </div>
+                  <div className="host-row">
+                    <span>Last check · {stamp(archive.at)}</span>
+                    <b>
+                      {archive.files} files · {size(archive.bytes)}
+                    </b>
+                  </div>
+                </>
+              )}
+              <small>
+                Separate from scheduled cleanup. Completed archives are checked byte for byte before
+                empty space is reclaimed. All recovery segments are retained.
+              </small>
+            </div>
           </section>
         </div>
         {notice && <p role="status">{notice}</p>}
@@ -439,6 +547,14 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   <strong>{x.message}</strong>
                   {x.percent != null && ' · ' + pct(x.percent)}
                   {x.freed != null && ' · ' + size(x.freed) + ' released'}
+                  {x.categories
+                    ?.filter((c) => c.files > 0 || c.skipped > 0)
+                    .map((c) => (
+                      <small key={c.name} className="host-category">
+                        {c.name} · {c.files} files · {size(c.bytes)}
+                        {c.skipped ? ' · ' + c.skipped + ' skipped' : ''}
+                      </small>
+                    ))}
                   {!!x.skipped && ' · ' + x.skipped + ' skipped'}
                 </div>
                 <small>{stamp(x.at)}</small>

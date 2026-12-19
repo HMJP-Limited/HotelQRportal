@@ -1,0 +1,26 @@
+[Unit]
+Description=HotelQR build maintenance worker
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-build-cleanup
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/hotelqr-provisioning -/tmp/node-compile-cache -/tmp/playwright-transform-cache-0
+InaccessiblePaths=-/srv/hotelqr-provisioning/20261218-rc21 -/srv/hotelqr-provisioning/20261218-rc26 -/var/lib/docker -/var/lib/containerd -/run/docker.sock -/mnt -/var/backups -/etc/hotelqr-signing-backup
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+UMask=0077
+RuntimeMaxSec=180
+Nice=18
+IOSchedulingClass=idle
+MemoryMax=128M

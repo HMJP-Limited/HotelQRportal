@@ -1,0 +1,8 @@
+[Unit]
+Description=Maintain HotelQR recovery storage every ten minutes
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+AccuracySec=15s
+[Install]
+WantedBy=timers.target
