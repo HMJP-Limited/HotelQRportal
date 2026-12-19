@@ -36,7 +36,7 @@ if [[ -n "${HQR_SIGN_DIR:-}" ]];then
   "${MCS:-mcs}" "${defines[@]}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs"
   cp updates/install.nsh "$tmp/"
 fi
-cp windows.mjs installer.nsi sign.sh terminal-id.c "$tmp/"
+cp windows.mjs installer.nsi sign.sh terminal-id.c resume.c "$tmp/"
 cd "$tmp"
 python3 -m zipfile -e "$zip" win
 npm install --ignore-scripts --no-audit --no-fund @electron/asar@4.3.4 @electron/fuses@2.1.3 resedit@3.1.1
@@ -53,6 +53,8 @@ if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
   [[ "$version" == *-legacy ]]
 fi
 if [[ -n "${HQR_SIGN_DIR:-}" ]]; then
+  "${MINGW_CC:-x86_64-w64-mingw32-gcc-posix}" -Os -Wall -Wextra -Werror -s -o HotelQRResume-v1.exe resume.c -lshell32
+  bash sign.sh HotelQRResume-v1.exe
   bash sign.sh HotelQRUpdates.exe
   bash sign.sh win/resources/HotelQRDevice.exe
   bash sign.sh "win/HotelQR POS.exe"

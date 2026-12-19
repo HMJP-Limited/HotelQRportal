@@ -1,5 +1,12 @@
 !macro InstallUpdater
   StrCpy $2 "$PROGRAMFILES64\HotelQR Updates"
+  ; This file can be running during a silent upgrade. Use a new filename
+  ; for each revision so a running helper never blocks a future installer.
+  SetOutPath "$2"
+  SetOverwrite off
+  File "HotelQRResume-v1.exe"
+  SetOverwrite on
+  SetOutPath "$INSTDIR"
   ReadRegStr $1 HKLM "SYSTEM\CurrentControlSet\Services\HotelQRUpdates" "ImagePath"
   ${If} $1 != ""
     ; Service-driven silent upgrades keep the running verifier in place.

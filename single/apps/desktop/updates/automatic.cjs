@@ -4,38 +4,43 @@ const { spawn } = require('node:child_process');
 
 // This waiter inherits the interactive user's token. The SYSTEM service must
 // never launch a cashier session. No version, path or script comes from the API.
-function reopen() {
-  const shell = path.join(
-    process.env.SystemRoot,
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
+function reopen(start = spawn) {
+  // The signed helper lives outside the application tree being replaced.
+  const helper = path.join(
+    path.dirname(path.dirname(process.execPath)),
+    'HotelQR Updates',
+    'HotelQRResume-v1.exe',
   );
-  const script = String.raw`
-    $root = Join-Path $env:ProgramFiles 'HotelQR Updates'
-    $exe = Join-Path $env:ProgramFiles 'HotelQR POS\HotelQR POS.exe'
-    $busy = Join-Path $root 'applying'
-    $pending = Join-Path $root 'pending.txt'
-    $recovery = Join-Path $root 'restore.json'
-    for ($i=0; $i -lt 900; $i++) {
-      Start-Sleep -Seconds 2
-      if ((Test-Path $busy) -or (Test-Path $recovery)) {continue}
-      if ((Test-Path $pending) -and $i -lt 120) {continue}
-      if (Test-Path $exe) {Start-Process -FilePath $exe}
-      break
-    }`;
-  const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+  const child = start(helper, [], {
     detached: true,
     windowsHide: true,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'ignore'],
     cwd: process.env.SystemRoot,
   });
   return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('spawn', () => {
+    let output = '',
+      settled = false;
+    const timeout = setTimeout(fail, 15000);
+    function fail() {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      child.kill();
+      reject(new Error('POS restart helper unavailable'));
+    }
+    child.once('error', fail);
+    child.once('exit', fail);
+    child.stdout.once('error', fail);
+    child.stdout.on('data', (data) => {
+      if (settled) return;
+      output += data.toString();
+      if (!output.includes('\n')) return;
+      if (output.trim() !== 'READY') return fail();
+      settled = true;
+      clearTimeout(timeout);
+      child.stdout.destroy();
       child.unref();
-      resolve();
+      resolve(child);
     });
   });
 }

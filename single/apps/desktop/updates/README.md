@@ -44,6 +44,8 @@ For a failed RC26 or RC27 service, record the last staging error from `C:\Progra
 
 ### RC30 unattended maintenance
 
+RC31 includes the RC30 changes and waits for an explicit restart helper readiness message before unattended closure. Choose RC31 for new installations. RC30 can remain closed after an update. Reopen POS manually in that case.
+
 1. Approve an edition-matched target per PC in QR Admin. The default window is 02:00–05:00 in the property time zone. "As soon as safe" only bypasses the time window. Leave Windows running and online. No staff session is required for the Windows service.
 2. Before RC30, finish work and exit POS once. Earlier applications cannot display the RC30 countdown. Machine-wide silent upgrades preserve the running verifier. An interactive RC30 installation by IT gives the new service byte progress even when POS is closed. With older services, the RC30 app can also report partial download size while open.
 3. Starting with RC30, the app checks that it has the exact staged release, that the service checked in recently and that the server permits installation. After two minutes without input, a clean sign-in screen, Home or empty order can show a one-minute countdown. Postpone delays another countdown for 30 minutes. Drafts, modal dialogs, other workspaces and print reviews require attention. Check pending work in every Windows profile.

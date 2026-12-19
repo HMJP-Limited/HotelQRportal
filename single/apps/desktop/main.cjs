@@ -433,12 +433,14 @@ async function start() {
   async function finishUpdate(target,safe){
     if(preparing||!safe())return;
     preparing=true;
+    let helper;
     try{
-      await require('./automatic.cjs').reopen();
+      helper=await require('./automatic.cjs').reopen();
       if(!safe() || fs.readFileSync(path.join(updateHome,'pending.txt'),'utf8').trim()!==target)return;
       fs.writeFileSync(path.join(folder,'check-updates'),'1');
       win.close();
-    }finally{preparing=false;}
+      helper=null;
+    }finally{helper?.kill();preparing=false;}
   }
   ipc('update', async (mode, version) => {
     const operator = access.operator();

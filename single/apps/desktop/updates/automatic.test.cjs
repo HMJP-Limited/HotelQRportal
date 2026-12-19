@@ -69,3 +69,37 @@ test('postpone lasts 30 minutes and then repeats the full countdown', async () =
   await x.advance(60000);
   assert.equal(x.installs.length, 1);
 });
+
+test('restart waits for a complete readiness message and rejects an early exit', async () => {
+  const { EventEmitter } = require('node:events');
+  const { PassThrough } = require('node:stream');
+  const { reopen } = require('./automatic.cjs');
+  const root = process.env.SystemRoot;
+  process.env.SystemRoot = root || 'C:\\Windows';
+  try {
+    const child = () =>
+      Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        kill() {},
+        unref() {},
+      });
+    const good = child();
+    let ready = false;
+    const pending = reopen(() => good).then(() => {
+      ready = true;
+    });
+    good.emit('spawn');
+    good.stdout.write('REA');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ready, false);
+    good.stdout.write('DY\r\n');
+    await pending;
+    const bad = child();
+    const rejected = reopen(() => bad);
+    bad.emit('exit', 1);
+    await assert.rejects(rejected, /restart helper/);
+  } finally {
+    if (root === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = root;
+  }
+});
