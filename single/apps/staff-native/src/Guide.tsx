@@ -168,6 +168,10 @@ function Training({ close }: { close: () => void }) {
     ],
   ];
   const [stage, advance] = useState(0);
+  const [paper, paperState] = useState<'ready' | 'empty' | 'printed' | 'copy'>('ready');
+  const [opening, openFloat] = useState('0'),
+    [counted, countCash] = useState('');
+  const [variance, reconcile] = useState<number>();
   const journey = [
     'Accept ticket',
     'Start preparation',
@@ -188,6 +192,10 @@ function Training({ close }: { close: () => void }) {
     set(menu.map(() => 0));
     go(0);
     advance(0);
+    paperState('ready');
+    openFloat('0');
+    countCash('');
+    reconcile(undefined);
     type('');
     due(0);
     pay('Cash');
@@ -308,6 +316,34 @@ function Training({ close }: { close: () => void }) {
             Balance {fmt(0)} · Change {fmt(change)}
           </Text>
           <Text style={s.small}>Training receipt · No financial value</Text>
+          {paper === 'empty' ? (
+            <>
+              <Text style={s.text}>Paper out · Job held</Text>
+              <Button small title="Load paper and retry" onPress={() => paperState('printed')} />
+            </>
+          ) : paper === 'ready' ? (
+            <View style={s.row}>
+              <Button small title="Simulate receipt" onPress={() => paperState('printed')} />
+              <Button small light title="Simulate paper out" onPress={() => paperState('empty')} />
+            </View>
+          ) : (
+            <View style={s.card}>
+              <Text style={s.cap}>
+                {paper === 'copy' ? 'COPY · Guest request' : 'ORIGINAL'} · {sample} · {table}
+              </Text>
+              {menu.map(([item, price], i) =>
+                cart[i] ? (
+                  <Text style={s.text} key={item}>
+                    {cart[i]} × {item} · {fmt(price * cart[i]!)}
+                  </Text>
+                ) : null,
+              )}
+              <Text style={s.h}>
+                {fmt(total)} · {method}
+              </Text>
+              <Button small light title="Simulate marked copy" onPress={() => paperState('copy')} />
+            </View>
+          )}
           <Text style={s.h}>
             {table} · {stage}/{journey.length}
           </Text>
@@ -319,9 +355,40 @@ function Training({ close }: { close: () => void }) {
           {stage < journey.length ? (
             <Button small title={journey[stage]!} onPress={() => advance(stage + 1)} />
           ) : (
-            <Text style={s.text}>
-              Shift total · {method} · {fmt(total)} · 1 delivered
-            </Text>
+            <>
+              <Text style={s.text}>
+                Shift total · {method} · {fmt(total)} · 1 delivered
+              </Text>
+              <Field
+                label="Opening float"
+                value={opening}
+                onChangeText={(v) => {
+                  openFloat(v);
+                  reconcile(undefined);
+                }}
+              />
+              <Field
+                label="Counted cash"
+                value={counted}
+                onChangeText={(v) => {
+                  countCash(v);
+                  reconcile(undefined);
+                }}
+              />
+              <Button
+                small
+                title="Reconcile practice shift"
+                disabled={!counted || paper === 'empty'}
+                onPress={() =>
+                  reconcile(minor(counted) - minor(opening) - (method === 'Cash' ? total : 0))
+                }
+              />
+              {variance !== undefined && (
+                <Text style={s.h}>
+                  {variance === 0 ? 'Balanced' : 'Check variance'} · {fmt(variance)}
+                </Text>
+              )}
+            </>
           )}
         </View>
       )}

@@ -164,6 +164,7 @@ function TerminalRecovery() {
   );
 }
 export function Cashier() {
+  const [reviewOnly, changeView] = useState(false);
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
   const { o, initialValue, client } = useWork(),
@@ -223,8 +224,31 @@ export function Cashier() {
         />
       </View>
     ) : null;
+  const pending = ['terminal:', 'manual:', 'cash:', 'checkout:', 'split:'].reduce(
+    (n, key) => n + client.records(o, key).length,
+    0,
+  );
+  if (reviewOnly)
+    return (
+      <>
+        <Button light title="Back to cashier" onPress={() => changeView(false)} />
+        <Text style={s.h}>Payment recovery · {pending}</Text>
+        <Text style={s.small}>
+          Check the original payment and provider reference before collecting again.
+        </Text>
+        <Recovery />
+        <TerminalRecovery />
+        {!pending && <Text style={s.text}>No local payments waiting for review.</Text>}
+      </>
+    );
   return (
     <>
+      <Button
+        small
+        light
+        title={t('Payment recovery') + ' · ' + pending}
+        onPress={() => changeView(true)}
+      />
       {closed && <FinalShift {...closed} />}
       <Recovery />
       <TerminalRecovery />

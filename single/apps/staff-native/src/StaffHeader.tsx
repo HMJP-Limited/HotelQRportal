@@ -323,13 +323,25 @@ function Setting({
     </View>
   );
 }
-import { tones, playTone, toneFor } from './tones';
+import { tones, playTone, toneFor, toneGroups, soundVolume } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
   const { client } = useWork();
   const [event, select] = useState('placed');
   const [pattern, vibrate] = useState(
     () => SecureStore.getItem('vibration.' + client.user.id + '.placed') || 'short',
   );
+  const groupOf = (name: string) =>
+    toneGroups.find((v) => tones.indexOf(name) >= v.from && tones.indexOf(name) < v.to)?.group ??
+    'Classic';
+  const [group, changeGroup] = useState(() => groupOf(toneFor(client.user.id)));
+  const bar = React.useRef(1);
+  function saveVolume(value: number) {
+    const percent = Math.max(5, Math.min(100, value));
+    adjust(percent);
+    SecureStore.setItem('sound.volume.' + client.user.id, String(percent));
+  }
+  const [volume, adjust] = useState(() => soundVolume(client.user.id));
+  const options = toneGroups.find((v) => v.group === group)!;
   const [tone, setTone] = useState(() => toneFor(client.user.id));
   const [repeat, delay] = useState(
     () => SecureStore.getItem('repeatMinutes.' + client.user.id) ?? '2',
@@ -366,6 +378,7 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
             set={(v) => {
               select(v);
               setTone(toneFor(client.user.id, v));
+              changeGroup(groupOf(toneFor(client.user.id, v)));
               vibrate(SecureStore.getItem('vibration.' + client.user.id + '.' + v) || 'short');
             }}
           />
@@ -380,11 +393,18 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
             }}
           />
           <Choice
+            label="Sound group"
+            value={group}
+            set={changeGroup}
+            items={toneGroups.map(({ group: id }) => ({ id, name: id }))}
+          />
+          <Text style={s.small}>{tone || t('System default')}</Text>
+          <Choice
             label="In-app tone"
-            value={tone || 'system'}
+            value={groupOf(tone) === group && tone ? tone : !tone ? 'system' : ''}
             items={[
               { id: 'system', name: 'System default' },
-              ...tones.map((id) => ({ id, name: id })),
+              ...tones.slice(options.from, options.to).map((id) => ({ id, name: id })),
             ]}
             set={(v) => {
               const choice = v === 'system' ? '' : v;
@@ -393,10 +413,68 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
                 choice,
               );
               setTone(choice);
-              playTone(choice);
+              playTone(choice, client.user.id);
             }}
           />
-          {!!tone && <Button small light title="Preview tone" onPress={() => playTone(tone)} />}
+          {tone ? (
+            <>
+              <Text style={s.cap}>In-app volume · {volume}%</Text>
+              <View
+                accessible
+                accessibilityRole="adjustable"
+                accessibilityLabel="In-app volume"
+                accessibilityValue={{ min: 5, max: 100, now: volume }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                onAccessibilityAction={(e) =>
+                  saveVolume(volume + (e.nativeEvent.actionName === 'increment' ? 5 : -5))
+                }
+                onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderGrant={(e) =>
+                  saveVolume(Math.round((e.nativeEvent.locationX / bar.current) * 20) * 5)
+                }
+                onResponderMove={(e) =>
+                  saveVolume(Math.round((e.nativeEvent.locationX / bar.current) * 20) * 5)
+                }
+                onLayout={(e) => {
+                  bar.current = e.nativeEvent.layout.width;
+                }}
+                style={{ height: 44, justifyContent: 'center' }}
+              >
+                <View
+                  pointerEvents="none"
+                  style={{ height: 8, borderRadius: 6, backgroundColor: muted }}
+                >
+                  <View
+                    style={{
+                      width: (volume + '%') as any,
+                      height: 8,
+                      backgroundColor: green,
+                      borderRadius: 6,
+                    }}
+                  >
+                    <View
+                      style={{
+                        alignSelf: 'flex-end',
+                        marginTop: -6,
+                        width: 20,
+                        height: 20,
+                        borderRadius: 12,
+                        backgroundColor: green,
+                      }}
+                    />
+                  </View>
+                </View>
+              </View>
+              <Button
+                small
+                light
+                title="Preview tone"
+                onPress={() => playTone(tone, client.user.id)}
+              />
+            </>
+          ) : null}
+          <Text style={s.small}>Android controls volume for background notifications.</Text>
           <Choice
             label="Repeat interval when enabled"
             value={repeat}
@@ -591,7 +669,39 @@ export function Profile({
           ]}
           set={(v) => resize(Number(v))}
         />
-        {alerts.supported && <Sound alerts={alerts} />}
+        {alerts.supported && (
+          <>
+            <Sound alerts={alerts} />
+            <Button
+              small
+              light
+              title="Notification diagnostics"
+              onPress={async () => {
+                const info = await NativeModules.HotelPrinter?.diagnostics?.();
+                Alert.alert(
+                  'Notification diagnostics',
+                  [
+                    alerts.remote ? 'Push registered' : 'No push registration',
+                    alerts.on ? 'Alert sounds on' : 'Alert sounds off',
+                    info?.notifications ? 'Notifications allowed' : 'Check notification permission',
+                    'Android channels · ' +
+                      (info?.channels ?? 0) +
+                      ' · Blocked ' +
+                      (info?.blocked ?? 0) +
+                      ' · Silent ' +
+                      (info?.silent ?? 0),
+                    info?.powerSave ? 'Power saving on' : 'Power saving off',
+                    alerts.failed ? 'Refresh failed' : 'Inbox available',
+                  ].join('\n'),
+                  [
+                    { text: 'Close' },
+                    { text: 'Settings', onPress: () => void Linking.openSettings() },
+                  ],
+                );
+              }}
+            />
+          </>
+        )}
         <Setting
           title="Vibration feedback"
           icon={Vibrate}

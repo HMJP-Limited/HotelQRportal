@@ -601,7 +601,9 @@ export function ExportList({
   rows: any[];
   byId: Map<string, any>;
 }) {
-  const { o, client } = useWork();
+  const { o, client, access } = useWork();
+  const [view, setView] = useState('outlet');
+  const all = access.propertyWide && !client.profile?.outletId && view === 'all';
   const [progress, setProgress] = useState('');
   const lock = React.useRef(false);
   const create = async (detailed: boolean, action: 'print' | 'save' | 'share') => {
@@ -614,7 +616,11 @@ export function ExportList({
       if (!outlet || rows.some((r) => r.propertyId && r.propertyId !== o.propertyId))
         throw Error('Review the original outlet.');
       const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
+      const available = client.outlets.filter((x) => x.propertyId === o.propertyId);
+      const ids = new Set(available.map((x) => x.id));
       const items = rows.map((r) => {
+        if (all)
+          return { ...r, outletMenuItems: locations(r).filter((b: any) => ids.has(b.outletId)) };
         const b = byId.get(r.id);
         if (b?.outletId && b.outletId !== target) throw Error('Refresh outlet prices.');
         return { ...r, outletMenuItems: b ? [{ ...b, outletId: target }] : [] };
@@ -630,10 +636,10 @@ export function ExportList({
             'NGN',
           branding: { logoUrl: hotel?.logoUrl },
         } as any,
-        [outlet] as any,
-        outletName,
+        (all ? available : [outlet]) as any,
+        all ? 'All assigned outlets' : outletName,
         detailed,
-        target,
+        all ? undefined : target,
       );
       const sources = Array.from(
         new Set(
@@ -800,6 +806,21 @@ export function ExportList({
   };
   return (
     <View>
+      {access.propertyWide && !client.profile?.outletId && (
+        <>
+          <Text style={s.cap}>PDF pricing</Text>
+          <Tabs
+            value={view}
+            set={setView}
+            items={{ outlet: outletName, all: 'All assigned outlets' }}
+          />
+          {all && (
+            <Text style={s.small}>
+              Lists use base prices. Detailed cards include outlet prices and costs.
+            </Text>
+          )}
+        </>
+      )}
       {!!progress && <Text style={s.small}>{progress}</Text>}
       {(single ? [true] : [false, true]).map((v) => (
         <View key={String(v)} style={s.row}>

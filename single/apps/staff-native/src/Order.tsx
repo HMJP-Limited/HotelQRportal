@@ -1,3 +1,4 @@
+import { scanProduct } from './release';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
@@ -954,8 +955,9 @@ export function Order() {
                     style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
                     ref={searchField}
                     onSubmitEditing={() => {
-                      if (!paused && items.length === 1) {
-                        quick(items[0]);
+                      const product = scanProduct(q, menu.items, items);
+                      if (!paused && product) {
+                        quick(product);
                         search('');
                       }
                     }}
@@ -1177,7 +1179,7 @@ export function Order() {
                   >
                     {photo(r) ? (
                       <Image
-                        resizeMode={r.photoFit || 'cover'}
+                        resizeMode={layout === 'pos' || !r.photoFit ? 'contain' : r.photoFit}
                         style={{ aspectRatio: 1.55, width: '100%', backgroundColor: cream }}
                         source={{ uri: photo(r) }}
                       />

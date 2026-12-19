@@ -12,7 +12,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.6.0';
+export const appVersion = '1.7.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -66,14 +66,22 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
                 incidentAt: incident?.at,
                 lastExit: device.exit,
                 exitAt: device.at,
+                batteryPct:
+                  device.batteryPct >= 0 && device.batteryPct <= 100
+                    ? device.batteryPct
+                    : undefined,
+                powerSave: device.powerSave,
+                blockedChannels: device.blocked,
+                printReview: client.records(outlet, 'review-print:').length,
                 signalMs: client.signalMs,
                 probe: client.read(outlet, 'probe') ?? undefined,
                 freeMB: Math.floor(device.freeMB),
                 notifications:
-                  Number(Platform.Version) < 33 ||
-                  (await PermissionsAndroid.check(
-                    PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
-                  )),
+                  device.notifications !== false &&
+                  (Number(Platform.Version) < 33 ||
+                    (await PermissionsAndroid.check(
+                      PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+                    ))),
                 printMs: client.history(outlet)[0]?.elapsedMs,
                 p95Ms: stats(client.history(outlet)).p95Ms,
                 routes: ['receipt', 'kitchen', 'bar'].flatMap((route) => {
@@ -194,6 +202,12 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
               Number(Platform.Version) < 29
             )
               throw Error('Requires Android 10');
+            const space = await NativeModules.HotelPrinter.diagnostics?.();
+            if (space && space.freeMB < 256) {
+              set('Low storage · Free space before updating');
+              return;
+            }
+            if (!valid() || downloading) return;
             const listener = DeviceEventEmitter.addListener('staffDownload', (n) => {
               if (valid()) set('Downloading · ' + n + '%');
             });
@@ -214,7 +228,22 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
               }
             } catch {
               Store.setItem('stage.state', 'failed');
-              if (valid()) set('Download or verification failed · Retry');
+              if (valid()) {
+                set('Download or verification failed · Retry');
+                Alert.alert(
+                  'Update interrupted',
+                  'Keep this version installed. Retry to recheck the hotel approval, available storage and package signature.',
+                  [
+                    { text: 'Later' },
+                    {
+                      text: 'Retry',
+                      onPress: () => {
+                        if (valid()) request.current();
+                      },
+                    },
+                  ],
+                );
+              }
             } finally {
               downloading = false;
               listener.remove();

@@ -833,11 +833,32 @@ export function Finance() {
     </>
   );
 }
-function PreviewRows({ rows }: { rows: any[] }) {
+function PreviewRows({ rows: source }: { rows: any[] }) {
+  const [query, filter] = useState('');
+  const rows = React.useMemo(
+    () =>
+      query.trim()
+        ? source.filter((row) =>
+            JSON.stringify(row).toLowerCase().includes(query.trim().toLowerCase()),
+          )
+        : source,
+    [source, query],
+  );
   const [index, change] = useState(0);
   const start = Math.min(index, Math.max(0, Math.floor((rows.length - 1) / 30) * 30));
   return (
     <>
+      <Field
+        label="Search preview rows"
+        value={query}
+        onChangeText={(v) => {
+          filter(v);
+          change(0);
+        }}
+      />
+      <Text style={s.small}>
+        {rows.length} / {source.length} preview rows · Downloads include the full dataset
+      </Text>
       {rows.slice(start, start + 30).map((row: any, i: number) => (
         <Details key={start + i} data={row} />
       ))}

@@ -1334,7 +1334,7 @@ export class Client {
       }
       const spooler = await systemPrint(file.uri);
       if (spooler === 'completed') return 'Android job completed';
-      return 'System dialog opened';
+      return 'Output unconfirmed · Check paper before reprinting';
     } finally {
       if (file.exists) file.delete();
     }
@@ -1363,6 +1363,7 @@ export class Client {
         id: r.id,
         user: r.actor,
         outlet: r.outlet,
+        created: r.created,
         expired: Date.now() - r.created > this.operations.orderHours * 3600000,
         problem:
           Date.now() - r.created > this.operations.orderHours * 3600000

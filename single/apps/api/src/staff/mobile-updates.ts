@@ -33,6 +33,10 @@ export const readiness = z
     printing: z.boolean(),
     health: z
       .object({
+        batteryPct: z.number().int().min(0).max(100).optional(),
+        powerSave: z.boolean().optional(),
+        blockedChannels: z.number().int().min(0).max(10000).optional(),
+        printReview: z.number().int().min(0).max(100000).optional(),
         signalMs: z.number().int().min(0).max(120000).optional(),
         incident: z.enum(['paper', 'payment', 'network', 'device', 'resolved']).optional(),
         incidentAt: z.number().int().positive().optional(),

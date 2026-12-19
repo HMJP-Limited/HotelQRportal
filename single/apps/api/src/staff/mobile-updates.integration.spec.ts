@@ -102,6 +102,22 @@ it('applies mobile release controls only to approved, bound devices and protects
     expect(
       readiness.safeParse({ ...report, health: { ...health, guest: 'invalid' } }).success,
     ).toBe(false);
+    expect(
+      readiness.safeParse({
+        ...report,
+        health: { ...health, batteryPct: 14, powerSave: true, blockedChannels: 0, printReview: 1 },
+      }).success,
+    ).toBe(true);
+    for (const invalid of [
+      { batteryPct: 101 },
+      { batteryPct: -1 },
+      { powerSave: 1 },
+      { blockedChannels: -1 },
+      { printReview: 2.1 },
+    ])
+      expect(readiness.safeParse({ ...report, health: { ...health, ...invalid } }).success).toBe(
+        false,
+      );
     expect(readiness.safeParse({ ...report, health: { ...health, freeMB: -1 } }).success).toBe(
       false,
     );

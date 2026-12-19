@@ -18,7 +18,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
 import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
-import * as Network from 'expo-network';
+import { useConnection } from './src/connection';
 import * as Lock from 'expo-local-authentication';
 import * as Store from 'expo-secure-store';
 import {
@@ -249,15 +249,17 @@ function Portal({ client: c }: { client: Client }) {
       () => navigation(scope(c.user, c.outlets[0]!), c.profile?.start || saved).initial,
     ),
     [modal, open] = useState(''),
-    [full, fullscreen] = useState(false),
+    [full, fullscreen] = useState(
+      () => !!c.profile?.start || Store.getItem('focus.' + c.user.id) === 'yes',
+    ),
     [tick, inc] = useState(0),
     [, rerender] = useState(0);
   const dirty = useRef(false),
     mark = useCallback((v: boolean) => {
       dirty.current = v;
     }, []);
-  const network = Network.useNetworkState(),
-    online = network.isConnected !== false && network.isInternetReachable !== false;
+  const connection = useConnection();
+  const online = connection.status === 'online';
   const o = c.outlets.find((r) => r.id === id) ?? c.outlets[0];
   const access = scope(
     c.user,
@@ -313,6 +315,7 @@ function Portal({ client: c }: { client: Client }) {
   }, [c, locked, o?.id]);
   const refresh = () => {
     inc((v) => v + 1);
+    if (!online) connection.retry();
     if (online) void c.access().catch((e) => notify(message(e)));
   };
   useEffect(() => {
@@ -376,10 +379,21 @@ function Portal({ client: c }: { client: Client }) {
     if (!online || locked) return () => job.remove();
     let active = true;
     let previous = '';
+    let authorized = false,
+      running = false;
     const sync = () => {
+      if (running || !active) return;
+      running = true;
       if (!c.closed && Date.now() < c.deadline && (AppState.currentState === 'active' || !lock))
-        void c
-          .syncOutlets(o, () => active && (AppState.currentState === 'active' || !lock))
+        void (async () => {
+          if (!authorized) {
+            await c.access();
+            if (!active || !c.outlets.some((v) => v.id === o.id && v.propertyId === o.propertyId))
+              return;
+            authorized = true;
+          }
+          await c.syncOutlets(o, () => active && (AppState.currentState === 'active' || !lock));
+        })()
           .then(() => {
             const failure =
               [
@@ -397,7 +411,11 @@ function Portal({ client: c }: { client: Client }) {
             if (!previous) feedback(c.user.id, true);
             notify(message(e));
             previous = message(e);
+          })
+          .finally(() => {
+            running = false;
           });
+      else running = false;
     };
     sync();
     const timer = setInterval(sync, 20000);
@@ -554,10 +572,26 @@ function Portal({ client: c }: { client: Client }) {
               title={'Alerts · ' + (alerts.unread + alerts.escalated)}
               onPress={() => open('alerts')}
             />
-            <Button small light title="Exit full screen" onPress={() => fullscreen(false)} />
+            <Button
+              small
+              light
+              title="Exit full screen"
+              onPress={() => {
+                Store.setItem('focus.' + c.user.id, 'no');
+                fullscreen(false);
+              }}
+            />
           </View>
         ) : (
           <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
+        )}
+        {!locked && !online && (
+          <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
+            <Text style={[s.small, s.fill]} accessibilityLiveRegion="polite">
+              {t(connection.label)}
+            </Text>
+            <Button small light title="Retry connection" onPress={connection.retry} />
+          </View>
         )}
         {remaining > 0 && !locked && (
           <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
@@ -584,6 +618,11 @@ function Portal({ client: c }: { client: Client }) {
                       light
                       title={label + ' mode'}
                       onPress={() => {
+                        if (!c.profile?.start) {
+                          Store.setItem(pref, p!);
+                          save(p!);
+                        }
+                        Store.setItem('focus.' + c.user.id, 'yes');
                         go(p!);
                         fullscreen(true);
                       }}

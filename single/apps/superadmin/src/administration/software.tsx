@@ -641,6 +641,10 @@ type MobileFleet = {
   devices: {
     id: string;
     health?: {
+      batteryPct?: number;
+      powerSave?: boolean;
+      blockedChannels?: number;
+      printReview?: number;
       signalMs?: number;
       lastExit?: string;
       exitAt?: number;
@@ -787,18 +791,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 17 · 1.6.0 (18). Sync pending orders and close the till before
+            Native app · Pilot 18 · 1.7.0 (19). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot17-1.6.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot18-1.7.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot17-1.6.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot18-1.7.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -1032,6 +1036,33 @@ function MobileUpdates({
                       pending
                     </p>
                     <small>
+                      {d.health.printReview != null && (
+                        <span style={{ display: 'block' }}>
+                          Battery{' '}
+                          {d.health.batteryPct == null ? 'unknown' : d.health.batteryPct + '%'}{' '}
+                          {d.health.powerSave ? '· Power saving' : ''} · Blocked channels{' '}
+                          {d.health.blockedChannels ?? '—'} · Review prints {d.health.printReview}
+                        </span>
+                      )}
+                      {d.health.printReview ||
+                      d.health.blockedChannels ||
+                      (d.health.batteryPct ?? 100) < 15 ||
+                      d.health.freeMB < 256 ||
+                      !d.health.notifications ? (
+                        <strong style={{ display: 'block' }}>
+                          Check device ·{' '}
+                          {[
+                            d.health.printReview ? 'Confirm paper output before reprinting' : '',
+                            (d.health.batteryPct ?? 100) < 15 ? 'Connect charger' : '',
+                            d.health.freeMB < 256 ? 'Low storage' : '',
+                            d.health.blockedChannels || !d.health.notifications
+                              ? 'Check Android notification settings'
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </strong>
+                      ) : null}
                       {d.health.incident && (
                         <strong style={{ display: 'block' }}>
                           Incident · {d.health.incident} ·{' '}

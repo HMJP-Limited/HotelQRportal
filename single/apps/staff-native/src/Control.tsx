@@ -1,3 +1,5 @@
+import { cashButtons, queueAge } from './release';
+import { Field } from './ui';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { appVersion } from './updates';
@@ -47,7 +49,9 @@ export function Readiness({ open }: { open?: () => void }) {
     outstanding(context);
   const cards = useFeed(selling ? orders + '/pending-cards' : '', 30000);
   const manual = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 30000);
+  const draft = selling ? context.client.read(o, 'draft') : null;
   const checks = [
+    ...(selling ? [['Open basket', draft?.cart?.length ?? 0]] : []),
     ['Offline orders', jobs.length],
     ['Unresolved actions', actions.length],
     ['Print queue and audits', spool.length + reviews.length + reports + receipts.length],
@@ -88,6 +92,9 @@ export function Control({ close }: { close: () => void }) {
     close();
     go(p);
   };
+  const [buttons, setButtons] = useState<string>(() =>
+    (client.read(o, 'cash-buttons') ?? [100, 200, 500, 1000]).join(', '),
+  );
   const device = NativeModules.HotelPrinter;
   const routes = ['receipt', 'kitchen', 'bar'].filter((_, i) =>
     allowed.includes((['auto', 'kot', 'bot'] as const)[i]!),
@@ -170,11 +177,16 @@ export function Control({ close }: { close: () => void }) {
             <Text style={s.small}>Offline cash orders disabled on this device.</Text>
           )}
           {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
+          {!!jobs.length && (
+            <Text style={s.cap}>
+              {jobs.length} queued · {jobs.filter((j) => j.problem).length} need review
+            </Text>
+          )}
           {jobs.map((j: any) => (
             <View key={j.id} style={s.card}>
               <Text style={s.h}>Offline order</Text>
               <Text style={s.small}>
-                {j.label} · {j.id.slice(-8)}
+                {j.label} · {j.id.slice(-8)} · {queueAge(j.created)}
               </Text>
               <Button
                 small
@@ -431,6 +443,24 @@ export function Control({ close }: { close: () => void }) {
               )}
             </>
           )}
+          {access.has('cashier') && (
+            <View style={s.card}>
+              <Field label="Quick cash amounts" value={buttons} onChangeText={setButtons} />
+              <Text style={s.small}>
+                Enter one to six different whole amounts, separated by commas.
+              </Text>
+              <Button
+                small
+                light
+                title="Save cash buttons"
+                onPress={() => {
+                  client.save(o, 'cash-buttons', cashButtons(buttons));
+                  refresh();
+                  Alert.alert('Saved');
+                }}
+              />
+            </View>
+          )}
           <Button
             title="Check device health"
             onPress={async () => {
@@ -442,6 +472,17 @@ export function Control({ close }: { close: () => void }) {
               if (state)
                 info.push(
                   Math.floor(state.freeMB) + ' MB available',
+                  'Android channels · ' +
+                    (state.channels ?? 0) +
+                    ' · Blocked ' +
+                    (state.blocked ?? 0) +
+                    ' · Silent ' +
+                    (state.silent ?? 0),
+                  state.powerSave ? 'Power saving on' : 'Power saving off',
+                  ...(state.batteryPct >= 0 && state.batteryPct < 15
+                    ? ['Low battery · Connect charger']
+                    : []),
+                  ...(state.freeMB < 256 ? ['Low storage · Free space before printing'] : []),
                   state.batteryPct +
                     '% · ' +
                     (state.camera ? 'Camera' : 'No camera') +
@@ -457,6 +498,12 @@ export function Control({ close }: { close: () => void }) {
                   );
               show(info);
             }}
+          />
+          <Button
+            light
+            small
+            title="Open Android notification settings"
+            onPress={() => Linking.openSettings()}
           />
           {health.map((x) => (
             <Text key={x} style={s.text}>
@@ -479,6 +526,16 @@ export function Control({ close }: { close: () => void }) {
                         at: new Date().toISOString(),
                         online,
                         battery: d.batteryPct,
+                        powerSave: d.powerSave,
+                        blockedChannels: d.blocked,
+                        silentChannels: d.silent,
+                        latency: client.signalMs,
+                        oldestOrderMinutes: jobs.length
+                          ? Math.max(0, Math.floor((Date.now() - jobs[0].created) / 60000))
+                          : 0,
+                        routes: routes
+                          .map((r) => client.printerHealth.get(client.printerKey(o, r)))
+                          .filter(Boolean),
                         usbDevices: d.usbDevices,
                         freeMB: Math.floor(d.freeMB),
                         exit: d.exit,

@@ -265,7 +265,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
               fresh.length &&
               on &&
               AppState.currentState === 'active' &&
-              playTone(toneFor(client.user.id, feed.type))
+              playTone(toneFor(client.user.id, feed.type), client.user.id)
             ) {
               feedback(client.user.id, false, feed.type);
               return;

@@ -1,3 +1,5 @@
+import { File } from 'expo-file-system';
+import { statementRows } from './statement';
 import { NativeModules } from 'react-native';
 import { name as outletName } from './ui';
 import { formats } from './i18n';
@@ -92,6 +94,27 @@ export function Action({
           <Text style={s.text}>
             {outletName(o)} · {warning || 'Check the details before confirming.'}
           </Text>
+          {path.endsWith('/settlements') && (
+            <>
+              <Button
+                light
+                small
+                title="Choose CSV statement"
+                disabled={working}
+                onPress={async () => {
+                  const picked = await File.pickFileAsync({});
+                  if (picked.canceled) return;
+                  const file = picked.result;
+                  if (!file.size || file.size > 128 * 1024)
+                    throw Error('Choose a CSV file up to 128 KB');
+                  const lines = (await file.text()).replace(/^\uFEFF/, '');
+                  statementRows(lines);
+                  set((previous) => ({ ...previous, lines }));
+                }}
+              />
+              {!!data.lines && <StatementPreview lines={data.lines} />}
+            </>
+          )}
           {inputs.map((i) => {
             const label = i.label || pretty(i.key.replace('Minor', ' amount')),
               update = (v: string) => set({ ...data, [i.key]: v });
@@ -169,19 +192,21 @@ export function Action({
                 ))}
               </View>
               <View style={s.row}>
-                {[100, 200, 500, 1000].map((amount) => (
-                  <Button
-                    small
-                    light
-                    key={amount}
-                    title={'+' + amount}
-                    onPress={() => {
-                      const value = minor(data.tenderedMinor || '0') + amount * 100;
-                      if (value <= 2147483647)
-                        set({ ...data, tenderedMinor: (value / 100).toFixed(2) });
-                    }}
-                  />
-                ))}
+                {((client.read(o, 'cash-buttons') ?? [100, 200, 500, 1000]) as number[]).map(
+                  (amount) => (
+                    <Button
+                      small
+                      light
+                      key={amount}
+                      title={'+' + amount}
+                      onPress={() => {
+                        const value = minor(data.tenderedMinor || '0') + amount * 100;
+                        if (value <= 2147483647)
+                          set({ ...data, tenderedMinor: (value / 100).toFixed(2) });
+                      }}
+                    />
+                  ),
+                )}
                 <Button
                   small
                   light
@@ -296,4 +321,30 @@ export function Details({
         )}
     </View>
   );
+}
+
+function StatementPreview({ lines }: { lines: string }) {
+  try {
+    const rows = statementRows(lines);
+    const totals = new Map<string, number>();
+    for (const row of rows)
+      totals.set(row.currency, (totals.get(row.currency) ?? 0) + row.amountMinor);
+    return (
+      <View style={s.card}>
+        <Text style={s.cap}>{rows.length} statement rows</Text>
+        {Array.from(totals, ([code, total]) => (
+          <Text key={code} style={s.h}>
+            {money(total, code)}
+          </Text>
+        ))}
+        {rows.slice(0, 3).map((r) => (
+          <Text key={r.reference} style={s.small}>
+            {r.reference} · {money(r.amountMinor, r.currency)}
+          </Text>
+        ))}
+      </View>
+    );
+  } catch (e) {
+    return <Text style={s.small}>{(e as Error).message}</Text>;
+  }
 }

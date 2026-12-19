@@ -1,3 +1,4 @@
+import { useConnection } from './connection';
 import { Text, Pressable, TextInput } from './locale';
 import { tint, surface } from './theme';
 import { Practice } from './Guide';
@@ -132,18 +133,17 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   }, []);
   const passwordField = useRef<TextInput>(null);
   const { width, height } = useWindowDimensions();
+  const connection = useConnection();
   useEffect(() => {
-    void send('/auth/sso/status')
-      .then((r) => {
-        enable(r.badgeEnabled === true);
-        if (Store.getItem('switch.badge') === 'yes') {
-          Store.setItem('switch.badge', 'no');
-          if (r.badgeEnabled === true) mode(true);
-        }
-        configure(r);
-      })
-      .catch(() => {});
-  }, []);
+    const r = connection.settings;
+    if (!r) return;
+    enable(r.badgeEnabled === true);
+    if (Store.getItem('switch.badge') === 'yes') {
+      Store.setItem('switch.badge', 'no');
+      if (r.badgeEnabled === true) mode(true);
+    }
+    configure(r);
+  }, [connection.settings]);
   const transferKey = 'native.signin';
   async function browserLogin() {
     const random = () =>
@@ -322,6 +322,21 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
+            {!recovery && connection.status !== 'online' && (
+              <View
+                style={{ gap: 6, padding: 12, borderRadius: 14, backgroundColor: tint('#e4ebdf') }}
+              >
+                <Text accessibilityLiveRegion="polite" style={s.text}>
+                  {t(connection.label)}
+                </Text>
+                {connection.status !== 'checking' && (
+                  <>
+                    <Text style={s.small}>Retrying automatically. You can practise offline.</Text>
+                    <Button small light title="Retry connection" onPress={connection.retry} />
+                  </>
+                )}
+              </View>
+            )}
             {recovery ? (
               <>
                 <Text style={s.text}>
@@ -487,7 +502,9 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 <Button
                   title={verify ? 'Verify' : 'Sign in'}
                   icon={<ArrowRight color="white" size={18} />}
-                  disabled={!id.trim() || !secret || (verify && !mfa)}
+                  disabled={
+                    connection.status !== 'online' || !id.trim() || !secret || (verify && !mfa)
+                  }
                   onPress={login}
                 />
                 {!verify && (
