@@ -1063,30 +1063,20 @@ export class Client {
         assertAccess();
         if (mode === 'preview')
           return offline ? savedCopy(file, this.hotelZone(o), Date.now()) : file.uri;
-        if (mode === 'save' && !offline) {
-          const pdf = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.pdf');
-          try {
-            pdf.create();
-            pdf.write(file.uri.split(',')[1]!, { encoding: 'base64' });
-            return String(await NativeModules.HotelPrinter.savePdf(pdf.uri));
-          } finally {
-            if (pdf.exists) pdf.delete();
-          }
-        }
-        if (mode === 'save') throw Error('Use Share PDF for marked copies.');
-        if (mode === 'share' && !offline && !options.forceCopy) return this.output(file.uri, true);
         let repeat = this.issued(o, orderId, kind);
-        if (persist && !offline && !repeat && !options.forceCopy) {
+        if (!offline) {
           if (!file.orderId || !file.kind || file.kind === 'auto')
             throw Error('Confirm the order before printing.');
           const decision = await this.api('/staff/mobile/printing/' + o.id + '/original', {
             kind,
             id: orderId,
+            source: mode === 'save' || mode === 'share' ? mode : 'mobile',
+            marked: repeat || !!options.forceCopy,
           });
           if (typeof decision?.repeat !== 'boolean')
             throw Error('Check the printer before continuing.');
-          repeat = decision.repeat;
-          if (repeat) this.save(o, printKey(orderId, kind), true);
+          repeat = repeat || decision.repeat;
+          this.save(o, printKey(orderId, kind), true);
           assertAccess();
         }
         let reason = '';
@@ -1099,7 +1089,7 @@ export class Client {
           if (!offline)
             file = await this.orderFile(
               o,
-              printPath(o.id, orderId, kind, paper, true, mode !== 'share'),
+              printPath(o.id, orderId, kind, paper, true, persist),
               false,
             );
         }
@@ -1112,6 +1102,17 @@ export class Client {
           this.save(o, id);
           throw Error('Check the previous receipt first.');
         }
+        if (mode === 'save' && !offline) {
+          const pdf = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.pdf');
+          try {
+            pdf.create();
+            pdf.write(file.uri.split(',')[1]!, { encoding: 'base64' });
+            return String(await NativeModules.HotelPrinter.savePdf(pdf.uri));
+          } finally {
+            if (pdf.exists) pdf.delete();
+          }
+        }
+        if (mode === 'save') throw Error('Use Share PDF for marked copies.');
         const route = routeFor(kind);
         const system = mode === 'system' || forcedA4(kind) || sheets.includes(paper);
         const job: Job = {

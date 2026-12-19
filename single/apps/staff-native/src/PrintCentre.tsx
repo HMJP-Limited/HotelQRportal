@@ -712,6 +712,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             {client.records(o, 'receipt-queue:').length} queued ·{' '}
             {client.records(o, 'review-print:').length} to review in Sync centre
           </Text>
+          {online && <Register key={o.id} />}
           {!!client.read(o, 'print-results')?.length && (
             <Button
               small
@@ -1012,6 +1013,104 @@ export function Tools({ initial = '', compact = false }: { initial?: string; com
       {open === 'print' && <Centre initial={initial} close={() => set('')} />}
       {open === 'report' && site?.id === o.id && <Summary site={site} close={() => set('')} />}
       {open === 'guide' && <Guide close={() => set('')} />}
+    </View>
+  );
+}
+
+function Register() {
+  const { o } = useWork();
+  const [open, toggle] = useState(false),
+    [input, edit] = useState(''),
+    [query, search] = useState(''),
+    [page, move] = useState(0);
+  const { data, status } = useFeed(
+    open
+      ? '/staff/mobile/printing/' +
+          o.id +
+          '/register?q=' +
+          encodeURIComponent(query) +
+          '&page=' +
+          page
+      : '',
+    30000,
+  );
+  return (
+    <View style={s.card}>
+      <Button
+        light
+        small
+        title={open ? 'Hide outlet register' : 'Outlet print register'}
+        onPress={() => toggle(!open)}
+      />
+      {open && (
+        <>
+          <Text style={s.small}>
+            {data?.all ? 'All authorized operators' : 'Your activity'} · {outletName(o)}. A
+            reservation records an attempt. Check the paper before issuing a copy.
+          </Text>
+          <Field
+            label="Order number or ID"
+            maxLength={100}
+            value={input}
+            onChangeText={edit}
+            onSubmitEditing={() => {
+              move(0);
+              search(input.trim());
+            }}
+          />
+          <View style={s.row}>
+            <Button
+              small
+              title="Search register"
+              onPress={() => {
+                move(0);
+                search(input.trim());
+              }}
+            />
+            <Button
+              small
+              light
+              title="Clear"
+              onPress={() => {
+                move(0);
+                search('');
+                edit('');
+              }}
+            />
+          </View>
+          {status}
+          {data?.rows?.length === 0 && <Text style={s.small}>No matching entries</Text>}
+          {data?.rows?.map((row: any) => (
+            <View key={row.id}>
+              <Text style={s.text}>
+                {row.ref} · {pretty(row.kind)} · {pretty(row.action)}
+              </Text>
+              <Text style={s.small}>
+                {[
+                  new Date(row.at).toLocaleString(formats()),
+                  row.operator,
+                  row.source,
+                  row.route,
+                  row.reason,
+                  row.outcome,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            </View>
+          ))}
+          <View style={s.row}>
+            <Button light small title="Previous" disabled={!page} onPress={() => move(page - 1)} />
+            <Text style={s.small}>{page + 1}</Text>
+            <Button
+              small
+              title="Next"
+              disabled={!data?.more || page >= 500}
+              onPress={() => move(page + 1)}
+            />
+          </View>
+        </>
+      )}
     </View>
   );
 }

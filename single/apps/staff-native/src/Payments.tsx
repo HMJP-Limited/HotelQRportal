@@ -164,6 +164,8 @@ function TerminalRecovery() {
   );
 }
 export function Cashier() {
+  const [unmatched, only] = useState(false),
+    [match, lookup] = useState('');
   const [reviewOnly, changeView] = useState(false);
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
@@ -297,16 +299,32 @@ export function Cashier() {
               lines: statementRows(lines),
             })}
           />
-          {data?.map((row: any) => (
-            <View key={row.id} style={s.card}>
-              <Text style={s.text}>
-                {row.reference} · {money(row.amountMinor, row.currency)}
-              </Text>
-              <Text style={s.small}>
-                {row.batch} · {row.paymentId ? 'Matched' : 'Needs review'}
-              </Text>
-            </View>
-          ))}
+          <Field label="Find batch or reference" value={match} onChangeText={lookup} />
+          <Button
+            light={!unmatched}
+            title={'Unmatched only · ' + (data ?? []).filter((r: any) => !r.paymentId).length}
+            onPress={() => only(!unmatched)}
+          />
+          {data
+            ?.filter(
+              (row: any) =>
+                (!unmatched || !row.paymentId) &&
+                [row.batch, row.reference]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(match.trim().toLowerCase()),
+            )
+            .map((row: any) => (
+              <View key={row.id} style={s.card}>
+                <Text style={s.text}>
+                  {row.reference} · {money(row.amountMinor, row.currency)}
+                </Text>
+                <Text style={s.small}>
+                  {row.batch} · {row.paymentId ? 'Matched' : 'Needs review'}
+                </Text>
+                {!row.paymentId && <SettlementReview key={o.id + row.id} id={row.id} />}
+              </View>
+            ))}
         </>
       ) : (
         <>
@@ -869,5 +887,32 @@ export function Folios() {
           />
         ))}
     </>
+  );
+}
+
+function SettlementReview({ id }: { id: string }) {
+  const { client, o } = useWork();
+  const key = 'settlement-review:' + id;
+  const [state, set] = useState<string>(() => client.read(o, key)?.state ?? 'Open');
+  return (
+    <View>
+      <Text style={s.small}>
+        Personal follow-up only. Confirm with the provider before changing a payment.
+      </Text>
+      <View style={s.row}>
+        {['Open', 'Checking provider', 'Supervisor review'].map((label) => (
+          <Button
+            small
+            key={label}
+            light={state !== label}
+            title={label}
+            onPress={() => {
+              client.save(o, key, { state: label, at: Date.now() });
+              set(label);
+            }}
+          />
+        ))}
+      </View>
+    </View>
   );
 }

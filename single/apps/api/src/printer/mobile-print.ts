@@ -1,3 +1,4 @@
+import { registerOutput } from './register.js';
 import {
   Body,
   Controller,
@@ -170,11 +171,13 @@ export class MobilePrintController {
               'bot',
             ]),
             id: z.string().uuid(),
+            source: z.enum(['mobile', 'save', 'share']).optional(),
+            marked: z.boolean().optional(),
           })
           .strict(),
       ),
     )
-    input: { kind: PrintKind; id: string },
+    input: { kind: PrintKind; id: string; source?: 'mobile' | 'save' | 'share'; marked?: boolean },
   ) {
     const { propertyId } = await this.authorize(actor, outletId, input.kind);
     const order = await this.db.order.findFirst({
@@ -182,35 +185,98 @@ export class MobilePrintController {
       select: { id: true, number: true },
     });
     if (!order) throw new ForbiddenException();
-    const id = createHash('sha256')
-      .update(JSON.stringify(['print-original-v1', propertyId, outletId, order.id, input.kind]))
-      .digest('hex');
-    const prior = await this.db.auditLog.findFirst({
+    return registerOutput(
+      this.db,
+      actor.id,
+      propertyId,
+      outletId,
+      order,
+      input.kind,
+      input.source ?? 'mobile',
+      input.marked,
+    );
+  }
+
+  @Get('register')
+  async register(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Query(
+      new ZodValidationPipe(
+        z
+          .object({
+            q: z.string().trim().max(100).optional(),
+            page: z.coerce.number().int().min(0).max(500).optional(),
+          })
+          .strict(),
+      ),
+    )
+    filter: { q?: string; page?: number } = {},
+  ) {
+    const { propertyId, allowed } = await this.authorize(actor, outletId);
+    const all = actor.roles.some(
+      (r) =>
+        (r.role === 'group_admin' && !r.outletId) ||
+        (r.propertyId === propertyId &&
+          (!r.outletId || r.outletId === outletId) &&
+          ['property_admin', 'manager'].includes(r.role)),
+    );
+    const rows = await this.db.auditLog.findMany({
       where: {
         propertyId,
-        targetType: input.kind,
-        targetId: { in: [order.number, order.id] },
-        action: 'document.submitted',
-      },
-      select: { id: true },
-    });
-    if (prior) return { repeat: true };
-    const inserted = await this.db.auditLog.createMany({
-      skipDuplicates: true,
-      data: [
-        {
-          id,
-          propertyId,
-          actorId: actor.id,
-          actorType: 'staff',
-          action: 'document.original_reserved',
-          targetType: input.kind,
-          targetId: order.id,
-          after: { outletId, source: 'mobile' },
+        ...(all ? {} : { actorId: actor.id }),
+        action: {
+          in: [
+            'document.submitted',
+            'document.unconfirmed',
+            'document.original_reserved',
+            'document.copy_requested',
+            'document.repeat_detected',
+          ],
         },
-      ],
+        targetType: { in: allowed },
+        after: { path: ['outletId'], equals: outletId },
+        ...(filter.q
+          ? {
+              OR: [
+                { targetId: { contains: filter.q, mode: 'insensitive' } },
+                { after: { path: ['number'], string_contains: filter.q } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (filter.page ?? 0) * 30,
+      take: 31,
+      select: {
+        id: true,
+        actorId: true,
+        createdAt: true,
+        action: true,
+        targetType: true,
+        targetId: true,
+        after: true,
+      },
     });
-    return { repeat: inserted.count === 0 };
+    return {
+      all,
+      more: rows.length > 30,
+      rows: rows.slice(0, 30).map((r) => {
+        const detail = r.after as Record<string, unknown>;
+        return {
+          id: r.id,
+          at: r.createdAt,
+          operator: r.actorId?.slice(0, 8),
+          kind: r.targetType,
+          ref: detail.number ?? r.targetId,
+          action: r.action.slice(9),
+          source: detail.source,
+          route: detail.route,
+          reason: detail.reason,
+          outcome: detail.outcome,
+        };
+      }),
+    };
   }
 
   @Post('result')

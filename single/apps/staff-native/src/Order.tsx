@@ -271,6 +271,9 @@ export function Order() {
   const [scan, scanning] = useState(false),
     [low, lowOnly] = useState(false);
   const captured = React.useRef(false);
+  const [continuous, cycle] = useState(false),
+    [lastScan, announce] = useState('');
+  const lastCode = React.useRef({ value: '', at: 0 });
   const [cart, update] = useState<Line[]>(saved?.cart ?? []),
     [item, edit] = useState<any>(),
     [q, search] = useState(''),
@@ -980,6 +983,8 @@ export function Order() {
                       if (!camera?.granted && !(await requestCamera()).granted)
                         return Alert.alert('Camera permission required');
                       captured.current = false;
+                      announce('');
+                      lastCode.current = { value: '', at: 0 };
                       scanning(true);
                     }}
                   />
@@ -1005,6 +1010,29 @@ export function Order() {
                 </View>
                 {scan && (
                   <Sheet title="Scan SKU" close={() => scanning(false)}>
+                    <View style={s.row}>
+                      <Button
+                        small
+                        light={!continuous}
+                        title={continuous ? 'Continuous scanning on' : 'Scan one at a time'}
+                        onPress={() => cycle(!continuous)}
+                      />
+                      <Button small title="Done" onPress={() => scanning(false)} />
+                    </View>
+                    <Text style={s.small}>
+                      {lastScan} · {count} in basket
+                    </Text>
+                    {continuous && (
+                      <Button
+                        small
+                        light
+                        title="Allow same SKU again"
+                        onPress={() => {
+                          lastCode.current = { value: '', at: 0 };
+                          announce('Ready');
+                        }}
+                      />
+                    )}
                     <CameraView
                       style={{ height: 320 }}
                       barcodeScannerSettings={{
@@ -1020,14 +1048,42 @@ export function Order() {
                       }}
                       onBarcodeScanned={({ data }) => {
                         if (captured.current) return;
-                        captured.current = true;
-                        scanning(false);
+                        const code = data.trim().toLowerCase();
+                        if (
+                          !code ||
+                          lastCode.current.value === code ||
+                          Date.now() - lastCode.current.at < 900
+                        )
+                          return;
+                        lastCode.current = { value: code, at: Date.now() };
                         const hits = menu.items.filter(
                           (v: any) =>
                             v.sku && v.sku.trim().toLowerCase() === data.trim().toLowerCase(),
                         );
-                        if (!paused && hits.length === 1) quick(hits[0]);
-                        else
+                        const hit = hits.length === 1 ? hits[0] : undefined;
+                        if (
+                          continuous &&
+                          !paused &&
+                          hit &&
+                          !hit.modifierGroups?.length &&
+                          !hit.allergenTags?.length
+                        ) {
+                          try {
+                            buildLine(hit, {}, 1, '');
+                          } catch {
+                            announce('Review this item in the menu');
+                            return;
+                          }
+                          quick(hit);
+                          announce('Added · ' + hit.name);
+                          return;
+                        }
+                        captured.current = true;
+                        scanning(false);
+                        if (!paused && hit) {
+                          if (hit.modifierGroups?.length) edit(hit);
+                          else quick(hit);
+                        } else
                           Alert.alert(
                             'Check product',
                             'No unique match on the active outlet menu.',

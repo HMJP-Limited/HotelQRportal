@@ -904,7 +904,17 @@ function Portal({ client: c }: { client: Client }) {
           <View style={{ flex: 1, justifyContent: 'center', gap: 18, padding: 24 }}>
             <LockKeyhole size={32} color={green} />
             <Button title="Unlock" onPress={unlock} />
-            <Button light title="Sign out" onPress={() => c.close()} />
+            <Button
+              light
+              title="Switch operator"
+              onPress={() =>
+                Alert.alert(
+                  'Sign out and switch operator?',
+                  'Pending work stays with the original account on this device. The next operator must sign in.',
+                  [{ text: 'Cancel' }, { text: 'Sign out', onPress: () => c.close() }],
+                )
+              }
+            />
           </View>
         </Modal>
       )}

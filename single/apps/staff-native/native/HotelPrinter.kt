@@ -255,7 +255,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             socket.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),2500)
             deviceState(socket)
           }
-          target.startsWith("usb:") -> usb?.deviceList?.values?.singleOrNull{usbId(it)==target}?.let {if(usb?.hasPermission(it)==true)"USB attached" else "USB permission required"} ?: "USB disconnected or ambiguous"
+          target.startsWith("usb:") -> usb?.deviceList?.values?.singleOrNull{matchesUsb(it,target)}?.let {if(usb?.hasPermission(it)==true)"USB attached" else "USB permission required"} ?: "USB disconnected or ambiguous"
           target.startsWith("bt:") -> if(bluetooth?.bondedDevices?.any{it.address==target.substringAfter(':')}==true) "Bluetooth paired · print a test" else "Check pairing"
           else -> "System dialog"
         }
@@ -529,7 +529,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     if(prefs.contains("policy")){
       if((address.startsWith("bt:") || prefs.getString("backup","").orEmpty().startsWith("bt:")) && Build.VERSION.SDK_INT>=31 && ctx.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)
         entries.add("Allow Bluetooth" to { a.requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"),831) })
-      for(target in listOf(address,prefs.getString("backup","").orEmpty())) if(target.startsWith("usb:"))usb?.let { u -> u.deviceList.values.singleOrNull{usbId(it)==target}?.let { d->
+      for(target in listOf(address,prefs.getString("backup","").orEmpty())) if(target.startsWith("usb:"))usb?.let { u -> u.deviceList.values.singleOrNull{matchesUsb(it,target)}?.let { d->
         if(!u.hasPermission(d))entries.add("Allow USB printer" to {
           val intent=PendingIntent.getBroadcast(a,832,Intent(ctx.packageName+".USB").setPackage(ctx.packageName),PendingIntent.FLAG_IMMUTABLE)
           u.requestPermission(d,intent)
@@ -600,8 +600,12 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
     entries.add("Pair a Bluetooth printer" to { a.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) })
     usb?.let { usb -> usb.deviceList.values.forEach { d ->
-      if(interfaceFor(d)!=null) entries.add("USB · ${d.productName ?: d.deviceName}" to {
-        if(usb.hasPermission(d)) choose(a,usbId(d),role) else {
+      if(interfaceFor(d)!=null) entries.add("USB · ${(d.productName ?: "Printer")+" · "+d.deviceName+" · "+usbId(d).takeLast(6)}" to {
+        if(usb.hasPermission(d)) {
+          val selected=usbId(d)
+          if(usb.deviceList.values.count{matchesUsb(it,selected)}==1) choose(a,selected,role)
+          else toast("Identical printers without distinct serial numbers. Connect just one.")
+        } else {
           val intent=PendingIntent.getBroadcast(a,832,Intent(ctx.packageName+".USB").setPackage(ctx.packageName),PendingIntent.FLAG_IMMUTABLE)
           usb.requestPermission(d,intent)
           toast("Approve the printer and select it again.")
@@ -649,7 +653,17 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         toast("Printer saved. Print a test from Printer settings.")
       }.show()
   }
-  private fun usbId(d:UsbDevice)="usb:${d.vendorId}:${d.productId}"
+  private fun usbModel(d:UsbDevice)="usb:${d.vendorId}:${d.productId}"
+  private fun usbId(d:UsbDevice):String{
+    val serial=runCatching{ d.serialNumber?.trim() }.getOrNull()
+    if(serial.isNullOrEmpty())return usbModel(d)
+    val digest=java.security.MessageDigest.getInstance("SHA-256").digest(serial.toByteArray())
+    return usbModel(d)+":"+digest.take(8).joinToString(""){"%02x".format(it)}
+  }
+  private fun matchesUsb(d:UsbDevice,target:String):Boolean{
+    if(target==usbModel(d))return true // legacy profile, only safe with a single matching device
+    return target==usbId(d)
+  }
   private fun interfaceFor(d:UsbDevice)=(0 until d.interfaceCount).map{d.getInterface(it)}.firstOrNull{it.interfaceClass==UsbConstants.USB_CLASS_PRINTER}
   private fun connect(target:String,job:((ByteArray)->Unit)->Unit){
     when(target.substringBefore(':')){
@@ -696,7 +710,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       }
       "usb" -> {
         val usb=requireNotNull(usb)
-        val d=usb.deviceList.values.single{usbId(it)==target}
+        val d=usb.deviceList.values.single{matchesUsb(it,target)}
         val iface=requireNotNull(interfaceFor(d))
         val ep=(0 until iface.endpointCount).map{iface.getEndpoint(it)}.first{it.type==UsbConstants.USB_ENDPOINT_XFER_BULK && it.direction==UsbConstants.USB_DIR_OUT}
         val connection=requireNotNull(usb.openDevice(d))
@@ -742,7 +756,24 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         }
         val dest=requireNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,data))
         try{
-          requireNotNull(resolver.openOutputStream(dest)).use{out->file.inputStream().use{it.copyTo(out)}}
+          val expected=java.security.MessageDigest.getInstance("SHA-256")
+          val actual=java.security.MessageDigest.getInstance("SHA-256")
+          val fd=requireNotNull(resolver.openFileDescriptor(dest,"w"))
+          android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd).use{out->
+            val n=java.security.DigestInputStream(file.inputStream(),expected).use{it.copyTo(out)}
+            check(n>0 && n==file.length())
+            out.flush()
+            out.fd.sync()
+          }
+          requireNotNull(resolver.openInputStream(dest)).use{input->
+            val buffer=ByteArray(16384)
+            while(true){
+              val n=input.read(buffer)
+              if(n<0)break
+              actual.update(buffer,0,n)
+            }
+          }
+          check(java.security.MessageDigest.isEqual(expected.digest(),actual.digest()))
           data.clear(); data.put("is_pending",0)
           check(resolver.update(dest,data,null,null)>0)
         }catch(e:Exception){resolver.delete(dest,null,null);throw e}

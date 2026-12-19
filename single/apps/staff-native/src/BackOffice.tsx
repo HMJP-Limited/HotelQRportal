@@ -1165,6 +1165,7 @@ function Comparison({ from, to }: { from: string; to: string }) {
   const [rows, set] = useState<{ id: string; name: string; value?: number; currency?: string }[]>(
     [],
   );
+  const [rank, sort] = useState(false);
   const [metric, choose] = useState('revenueMinor');
   const list = client.outlets.filter((x) => x.propertyId === o.propertyId);
   const signature = list.map((x) => x.id).join(',');
@@ -1215,7 +1216,23 @@ function Comparison({ from, to }: { from: string; to: string }) {
         value={metric}
         set={choose}
       />
-      {rows.map((r) => {
+      <Button
+        small
+        light={!rank}
+        title={rank ? 'Restore outlet order' : 'Rank within currency'}
+        onPress={() => sort(!rank)}
+      />
+      <Text style={s.small}>
+        {rows.filter((r) => r.value != null).length} of {list.length} outlets reporting
+      </Text>
+      {(rank
+        ? [...rows].sort(
+            (a, b) =>
+              (a.currency ?? '~').localeCompare(b.currency ?? '~') ||
+              (b.value ?? -Infinity) - (a.value ?? -Infinity),
+          )
+        : rows
+      ).map((r) => {
         const max = Math.max(
           1,
           ...rows.filter((v) => v.currency === r.currency).map((v) => Math.abs(v.value ?? 0)),

@@ -8,7 +8,16 @@ import { MCP } from './Access';
 import { Linking, View, Image } from 'react-native';
 import { productCatalogueGroup } from '../../staff/src/features/management/catalogue-groups';
 import { SvgXml } from 'react-native-svg';
-import { productName, Studio, Pricing, Inventory, Gallery, ExportList, tags } from './Products';
+import {
+  productName,
+  Studio,
+  Pricing,
+  Inventory,
+  Stocktake,
+  Gallery,
+  ExportList,
+  tags,
+} from './Products';
 import { origin } from './client';
 import { Action, Details, minor } from './Action';
 import { s, Button, Choice, Field, Tabs, useFeed, useWork, name, money } from './ui';
@@ -929,6 +938,7 @@ function Catalogue({ path }: { path: string }) {
           untracked: 'Untracked',
         }}
       />
+      {access.propertyWide && !readOnly && data && <Stocktake key={o.id} products={data} />}
       <Field label="Product search" value={q} onChangeText={search} />
       <Button
         light

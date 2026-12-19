@@ -472,7 +472,78 @@ function Training({ close }: { close: () => void }) {
           onPress={() => progress((networkStep + 1) % 5)}
         />
       </View>
+      <Drill />
       <Button small light title="Exit practice" onPress={close} />
     </Sheet>
+  );
+}
+
+const cases = [
+  {
+    q: 'A till loses its connection after submitting a card payment. What comes first?',
+    a: ['Retry the charge', 'Check the provider reference and payment queue'],
+    correct: 1,
+  },
+  {
+    q: 'The printer stopped after receiving part of a bill. What should you do?',
+    a: [
+      'Check output and issue a marked copy if needed',
+      'Clear history and print another original',
+    ],
+    correct: 0,
+  },
+  {
+    q: 'A queued cash order now has a different price. What should you do?',
+    a: ['Submit the old price', 'Review the change and confirm it with the guest'],
+    correct: 1,
+  },
+  {
+    q: 'The next operator needs the station. What should you do?',
+    a: ['Resolve pending work, hand over and sign out', 'Share your PIN'],
+    correct: 0,
+  },
+  {
+    q: 'A payment appears in an unmatched batch. What closes the exception?',
+    a: [
+      'Changing a personal follow-up label',
+      'Verification against the payment record and provider',
+    ],
+    correct: 1,
+  },
+];
+function Drill() {
+  const [answers, record] = useState<number[]>([]);
+  const n = answers.length,
+    current = cases[n];
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>
+        Station assessment · {n}/{cases.length}
+      </Text>
+      {current ? (
+        <>
+          <Text style={s.text}>{current.q}</Text>
+          {current.a.map((label, i) => (
+            <Button key={label} light title={label} onPress={() => record([...answers, i])} />
+          ))}
+        </>
+      ) : (
+        <>
+          <Text style={s.text}>
+            Score · {cases.filter((c, i) => c.correct === answers[i]).length}/{cases.length}
+          </Text>
+          {cases.map(
+            (c, i) =>
+              answers[i] !== c.correct && (
+                <View key={c.q}>
+                  <Text style={s.small}>{c.q}</Text>
+                  <Text style={s.text}>{c.a[c.correct]}</Text>
+                </View>
+              ),
+          )}
+          <Button title="Try again" onPress={() => record([])} />
+        </>
+      )}
+    </View>
   );
 }

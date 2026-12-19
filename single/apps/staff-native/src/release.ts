@@ -46,3 +46,16 @@ export function queueAge(created: number, now = Date.now()) {
     ? Math.floor(minutes / 60) + ' h ' + (minutes % 60) + ' min'
     : minutes + ' min';
 }
+
+export function reminderPriority(
+  entry: { time: number; type: string },
+  now: number,
+  interval: number,
+) {
+  // Bound the boost so old orders cannot be starved by newer payment alerts.
+  return (
+    now -
+    entry.time +
+    (entry.type === 'payment' ? interval : entry.type === 'ready' ? interval / 2 : 0)
+  );
+}

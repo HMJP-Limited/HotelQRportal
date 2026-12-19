@@ -41,6 +41,7 @@ const Registration = z
   .object({
     platform: z.enum(['ios', 'android']),
     version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+    pendingPrints: z.number().int().min(0).max(9999).optional(),
     apnsToken: z
       .string()
       .regex(/^[a-f0-9]{64}$/i)
@@ -111,6 +112,7 @@ export class MobileController {
         data: {
           mobilePlatform: body.platform,
           mobileVersion: body.version,
+          ...(body.pendingPrints===undefined?{}:{pendingPrints:body.pendingPrints}),
           mobileSeenAt: new Date(),
           mobilePushToken: token,
         },

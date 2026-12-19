@@ -7,6 +7,7 @@ import {
   type Entry,
   type Kind,
 } from './inbox';
+import { reminderPriority } from './release';
 import { feedback } from './feedback';
 import { toneFor, playTone } from './tones';
 import * as push from './push';
@@ -141,6 +142,18 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         const result = await client.api('/staff/mobile/session', {
           platform: Platform.OS,
           version: appVersion,
+          pendingPrints: Math.min(
+            9999,
+            client.outlets.reduce(
+              (total, x) =>
+                total +
+                ['review-print:', 'spool:', 'receipt-queue:'].reduce(
+                  (n, k) => n + client.records(x, k).length,
+                  0,
+                ),
+              0,
+            ),
+          ),
           ...(Platform.OS === 'ios'
             ? fcmToken
               ? { apnsToken: fcmToken }
@@ -170,6 +183,9 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
       }
     }
     void sync();
+    const checkIn = setInterval(() => {
+      if (AppState.currentState === 'active' && !client.paused) void sync();
+    }, 180000);
     const listener = push.onToken(() => void sync());
     const active = AppState.addEventListener('change', (state) => {
       if (state === 'active') void sync();
@@ -177,6 +193,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
     return () => {
       valid = false;
       clearTimeout(retry);
+      clearInterval(checkIn);
       listener.remove();
       active.remove();
     };
@@ -297,15 +314,23 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
           );
           if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
             client.save(o, 'reminded', now);
-            const first = pending.sort((a, b) => a.time - b.time)[0]!;
+            const first = pending.sort(
+              (a, b) => reminderPriority(b, now, interval) - reminderPriority(a, now, interval),
+            )[0]!;
             const minutes = Math.floor((now - first.time) / 60000);
             const overdue = now - first.time >= Math.max(interval * 3, 300000);
+            if (overdue) {
+              feedback(client.user.id, false, first.type);
+              playTone(toneFor(client.user.id, first.type), client.user.id);
+            }
             await Promise.resolve(
               push.local(
                 first.type,
                 o.id,
                 overdue ? 'Overdue service alerts' : 'Unread service alerts',
-                pending.length +
+                titles[first.type] +
+                  ' · ' +
+                  pending.length +
                   ' waiting · ' +
                   minutes +
                   ' min · ' +

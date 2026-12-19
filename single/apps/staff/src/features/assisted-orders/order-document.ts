@@ -10,7 +10,8 @@ export function orderDocument(outletId: string, reference: string, options = '')
       encodeURIComponent(outletId) +
       '/print/' +
       encodeURIComponent(reference.trim()) +
-      (options ? '?' + options : ''),
+      '?' +
+      [options, pos ? 'output=desktop' : 'output=web'].filter(Boolean).join('&'),
   );
   return pdf.then((file) => {
     if (id && !pos && currentUser()?.id === id) {

@@ -15,7 +15,7 @@ import {
   productPriceMode,
 } from '../../staff/src/features/management/product-workspace-model';
 import { Action, minor } from './Action';
-import { Button, Field, Tabs, name, money, s, useWork, Choice } from './ui';
+import { Button, Field, Tabs, name, money, s, useWork, Choice, useFeed } from './ui';
 import { origin } from './client';
 
 export const tags = (text = '') =>
@@ -536,7 +536,33 @@ export function Gallery({ item }: { item: any }) {
           <Image
             source={{ uri: p.url.startsWith('/') ? origin + p.url : p.url }}
             style={{ width: '100%', height: 160 }}
-            resizeMode="contain"
+            resizeMode={item.imageFit ?? 'contain'}
+            accessibilityLabel={p.alt}
+          />
+          <Text style={s.small}>{p.alt || 'No image description'}</Text>
+          <Action
+            title="Edit photo details"
+            path={path + '/gallery'}
+            method="PUT"
+            fields={[
+              { key: 'alt', label: 'Image description', initial: p.alt, optional: true },
+              {
+                key: 'fit',
+                label: 'Fit for all photos',
+                options: ['default', 'contain', 'cover'],
+                initial: item.imageFit ?? 'default',
+              },
+            ]}
+            body={({ alt, fit }) => {
+              if (alt?.length > 200) throw Error('Use up to 200 characters.');
+              return {
+                expectedRevision: item.revision,
+                imageFit: fit === 'default' ? null : fit,
+                photos: photos.map((v, index) =>
+                  index === i ? { ...v, alt: alt?.trim() || '' } : v,
+                ),
+              };
+            }}
           />
           <View style={s.row}>
             <Button light small title="Replace" disabled={!online} onPress={() => upload(p.url)} />
@@ -868,6 +894,150 @@ export function ExportList({
           )}
         </View>
       ))}
+    </View>
+  );
+}
+
+type CountLine = {
+  id: string;
+  source: string;
+  revision: number;
+  expected: number;
+  quantity: number;
+  at: number;
+};
+export function Stocktake({ products }: { products: any[] }) {
+  const { client, o, online } = useWork();
+  const [open, toggle] = useState(false),
+    [code, find] = useState(''),
+    [qty, enter] = useState('');
+  const key = 'stocktake-v1';
+  const [sheet, update] = useState<CountLine[]>(() => client.read(o, key) ?? []);
+  const matches = products.filter(
+    (p) => code.trim() && p.sku?.toLowerCase() === code.trim().toLowerCase(),
+  );
+  const item = matches.length === 1 && matches[0].stockTracked ? matches[0] : undefined;
+  const source = item && binding(item, o.id)?.stockMode === 'outlet' ? o.id : 'shared';
+  const balances = useFeed(open && item && online ? '/admin/menu-items/' + item.id + '/stock' : '');
+  const b = balances.data?.find((x: any) => x.locationKey === source);
+  const save = (rows: CountLine[]) => {
+    client.save(o, key, rows);
+    update(rows);
+  };
+  if (!open)
+    return <Button light title={'Stocktake · ' + sheet.length} onPress={() => toggle(true)} />;
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Physical counts · {name(o)}</Text>
+      <Text style={s.small}>
+        Enter an exact tracked SKU. Each draft is saved on this station. Review and post each count
+        separately. A changed balance requires a recount.
+      </Text>
+      <Field
+        label="SKU"
+        value={code}
+        onChangeText={(v) => {
+          find(v);
+          enter('');
+        }}
+        maxLength={100}
+      />
+      {code.trim() && !item && <Text style={s.small}>No unique tracked product</Text>}
+      {item && (
+        <>
+          <Text style={s.text}>
+            {productName(item)} · {source === 'shared' ? 'Shared stock' : name(o)}
+          </Text>
+          {balances.status}
+          {Array.isArray(balances.data) && (
+            <>
+              <Text style={s.small}>
+                On hand · {b?.onHand ?? 0} · Reserved · {b?.reserved ?? 0}
+              </Text>
+              <Field
+                label="Individual units counted"
+                keyboardType="number-pad"
+                value={qty}
+                onChangeText={enter}
+                maxLength={8}
+              />
+              <Button
+                title={
+                  sheet.some((x) => x.id === item.id) ? 'Replace draft count' : 'Add to worksheet'
+                }
+                disabled={!online || !/^\d{1,8}$/.test(qty) || +qty < (b?.reserved ?? 0)}
+                onPress={() => {
+                  save([
+                    ...sheet.filter((x) => x.id !== item.id),
+                    {
+                      id: item.id,
+                      quantity: +qty,
+                      source,
+                      revision: b?.revision ?? 0,
+                      expected: b?.onHand ?? 0,
+                      at: Date.now(),
+                    },
+                  ]);
+                  find('');
+                  enter('');
+                }}
+              />
+            </>
+          )}
+        </>
+      )}
+      <Text style={s.h}>
+        {sheet.length} counts · {sheet.filter((x) => x.quantity !== x.expected).length} variances
+      </Text>
+      {sheet.map((row) => {
+        const p = products.find((x) => x.id === row.id);
+        const valid =
+          p?.stockTracked &&
+          row.source === (binding(p, o.id)?.stockMode === 'outlet' ? o.id : 'shared');
+        const remove = () => save(sheet.filter((x) => x.id !== row.id));
+        return (
+          <View key={row.id} style={s.card}>
+            <Text style={s.text}>
+              {p ? productName(p) : 'Unavailable'} ·{' '}
+              {row.source === 'shared' ? 'Shared stock' : name(o)}
+            </Text>
+            <Text style={s.small}>
+              {new Date(row.at).toLocaleString()} · Count {row.quantity} · Variance{' '}
+              {row.quantity - row.expected}
+            </Text>
+            {valid && (
+              <Action
+                title="Post count"
+                disabled={!online}
+                path={'/admin/menu-items/' + row.id + '/store-operations'}
+                fields={['reason']}
+                body={({ reason }) => ({
+                  kind: 'count',
+                  source: row.source,
+                  revision: row.revision,
+                  quantity: row.quantity,
+                  unitsPerPack: 1,
+                  reason,
+                })}
+                after={remove}
+              />
+            )}
+            {p && (
+              <Button
+                small
+                light
+                title="Recount"
+                onPress={() => {
+                  find(p.sku);
+                  enter('');
+                }}
+              />
+            )}
+            <Button small light title="Discard draft" onPress={remove} />
+          </View>
+        );
+      })}
+      <Button light title="Close worksheet" onPress={() => toggle(false)} />
     </View>
   );
 }

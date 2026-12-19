@@ -1,3 +1,4 @@
+import { registerOutput } from '../printer/register.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { automatic } from '../printer/profiles.js';
 import { z } from 'zod';
@@ -232,6 +233,7 @@ export class AssistedOrderController {
             paper: ReceiptPaperSchema.optional(),
             reprint: z.literal('1').optional(),
             print: z.literal('1').optional(),
+            output: z.enum(['desktop', 'web']).optional(),
           })
           .strict(),
       ),
@@ -241,6 +243,7 @@ export class AssistedOrderController {
       paper?: import('./receipt-pdf.js').ReceiptPaper;
       reprint?: '1';
       print?: '1';
+      output?: 'desktop' | 'web';
     } = {},
   ) {
     const order = await this.db.order.findFirst({
@@ -253,7 +256,7 @@ export class AssistedOrderController {
       select: { id: true, propertyId: true, number: true },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
-    const pdf = await this.orders.getStaffOrderPrint(
+    let pdf = await this.orders.getStaffOrderPrint(
       order.id,
       outletId,
       actor,
@@ -262,11 +265,39 @@ export class AssistedOrderController {
       query.reprint === '1',
     );
     const kind = query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check');
-    await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, !!query.reprint);
+    let marked = !!query.reprint;
+    // Existing native apps make their own reservation after receiving the canonical order ID.
+    // Older packaged Windows tills already request print=1 and share the same register.
+    const native = /^HotelQRStaff\//.test(reply.request?.headers?.['user-agent'] ?? '');
+    if (query.output || (query.print && !native)) {
+      const reservation = await registerOutput(
+        this.db,
+        actor.id,
+        order.propertyId,
+        outletId,
+        order,
+        kind,
+        query.output ?? 'desktop',
+        marked,
+      );
+      if (reservation.repeat && !marked) {
+        marked = true;
+        pdf = await this.orders.getStaffOrderPrint(
+          order.id,
+          outletId,
+          actor,
+          kind,
+          query.paper,
+          true,
+        );
+      }
+    }
+    await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, marked);
     const count = query.print ? profile(await profiles(this.db, order.propertyId), kind).copies : 1;
     return reply
       .type('application/pdf')
       .header('X-Order-Id', order.id)
+      .header('X-Order-Copy', marked ? '1' : '0')
       .header(
         'X-Order-Document',
         query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check'),

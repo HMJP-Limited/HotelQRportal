@@ -583,3 +583,19 @@ it('limits offline storage per operator and outlet', () => {
   expect(c.records(o, 'pdf:')).toHaveLength(0);
   expect(c.read(other, 'pdf:1')).toEqual({ test: true });
 });
+
+it('keeps preview free, reserves shared PDFs and cancels repeated exports without consent', async () => {
+  const c = client('export20', 'cashier');
+  c.outlets = [o];
+  c.api = vi.fn().mockResolvedValue({ repeat: false });
+  c.output = vi.fn().mockResolvedValue('Shared');
+  c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: 'sale20' });
+  c.copyReason = vi.fn().mockResolvedValue('');
+  await c.issue(o, 'sale20', 'sales', 'preview');
+  expect(c.api).not.toHaveBeenCalled();
+  await c.issue(o, 'sale20', 'sales', 'share');
+  expect(c.api.mock.calls[0][1]).toMatchObject({ source: 'share', marked: false });
+  await c.issue(o, 'sale20', 'sales', 'save');
+  expect(c.copyReason).toHaveBeenCalledOnce();
+  expect(c.output).toHaveBeenCalledOnce();
+});

@@ -130,6 +130,20 @@ export function Control({ close }: { close: () => void }) {
           <Text style={s.small}>
             {online ? 'Online' : 'Offline'} · {name(o)} · {count} pending
           </Text>
+          {!!(jobs.length + actions.length + reviews.length + spool.length) && (
+            <Text style={s.small}>
+              Oldest unresolved activity ·{' '}
+              {queueAge(
+                Math.min(...[...jobs, ...actions, ...reviews, ...spool].map((x) => x.created)),
+              )}
+            </Text>
+          )}
+          {jobs.some((j) => j.problem) && (
+            <Text style={s.text}>Resolve order conflicts before retrying or handing over.</Text>
+          )}
+          {!!reviews.length && (
+            <Text style={s.text}>Check the paper before repeating a print job.</Text>
+          )}
           {routes.map((route) => {
             const h = client.printerHealth.get(client.printerKey(o, route));
             return (
@@ -628,11 +642,15 @@ function Handover() {
   const [done, check] = useState<string[]>([]);
   const [opening, start] = useState(true);
   const pending = outstanding(useWork()).count;
+  const key = 'shift-check:' + String(opening);
+  const [stamp, confirm] = useState(0);
+  const last = client.read(o, key);
   const steps = opening
     ? [
         'Verify outlet and staff identity',
         'Check printer paper and test ticket',
         'Check connection and alerts',
+        'Confirm power and backup printer',
         ...(access.has('cashier') ? ['Confirm opening float'] : []),
       ]
     : [
@@ -677,6 +695,22 @@ function Handover() {
           onPress={() => check(done.includes(v) ? done.filter((x) => x !== v) : [...done, v])}
         />
       ))}
+      <Button
+        small
+        title="Record completion"
+        disabled={done.length !== steps.length || (!opening && pending > 0)}
+        onPress={() => {
+          const at = Date.now();
+          client.save(o, key, { at, done });
+          confirm(at);
+          check([]);
+        }}
+      />
+      {!!last?.at && (
+        <Text key={stamp} style={s.small}>
+          Last confirmed · {new Date(last.at).toLocaleString(formats())}
+        </Text>
+      )}
       <Text style={s.small}>Personal checklist only. Close your shift separately.</Text>
     </View>
   );
@@ -685,6 +719,7 @@ function Handover() {
 function SavedDocuments() {
   const { client, o } = useWork();
   const [list, show] = useState<ReturnType<typeof client.savedCopies>>();
+  const [lookup, find] = useState('');
   const [policy, set] = useState(() => client.cachePolicy(o));
   const change = (limit: number, hours: number) => {
     client.save(o, 'cache-policy', { limit, hours });
@@ -701,7 +736,7 @@ function SavedDocuments() {
       <Tabs
         value={String(policy.limit)}
         set={(v) => change(+v, policy.hours)}
-        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50' }}
+        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50', 100: '100' }}
       />
       {!!policy.limit && (
         <>
@@ -717,23 +752,33 @@ function SavedDocuments() {
             onPress={() => show(list ? undefined : client.savedCopies(o))}
           />
           {list?.length === 0 && <Text style={s.small}>No saved copies</Text>}
-          {list?.map((r) => (
-            <View key={r.ref} style={s.row}>
-              <Text style={[s.text, s.fill]} selectable>
-                {decodeURIComponent(r.ref.split('/').pop()!.split('?')[0]!)} ·{' '}
-                {new Date(r.created).toLocaleTimeString()}
-              </Text>
-              <Button
-                small
-                light
-                title="Remove"
-                onPress={() => {
-                  client.save(o, r.ref);
-                  show(client.savedCopies(o));
-                }}
-              />
-            </View>
-          ))}
+          {!!list?.length && (
+            <Field label="Find a saved reference" value={lookup} onChangeText={find} />
+          )}
+          {list
+            ?.filter((r) =>
+              decodeURIComponent(r.ref.split('/').pop()!)
+                .toLowerCase()
+                .includes(lookup.trim().toLowerCase()),
+            )
+            .map((r) => (
+              <View key={r.ref} style={s.row}>
+                <Text style={[s.text, s.fill]} selectable>
+                  {decodeURIComponent(r.ref.split('/').pop()!.split('?')[0]!)} ·{' '}
+                  {new Date(r.created).toLocaleTimeString()} · Expires{' '}
+                  {new Date(r.created + policy.hours * 3600000).toLocaleTimeString()}
+                </Text>
+                <Button
+                  small
+                  light
+                  title="Remove"
+                  onPress={() => {
+                    client.save(o, r.ref);
+                    show(client.savedCopies(o));
+                  }}
+                />
+              </View>
+            ))}
         </>
       )}
     </View>

@@ -35,6 +35,7 @@ export function MobileSessions({
   navigate: AccessNavigation;
 }) {
   const path = '/api/v1/superadmin/mobile/' + propertyId;
+  const [filter, show] = useState('all');
   const [notice, setNotice] = useState('');
   const query = useQuery({
     queryKey: [path],
@@ -108,8 +109,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot19-1.8.0.apk">
-            Download Android app · Pilot 19
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot20-1.9.0.apk">
+            Download Android app · Pilot 20
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -238,44 +239,70 @@ export function MobileSessions({
         {query.isSuccess && !sessions.length && (
           <AccessState>No staff sessions are active.</AccessState>
         )}
+        {!desktop && (
+          <label>
+            Station health
+            <select value={filter} onChange={(e) => show(e.target.value)}>
+              <option value="all">All active sessions</option>
+              <option value="queue">Print queue needs review</option>
+              <option value="push">Notifications unavailable</option>
+              <option value="old">Last contact over 15 minutes ago</option>
+            </select>
+            <small>
+              Counts include queued prints and work awaiting confirmation at last check-in. Verify
+              at the station before restarting or updating.
+            </small>
+          </label>
+        )}
         <div className="mobile-session-list">
-          {sessions.map((session) => (
-            <article key={session.id}>
-              <strong>{session.user.name}</strong>
-              {desktop && (
-                <small>
-                  {rows.find((d) => d.id === session.mobileDeviceId)?.terminal?.name ||
-                    'Windows till'}{' '}
-                  · {session.mobileDeviceId?.slice(0, 8)}
-                </small>
-              )}
-              {desktop && session.pendingPrints != null && (
-                <small>Prints to check · {session.pendingPrints}</small>
-              )}
-              <span>
-                {desktop ? 'Windows' : session.mobilePlatform === 'ios' ? 'iOS' : 'Android'} · v
-                {session.mobileVersion}
-              </span>
-              {!desktop && (
-                <small>{session.notifications ? 'Alerts registered' : 'Alerts off'}</small>
-              )}
-              <small>Last sync · {accessDate(session.mobileSeenAt)}</small>
-              <small>Idle lock · {accessDate(session.idleUntil)}</small>
-              <small>Sign-in ends · {accessDate(session.expiresAt)}</small>
-              <button
-                className="policy-secondary"
-                disabled={revoke.isPending}
-                onClick={() => {
-                  if (window.confirm('End this session for ' + session.user.name + '?')) {
-                    setNotice('');
-                    void revoke.run(session.id);
-                  }
-                }}
-              >
-                End session
-              </button>
-            </article>
-          ))}
+          {sessions
+            .filter(
+              (s) =>
+                desktop ||
+                filter === 'all' ||
+                (filter === 'queue'
+                  ? (s.pendingPrints ?? 0) > 0
+                  : filter === 'push'
+                    ? !s.notifications
+                    : Date.now() - Date.parse(s.mobileSeenAt) > 900000),
+            )
+            .map((session) => (
+              <article key={session.id}>
+                <strong>{session.user.name}</strong>
+                {desktop && (
+                  <small>
+                    {rows.find((d) => d.id === session.mobileDeviceId)?.terminal?.name ||
+                      'Windows till'}{' '}
+                    · {session.mobileDeviceId?.slice(0, 8)}
+                  </small>
+                )}
+                {session.pendingPrints != null && (
+                  <small>Prints to check · {session.pendingPrints}</small>
+                )}
+                <span>
+                  {desktop ? 'Windows' : session.mobilePlatform === 'ios' ? 'iOS' : 'Android'} · v
+                  {session.mobileVersion}
+                </span>
+                {!desktop && (
+                  <small>{session.notifications ? 'Alerts registered' : 'Alerts off'}</small>
+                )}
+                <small>Last sync · {accessDate(session.mobileSeenAt)}</small>
+                <small>Idle lock · {accessDate(session.idleUntil)}</small>
+                <small>Sign-in ends · {accessDate(session.expiresAt)}</small>
+                <button
+                  className="policy-secondary"
+                  disabled={revoke.isPending}
+                  onClick={() => {
+                    if (window.confirm('End this session for ' + session.user.name + '?')) {
+                      setNotice('');
+                      void revoke.run(session.id);
+                    }
+                  }}
+                >
+                  End session
+                </button>
+              </article>
+            ))}
         </div>
       </section>
     </AccessPage>

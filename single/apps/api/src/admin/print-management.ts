@@ -140,6 +140,9 @@ export class PrintManagementController {
           action: {
             in: [
               'document.generated',
+              'document.original_reserved',
+              'document.repeat_detected',
+              'document.copy_requested',
               'document.submitted',
               'document.unconfirmed',
               'document.prepared',

@@ -9,7 +9,7 @@ const layout: ViewStyle = {
   paddingTop: 19,
   width: '100%',
   alignSelf: 'center',
-  maxWidth: 860,
+  maxWidth: 1190,
   gap: 13,
   paddingBottom: 16,
 };

@@ -323,9 +323,10 @@ function Setting({
     </View>
   );
 }
+import * as notifications from './push';
 import { tones, playTone, toneFor, toneGroups, soundVolume } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
-  const { client } = useWork();
+  const { client, o } = useWork();
   const [event, select] = useState('placed');
   const [pattern, vibrate] = useState(
     () => SecureStore.getItem('vibration.' + client.user.id + '.placed') || 'short',
@@ -493,6 +494,16 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
                   }}
                 />
               )}
+              <Button
+                small
+                light
+                title="Send test alert"
+                onPress={async () => {
+                  if (!(await notifications.permission(true)))
+                    throw Error('Enable Android notifications first.');
+                  notifications.local(event, o.id, 'Sound check', 'Test alert · ' + event);
+                }}
+              />
               <Button
                 small
                 light
