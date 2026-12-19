@@ -1,6 +1,6 @@
 # HotelQR Staff for Android · Pilot 14
 
-Version 1.3.0, build 14, uses the Android pilot certificate. This is an upgrade for Pilot 13. Keep the existing installation and its local queue. Sign in with an assigned account and choose a permitted outlet. Review the outlet and operator before taking an order.
+Version 1.3.1, build 15, uses the Android pilot certificate. This is an upgrade for Pilot 13. Keep the existing installation and its local queue. Sign in with an assigned account and choose a permitted outlet. Review the outlet and operator before taking an order.
 
 ## Operator guide
 

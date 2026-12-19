@@ -492,7 +492,22 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         sock.soTimeout=450
         val state=deviceState(sock)
         if(state=="Paper out" || state=="Cover open" || state.startsWith("Offline"))throw PrinterBlocked(state)
-        val out=sock.getOutputStream();job{out.write(it)};out.flush()
+        // Keep the socket alive until the peer has drained the last raster strip
+        // and cut command. A completed write only queues bytes in the local TCP stack.
+        sock.tcpNoDelay=true
+        sock.setSoLinger(true,3)
+        val out=sock.getOutputStream()
+        job{out.write(it)}
+        out.flush()
+        sock.shutdownOutput()
+        // Some raw printers leave the read side open indefinitely. They cannot
+        // confirm physical output, so a timeout is still only a submission.
+        sock.soTimeout=1500
+        try {
+          val input=sock.getInputStream()
+          val until=android.os.SystemClock.elapsedRealtime()+1500
+          while(android.os.SystemClock.elapsedRealtime()<until && input.read()>=0) {}
+        } catch (_:java.net.SocketTimeoutException) { /* raw printer */ }
       }
       "bt" -> {
         val b=requireNotNull(bluetooth).getRemoteDevice(target.substringAfter(':'))

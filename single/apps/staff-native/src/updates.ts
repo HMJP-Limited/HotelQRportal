@@ -12,7 +12,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.3.0';
+export const appVersion = '1.3.1';
 let downloading = false;
 const messages = {
   current: 'Up to date',

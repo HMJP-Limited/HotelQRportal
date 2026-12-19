@@ -108,7 +108,7 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.0.apk">
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.1.apk">
             Download Android app · Pilot 13
           </a>
           <p>
