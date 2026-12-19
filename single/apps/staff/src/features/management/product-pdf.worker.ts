@@ -12,7 +12,12 @@ async function render(report: ProductDocument) {
   doc.registerFontkit(fontkit);
   // Firefox can extract the text but drops glyphs when rendering the fontkit subset of Inter.
   const font = await doc.embedFont(await response.arrayBuffer());
-  const { images, unavailable } = await embedProductPhotos(doc, report.portraits);
+  const isMenu = report.accent !== 'hotel';
+  const { images, unavailable } = await embedProductPhotos(
+    doc,
+    report.portraits,
+    isMenu ? 540 : 256,
+  );
   const logo = report.logoUrl
     ? await embedHotelLogo(doc, report.logoUrl).catch(() => undefined)
     : undefined;
@@ -146,17 +151,20 @@ async function render(report: ProductDocument) {
   }
   function listCards(group: ProductDocument['categories'][number]) {
     const section = report.sections[0];
+    const columns = report.accent === 'blue' ? 2 : 3;
+    const stacked = report.accent === 'red';
     const gap = 10,
-      cardWidth = (bodyWidth - gap * 2) / 3,
-      side = 43,
+      cardWidth = (bodyWidth - gap * (columns - 1)) / columns,
+      side = isMenu ? 43 * 3 : 43,
       pad = 7;
-    const textWidth = cardWidth - side - pad * 3;
-    for (let i = group.start; i < group.end; i += 3) {
-      const cards = section.rows.slice(i, Math.min(i + 3, group.end)).map((row, offset) => {
+    const textWidth = stacked ? cardWidth - pad * 2 : cardWidth - side - pad * 3;
+    for (let i = group.start; i < group.end; i += columns) {
+      const cards = section.rows.slice(i, Math.min(i + columns, group.end)).map((row, offset) => {
         const item = report.portraits[i + offset];
         const sku = wrap(item.sku, 8, textWidth),
           name = wrap(item.name, 10.5, textWidth),
           category = wrap(row[1], 9, textWidth);
+        const textHeight = sku.length * 10 + name.length * 13 + category.length * 12 + 4;
         return {
           item,
           sku,
@@ -164,7 +172,8 @@ async function render(report: ProductDocument) {
           category,
           status: row[2],
           price: row[3],
-          topHeight: Math.max(side, sku.length * 10 + name.length * 13 + category.length * 12 + 4),
+          textHeight,
+          topHeight: stacked ? side + pad + textHeight : Math.max(side, textHeight),
         };
       });
       const topHeight = Math.max(...cards.map((c) => c.topHeight)),
@@ -172,7 +181,7 @@ async function render(report: ProductDocument) {
       fitRow(group.name, h);
       cards.forEach((card, col) => {
         const x = margin + col * (cardWidth + gap),
-          tx = x + side + pad * 2,
+          tx = stacked ? x + pad : x + side + pad * 2,
           foot = y - h + 24;
         page.drawRectangle({
           x,
@@ -183,8 +192,9 @@ async function render(report: ProductDocument) {
           borderColor: rule,
           borderWidth: 0.6,
         });
-        portrait(card.item, x + pad, y - pad, side);
-        let baseline = y - pad - 7;
+        portrait(card.item, x + (stacked ? (cardWidth - side) / 2 : pad), y - pad, side);
+        const textOffset = stacked ? side + pad : (topHeight - card.textHeight) / 2;
+        let baseline = y - pad - textOffset - 7;
         for (const line of card.sku) {
           text(line, tx, baseline, 8, grey);
           baseline -= 10;
@@ -213,14 +223,15 @@ async function render(report: ProductDocument) {
           accent,
         );
       });
-      y -= h + gap;
+      // Three rows of single-line drink cards fit below the A4 category heading.
+      y -= h + (stacked ? 6 : gap);
     }
   }
   function detailCards(group: ProductDocument['categories'][number]) {
     const gap = 10,
       cardWidth = (bodyWidth - gap) / 2,
       pad = 10,
-      side = 41;
+      side = isMenu ? 41 * 3 : 41;
     const labelWidth = (cardWidth - 2 * pad) * 0.36;
     for (let i = group.start; i < group.end; i += 2) {
       const pair = report.sections.slice(i, Math.min(i + 2, group.end)).map((section, col) => {
@@ -270,7 +281,8 @@ async function render(report: ProductDocument) {
             borderWidth: 0.6,
           });
           portrait(c.item, x + pad, y - pad, side);
-          let baseline = y - pad - 8;
+          const textHeight = c.heading.length * 15 + c.sku.length * 10;
+          let baseline = y - (header - textHeight) / 2 - 8;
           for (const line of c.sku) {
             text(line, x + 2 * pad + side, baseline, 8, grey);
             baseline -= 10;

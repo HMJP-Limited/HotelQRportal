@@ -36,10 +36,9 @@ export async function embedHotelLogo(doc: PDFDocument, url: string) {
 }
 
 // Rasterize only a print-sized thumbnail. Original photographs can be several megapixels.
-async function thumbnail(url: string, fit: ProductPortrait['fit']) {
+async function thumbnail(url: string, fit: ProductPortrait['fit'], size: number) {
   const bitmap = await createImageBitmap(await photoBlob(url));
   try {
-    const size = 256;
     const canvas = new OffscreenCanvas(size, size),
       ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Image decoder unavailable');
@@ -58,7 +57,11 @@ async function thumbnail(url: string, fit: ProductPortrait['fit']) {
     bitmap.close();
   }
 }
-export async function embedProductPhotos(doc: PDFDocument, portraits: ProductPortrait[]) {
+export async function embedProductPhotos(
+  doc: PDFDocument,
+  portraits: ProductPortrait[],
+  size: number,
+) {
   const images: Map<string, PDFImage> = new Map();
   let next = 0,
     unavailable = 0;
@@ -67,7 +70,7 @@ export async function embedProductPhotos(doc: PDFDocument, portraits: ProductPor
       const p = portraits[next++];
       if (!p.url) continue;
       try {
-        images.set(p.sku, await doc.embedJpg(await thumbnail(p.url, p.fit)));
+        images.set(p.sku, await doc.embedJpg(await thumbnail(p.url, p.fit, size)));
       } catch {
         unavailable++;
       }

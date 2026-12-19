@@ -27,9 +27,19 @@ export function printProductDocument(report: ProductDocument) {
     article strong,article small{display:block;overflow-wrap:anywhere}
     article footer{grid-column:1/-1;display:flex;justify-content:space-between;border-top:1px solid #ced9d3;padding-top:5px}
     .details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.details section{break-inside:avoid;border:1px solid #ced9d3;padding:8px}.details td,.details th{font-size:9pt;padding:2px 4px}.detail-title{display:flex;align-items:center;gap:12px;break-after:avoid;margin-top:18px}
+    .blue .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .blue article{grid-template-columns:186px minmax(0,1fr);align-items:center}
+    .red article{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto}
+    .red article :is(img,.no-photo){justify-self:center}
+    :is(.red,.blue) :is(article,.detail-title) :is(img,.no-photo){width:186px;height:186px;flex:none}
+    :is(.red,.blue) .detail-title{margin:0 0 8px}
+    :is(.red,.blue) .detail-title h2{font-size:11pt;margin:0;min-width:0}
+    article,.detail-title{overflow-wrap:anywhere}
+    article footer{gap:4px;flex-wrap:wrap}
     @media print{body{padding:0;max-width:none}button{display:none}}
   `;
   doc.head.append(style);
+  doc.body.className = report.accent;
   function add<K extends keyof HTMLElementTagNameMap>(parent: HTMLElement, tag: K, text?: string) {
     const node = doc.createElement(tag);
     if (text !== undefined) node.textContent = text;
