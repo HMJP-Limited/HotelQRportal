@@ -1,5 +1,5 @@
 import { File } from 'expo-file-system';
-import { statementRows } from './statement';
+import { statementRows, statementPages } from './statement';
 import { NativeModules } from 'react-native';
 import { name as outletName } from './ui';
 import { formats } from './i18n';
@@ -67,6 +67,7 @@ export function Action({
   const [open, show] = useState(false),
     [data, set] = useState<Values>({}),
     [working, wait] = useState(false);
+  const [batches, selectBatches] = useState<string[]>([]);
   const inputs = fields.map((f) => (typeof f === 'string' ? { key: f } : f));
   return (
     <>
@@ -77,6 +78,7 @@ export function Action({
         danger={danger}
         title={title}
         onPress={() => {
+          selectBatches([]);
           set({
             requestId: randomUUID(),
             ...Object.fromEntries(inputs.map((i) => [i.key, String(i.initial ?? '')])),
@@ -108,10 +110,30 @@ export function Action({
                   if (!file.size || file.size > 128 * 1024)
                     throw Error('Choose a CSV file up to 128 KB');
                   const lines = (await file.text()).replace(/^\uFEFF/, '');
-                  statementRows(lines);
-                  set((previous) => ({ ...previous, lines }));
+                  const pages = statementPages(lines);
+                  selectBatches(pages);
+                  set((previous) => ({ ...previous, lines: pages.length === 1 ? pages[0]! : '' }));
                 }}
               />
+              <Text style={s.small}>
+                CSV · reference or tx_ref, currency, amount in major units or amount_minor.
+                Successful transactions only. Review and submit each batch separately.
+              </Text>
+              {batches.length > 1 &&
+                batches.map((lines, i) => (
+                  <Button
+                    key={i}
+                    small
+                    light={data.lines !== lines}
+                    disabled={working}
+                    title={
+                      'Review rows ' + (i * 200 + 1) + '–' + (i * 200 + statementRows(lines).length)
+                    }
+                    onPress={() =>
+                      set((previous) => ({ ...previous, requestId: randomUUID(), lines }))
+                    }
+                  />
+                ))}
               {!!data.lines && <StatementPreview lines={data.lines} />}
             </>
           )}

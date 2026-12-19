@@ -434,8 +434,53 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
     promise.resolve(state)
   }
+  @ReactMethod fun alertSettings(kind:String,promise:Promise){UiThreadUtil.runOnUiThread{
+    runCatching{
+      require(kind in setOf("placed","ready","payment","supervisor","sync"))
+      val settings=if(Build.VERSION.SDK_INT>=26 && ctx.getSystemService(android.app.NotificationManager::class.java)?.getNotificationChannel(kind)!=null)
+        android.content.Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+          .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,ctx.packageName)
+          .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,kind)
+        else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+ctx.packageName))
+      ctx.startActivity(settings.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onSuccess{promise.resolve(true)}.onFailure{promise.reject("SETTINGS","Open notification settings on the phone.",it)}
+  }}
+  // Android owns the channel selection. Expose a named WAV without modifying user choices.
+  @ReactMethod fun installTone(number:Int,promise:Promise){worker.execute{
+    runCatching{
+      require(number in 1..40 && Build.VERSION.SDK_INT>=29)
+      val resolver=ctx.contentResolver
+      val audio=android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+      val name="HotelQR-"+number.toString().padStart(2,'0')+".wav"
+      val dir=android.os.Environment.DIRECTORY_NOTIFICATIONS+"/HotelQR/"
+      val existing=resolver.query(audio,arrayOf("_id"),"_display_name=? AND relative_path=? AND owner_package_name=?",arrayOf(name,dir,ctx.packageName),null)?.use{ it.moveToFirst() }?:false
+      if(!existing){
+        val row=android.content.ContentValues().apply{
+          put("_display_name",name);put("mime_type","audio/wav");put("relative_path",dir)
+          put("is_notification",1);put("is_music",0);put("is_pending",1)
+        }
+        val uri=requireNotNull(resolver.insert(audio,row))
+        try{
+          ctx.assets.open("tones/"+number+".wav").use{input->requireNotNull(resolver.openOutputStream(uri)).use{out->input.copyTo(out)}}
+          check(resolver.update(uri,android.content.ContentValues().apply{put("is_pending",0)},null,null)==1)
+        }catch(e:Exception){resolver.delete(uri,null,null);throw e}
+      }
+      name
+    }.onSuccess{promise.resolve(it)}.onFailure{promise.reject("SOUND","Could not save this tone. Check Android settings.",it)}
+  }}
+  @ReactMethod fun restoreManagedStation(){UiThreadUtil.runOnUiThread {
+    val a=ctx.currentActivity?:return@runOnUiThread
+    val policy=ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+    // Only an enterprise policy can opt a station in to automatic lock task.
+    if(policy?.isLockTaskPermitted(ctx.packageName)==true &&
+      a.getSystemService(ActivityManager::class.java)?.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE)
+      runCatching{a.startLockTask()}.onFailure{toast("Check the station policy.")}
+  }}
   @ReactMethod fun kiosk() {UiThreadUtil.runOnUiThread {
     val a = ctx.currentActivity ?: return@runOnUiThread
+    if(ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)?.isLockTaskPermitted(ctx.packageName)==true){
+      toast("Managed kiosk. Contact the device administrator.");return@runOnUiThread
+    }
     runCatching {
       if (a.getSystemService(ActivityManager::class.java)?.lockTaskModeState == ActivityManager.LOCK_TASK_MODE_NONE)
         a.startLockTask() else a.stopLockTask()

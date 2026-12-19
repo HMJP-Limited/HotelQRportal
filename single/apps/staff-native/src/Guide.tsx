@@ -187,8 +187,10 @@ function Training({ close }: { close: () => void }) {
     [tender, type] = useState(''),
     [method, pay] = useState('Cash'),
     [change, due] = useState(0);
+  const [networkStep, progress] = useState(0);
   const total = cart.reduce((n, q, i) => n + q * menu[i]![1], 0);
   const reset = () => {
+    progress(0);
     set(menu.map(() => 0));
     go(0);
     advance(0);
@@ -442,6 +444,33 @@ function Training({ close }: { close: () => void }) {
             }}
           />
         )}
+      </View>
+      <View style={s.card}>
+        <Text style={s.h}>Connection loss drill</Text>
+        <Text style={s.small}>
+          {
+            [
+              'Training only · No live orders',
+              'Offline · Queue the practice basket once',
+              '1 waiting · Keep the original request',
+              'Response lost · The till may already have accepted the order. Check before retrying.',
+              'Found the original request · 1 order accepted, 0 duplicates',
+            ][networkStep]
+          }
+        </Text>
+        <Button
+          light
+          title={
+            [
+              'Disconnect practice till',
+              'Queue sample order',
+              'Reconnect and lose acknowledgement',
+              'Check original request',
+              'Restart drill',
+            ][networkStep]!
+          }
+          onPress={() => progress((networkStep + 1) % 5)}
+        />
       </View>
       <Button small light title="Exit practice" onPress={close} />
     </Sheet>

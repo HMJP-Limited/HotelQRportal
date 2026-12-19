@@ -30,6 +30,7 @@ import {
   IdCard,
 } from 'lucide-react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { File, Paths } from 'expo-file-system';
 import seal from '../../../config/hotel/brand-assets/seal-icon.png';
 import { Client, Failure, message, send, origin } from './client';
 import { s, ink, muted, cream, green, gold, line, Button, Sheet, Choice } from './ui';
@@ -134,6 +135,67 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   const passwordField = useRef<TextInput>(null);
   const { width, height } = useWindowDimensions();
   const connection = useConnection();
+  const [brand, art] = useState<{ name: string; uri?: string }>(() => {
+    const file = new File(Paths.document, 'staff-brand.png');
+    return {
+      name: Store.getItem('staff.hotel') || 'Ternopil Dew Hotel & Suite',
+      uri: file.exists ? file.uri : undefined,
+    };
+  });
+  const ready = connection.status === 'online';
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    const limit = setTimeout(() => controller.abort(), 9000);
+    async function refreshBrand() {
+      const res = await fetch(origin + '/api/v1/auth/branding', {
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      if (!res.ok) return;
+      const b = await res.json();
+      if (typeof b.hotelName !== 'string' || !b.hotelName || b.hotelName.length > 120) return;
+      const file = new File(Paths.document, 'staff-brand.png');
+      const path = [b.iconUrl, b.logoDarkUrl, b.logoUrl].find(
+        (v) =>
+          typeof v === 'string' &&
+          /^\/api\/v1\/brand-assets\/[a-f0-9-]+\/[a-z-]+\/[a-f0-9]{64}\.png$/i.test(v),
+      );
+      if (controller.signal.aborted) return;
+      if (Store.getItem('staff.hotel') !== b.hotelName && file.exists) file.delete();
+      Store.setItem('staff.hotel', b.hotelName);
+      if (!path) {
+        if (file.exists) file.delete();
+        art({ name: b.hotelName });
+        return;
+      }
+      const logo = await fetch(origin + path, { credentials: 'omit', signal: controller.signal });
+      if (
+        !logo.ok ||
+        !logo.headers.get('content-type')?.includes('image/png') ||
+        Number(logo.headers.get('content-length')) > 1200000
+      )
+        return;
+      const bytes = new Uint8Array(await logo.arrayBuffer());
+      if (
+        bytes.length > 1200000 ||
+        bytes[0] !== 137 ||
+        bytes[1] !== 80 ||
+        controller.signal.aborted
+      )
+        return;
+      file.create({ overwrite: true });
+      file.write(bytes);
+      art({ name: b.hotelName, uri: file.uri });
+    }
+    void refreshBrand()
+      .catch(() => {})
+      .finally(() => clearTimeout(limit));
+    return () => {
+      controller.abort();
+      clearTimeout(limit);
+    };
+  }, [ready]);
   useEffect(() => {
     const r = connection.settings;
     if (!r) return;
@@ -268,7 +330,11 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
           <Courtyard />
           <View style={[s.row, { paddingHorizontal: 21, paddingTop: 20, gap: 11 }]}>
             <Image
-              source={seal}
+              source={brand.uri ? { uri: brand.uri } : seal}
+              resizeMode="contain"
+              onError={() => {
+                if (brand.uri) art({ name: brand.name });
+              }}
               style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: cream }}
             />
             <View style={s.fill}>
@@ -280,9 +346,13 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                   letterSpacing: -0.6,
                 }}
               >
-                {methods.hotelName?.replace(/ Hotel & Suite$/i, '') || 'Ternopil Dew'}
+                {(methods.hotelName || brand.name).replace(/ Hotel & Suite$/i, '')}
               </Text>
-              <Text style={[s.cap, { color: gold, letterSpacing: 2.4 }]}>Hotel & Suite</Text>
+              <Text style={[s.cap, { color: gold, letterSpacing: 2.4 }]}>
+                {/ Hotel & Suite$/i.test(methods.hotelName || brand.name)
+                  ? 'Hotel & Suite'
+                  : 'Staff portal'}
+              </Text>
             </View>
             <Text
               style={{

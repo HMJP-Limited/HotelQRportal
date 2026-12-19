@@ -301,14 +301,19 @@ describe('Central print policy and status recovery', () => {
     const c = client('retry', 'cashier');
     c.outlets = [o];
     c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: '1' });
-    c.api = vi.fn().mockRejectedValueOnce(Error('Offline')).mockResolvedValue({ ok: true });
+    c.api = vi
+      .fn()
+      .mockResolvedValueOnce({ repeat: false })
+      .mockRejectedValueOnce(Error('Offline'))
+      .mockResolvedValue({ ok: true });
     c.output = vi.fn().mockResolvedValue('Sent to printer');
     await c.issue(o, 'ABC', 'sales', 'print');
     expect(c.orderFile.mock.calls[0][1]).toMatch(/document=sales&print=1$/);
     expect(c.read(o, 'print-results')).toHaveLength(1);
     expect(c.read(other, 'print-results')).toBeUndefined();
     await c.flushResults(o);
-    expect(c.api.mock.calls[0]).toEqual(c.api.mock.calls[1]);
+    expect(c.api.mock.calls[0][0]).toMatch(/original$/);
+    expect(c.api.mock.calls[1]).toEqual(c.api.mock.calls[2]);
     expect(c.read(o, 'print-results')).toEqual([]);
     expect(c.output).toHaveBeenCalledOnce();
     expect(c.history(o)[0].state).toBe('Sent to printer');
@@ -382,14 +387,14 @@ describe('Pilot 12 print recovery', () => {
     c.outlets = [o];
     c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: 'order-id' });
     c.output = vi.fn().mockResolvedValue('Sent to printer');
-    c.api = vi.fn().mockResolvedValue({ automatic: { sales: true } });
+    c.api = vi.fn().mockResolvedValue({ repeat: false, automatic: { sales: true } });
     return c;
   }
   it('retries acknowledgement only when a successful submission lost its response', async () => {
     const c = sale('ack');
     c.api.mockImplementation(async (path) => {
       if (path.endsWith('/seen')) throw Error('offline');
-      return {};
+      return { repeat: false };
     });
     await expect(c.printIncoming(o, 'guest', 'A')).rejects.toThrow('Retry Mark seen');
     expect(c.records(o, 'seen-pending:')).toHaveLength(1);
@@ -496,7 +501,7 @@ it('resumes unsent jobs for the original actor but never replays an uncertain wr
   next.save(o, waiting.ref, { ...waiting.value, next: 0 });
   next.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: '1' });
   next.output = vi.fn().mockRejectedValueOnce(Error('power loss'));
-  next.api = vi.fn().mockResolvedValue({});
+  next.api = vi.fn().mockResolvedValue({ repeat: false });
   await next.resumePrints(o);
   await next.resumePrints(o);
   expect(next.output).toHaveBeenCalledOnce();
@@ -542,4 +547,39 @@ it('validates settlement imports without silently accepting duplicate rows', asy
     'reference,currency,amount',
   ])
     expect(() => statementRows(input)).toThrow();
+});
+it('protects originals after history rollover and requires consent on another device', async () => {
+  const c = client('original19', 'cashier');
+  c.outlets = [o];
+  c.api = vi.fn().mockResolvedValue({ repeat: false });
+  c.output = vi.fn().mockResolvedValue('Sent to printer');
+  c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: 'sale-19' });
+  c.copyReason = vi.fn().mockResolvedValue('');
+  await c.issue(o, 'sale-19', 'sales', 'print');
+  c.save(o, 'print-journal', []);
+  await c.issue(o, 'sale-19', 'sales', 'print');
+  expect(c.copyReason).toHaveBeenCalledOnce();
+  expect(c.output).toHaveBeenCalledOnce();
+  const b = client('remote19', 'cashier');
+  b.outlets = [o];
+  b.orderFile = c.orderFile;
+  b.api = vi.fn().mockResolvedValue({ repeat: true });
+  b.copyReason = vi.fn().mockResolvedValue('Customer request');
+  b.output = vi.fn().mockResolvedValue('Sent to printer');
+  await b.issue(o, 'sale-19', 'sales', 'print');
+  expect(b.copyReason).toHaveBeenCalledOnce();
+  expect(b.orderFile.mock.calls.at(-1)[1]).toContain('reprint=1');
+  expect(b.history(o)[0].reason).toBe('Customer request');
+});
+it('limits offline storage per operator and outlet', () => {
+  const c = client('limits19', 'cashier');
+  c.save(o, 'cache-policy', { limit: 12, hours: 4 });
+  for (let i = 0; i < 17; i++) c.save(o, 'pdf:' + i, { at: Date.now() });
+  c.save(other, 'pdf:1', { test: true });
+  c.trimCopies(o);
+  expect(c.records(o, 'pdf:')).toHaveLength(12);
+  c.save(o, 'cache-policy', { limit: 0, hours: 4 });
+  c.trimCopies(o);
+  expect(c.records(o, 'pdf:')).toHaveLength(0);
+  expect(c.read(other, 'pdf:1')).toEqual({ test: true });
 });

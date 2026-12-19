@@ -450,18 +450,38 @@ export function Inventory({ item, balances }: { item: any; balances: any[] }) {
                   ? 'Transfer'
                   : 'Record waste'
           }
+          hint={
+            kind === 'count'
+              ? (v) => {
+                  const b = balances.find((x) => x.locationKey === v.source);
+                  if (!v.source || !v.quantity?.trim() || !/^\d+$/.test(v.quantity.trim()))
+                    return 'Enter the physical count in individual units.';
+                  const delta = Number(v.quantity) - (b?.onHand ?? 0);
+                  return (
+                    'On hand · ' +
+                    (b?.onHand ?? 0) +
+                    ' · Variance ' +
+                    (delta > 0 ? '+' : '') +
+                    delta +
+                    (Number(v.quantity) < (b?.reserved ?? 0) ? ' · Below reserved stock' : '')
+                  );
+                }
+              : undefined
+          }
           path={'/admin/menu-items/' + item.id + '/store-operations'}
           fields={[
             { key: 'source', items: choices },
             ...(kind === 'transfer' ? [{ key: 'destination', items: choices }] : []),
             'quantity',
-            { key: 'unitsPerPack', initial: 1 },
+            ...(kind === 'receive' ? [{ key: 'unitsPerPack', initial: 1 }] : []),
             'reason',
           ]}
           body={(v) => {
             const quantity = Number(v.quantity),
-              unitsPerPack = Number(v.unitsPerPack);
+              unitsPerPack = kind === 'receive' ? Number(v.unitsPerPack) : 1;
             if (
+              !v.quantity?.trim() ||
+              !v.source ||
               !Number.isSafeInteger(quantity) ||
               quantity < (kind === 'count' ? 0 : 1) ||
               !Number.isSafeInteger(unitsPerPack) ||

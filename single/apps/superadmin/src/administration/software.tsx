@@ -680,6 +680,7 @@ function MobileUpdates({
   const [platform, setPlatform] = useState('android');
   const [dirty, edit] = useState(false);
   const [notice, note] = useState('');
+  const [incident, filterIncident] = useState('');
   const [restore, load] = useState<MobileRelease>();
   const [revision, increase] = useState(0);
   const q = useQuery({
@@ -717,13 +718,28 @@ function MobileUpdates({
     );
   const fleet = q.data;
   const devices = fleet.devices.filter((d) => d.platform === platform);
-  const problems = devices.filter(
-    (d) =>
-      d.health &&
-      ((d.health.incident && d.health.incident !== 'resolved') ||
-        d.health.routes?.some((r) => r.primary === 'check' || r.backup === 'check') ||
-        d.health.waiting > 0),
-  );
+  function symptoms(d: MobileFleet['devices'][number]) {
+    const h = d.health;
+    return [
+      d.approval === 'approved' &&
+        (!d.seenAt || Date.now() - Date.parse(d.seenAt) > 900000) &&
+        'No check-in for 15 minutes',
+      h?.incident && h.incident !== 'resolved' && h.incident,
+      h?.routes?.some((r) => r.primary === 'check' || r.backup === 'check') &&
+        'Printer needs attention',
+      h && h.waiting > 0 && 'Pending work',
+      h?.printReview && 'Review print outcome',
+      h && h.freeMB < 256 && 'Low storage',
+      h && (!h.notifications || h.blockedChannels) && 'Notifications blocked',
+      h && (h.batteryPct ?? 100) < 20 && 'Low battery',
+      h && (h.signalMs ?? 0) > 3000 && 'Slow network',
+    ].filter(Boolean) as string[];
+  }
+  const problems = devices.filter((d) => symptoms(d).length > 0);
+  const categories = [...new Set(problems.flatMap(symptoms))];
+  const visibleDevices = incident
+    ? problems.filter((d) => incident === '*' || symptoms(d).includes(incident))
+    : devices;
   const approved = devices.filter((d) => d.approval === 'approved');
   const current = fleet.releases.find((v) => v.platform === platform);
   const draft = restore ?? current;
@@ -753,6 +769,7 @@ function MobileUpdates({
                   edit(false);
                   note('');
                   setPlatform(os);
+                  filterIncident('');
                   save.reset();
                 }
               }}
@@ -791,18 +808,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 18 · 1.7.0 (19). Sync pending orders and close the till before
+            Native app · Pilot 19 · 1.8.0 (20). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot18-1.7.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot19-1.8.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot18-1.7.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot19-1.8.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -830,6 +847,35 @@ function MobileUpdates({
             return;
           }
           const minimum = text('minimum');
+          if (data.has('recovery')) {
+            const newer = (version: string | null) => {
+              if (
+                !version ||
+                !/^\d+\.\d+\.\d+$/.test(version) ||
+                !/^\d+\.\d+\.\d+$/.test(text('latest'))
+              )
+                return false;
+              const parts = version.split('.').map(Number);
+              return (
+                (text('latest')
+                  .split('.')
+                  .map((v, i) => Number(v) - parts[i]!)
+                  .find((n) => n !== 0) ?? 0) > 0
+              );
+            };
+            if (
+              audience !== 'selected' ||
+              minimum !== (current?.minimum ?? '0.0.0') ||
+              !text('notes') ||
+              !text('sha256') ||
+              ids.some((id) => !newer(approved.find((d) => d.id === id)?.version ?? null))
+            ) {
+              note(
+                'Recovery requires selected approved devices with known older versions, an unchanged hotel minimum, notes and the replacement SHA-256.',
+              );
+              return;
+            }
+          }
           if (
             !window.confirm(
               'Save ' +
@@ -1007,6 +1053,14 @@ function MobileUpdates({
           </div>
           {!approved.length && <p>No approved devices for this platform.</p>}
           <div>
+            {platform === 'android' && (
+              <label>
+                <input type="checkbox" name="recovery" /> Recovery rollout · Use a higher version
+                and build number signed with the same key. Select affected devices, leave the hotel
+                minimum unchanged and record the fix in release notes. Check pending work before
+                installation.
+              </label>
+            )}
             <button type="submit">Save mobile policy</button>
           </div>
         </fieldset>
@@ -1014,12 +1068,25 @@ function MobileUpdates({
       </form>
       <section className="sw-box">
         <h2>Device check-ins</h2>
-        {!devices.length ? (
-          <p>No devices registered.</p>
+        <label>
+          Incident filter{' '}
+          <select value={incident} onChange={(e) => filterIncident(e.target.value)}>
+            <option value="">All devices ({devices.length})</option>
+            <option value="*">Needs attention ({problems.length})</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c} ({problems.filter((d) => symptoms(d).includes(c)).length})
+              </option>
+            ))}
+          </select>
+        </label>
+        {!visibleDevices.length ? (
+          <p>{devices.length ? 'No matching incidents.' : 'No devices registered.'}</p>
         ) : (
           <div className="sw-grid">
-            {devices.map((d) => (
+            {visibleDevices.map((d) => (
               <article key={d.id}>
+                {symptoms(d).length > 0 && <p>{symptoms(d).join(' · ')}</p>}
                 <strong>
                   {d.id.slice(0, 8)} · {d.approval}
                 </strong>

@@ -17,64 +17,77 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { X, Check, ChevronDown, Printer, Share2 } from 'lucide-react-native';
 import { type Client, message, orders } from './client';
 import type { Outlet, scope } from './policy';
-import { night, primary, theme } from './theme';
-export const green = night ? '#9ae6c1' : primary,
-  ink = night ? '#f0f7f6' : '#233c34',
-  muted = night ? '#b8cdca' : '#465e53',
-  cream = night ? '#0c191e' : theme === 'ocean' ? tint('#edf4fa') : '#f4f1e8',
-  line = night ? '#41585c' : '#d5d9cd',
-  gold = '#e6d39b',
-  red = night ? '#ffb2a1' : '#a33628';
-export const s = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    flexWrap: 'wrap',
-    alignContent: 'center',
-  },
-  col: { gap: 12 },
-  fill: { flex: 1, minWidth: 0 },
-  card: {
-    borderRadius: 18,
-    backgroundColor: surface,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: line,
-    gap: 11,
-  },
-  text: { fontFamily: 'Semi', fontSize: 14, color: ink, lineHeight: 21 },
-  h: { fontFamily: 'Bold', fontSize: 18, color: ink, letterSpacing: -0.55 },
-  title: { fontFamily: 'Bold', fontSize: 26, color: ink, letterSpacing: -1 },
-  small: { fontFamily: 'Semi', fontSize: 12, color: muted, lineHeight: 18 },
-  cap: {
-    fontFamily: 'Bold',
-    fontSize: 10,
-    color: green,
-    letterSpacing: 1.55,
-    textTransform: 'uppercase',
-  },
-  input: {
-    fontFamily: 'Semi',
-    backgroundColor: surface,
-    borderColor: '#dcded3',
-    borderWidth: 1,
-    minHeight: 48,
-    paddingHorizontal: 13,
-    borderRadius: 12,
-    fontSize: 15,
-    color: ink,
-  },
-  btn: {
-    minHeight: 46,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 13,
-    flexDirection: 'row',
-    paddingHorizontal: 15,
-    paddingVertical: 10,
-    gap: 7,
-  },
+import { night, primary, theme, subscribeAppearance } from './theme';
+function palette() {
+  const green = night ? '#9ae6c1' : primary,
+    ink = night ? '#f0f7f6' : '#233c34',
+    muted = night ? '#b8cdca' : '#465e53',
+    cream = night
+      ? '#0c191e'
+      : theme === 'ocean'
+        ? tint('#edf4fa')
+        : theme === 'plum'
+          ? '#f4edf6'
+          : '#f4f1e8',
+    line = night ? '#41585c' : '#d5d9cd',
+    gold = '#e6d39b',
+    red = night ? '#ffb2a1' : '#a33628';
+  const s = StyleSheet.create({
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      flexWrap: 'wrap',
+      alignContent: 'center',
+    },
+    col: { gap: 12 },
+    fill: { flex: 1, minWidth: 0 },
+    card: {
+      borderRadius: 18,
+      backgroundColor: surface,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: line,
+      gap: 11,
+    },
+    text: { fontFamily: 'Semi', fontSize: 14, color: ink, lineHeight: 21 },
+    h: { fontFamily: 'Bold', fontSize: 18, color: ink, letterSpacing: -0.55 },
+    title: { fontFamily: 'Bold', fontSize: 26, color: ink, letterSpacing: -1 },
+    small: { fontFamily: 'Semi', fontSize: 12, color: muted, lineHeight: 18 },
+    cap: {
+      fontFamily: 'Bold',
+      fontSize: 10,
+      color: green,
+      letterSpacing: 1.55,
+      textTransform: 'uppercase',
+    },
+    input: {
+      fontFamily: 'Semi',
+      backgroundColor: surface,
+      borderColor: '#dcded3',
+      borderWidth: 1,
+      minHeight: 48,
+      paddingHorizontal: 13,
+      borderRadius: 12,
+      fontSize: 15,
+      color: ink,
+    },
+    btn: {
+      minHeight: 46,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderRadius: 13,
+      flexDirection: 'row',
+      paddingHorizontal: 15,
+      paddingVertical: 10,
+      gap: 7,
+    },
+  });
+  return { green, ink, muted, cream, line, gold, red, s };
+}
+export let { green, ink, muted, cream, line, gold, red, s } = palette();
+subscribeAppearance(() => {
+  ({ green, ink, muted, cream, line, gold, red, s } = palette());
 });
 export const money = (v: any, c = 'NGN') =>
   new Intl.NumberFormat(formats(), { style: 'currency', currency: c }).format(Number(v) / 100);
@@ -407,7 +420,9 @@ export function Documents({ reference }: { reference: string }) {
         icon={<Printer color={green} size={16} />}
         title="Print"
         busyTitle="Printing…"
-        onPress={() => client.print(o, () => client.document(url, false, 'pdf', !online,undefined,o))}
+        onPress={() =>
+          client.print(o, () => client.document(url, false, 'pdf', !online, undefined, o))
+        }
       />
       <Button
         light

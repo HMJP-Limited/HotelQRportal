@@ -197,6 +197,7 @@ export function usePrinterChecks() {
 }
 function Calibration({ id, check }: { id: string; check: Probe }) {
   const max = check.status.includes('76 mm') ? 512 : check.status.includes('80 mm') ? 576 : 384;
+  const [backupTest, tested] = useState('');
   const [expanded, toggle] = useState(false),
     [dots, size] = useState(String(max)),
     [weight, tone] = useState('165'),
@@ -205,10 +206,12 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
     [note, say] = useState('');
   const key = [dots, weight, cut].join('.');
   const test = async (backup: boolean) => {
-    set('');
+    if (!backup) set('');
+    else tested('');
     say('Testing…');
     const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes');
     if (!backup) set(key + '|' + target);
+    else tested(key);
     say(
       backup
         ? 'Backup test sent. Inspect both edges and feed.'
@@ -226,7 +229,8 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
       {expanded && (
         <>
           <Text style={s.small}>
-            Use the same roll and model on both routes. Cutting requires a cutter.
+            1 · Match the paper to the printer. Use the same roll and model on both routes. Cutting
+            requires a cutter.
           </Text>
           <Tabs
             value={dots}
@@ -241,10 +245,17 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
             items={{ 135: 'Lighter', 165: 'Standard', 195: 'Darker' }}
           />
           <Tabs value={cut} set={setCut} items={{ yes: 'Feed & cut', no: 'Feed only' }} />
+          <Text style={s.small}>
+            2 · Print a test on every configured printer using these settings.
+          </Text>
+          <Text style={s.small}>
+            Primary · {verified.startsWith(key + '|') ? 'Sent' : 'Test required'}
+            {check.backup ? ' · Backup · ' + (backupTest === key ? 'Sent' : 'Test required') : ''}
+          </Text>
           <Button title="Test primary" onPress={() => test(false)} />
           {!!check.backup && <Button light title="Test backup" onPress={() => test(true)} />}
           {!!note && <Text style={s.small}>{note}</Text>}
-          {verified.startsWith(key + '|') && (
+          {verified.startsWith(key + '|') && (!check.backup || backupTest === key) && (
             <Button
               title="Looks correct · Save calibration"
               onPress={async () => {
@@ -269,7 +280,7 @@ function Diagnostics({ policy }: { policy: any }) {
   const { client, o } = useWork();
   const { routes, data, refresh } = usePrinterChecks();
   const metrics = stats(client.history(o));
-  const [confirmed, mark] = useState<Record<string, boolean>>({});
+  const [, mark] = useState(0);
   if (!printer) return null;
   return (
     <>
@@ -289,6 +300,9 @@ function Diagnostics({ policy }: { policy: any }) {
           policy?.paper ||
           '';
         const fingerprint = JSON.stringify([id, check, paper]);
+        const verification = 'verified-printer:' + route;
+        const last = client.read(o, verification);
+        const checked = last?.fingerprint === fingerprint && Date.now() - last.at < 8 * 3600000;
         return (
           <View style={s.card} key={route}>
             <Text style={s.h}>
@@ -304,7 +318,8 @@ function Diagnostics({ policy }: { policy: any }) {
                 light
                 title="Configure"
                 onPress={() => {
-                  mark({});
+                  client.save(o, verification);
+                  mark((v) => v + 1);
                   printer.settingsFor(id);
                 }}
               />
@@ -331,13 +346,20 @@ function Diagnostics({ policy }: { policy: any }) {
                   printerHealth(route, check.status, check.standby).primary !== 'check' && (
                     <Button
                       small
-                      light={!confirmed[fingerprint]}
+                      light={!checked}
                       title={
-                        confirmed[fingerprint]
-                          ? '✓ Test checked this session'
+                        checked
+                          ? '✓ Checked · ' + new Date(last.at).toLocaleTimeString()
                           : 'I checked a test ticket'
                       }
-                      onPress={() => mark((v) => ({ ...v, [fingerprint]: !v[fingerprint] }))}
+                      onPress={() => {
+                        client.save(
+                          o,
+                          verification,
+                          checked ? undefined : { fingerprint, at: Date.now() },
+                        );
+                        mark((v) => v + 1);
+                      }}
                     />
                   )}
               </>
@@ -475,6 +497,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
     [copy, mark] = useState(false),
     [tab, select] = useState(allowed.length ? 'Document' : 'Slips');
   const [busy, wait] = useState(false);
+  const [historyLimit, expandHistory] = useState(50);
   const [lookup, find] = useState(''),
     [queue, filter] = useState('all');
   const fixed = forcedA4(kind);
@@ -633,7 +656,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
               disabled={disabled}
               onPress={() => output('share')}
             />
-            {Platform.OS === 'android' && Number(Platform.Version) >= 29 && !copy && (
+            {Platform.OS === 'android' && Number(Platform.Version) >= 29 && (
               <Button
                 small
                 light
@@ -676,8 +699,8 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       ) : tab === 'History' ? (
         <>
           <Text style={s.small}>
-            Last 50 jobs for your account at this outlet on this device. Check the paper to confirm
-            delivery.
+            Up to 500 recent jobs at this outlet. Repeat protection continues beyond this list.
+            Check the paper to confirm delivery.
           </Text>
           <Field label="Find a print job" value={lookup} onChangeText={find} />
           <Tabs
@@ -698,7 +721,15 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             />
           )}
           {!history.length && <Text style={s.text}>No recent print jobs.</Text>}
-          {history.map((j) => (
+          {history.length > historyLimit && (
+            <Button
+              light
+              small
+              title="Show 50 more jobs"
+              onPress={() => expandHistory(historyLimit + 50)}
+            />
+          )}
+          {history.slice(0, historyLimit).map((j) => (
             <View key={j.id} style={s.card}>
               <Text style={s.text}>
                 {documents[j.kind as Kind] ?? additional[j.kind as Extra]} · {j.ref}
@@ -782,6 +813,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
   const [report, set] = useState<Report>(),
     [busy, wait] = useState(false),
     [preview, show] = useState('');
+  const [detail, details] = useState(true);
   const dated = !['shift', 'archive'].includes(mode);
   const modes = [
     { id: 'mine', name: 'My activity' },
@@ -821,7 +853,11 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
       format === 'xlsx'
         ? dataUrl(await sheet(r), 'xlsx')
         : dataUrl(
-            await documentPdf(r, true, format === 'print' || format === 'preview' ? r.paper : 'a4'),
+            await documentPdf(
+              r,
+              detail,
+              format === 'print' || format === 'preview' ? r.paper : 'a4',
+            ),
           );
     if (client.closed || Date.now() >= client.deadline) throw Error('Sign in again');
     if (format === 'preview') show(uri);
@@ -879,6 +915,12 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
             {report.property} · {report.outlet} · {report.operator}
           </Text>
           <Text style={s.text}>{period(report)}</Text>
+          <Button
+            small
+            light={!detail}
+            title={detail ? 'Include transactions ✓' : 'Include transactions'}
+            onPress={() => details(!detail)}
+          />
           <View style={s.row}>
             <Button small light title="Change period" onPress={() => set(undefined)} />
             {printer?.preview && (

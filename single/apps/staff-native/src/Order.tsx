@@ -305,7 +305,7 @@ export function Order() {
   const { width } = useWindowDimensions();
   const preferred = client.read(o, 'order-layout') ?? 'auto';
   const layout = client.profile?.operations?.layout ?? preferred;
-  const wide = layout !== 'mobile' && width >= (layout === 'auto' ? 760 : 680);
+  const wide = splitCheckout(width, layout);
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
   const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
@@ -1351,3 +1351,5 @@ export function Order() {
     </>
   );
 }
+
+import { splitCheckout } from './printing';

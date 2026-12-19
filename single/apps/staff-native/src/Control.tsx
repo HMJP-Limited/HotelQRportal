@@ -119,10 +119,39 @@ export function Control({ close }: { close: () => void }) {
           print: 'Printing',
           devices: 'Equipment',
           shift: 'Shift readiness',
+          incidents: 'Incidents',
         }}
         value={tab}
         set={set}
       />
+      {tab === 'incidents' && (
+        <View style={s.card}>
+          <Text style={s.h}>Station incidents</Text>
+          <Text style={s.small}>
+            {online ? 'Online' : 'Offline'} · {name(o)} · {count} pending
+          </Text>
+          {routes.map((route) => {
+            const h = client.printerHealth.get(client.printerKey(o, route));
+            return (
+              <Text key={route} style={s.text}>
+                {pretty(route)} · {h ? [h.primary, h.backup].join(' / ') : 'Check in Print centre'}
+              </Text>
+            );
+          })}
+          <Button
+            light
+            title={'Review prints · ' + (spool.length + reviews.length + receipts.length + reports)}
+            onPress={() => set('print')}
+          />
+          <Button
+            light
+            title={'Recover work · ' + (actions.length + jobs.length + seen.length)}
+            onPress={() => set('work')}
+          />
+          <Button light title="Check device health" onPress={() => set('devices')} />
+          <Readiness />
+        </View>
+      )}
       {tab === 'work' && (
         <>
           <Text style={s.small}>
@@ -416,6 +445,7 @@ export function Control({ close }: { close: () => void }) {
               ))}
             </>
           )}
+          {selling && <SavedDocuments key={o.id} />}
           <Text style={s.small}>Open Print centre → History for marked copies.</Text>
         </>
       )}
@@ -648,6 +678,64 @@ function Handover() {
         />
       ))}
       <Text style={s.small}>Personal checklist only. Close your shift separately.</Text>
+    </View>
+  );
+}
+
+function SavedDocuments() {
+  const { client, o } = useWork();
+  const [list, show] = useState<ReturnType<typeof client.savedCopies>>();
+  const [policy, set] = useState(() => client.cachePolicy(o));
+  const change = (limit: number, hours: number) => {
+    client.save(o, 'cache-policy', { limit, hours });
+    client.trimCopies(o);
+    set({ limit, hours });
+    if (list) show(client.savedCopies(o));
+  };
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Offline copies</Text>
+      <Text style={s.small}>
+        Automatic bills and receipts only. Reducing either limit removes older copies immediately.
+      </Text>
+      <Tabs
+        value={String(policy.limit)}
+        set={(v) => change(+v, policy.hours)}
+        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50' }}
+      />
+      {!!policy.limit && (
+        <>
+          <Tabs
+            value={String(policy.hours)}
+            set={(v) => change(policy.limit, +v)}
+            items={{ 1: '1 h', 4: '4 h', 8: '8 h' }}
+          />
+          <Button
+            small
+            light
+            title={list ? 'Close list' : 'Review saved copies'}
+            onPress={() => show(list ? undefined : client.savedCopies(o))}
+          />
+          {list?.length === 0 && <Text style={s.small}>No saved copies</Text>}
+          {list?.map((r) => (
+            <View key={r.ref} style={s.row}>
+              <Text style={[s.text, s.fill]} selectable>
+                {decodeURIComponent(r.ref.split('/').pop()!.split('?')[0]!)} ·{' '}
+                {new Date(r.created).toLocaleTimeString()}
+              </Text>
+              <Button
+                small
+                light
+                title="Remove"
+                onPress={() => {
+                  client.save(o, r.ref);
+                  show(client.savedCopies(o));
+                }}
+              />
+            </View>
+          ))}
+        </>
+      )}
     </View>
   );
 }

@@ -948,7 +948,17 @@ function Catalogue({ path }: { path: string }) {
             onBarcodeScanned={({ data: code }) => {
               scanning(false);
               search(code.slice(0, 100));
-              const match = rows.find((r: any) => r.sku === code);
+              const matches = (data ?? []).filter(
+                (r: any) =>
+                  r.sku === code &&
+                  (bindings
+                    ? byId.has(r.id)
+                    : group === 'dishes' || productCatalogueGroup(r) === group) &&
+                  (!assignedTo ||
+                    r.catalogOutletIds?.includes(assignedTo) ||
+                    r.outletMenuItems?.some((v: any) => v.outletId === assignedTo)),
+              );
+              const match = matches.length === 1 ? matches[0] : undefined;
               if (match) {
                 pick(match.id);
                 if (match.stockTracked && access.propertyWide) show('stock');

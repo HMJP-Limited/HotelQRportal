@@ -9,6 +9,8 @@ import {
   forcedA4,
   sheets,
   isCopy,
+  printKey,
+  cacheSettings,
   savedCopy,
   type Kind,
   type Job,
@@ -708,6 +710,41 @@ export class Client {
       this.onChange();
     }
   }
+  cachePolicy(o: Outlet) {
+    return cacheSettings(this.read(o, 'cache-policy'));
+  }
+  trimCopies(o: Outlet) {
+    const { limit, hours } = this.cachePolicy(o);
+    const stale = store.getAllSync<{ ref: string }>(
+      "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC,rowid DESC LIMIT -1 OFFSET ?",
+      this.user.id,
+      o.id,
+      limit,
+    );
+    for (const row of stale) this.save(o, row.ref);
+    store.runSync(
+      "DELETE FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 AND created<=?",
+      this.user.id,
+      o.id,
+      Date.now() - hours * 3600000,
+    );
+  }
+  savedCopies(o: Outlet) {
+    if (
+      this.closed ||
+      this.paused ||
+      Date.now() >= this.deadline ||
+      !scope(this.user, o).pages.some((p) => p.to === '/assisted-orders')
+    )
+      return [];
+    this.trimCopies(o);
+    return store.getAllSync<{ ref: string; created: number }>(
+      "SELECT ref,created FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 AND json_extract(payload,'$.key')=? ORDER BY created DESC",
+      this.user.id,
+      o.id,
+      accessKey(this.user, o),
+    );
+  }
   cachedPdf(o: Outlet, path: string) {
     if (
       this.closed ||
@@ -716,7 +753,12 @@ export class Client {
     )
       return;
     const row = this.read(o, 'pdf:' + path);
-    if (row?.key === accessKey(this.user, o) && Date.now() - row.at < 8 * 3600000) return row;
+    if (
+      row?.key === accessKey(this.user, o) &&
+      this.cachePolicy(o).limit > 0 &&
+      Date.now() - row.at < this.cachePolicy(o).hours * 3600000
+    )
+      return row;
   }
   private starting = new Set<string>();
   async automaticReceipt(o: Outlet, number: string, key: string, retry = false) {
@@ -903,6 +945,18 @@ export class Client {
     this.save(o, id);
     this.onChange();
   }
+  // Backfill retained Pilot 18 jobs once before the journal can evict them.
+  private issued(o: Outlet, id: string, kind: Job['kind']) {
+    if (!this.read(o, 'issued-index-v1')) {
+      store.withTransactionSync(() => {
+        for (const j of this.history(o))
+          if (j.route !== 'Share' && isCopy([j], j.orderId, j.kind))
+            this.save(o, printKey(j.orderId, j.kind), true);
+        this.save(o, 'issued-index-v1', true);
+      });
+    }
+    return !!this.read(o, printKey(id, kind));
+  }
   history(o: Outlet): Job[] {
     return this.read(o, 'print-journal') ?? [];
   }
@@ -924,6 +978,7 @@ export class Client {
     };
     if (
       !this.closed &&
+      this.cachePolicy(o).limit > 0 &&
       uri.length <= 1800000 &&
       !path.includes('reprint=') &&
       !path.includes('document=')
@@ -931,12 +986,7 @@ export class Client {
       this.save(o, 'pdf:' + path.replace(/[?&]print=1$/, ''), file);
       // Prepare for offline copies without holding up the first print.
       if (!this.hotelZone(o)) void this.api('/staff/mobile/activity/' + o.id).catch(() => {});
-      const stale = store.getAllSync<{ ref: string }>(
-        "SELECT ref FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 ORDER BY created DESC LIMIT -1 OFFSET 12",
-        this.user.id,
-        o.id,
-      );
-      for (const row of stale) this.save(o, row.ref);
+      this.trimCopies(o);
     }
     return file;
   }
@@ -1002,7 +1052,7 @@ export class Client {
           ref,
           requested,
           paper,
-          mode === 'preview' && !offline && options.forceCopy,
+          (mode === 'preview' || mode === 'save') && !offline && options.forceCopy,
           !offline && (mode === 'print' || mode === 'system'),
         );
         let file = await this.orderFile(o, path, offline);
@@ -1013,7 +1063,7 @@ export class Client {
         assertAccess();
         if (mode === 'preview')
           return offline ? savedCopy(file, this.hotelZone(o), Date.now()) : file.uri;
-        if (mode === 'save' && !offline && !options.forceCopy) {
+        if (mode === 'save' && !offline) {
           const pdf = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.pdf');
           try {
             pdf.create();
@@ -1025,9 +1075,22 @@ export class Client {
         }
         if (mode === 'save') throw Error('Use Share PDF for marked copies.');
         if (mode === 'share' && !offline && !options.forceCopy) return this.output(file.uri, true);
-        const previous = this.history(o);
+        let repeat = this.issued(o, orderId, kind);
+        if (persist && !offline && !repeat && !options.forceCopy) {
+          if (!file.orderId || !file.kind || file.kind === 'auto')
+            throw Error('Confirm the order before printing.');
+          const decision = await this.api('/staff/mobile/printing/' + o.id + '/original', {
+            kind,
+            id: orderId,
+          });
+          if (typeof decision?.repeat !== 'boolean')
+            throw Error('Check the printer before continuing.');
+          repeat = decision.repeat;
+          if (repeat) this.save(o, printKey(orderId, kind), true);
+          assertAccess();
+        }
         let reason = '';
-        if (!event && (options.forceCopy || offline || isCopy(previous, orderId, kind))) {
+        if (!event && (options.forceCopy || offline || repeat)) {
           reason = await this.copyReason();
           if (!reason) {
             if (persist) this.save(o, id);
@@ -1041,7 +1104,7 @@ export class Client {
             );
         }
         assertAccess();
-        if (event && (this.read(o, 'printed:' + event) || isCopy(previous, orderId, kind))) {
+        if (event && (this.read(o, 'printed:' + event) || repeat)) {
           store.withTransactionSync(() => {
             this.save(o, 'receipt-queue:' + event);
             this.save(o, 'printed:' + event, true);
@@ -1149,7 +1212,7 @@ export class Client {
         const policy = await this.api('/staff/mobile/printing/' + o.id);
         const style = policy.documents.find((v: any) => v.kind === kind);
         if (!style) throw Error('Document unavailable for this outlet.');
-        const repeat = isCopy(this.history(o), ref, kind);
+        const repeat = this.issued(o, ref, kind);
         const reason = repeat ? await this.copyReason() : '';
         if (repeat && !reason) return;
         const uri = path.startsWith('data:') ? path : await this.pdf(path);
@@ -1207,7 +1270,8 @@ export class Client {
       job.elapsedMs = Date.now() - job.at + (job.prepareMs ?? 0);
       store.withTransactionSync(() => {
         if (spoolId && !outcome) this.save(o, spoolId);
-        this.save(o, 'print-journal', [job, ...previous.slice(0, 149)]);
+        this.save(o, 'print-journal', [job, ...previous.slice(0, 499)]);
+        if (!share && !outcome) this.save(o, printKey(job.orderId, job.kind), true);
         if (share) return;
         if (job.event) {
           this.save(o, 'printed:' + job.event, true);

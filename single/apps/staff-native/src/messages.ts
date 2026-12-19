@@ -3597,4 +3597,37 @@ export const messages: Record<string, [string, string, string]> = {
     'en attente · Ouvrir la boîte de réception',
     'قيد الانتظار · افتح صندوق الوارد',
   ],
+  'Offline copies': ['Copies wey dey offline', 'Copies hors connexion', 'نسخ دون اتصال'],
+  'Review saved copies': ['Check saved copies', 'Vérifier les copies', 'مراجعة النسخ المحفوظة'],
+  'No saved copies': ['No copy dey', 'Aucune copie', 'لا توجد نسخ'],
+  'Station incidents': ['Station problems', 'Incidents du poste', 'مشاكل المحطة'],
+  Incidents: ['Problems', 'Incidents', 'الحوادث'],
+  'Original order': ['As e be before', 'Ordre initial', 'الترتيب الأصلي'],
+  'Connection loss drill': [
+    'Practice if network go',
+    'Exercice de déconnexion',
+    'تمرين انقطاع الشبكة',
+  ],
+  'Overdue service alerts': [
+    'Service alerts don delay',
+    'Alertes en retard',
+    'تنبيهات الخدمة المتأخرة',
+  ],
+  'Background sound settings': [
+    'Sound for background',
+    'Son en arrière-plan',
+    'إعدادات صوت الخلفية',
+  ],
+  'Restart drill': ['Start again', 'Recommencer', 'إعادة التدريب'],
+  'Queue sample order': [
+    'Queue practice order',
+    'Mettre la commande en attente',
+    'إضافة طلب تجريبي',
+  ],
+  'Close list': ['Close list', 'Fermer la liste', 'إغلاق القائمة'],
+  'Automatic bills and receipts only. Reducing either limit removes older copies immediately.': [
+    'Na automatic bills and receipts only. If you reduce limit, old copies go clear.',
+    'Notes et reçus automatiques uniquement. Réduire une limite supprime immédiatement les anciennes copies.',
+    'الفواتير والإيصالات التلقائية فقط. تقليل الحد يحذف النسخ القديمة فورًا.',
+  ],
 };

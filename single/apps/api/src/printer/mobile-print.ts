@@ -124,6 +124,95 @@ export class MobilePrintController {
     const { propertyId } = await this.authorize(actor, outletId, kind);
     return renderRecord(this.db, propertyId, actor, reply, kind, id, outletId, print === '1');
   }
+
+  @Get('verify/:id')
+  async verify(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const order = await this.db.order.findFirst({
+      where: { id, propertyId, outletId, isSynthetic: false },
+      select: {
+        number: true,
+        status: true,
+        totalMinor: true,
+        currency: true,
+        placedAt: true,
+        payments: {
+          select: { status: true, amountMinor: true, currency: true, refundedAmountMinor: true },
+        },
+      },
+    });
+    if (!order) throw new ForbiddenException();
+    return order;
+  }
+
+  // An original is reserved before transport, even if a phone dies before reporting the outcome.
+  // A conflict requires inspection and a marked copy. It is never proof of payment or delivery.
+  @Post('original')
+  async original(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            kind: z.enum([
+              'sales',
+              'check',
+              'refund',
+              'digital',
+              'vat',
+              'reconciliation',
+              'kot',
+              'bot',
+            ]),
+            id: z.string().uuid(),
+          })
+          .strict(),
+      ),
+    )
+    input: { kind: PrintKind; id: string },
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, input.kind);
+    const order = await this.db.order.findFirst({
+      where: { id: input.id, propertyId, outletId, isSynthetic: false },
+      select: { id: true, number: true },
+    });
+    if (!order) throw new ForbiddenException();
+    const id = createHash('sha256')
+      .update(JSON.stringify(['print-original-v1', propertyId, outletId, order.id, input.kind]))
+      .digest('hex');
+    const prior = await this.db.auditLog.findFirst({
+      where: {
+        propertyId,
+        targetType: input.kind,
+        targetId: { in: [order.number, order.id] },
+        action: 'document.submitted',
+      },
+      select: { id: true },
+    });
+    if (prior) return { repeat: true };
+    const inserted = await this.db.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id,
+          propertyId,
+          actorId: actor.id,
+          actorType: 'staff',
+          action: 'document.original_reserved',
+          targetType: input.kind,
+          targetId: order.id,
+          after: { outletId, source: 'mobile' },
+        },
+      ],
+    });
+    return { repeat: inserted.count === 0 };
+  }
+
   @Post('result')
   async result(
     @CurrentUser() actor: StaffUserData,

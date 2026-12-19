@@ -298,12 +298,18 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
           if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
             client.save(o, 'reminded', now);
             const first = pending.sort((a, b) => a.time - b.time)[0]!;
+            const minutes = Math.floor((now - first.time) / 60000);
+            const overdue = now - first.time >= Math.max(interval * 3, 300000);
             await Promise.resolve(
               push.local(
                 first.type,
                 o.id,
-                'Unread service alerts',
-                pending.length + ' waiting · Open the inbox',
+                overdue ? 'Overdue service alerts' : 'Unread service alerts',
+                pending.length +
+                  ' waiting · ' +
+                  minutes +
+                  ' min · ' +
+                  (overdue ? 'Check with your supervisor' : 'Open the inbox'),
               ),
             ).catch(() => error(true));
           }

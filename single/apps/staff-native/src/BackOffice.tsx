@@ -845,9 +845,43 @@ function PreviewRows({ rows: source }: { rows: any[] }) {
     [source, query],
   );
   const [index, change] = useState(0);
+  const [sort, select] = useState('');
+  const [desc, reverse] = useState(false);
+  const keys = Object.keys(source[0] ?? {}).filter((k) =>
+    ['string', 'number'].includes(typeof source[0][k]),
+  );
+  const sorted = sort
+    ? [...rows].sort((a, b) => {
+        const x = a[sort],
+          y = b[sort];
+        return (
+          (desc ? -1 : 1) *
+          (typeof x === 'number' && typeof y === 'number'
+            ? x - y
+            : String(x ?? '').localeCompare(String(y ?? '')))
+        );
+      })
+    : rows;
   const start = Math.min(index, Math.max(0, Math.floor((rows.length - 1) / 30) * 30));
   return (
     <>
+      {!!keys.length && (
+        <View style={s.row}>
+          {['', ...keys].map((k) => (
+            <Button
+              small
+              light={sort !== k}
+              key={k}
+              title={k ? k + (sort === k ? (desc ? ' ↓' : ' ↑') : '') : 'Original order'}
+              onPress={() => {
+                reverse(k === sort && !desc);
+                select(k);
+                change(0);
+              }}
+            />
+          ))}
+        </View>
+      )}
       <Field
         label="Search preview rows"
         value={query}
@@ -859,7 +893,7 @@ function PreviewRows({ rows: source }: { rows: any[] }) {
       <Text style={s.small}>
         {rows.length} / {source.length} preview rows · Downloads include the full dataset
       </Text>
-      {rows.slice(start, start + 30).map((row: any, i: number) => (
+      {sorted.slice(start, start + 30).map((row: any, i: number) => (
         <Details key={start + i} data={row} />
       ))}
       {rows.length > 30 && (

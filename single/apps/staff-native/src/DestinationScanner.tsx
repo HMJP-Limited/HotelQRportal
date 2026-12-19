@@ -32,6 +32,7 @@ export function DestinationScanner({
   }, [getPermission]);
   const [lamp, torch] = useState(false);
   const [found, set] = useState<Match>();
+  const [receipt, verify] = useState<any>();
   const [problem, error] = useState('');
   const [busy, wait] = useState(false);
   const running = useRef(false);
@@ -46,6 +47,7 @@ export function DestinationScanner({
     running.current = false;
     wait(false);
     set(undefined);
+    verify(undefined);
     error('');
     torch(false);
   }
@@ -64,6 +66,13 @@ export function DestinationScanner({
         const codes = await scanFromURLAsync(picked.assets[0]!.uri, ['qr']);
         if (codes.length !== 1) throw Error(t('Choose a photo with one hotel QR code'));
         value = codes[0]!.data;
+      }
+      if (/^hotelqr:receipt:[a-f0-9-]{36}$/i.test(value)) {
+        const record = await client.api(
+          '/staff/mobile/printing/' + o.id + '/verify/' + value.slice(16),
+        );
+        if (mounted.current) verify(record);
+        return;
       }
       const qrToken = tokenFromCard(value);
       if (!qrToken) throw Error(t('Use a hotel QR card'));
@@ -92,6 +101,27 @@ export function DestinationScanner({
     <Sheet title="Scan QR" close={close}>
       {!online ? (
         <Text style={s.text}>{t('Reconnect to verify a hotel QR code')}</Text>
+      ) : receipt ? (
+        <View style={s.card}>
+          <Text style={s.h}>Hotel record · {receipt.number}</Text>
+          <Text style={s.text}>
+            {name(o)} · {receipt.status}
+          </Text>
+          <Text style={s.title}>
+            {receipt.currency} {(receipt.totalMinor / 100).toFixed(2)}
+          </Text>
+          <Text style={s.small}>{new Date(receipt.placedAt).toLocaleString()}</Text>
+          {receipt.payments.map((p: any, i: number) => (
+            <Text key={i} style={s.text}>
+              {p.status} · {p.currency} {(p.amountMinor / 100).toFixed(2)}{' '}
+              {p.refundedAmountMinor ? ' · Refund ' + (p.refundedAmountMinor / 100).toFixed(2) : ''}
+            </Text>
+          ))}
+          <Text style={s.small}>
+            Match the number, amount and payment records. A QR code alone does not confirm payment.
+          </Text>
+          <Button title="Scan again" onPress={retry} />
+        </View>
       ) : found ? (
         <View style={s.col}>
           <View style={[s.card, { backgroundColor: tint('#edf4ed') }]}>

@@ -1,7 +1,8 @@
 import { Centre } from './src/PrintCentre';
 import { Guide } from './src/Guide';
 import { Text, Pressable, Alert } from './src/locale';
-import { tint, surface, night } from './src/theme';
+import { Appearance } from 'react-native';
+import { tint, surface, night, subscribeAppearance, updateAppearance } from './src/theme';
 import { Control } from './src/Control';
 import { History } from './src/MyWork';
 import { NativeModules, DeviceEventEmitter, useWindowDimensions } from 'react-native';
@@ -241,8 +242,14 @@ function Portal({ client: c }: { client: Client }) {
       amount: '',
     });
   useEffect(() => {
-    if (c.profile?.kiosk) NativeModules.HotelPrinter?.requestPin?.();
-  }, [c]);
+    if (!c.profile?.kiosk) return;
+    NativeModules.HotelPrinter?.requestPin?.();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !c.closed && c.profile?.kiosk)
+        NativeModules.HotelPrinter?.restoreManagedStation?.();
+    });
+    return () => sub.remove();
+  }, [c, c.profile?.kiosk]);
   const count = basket.count;
   const [id, select] = useState(c.outlets[0]!.id),
     [path, navigate] = useState(
@@ -638,11 +645,16 @@ function Portal({ client: c }: { client: Client }) {
             </Page>
           )}
         </View>
-        {current === '/assisted-orders' && screenWidth < 880 && basket.open && (
-          <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
-            <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
-          </View>
-        )}
+        {current === '/assisted-orders' &&
+          !splitCheckout(
+            screenWidth,
+            c.profile?.operations?.layout ?? c.read(o, 'order-layout') ?? 'auto',
+          ) &&
+          basket.open && (
+            <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
+              <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
+            </View>
+          )}
         {!full && (
           <View
             style={{
@@ -926,6 +938,16 @@ class ScreenGuard extends React.Component<
   }
 }
 export default function App() {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    NativeModules.HotelPrinter?.restoreManagedStation?.();
+    const unsubscribe = subscribeAppearance(() => redraw((n) => n + 1));
+    const scheme = Appearance.addChangeListener(() => updateAppearance());
+    return () => {
+      unsubscribe();
+      scheme.remove();
+    };
+  }, []);
   const [loaded, error] = useFonts({
     Bold: PlusJakartaSans_800ExtraBold,
     Semi: PlusJakartaSans_600SemiBold,
@@ -956,3 +978,5 @@ export default function App() {
     </ScreenGuard>
   );
 }
+
+import { splitCheckout } from './src/printing';

@@ -866,6 +866,21 @@ export async function buildReceiptPdf(
       }
     }
   }
+  // The lookup carries no payment or guest data. Staff must verify the live record.
+  if (kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
+    const lookup = await document.embedPng(
+      await QRCode.toBuffer('hotelqr:receipt:' + receipt.order.id, {
+        margin: 4,
+        width: 192,
+        errorCorrectionLevel: 'M',
+      }),
+    );
+    ensure(91);
+    y -= 6;
+    page!.drawImage(lookup, { x: (pageWidth - 72) / 2, y: y - 72, width: 72, height: 72 });
+    y -= 74;
+    aligned('Staff receipt lookup', 'center', false, 7, grey);
+  }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {
     ensure(18);

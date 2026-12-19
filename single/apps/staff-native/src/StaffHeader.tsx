@@ -3,7 +3,7 @@ import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
 import { Alert, Pressable, Text } from './locale';
 import { Supervisor } from './Supervisor';
-import { tint, surface } from './theme';
+import { tint, surface, updateAppearance } from './theme';
 import { outstanding } from './Control';
 import { appVersion } from './updates';
 import * as SecureStore from 'expo-secure-store';
@@ -474,7 +474,39 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
               />
             </>
           ) : null}
-          <Text style={s.small}>Android controls volume for background notifications.</Text>
+          <Text style={s.small}>
+            Android controls volume for background notifications. Save a tone, then select it under
+            Sound for this alert.
+          </Text>
+          {NativeModules.HotelPrinter?.alertSettings && (
+            <>
+              {!!tone && tones.includes(tone) && (
+                <Button
+                  light
+                  small
+                  title="Save tone to Android"
+                  onPress={async () => {
+                    const saved = await NativeModules.HotelPrinter.installTone(
+                      tones.indexOf(tone) + 1,
+                    );
+                    Alert.alert('Saved tone', saved);
+                  }}
+                />
+              )}
+              <Button
+                small
+                light
+                title="Background sound settings"
+                onPress={() => NativeModules.HotelPrinter.alertSettings(event)}
+              />
+              <Button
+                small
+                light
+                title="Supervisor alert settings"
+                onPress={() => NativeModules.HotelPrinter.alertSettings('supervisor')}
+              />
+            </>
+          )}
           <Choice
             label="Repeat interval when enabled"
             value={repeat}
@@ -606,6 +638,7 @@ export function Profile({
           items={[
             { id: 'heritage', name: 'Heritage' },
             { id: 'ocean', name: 'Ocean' },
+            { id: 'plum', name: 'Plum' },
             { id: 'night', name: 'Night' },
             { id: 'auto', name: 'System theme' },
           ]}
@@ -613,7 +646,7 @@ export function Profile({
           set={(v) => {
             SecureStore.setItem('staff.theme', v);
             setAppearance(v);
-            Alert.alert('Appearance saved', 'Close and reopen the app to apply your theme.');
+            updateAppearance();
           }}
         />
         <Setting
