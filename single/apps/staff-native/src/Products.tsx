@@ -503,10 +503,15 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
     s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const create = async (detailed: boolean) => {
     const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
+    const image = (url?: string) =>
+      url && /^\/[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(url) && !url.includes('..') ? origin + url : '';
+    const logo = image(hotel?.logoUrl);
     const html =
       '<html dir="' +
       (appLanguage() === 'ar' ? 'rtl' : 'ltr') +
-      '"><style>body{font:14px sans-serif;color:#193e35}h1{border-bottom:3px solid #c09e5d;padding-bottom:12px}th{background:#193e35;color:white}td,th{padding:9px}td{border-bottom:1px solid #ddd}tr:nth-child(even){background:#f4f6f3}</style><body><h1>' +
+      '"><style>body{font:14px sans-serif;color:#193e35}h1{border-bottom:3px solid #c09e5d;padding-bottom:12px}th{background:#193e35;color:white}td,th{padding:9px}td{border-bottom:1px solid #ddd}tr:nth-child(even){background:#f4f6f3}</style><body>' +
+      (logo ? '<img style="max-width:180px;max-height:62px" src="' + logo + '">' : '') +
+      '<h1>' +
       escape(hotel?.displayName ?? name(o)) +
       '</h1>' +
       escape([hotel?.address, hotel?.phone].filter(Boolean).join(' · ')) +
@@ -525,6 +530,11 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
           const notes = [
             r.baseDescI18n?.[appLanguage()] ?? r.baseDescI18n?.en,
             r.category?.nameI18n?.[appLanguage()] ?? r.category?.nameI18n?.en,
+            b?.kitchenStation,
+            b?.stockMode,
+            r.basePriceMinor != null && b?.currency
+              ? 'Base · ' + money(r.basePriceMinor, b.currency)
+              : '',
             ...(r.allergenTags ?? []),
             ...(r.dietaryTags ?? []),
           ]
@@ -532,10 +542,9 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
             .join(' · ');
           return (
             '<tr style="break-inside:avoid"><td>' +
-            (detailed && /^\/[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(r.imageUrl ?? '')
+            (detailed && image(r.imageUrl)
               ? '<img width="52" height="52" style="object-fit:contain" src="' +
-                origin +
-                r.imageUrl +
+                image(r.imageUrl) +
                 '"><br>'
               : '') +
             escape(productName(r)) +

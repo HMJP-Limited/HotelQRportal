@@ -1,3 +1,4 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
 import { tint, surface } from './theme';
@@ -265,6 +266,10 @@ export function Order() {
   const [dest, select] = useState<string>(initialValue ?? saved?.dest ?? 'pickup'),
     [method, pay] = useState<string>(initialValue ? '' : (saved?.method ?? '')),
     [guest, who] = useState('');
+  const [camera, requestCamera] = useCameraPermissions();
+  const [scan, scanning] = useState(false),
+    [low, lowOnly] = useState(false);
+  const captured = React.useRef(false);
   const [cart, update] = useState<Line[]>(saved?.cart ?? []),
     [item, edit] = useState<any>(),
     [q, search] = useState(''),
@@ -365,7 +370,8 @@ export function Order() {
         : category === '@recent'
           ? recent.includes(r.id)
           : category === '*' || r.category?.name === category) &&
-      r.name.toLowerCase().includes(q.trim().toLowerCase()),
+      (!low || r.lowStock) &&
+      [r.name, r.sku].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
   );
   if (category === '@recent')
     items.sort((a: any, b: any) => recent.indexOf(a.id) - recent.indexOf(b.id));
@@ -941,6 +947,59 @@ export function Order() {
                     }}
                   />
                 </View>
+                <View style={s.row}>
+                  <Button
+                    small
+                    light
+                    title="Scan SKU"
+                    disabled={paused}
+                    onPress={async () => {
+                      if (!camera?.granted && !(await requestCamera()).granted)
+                        return Alert.alert('Camera permission required');
+                      captured.current = false;
+                      scanning(true);
+                    }}
+                  />
+                  <Button
+                    small
+                    light={!low}
+                    title={'Low stock · ' + menu.items.filter((r: any) => r.lowStock).length}
+                    onPress={() => lowOnly(!low)}
+                  />
+                </View>
+                {scan && (
+                  <Sheet title="Scan SKU" close={() => scanning(false)}>
+                    <CameraView
+                      style={{ height: 320 }}
+                      barcodeScannerSettings={{
+                        barcodeTypes: [
+                          'ean13',
+                          'ean8',
+                          'upc_a',
+                          'upc_e',
+                          'code128',
+                          'code39',
+                          'qr',
+                        ],
+                      }}
+                      onBarcodeScanned={({ data }) => {
+                        if (captured.current) return;
+                        captured.current = true;
+                        scanning(false);
+                        const hits = menu.items.filter(
+                          (v: any) =>
+                            v.sku && v.sku.trim().toLowerCase() === data.trim().toLowerCase(),
+                        );
+                        if (!paused && hits.length === 1) quick(hits[0]);
+                        else
+                          Alert.alert(
+                            'Check product',
+                            'No unique match on the active outlet menu.',
+                          );
+                      }}
+                    />
+                  </Sheet>
+                )}
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -1026,6 +1085,12 @@ export function Order() {
                     <Text verbatim style={s.text}>
                       {r.name}
                     </Text>
+                    {(r.lowStock || (r.kitchenStation && r.kitchenStation !== 'general')) && (
+                      <Text style={[s.small, { paddingHorizontal: 6 }]}>
+                        {r.lowStock ? '≤ 5 · ' : ''}
+                        {r.kitchenStation}
+                      </Text>
+                    )}
                     <Text style={s.small}>{money(r.priceMinor, currency)}</Text>
                   </Pressable>
                   <Pressable
@@ -1094,6 +1159,12 @@ export function Order() {
                     >
                       {r.name}
                     </Text>
+                    {(r.lowStock || (r.kitchenStation && r.kitchenStation !== 'general')) && (
+                      <Text style={[s.small, { paddingHorizontal: 6 }]}>
+                        {r.lowStock ? '≤ 5 · ' : ''}
+                        {r.kitchenStation}
+                      </Text>
+                    )}
                   </Pressable>
                   <View style={{ position: 'absolute', top: 3, end: 3 }}>{favourite(r)}</View>
                   <View

@@ -1,3 +1,4 @@
+import { usePrinterChecks } from './PrintCentre';
 import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
 import { Alert, Pressable, Text } from './locale';
@@ -6,7 +7,7 @@ import { tint, surface } from './theme';
 import { outstanding } from './Control';
 import { appVersion } from './updates';
 import * as SecureStore from 'expo-secure-store';
-import { Linking } from 'react-native';
+import { Linking, useWindowDimensions } from 'react-native';
 import { Vibrate } from 'lucide-react-native';
 import { feedback } from './feedback';
 import React, { useState } from 'react';
@@ -140,8 +141,15 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   const { t } = useLanguage();
   const { count } = outstanding(useWork());
   const scan = access.pages.some((p) => p.to === '/assisted-orders');
+  const incoming = useFeed(
+    scan ? '/staff/mobile/inbox/incoming/' + o.propertyId + '?outletId=' + o.id : '',
+    15000,
+  );
+  const arrivals = incoming.data?.filter((v: any) => v.outletId === o.id && !v.seen).length ?? 0;
+  const printers = usePrinterChecks();
+  const narrow = useWindowDimensions().width < (arrivals ? 440 : 390);
   return (
-    <View style={css.head}>
+    <View style={[css.head, narrow && { flexWrap: 'wrap', justifyContent: 'space-between' }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('All pages')}
@@ -153,7 +161,11 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('Select outlet') + ', ' + name(o)}
-        style={(state) => [s.fill, { justifyContent: 'center', minHeight: 50 }, opacity(state)]}
+        style={(state) => [
+          narrow ? { width: '80%' } : s.fill,
+          { justifyContent: 'center', minHeight: 50 },
+          opacity(state),
+        ]}
         onPress={() => open('outlets')}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -203,6 +215,36 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
           </Text>
         )}
       </Pressable>
+      {arrivals > 0 && scan && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('Incoming') + ' · ' + arrivals}
+          style={css.tap}
+          onPress={() => open('arrivals')}
+        >
+          <View style={[css.chip, { backgroundColor: green, padding: 7 }]}>
+            <Text style={[s.cap, { color: 'white' }]}>{arrivals > 99 ? '99+' : arrivals}</Text>
+          </View>
+        </Pressable>
+      )}
+      {printers.routes.length > 0 && (
+        <Pressable
+          style={css.tap}
+          accessibilityRole="button"
+          accessibilityLabel={t('Print centre')}
+          onPress={() => open('printers')}
+        >
+          <Printer size={20} color={printers.warning ? '#b45b28' : ink} />
+          {printers.warning && (
+            <View
+              style={[
+                css.dot,
+                { position: 'absolute', top: 3, right: 4, backgroundColor: '#ba482c' },
+              ]}
+            />
+          )}
+        </Pressable>
+      )}
       {scan && (
         <Pressable
           accessibilityRole="button"
@@ -583,6 +625,12 @@ export function Profile({
         light
         title="Switch staff"
         onPress={() => {
+          const hold = client.updateHolds();
+          if (hold.pending || hold.printing)
+            return Alert.alert(
+              'Finish pending work',
+              'Check the sync centre before switching staff.',
+            );
           SecureStore.setItem('switch.badge', 'yes');
           signOut();
         }}
@@ -613,7 +661,8 @@ export function InboxSheet({
   const { t } = useLanguage();
   const [only, filter] = useState(false);
   const [limit, more] = useState(15);
-  const entries = a.entries.filter((e) => !only || !e.read);
+  const [category, choose] = useState('');
+  const entries = a.entries.filter((e) => (!only || !e.read) && (!category || category === e.type));
   function alertRow(e: Entry) {
     const Icon = e.type === 'ready' ? PackageCheck : e.type === 'payment' ? Wallet : Utensils;
     const target = !e.resolved && a.feeds.find((f) => f.type === e.type)?.workspace;
@@ -712,7 +761,31 @@ export function InboxSheet({
       ) : null}
       {a.supported && (
         <View style={s.row}>
-          <Button small title="All" light={only} onPress={() => filter(false)} />
+          <Button
+            small
+            title="All"
+            light={only || !!category}
+            onPress={() => {
+              choose('');
+              filter(false);
+            }}
+          />
+          {Array.from(new Set(a.entries.map((e) => e.type))).map((k) => (
+            <Button
+              small
+              key={k}
+              title={
+                t(titles[k]) +
+                ' · ' +
+                a.entries.filter((e) => e.type === k && (!only || !e.read)).length
+              }
+              light={category !== k}
+              onPress={() => {
+                choose(category === k ? '' : k);
+                more(15);
+              }}
+            />
+          ))}
           <Button small title="Unread" light={!only} onPress={() => filter(true)} />
           {!!a.unread && (
             <Button

@@ -17,6 +17,10 @@ function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
   const key = 'terminal:' + b.id;
   const [watch, setWatch] = useState<number>(() => client.read(o, key) ?? 0);
   const [notice, note] = useState('');
+  const pending = client.read(o, key);
+  useEffect(() => {
+    if (pending) setWatch(pending);
+  }, [pending]);
   useEffect(() => {
     if (!watch || !online) return;
     let active = true;
@@ -67,6 +71,12 @@ function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
           body={{ amountMinor: b.dueMinor, currency: b.currency }}
           after={start}
         />
+      )}
+      {!!pending && (
+        <Text style={s.small}>
+          Original request · {new Date(pending).toLocaleTimeString()} ·{' '}
+          {money(b.dueMinor, b.currency)} due
+        </Text>
       )}
       {!!notice && <Text style={s.small}>{notice}</Text>}
       {!watch && !!client.read(o, key) && (

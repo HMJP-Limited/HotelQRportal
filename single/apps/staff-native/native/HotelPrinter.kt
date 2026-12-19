@@ -95,7 +95,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(prefs.getString("policy",null)!=role)
         prefs.edit().clear().putString("policy",role).putInt("width",width)
           .putBoolean("xp80",fields[4]=="xp80").putBoolean("silent",fields[5]=="true")
-          .putString("address","lan:"+fields[2])
+          .putString("address",if(fields[2].first().isDigit()) "lan:"+fields[2] else fields[2])
           .putString("backup",if(fields[3].isBlank()) "" else "lan:"+fields[3]).apply()
     }
     return prefs
@@ -126,6 +126,48 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val width=when(prefs.getInt("width",384)){512->76;576->80;else->58}
     promise.resolve(if(prefs.getString("address","").isNullOrEmpty()) 0 else width)
   }
+  private class PrinterBlocked(message:String):Exception(message)
+  private fun deviceState(socket:Socket):String {
+    // Older clones may accept raster data but never answer a real-time status request.
+    return runCatching {
+      fun read(code:Int):Int{
+        socket.getOutputStream().write(byteArrayOf(16,4,code.toByte()))
+        val b=socket.getInputStream().read()
+        check(b>=0 && (b and 0x93)==0x12)
+        return b
+      }
+      val offline=read(1) and 8 != 0
+      val reason=if(offline) read(2) else 0
+      when {
+        reason and 4 != 0 -> "Cover open"
+        reason and 32 != 0 || read(4) and 96 != 0 -> "Paper out"
+        offline -> "Offline · check cover and paper"
+        else -> "Online"
+      }
+    }.getOrDefault("Connected · status unavailable")
+  }
+  @ReactMethod fun hardwareIds(role:String,promise:Promise) {
+    val p=profile(role)
+    val ids=mutableListOf<String>()
+    runCatching{bluetooth?.bondedDevices?.forEach { b->ids.add("bt:"+b.address)}}
+    usb?.deviceList?.values?.filter{interfaceFor(it)!=null}?.forEach{ids.add(usbId(it))}
+    promise.resolve(Arguments.createMap().apply{
+      putString("primary",p.getString("address","").orEmpty().removePrefix("lan:"))
+      putString("backup",p.getString("backup","").orEmpty().removePrefix("lan:"))
+      putString("ids",ids.joinToString(" · "))
+    })
+  }
+  @ReactMethod fun checkBackup(role:String,promise:Promise) {
+    val backup=profile(role).getString("backup","").orEmpty()
+    worker.execute{
+      if(backup.isBlank())promise.resolve("No backup")
+      else promise.resolve(runCatching{Socket().use { socket ->
+        socket.soTimeout=750
+        socket.connect(InetSocketAddress(backup.split(':')[1],backup.substringAfterLast(':').toInt()),1800)
+        deviceState(socket)
+      }}.getOrDefault("Check connection"))
+    }
+  }
   @ReactMethod fun printerStatus(role:String,promise:Promise) {
     val target=profile(role).getString("address","").orEmpty()
     worker.execute {
@@ -133,23 +175,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         when {
           target=="sunmi" -> { sunmi{}; "SUNMI · Online" }
           target.startsWith("lan:") -> Socket().use { socket ->
-            socket.soTimeout=1800
+            socket.soTimeout=750
             socket.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),2500)
-            fun status(code:Int):Int{
-              socket.getOutputStream().write(byteArrayOf(16,4,code.toByte()))
-              val b=socket.getInputStream().read()
-              check(b>=0 && (b and 0x93)==0x12)
-              return b
-            }
-            runCatching {
-              when {
-                (status(1) and 8)!=0 -> "Offline · check cover and paper"
-                (status(4) and 96)!=0 -> "Paper out"
-                else -> "Online"
-              }
-            }.getOrDefault("Connected · status unavailable")
+            deviceState(socket)
           }
-          target.startsWith("usb:") -> if(usb?.deviceList?.values?.any{usbId(it)==target}==true) "USB attached" else "USB disconnected"
+          target.startsWith("usb:") -> usb?.deviceList?.values?.singleOrNull{usbId(it)==target}?.let {if(usb?.hasPermission(it)==true)"USB attached" else "USB permission required"} ?: "USB disconnected or ambiguous"
           target.startsWith("bt:") -> if(bluetooth?.bondedDevices?.any{it.address==target.substringAfter(':')}==true) "Bluetooth paired · print a test" else "Check pairing"
           else -> "System dialog"
         }
@@ -224,7 +254,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(enabled){
         val hook=android.view.View.OnUnhandledKeyEventListener { _,e->
           val key=e.keyCode-android.view.KeyEvent.KEYCODE_F1+1
-          if(key !in listOf(2,3,4,6,7,8,9,10)) false else {
+          if(key !in listOf(1,2,3,4,6,7,8,9,10,11)) false else {
             if(e.action==android.view.KeyEvent.ACTION_DOWN && e.repeatCount==0 && ctx.hasActiveReactInstance())
               ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffShortcut",key)
             true
@@ -327,6 +357,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val a = ctx.currentActivity ?: return@runOnUiThread
     val entries = mutableListOf<Pair<String,()->Unit>>()
     if(prefs.contains("policy")){
+      if(address.startsWith("bt:") && Build.VERSION.SDK_INT>=31 && ctx.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)
+        entries.add("Allow Bluetooth" to { a.requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"),831) })
+      if(address.startsWith("usb:"))usb?.let { u -> u.deviceList.values.singleOrNull{usbId(it)==address}?.let { d->
+        if(!u.hasPermission(d))entries.add("Allow USB printer" to {
+          val intent=PendingIntent.getBroadcast(a,832,Intent(ctx.packageName+".USB").setPackage(ctx.packageName),PendingIntent.FLAG_IMMUTABLE)
+          u.requestPermission(d,intent)
+        })
+      }}
+
       entries.add("Print test ticket" to { worker.execute {
         runCatching{ connect(address){send->send(("HotelQR Staff - "+role.substringBefore('|')+" smoke test\n\n\n").toByteArray())} }
           .onSuccess{toast("Test sent")}.onFailure{toast("Check the printer connection")}
@@ -450,6 +489,9 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       }
       "lan" -> Socket().use{sock->
         sock.connect(InetSocketAddress(target.split(':')[1],target.substringAfterLast(':').toInt()),4500)
+        sock.soTimeout=450
+        val state=deviceState(sock)
+        if(state=="Paper out" || state=="Cover open" || state.startsWith("Offline"))throw PrinterBlocked(state)
         val out=sock.getOutputStream();job{out.write(it)};out.flush()
       }
       "bt" -> {
@@ -648,7 +690,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           }
         }finally{temp.delete()}
         promise.resolve(true)
-      }catch(e:RollMismatch){promise.reject("ROLL_WIDTH",e.message,e)}
+      }catch(e:PrinterBlocked){promise.reject("PRINTER_BLOCKED",e.message,e)}
+      catch(e:RollMismatch){promise.reject("ROLL_WIDTH",e.message,e)}
       catch(e:Exception){promise.reject("PRINT_FAILED","Check the physical ticket before retrying. Reconnect or select another printer.",e)}
     }}
     if(prefs.getBoolean("silent",false))run.run()

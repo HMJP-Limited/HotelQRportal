@@ -1,3 +1,4 @@
+import { stats } from './readiness';
 import { Alert } from './localized-alert';
 import {
   NativeModules,
@@ -11,7 +12,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.2.0';
+export const appVersion = '1.3.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -66,6 +67,11 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
                     PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
                   )),
                 printMs: client.history(outlet)[0]?.elapsedMs,
+                p95Ms: stats(client.history(outlet)).p95Ms,
+                routes: ['receipt', 'kitchen', 'bar'].flatMap((route) => {
+                  const check = client.printerHealth.get(client.printerKey(outlet, route));
+                  return check && Date.now() - check.checkedAt < 300000 ? [check] : [];
+                }),
                 waiting:
                   client.jobs(outlet).length +
                   client.records(outlet, 'receipt-queue:').length +

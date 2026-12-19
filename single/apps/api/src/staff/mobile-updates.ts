@@ -35,6 +35,20 @@ export const readiness = z
       .object({
         freeMB: z.number().int().min(0).max(10000000),
         notifications: z.boolean(),
+        routes: z
+          .array(
+            z
+              .object({
+                route: z.enum(['receipt', 'kitchen', 'bar']),
+                primary: z.enum(['online', 'check', 'system', 'unverified']),
+                backup: z.enum(['online', 'check', 'none', 'unverified']),
+                checkedAt: z.number().int().positive(),
+              })
+              .strict(),
+          )
+          .max(3)
+          .optional(),
+        p95Ms: z.number().int().min(0).max(86400000).optional(),
         printMs: z.number().int().min(0).max(86400000).optional(),
         waiting: z.number().int().min(0).max(100000),
         installation: z.enum(['idle', 'downloading', 'verified', 'failed', 'installed']),

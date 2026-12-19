@@ -311,7 +311,8 @@ export function Finance() {
     (r) =>
       !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
   );
-  const aggregate = wide && whole && tab === 'report';
+  const allowWhole = wide && ['report', 'expenses', 'budgets', 'recurring-expenses'].includes(tab);
+  const aggregate = allowWhole && whole;
   const root = '/admin/finance/',
     base = root + tab,
     scope = { propertyId: o.propertyId, outletId: o.id },
@@ -398,6 +399,14 @@ export function Finance() {
           : supplier
             ? ['name', ...['contactName', 'email', 'phone'].map((key) => ({ key, optional: true }))]
             : ['name', 'code', { key: 'description', optional: true }];
+    const propertyEntry = wide && !row && (expenses || recurring || budget);
+    if (propertyEntry)
+      specs.unshift({
+        key: 'level',
+        label: 'Scope',
+        options: ['outlet', 'property'],
+        initial: 'outlet',
+      });
     const fields = specs.map((i) => {
       const f = typeof i === 'string' ? { key: i } : i,
         v = row?.[f.key];
@@ -430,6 +439,10 @@ export function Finance() {
         path={base + (row ? '/' + row.id : '')}
         method={row ? 'PUT' : 'POST'}
         body={({ requestId: _id, ...v }) => {
+          const shared = propertyEntry && v.level === 'property';
+          delete v.level;
+          if (shared && expenses && v.paymentMethod === 'cash')
+            throw Error('Cash must use an outlet business day.');
           if (expenses)
             v.businessDayId =
               v.paymentMethod === 'cash'
@@ -444,7 +457,13 @@ export function Finance() {
             for (const f of fields)
               if (f.optional && v[f.key] === undefined && row[f.key] != null) v[f.key] = null;
           return {
-            ...(row ? {} : expenses || recurring || budget ? scope : { propertyId: o.propertyId }),
+            ...(row
+              ? {}
+              : expenses || recurring || budget
+                ? shared
+                  ? { propertyId: o.propertyId, outletId: null }
+                  : scope
+                : { propertyId: o.propertyId }),
             ...v,
           };
         }}
@@ -453,6 +472,13 @@ export function Finance() {
   }
   return (
     <>
+      {allowWhole && tab !== 'report' && (
+        <Tabs
+          value={whole ? 'all' : 'one'}
+          set={(v) => all(v === 'all')}
+          items={{ one: 'Current outlet', all: 'Whole property' }}
+        />
+      )}
       <Tabs
         value={tab}
         set={set}
@@ -665,6 +691,7 @@ export function Finance() {
 }
 export function Reports() {
   const { client, o } = useWork();
+  const [site, selectSite] = useState(o.id);
   const [filters, setFilters] = useState<Record<string, string>>({}),
     [selected, pick] = useState(''),
     [view, nameView] = useState(''),
@@ -689,8 +716,8 @@ export function Reports() {
   const { data: preview, status: loading } = useFeed(selected ? '/reports/runs/' + selected : '');
   const { data, status } = useFeed(
     valid
-      ? '/reports/my?limit=20&outletId=' +
-          o.id +
+      ? '/reports/my?limit=20' +
+          (site ? '&outletId=' + site : '') +
           '&search=' +
           encodeURIComponent(q) +
           Object.entries(filters)
@@ -704,6 +731,19 @@ export function Reports() {
   const inbox = useFeed('/reports/inbox');
   return (
     <>
+      <Choice
+        label="Report scope"
+        value={site}
+        items={[
+          { id: '', name: 'All permitted outlets' },
+          ...client.outlets.map((x) => ({ id: x.id, name: name(x) })),
+        ]}
+        set={(v) => {
+          page('');
+          pick('');
+          selectSite(v);
+        }}
+      />
       <Field
         label="Find a report"
         value={q}

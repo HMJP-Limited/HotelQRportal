@@ -126,6 +126,7 @@ export class Client {
       silent: boolean;
     }[];
   } | null;
+  readonly printerHealth = new Map<string, import('./readiness').Health>();
   printerKey(o: Outlet, route: string) {
     const row = this.profile?.routes.find((v) => v.outletId === o.id && v.route === route);
     return [
@@ -369,6 +370,23 @@ export class Client {
     return result;
   }
   async submit(o: Outlet, path: string, payload: any, method: string, id: string, title: string) {
+    // Persist before the request. A lost response must never enable a second debit.
+    const terminal = path.match(/^\/staff\/outlets\/([^/]+)\/equipment\/([^/]+)\/terminal$/);
+    if (terminal && terminal[1] === o.id) {
+      const ref = 'terminal:' + terminal[2];
+      if (this.read(o, ref)) throw Error('Check the original terminal transaction first.');
+      this.save(o, ref, Date.now());
+      this.onChange();
+      try {
+        return await this.api(path, payload, method, false, id);
+      } catch (err) {
+        if (err instanceof Failure && [400, 401, 403, 404, 422].includes(err.status))
+          this.save(o, ref);
+        throw err;
+      } finally {
+        this.onChange();
+      }
+    }
     const key = intentKey(path, payload);
     if (!key) return this.api(path, payload, method);
     const previous = this.read(o, key);
@@ -867,9 +885,11 @@ export class Client {
       log(
         e.code === 'CANCELLED'
           ? 'Cancelled'
-          : e.code === 'ROLL_WIDTH'
-            ? 'Width mismatch'
-            : 'Failed · check paper',
+          : e.code === 'PRINTER_BLOCKED'
+            ? 'Failed · ' + e.message
+            : e.code === 'ROLL_WIDTH'
+              ? 'Width mismatch'
+              : 'Failed · check paper',
         e.code === 'CANCELLED' ? 'cancelled' : 'failed',
       );
       throw e;

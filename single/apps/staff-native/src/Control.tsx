@@ -332,15 +332,45 @@ export function Control({ close }: { close: () => void }) {
 function Handover() {
   const { client, o, access } = useWork();
   const [done, check] = useState<string[]>([]);
-  const steps = [
-    'Review pending work',
-    'Check printed copies',
-    ...(access.has('cashier') ? ['Reconcile the till'] : []),
-    'Brief the next shift',
-  ];
+  const [opening, start] = useState(true);
+  const pending = outstanding(useWork()).count;
+  const steps = opening
+    ? [
+        'Verify outlet and staff identity',
+        'Check printer paper and test ticket',
+        'Check connection and alerts',
+        ...(access.has('cashier') ? ['Confirm opening float'] : []),
+      ]
+    : [
+        'Review pending work',
+        'Check printed copies',
+        ...(access.has('cashier') ? ['Reconcile the till'] : []),
+        'Brief the next shift',
+      ];
   return (
     <View style={s.card}>
-      <Text style={s.h}>Handover checklist</Text>
+      <View style={s.row}>
+        <Button
+          small
+          light={!opening}
+          title="Open shift"
+          onPress={() => {
+            start(true);
+            check([]);
+          }}
+        />
+        <Button
+          small
+          light={opening}
+          title="Handover"
+          onPress={() => {
+            start(false);
+            check([]);
+          }}
+        />
+      </View>
+      <Text style={s.h}>{opening ? 'Opening checklist' : 'Handover checklist'}</Text>
+      {pending > 0 && <Text style={s.small}>Resolve pending work before handover · {pending}</Text>}
       <Text style={s.small}>
         {name(o)} · {client.user.name} · {done.length}/{steps.length}
       </Text>
@@ -348,6 +378,7 @@ function Handover() {
         <Button
           key={v}
           title={(done.includes(v) ? '✓ ' : '') + v}
+          disabled={!opening && pending > 0 && v === steps[steps.length - 1]}
           light={!done.includes(v)}
           onPress={() => check(done.includes(v) ? done.filter((x) => x !== v) : [...done, v])}
         />

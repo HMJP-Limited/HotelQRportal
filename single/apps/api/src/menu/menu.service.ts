@@ -83,7 +83,13 @@ export class MenuService {
       )
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
       .map((item) => ({
-        ...(includeSku ? { sku: item.menuItem.sku } : {}),
+        ...(includeSku
+          ? {
+              sku: item.menuItem.sku,
+              kitchenStation: item.kitchenStation,
+              lowStock: (availableStock(item.menuItem, item) ?? Infinity) <= 5,
+            }
+          : {}),
         ...this.formatItem(
           item,
           resolvedLanguage,

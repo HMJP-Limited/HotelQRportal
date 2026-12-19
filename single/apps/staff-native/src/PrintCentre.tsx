@@ -1,3 +1,8 @@
+import { AppState } from 'react-native';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { stats, printerHealth, rollAdvice } from './readiness';
+import { Alert } from './locale';
 import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Text } from './locale';
@@ -96,55 +101,187 @@ export function StationTicket({ number, kind }: { number: string; kind: 'bot' | 
   );
 }
 
-function Diagnostics() {
-  const { access, client, o } = useWork();
-  const [details, set] = useState<Record<string, string>>({});
-  if (!printer) return null;
+function routesFor(access: ReturnType<typeof useWork>['access']) {
   const allowed = kinds(access);
   const routes: Route[] = [];
   if (allowed.includes('sales') || access.has('runner')) routes.push('receipt');
   if (allowed.includes('kot')) routes.push('kitchen');
   if (allowed.includes('bot')) routes.push('bar');
+  return routes;
+}
+type Probe = { primary: string; backup: string; ids: string; status: string; standby: string };
+export function usePrinterChecks() {
+  const { client, o, access } = useWork();
+  const routes = routesFor(access);
+  const key = JSON.stringify(routes.map((r) => client.printerKey(o, r)));
+  const [snapshot, save] = useState<{ key: string; data: Map<Route, Probe> }>();
+  const [tick, retry] = useState(0);
+  React.useEffect(() => {
+    if (!printer?.hardwareIds || !routes.length) return;
+    let alive = true,
+      busy = false;
+    async function check() {
+      if (!alive || busy || client.closed || AppState.currentState !== 'active') return;
+      busy = true;
+      const data = new Map<Route, Probe>();
+      try {
+        for (const route of routes) {
+          if (!alive || client.closed || AppState.currentState !== 'active') return;
+          const id = client.printerKey(o, route);
+          let result: Probe;
+          try {
+            const ids = await printer.hardwareIds(id);
+            const status = await printer.printerStatus(id);
+            const standby = await printer.checkBackup(id);
+            result = { ...ids, status, standby };
+          } catch {
+            result = {
+              primary: '',
+              backup: '',
+              ids: '',
+              status: 'Check connection',
+              standby: 'Unknown',
+            };
+          }
+          if (!alive) return;
+          client.printerHealth.set(id, printerHealth(route, result.status, result.standby));
+          data.set(route, result);
+          save({ key, data: new Map(data) });
+        }
+      } finally {
+        busy = false;
+      }
+    }
+    void check();
+    const timer = setInterval(check, 90000);
+    const wake = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void check();
+    });
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      wake.remove();
+    };
+  }, [key, tick, client]);
+  const data = snapshot?.key === key ? snapshot.data : new Map<Route, Probe>();
+  return {
+    routes,
+    data,
+    refresh: () => retry((v) => v + 1),
+    warning: routes.some((route) => {
+      const h = client.printerHealth.get(client.printerKey(o, route));
+      return h?.primary === 'check' || h?.backup === 'check';
+    }),
+  };
+}
+function Diagnostics({ policy }: { policy: any }) {
+  const { client, o } = useWork();
+  const { routes, data, refresh } = usePrinterChecks();
+  const metrics = stats(client.history(o));
+  const [confirmed, mark] = useState<Record<string, boolean>>({});
+  if (!printer) return null;
   return (
     <>
       <Text style={s.h}>{outletName(o)}</Text>
       <Text style={s.small}>
-        Choose a route, set paper width, then print a test ticket. Check both edges before enabling
-        silent printing.
+        1 · Configure a route and roll. 2 · Check both printers. 3 · Print a test ticket and inspect
+        both edges before enabling silent printing.
       </Text>
-      {routes.map((route) => (
-        <View key={route} style={s.card}>
-          <Text style={s.h}>
-            {pretty(route)} printer{' '}
-            {client.profile?.routes.some((r) => r.outletId === o.id && r.route === route)
-              ? '· QR Admin'
-              : ''}
-          </Text>
-          <Text style={s.small}>
-            {details[route] || 'Choose a printer, match the roll size and send a test ticket.'}
-          </Text>
-          <View style={s.row}>
-            <Button
-              small
-              light
-              title="Configure"
-              onPress={() => {
-                set({});
-                printer.settingsFor(client.printerKey(o, route));
-              }}
-            />
-            <Button
-              small
-              light
-              title="Check connection"
-              onPress={async () => {
-                const result = await printer.printerStatus(client.printerKey(o, route));
-                set((prev) => ({ ...prev, [route]: result }));
-              }}
-            />
+      {routes.map((route) => {
+        const id = client.printerKey(o, route);
+        const check = data.get(route);
+        const paper =
+          policy?.documents?.find(
+            (p: any) =>
+              p.kind === (route === 'bar' ? 'bot' : route === 'kitchen' ? 'kot' : 'sales'),
+          )?.paper ||
+          policy?.paper ||
+          '';
+        const fingerprint = JSON.stringify([id, check, paper]);
+        return (
+          <View style={s.card} key={route}>
+            <Text style={s.h}>
+              {pretty(route)} printer
+              {client.profile?.routes.some((r) => r.outletId === o.id && r.route === route)
+                ? ' · QR Admin'
+                : ''}
+            </Text>
+            <Text style={s.text}>{check?.status ?? 'Checking printer…'}</Text>
+            <View style={s.row}>
+              <Button
+                small
+                light
+                title="Configure"
+                onPress={() => {
+                  mark({});
+                  printer.settingsFor(id);
+                }}
+              />
+              <Button small light title="Check connection" onPress={refresh} />
+            </View>
+            {!!check && (
+              <>
+                <Text style={s.small}>Primary · {check.primary || 'Android system'}</Text>
+                <Text style={s.small}>
+                  Backup · {check.backup} {check.standby}
+                </Text>
+                {!!check.ids && (
+                  <Text selectable style={s.small}>
+                    Device IDs · {check.ids}
+                  </Text>
+                )}
+                {!!paper && (
+                  <Text style={s.small}>
+                    Hotel · {paper} {rollAdvice(check.status, paper)}
+                  </Text>
+                )}
+                {!!check.primary &&
+                  printerHealth(route, check.status, check.standby).primary !== 'check' && (
+                    <Button
+                      small
+                      light={!confirmed[fingerprint]}
+                      title={
+                        confirmed[fingerprint]
+                          ? '✓ Test checked this session'
+                          : 'I checked a test ticket'
+                      }
+                      onPress={() => mark((v) => ({ ...v, [fingerprint]: !v[fingerprint] }))}
+                    />
+                  )}
+              </>
+            )}
           </View>
-        </View>
-      ))}
+        );
+      })}
+      <Text style={s.h}>Print diagnostics</Text>
+      <Text style={s.small}>
+        {metrics.samples} timed jobs · Median {metrics.medianMs ?? '—'} ms · P95{' '}
+        {metrics.p95Ms ?? '—'} ms · {metrics.unresolved} to review
+      </Text>
+      <Button
+        light
+        title="Share anonymous diagnostics"
+        onPress={async () => {
+          try {
+            const file = new File(Paths.cache, 'print-health.json');
+            file.write(
+              JSON.stringify(
+                {
+                  metrics,
+                  routes: routes
+                    .map((r) => client.printerHealth.get(client.printerKey(o, r)))
+                    .filter(Boolean),
+                },
+                null,
+                2,
+              ),
+            );
+            await Sharing.shareAsync(file.uri, { mimeType: 'application/json' });
+          } catch {
+            Alert.alert('Sharing unavailable');
+          }
+        }}
+      />
     </>
   );
 }
@@ -229,7 +366,7 @@ function Records({ available }: { available: Extra[] }) {
     </>
   );
 }
-function Centre({ initial, close }: { initial: string; close: () => void }) {
+export function Centre({ initial, close }: { initial: string; close: () => void }) {
   const { client, o, access, online } = useWork();
   const allowed = kinds(access);
   const policy = useFeed('/staff/mobile/printing/' + o.id, 30000);
@@ -239,7 +376,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
     .filter((k) =>
       ['room', 'dispatch', 'receive', 'transfer', 'count', 'waste'].includes(k),
     ) as Extra[];
-  const [kind, pick] = useState<Kind>(allowed[0]!);
+  const [kind, pick] = useState<Kind>(allowed[0] ?? 'sales');
   const [paper, size] = useState('default'),
     [ref, enter] = useState(initial),
     [preview, show] = useState(''),
@@ -453,7 +590,7 @@ function Centre({ initial, close }: { initial: string; close: () => void }) {
           ))}
         </>
       ) : (
-        <Diagnostics />
+        <Diagnostics policy={policy.data} />
       )}
       {!!preview && <Preview uri={preview} close={() => show('')} />}
     </Sheet>

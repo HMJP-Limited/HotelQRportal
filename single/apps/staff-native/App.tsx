@@ -1,3 +1,5 @@
+import { Centre } from './src/PrintCentre';
+import { Guide } from './src/Guide';
 import { Text, Pressable, Alert } from './src/locale';
 import { tint, surface, night } from './src/theme';
 import { Control } from './src/Control';
@@ -200,6 +202,7 @@ function Portal({ client: c }: { client: Client }) {
       () => navigation(scope(c.user, c.outlets[0]!), c.profile?.start || saved).initial,
     ),
     [modal, open] = useState(''),
+    [full, fullscreen] = useState(false),
     [tick, inc] = useState(0),
     [, rerender] = useState(0);
   const dirty = useRef(false),
@@ -374,6 +377,8 @@ function Portal({ client: c }: { client: Client }) {
       };
       const to = routes[key];
       if (to && access.pages.some((p) => p.to === to)) go(to);
+      if (key === 1) open('guide');
+      if (key === 11) fullscreen((v) => !v);
       if (key === 10) go('/more');
       if (key === 8 && path === '/assisted-orders') basket.open?.();
       if ((key === 7 || key === 9) && access.pages.some((p) => p.to === '/assisted-orders'))
@@ -442,6 +447,8 @@ function Portal({ client: c }: { client: Client }) {
           }
         }}
       >
+        <StatusBar hidden={full && !locked} />
+        {full && <Button small light title="Exit full screen" onPress={() => fullscreen(false)} />}
         <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
         {remaining > 0 && !locked && (
           <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
@@ -554,6 +561,8 @@ function Portal({ client: c }: { client: Client }) {
           </View>
         </View>
       </View>
+      {modal === 'printers' && !locked && <Centre initial="" close={() => open('')} />}
+      {modal === 'guide' && !locked && <Guide close={() => open('')} />}
       {modal === 'sync' && !locked && <Control close={() => open('')} />}
       {scanAllowed && ['history', 'arrivals'].includes(modal) && !locked && (
         <Sheet title={modal === 'history' ? 'My orders' : 'Incoming'} close={() => open('')}>

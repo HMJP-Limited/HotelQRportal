@@ -39,9 +39,20 @@ export function OutletInbox({ switchTo }: { switchTo: (id: string) => void }) {
         }
       }
     }
-    void load();
+    let busy = false;
+    const run = () => {
+      if (!busy) {
+        busy = true;
+        void load().finally(() => {
+          busy = false;
+        });
+      }
+    };
+    run();
+    const timer = setInterval(run, 20000);
     return () => {
       stopped = true;
+      clearInterval(timer);
     };
   }, [signature, online, all, client]);
   async function request() {

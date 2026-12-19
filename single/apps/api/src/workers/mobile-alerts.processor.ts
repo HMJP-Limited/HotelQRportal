@@ -18,7 +18,8 @@ export async function escalate(
   // A device can change operators. Bind every delivery to its current live session and assignment.
   const destinations = await db.$queryRaw<Destination[]>`
    SELECT DISTINCT ON(d.id,q."outletId") d.id,q."outletId",s."userId",s."mobilePushToken" AS token
-   FROM (SELECT DISTINCT "outletId","propertyId" FROM mobile_supervisor_due WHERE "startedAt">now()-interval '1 day') q
+   FROM (SELECT DISTINCT "outletId","propertyId" FROM mobile_supervisor_due WHERE "startedAt">now()-interval '1 day'
+    UNION SELECT "targetId","propertyId" FROM audit_logs WHERE action='mobile.help' AND "createdAt">now()-interval '30 minutes') q
    JOIN properties p ON p.id=q."propertyId"
    JOIN staff_devices d ON d."propertyId"=p.id AND d.status<>'blocked'
     AND (d.terminal->>'outletId' IS NULL OR d.terminal->>'outletId' IN ('',q."outletId"))
@@ -50,7 +51,21 @@ export async function escalate(
       SET attempts=a.attempts+1,"retryAt"=now()+interval '3 minutes'
       WHERE NOT a.delivered AND a."retryAt"<=now() AND a.attempts<5
       RETURNING "orderId",kind,"startedAt"`;
-    if (!claimed.length) continue;
+    // One follow-up per unanswered request and current supervisor device.
+    // Use a time bucket to bound retries if delivery fails. No guest or token data is stored.
+    const reminders = await db.$queryRaw<{ reason: string }[]>`
+      INSERT INTO audit_logs (id,"actorType","actorId","propertyId",action,"targetId","targetType",reason)
+      SELECT concat('remind-',a.id,'-',${id}::text,'-',${userId}::text,'-',floor(extract(epoch from (now()-a."createdAt"))/300)),
+       'system',${userId},a."propertyId",'mobile.help.reminder',${id},'device',a.id
+      FROM audit_logs a JOIN outlets o ON o.id=a."targetId" AND o."propertyId"=a."propertyId"
+      LEFT JOIN mobile_supervisor_settings m ON m."outletId"=o.id
+      WHERE a.action='mobile.help' AND a."actorId"<>${userId} AND a."targetId"=${outletId}
+       AND a."createdAt">now()-interval '30 minutes' AND coalesce(m.minutes,5)>0
+       AND a."createdAt"<=now()-make_interval(mins=>coalesce(m.minutes,5))
+       AND NOT EXISTS(SELECT 1 FROM audit_logs b WHERE b.reason=a.id AND
+         (b.action='mobile.help.ack' OR (b.action='mobile.help.reminded' AND b."actorId"=${userId} AND b."targetId"=${id})))
+      ON CONFLICT DO NOTHING RETURNING reason`;
+    if (!claimed.length && !reminders.length) continue;
     try {
       const result = await provider.send(token.slice(token.indexOf(':') + 1), {
         event: 'supervisor',
@@ -63,6 +78,17 @@ export async function escalate(
         });
         continue;
       }
+      if (reminders.length)
+        await db.auditLog.createMany({
+          data: reminders.map(({ reason }) => ({
+            actorType: 'system',
+            actorId: userId,
+            action: 'mobile.help.reminded',
+            targetType: 'device',
+            targetId: id,
+            reason,
+          })),
+        });
       await db.$executeRaw`UPDATE mobile_supervisor_alerts a SET delivered=true
         FROM jsonb_to_recordset(${JSON.stringify(claimed)}::jsonb) AS b("orderId" text, kind text, "startedAt" timestamp)
         WHERE a."deviceId"=${id} AND a."userId"=${userId} AND a."orderId"=b."orderId"

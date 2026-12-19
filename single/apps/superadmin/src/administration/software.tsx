@@ -603,6 +603,8 @@ type MobileFleet = {
       freeMB: number;
       notifications: boolean;
       printMs?: number;
+      p95Ms?: number;
+      routes?: { route: string; primary: string; backup: string; checkedAt: number }[];
       waiting: number;
       installation: string;
     } | null;
@@ -722,18 +724,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 13 · 1.2.0 (13). Sync pending orders and close the till before
+            Native app · Pilot 14 · 1.3.0 (14). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot13-1.2.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot13-1.2.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -969,6 +971,13 @@ function MobileUpdates({
                     <small>
                       Notifications {d.health.notifications ? 'allowed' : 'off'} · Last print{' '}
                       {d.health.printMs == null ? '—' : d.health.printMs + ' ms'}
+                      {d.health.p95Ms != null && <> · P95 {d.health.p95Ms} ms</>}
+                      {d.health.routes?.map((r) => (
+                        <span style={{ display: 'block' }} key={r.route}>
+                          {r.route} · {r.primary} · Backup {r.backup} ·{' '}
+                          {new Date(r.checkedAt).toLocaleString()}
+                        </span>
+                      ))}
                     </small>
                   </>
                 )}

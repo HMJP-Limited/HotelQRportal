@@ -123,6 +123,22 @@ it('routes outstanding work to active supervisors only and retries failed device
     expect((await inbox.review(o, actor)).counts.map((v) => v.kind)).toEqual(['placed', 'ready']);
     await db.order.update({ where: { id: ids[0] }, data: { status: 'accepted' } });
     expect((await inbox.review(o, actor)).counts.map((v) => v.kind)).toEqual(['ready']);
+    const data = {
+      actorType: 'staff',
+      actorId: 'requester',
+      propertyId,
+      action: 'mobile.help',
+      targetId: o,
+      createdAt: new Date(Date.now() - 180000),
+    };
+    await db.auditLog.create({ data });
+    await Promise.all([escalate(db, sender), escalate(db, sender)]);
+    await escalate(db, sender);
+    expect(sender.send).toHaveBeenCalledTimes(5);
+    const second = await db.auditLog.create({ data });
+    await db.auditLog.create({ data: { ...data, action: 'mobile.help.ack', reason: second.id } });
+    await escalate(db, sender);
+    expect(sender.send).toHaveBeenCalledTimes(5);
     expect(await inbox.configure(o, actor, { minutes: 0 })).toEqual({ minutes: 0, counts: [] });
   } finally {
     await db.order.deleteMany({ where: { propertyId } });

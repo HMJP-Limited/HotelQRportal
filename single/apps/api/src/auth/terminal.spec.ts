@@ -85,3 +85,20 @@ it('accepts versioned hotel APK links only in the download directory', () => {
   ])
     expect(releaseSchema.safeParse({ ...release, url: wrong }).success).toBe(false);
 });
+
+it('requires Pilot 14 for managed local hardware and keeps backups LAN-only', () => {
+  for (const address of ['bt:01:23:45:67:89:AB', 'usb:123:456', 'sunmi']) {
+    const terminal = { ...profile, routes: [{ ...route, address }] };
+    expect(androidProfile({ ...tablet, terminal }, [assigned], '1.3.0')?.routes[0]?.address).toBe(
+      address,
+    );
+    expect(() => androidProfile({ ...tablet, terminal }, [assigned], '1.2.0')).toThrow();
+    expect(
+      androidPolicy.safeParse({ ...profile, routes: [{ ...route, backup: address }] }).success,
+    ).toBe(false);
+  }
+  for (const address of ['usb:123:65536', 'usb:0:999', 'bt:printer', 'localhost:9100', 'sunmi|bad'])
+    expect(androidPolicy.safeParse({ ...profile, routes: [{ ...route, address }] }).success).toBe(
+      false,
+    );
+});

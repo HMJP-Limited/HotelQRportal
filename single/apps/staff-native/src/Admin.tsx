@@ -634,6 +634,7 @@ function Catalogue({ path }: { path: string }) {
   const [filter, choose] = useState<string>(saved.filter ?? 'all');
   const [q, search] = useState(''),
     [limit, more] = useState<number>(saved.limit ?? 20),
+    [page, move] = useState(0),
     [layout, view] = useState<string>(saved.layout ?? 'grid'),
     [id, pick] = useState('');
   React.useEffect(
@@ -663,12 +664,32 @@ function Catalogue({ path }: { path: string }) {
               : !r.imageUrl)) &&
       [r.sku, productName(r), name(r.category)].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
+  React.useEffect(() => move(0), [q, category, assignedTo, group, filter, sort, limit, o.id]);
+  const pages = Math.max(1, Math.ceil(rows.length / limit)),
+    current = Math.min(page, pages - 1);
+
+  const pager = pages > 1 && (
+    <View style={s.row}>
+      <Button small light title="Previous" disabled={!current} onPress={() => move(current - 1)} />
+      <Text style={s.text}>
+        {current + 1} / {pages}
+      </Text>
+      <Button
+        small
+        light
+        title="Next"
+        disabled={current + 1 >= pages}
+        onPress={() => move(current + 1)}
+      />
+    </View>
+  );
   if (sort !== 'recent')
     rows.sort((a: any, b: any) =>
       sort === 'price'
         ? (a.basePriceMinor ?? 0) - (b.basePriceMinor ?? 0)
         : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
     );
+  const visible = rows.slice(current * limit, (current + 1) * limit);
   const item = data?.find((r: any) => r.id === id);
   const binding = byId.get(id);
   const [history, show] = useState('');
@@ -960,8 +981,9 @@ function Catalogue({ path }: { path: string }) {
           <Tabs
             value={String(limit)}
             set={(v) => more(Number(v))}
-            items={{ '20': '20', '50': '50', '100': '100', '1000000': 'All' }}
+            items={{ '10': '10', '20': '20', '50': '50', '100': '100', '1000000': 'All' }}
           />
+          {pager}
           <ExportList rows={rows} byId={byId} />
           {layout === 'table' ? (
             <View style={s.card}>
@@ -969,7 +991,7 @@ function Catalogue({ path }: { path: string }) {
                 <Text style={[s.cap, s.fill]}>Product</Text>
                 <Text style={s.cap}>Outlet price</Text>
               </View>
-              {rows.slice(0, limit).map((r: any) => (
+              {visible.map((r: any) => (
                 <View key={r.id} style={s.row}>
                   <View style={s.fill}>
                     <Text style={s.text}>{productName(r)}</Text>
@@ -992,7 +1014,7 @@ function Catalogue({ path }: { path: string }) {
             </View>
           ) : (
             <View style={[s.row, { alignItems: 'stretch', justifyContent: 'space-between' }]}>
-              {rows.slice(0, limit).map((r: any) => {
+              {visible.map((r: any) => {
                 const b = byId.get(r.id);
                 return (
                   <View
@@ -1022,12 +1044,7 @@ function Catalogue({ path }: { path: string }) {
               })}
             </View>
           )}
-          {limit < rows.length && (
-            <View style={s.row}>
-              <Button title="Show more" onPress={() => more(limit + 20)} />
-              <Button light title="All" onPress={() => more(rows.length)} />
-            </View>
-          )}
+          {pager}
         </>
       )}
     </>

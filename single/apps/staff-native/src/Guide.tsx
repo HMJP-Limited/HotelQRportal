@@ -122,6 +122,21 @@ export function Practice() {
   );
 }
 function Training({ close }: { close: () => void }) {
+  const [drill, challenge] = useState(0),
+    [result, answer] = useState('');
+  const drills = [
+    [
+      'The printer stopped halfway through a receipt.',
+      'Check paper and use a marked copy',
+      'Send a new original',
+    ],
+    ['The payment terminal timed out.', 'Verify the existing transaction', 'Send the amount again'],
+    [
+      'The connection dropped after saving a cash order.',
+      'Check Sync centre after reconnecting',
+      'Place the order again',
+    ],
+  ];
   const [sample, select] = useState('Restaurant');
   const [step, go] = useState(0),
     [table, choose] = useState('Table 1'),
@@ -278,6 +293,34 @@ function Training({ close }: { close: () => void }) {
         }}
       />
       {step > 0 && step < 3 && <Button light title="Back" onPress={() => go(step - 1)} />}
+      <View style={s.card}>
+        <Text style={s.h}>
+          Recovery practice · {drill + 1}/{drills.length}
+        </Text>
+        <Text style={s.text}>{drills[drill]![0]}</Text>
+        {[1, 2]
+          .map((n) => (drill % 2 ? 3 - n : n))
+          .map((n) => (
+            <Button
+              small
+              light
+              key={n}
+              title={drills[drill]![n]!}
+              onPress={() => answer(n === 1 ? 'Correct' : 'Try again · avoid a duplicate')}
+            />
+          ))}
+        {!!result && <Text style={s.text}>{result}</Text>}
+        {result === 'Correct' && (
+          <Button
+            small
+            title="Next"
+            onPress={() => {
+              challenge((drill + 1) % drills.length);
+              answer('');
+            }}
+          />
+        )}
+      </View>
       <Button small light title="Exit practice" onPress={close} />
     </Sheet>
   );
