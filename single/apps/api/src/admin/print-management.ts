@@ -1,3 +1,4 @@
+import { issuePdf } from '../printer/snapshot.js';
 import sharp from 'sharp';
 import {
   Body,
@@ -405,6 +406,7 @@ export async function renderRecord(
     style = profile(await profiles(db, id), kind),
     rows: SheetRow[] = [];
   let title: string;
+  let site = outletId;
   if (stock.includes(kind)) {
     const r = await db.stockMovement.findFirst({
       where: {
@@ -416,6 +418,7 @@ export async function renderRecord(
       include: { balance: { include: { menuItem: { select: { baseNameI18n: true } } } } },
     });
     if (!r) throw new NotFoundException();
+    site = r.balance.locationKey;
     const places = await db.outlet.findMany({
       where: { propertyId: id },
       select: { id: true, nameI18n: true },
@@ -467,6 +470,7 @@ export async function renderRecord(
       },
     });
     if (!o) throw new NotFoundException();
+    site = o.outletId;
     title = o.number;
     rows.push(
       ['Outlet', label(o.outlet.nameI18n)],
@@ -493,9 +497,13 @@ export async function renderRecord(
     }
     if (o.notes) rows.push(['Instructions', o.notes]);
   } else throw new NotFoundException();
+  const content = rows.slice();
   if (style.staff) rows.push(['Prepared by', actor.name.toUpperCase()]);
   rows.push(['Received by', '____________', 'total']);
   const bytes = await sheet(head, kind, style, title, rows);
-  await recordDocument(db, id, actor.id, kind, title);
-  return pdf(reply, await copies(bytes, print ? style.copies : 1), kind);
+  const issued = print
+    ? await issuePdf(reply, bytes, db, actor.id, id, site ?? 'property', kind, ref, content)
+    : bytes;
+  await recordDocument(db, id, actor.id, kind, title, issued !== bytes);
+  return pdf(reply, await copies(issued, print ? style.copies : 1), kind);
 }

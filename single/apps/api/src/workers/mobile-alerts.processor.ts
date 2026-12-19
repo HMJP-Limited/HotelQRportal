@@ -48,8 +48,8 @@ export async function escalate(
        r."orderId"=mobile_supervisor_due."orderId" AND r."seenAt">=mobile_supervisor_due."startedAt")
       ORDER BY "orderId",kind
       ON CONFLICT ("orderId",kind,"startedAt","deviceId","userId") DO UPDATE
-      SET attempts=a.attempts+1,"retryAt"=now()+interval '3 minutes'
-      WHERE NOT a.delivered AND a."retryAt"<=now() AND a.attempts<5
+      SET attempts=a.attempts+1,delivered=false,"retryAt"=now()+interval '3 minutes'
+      WHERE a."retryAt"<=now() AND a.attempts<5 AND (NOT a.delivered OR a.attempts<3)
       RETURNING "orderId",kind,"startedAt"`;
     // One follow-up per unanswered request and current supervisor device.
     // Use a time bucket to bound retries if delivery fails. No guest or token data is stored.
@@ -89,7 +89,7 @@ export async function escalate(
             reason,
           })),
         });
-      await db.$executeRaw`UPDATE mobile_supervisor_alerts a SET delivered=true
+      await db.$executeRaw`UPDATE mobile_supervisor_alerts a SET delivered=true,"retryAt"=now()+interval '10 minutes'
         FROM jsonb_to_recordset(${JSON.stringify(claimed)}::jsonb) AS b("orderId" text, kind text, "startedAt" timestamp)
         WHERE a."deviceId"=${id} AND a."userId"=${userId} AND a."orderId"=b."orderId"
           AND a.kind=b.kind AND a."startedAt"=b."startedAt"`;

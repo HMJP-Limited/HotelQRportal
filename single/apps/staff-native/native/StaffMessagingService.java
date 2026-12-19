@@ -26,6 +26,10 @@ public final class StaffMessagingService extends FirebaseMessagingService {
         } catch (IllegalArgumentException ex) {
             return;
         }
+        if (event.matches("probe-[0-9a-f-]{36}")) {
+            post(this, event, outlet, "Firebase test", "Tap to acknowledge this test on your station.");
+            return;
+        }
         String title;
         switch (event) {
             case "placed": title = "New order"; break;
@@ -72,7 +76,7 @@ public final class StaffMessagingService extends FirebaseMessagingService {
         PendingIntent open = PendingIntent.getActivity(ctx, id, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = android.os.Build.VERSION.SDK_INT >= 26
-            ? new Notification.Builder(ctx, kind)
+            ? new Notification.Builder(ctx, kind.startsWith("probe-") ? "placed" : kind)
             : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
         manager.notify(id, builder.setSmallIcon(R.drawable.staff_alert)
             .setContentTitle(tr(ctx, title)).setContentText(tr(ctx, body))

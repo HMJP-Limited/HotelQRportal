@@ -823,7 +823,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
     ...(site.hotel ? [{ id: 'hotel', name: 'Whole property' }] : []),
     ...(site.archive.length ? [{ id: 'archive', name: 'Closed shifts and days' }] : []),
   ];
-  const generate = async () => {
+  const loadSummary = async (issue?: string) => {
     if (
       dated &&
       (!dateRange(start, end) ||
@@ -834,7 +834,9 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
     wait(true);
     try {
       const r = await client.api(
-        '/staff/pos-summary?print=1&site=' +
+        '/staff/pos-summary?print=1' +
+          (issue ? '&issue=' + issue : '') +
+          '&site=' +
           o.id +
           '&mode=' +
           mode +
@@ -844,12 +846,15 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
               ? '&id=' + encodeURIComponent(id)
               : ''),
       );
-      set(r);
+      if (!issue) set(r);
+      return r;
     } finally {
       wait(false);
     }
   };
+  const generate = () => loadSummary();
   const exportFile = async (r: Report, format: 'pdf' | 'xlsx' | 'print' | 'preview') => {
+    if (format !== 'preview') r = await loadSummary(format);
     const uri =
       format === 'xlsx'
         ? dataUrl(await sheet(r), 'xlsx')
@@ -871,6 +876,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
           uri,
           sheets.includes(r.paper),
           r.zone,
+          r.marked,
         ),
       );
     else await client.output(uri, true, format);

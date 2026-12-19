@@ -497,11 +497,25 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
               <Button
                 small
                 light
-                title="Send test alert"
+                title="Local sound test"
                 onPress={async () => {
                   if (!(await notifications.permission(true)))
                     throw Error('Enable Android notifications first.');
                   notifications.local(event, o.id, 'Sound check', 'Test alert · ' + event);
+                }}
+              />
+              <Button
+                small
+                light
+                title="Send Firebase test"
+                onPress={async () => {
+                  if (!(await notifications.permission(true)))
+                    throw Error('Enable Android notifications first.');
+                  await client.api('/staff/mobile/station/' + o.id, { type: 'test' });
+                  Alert.alert(
+                    'Accepted by Firebase',
+                    'Tap the test notification to acknowledge delivery.',
+                  );
                 }}
               />
               <Button

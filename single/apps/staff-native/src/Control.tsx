@@ -1,3 +1,5 @@
+import { Station, station } from './Station';
+import { recoveryHint } from './release';
 import { cashButtons, queueAge } from './release';
 import { Field } from './ui';
 import { File, Paths } from 'expo-file-system';
@@ -120,10 +122,12 @@ export function Control({ close }: { close: () => void }) {
           devices: 'Equipment',
           shift: 'Shift readiness',
           incidents: 'Incidents',
+          team: 'Team tasks',
         }}
         value={tab}
         set={set}
       />
+      {tab === 'team' && <Station key={o.id} />}
       {tab === 'incidents' && (
         <View style={s.card}>
           <Text style={s.h}>Station incidents</Text>
@@ -241,6 +245,7 @@ export function Control({ close }: { close: () => void }) {
                 }}
               />
               <Text style={s.small}>{j.problem || 'Waiting for connection'}</Text>
+              {j.problem && <Text style={s.small}>{recoveryHint(j.problem)}</Text>}
               <Button
                 disabled={!online || j.expired || client.profile?.cash === false}
                 title="Retry original order"
@@ -638,7 +643,7 @@ export function Control({ close }: { close: () => void }) {
   );
 }
 function Handover() {
-  const { client, o, access } = useWork();
+  const { client, o, access, online } = useWork();
   const [done, check] = useState<string[]>([]);
   const [opening, start] = useState(true);
   const pending = outstanding(useWork()).count;
@@ -698,8 +703,9 @@ function Handover() {
       <Button
         small
         title="Record completion"
-        disabled={done.length !== steps.length || (!opening && pending > 0)}
-        onPress={() => {
+        disabled={!online || done.length !== steps.length || (!opening && pending > 0)}
+        onPress={async () => {
+          await client.api(station(o.id), { type: 'checklist', steps: done, opening });
           const at = Date.now();
           client.save(o, key, { at, done });
           confirm(at);
@@ -711,7 +717,7 @@ function Handover() {
           Last confirmed · {new Date(last.at).toLocaleString(formats())}
         </Text>
       )}
-      <Text style={s.small}>Personal checklist only. Close your shift separately.</Text>
+      <Text style={s.small}>Recorded for your supervisor. Close your shift separately.</Text>
     </View>
   );
 }

@@ -7,6 +7,7 @@ export type Report = {
   preparedBy?: string;
   id?: string;
   kind: 'X' | 'Z';
+  marked?: boolean;
   scope: string;
   property: string;
   outlet: string;
@@ -83,6 +84,7 @@ export function period(r: Report) {
 }
 export function heading(r: Report) {
   return (
+    (r.marked ? 'REPRINT ' : '') +
     (r.kind === 'Z' ? 'Z · Final' : 'X · Interim') +
     ' · ' +
     ({
@@ -317,7 +319,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   center(title, titleSize, true);
   y += 4;
   const ref = heading(r).split(' · ').slice(2).join(' · ');
-  const badge = r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
+  const badge = r.marked ? 'REPRINT · ' + r.kind : r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
   const bw = measure(badge, small, true) + 13,
     rw = measure(clean(ref), small, true);
   const grouped = !['signature', 'ledger'].includes(design);
@@ -521,7 +523,12 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     const end = used[i]!;
     if (used.length > 1)
       text(
-        (r.kind === 'Z' ? 'Final' : 'Interim') + ' · ' + (i + 1) + ' / ' + used.length,
+        (r.marked ? 'REPRINT ' : '') +
+          (r.kind === 'Z' ? 'Final' : 'Interim') +
+          ' · ' +
+          (i + 1) +
+          ' / ' +
+          used.length,
         width / 2,
         end + 3,
         small,

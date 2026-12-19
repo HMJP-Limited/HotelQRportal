@@ -100,6 +100,7 @@ export function SummaryDialog({
     setBusy(true);
     note('');
     try {
+      const r = await api<Report>(path + '?' + params + '&issue=' + format);
       const bytes =
         format === 'xlsx'
           ? await sheet(r)

@@ -59,3 +59,13 @@ export function reminderPriority(
     (entry.type === 'payment' ? interval : entry.type === 'ready' ? interval / 2 : 0)
   );
 }
+
+export function recoveryHint(problem: string) {
+  if (/shift|business day|till/i.test(problem))
+    return 'Check the original shift with a supervisor before retrying.';
+  if (/stock|quantity|sold out|availability/i.test(problem))
+    return 'Check stock and confirm substitutions with the guest.';
+  if (/price|amount|total|rate/i.test(problem))
+    return 'Review current prices and confirm the revised total with the guest.';
+  return 'Look up the original reference before retrying. Do not collect another payment.';
+}

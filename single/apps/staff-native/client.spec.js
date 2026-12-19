@@ -599,3 +599,50 @@ it('keeps preview free, reserves shared PDFs and cancels repeated exports withou
   expect(c.copyReason).toHaveBeenCalledOnce();
   expect(c.output).toHaveBeenCalledOnce();
 });
+it('preserves both routes when simultaneous jobs finish out of order', async () => {
+  const c = client('dual', 'cashier');
+  c.outlets = [o];
+  c.api = vi.fn().mockResolvedValue({});
+  let release;
+  c.output = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          release = r;
+        }),
+    )
+    .mockResolvedValue('Sent to printer');
+  const job = (id) => ({
+    id,
+    ref: id,
+    orderId: id,
+    kind: 'sales',
+    route: 'receipt',
+    state: 'pending',
+    at: Date.now(),
+  });
+  const a = c.dispatchPrint(o, job('left'), 'pdf', false, 'receipt', false);
+  await c.dispatchPrint(o, job('right'), 'pdf', false, 'receipt', false);
+  release('Sent to printer');
+  await a;
+  expect(
+    c
+      .history(o)
+      .map((j) => j.id)
+      .sort(),
+  ).toEqual(['left', 'right']);
+});
+it('audits a share as an open dialog without claiming a paper print', async () => {
+  const c = client('shared', 'cashier');
+  c.outlets = [o];
+  c.api = vi.fn().mockResolvedValue({ repeat: false });
+  c.output = vi.fn().mockResolvedValue('Share dialog opened');
+  c.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: 'sale-21' });
+  await c.issue(o, 'sale-21', 'sales', 'share');
+  expect(c.api).toHaveBeenCalledWith(
+    expect.stringMatching(/\/result$/),
+    expect.objectContaining({ route: 'share', outcome: 'share_opened' }),
+  );
+  expect(c.records(o, 'review-print:')).toHaveLength(0);
+});

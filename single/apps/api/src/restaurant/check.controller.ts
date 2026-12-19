@@ -1,3 +1,4 @@
+import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
 import { combined } from '../printer/bill.js';
@@ -170,7 +171,25 @@ export class CheckController {
       c.rounds,
       actor.name,
     );
-    await recordDocument(this.db, propertyId, actor.id, 'combined', c.rounds[0]!.number);
+    const issued = await issuePdf(
+      reply,
+      bytes,
+      this.db,
+      actor.id,
+      propertyId,
+      outletId,
+      'combined',
+      id,
+      c.rounds,
+    );
+    await recordDocument(
+      this.db,
+      propertyId,
+      actor.id,
+      'combined',
+      c.rounds[0]!.number,
+      issued !== bytes,
+    );
     return reply
       .header('Cache-Control', 'private, no-store')
       .header(
@@ -178,7 +197,7 @@ export class CheckController {
         'inline; filename="combined-' + (style.paper ?? head.paper) + '.pdf"',
       )
       .type('application/pdf')
-      .send(Buffer.from(await copies(bytes, style.copies)));
+      .send(Buffer.from(await copies(issued, style.copies)));
   }
   @Post()
   async open(

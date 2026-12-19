@@ -43,6 +43,25 @@ export function MobileSessions({
     refetchInterval: 30000,
     enabled: !!propertyId,
   });
+  const [activity, filterActivity] = useState('');
+  const history = useQuery({
+    queryKey: [path, 'station-history'],
+    enabled: !!propertyId && !desktop,
+    queryFn: () =>
+      ownerApi<
+        Array<{
+          id: string;
+          createdAt: string;
+          operator?: string;
+          action: string;
+          detail: string;
+          device?: string;
+          outlet?: string;
+          test?: string;
+        }>
+      >(path + '/station-history'),
+    refetchInterval: 30000,
+  });
   const revoke = useAccessMutation(
     async (id: string) => ownerApi(path + '/' + id + '/revoke', { method: 'POST', body: '{}' }),
     async () => {
@@ -109,8 +128,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot20-1.9.0.apk">
-            Download Android app · Pilot 20
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot21-2.0.0.apk">
+            Download Android app · Pilot 21
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -119,6 +138,61 @@ export function MobileSessions({
           <button className="policy-secondary" onClick={() => navigate('software/mobile')}>
             Mobile updates
           </button>
+          <details>
+            <summary>Station history and Firebase tests</summary>
+            <p>
+              Review the latest 150 events. Accepted means Firebase accepted the message. Opened
+              means the signed-in operator tapped the test notification. Match the test reference
+              across entries.
+            </p>
+            <input
+              type="search"
+              aria-label="Filter station history"
+              placeholder="Outlet, device, operator or event"
+              value={activity}
+              onChange={(e) => filterActivity(e.target.value)}
+            />
+            {history.isLoading && <p>Loading station history…</p>}
+            {history.isError && (
+              <button onClick={() => void history.refetch()}>Retry station history</button>
+            )}
+            {history.data?.length === 0 && <p>No events recorded yet.</p>}
+            <div style={{ maxHeight: 420, overflow: 'auto' }}>
+              <table style={{ width: '100%', textAlign: 'start' }}>
+                <thead>
+                  <tr>
+                    {['Time', 'Outlet', 'Operator', 'Device', 'Activity', 'Result', 'Test'].map(
+                      (t) => (
+                        <th key={t} scope="col">
+                          {t}
+                        </th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.data
+                    ?.filter((e) =>
+                      Object.values(e)
+                        .join(' ')
+                        .toLowerCase()
+                        .includes(activity.trim().toLowerCase()),
+                    )
+                    .map((e) => (
+                      <tr key={e.id}>
+                        <td>{new Date(e.createdAt).toLocaleString()}</td>
+                        <td>{e.outlet}</td>
+                        <td>{e.operator}</td>
+                        <td>{e.device?.slice(-8)}</td>
+                        <td>{e.action.replace('station.', '')}</td>
+                        <td>{e.detail}</td>
+                        <td>{e.test?.slice(-8)}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </section>
       )}
       <section className="staff-panel ops-plan">

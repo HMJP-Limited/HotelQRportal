@@ -86,6 +86,7 @@ export async function send(
     if (file)
       return Object.assign(await r.blob(), {
         orderId: r.headers.get('X-Order-Id') ?? undefined,
+        issue: r.headers.get('X-HotelQR-Issue'),
         orderKind: r.headers.get('X-Order-Document') ?? undefined,
       });
     const text = await r.text();
@@ -832,7 +833,9 @@ export class Client {
         this.history(o).map((j) => (j.id === id ? job : j)),
       );
       this.save(o, key);
+      this.feedback(o, { ...job, id: Crypto.randomUUID() }, confirmed ? 'confirmed' : 'missing');
     });
+    void this.flushResults(o);
     this.onChange();
   }
   // Check all local profiles without disclosing any other operator's records.
@@ -1104,11 +1107,31 @@ export class Client {
         }
         if (mode === 'save' && !offline) {
           const pdf = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.pdf');
+          const saved: Job = {
+            id: Crypto.randomUUID(),
+            ref,
+            kind,
+            orderId,
+            reason,
+            at: Date.now(),
+            route: 'Save',
+            state: 'Saving PDF',
+          };
           try {
             pdf.create();
             pdf.write(file.uri.split(',')[1]!, { encoding: 'base64' });
-            return String(await NativeModules.HotelPrinter.savePdf(pdf.uri));
+            const path = String(await NativeModules.HotelPrinter.savePdf(pdf.uri));
+            saved.state = 'PDF saved';
+            return path;
+          } catch (e) {
+            saved.state = 'Save failed';
+            throw e;
           } finally {
+            store.withTransactionSync(() => {
+              this.save(o, 'print-journal', [saved, ...this.history(o).slice(0, 499)]);
+              this.feedback(o, saved, saved.state === 'PDF saved' ? 'saved' : 'failed');
+            });
+            void this.flushResults(o);
             if (pdf.exists) pdf.delete();
           }
         }
@@ -1188,6 +1211,7 @@ export class Client {
     path: string,
     system = false,
     reportZone?: string,
+    summaryCopy?: boolean,
   ) {
     const id = 'spool:' + JSON.stringify([o.id, kind, ref]);
     if (
@@ -1213,10 +1237,19 @@ export class Client {
         const policy = await this.api('/staff/mobile/printing/' + o.id);
         const style = policy.documents.find((v: any) => v.kind === kind);
         if (!style) throw Error('Document unavailable for this outlet.');
-        const repeat = this.issued(o, ref, kind);
+        const blob = path.startsWith('data:')
+          ? undefined
+          : await this.api(path, undefined, undefined, true);
+        const repeat =
+          summaryCopy !== undefined
+            ? summaryCopy
+            : blob?.issue
+              ? blob.issue === 'copy'
+              : this.issued(o, ref, kind);
         const reason = repeat ? await this.copyReason() : '';
         if (repeat && !reason) return;
-        const uri = path.startsWith('data:') ? path : await this.pdf(path);
+        const uri = blob ? await readFile(blob) : path;
+        if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
         const zone = repeat
           ? kind === 'summary'
             ? reportZone
@@ -1237,7 +1270,9 @@ export class Client {
         await this.dispatchPrint(
           o,
           job,
-          repeat ? await savedCopy({ uri }, zone, job.at, false) : uri,
+          repeat && !blob?.issue && !summaryCopy
+            ? await savedCopy({ uri }, zone, job.at, false)
+            : uri,
           false,
           'receipt',
           system,
@@ -1265,15 +1300,22 @@ export class Client {
       !this.outlets.some((v) => v.id === o.id && v.propertyId === o.propertyId)
     )
       throw Error('Check your outlet and sign in again.');
-    const previous = this.history(o);
     const log = (state: string, outcome?: string) => {
       job.state = state;
       job.elapsedMs = Date.now() - job.at + (job.prepareMs ?? 0);
       store.withTransactionSync(() => {
         if (spoolId && !outcome) this.save(o, spoolId);
-        this.save(o, 'print-journal', [job, ...previous.slice(0, 499)]);
+        this.save(o, 'print-journal', [
+          job,
+          ...this.history(o)
+            .filter((x) => x.id !== job.id)
+            .slice(0, 499),
+        ]);
         if (!share && !outcome) this.save(o, printKey(job.orderId, job.kind), true);
-        if (share) return;
+        if (share) {
+          if (outcome) this.feedback(o, job, outcome);
+          return;
+        }
         if (job.event) {
           this.save(o, 'printed:' + job.event, true);
           this.save(o, 'receipt-queue:' + job.event);
@@ -1284,7 +1326,7 @@ export class Client {
           this.save(o, 'seen-pending:' + job.incoming, { number: job.ref });
         if (outcome) this.feedback(o, job, outcome);
       });
-      if (!share && outcome) void this.flushResults(o);
+      if (outcome) void this.flushResults(o);
       this.onChange();
     };
     log(job.state);
@@ -1306,7 +1348,11 @@ export class Client {
     }
     log(
       result,
-      ['Sent to printer', 'Android job completed'].includes(result) ? 'submitted' : 'unconfirmed',
+      share
+        ? 'share_opened'
+        : ['Sent to printer', 'Android job completed'].includes(result)
+          ? 'submitted'
+          : 'unconfirmed',
     );
     return result;
   };

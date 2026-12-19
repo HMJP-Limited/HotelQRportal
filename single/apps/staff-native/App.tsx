@@ -109,6 +109,13 @@ function Home({ directory = false }: { directory?: boolean }) {
   );
   return (
     <>
+      {!directory && !pinned.length && (
+        <View style={s.row}>
+          {shortcuts.slice(0, 3).map((p) => (
+            <Button small light key={p.to} title={p.label} onPress={() => go(p.to)} />
+          ))}
+        </View>
+      )}
       {!!pinned.length && (
         <View style={s.row}>
           {pinned.map((p) => (
@@ -292,6 +299,18 @@ function Portal({ client: c }: { client: Client }) {
       if (!valid || !data?.event || c.closed || Date.now() - data.time > 8 * 3600000) return;
       const target = c.outlets.find((row) => row.id === data.outletId);
       if (data.outletId && !target) return;
+      if (target && /^probe-[a-f0-9-]{36}$/.test(data.event)) {
+        try {
+          await c.api('/staff/mobile/station/' + target.id, {
+            type: 'opened',
+            id: data.event.slice(6),
+          });
+          notify('Firebase test acknowledged');
+        } catch {
+          notify('Unable to acknowledge the test');
+        }
+        return;
+      }
       if (target && target.id !== o.id) {
         Alert.alert(t('Notifications'), name(target), [
           { text: t('Cancel') },

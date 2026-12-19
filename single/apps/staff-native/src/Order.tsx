@@ -305,10 +305,12 @@ export function Order() {
     [attempt, quote] = useState<any>(() => client.read(o, 'placing')),
     [receipt, setReceipt] = useState<any>(() => client.read(o, 'receipt'));
   const [busy, wait] = useState(false);
-  const { width } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const preferred = client.read(o, 'order-layout') ?? 'auto';
   const layout = client.profile?.operations?.layout ?? preferred;
-  const wide = splitCheckout(width, layout);
+  const wide = splitCheckout(width, layout) && height >= 475 && fontScale <= 1.4;
+  const till = wide && width > height && width >= 960;
+  const side = till ? 320 : 300;
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
   const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
@@ -647,7 +649,7 @@ export function Order() {
         1,
         Math.min(
           layout === 'pos' ? 6 : 5,
-          Math.floor((wide ? width - 330 : width) / (layout === 'pos' ? 144 : 175)),
+          Math.floor((wide ? width - side - 30 : width) / (layout === 'pos' || till ? 144 : 175)),
         ),
       );
   function favourite(r: any) {
@@ -1300,7 +1302,7 @@ export function Order() {
           />
         </View>
         {wide && (
-          <View style={[s.card, { width: 300, marginVertical: 12, marginEnd: 12 }]}>
+          <View style={[s.card, { width: side, marginVertical: till ? 6 : 12, marginEnd: 12 }]}>
             <Text style={s.cap}>Current ticket · {count}</Text>
             <Text style={s.h}>{destination}</Text>
             <Button small light title="Order details" onPress={() => configure(true)} />
@@ -1317,6 +1319,25 @@ export function Order() {
                   <Text style={s.small}>
                     {money(l.entry.unitPriceMinor * l.entry.quantity, currency)}
                   </Text>
+                  {!!l.options && <Text style={s.small}>{l.options}</Text>}
+                  {!!l.entry.notes && (
+                    <Text verbatim style={s.small}>
+                      {l.entry.notes}
+                    </Text>
+                  )}
+                  {!busy && !unresolved && (
+                    <Counter
+                      n={l.entry.quantity}
+                      min={1}
+                      set={(quantity) =>
+                        update(
+                          cart.map((item, k) =>
+                            k === i ? { ...item, entry: { ...item.entry, quantity } } : item,
+                          ),
+                        )
+                      }
+                    />
+                  )}
                   <Button
                     light
                     small

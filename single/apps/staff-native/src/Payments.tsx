@@ -891,7 +891,14 @@ export function Folios() {
 }
 
 function SettlementReview({ id }: { id: string }) {
-  const { client, o } = useWork();
+  const { client, o, online, refresh } = useWork();
+  const [note, write] = useState(''),
+    [show, toggle] = useState(false);
+  const path = '/staff/mobile/station/' + o.id;
+  const team = useFeed(show ? path : '', 15000);
+  const current = team.data?.rows.find(
+    (x: any) => x.targetId === id && x.after.type === 'settlement',
+  );
   const key = 'settlement-review:' + id;
   const [state, set] = useState<string>(() => client.read(o, key)?.state ?? 'Open');
   return (
@@ -899,6 +906,35 @@ function SettlementReview({ id }: { id: string }) {
       <Text style={s.small}>
         Personal follow-up only. Confirm with the provider before changing a payment.
       </Text>
+      <Button small light title="Shared investigation" onPress={() => toggle(!show)} />
+      {show && (
+        <>
+          {team.status}
+          {current && (
+            <Text verbatim style={s.small}>
+              {current.operator} · {current.after.status} · {current.after.note}
+            </Text>
+          )}
+          <Field label="Investigation note" value={note} maxLength={280} onChangeText={write} />
+          <Button
+            small
+            title="Send to supervisor"
+            disabled={!online || !team.data?.finance || note.trim().length < 3}
+            onPress={async () => {
+              await client.api(path, {
+                type: 'settlement',
+                status: 'open',
+                note,
+                id,
+                previous: current?.id ?? null,
+              });
+              write('');
+              refresh();
+            }}
+          />
+        </>
+      )}
+      <Text style={s.small}>Personal labels</Text>
       <View style={s.row}>
         {['Open', 'Checking provider', 'Supervisor review'].map((label) => (
           <Button

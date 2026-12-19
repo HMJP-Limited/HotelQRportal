@@ -34,9 +34,18 @@ const report = z
       .min(1)
       .max(100)
       .regex(/^[^\p{Cc}]+$/u),
-    outcome: z.enum(['submitted', 'unconfirmed', 'cancelled', 'failed']),
+    outcome: z.enum([
+      'submitted',
+      'unconfirmed',
+      'cancelled',
+      'failed',
+      'saved',
+      'share_opened',
+      'confirmed',
+      'missing',
+    ]),
     reason: z.string().trim().max(80).optional(),
-    route: z.enum(['receipt', 'kitchen', 'bar', 'system']),
+    route: z.enum(['receipt', 'kitchen', 'bar', 'system', 'save', 'share']),
   })
   .strict();
 const site = () => Param('outletId', ParseUUIDPipe);
@@ -229,6 +238,12 @@ export class MobilePrintController {
           in: [
             'document.submitted',
             'document.unconfirmed',
+            'document.saved',
+            'document.share_opened',
+            'document.confirmed',
+            'document.missing',
+            'document.failed',
+            'document.cancelled',
             'document.original_reserved',
             'document.copy_requested',
             'document.repeat_detected',
@@ -334,7 +349,7 @@ export class MobilePrintController {
           actorType: 'staff',
           actorId: actor.id,
           propertyId,
-          action: input.outcome === 'submitted' ? 'document.submitted' : 'document.unconfirmed',
+          action: 'document.' + input.outcome,
           targetType: input.kind,
           targetId: input.reference,
           after: {

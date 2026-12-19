@@ -56,3 +56,36 @@ describe('outlet print register', () => {
     await expect(claim('save')).rejects.toThrow('database unavailable');
   });
 });
+
+import { issuePdf } from './snapshot.js';
+import { PDFDocument } from 'pdf-lib';
+import type { FastifyReply } from 'fastify';
+it('marks a second operator’s snapshot without changing paper size or consuming the next revision', async () => {
+  const { auditLog } = setup();
+  const db = { auditLog } as unknown as PrismaClient;
+  const doc = await PDFDocument.create();
+  doc.addPage([210, 400]).drawText('Test print', { x: 10, y: 352 });
+  const bytes = await doc.save();
+  const header = vi.fn();
+  const print = (operator: string, revision: number) =>
+    issuePdf(
+      { header } as unknown as FastifyReply,
+      bytes,
+      db,
+      operator,
+      'hotel',
+      'outlet',
+      'combined',
+      'rounds',
+      { revision },
+    );
+  const [first, second] = await Promise.all([print('staff', 1), print('manager', 1)]);
+  expect(first).toBe(bytes);
+  expect(second).not.toEqual(first);
+  expect(header).toHaveBeenLastCalledWith('X-HotelQR-Issue', 'copy');
+  expect((await PDFDocument.load(second)).getPage(0).getSize()).toEqual({
+    width: 210,
+    height: 400,
+  });
+  expect(await print('staff', 2)).toBe(bytes);
+});

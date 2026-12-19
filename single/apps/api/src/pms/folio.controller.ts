@@ -1,3 +1,4 @@
+import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
 import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
@@ -212,12 +213,30 @@ export class FolioController {
       style,
       actor.name,
     );
-    await recordDocument(this.db, snapshot.propertyId, actor.id, 'folio', snapshot.reference);
+    const issued = await issuePdf(
+      reply,
+      bytes,
+      this.db,
+      actor.id,
+      snapshot.propertyId,
+      'property',
+      'folio',
+      snapshot.reference,
+      snapshot,
+    );
+    await recordDocument(
+      this.db,
+      snapshot.propertyId,
+      actor.id,
+      'folio',
+      snapshot.reference,
+      issued !== bytes,
+    );
     return reply
       .type('application/pdf')
       .header('Cache-Control', 'private, no-store')
       .header('Content-Disposition', 'attachment; filename="guest-folio.pdf"')
-      .send(Buffer.from(await copies(bytes, print === '1' ? style.copies : 1)));
+      .send(Buffer.from(await copies(issued, print === '1' ? style.copies : 1)));
   }
   @Get('stays/:id')
   async read(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {

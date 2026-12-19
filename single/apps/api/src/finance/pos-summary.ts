@@ -1,3 +1,4 @@
+import { registerSnapshot } from '../printer/register.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import {
   BadRequestException,
@@ -318,6 +319,7 @@ const params = z
   .object({
     site: z.string().uuid(),
     print: z.literal('1').optional(),
+    issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
     mode: z.enum(['mine', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     start: z.string().date().optional(),
     end: z.string().date().optional(),
@@ -397,6 +399,22 @@ export class SummaryController {
     await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
     return {
       ...(report as object),
+      marked: q.issue
+        ? await registerSnapshot(
+            this.db,
+            a.id,
+            o.propertyId,
+            o.id,
+            'summary',
+            q.id ??
+              [q.mode, q.start, q.end, ['mine', 'shift'].includes(q.mode) ? a.id : ''].join('-'),
+            {
+              ...(report as object),
+              issued: undefined,
+              ...(q.mode === 'shift' ? { to: undefined } : {}),
+            },
+          )
+        : false,
       style,
       ...(style.paper ? { paper: style.paper } : {}),
       logo: style.logo ? logo : undefined,

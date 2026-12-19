@@ -1,3 +1,4 @@
+import { board, change, changeStation } from './station.js';
 import { dateWindow, localToday } from '../reports/report-calendar.js';
 import { applePush } from '../realtime/apple-push.js';
 import { checkMobileUpdate, mobilePolicies, publication, readiness } from './mobile-updates.js';
@@ -32,10 +33,13 @@ import { assistedOutletScope } from '../order/assisted-scope.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
-const QueueDecision=z.object({
-  action:z.enum(['pause','resume','retry','system','cancel']),
-  route:z.enum(['receipt','kitchen','bar','all']),
-}).strict().refine(v=>['pause','resume'].includes(v.action)===(v.route==='all'));
+const QueueDecision = z
+  .object({
+    action: z.enum(['pause', 'resume', 'retry', 'system', 'cancel']),
+    route: z.enum(['receipt', 'kitchen', 'bar', 'all']),
+  })
+  .strict()
+  .refine((v) => ['pause', 'resume'].includes(v.action) === (v.route === 'all'));
 
 const Registration = z
   .object({
@@ -112,7 +116,7 @@ export class MobileController {
         data: {
           mobilePlatform: body.platform,
           mobileVersion: body.version,
-          ...(body.pendingPrints===undefined?{}:{pendingPrints:body.pendingPrints}),
+          ...(body.pendingPrints === undefined ? {} : { pendingPrints: body.pendingPrints }),
           mobileSeenAt: new Date(),
           mobilePushToken: token,
         },
@@ -165,23 +169,126 @@ export class MobileController {
   ) {
     return checkMobileUpdate(this.db, actor, body);
   }
-  private async printScope(actor:StaffUserData,outletId:string,review:boolean) {
-    if(!actor.propertyId || !actor.familyId || !actor.roles.some(r=>r.propertyId===actor.propertyId &&
-      (!r.outletId || r.outletId===outletId) && (!review || ['manager','property_admin','group_admin'].includes(r.role)))) throw new ForbiddenException();
-    const outlet=await this.db.outlet.findFirst({where:{id:outletId,propertyId:actor.propertyId,status:'active'},select:{id:true}});
-    if(!outlet) throw new ForbiddenException();
+  private async printScope(actor: StaffUserData, outletId: string, review: boolean) {
+    if (
+      !actor.propertyId ||
+      !actor.familyId ||
+      !actor.roles.some(
+        (r) =>
+          r.propertyId === actor.propertyId &&
+          (!r.outletId || r.outletId === outletId) &&
+          (!review || ['manager', 'property_admin', 'group_admin'].includes(r.role)),
+      )
+    )
+      throw new ForbiddenException();
+    const outlet = await this.db.outlet.findFirst({
+      where: { id: outletId, propertyId: actor.propertyId, status: 'active' },
+      select: { id: true },
+    });
+    if (!outlet) throw new ForbiddenException();
     return actor.propertyId;
   }
+
+  @Get('station/:outletId')
+  async tasks(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+  ) {
+    return board(this.db, actor, await this.printScope(actor, outletId, false), outletId);
+  }
+  @Post('station/:outletId')
+  async station(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Body(new ZodValidationPipe(change)) body: z.infer<typeof change>,
+  ) {
+    return changeStation(
+      this.db,
+      actor,
+      await this.printScope(actor, outletId, false),
+      outletId,
+      body,
+    );
+  }
+  @Get('station/:outletId/timeline/:number')
+  async activityTimeline(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('number') number: string,
+  ) {
+    const propertyId = await this.printScope(actor, outletId, true);
+    const order = await this.db.order.findFirst({
+      where: { propertyId, outletId, number, isSynthetic: false },
+      select: {
+        id: true,
+        events: { select: { actorId: true, toStatus: true, createdAt: true } },
+        payments: { select: { status: true, createdAt: true } },
+      },
+    });
+    if (!order) throw new NotFoundException();
+    const logs = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetId: { in: [number, order.id] },
+        action: { startsWith: 'document.' },
+        after: { path: ['outletId'], equals: outletId },
+      },
+      select: { actorId: true, createdAt: true, action: true, targetType: true },
+    });
+    const users = await this.db.user.findMany({
+      where: {
+        id: { in: [...order.events, ...logs].flatMap((e) => (e.actorId ? [e.actorId] : [])) },
+      },
+      select: { id: true, name: true },
+    });
+    const who = (id: string | null) => users.find((u) => u.id === id)?.name;
+    return [
+      ...logs.map((e) => ({
+        at: e.createdAt,
+        event: e.action + ' · ' + e.targetType,
+        by: who(e.actorId),
+      })),
+      ...order.events.map((e) => ({ at: e.createdAt, event: e.toStatus, by: who(e.actorId) })),
+      ...order.payments.map((e) => ({ at: e.createdAt, event: 'Payment · ' + e.status })),
+    ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  }
   @Post('print-queue/:outletId')
-  async queueDecision(@CurrentUser() actor:StaffUserData,@Param('outletId', ParseUUIDPipe) outletId:string,
-    @Body(new ZodValidationPipe(QueueDecision)) body:z.infer<typeof QueueDecision>){
-    const propertyId=await this.printScope(actor,outletId,false);
-    return this.db.auditLog.create({data:{propertyId,actorId:actor.id,actorType:'staff',action:'mobile.print.request',targetType:'outlet',targetId:outletId,after:body},select:{id:true}});
+  async queueDecision(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Body(new ZodValidationPipe(QueueDecision)) body: z.infer<typeof QueueDecision>,
+  ) {
+    const propertyId = await this.printScope(actor, outletId, false);
+    return this.db.auditLog.create({
+      data: {
+        propertyId,
+        actorId: actor.id,
+        actorType: 'staff',
+        action: 'mobile.print.request',
+        targetType: 'outlet',
+        targetId: outletId,
+        after: body,
+      },
+      select: { id: true },
+    });
   }
   @Get('print-queue/:outletId')
-  async queueHistory(@CurrentUser() actor:StaffUserData,@Param('outletId', ParseUUIDPipe) outletId:string){
-    const propertyId=await this.printScope(actor,outletId,true);
-    return this.db.auditLog.findMany({where:{propertyId,action:'mobile.print.request',targetType:'outlet',targetId:outletId},select:{id:true,actorId:true,createdAt:true,after:true},orderBy:{createdAt:'desc'},take:30});
+  async queueHistory(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+  ) {
+    const propertyId = await this.printScope(actor, outletId, true);
+    return this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        action: 'mobile.print.request',
+        targetType: 'outlet',
+        targetId: outletId,
+      },
+      select: { id: true, actorId: true, createdAt: true, after: true },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
   }
 
   @Get('activity/:outletId')
@@ -342,6 +449,55 @@ export class MobileAdminController {
     private auth: AuthService,
     private realtime: RealtimeGateway,
   ) {}
+
+  @Get('station-history')
+  async stationHistory(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.scope(actor, propertyId);
+    const rows = await this.db.auditLog.findMany({
+      where: { propertyId, action: { startsWith: 'station.', not: 'station.test_limit' } },
+      orderBy: { createdAt: 'desc' },
+      take: 150,
+      select: {
+        id: true,
+        createdAt: true,
+        actorId: true,
+        action: true,
+        after: true,
+        targetType: true,
+        targetId: true,
+      },
+    });
+    const users = await this.db.user.findMany({
+      where: { id: { in: rows.flatMap((r) => (r.actorId ? [r.actorId] : [])) } },
+      select: { id: true, name: true },
+    });
+    const sites = await this.db.outlet.findMany({
+      where: { propertyId },
+      select: { id: true, nameI18n: true },
+    });
+    return rows.map(({ after, ...row }) => {
+      const a = after as Record<string, unknown>;
+      return {
+        ...row,
+        operator: users.find((u) => u.id === row.actorId)?.name,
+        outlet: (sites.find((s) => s.id === a.outletId)?.nameI18n as { en?: string })?.en,
+        device: a.deviceId ?? row.targetId,
+        test: a.test,
+        detail:
+          a.status ??
+          (a.score !== undefined
+            ? a.score + '/5'
+            : a.opening !== undefined
+              ? a.opening
+                ? 'Opening'
+                : 'Handover'
+              : ''),
+      };
+    });
+  }
   private async scope(actor: StaffUserData, propertyId: string) {
     const owners = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
     if (

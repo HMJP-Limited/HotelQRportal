@@ -512,6 +512,8 @@ const cases = [
   },
 ];
 function Drill() {
+  const { client, o, online } = useWork();
+  const [saved, save] = useState(false);
   const [answers, record] = useState<number[]>([]);
   const n = answers.length,
     current = cases[n];
@@ -541,7 +543,21 @@ function Drill() {
                 </View>
               ),
           )}
-          <Button title="Try again" onPress={() => record([])} />
+          <Button
+            title={saved ? 'Assessment recorded' : 'Record assessment'}
+            disabled={saved || !online}
+            onPress={async () => {
+              await client.api('/staff/mobile/station/' + o.id, { type: 'assessment', answers });
+              save(true);
+            }}
+          />
+          <Button
+            title="Try again"
+            onPress={() => {
+              save(false);
+              record([]);
+            }}
+          />
         </>
       )}
     </View>

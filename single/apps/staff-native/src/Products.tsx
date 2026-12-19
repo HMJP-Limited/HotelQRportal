@@ -1,3 +1,6 @@
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Crypto from 'expo-crypto';
+import { Paths } from 'expo-file-system';
 import { appLanguage, translate } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
@@ -911,6 +914,9 @@ export function Stocktake({ products }: { products: any[] }) {
   const [open, toggle] = useState(false),
     [code, find] = useState(''),
     [qty, enter] = useState('');
+  const [permission, request] = useCameraPermissions();
+  const [camera, scan] = useState(false);
+  const last = React.useRef('');
   const key = 'stocktake-v1';
   const [sheet, update] = useState<CountLine[]>(() => client.read(o, key) ?? []);
   const matches = products.filter(
@@ -930,9 +936,49 @@ export function Stocktake({ products }: { products: any[] }) {
     <View style={s.card}>
       <Text style={s.h}>Physical counts · {name(o)}</Text>
       <Text style={s.small}>
-        Enter an exact tracked SKU. Each draft is saved on this station. Review and post each count
-        separately. A changed balance requires a recount.
+        Enter an exact tracked SKU. Add counts, then share a worksheet for approval or post
+        individual corrections. A changed balance requires a recount.
       </Text>
+      <Button
+        light
+        title={camera ? 'Stop scanning' : 'Scan stock continuously'}
+        onPress={async () => {
+          if (camera) {
+            scan(false);
+            return;
+          }
+          if (!permission?.granted && !(await request()).granted)
+            throw Error('Allow camera access to scan products.');
+          last.current = '';
+          scan(true);
+        }}
+      />
+      {camera && (
+        <CameraView
+          style={{ height: 210 }}
+          barcodeScannerSettings={{
+            barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'],
+          }}
+          onBarcodeScanned={({ data }) => {
+            if (code || !data || data === last.current || data.length > 100) return;
+            last.current = data;
+            find(data);
+            enter('');
+          }}
+        />
+      )}
+      {camera && (
+        <Button
+          light
+          small
+          title="Scan another code"
+          onPress={() => {
+            last.current = '';
+            find('');
+            enter('');
+          }}
+        />
+      )}
       <Field
         label="SKU"
         value={code}
@@ -1037,7 +1083,171 @@ export function Stocktake({ products }: { products: any[] }) {
           </View>
         );
       })}
+      <SharedCounts sheet={sheet} save={save} products={products} />
       <Button light title="Close worksheet" onPress={() => toggle(false)} />
     </View>
   );
+}
+function SharedCounts({
+  sheet,
+  save,
+  products,
+}: {
+  sheet: CountLine[];
+  save: (lines: CountLine[]) => void;
+  products: any[];
+}) {
+  const { client, o, online, refresh } = useWork();
+  const path = '/staff/mobile/station/' + o.id;
+  const { data, status } = useFeed(online ? path : '', 30000);
+  const [note, write] = useState(''),
+    [active, pick] = useState<any>(),
+    [confirm, ask] = useState(false);
+  const rows: any[] = (data?.rows ?? []).filter((r: any) => r.after.type === 'stocktake');
+  const latest = rows.filter((r, i) => rows.findIndex((x) => x.targetId === r.targetId) === i);
+  const stale = active && latest.find((r) => r.targetId === active.targetId)?.id !== active.id;
+  const changed = active && JSON.stringify(sheet) !== JSON.stringify(active.after.rows);
+  const locked = ['posted', 'discarded'].includes(active?.after.status);
+  const send = async (state: string) => {
+    const result = await client.api(path, {
+      type: 'stocktake',
+      id: active?.targetId ?? Crypto.randomUUID(),
+      previous: active?.id ?? null,
+      rows: sheet,
+      status: state,
+      note,
+    });
+    write('');
+    ask(false);
+    refresh();
+    if (state === 'posted' || state === 'discarded') {
+      save([]);
+      pick(undefined);
+    } else pick(result);
+  };
+  const disabled =
+    !online ||
+    !data?.stock ||
+    stale ||
+    !sheet.length ||
+    sheet.length > 100 ||
+    note.trim().length < 3 ||
+    locked;
+  const restore = (r: any) => {
+    const load = () => {
+      pick(r);
+      ask(false);
+      save(r.after.rows);
+    };
+    if (!sheet.length) return load();
+    Alert.alert('Replace local worksheet?', 'Save any unsent counts first.', [
+      { text: 'Cancel' },
+      { text: 'Restore', onPress: load },
+    ]);
+  };
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Shared stocktakes</Text>
+      <Text style={s.small}>
+        Share up to 100 counts. A different administrator must approve the batch. Posting checks
+        every balance together.
+      </Text>
+      {status}
+      {latest.map((r) => (
+        <Button
+          small
+          key={r.id}
+          light={r.id !== active?.id}
+          title={
+            r.after.status +
+            ' · ' +
+            r.operator +
+            ' · ' +
+            new Date(r.createdAt).toLocaleString() +
+            ' · ' +
+            r.after.rows.length
+          }
+          onPress={() => restore(r)}
+        />
+      ))}
+      {active && (
+        <>
+          <Text verbatim style={s.text}>
+            {active.after.note}
+          </Text>
+          <Button light small title="Start new worksheet" onPress={() => restoreNew()} />
+        </>
+      )}
+      {stale && <Text style={s.text}>Updated by another station. Refresh and review.</Text>}
+      <Field label="Stocktake note" maxLength={280} value={note} onChangeText={write} />
+      <View style={s.row}>
+        <Button
+          small
+          light
+          title="Save shared draft"
+          disabled={disabled}
+          onPress={() => send('draft')}
+        />
+        <Button
+          small
+          title="Submit for approval"
+          disabled={disabled}
+          onPress={() => send('review')}
+        />
+        {active?.after.status === 'review' && active.actorId !== client.user.id && (
+          <Button
+            small
+            title={confirm ? 'Confirm batch posting' : 'Approve batch'}
+            disabled={disabled || changed}
+            onPress={() => (confirm ? send('posted') : ask(true))}
+          />
+        )}
+        <Button
+          small
+          light
+          title="Export counts"
+          disabled={!sheet.length}
+          onPress={async () => {
+            const file = new File(Paths.cache, 'Counts-' + Date.now() + '.csv');
+            const text = [
+              'SKU,Expected,Counted,Variance,Location',
+              ...sheet.map((r) => {
+                const sku = String(products.find((p) => p.id === r.id)?.sku ?? r.id).replaceAll(
+                  '"',
+                  '""',
+                );
+                return [
+                  '"\'' + sku + '"',
+                  r.expected,
+                  r.quantity,
+                  r.quantity - r.expected,
+                  r.source,
+                ].join(',');
+              }),
+            ].join('\r\n');
+            try {
+              file.create();
+              file.write(text);
+              await Sharing.shareAsync(file.uri);
+            } finally {
+              if (file.exists) file.delete();
+            }
+          }}
+        />
+      </View>
+    </View>
+  );
+  function restoreNew() {
+    Alert.alert('Clear local worksheet?', 'Shared records will remain available.', [
+      { text: 'Cancel' },
+      {
+        text: 'Clear',
+        onPress: () => {
+          pick(undefined);
+          ask(false);
+          save([]);
+        },
+      },
+    ]);
+  }
 }

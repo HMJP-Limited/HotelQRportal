@@ -49,3 +49,34 @@ export async function registerOutput(
   });
   return { repeat: true };
 }
+
+// Secondary documents are mutable. A new balance is a new issue, an identical
+// snapshot printed at a different station is a copy. Never hash operator or PDF timestamps.
+export async function registerSnapshot(
+  db: PrismaClient,
+  actorId: string,
+  propertyId: string,
+  outletId: string,
+  kind: string,
+  ref: string,
+  snapshot: unknown,
+) {
+  const revision = createHash('sha256')
+    .update(JSON.stringify([propertyId, outletId, kind, ref, snapshot]))
+    .digest('hex');
+  const metadata = {
+    actorType: 'staff',
+    actorId,
+    propertyId,
+    targetType: kind,
+    targetId: ref,
+    after: { outletId, number: ref, source: 'server', revision },
+  };
+  const result = await db.auditLog.createMany({
+    skipDuplicates: true,
+    data: [{ ...metadata, id: 'snapshot-' + revision, action: 'document.original_reserved' }],
+  });
+  if (!result.count)
+    await db.auditLog.create({ data: { ...metadata, action: 'document.repeat_detected' } });
+  return !result.count;
+}
