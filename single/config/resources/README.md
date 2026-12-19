@@ -11,7 +11,16 @@ The default daily check runs at 03:45 Africa/Lagos at 80% or higher. Weekly sche
 * The isolated worker only handles generated Android intermediates, Next.js webpack cache files, Node.js, Playwright and Turborepo caches, and content-named web assets in dated Docker staging directories. Identical staging files must match by name, length, permissions, group and every byte. They share storage using hard links. Both names remain usable. Treat archived build contexts as immutable and create each release in a new directory.
 * Active release locks, open files, symlinks, existing hard links, other owners, writable shared paths and unexpected mounts exclude targets. Keep the production release lock at /srv/hotelqr-provisioning/production-release.lock and take it exclusively during deployments. A blocked worker reports an incomplete scan. No client can supply a path. Releases, executable installers, rollback payloads, Android packages, uploads, credentials and database files are outside the cleanup rules.
 
-The monitor and build worker have separate systemd sandboxes. Only the monitor receives API requests. The root-only maintenance socket accepts a list of known groups, a retention value and a preview or cleanup flag.
+The monitor and build worker have separate systemd sandboxes. Only the monitor receives API requests. The root-only maintenance socket accepts a list of known groups, a retention value, an optional idle interval and a preview or cleanup flag.
+
+## Automatic cleanup
+
+The owner can switch on each emergency threshold and post-build cleanup independently of the daily or weekly schedule. Upgrading preserves the schedule, age limits and category selections. The new switches start enabled.
+
+* The 15-second disk sample triggers the highest enabled threshold reached. The 90% action has a six-hour cooldown. At 95% the monitor can act immediately even after a 90% run and then hourly. A jump directly to critical runs one scan. Cooldowns persist across restarts. Busy or failed emergency runs retry after five minutes while usage remains high. Emergency runs honour saved retention periods and exclusions.
+* Every five minutes the host checks for idle development caches and temporary test environments. This works even for builds launched outside CI. An idle interval of 30 to 1,440 minutes (default 60) applies to these two selected groups only. A preview with no eligible files does not start a cleanup. An active build or deployment defers work. The monitor verifies the settings revision, repeats the file checks and records the result in activity. The manual cleanup estimate uses the longer scheduled policy.
+* The temporary test category covers generated Pilot8 emulator disks under dated pilot staging directories and the disposable Android 35 default x86_64 image in /tmp/hq-sdk/sdk. An unrecognised SDK package layout is left in place. Reinstall that test image with sdkmanager before the next emulator run if needed. The SDK compiler, platform tools, installed emulator program and user profiles are outside this policy. Development caches include Metro.
+* Take the exclusive production release lock for multi-stage builds and deployments, including pauses between commands. Activity detection is an additional safeguard. Do not store permanent files in temporary build paths. A cleanup can free zero bytes when only protected or recent files remain. Capacity planning remains necessary.
 
 ## Database recovery archive
 

@@ -22,7 +22,11 @@ SOCKET = Path("/run/hotelqr-resources/admin.sock")
 LEVELS = [80, 90, 95]
 DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
-DEFAULT.update(EXTRA)
+AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
+DEFAULT.update(EXTRA, **AUTOMATION)
+COOLDOWN = {90: 6*3600, 95: 3600}
+RETRY = 300
+next_probe = 0
 WORKER = "/run/hotelqr-build-cleanup.sock"
 ARCHIVE = Path("/var/lib/hotelqr-archive/status.json")
 SCAN_LOCK = threading.Lock()
@@ -39,7 +43,9 @@ LOCK = threading.RLock()
 def validate(s):
     if (type(s) is not dict or set(s) != set(DEFAULT) or type(s["enabled"]) is not bool
             or type(s["buildDays"]) is not int or not 1 <= s["buildDays"] <= 180
-            or any(type(s[k]) is not bool for k in ("builds", "duplicates", "development"))
+            or type(s["idleMinutes"]) is not int or not 30 <= s["idleMinutes"] <= 1440
+            or any(type(s[k]) is not bool for k in ("builds", "duplicates", "development",
+                                                    "emergency90", "emergency95", "postBuild", "testing"))
             or s["frequency"] not in ("daily", "weekly")
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
             or type(s["weekday"]) is not int or not 0 <= s["weekday"] <= 6
@@ -153,7 +159,7 @@ def metrics(previous, current):
 
 def initial(now):
     return dict(settings=DEFAULT.copy(), revision=0, next=next_run(DEFAULT, now),
-                history=[], level=0, since=0, samples=[], pending=None)
+                emergencyAfter={}, history=[], level=0, since=0, samples=[], pending=None)
 
 
 def record(state, now, kind, message, **extra):
@@ -192,27 +198,40 @@ def archive_report():
         return None
 
 
-def build_scan(settings, delete):
-    groups = [k for k in ("builds", "duplicates", "development") if settings[k]]
+def build_scan(settings, delete, idle=False):
+    keys = ("development", "testing") if idle else ("builds", "duplicates", "development", "testing")
+    groups = [k for k in keys if settings[k]]
     if not groups:
         return []
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(185)
         s.connect(WORKER)
         request = dict(days=settings["buildDays"], groups=groups, apply=delete)
+        if idle:
+            request["idleMinutes"] = settings["idleMinutes"]
         s.sendall(json.dumps(request).encode() + b"\n")
         with s.makefile('rb') as reply:
             rows = json.loads(reply.readline(4096))
+        if rows == {"busy": True}:
+            raise BlockingIOError("Build or deployment running")
         if not isinstance(rows, list) or len(rows) != len(groups):
             raise ValueError("Invalid worker status")
         return rows
 
 
-def inspect_files(settings, delete=False):
+def inspect_files(settings, delete=False, idle=False):
     with SCAN_LOCK:
         try:
+            if idle:
+                return build_scan(settings, delete, True)
             rows = build_scan(settings, delete)
+        except BlockingIOError:
+            if delete or idle:
+                raise
+            rows = [dict(name="Build maintenance busy", files=0, bytes=0, skipped=1)]
         except (ValueError, OSError):
+            if delete or idle:
+                raise
             rows = [dict(name="Build scan unavailable", files=0, bytes=0, skipped=1)]
         return scan(settings["days"], delete) + rows
 
@@ -243,35 +262,94 @@ def refresh():
     threading.Thread(target=task, daemon=True).start()
 
 
+def label(scheduled, actor):
+    if actor == 'post-build':
+        return 'Post-build'
+    if actor.startswith('emergency-'):
+        return 'Emergency ' + actor.split('-')[1] + '%'
+    return 'Scheduled' if scheduled else 'Manual'
+
+
 def cleanup(scheduled, actor):
     global preview
+    reason = label(scheduled, actor)
     try:
         settings = state["settings"].copy()
-        rows = inspect_files(settings, True)
+        rows = inspect_files(settings, True, actor == 'post-build')
         files = sum(x["files"] for x in rows)
         freed = sum(x["bytes"] for x in rows)
         skipped = sum(x["skipped"] for x in rows)
-        remaining = inspect_files(settings)
         with LOCK:
-            preview = remaining
             record(state, int(time.time()), "partial" if skipped else "cleanup",
-                   ("Scheduled" if scheduled else "Manual") + f" cleanup processed {files} file(s)",
+                   reason + f" cleanup processed {files} file(s)",
                    actor=actor, freed=freed, skipped=skipped, categories=rows)
             evaluate(state, disk()["percent"], int(time.time()))
-    except Exception:
+    except Exception as exc:
         with LOCK:
-            record(state, int(time.time()), "error", "Cleanup could not finish", actor=actor)
+            now = int(time.time())
+            busy = isinstance(exc, BlockingIOError)
+            msg = " deferred while a build or deployment is active" if busy else " could not finish"
+            if actor.startswith("emergency-"):
+                state["emergencyAfter"][actor.split("-")[1]] = now + RETRY
+                msg += ". Retrying in five minutes if disk use remains high"
+            record(state, now, "deferred" if busy else "error", reason + " cleanup" + msg, actor=actor)
     finally:
         with LOCK:
             state["pending"] = None
             save(state)
+            refresh()
 
 
 def start(now, scheduled, actor):
     state["pending"] = now
-    record(state, now, "started", "Scheduled cleanup started" if scheduled else "Manual cleanup started", actor=actor)
+    record(state, now, "started", label(scheduled, actor) + " cleanup started", actor=actor)
     save(state)
     threading.Thread(target=cleanup, args=(scheduled, actor), daemon=True).start()
+
+
+def emergency(now, percent):
+    if state["pending"]:
+        return
+    for level in (95, 90):
+        if percent < level or not state["settings"]["emergency" + str(level)]:
+            continue
+        after = state["emergencyAfter"]
+        if now >= after.get(str(level), 0):
+            after[str(level)] = now + COOLDOWN[level]
+            # One scan covers both levels on a jump directly to critical.
+            if level == 95:
+                after["90"] = max(after.get("90", 0), now + COOLDOWN[95])
+            start(now, False, "emergency-" + str(level))
+        return
+
+
+def post_build(now):
+    """Probe only disposable QA and compiler caches. Revalidate under the release lock on apply."""
+    global next_probe
+    s = state["settings"].copy()
+    if (now < next_probe or not s["postBuild"] or state["pending"] or refreshing
+            or not (s["testing"] or s["development"])):
+        return
+    next_probe = now + RETRY
+    revision = state["revision"]
+
+    def probe():
+        try:
+            rows = inspect_files(s, idle=True)
+        except BlockingIOError:
+            return
+        except (ValueError, OSError):
+            with LOCK:
+                if not state["history"] or state["history"][0].get("message") != "Post-build scan unavailable":
+                    record(state, int(time.time()), "error", "Post-build scan unavailable")
+                    save(state)
+            return
+        with LOCK:
+            if (state["revision"] == revision and not state["pending"] and
+                    any(row["files"] for row in rows)):
+                start(int(time.time()), False, "post-build")
+
+    threading.Thread(target=probe, daemon=True).start()
 
 
 def due(now, percent):
@@ -286,7 +364,7 @@ def due(now, percent):
 
 
 def command(body, actor):
-    global preview
+    global preview, next_probe
     now = int(time.time())
     action = body.get("action")
     if action != "status":
@@ -296,6 +374,7 @@ def command(body, actor):
             s = body.get("settings")
             validate(s)
             preview = []
+            next_probe = 0
             state.update(settings=s, revision=state["revision"]+1, next=next_run(s, now))
             refresh()
             record(state, now, "settings", "Cleanup schedule saved", actor=actor, settings=s)
@@ -343,6 +422,15 @@ class Broker(socketserver.UnixStreamServer):
         return conn, address
 
 
+def upgrade(state, now):
+    if not AUTOMATION.keys() & state["settings"].keys():
+        state["settings"].update(AUTOMATION)
+        state["revision"] += 1
+        record(state, now, "settings", "Enabled emergency and post-build cleanup")
+    state.setdefault("emergencyAfter", {})
+    validate(state["settings"])
+
+
 if __name__ == "__main__":
     PROPERTY = str(uuid.UUID(Path("/etc/hotelqr-resources/property").read_text().strip()))
     state = json.loads(STATE.read_text()) if STATE.exists() else initial(int(time.time()))
@@ -350,7 +438,7 @@ if __name__ == "__main__":
         state["settings"].update(EXTRA)
         state["revision"] += 1
         record(state, int(time.time()), "settings", "Added build maintenance with three-day retention")
-    validate(state["settings"])
+    upgrade(state, int(time.time()))
     if state["pending"]:
         state["pending"] = None
         record(state, int(time.time()), "error", "Cleanup interrupted. Review before retrying.")
@@ -371,7 +459,9 @@ if __name__ == "__main__":
                 pct = current["disk"]["percent"]
                 if evaluate(state, pct, current["at"]):
                     save(state)
+                emergency(current["at"], pct)
                 due(current["at"], pct)
+                post_build(current["at"])
                 if sample[0] - last_scan >= 900 and not state["pending"]:
                     refresh()
                     last_scan = sample[0]

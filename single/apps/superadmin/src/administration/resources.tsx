@@ -27,6 +27,11 @@ type Schedule = {
   duplicates: boolean;
   development: boolean;
   minimum: number;
+  emergency90: boolean;
+  emergency95: boolean;
+  postBuild: boolean;
+  testing: boolean;
+  idleMinutes: number;
 };
 type Report = {
   revision: number;
@@ -44,6 +49,7 @@ type Report = {
     total_files: number;
   } | null;
   thresholds: number[];
+  emergencyAfter: Record<string, number>;
   metrics: {
     at: number;
     disk: { percent: number; total: number; free: number; inodes: number };
@@ -183,7 +189,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
       setDraft(undefined);
       show(
         action === 'save'
-          ? 'Schedule saved.'
+          ? 'Cleanup settings saved.'
           : 'Cleanup requested. See activity below for the result.',
       );
     } catch (e) {
@@ -222,7 +228,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
     <StudioPage
       eyebrow="Software & Devices"
       title="Server Resources"
-      description="Monitor this server and manage scheduled disk cleanup. Times are shown in Africa/Lagos."
+      description="Monitor this server and manage automatic disk cleanup. Times are shown in Africa/Lagos."
       className="sw-page"
     >
       <div className="host-panel">
@@ -311,6 +317,79 @@ export function Resources({ propertyId }: { propertyId: string }) {
               void submit('save');
             }}
           >
+            <h2>
+              <ShieldCheck size={18} /> Emergency cleanup
+            </h2>
+            <small>
+              Disk usage is checked every 15 seconds. At 80% you receive a warning. Higher
+              thresholds can run cleanup even when the schedule is off. Saved retention periods
+              still apply.
+            </small>
+            <div className="host-choices">
+              {([90, 95] as const).map((level) => {
+                const key = level === 90 ? 'emergency90' : 'emergency95';
+                const after = d.emergencyAfter?.[level];
+                return (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={s[key]}
+                      disabled={busy}
+                      onChange={(e) => update({ [key]: e.target.checked })}
+                    />
+                    <span>
+                      <strong>Clean at {level}%</strong>
+                      <small>
+                        {level === 90
+                          ? 'Repeat every six hours while usage stays high.'
+                          : 'Run even after a recent 90% cleanup. Repeat hourly while critical.'}
+                        {s[key] && after && after > m.at
+                          ? ' Next eligible ' + stamp(after) + '.'
+                          : ''}
+                      </small>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <h2>
+              <Activity size={18} /> Post-build cleanup
+            </h2>
+            <label className="host-toggle">
+              <input
+                type="checkbox"
+                checked={s.postBuild}
+                disabled={busy}
+                onChange={(e) => update({ postBuild: e.target.checked })}
+              />
+              Clean up after builds and tests
+            </label>
+            <div className="host-fields">
+              <label>
+                Idle time (minutes)
+                <input
+                  type="number"
+                  disabled={busy || !s.postBuild}
+                  min={30}
+                  max={1440}
+                  required
+                  value={s.idleMinutes || ''}
+                  onChange={(e) => update({ idleMinutes: Number(e.target.value) })}
+                />
+              </label>
+            </div>
+            <small>
+              Every five minutes, check the selected development caches and temporary test
+              environments for files unused for this long. Active builds and deployments defer
+              cleanup. This runs at any disk usage and uses the idle time instead of the build
+              retention period.
+            </small>
+            {s.postBuild && !s.development && !s.testing && (
+              <small role="alert">
+                Select development caches or temporary test environments below to clean up after
+                builds.
+              </small>
+            )}
             <h2>
               <Clock3 size={18} /> Cleanup schedule
             </h2>
@@ -421,7 +500,12 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   [
                     'development',
                     'Development caches',
-                    'Clear old Node.js, Playwright and Turborepo cache entries.',
+                    'Clear Node.js, Metro, Playwright and Turborepo cache entries.',
+                  ],
+                  [
+                    'testing',
+                    'Temporary test environments',
+                    'Remove disposable Android test disks and the temporary Android 35 test image. A future test may need to download the image again.',
                   ],
                 ] as const
               ).map(([field, label, help]) => (
@@ -444,7 +528,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
             </small>
             {changed && (
               <p role="alert">
-                Schedule changed in another session. Discard your draft to load the latest settings.
+                Settings changed in another session. Discard your draft to load the latest settings.
               </p>
             )}
             <div className="host-actions">
@@ -455,8 +539,13 @@ export function Resources({ propertyId }: { propertyId: string }) {
               >
                 Discard
               </button>
-              <button className="host-primary" disabled={busy || !dirty || changed}>
-                Save schedule
+              <button
+                className="host-primary"
+                disabled={
+                  busy || !dirty || changed || (s.postBuild && !s.development && !s.testing)
+                }
+              >
+                Save cleanup settings
               </button>
             </div>
           </form>
@@ -471,7 +560,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <small>
               {d.scanning
                 ? 'Updating estimate…'
-                : 'Estimate for saved settings. Changes take effect after you save.'}
+                : 'Estimate for manual, scheduled and emergency runs. Post-build cleanup has a separate idle time.'}
             </small>
             <div>
               {d.preview.map((c) => (

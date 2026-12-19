@@ -78,3 +78,71 @@ class Tests(unittest.TestCase):
         m.state['pending']=self.now
         with self.assertRaises(ValueError):
             m.command(dict(action='run',revision=1,confirm=True),'user')
+
+    def test_emergencies_persist_and_escalate(self):
+        now = self.now
+        m.state['settings']['enabled'] = False
+        with patch.object(m,'start') as start:
+            m.emergency(now,89.999)
+            start.assert_not_called()
+            m.emergency(now,90)
+            start.assert_called_once_with(now,False,'emergency-90')
+            m.save(m.state)
+            m.state=m.json.loads(m.STATE.read_text())
+            m.emergency(now+1,94.99)
+            self.assertEqual(start.call_count,1)
+            m.emergency(now+2,95)
+            start.assert_called_with(now+2,False,'emergency-95')
+            m.emergency(now+3,96)
+            m.emergency(now+4,91)
+            self.assertEqual(start.call_count,2)
+            m.state['pending']=now
+            m.emergency(now+3602,99)
+            self.assertEqual(start.call_count,2)
+            m.state['pending']=None
+            m.emergency(now+3602,95)
+            self.assertEqual(start.call_count,3)
+
+    def test_emergency_busy_retry(self):
+        with patch.object(m,'inspect_files',side_effect=BlockingIOError),patch.object(m.time,'time',return_value=self.now):
+            m.cleanup(False,'emergency-95')
+        self.assertEqual(m.state['history'][0]['kind'],'deferred')
+        with patch.object(m,'start') as start:
+            m.emergency(self.now+299,96)
+            start.assert_not_called()
+            m.emergency(self.now+300,96)
+            start.assert_called_once()
+
+    def test_upgrade_and_switches(self):
+        s=m.state['settings']
+        for k in m.AUTOMATION:
+            del s[k]
+        s['buildDays']=8
+        m.upgrade(m.state,self.now)
+        m.upgrade(m.state,self.now)
+        self.assertEqual(m.state['revision'],1)
+        self.assertEqual(s['buildDays'],8)
+        self.assertTrue(s['testing'] and s['postBuild'] and s['emergency90'] and s['emergency95'])
+        for bad in [dict(idleMinutes=29),dict(idleMinutes=1441),dict(emergency95=1),dict(postBuild=None)]:
+            with self.assertRaises(ValueError):
+                m.validate(dict(s,**bad))
+        s.update(emergency90=False,emergency95=False,postBuild=False)
+        with patch.object(m,'start') as start,patch.object(m.threading,'Thread') as thread:
+            m.emergency(self.now,98)
+            m.post_build(self.now)
+            start.assert_not_called()
+            thread.assert_not_called()
+
+    def test_idle_trigger(self):
+        class Inline:
+            def __init__(self,target,daemon=None):
+                self.start=target
+        with patch.object(m.threading,'Thread',Inline),patch.object(m,'next_probe',0),patch.object(m,'start') as start:
+            with patch.object(m,'inspect_files',return_value=[dict(files=1)]) as rows:
+                m.post_build(self.now)
+                m.post_build(self.now+1)
+                rows.assert_called_once_with(m.state['settings'],idle=True)
+                self.assertEqual(start.call_args.args[2],'post-build')
+            with patch.object(m,'inspect_files',return_value=[]):
+                m.post_build(self.now+300)
+                start.assert_called_once()
