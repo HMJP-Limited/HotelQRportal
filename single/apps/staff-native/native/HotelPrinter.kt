@@ -117,6 +117,24 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }
   private var tonePlayer:android.media.MediaPlayer?=null
+  @ReactMethod fun pickShift(local:String,promise:Promise) {
+    UiThreadUtil.runOnUiThread {
+      val a=ctx.currentActivity
+      if(a==null || a.isFinishing){promise.resolve(null);return@runOnUiThread}
+      val parts=local.split("-"," ",":").mapNotNull{it.toIntOrNull()}
+      if(parts.size!=5){promise.resolve(null);return@runOnUiThread}
+      runCatching{
+        android.app.DatePickerDialog(a,{_,year,month,day->
+          if(a.isFinishing)promise.resolve(null)
+          else runCatching{
+            android.app.TimePickerDialog(a,{_,h,m->
+              promise.resolve(String.format(java.util.Locale.ROOT,"%04d-%02d-%02d %02d:%02d",year,month+1,day,h,m))
+            },parts[3],parts[4],true).apply{setOnCancelListener{promise.resolve(null)};show()}
+          }.onFailure{promise.resolve(null)}
+        },parts[0],parts[1]-1,parts[2]).apply{setOnCancelListener{promise.resolve(null)};show()}
+      }.onFailure{promise.resolve(null)}
+    }
+  }
   @ReactMethod fun playTone(index:Int) {
     if(index !in 1..20) return
     android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -142,7 +160,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private fun profile(role:String):android.content.SharedPreferences {
     val fields=role.split('|')
     val prefix="staff.printers."+fields[0]+"."+fields.getOrElse(1){"unassigned"}
-    val managed=fields.size==6
+    val managed=fields.size==6 || fields.size==10
     val prefs=ctx.getSharedPreferences(prefix+if(managed) ".managed" else "",Context.MODE_PRIVATE)
     if(managed){
       val width=when(fields[4]){"58"->384;"76"->512;else->576}
@@ -150,7 +168,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         prefs.edit().clear().putString("policy",role).putInt("width",width)
           .putBoolean("xp80",fields[4]=="xp80").putBoolean("silent",fields[5]=="true")
           .putString("address",if(fields[2].first().isDigit()) "lan:"+fields[2] else fields[2])
-          .putString("backup",if(fields[3].isBlank()) "" else if(fields[3].first().isDigit()) "lan:"+fields[3] else fields[3]).apply()
+          .putString("backup",if(fields[3].isBlank()) "" else if(fields[3].first().isDigit()) "lan:"+fields[3] else fields[3])
+          .apply {
+            if(fields.size==10){
+              putInt("dots",fields[6].toInt().coerceIn(320,width))
+              putInt("weight",fields[7].toInt().coerceIn(110,210))
+              putInt("feed",fields[8].toInt().coerceIn(1,10))
+              putBoolean("cut",fields[9]=="true")
+            }
+          }.apply()
     }
     return prefs
   }
@@ -805,7 +831,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                     write(bytes)
                   }}finally{bmp.recycle()}
               }
-              write(if(cut)byteArrayOf(10,10,10,29,86,65,3) else byteArrayOf(10,10,10,10))
+              write(ByteArray(prefs.getInt("feed",if(cut)3 else 4)){10} + if(cut)byteArrayOf(29,86,65,3) else byteArrayOf())
             }
             try { connect(address, transmit) } catch(e:Exception) {
               if(started || backup.isEmpty()) throw e

@@ -152,6 +152,15 @@ function Training({ close }: { close: () => void }) {
       'Place the order again',
     ],
   ];
+  const [stage, advance] = useState(0);
+  const journey = [
+    'Accept ticket',
+    'Start preparation',
+    'Release for delivery',
+    'Claim delivery',
+    'Confirm handoff',
+    'Review shift',
+  ];
   const [sample, select] = useState('Restaurant');
   const [step, go] = useState(0),
     [table, choose] = useState('Table 1'),
@@ -163,6 +172,7 @@ function Training({ close }: { close: () => void }) {
   const reset = () => {
     set(menu.map(() => 0));
     go(0);
+    advance(0);
     type('');
     due(0);
     pay('Cash');
@@ -283,6 +293,21 @@ function Training({ close }: { close: () => void }) {
             Balance {fmt(0)} · Change {fmt(change)}
           </Text>
           <Text style={s.small}>Training receipt · No financial value</Text>
+          <Text style={s.h}>
+            {table} · {stage}/{journey.length}
+          </Text>
+          {journey.slice(0, stage).map((v) => (
+            <Text key={v} style={s.small}>
+              ✓ {v}
+            </Text>
+          ))}
+          {stage < journey.length ? (
+            <Button small title={journey[stage]!} onPress={() => advance(stage + 1)} />
+          ) : (
+            <Text style={s.text}>
+              Shift total · {method} · {fmt(total)} · 1 delivered
+            </Text>
+          )}
         </View>
       )}
       <Button

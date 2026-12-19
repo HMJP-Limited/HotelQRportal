@@ -1,3 +1,4 @@
+import { localTime, shiftTime, addDays } from './localShift';
 import { Text } from './locale';
 import React, { useState } from 'react';
 import { View } from 'react-native';
@@ -15,7 +16,18 @@ function propertyDate(zone?: string) {
   return ['year', 'month', 'day'].map((k) => parts.find((p) => p.type === k)?.value).join('-');
 }
 function Summary({ data, currency }: { data: any; currency?: string }) {
-  const rows = data.daily ?? data.peakHours ?? [];
+  const [dimension, select] = useState(data.daily ? 'daily' : 'peakHours');
+  const views: Record<string, string> = {
+    daily: 'Daily',
+    items: 'Products',
+    outlets: 'Outlets',
+    peakHours: 'Demand',
+    paymentMethods: 'Payments',
+  };
+  const choices = Object.fromEntries(
+    Object.entries(views).filter(([k]) => Array.isArray(data[k]) && data[k].length),
+  );
+  const rows = data[dimension] ?? [];
   const [expanded, expand] = useState(false);
   const metrics = [
     'netRevenueMinor',
@@ -44,18 +56,30 @@ function Summary({ data, currency }: { data: any; currency?: string }) {
             </Text>
           ),
       )}
+      {!!Object.keys(choices).length && (
+        <Tabs
+          items={choices}
+          value={dimension}
+          set={(v) => {
+            select(v);
+            sort(v === 'items' || v === 'outlets');
+          }}
+        />
+      )}
       {rows.length > 1 && (
         <Button
           small
           light
-          title={largest ? 'Chronological' : 'Highest first'}
+          title={largest ? 'Original order' : 'Highest first'}
           onPress={() => sort(!largest)}
         />
       )}
       {(largest ? [...rows].sort((a, b) => value(b) - value(a)) : rows).map((r: any) => (
-        <View key={r.date ?? r.hour}>
+        <View key={r.date ?? r.hour ?? r.outletId ?? r.outletMenuItemId ?? r.method}>
           <Text style={s.small}>
-            {r.date ?? r.hour} · {r.orderCount != null ? r.orderCount + ' orders ' : ''}
+            {r.name ?? r.date ?? r.hour ?? r.method} ·{' '}
+            {(r.orderCount ?? r.orders) != null ? (r.orderCount ?? r.orders) + ' orders ' : ''}
+            {r.quantity != null ? r.quantity + ' sold · ' : ''}
             {(r.revenueMinor ?? r.amountMinor) != null
               ? money(value(r), r.currency ?? currency)
               : ''}
@@ -133,6 +157,25 @@ export function Manager() {
   const valid = ['live', 'actions'].includes(tab) || dateRange(from, tab === 'report' ? from : to);
   const { data, status } = useFeed(valid ? paths[tab]! : '', 15000);
   const directory = useFeed(tab === 'schedule' ? root + 'staff-directory' : '');
+  const zone = meta?.timeZone || client.hotelZone(o);
+  const localShift = (v: any, except?: string) => {
+    const start = shiftTime(v.startsAt, zone),
+      end = shiftTime(v.endsAt, zone);
+    if (
+      data?.some(
+        (x: any) =>
+          x.id !== except &&
+          x.userId === v.userId &&
+          x.status !== 'cancelled' &&
+          Date.parse(x.startsAt) < Date.parse(end) &&
+          Date.parse(x.endsAt) > Date.parse(start),
+      )
+    )
+      throw Error('This overlaps another shift. Check the schedule.');
+    return shift({ ...v, startsAt: start, endsAt: end });
+  };
+  const [day, pickDay] = useState('');
+  React.useEffect(() => pickDay(''), [from, to]);
   const staff = directory.data?.filter((r: any) =>
     r.roleAssignments.some((a: any) => !a.outletId || a.outletId === o.id),
   );
@@ -211,14 +254,45 @@ export function Manager() {
       {tab === 'schedule' && (
         <>
           {directory.status}
+          {valid && zone && (
+            <View style={s.row}>
+              <Button small light={!day} title="All dates" onPress={() => pickDay('')} />
+              {Array.from(
+                {
+                  length: Math.min(
+                    31,
+                    1 + Math.round((Date.parse(to) - Date.parse(from)) / 86400000),
+                  ),
+                },
+                (_, i) => addDays(from, i),
+              ).map((d) => (
+                <Button
+                  small
+                  key={d}
+                  title={
+                    d.slice(5) +
+                    ' · ' +
+                    (data ?? []).filter(
+                      (v: any) =>
+                        (!v.outletId || v.outletId === o.id) &&
+                        localTime(v.startsAt, zone).startsWith(d),
+                    ).length
+                  }
+                  light={day !== d}
+                  onPress={() => pickDay(d)}
+                />
+              ))}
+            </View>
+          )}
           <Field label="Find staff" value={person} onChangeText={findPerson} />
           <Tabs
             value={phase}
             set={setPhase}
             items={{ all: 'All', scheduled: 'Scheduled', completed: 'Completed' }}
           />
-          <Text style={s.small}>Enter dates and times in UTC · {meta?.timeZone}</Text>
+          <Text style={s.small}>Hotel time · {zone || 'Waiting for hotel timezone'}</Text>
           <Action
+            disabled={!zone}
             title="Schedule shift"
             path={root + 'shifts'}
             fields={[
@@ -239,8 +313,8 @@ export function Manager() {
                     )
                     .map((a: any) => ({ id: a.role, name: pretty(a.role) })),
               },
-              { key: 'startsAt', initial: from + 'T08:00:00.000Z' },
-              { key: 'endsAt', initial: to + 'T16:00:00.000Z' },
+              { key: 'startsAt', localPicker: true, initial: from + ' 08:00' },
+              { key: 'endsAt', localPicker: true, initial: from + ' 16:00' },
               ...['section', 'floor', 'notes'].map((key) => ({ key, optional: true })),
             ]}
             body={({ requestId: _id, ...v }) => {
@@ -255,13 +329,17 @@ export function Manager() {
               )
                 throw Error('Select an assigned role');
               const { coverage, ...rest } = v;
-              return shift({ ...rest, outletId: wide && coverage === 'property' ? null : o.id });
+              return localShift({
+                ...rest,
+                outletId: wide && coverage === 'property' ? null : o.id,
+              });
             }}
           />
           {data
             ?.filter(
               (r: any) =>
                 (!r.outletId || r.outletId === o.id) &&
+                (!day || !zone || localTime(r.startsAt, zone).startsWith(day)) &&
                 (phase === 'all' || r.status === phase) &&
                 [staff?.find((p: any) => p.id === r.userId)?.name, r.role, r.section, r.floor]
                   .join(' ')
@@ -280,12 +358,21 @@ export function Manager() {
                 {(r.outletId === o.id || (!r.outletId && wide)) && (
                   <>
                     <Action
+                      disabled={!zone}
                       title="Reschedule"
                       path={'/staff/shifts/' + r.id}
                       method="PUT"
                       fields={[
-                        { key: 'startsAt', initial: r.startsAt },
-                        { key: 'endsAt', initial: r.endsAt },
+                        {
+                          key: 'startsAt',
+                          localPicker: true,
+                          initial: zone ? localTime(r.startsAt, zone) : '',
+                        },
+                        {
+                          key: 'endsAt',
+                          localPicker: true,
+                          initial: zone ? localTime(r.endsAt, zone) : '',
+                        },
                         ...['section', 'floor', 'notes'].map((key) => ({
                           key,
                           optional: true,
@@ -293,8 +380,37 @@ export function Manager() {
                         })),
                         { key: 'status', options: ['scheduled', 'completed'], initial: r.status },
                       ]}
-                      body={({ requestId: _id, ...v }) => shift(v)}
+                      body={({ requestId: _id, ...v }) => {
+                        const { userId: _user, ...rest } = localShift(
+                          { ...v, userId: r.userId },
+                          r.id,
+                        );
+                        return rest;
+                      }}
                     />
+                    {zone && r.status !== 'cancelled' && (
+                      <Action
+                        title="Copy to next week"
+                        path={root + 'shifts'}
+                        fields={['startsAt', 'endsAt'].map((key) => ({
+                          key,
+                          localPicker: true,
+                          initial: addDays(localTime(r[key], zone), 7),
+                        }))}
+                        body={({ startsAt, endsAt }) =>
+                          localShift({
+                            startsAt,
+                            endsAt,
+                            userId: r.userId,
+                            role: r.role,
+                            outletId: r.outletId,
+                            section: r.section ?? undefined,
+                            floor: r.floor ?? undefined,
+                            notes: r.notes ?? undefined,
+                          })
+                        }
+                      />
+                    )}
                     <Action
                       title="Cancel shift"
                       path={'/staff/shifts/' + r.id}

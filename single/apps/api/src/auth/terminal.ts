@@ -78,9 +78,10 @@ const printRoute = z
     backup: z.union([deviceAddress, z.literal('')]),
     model: z.enum(['58', '76', '80', 'xp80']),
     silent: z.boolean(),
+    calibration:z.object({dots:z.number().int().min(320).max(576).multipleOf(8),density:z.number().int().min(110).max(210),feed:z.number().int().min(1).max(10),cut:z.boolean()}).strict().optional(),
   })
   .strict()
-  .refine((v) => v.address !== v.backup);
+  .refine((v) => v.address !== v.backup && (!v.calibration || v.calibration.dots <= (v.model==='58'?384:v.model==='76'?512:576)));
 
 export const androidPolicy = terminalPolicy
   .pick({ name: true, outletId: true, start: true, cash: true, station: true })
@@ -110,6 +111,7 @@ export function androidProfile(
   )
     throw new ForbiddenException('Use Pilot 13 or later on this approved Android device.');
   const { outletId, routes } = policy.data;
+  if(major===1 && minor!<5 && routes.some(r=>r.calibration))throw new ForbiddenException('Install Pilot 16 for managed calibration.');
   if (major === 1 && minor! < 3 && routes.some((r) => !destination.safeParse(r.address).success))
     throw new ForbiddenException('Install Pilot 14 to use a managed local printer.');
   if (

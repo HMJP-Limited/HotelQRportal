@@ -12,7 +12,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.4.0';
+export const appVersion = '1.5.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -82,6 +82,7 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
                 }),
                 waiting:
                   client.jobs(outlet).length +
+                  client.records(outlet, 'spool:').length +
                   client.records(outlet, 'receipt-queue:').length +
                   client.records(outlet, 'review-print:').length,
                 installation: installed ? 'installed' : Store.getItem('stage.state') || 'idle',
@@ -117,6 +118,44 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
                   : 'unknown',
           };
           client.save(outlet, 'probe', answer);
+          if (
+            !client.paused &&
+            routes.length &&
+            client.read(outlet, 'sample-offer') !== answer.id
+          ) {
+            client.save(outlet, 'sample-offer', answer.id);
+            Alert.alert(
+              'QR Admin printer check',
+              'Test a primary thermal route on this device. This uses paper.',
+              [
+                ...routes.slice(0, 3).map((row) => ({
+                  text: 'Test ' + row.route,
+                  onPress: async () => {
+                    if (!valid() || client.paused || client.updateHolds().printing) return;
+                    const route = client.printerKey(outlet, row.route);
+                    try {
+                      const width = await NativeModules.HotelPrinter.rollWidth(route);
+                      if (!width) throw Error('No route');
+                      if (!valid() || client.paused) return;
+                      const c = client.profile?.routes.find(
+                        (v) => v.outletId === outlet.id && v.route === row.route,
+                      )?.calibration;
+                      await NativeModules.HotelPrinter.calibrate(
+                        route,
+                        false,
+                        c?.dots ?? (width === 58 ? 384 : width === 76 ? 512 : 576),
+                        c?.density ?? 160,
+                        c?.cut ?? false,
+                      );
+                    } catch {
+                      Alert.alert('Check printer in Print centre.');
+                    }
+                  },
+                })),
+              ],
+              { cancelable: true },
+            );
+          }
           await client.api('/staff/mobile/update', {
             ...client.updateHolds(),
             health: { ...health, probe: answer },

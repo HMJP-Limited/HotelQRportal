@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native';
 import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Alert, Text } from './locale';
@@ -16,6 +17,7 @@ export type Input =
       optional?: boolean;
       initial?: any;
       multi?: boolean;
+      localPicker?: boolean;
     };
 export function minor(input: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(input)) throw Error('Use an amount with up to two decimals');
@@ -96,6 +98,18 @@ export function Action({
             const items =
               (typeof i.items === 'function' ? i.items(data) : i.items) ||
               i.options?.map((id) => ({ id, name: pretty(id) }));
+            if (i.localPicker && NativeModules.HotelPrinter?.pickShift)
+              return (
+                <Button
+                  key={i.key}
+                  light
+                  title={label + ' · ' + data[i.key]}
+                  onPress={async () => {
+                    const v = await NativeModules.HotelPrinter.pickShift(data[i.key]);
+                    if (v) update(v);
+                  }}
+                />
+              );
             return items ? (
               <Choice key={i.key} label={label} items={items} set={update} value={data[i.key]} />
             ) : (

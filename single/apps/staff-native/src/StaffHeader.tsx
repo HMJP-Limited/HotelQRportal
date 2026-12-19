@@ -327,6 +327,9 @@ import { tones, playTone, toneFor } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
   const { client } = useWork();
   const [event, select] = useState('placed');
+  const [pattern, vibrate] = useState(
+    () => SecureStore.getItem('vibration.' + client.user.id + '.placed') || 'short',
+  );
   const [tone, setTone] = useState(() => toneFor(client.user.id));
   const [repeat, delay] = useState(
     () => SecureStore.getItem('repeatMinutes.' + client.user.id) ?? '2',
@@ -363,6 +366,17 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
             set={(v) => {
               select(v);
               setTone(toneFor(client.user.id, v));
+              vibrate(SecureStore.getItem('vibration.' + client.user.id + '.' + v) || 'short');
+            }}
+          />
+          <Choice
+            label="Tone vibration"
+            value={pattern}
+            items={['silent', 'short', 'double', 'long'].map((id) => ({ id, name: id }))}
+            set={(v) => {
+              SecureStore.setItem('vibration.' + client.user.id + '.' + event, v);
+              vibrate(v);
+              feedback(client.user.id, false, event);
             }}
           />
           <Choice

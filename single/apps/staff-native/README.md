@@ -1,5 +1,7 @@
 # HotelQR Native staff pilot
 
+See [Pilot 16 operations and release recovery](PILOT-16.md) for the current Android pilot.
+
 This Expo React Native project installs as `com.hotelqr.staffnative`. The [portal-based app](../staff-mobile/README.md) has its own package, release cycle and device settings. This app renders the sign-in, order screens, workspaces and device settings with native controls. It uses the staff HTTPS API, the shared role definitions and the same order pricing library as the web portal.
 
 ## Use

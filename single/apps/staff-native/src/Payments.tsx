@@ -103,29 +103,48 @@ function TerminalRecovery() {
   return (
     <View style={s.card}>
       <Text style={s.h}>Terminal recovery · {list.length}</Text>
-      {list.map(({ ref, value }) => (
-        <Button
-          small
-          key={ref}
-          title={'Check original · ' + ref.slice(-6) + ' · ' + new Date(value).toLocaleTimeString()}
-          disabled={busy || !online}
-          onPress={async () => {
-            checking(true);
-            try {
-              const msg = await client.recoverTerminal(o, ref, value, true);
-              if (msg) Alert.alert('Terminal recovery', msg);
-              refresh();
-            } catch {
-              Alert.alert(
-                'Verification unavailable',
-                'Check the original transaction before collecting payment.',
-              );
-            } finally {
-              checking(false);
-            }
-          }}
-        />
-      ))}
+      {list.map(({ ref, value }) => {
+        const state = client.read(o, 'recovery:' + ref);
+        return (
+          <View key={ref}>
+            <Text style={s.text}>
+              {state?.number || ref.slice(9)} ·{' '}
+              {state?.due != null ? money(state.due, state.currency) : 'Balance pending'}
+            </Text>
+            <Text style={s.small}>
+              {state?.closed
+                ? 'Supervisor review required'
+                : state?.next
+                  ? 'Retry after ' + new Date(state.next).toLocaleTimeString()
+                  : 'Awaiting verification'}{' '}
+              · {new Date(value).toLocaleDateString()}
+            </Text>
+            <Button
+              small
+              key={ref}
+              title={
+                'Check original · ' + ref.slice(-6) + ' · ' + new Date(value).toLocaleTimeString()
+              }
+              disabled={busy || !online}
+              onPress={async () => {
+                checking(true);
+                try {
+                  const msg = await client.recoverTerminal(o, ref, value, true);
+                  if (msg) Alert.alert('Terminal recovery', msg);
+                  refresh();
+                } catch {
+                  Alert.alert(
+                    'Verification unavailable',
+                    'Check the original transaction before collecting payment.',
+                  );
+                } finally {
+                  checking(false);
+                }
+              }}
+            />
+          </View>
+        );
+      })}
       {!!recent.length && (
         <Button
           small

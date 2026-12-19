@@ -158,7 +158,13 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
         {t.number}
       </Text>
       {!!(t.placedAt || t.readyAt) && (
-        <Text style={s.cap}>
+        <Text
+          style={[
+            s.cap,
+            { fontSize: 16, lineHeight: 22 },
+            Date.now() - Date.parse(t.placedAt || t.readyAt) > 900000 && { color: red },
+          ]}
+        >
           {Math.max(0, Math.floor((Date.now() - Date.parse(t.placedAt || t.readyAt)) / 60000))} min
           elapsed
         </Text>
@@ -373,6 +379,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
     [focus, show] = useState('all'),
     [order, sort] = useState(kitchen ? 'old' : 'route');
+  const [owner, own] = useState('all');
   const requests = tab === 'requests';
   const { data, status } = useFeed(
     requests
@@ -389,11 +396,16 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     )
     .filter(
       (t: any) =>
+        (!requests ||
+          owner === 'all' ||
+          (owner === 'open' && t.status === 'open') ||
+          (owner === 'mine' && t.assignedStaffId === client.user.id)) &&
         (tab === 'all' ||
           requests ||
           t.status === tab ||
           (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
-        (station === 'all' ||
+        (requests ||
+          station === 'all' ||
           t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
         (requests ||
           focus === 'all' ||
@@ -422,7 +434,51 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       data={kitchen && wide && board ? [] : results}
       header={
         <>
+          {!kitchen && !requests && order === 'route' && !!results.length && (
+            <View style={s.card}>
+              <Text style={s.h}>Suggested next stops</Text>
+              {Array.from(
+                new Set<string>(
+                  results.map((r: any) =>
+                    r.room
+                      ? 'Room ' + r.room.number
+                      : r.table
+                        ? 'Table ' + r.table.label
+                        : r.locationLabel || 'Outlet pickup',
+                  ),
+                ),
+              )
+                .slice(0, 4)
+                .map((label, i) => (
+                  <View key={label} style={s.col}>
+                    <Text style={s.text}>
+                      {i + 1} · {label}
+                    </Text>
+                    <Text style={s.small}>
+                      {results
+                        .filter(
+                          (r: any) =>
+                            (r.room
+                              ? 'Room ' + r.room.number
+                              : r.table
+                                ? 'Table ' + r.table.label
+                                : r.locationLabel || 'Outlet pickup') === label,
+                        )
+                        .map((v: any) => v.number)
+                        .join(' · ')}
+                    </Text>
+                  </View>
+                ))}
+            </View>
+          )}
           <View style={s.card}>
+            {requests && (
+              <Tabs
+                value={owner}
+                set={own}
+                items={{ all: 'All requests', open: 'Unclaimed', mine: 'Assigned to me' }}
+              />
+            )}
             <Tabs
               items={
                 kitchen

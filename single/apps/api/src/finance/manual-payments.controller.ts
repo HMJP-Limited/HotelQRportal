@@ -110,6 +110,19 @@ export class ManualPaymentsController {
     );
     return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
+  // A review closes only the cashier's local reminder. Never change the ledger or request a new debit.
+  @Post('review-closed')
+  @Roles('manager','property_admin','group_admin')
+  async reviewClosed(
+    @Param('outletId', ParseUUIDPipe) outletId:string,
+    @CurrentUser() actor:StaffUserData,
+    @Body(new ZodValidationPipe(z.object({number:z.string().trim().min(1).max(100),evidence:z.string().trim().min(6).max(160)}).strict())) body:{number:string;evidence:string},
+  ){
+    const order=await this.db.order.findFirst({where:{outletId,number:body.number,isSynthetic:false,paymentMethod:'manual_pos',status:{in:['expired','cancelled','voided']},outlet:{OR:actor.roles.filter(r=>['manager','property_admin','group_admin'].includes(r.role)).map(r=>({propertyId:r.propertyId,...(r.outletId?{id:r.outletId}:{})}))},payments:{none:{status:'captured'}}},select:{id:true,propertyId:true}});
+    if(!order)throw new NotFoundException('No eligible closed POS order in this outlet.');
+    await this.db.auditLog.create({data:{propertyId:order.propertyId,actorId:actor.id,actorType:'staff',action:'pos.closed.reviewed',targetType:'order',targetId:order.id,after:{outletId,evidence:body.evidence}}});
+    return {reviewed:true};
+  }
   @Get(':id/recovery')
   async recover(
     @Param('outletId', ParseUUIDPipe) outletId: string,
@@ -143,6 +156,7 @@ export class ManualPaymentsController {
       currency: bill.currency,
       settled,
       closed,
+      reviewed: closed && !!(await this.db.auditLog.findFirst({where:{propertyId:bill.propertyId,targetId:id,action:'pos.closed.reviewed',after:{path:['outletId'],equals:outletId}},select:{id:true}})),
       canVerify: !!(
         !closed &&
         dueMinor &&

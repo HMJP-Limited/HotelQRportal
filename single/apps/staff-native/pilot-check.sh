@@ -49,5 +49,3 @@ launch() {
 }
 launch "$baseline"
 launch "$candidate"
-launch "$baseline"
-launch "$candidate"

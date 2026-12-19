@@ -1,3 +1,4 @@
+import { Action } from './Action';
 import { formats } from './i18n';
 import { Alert, Text } from './locale';
 import React, { useState } from 'react';
@@ -20,26 +21,33 @@ export function outstanding({ access, client, o }: Context) {
     ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
     ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
   ].flatMap(entries);
+  const spool = entries('spool:');
   const reviews = entries('review-print:');
   const receipts = cashier ? entries('receipt-queue:') : [];
   const seen = selling ? entries('seen-pending:') : [];
   const reports = Number(client.read(o, 'print-results')?.length ?? 0);
   const jobs = selling ? client.jobs(o) : [];
   const count =
-    jobs.length + actions.length + reviews.length + receipts.length + seen.length + reports;
-  return { jobs, actions, reviews, receipts, seen, reports, count, selling, cashier };
+    jobs.length +
+    actions.length +
+    spool.length +
+    reviews.length +
+    receipts.length +
+    seen.length +
+    reports;
+  return { spool, jobs, actions, reviews, receipts, seen, reports, count, selling, cashier };
 }
 export function Readiness({ open }: { open?: () => void }) {
   const context = useWork();
   const { o, online } = context;
-  const { jobs, reviews, actions, reports, receipts, seen, selling, cashier, count } =
+  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, cashier, count } =
     outstanding(context);
   const cards = useFeed(selling ? orders + '/pending-cards' : '', 30000);
   const manual = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 30000);
   const checks = [
     ['Offline orders', jobs.length],
     ['Unresolved actions', actions.length],
-    ['Print queue and audits', reviews.length + reports + receipts.length],
+    ['Print queue and audits', spool.length + reviews.length + reports + receipts.length],
     ['Order acknowledgements', seen.length],
     ...(selling
       ? [['Card payments', cards.data?.filter((x: any) => x.outletId === o.id).length]]
@@ -67,7 +75,8 @@ export function Readiness({ open }: { open?: () => void }) {
 export function Control({ close }: { close: () => void }) {
   const context = useWork();
   const { o, client, online, refresh, go, access } = context;
-  const { jobs, reviews, actions, reports, receipts, seen, selling, count } = outstanding(context);
+  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, count } =
+    outstanding(context);
   const [tab, set] = useState('work');
   const [health, show] = useState<string[]>([]);
   const { t } = useLanguage();
@@ -100,6 +109,25 @@ export function Control({ close }: { close: () => void }) {
       />
       {tab === 'work' && (
         <>
+          <Text style={s.small}>
+            Last queue check ·{' '}
+            {client.read(o, 'sync-checked')
+              ? new Date(client.read(o, 'sync-checked')).toLocaleString()
+              : '—'}
+          </Text>
+          <View style={s.row}>
+            {Object.entries(
+              actions.reduce<Record<string, number>>((counts, a) => {
+                const k = a.ref.split(':')[0]!;
+                counts[k] = (counts[k] || 0) + 1;
+                return counts;
+              }, {}),
+            ).map(([k, n]) => (
+              <Text key={k} style={s.text}>
+                {pretty(k)} · {n}
+              </Text>
+            ))}
+          </View>
           <Button
             disabled={!online}
             title="Sync now"
@@ -113,10 +141,16 @@ export function Control({ close }: { close: () => void }) {
             .map((v) => {
               const n =
                 client.jobs(v).length +
-                ['delivery:', 'kds:', 'seen-pending:', 'review-print:'].reduce(
-                  (sum, k) => sum + client.records(v, k).length,
-                  0,
-                );
+                [
+                  'delivery:',
+                  'kds:',
+                  'seen-pending:',
+                  'review-print:',
+                  'spool:',
+                  'proof:',
+                  'terminal:',
+                  'receipt-queue:',
+                ].reduce((sum, k) => sum + client.records(v, k).length, 0);
               return n ? (
                 <Text style={s.text} key={v.id}>
                   {name(v)} · {n}
@@ -184,7 +218,7 @@ export function Control({ close }: { close: () => void }) {
               </View>
             );
           })}
-          {!!(reviews.length + reports + receipts.length + seen.length) && (
+          {!!(spool.length + reviews.length + reports + receipts.length + seen.length) && (
             <Button light title="Review print queue" onPress={() => set('print')} />
           )}
           {access.has('manager', 'property_admin') && (
@@ -195,11 +229,43 @@ export function Control({ close }: { close: () => void }) {
       {tab === 'shift' && (
         <>
           <Readiness />
+          {access.has('manager', 'property_admin', 'group_admin') && (
+            <Action
+              title="Review closed POS payment"
+              path={'/staff/outlets/' + o.id + '/manual-payments/review-closed'}
+              fields={[
+                { key: 'number', label: 'Closed order number' },
+                { key: 'evidence', label: 'Provider review reference · no card details' },
+              ]}
+              warning="Verify no debit remains outstanding. This records your review and clears the cashier reminder. It does not record payment."
+            />
+          )}
           <Handover key={o.id} />
         </>
       )}
       {tab === 'print' && (
         <>
+          {spool.map(({ ref, value }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.h}>
+                {pretty(value.route)} · {value.ref}
+              </Text>
+              <Text style={s.small}>
+                {pretty(value.kind)} ·{' '}
+                {client.waiting(ref) ? 'Printing' : value.problem || 'Waiting'} ·{' '}
+                {new Date(value.at).toLocaleTimeString()}
+              </Text>
+              <Button
+                light
+                disabled={client.waiting(ref)}
+                title="Cancel unsent job"
+                onPress={() => {
+                  client.cancelWaiting(o, ref);
+                  refresh();
+                }}
+              />
+            </View>
+          ))}
           <Text style={s.text}>{reports} pending print reports</Text>
           <Button
             light

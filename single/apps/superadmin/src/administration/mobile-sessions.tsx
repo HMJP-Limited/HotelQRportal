@@ -108,8 +108,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot15-1.4.0.apk">
-            Download Android app · Pilot 15
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot16-1.5.0.apk">
+            Download Android app · Pilot 16
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -288,6 +288,7 @@ type PrintRoute = {
   backup: string;
   model: string;
   silent: boolean;
+  calibration?: { dots: number; density: number; feed: number; cut: boolean };
 };
 type Terminal = {
   routes?: PrintRoute[];
@@ -482,6 +483,8 @@ function TerminalForm({
               settings. Match backup paper and model. Local backup IDs require Pilot 15.
             </small>
             {draft.routes?.map((row, i) => {
+              const width = row.model === '58' ? 384 : row.model === '76' ? 512 : 576;
+              const c = row.calibration;
               const change = (patch: Partial<PrintRoute>) =>
                 set({
                   ...draft,
@@ -517,7 +520,10 @@ function TerminalForm({
                   </label>
                   <label>
                     Printer preset
-                    <select value={row.model} onChange={(e) => change({ model: e.target.value })}>
+                    <select
+                      value={row.model}
+                      onChange={(e) => change({ model: e.target.value, calibration: undefined })}
+                    >
                       {['58', '76', '80', 'xp80'].map((k) => (
                         <option key={k} value={k}>
                           {k === 'xp80' ? 'Xprinter XP-80' : 'ESC/POS ' + k + ' mm'}
@@ -548,6 +554,77 @@ function TerminalForm({
                     />
                     Send without a prompt
                   </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!c}
+                      onChange={(e) =>
+                        change({
+                          calibration: e.target.checked
+                            ? { dots: width, density: 160, feed: 3, cut: true }
+                            : undefined,
+                        })
+                      }
+                    />
+                    Manage calibration · Pilot 16+
+                  </label>
+                  {c && (
+                    <fieldset>
+                      <legend>Thermal output</legend>
+                      <label>
+                        Printable dots
+                        <select
+                          value={c.dots}
+                          onChange={(e) =>
+                            change({ calibration: { ...c, dots: Number(e.target.value) } })
+                          }
+                        >
+                          {Array.from(
+                            { length: 1 + (width - 320) / 8 },
+                            (_, n) => width - 8 * n,
+                          ).map((v) => (
+                            <option key={v}>{v}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Density · {c.density}
+                        <input
+                          type="range"
+                          min={110}
+                          max={210}
+                          value={c.density}
+                          onChange={(e) =>
+                            change({ calibration: { ...c, density: Number(e.target.value) } })
+                          }
+                        />
+                      </label>
+                      <label>
+                        Feed lines · {c.feed}
+                        <input
+                          type="range"
+                          min={1}
+                          max={10}
+                          value={c.feed}
+                          onChange={(e) =>
+                            change({ calibration: { ...c, feed: Number(e.target.value) } })
+                          }
+                        />
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={c.cut}
+                          onChange={(e) => change({ calibration: { ...c, cut: e.target.checked } })}
+                        />
+                        Automatic cutter
+                      </label>
+                      <small>
+                        Applied at next sign-in. Test both rolls before service. Changing this
+                        profile resets the local adjustment.
+                      </small>
+                    </fieldset>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

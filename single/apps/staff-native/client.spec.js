@@ -467,3 +467,39 @@ describe('Pilot 13 managed devices', () => {
     expect(printer.directFor).toHaveBeenCalledWith('receipt|a', uri);
   });
 });
+it('isolates failed terminal lookups and clears only a reviewed closed reference', async () => {
+  const c = client('recovery16', 'cashier');
+  c.outlets = [o];
+  const stamp = Date.now() - 200000;
+  for (const id of ['one', 'two', 'three']) c.save(o, 'terminal:' + id, stamp);
+  c.api = vi.fn(async (path) => {
+    if (path.endsWith('/one/recovery')) throw Error('timeout');
+    return { closed: true, reviewed: path.endsWith('/two/recovery'), number: path };
+  });
+  await c.reconcileTerminals(o);
+  expect(c.api).toHaveBeenCalledTimes(3);
+  expect(c.read(o, 'terminal:two')).toBeUndefined();
+  expect(c.read(o, 'terminal:three')).toBe(stamp);
+  expect(c.read(o, 'recovery:terminal:one').attempts).toBe(1);
+  expect(c.api.mock.calls.every((args) => args.length === 1)).toBe(true);
+});
+it('resumes unsent jobs for the original actor but never replays an uncertain write', async () => {
+  const c = client('spool16', 'cashier');
+  c.outlets = [o];
+  c.orderFile = vi.fn().mockRejectedValueOnce(new TypeError('network'));
+  await expect(c.issue(o, 'ABC', 'sales', 'print')).rejects.toThrow();
+  const waiting = c.records(o, 'spool:')[0];
+  expect(waiting.value.attempts).toBe(1);
+  expect(client('other16', 'cashier').records(o, 'spool:')).toHaveLength(0);
+  const next = client('spool16', 'cashier');
+  next.outlets = [o];
+  next.save(o, waiting.ref, { ...waiting.value, next: 0 });
+  next.orderFile = vi.fn().mockResolvedValue({ kind: 'sales', uri: 'pdf', orderId: '1' });
+  next.output = vi.fn().mockRejectedValueOnce(Error('power loss'));
+  next.api = vi.fn().mockResolvedValue({});
+  await next.resumePrints(o);
+  await next.resumePrints(o);
+  expect(next.output).toHaveBeenCalledOnce();
+  expect(next.records(o, 'spool:')).toHaveLength(0);
+  expect(next.records(o, 'review-print:')).toHaveLength(1);
+});

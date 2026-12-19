@@ -78,7 +78,16 @@ function Home({ directory = false }: { directory?: boolean }) {
   const { t } = useLanguage();
   const { o, go, access, client } = useWork();
   const [pins, setPins] = useState<string[]>(() => client.read(o, 'pins') ?? []);
-  const pinned = access.pages.filter((p) => pins.includes(p.to));
+  const pinned = pins.flatMap((to) => access.pages.filter((p) => p.to === to));
+  const [widgets, configure] = useState(false);
+  const [order, arrange] = useState<string[]>(
+    () => client.read(o, 'widgets') ?? ['Shift', 'Queues', 'Overview'],
+  );
+  const toggleWidget = (key: string) => {
+    const next = order.includes(key) ? order.filter((v) => v !== key) : [...order, key];
+    client.save(o, 'widgets', next);
+    arrange(next);
+  };
   const kitchen = useFeed(
     access.has('kitchen', 'bar', 'manager', 'property_admin')
       ? '/staff/outlet/' + o.id + '/kds'
@@ -109,31 +118,52 @@ function Home({ directory = false }: { directory?: boolean }) {
       {directory && <Field label="Find a workspace" value={query} onChangeText={search} />}
       {!directory && (
         <>
-          <Shift />
-          <View style={[s.row, { alignItems: 'stretch' }]}>
-            {[
-              { feed: kitchen, path: '/kds', label: 'Kitchen tickets', bg: tint('#e0eee2') },
-              { feed: delivery, path: '/runner', label: 'Delivery queue', bg: tint('#faedd1') },
-            ].map(
-              ({ feed, path, label, bg }) =>
-                feed.data && (
-                  <Pressable
-                    key={path}
-                    style={[s.card, s.fill, { backgroundColor: bg }]}
-                    onPress={() => go(path)}
-                  >
-                    <View style={s.row}>
-                      <Text style={[s.small, s.fill]}>{t(label)}</Text>
-                      <ArrowUpRight size={16} color={ink} />
-                    </View>
-                    <Text style={s.title}>{feed.data.length}</Text>
-                  </Pressable>
-                ),
-            )}
-          </View>
+          <Button
+            light
+            small
+            title={widgets ? 'Save layout' : 'Customise dashboard'}
+            onPress={() => configure(!widgets)}
+          />
+          {widgets && (
+            <View style={s.row}>
+              {['Shift', 'Queues', 'Overview'].map((k) => (
+                <Button
+                  small
+                  key={k}
+                  light={!order.includes(k)}
+                  title={k}
+                  onPress={() => toggleWidget(k)}
+                />
+              ))}
+            </View>
+          )}
+          {order.includes('Shift') && <Shift />}
+          {order.includes('Queues') && (
+            <View style={[s.row, { alignItems: 'stretch' }]}>
+              {[
+                { feed: kitchen, path: '/kds', label: 'Kitchen tickets', bg: tint('#e0eee2') },
+                { feed: delivery, path: '/runner', label: 'Delivery queue', bg: tint('#faedd1') },
+              ].map(
+                ({ feed, path, label, bg }) =>
+                  feed.data && (
+                    <Pressable
+                      key={path}
+                      style={[s.card, s.fill, { backgroundColor: bg }]}
+                      onPress={() => go(path)}
+                    >
+                      <View style={s.row}>
+                        <Text style={[s.small, s.fill]}>{t(label)}</Text>
+                        <ArrowUpRight size={16} color={ink} />
+                      </View>
+                      <Text style={s.title}>{feed.data.length}</Text>
+                    </Pressable>
+                  ),
+              )}
+            </View>
+          )}
           {access.pages.some((p) => p.to === '/assisted-orders') && <Outbox />}
           <Recovery />
-          <Overview />
+          {order.includes('Overview') && <Overview />}
         </>
       )}
       <Text style={s.small}>Hold a workspace to pin or unpin it.</Text>
@@ -236,6 +266,9 @@ function Portal({ client: c }: { client: Client }) {
   const lockKey = 'lock.' + c.user.id;
   const [lock, setLock] = useState(() => Store.getItem(lockKey) === 'yes'),
     [locked, block] = useState(false);
+  useEffect(() => {
+    c.paused = locked;
+  }, [locked, c]);
   const [code, type] = useState(''),
     resolver = useRef<((v: string) => void) | undefined>(undefined);
   const [notice, notify] = useState('');
@@ -298,7 +331,10 @@ function Portal({ client: c }: { client: Client }) {
       else expires(left <= 60 ? left : 0);
     }, 1000);
     const listener = AppState.addEventListener('change', (next) => {
-      if (next === 'background' && lock) block(true);
+      if (next === 'background' && lock) {
+        c.paused = true;
+        block(true);
+      }
       if (next === 'active') {
         if (Date.now() >= c.deadline) c.close();
         else void c.clock().catch(() => {});
@@ -454,6 +490,12 @@ function Portal({ client: c }: { client: Client }) {
   const nav = navigation(access, saved);
   const intent = target?.outlet === o.id && target.path === current ? target : undefined;
   const scanAllowed = access.pages.some((p) => p.to === '/assisted-orders');
+  const modes = [
+    ['/assisted-orders/cashier', 'POS'],
+    ['/assisted-orders', 'Waiter'],
+    ['/kds', 'Kitchen'],
+    ['/runner', 'Runner'],
+  ].filter(([p]) => access.pages.some((row) => row.to === p));
   const tabs = [
     ...nav.tabs.map((p) => ({ to: p.to, label: t(p.short) })),
     { to: '/switch', label: t('Switch') },
@@ -535,6 +577,18 @@ function Portal({ client: c }: { client: Client }) {
             <Page>
               {current === '/more' && (
                 <View style={s.row}>
+                  {modes.map(([p, label]) => (
+                    <Button
+                      key={p}
+                      small
+                      light
+                      title={label + ' mode'}
+                      onPress={() => {
+                        go(p!);
+                        fullscreen(true);
+                      }}
+                    />
+                  ))}
                   <Button small title="Full screen" onPress={() => fullscreen(true)} />
                   {Object.entries(extra).map(([v, t]) => (
                     <Button small key={v} title={t} light onPress={() => go(v)} />
@@ -550,84 +604,90 @@ function Portal({ client: c }: { client: Client }) {
             <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
           </View>
         )}
-        <View
-          style={{
-            backgroundColor: surface,
-            borderTopWidth: 1,
-            borderColor: tint('#e6e3d8'),
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-          }}
-        >
+        {!full && (
           <View
             style={{
-              flexDirection: 'row',
-              alignSelf: 'center',
-              maxWidth: 650,
-              width: '100%',
-              padding: 7,
-              gap: 2,
-              borderRadius: 24,
-              backgroundColor: '#1a3e34',
-              elevation: 5,
+              backgroundColor: surface,
+              borderTopWidth: 1,
+              borderColor: tint('#e6e3d8'),
+              paddingHorizontal: 10,
+              paddingVertical: 8,
             }}
           >
-            {tabs.map((t) => {
-              const Icon = icons[t.to] || LayoutGrid,
-                active =
-                  t.to === current ||
-                  (t.to === '/switch' && !nav.tabs.some((p) => p.to === current));
-              return (
-                <Pressable
-                  key={t.to}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => (t.to === '/switch' ? open('device') : go(t.to))}
-                  style={{
-                    flex: 1,
-                    borderRadius: 17,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 3,
-                    minHeight: 54,
-                    paddingVertical: 5,
-                    backgroundColor: active ? gold : 'transparent',
-                  }}
-                >
-                  <Icon size={20} color={active ? ink : surface} strokeWidth={active ? 2 : 1.75} />
-                  <Text
-                    adjustsFontSizeToFit
-                    numberOfLines={1}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignSelf: 'center',
+                maxWidth: 650,
+                width: '100%',
+                padding: 7,
+                gap: 2,
+                borderRadius: 24,
+                backgroundColor: '#1a3e34',
+                elevation: 5,
+              }}
+            >
+              {tabs.map((t) => {
+                const Icon = icons[t.to] || LayoutGrid,
+                  active =
+                    t.to === current ||
+                    (t.to === '/switch' && !nav.tabs.some((p) => p.to === current));
+                return (
+                  <Pressable
+                    key={t.to}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => (t.to === '/switch' ? open('device') : go(t.to))}
                     style={{
-                      fontSize: 11,
-                      fontFamily: active ? 'Bold' : 'Semi',
-                      color: active ? ink : surface,
+                      flex: 1,
+                      borderRadius: 17,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 3,
+                      minHeight: 54,
+                      paddingVertical: 5,
+                      backgroundColor: active ? gold : 'transparent',
                     }}
                   >
-                    {t.label}
-                  </Text>
-                  {t.to === '/assisted-orders' && count > 0 && (
+                    <Icon
+                      size={20}
+                      color={active ? ink : surface}
+                      strokeWidth={active ? 2 : 1.75}
+                    />
                     <Text
+                      adjustsFontSizeToFit
+                      numberOfLines={1}
                       style={{
-                        position: 'absolute',
-                        top: 0,
-                        right: 4,
-                        borderRadius: 10,
-                        backgroundColor: '#ad2938',
-                        color: 'white',
-                        paddingHorizontal: 5,
-                        fontFamily: 'Bold',
-                        fontSize: 10,
+                        fontSize: 11,
+                        fontFamily: active ? 'Bold' : 'Semi',
+                        color: active ? ink : surface,
                       }}
                     >
-                      {count}
+                      {t.label}
                     </Text>
-                  )}
-                </Pressable>
-              );
-            })}
+                    {t.to === '/assisted-orders' && count > 0 && (
+                      <Text
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          right: 4,
+                          borderRadius: 10,
+                          backgroundColor: '#ad2938',
+                          color: 'white',
+                          paddingHorizontal: 5,
+                          fontFamily: 'Bold',
+                          fontSize: 10,
+                        }}
+                      >
+                        {count}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        </View>
+        )}
       </View>
       {modal === 'printers' && !locked && <Centre initial="" close={() => open('')} />}
       {modal === 'guide' && !locked && <Guide close={() => open('')} />}

@@ -5,10 +5,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const file = 'HotelQR-Staff-Pilot15-1.4.0.apk';
-const expected = 'c5742fbec9f8c3497cc0a6d56a47cb7fb8478bdcd86f783121ae148c981c71d8';
+const file = 'HotelQR-Staff-Pilot16-1.5.0.apk';
+const expected = '3fc1539c03a4cbff40b573e66ad848522444529b5eee06cb45644146d4aace78';
 const source = process.argv[2];
-if (!source) throw new Error('Provide the signed Pilot 15 APK path');
+if (!source) throw new Error('Provide the signed Pilot 16 APK path');
 const dist = process.argv[3] || fileURLToPath(new URL('../apps/staff/dist', import.meta.url));
 const bytes = await readFile(source);
 if (createHash('sha256').update(bytes).digest('hex') !== expected)

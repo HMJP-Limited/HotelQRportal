@@ -1,7 +1,8 @@
 import { appLanguage, translate } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
-import { View, Image } from 'react-native';
+import { systemPrint } from './systemPrint';
+import { View, Image, ScrollView } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as Picker from 'expo-image-picker';
@@ -51,6 +52,12 @@ export function Studio({ item }: { item: any }) {
   return (
     <View style={s.col}>
       <Text style={s.h}>Product Studio</Text>
+      <ExportList
+        rows={[item]}
+        byId={new Map([[item.id, binding(item, o.id)]])}
+        outletName={name(o)}
+        single
+      />
       <Text style={s.small}>
         A default price change affects every outlet following that price. Custom prices stay
         unchanged.
@@ -178,6 +185,7 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
     [amount, enter] = useState(''),
     [selected, pick] = useState<Record<string, any>>({}),
     [limit, more] = useState(25);
+  const [offset, turn] = useState(0);
   const outlets = client.outlets.filter((x) => x.propertyId === o.propertyId);
   const [cells, setCells] = useState<Record<string, string>>({});
   const [modes, override] = useState<Record<string, string>>({});
@@ -185,24 +193,36 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
   const cell = (item: any, id: string, price: string) =>
     cells[item.id + ':' + id]?.trim() || price || amount;
   const changes = Object.values(selected);
-  const describe = changes.flatMap(({ item, price }) =>
-    outlets
-      .filter((x) => chosen.includes(x.id) && productAssigned(item, x.id))
-      .map((x) => {
-        const b = binding(item, x.id);
-        return (
+  const base = mode === 'base';
+  const page = rows.slice(offset, offset + limit);
+  const describe = base
+    ? changes.map(
+        ({ item, price }) =>
           productName(item) +
           ' · ' +
-          name(x) +
-          ' · ' +
-          money(b?.priceMinor, b?.currency) +
+          (item.basePriceMinor == null ? '—' : item.basePriceMinor / 100) +
           ' → ' +
-          (pricing(item, x.id) === 'default'
-            ? 'default ' + (item.basePriceMinor == null ? 'missing' : item.basePriceMinor / 100)
-            : cell(item, x.id, price) || 'missing')
-        );
-      }),
-  );
+          (price || amount || 'missing') +
+          ' · All inheriting outlets',
+      )
+    : changes.flatMap(({ item, price }) =>
+        outlets
+          .filter((x) => chosen.includes(x.id) && productAssigned(item, x.id))
+          .map((x) => {
+            const b = binding(item, x.id);
+            return (
+              productName(item) +
+              ' · ' +
+              name(x) +
+              ' · ' +
+              money(b?.priceMinor, b?.currency) +
+              ' → ' +
+              (pricing(item, x.id) === 'default'
+                ? 'default ' + (item.basePriceMinor == null ? 'missing' : item.basePriceMinor / 100)
+                : cell(item, x.id, price) || 'missing')
+            );
+          }),
+      );
   return (
     <View style={s.col}>
       <Button light title="Back to products" onPress={close} />
@@ -210,26 +230,50 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
       <Text style={s.small}>
         Only existing assignments change. Select outlets and products, then review the changes.
       </Text>
-      <View style={s.row}>
-        {outlets.map((x) => (
-          <Button
-            small
-            key={x.id}
-            title={name(x)}
-            light={!chosen.includes(x.id)}
-            onPress={() => set(toggle(chosen, x.id))}
-          />
-        ))}
-      </View>
+      {base ? (
+        <Text style={s.text}>
+          Changes the default for all outlets using it. Custom selling prices stay unchanged.
+        </Text>
+      ) : (
+        <View style={s.row}>
+          {outlets.map((x) => (
+            <Button
+              small
+              key={x.id}
+              title={name(x)}
+              light={!chosen.includes(x.id)}
+              onPress={() => set(toggle(chosen, x.id))}
+            />
+          ))}
+        </View>
+      )}
       <Tabs
-        items={{ custom: 'Set price', default: 'Restore default' }}
+        items={{ custom: 'Set price', default: 'Restore default', base: 'Default price' }}
         value={mode}
         set={(v) => {
           change(v);
           override({});
         }}
       />
-      {mode === 'custom' && (
+      <View style={s.row}>
+        <Button
+          small
+          light
+          title={'Select page · ' + page.length}
+          onPress={() => {
+            const next = {
+              ...selected,
+              ...Object.fromEntries(
+                page.map((row) => [row.id, selected[row.id] ?? { item: row, price: '' }]),
+              ),
+            };
+            if (Object.keys(next).length > 100) throw Error('Select up to 100 products');
+            pick(next);
+          }}
+        />
+        <Button small light title={'Clear · ' + changes.length} onPress={() => pick({})} />
+      </View>
+      {mode !== 'default' && (
         <Field
           label="Common price"
           value={amount}
@@ -247,6 +291,18 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
         body={() => ({
           propertyId: o.propertyId,
           products: changes.map(({ item, price }) => {
+            if (base) {
+              const value = minor(price || amount);
+              if (value < 1) throw Error('Enter a positive price for ' + productName(item));
+              if (new Set(locations(item).map((b: any) => b.currency)).size > 1)
+                throw Error('Apply one currency at a time.');
+              return {
+                menuItemId: item.id,
+                expectedRevision: item.revision,
+                basePriceMinor: value,
+                outlets: revisions(item),
+              };
+            }
             const targets = chosen.filter((id) => productAssigned(item, id));
             if (!targets.length)
               throw Error(
@@ -274,7 +330,7 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
           }),
         })}
       />
-      {rows.slice(0, limit).map((r) => (
+      {page.map((r) => (
         <View style={s.card} key={r.id}>
           <Button
             small
@@ -287,33 +343,41 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
               pick(next);
             }}
           />
-          {selected[r.id] &&
-            outlets
-              .filter((x) => chosen.includes(x.id) && productAssigned(r, x.id))
-              .map((x) => {
-                const key = r.id + ':' + x.id,
-                  b = binding(r, x.id);
-                return (
-                  <View key={key} style={s.col}>
-                    <Text style={s.small}>{name(x)}</Text>
-                    <Tabs
-                      items={{ custom: 'Set price', default: 'Restore default' }}
-                      value={pricing(r, x.id)}
-                      set={(v) => override({ ...modes, [key]: v })}
-                    />
-                    {pricing(r, x.id) === 'custom' && (
-                      <Field
-                        label={name(x) + ' · ' + money(b.priceMinor, b.currency)}
-                        keyboardType="decimal-pad"
-                        value={cells[key] ?? ''}
-                        placeholder={selected[r.id].price || amount || 'Enter price'}
-                        onChangeText={(v) => setCells({ ...cells, [key]: v })}
+          {base && (
+            <Text style={s.small}>
+              Current default · {r.basePriceMinor == null ? '—' : r.basePriceMinor / 100}
+            </Text>
+          )}
+          {!base && selected[r.id] && (
+            <ScrollView horizontal contentContainerStyle={{ gap: 12 }}>
+              {outlets
+                .filter((x) => chosen.includes(x.id) && productAssigned(r, x.id))
+                .map((x) => {
+                  const key = r.id + ':' + x.id,
+                    b = binding(r, x.id);
+                  return (
+                    <View key={key} style={[s.col, { width: 268 }]}>
+                      <Text style={s.small}>{name(x)}</Text>
+                      <Tabs
+                        items={{ custom: 'Set price', default: 'Restore default' }}
+                        value={pricing(r, x.id)}
+                        set={(v) => override({ ...modes, [key]: v })}
                       />
-                    )}
-                  </View>
-                );
-              })}
-          {mode === 'custom' && selected[r.id] && (
+                      {pricing(r, x.id) === 'custom' && (
+                        <Field
+                          label={name(x) + ' · ' + money(b.priceMinor, b.currency)}
+                          keyboardType="decimal-pad"
+                          value={cells[key] ?? ''}
+                          placeholder={selected[r.id].price || amount || 'Enter price'}
+                          onChangeText={(v) => setCells({ ...cells, [key]: v })}
+                        />
+                      )}
+                    </View>
+                  );
+                })}
+            </ScrollView>
+          )}
+          {mode !== 'default' && selected[r.id] && (
             <Field
               label="Override common price"
               keyboardType="decimal-pad"
@@ -323,7 +387,31 @@ export function Pricing({ rows, close }: { rows: any[]; close: () => void }) {
           )}
         </View>
       ))}
-      {rows.length > limit && <Button title="Show more" onPress={() => more(limit + 25)} />}
+      <View style={s.row}>
+        <Button
+          small
+          light
+          title="Previous"
+          disabled={!offset}
+          onPress={() => turn(Math.max(0, offset - limit))}
+        />
+        <Button
+          small
+          light
+          title="Next"
+          disabled={offset + limit >= rows.length}
+          onPress={() => turn(offset + limit)}
+        />
+        <Button
+          small
+          light
+          title={limit === 25 ? '100 per page' : '25 per page'}
+          onPress={() => {
+            more(limit === 25 ? 100 : 25);
+            turn(0);
+          }}
+        />
+      </View>
     </View>
   );
 }
@@ -498,18 +586,20 @@ export function Gallery({ item }: { item: any }) {
 }
 
 export function ExportList({
+  single = false,
   rows,
   byId,
   outletName,
 }: {
   outletName: string;
+  single?: boolean;
   rows: any[];
   byId: Map<string, any>;
 }) {
   const { o, client } = useWork();
   const escape = (s: string) =>
     s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const create = async (detailed: boolean) => {
+  const create = async (detailed: boolean, print = false) => {
     const hotel = await client.api('/staff/hotel-information/' + o.propertyId).catch(() => null);
     const image = (url?: string) =>
       url && /^\/[a-zA-Z0-9][a-zA-Z0-9_./-]*$/.test(url) && !url.includes('..') ? origin + url : '';
@@ -564,7 +654,7 @@ export function ExportList({
           return (
             '<tr style="break-inside:avoid"><td>' +
             (detailed && image(r.imageUrl)
-              ? '<img width="52" height="52" style="object-fit:contain" src="' +
+              ? '<img width="148" height="148" style="object-fit:contain" src="' +
                 image(r.imageUrl) +
                 '"><br>'
               : '') +
@@ -583,23 +673,31 @@ export function ExportList({
       '</tbody></table></body></html>';
     const pdf = await Print.printToFileAsync({ html });
     try {
-      await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf' });
+      if (print) await systemPrint(pdf.uri);
+      else await Sharing.shareAsync(pdf.uri, { mimeType: 'application/pdf' });
     } finally {
       new File(pdf.uri).delete();
     }
   };
   return (
     <View style={s.row}>
-      {[false, true].map((v) => (
-        <Button
-          light
-          small
-          key={String(v)}
-          title={v ? 'Detailed PDF' : 'List PDF'}
-          disabled={!rows.length}
-          onPress={() => create(v)}
-        />
-      ))}
+      {single ? (
+        <>
+          <Button small light title="Product PDF" onPress={() => create(true)} />
+          <Button small title="Print product card" onPress={() => create(true, true)} />
+        </>
+      ) : (
+        [false, true].map((v) => (
+          <Button
+            light
+            small
+            key={String(v)}
+            title={v ? 'Detailed PDF' : 'List PDF'}
+            disabled={!rows.length}
+            onPress={() => create(v)}
+          />
+        ))
+      )}
     </View>
   );
 }
