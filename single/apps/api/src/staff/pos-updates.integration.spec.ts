@@ -68,18 +68,6 @@ it.runIf(process.env.POS_FIXTURE)(
       await expect(admin.change(actor, p, '', {})).rejects.toThrow();
       expect(await check(a)).toMatchObject({ seconds: 1800 });
       expect((await admin.read(actor, p)).releases.length).toBe(2);
-      const assign = { action: 'assign', devices: [id], target: b, immediate: true };
-      await expect(action({ ...assign, devices: [other] })).rejects.toThrow();
-      await action(assign);
-      const plan = await check(a);
-      expect(plan).toMatchObject({ ready: true });
-      const job = 'job' in plan ? plan.job! : '';
-      await action({ action: 'pause', id });
-      expect(await check(a)).not.toHaveProperty('target');
-      await action({ action: 'resume', id });
-      await action({ action: 'policy', policy: { ...defaults, enabled: false } });
-      expect(await check(a)).not.toHaveProperty('target');
-      await action({ action: 'policy', policy: defaults });
       await db.user.create({
         data: {
           id: actor.id,
@@ -89,6 +77,74 @@ it.runIf(process.env.POS_FIXTURE)(
           passwordHash: 'disabled',
         },
       });
+      const familyId = randomUUID();
+      const staff = {
+        ...actor,
+        familyId,
+        roles: [{ role: 'cashier', propertyId: p, outletId: o }],
+      };
+      await db.staffRefreshSession.create({
+        data: {
+          id: familyId,
+          familyId,
+          userId: actor.id,
+          mobileDeviceId: id,
+          mobilePlatform: 'windows',
+          mobileVersion: a,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 3600000),
+        },
+      });
+      await expect(client.request({ ...staff, roles: [] }, { version: b })).rejects.toThrow();
+      await expect(client.request(staff, { version: a })).rejects.toThrow();
+      await expect(client.request(staff, { version: b, immediate: true })).rejects.toThrow();
+      expect(await client.available(staff)).toMatchObject({
+        state: 'approval',
+        candidate: b,
+        requested: false,
+      });
+      for (let i = 0; i < 2; i++)
+        expect(await client.request(staff, { version: b })).toMatchObject({
+          state: 'approval',
+          requested: true,
+        });
+      const requested = await admin.read(actor, p);
+      expect(requested.devices[0]).toMatchObject({ requested: b, target: null });
+      expect(requested.history.filter((h) => h.action === 'win.update.request')).toHaveLength(1);
+      expect(await check(a)).not.toHaveProperty('target');
+      const assign = { action: 'assign', devices: [id], target: b, immediate: true };
+      await expect(action({ ...assign, devices: [other] })).rejects.toThrow();
+      await action(assign);
+      const plan = await check(a);
+      expect(plan).toMatchObject({ ready: true });
+      const firstJob = 'job' in plan ? plan.job! : '';
+      expect(await client.available(staff)).toMatchObject({ state: 'ready', target: b });
+      await client.check('Device ' + token, {
+        version: a,
+        status: 'failed',
+        job: firstJob,
+        reason: 'tls',
+      });
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({
+        status: 'failed',
+        reason: 'tls',
+      });
+      expect(await client.request(staff, { version: b })).toMatchObject({
+        state: 'failed',
+        requested: true,
+      });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'retry', id });
+      const retry = await check(a);
+      const job = 'job' in retry ? retry.job! : '';
+      expect(job).not.toBe(firstJob);
+      expect(retry).toMatchObject({ ready: true });
+      await action({ action: 'pause', id });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'resume', id });
+      await action({ action: 'policy', policy: { ...defaults, enabled: false } });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'policy', policy: defaults });
       const day = await db.businessDay.create({
         data: {
           propertyId: p,
@@ -111,6 +167,7 @@ it.runIf(process.env.POS_FIXTURE)(
       expect(await check(b)).toMatchObject({ ready: true, rollback: true });
       await db.staffDevice.update({ where: { id }, data: { status: 'blocked' } });
       await expect(check(b)).rejects.toThrow();
+      await expect(client.request(staff, { version: b })).rejects.toThrow();
     } finally {
       await db.tillShift.deleteMany({ where: { cashierId: actor.id } });
       await db.businessDay.deleteMany({ where: { propertyId: p } });

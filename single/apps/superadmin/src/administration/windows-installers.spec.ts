@@ -70,3 +70,15 @@ it('distinguishes browser filenames for Standard, Legacy Auto Setup and Legacy u
   expect(installerName(legacy)).toBe('HotelQR-POS-RC26-Legacy-Update-Windows7-SP1-x64.exe');
   expect(installerName({ ...standard, version: '../bad' })).toBeNull();
 });
+
+it('pins the RC28 Windows 7 setup separately from the service package', () => {
+  const release = {
+    ...legacy,
+    version: '1.0.0-rc.28-legacy',
+    sha256: '162502abb7aedcd1f733b9fc9ce424c2a4841d2fddf4593fb32093ae42da6f05',
+  };
+  const [setup] = windowsInstallers([release, legacy]);
+  expect(setup?.sha256).toBe('87ebf0d5db344b79fafe35ebf2ba72ca5f2f274ec72b278b1ef19a966d1f9dd8');
+  expect(installerName(setup!)).toContain('RC28-Legacy-AutoSetup');
+  expect(installerName(release)).toContain('RC28-Legacy-Update');
+});

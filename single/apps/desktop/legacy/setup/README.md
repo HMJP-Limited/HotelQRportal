@@ -1,4 +1,4 @@
-# RC27 Legacy prerequisite bootstrap
+# RC28 Legacy prerequisite bootstrap
 
 Internal Windows 7 SP1 x64 pilot. See [the installation checklist](Install.txt).
 Distribute the single signed setup EXE separately from the service's much
@@ -15,9 +15,15 @@ The bootstrap targets CLR 2 and has no prior PowerShell or .NET 4 dependency.
 Verify source signatures and hashes independently before changing payload.sha256.
 The SHA-256 list pins the inputs. Use only public DER certificates from the
 approved hotel release and named Microsoft, ISRG and USERTrust roots. Legacy.exe
-is the signed RC27 Legacy all-users NSIS installer. Setup.cs additionally pins
+is the signed RC28 Legacy all-users NSIS installer. Setup.cs additionally pins
 the installed application and updater. Update all version and hash checks and
 the resume path together for a new release. Preserve the existing release.
+Use 7-Zip (or set SEVEN_ZIP to its executable) to check all four installed
+file pins against Legacy.exe at build time. Extract Sectigo-R41.crt and the
+cross-signed Sectigo-R46.crt in DER format from the verified RC27 Legacy
+timestamp chain. Verify the timestamp signing certificate through these two
+intermediates against the pinned USERTrust RSA root. Setup installs them in
+the machine intermediate store so service checks can build the chain locally.
 Do not place signing keys in PAYLOAD.
 
 ## Regression checks

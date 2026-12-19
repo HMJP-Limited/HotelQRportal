@@ -1,4 +1,4 @@
-# HotelQR POS 1.0.0-rc.27 · Windows x64 test guide
+# HotelQR POS 1.0.0-rc.28 · Windows x64 test guide
 
 **HotelQR POS opens staff sign-in.** After authentication, orders and payments are live. Use an authorized pilot outlet for transactions. Cashier testing requires an approved terminal and the cashier role.
 

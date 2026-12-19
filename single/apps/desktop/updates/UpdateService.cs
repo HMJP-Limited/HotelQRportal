@@ -15,6 +15,7 @@ public class SignedFile { public string data,signature; }
 public class Release { public string version,product,platform,sha256,archive,app,helper,publisher; public long expires,size; }
 public class Plan { public SignedFile target,recovery; public string job; public bool ready,rollback; public int seconds; }
 public class Report { public string version,status,job; }
+public class FailureReport : Report { public string reason; }
 public class Updater : ServiceBase {
  const string Api="https://staff.ternopildew.ltd.ng/api/v1/staff/pos-updates";
  const string Origin="https://updates.ternopildew.com/windows/";
@@ -69,7 +70,7 @@ public class Updater : ServiceBase {
    }
   }
  }
- static Plan Poll(string status,string job=""){
+ static Plan Poll(string status,string job="",string reason=null){
   var req=Request(Api);
   var encrypted=(byte[])Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\HotelQR\SharedPOS","RegistrationV1",null);
   var id=ProtectedData.Unprotect(encrypted,null,DataProtectionScope.LocalMachine);
@@ -77,7 +78,8 @@ public class Updater : ServiceBase {
   req.Headers["Authorization"]="Device "+Convert.ToBase64String(id).TrimEnd(new char[]{'='}).Replace('+','-').Replace('/','_');
   Array.Clear(id,0,id.Length);
   req.ContentType="application/json";req.Method="POST";
-  var bytes=Encode(new Report{version=Version(),status=status,job=job});
+  var bytes=reason==null ? Encode(new Report{version=Version(),status=status,job=job})
+   : Encode(new FailureReport{version=Version(),status=status,job=job,reason=reason});
   req.ContentLength=bytes.Length;
   using(var output=req.GetRequestStream())output.Write(bytes,0,bytes.Length);
   using(var input=new MemoryStream()){Copy(req,input,32768);return Decode<Plan>(input.ToArray());}
@@ -85,10 +87,27 @@ public class Updater : ServiceBase {
  static void Authenticode(string path){
   // Read only a fixed system tool and a path derived from signed, validated SHA-256.
   var ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+#if LEGACY
+  // Match Legacy Setup's working-directory-based PowerShell 5.1 check.
+  // Never interpolate a path supplied by a user, the portal or a server.
+  var file=Path.GetFileName(path);
+  Check(Regex.IsMatch(file,@"\A[a-f0-9]{64}\.exe\z") && path==Path.Combine(home,file),"publisher");
+  string code="$ErrorActionPreference='Stop';try { $s=Get-AuthenticodeSignature -LiteralPath '.\\"+file+"';"+
+   "if($s.Status -ne 'Valid'){exit (20+[int]$s.Status)};"+
+   "if(!$s.TimeStamperCertificate){exit 11};"+
+   "if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','') -ne '"+Publisher+"'){exit 12};"+
+   "exit 0 } catch {exit 13}";
+  using(var proc=Process.Start(new ProcessStartInfo(ps,"-NoLogo -NoProfile -NonInteractive -Command \""+code+"\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=home})){
+   int result=proc.WaitForExit(90000)?proc.ExitCode:-1;
+   if(result!=0)Write("Publisher check "+file.Substring(0,8)+" "+(result==11?"missing timestamp":result==12?"unexpected signer":result==13?"PowerShell error":result>=20&&result<=30?"SignatureStatus "+(result-20):"process exit "+result));
+   Check(result==0,"publisher");
+  }
+#else
   string code="$s=Get-AuthenticodeSignature -LiteralPath '"+path.Replace("'","''")+"';if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate -or [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','') -ne '"+Publisher+"'){exit 1};exit 0";
   using(var proc=Process.Start(new ProcessStartInfo(ps,"-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(code))){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=home})){
    Check(proc.WaitForExit(90000)&&proc.ExitCode==0,"publisher");
   }
+#endif
  }
  static string Package(Release p){
   string path=Path.Combine(home,p.sha256+".exe");
@@ -99,12 +118,30 @@ public class Updater : ServiceBase {
      using(var f=File.Create(path+".part"))Copy(Request(url),f,p.size);
      Check(new FileInfo(path+".part").Length==p.size && Hash(path+".part")==p.sha256,"package hash");
      File.Move(path+".part",path);Write("Verified download "+new Uri(url).Host);break;
-    } catch(WebException){if(url.StartsWith(Api))throw;}
+    } catch(Exception e){
+     if(!(e is WebException || e is IOException || e is InvalidDataException) || url.StartsWith(Api))throw;
+     Write("Retrying through staff portal: "+Failure(e));
+    }
     finally{File.Delete(path+".part");}
    }
   }
   Authenticode(path);
   return path;
+ }
+ // Report only a small, known set of causes. Paths and credentials stay local.
+ static string Failure(Exception e){
+  var web=e as WebException;
+  if(web!=null){
+   if(web.Status==WebExceptionStatus.TrustFailure || web.Status==WebExceptionStatus.SecureChannelFailure)return "tls";
+   if(web.Status==WebExceptionStatus.Timeout)return "timeout";
+   return "network";
+  }
+  if(e is InvalidDataException){
+   if(e.Message=="publisher")return "publisher";
+   if(e.Message=="package hash" || e.Message=="size")return "integrity";
+  }
+  if(e is UnauthorizedAccessException || e is IOException)return "storage";
+  return "service";
  }
  static bool Busy(){
   if(Process.GetProcessesByName("HotelQR POS").Length!=0)return true;
@@ -170,8 +207,8 @@ public class Updater : ServiceBase {
     Finish(plan.rollback?"rolled_back":"installed",plan.job);
    }finally{if(!File.Exists(recovery))File.Delete(active);}
   }catch(Exception e){
-   Write("Staging failed "+e.GetType().Name+" "+(e is InvalidDataException?e.Message:""));
-   if(!File.Exists(recovery))Poll("failed",plan.job);
+   Write("Staging failed "+Failure(e)+" "+e.GetType().Name+" "+(e is InvalidDataException?e.Message:""));
+   if(!File.Exists(recovery))Poll("failed",plan.job,Failure(e));
   }
   return 10;
  }

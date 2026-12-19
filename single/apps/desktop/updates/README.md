@@ -33,3 +33,11 @@ See [signing backup operations](SIGNING-BACKUPS.md) for destination selection an
 Allow GET and HEAD on `/downloads/<lowercase-sha256>/<filename>` for staff downloads. The final path component must match the published name exactly. Existing `/downloads/<lowercase-sha256>.exe` links remain valid. Publish the release tool's matching `<sha256>.name` file next to the executable. It supplies the version, edition, supported Windows versions and architecture in the browser's attachment filename. A missing or invalid name disables that manual download. For the separately signed Legacy Auto Setup, publish its own hash and matching setup filename and pin the embedded payload hash in QR Admin.
 
 Keep the machine update and recovery path on `/windows/<lowercase-sha256>.exe`. Only the signed inner Legacy update belongs in the rollout catalogue. Never assign Auto Setup as an unattended upgrade.
+
+### RC28 terminal workflow
+
+Open **POS terminal → Check for updates**. An unassigned pilot can use **Request update** to ask the owner for the latest eligible release. After a failure, use **Request retry**. Requests are recorded once for the current terminal and release and do not assign, resume or retry an installation. The hotel owner must approve a rollout or retry in QR Admin under **Software Updates**. Staff see the approval when they refresh or while the request dialog polls.
+
+Use **Start update** on an approved release to wake the Windows service. If a scheduled check already started the download, follow its progress. The service verifies the installer and the recovery copy before **Close POS and install** appears. Finish the active till shift, resolve pending prints, sync saved work and close all other POS sessions. Windows rechecks approval and the maintenance window before installation.
+
+For a failed RC26 or RC27 service, record the last staging error from `C:\Program Files\HotelQR Updates\update.log` before repair. An interactive all-users installation updates the machine service. A silent rollout retains the existing verifier. Only the RC28 service and later report the failure category to QR Admin. The staff host provides a secondary GET and HEAD path at `/api/v1/staff/pos-updates/files/<sha256>` to the same signed files. It requires the edge container and hotelqr-updates to share a network.

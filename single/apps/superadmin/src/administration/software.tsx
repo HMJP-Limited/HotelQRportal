@@ -22,6 +22,8 @@ type Device = {
   previous: string | null;
   seenAt: string | null;
   immediate: boolean;
+  requested?: string;
+  reason?: string;
 };
 type Fleet = {
   policy: Policy;
@@ -40,7 +42,14 @@ type Fleet = {
   history: {
     createdAt: string;
     action: string;
-    after: { name?: string; version?: string; target?: string; start?: string; end?: string };
+    after: {
+      reason?: string;
+      name?: string;
+      version?: string;
+      target?: string;
+      start?: string;
+      end?: string;
+    };
   }[];
 };
 function InstallerLink({
@@ -112,6 +121,16 @@ const tabs = [
   'software/backups',
   'software/resources',
 ] as const;
+const updateFailure: Record<string, string> = {
+  network: 'Windows could not reach the download service. Check the connection and firewall.',
+  timeout: 'The connection timed out. Check connectivity and retry.',
+  tls: 'Windows could not establish a trusted connection. Check the clock and TLS certificates.',
+  publisher: 'Windows could not verify the publisher or timestamp. Check the hotel certificates.',
+  integrity:
+    'The package did not match the signed release. Check the download path before retrying.',
+  storage: 'Windows could not read or write the update. Check free space and permissions.',
+  service: 'The Windows service could not prepare the update. Review the terminal log.',
+};
 const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
   printing: 'Waiting for prints',
@@ -313,7 +332,9 @@ function SoftwarePanel({
           {change.error && <p role="alert">{change.error.message}</p>}
           {failed.length > 0 && (
             <p role="alert">
-              {failed.length} terminal(s) need attention. Check update history before retrying.
+              {failed.length} terminal(s) need attention. On the affected computer, open{' '}
+              <code>C:\Program Files\HotelQR Updates\update.log</code> for the Windows error. Select
+              Retry after correcting it.
             </p>
           )}
           {(page === 'software/updates' || page === 'software/releases') && (
@@ -351,9 +372,10 @@ function SoftwarePanel({
                   <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
                 </div>
                 <p>
-                  Only approved computers appear here. For immediate update checks on older PCs, run
-                  the current Windows installer once as administrator. A missing check-in may
-                  indicate an older version.
+                  A request from a terminal needs owner approval. Select its release and terminal,
+                  choose the installation time and approve. For a failed assignment, use Retry.
+                  Windows verifies the installer and rollback copy before POS can close for
+                  installation.
                 </p>
                 <div className="sw-grid">
                   <label>
@@ -445,6 +467,12 @@ function SoftwarePanel({
                             <td>
                               <strong>{d.name}</strong>
                               <small>{d.channel}</small>
+                              {d.requested && (
+                                <strong>
+                                  {failed.includes(d) ? 'Retry requested' : 'Update requested'} ·{' '}
+                                  {d.requested}
+                                </strong>
+                              )}
                             </td>
                             <td>{d.version || 'Awaiting setup'}</td>
                             <td>{d.target || '—'}</td>
@@ -452,6 +480,18 @@ function SoftwarePanel({
                               <b>
                                 {d.paused ? 'Paused' : (explain[d.status ?? ''] ?? 'No report')}
                               </b>
+                              {d.status === 'failed' && (
+                                <small>
+                                  {updateFailure[d.reason ?? ''] ??
+                                    'This updater did not report a cause. Check update.log on the PC.'}
+                                </small>
+                              )}
+                              {d.status === 'scheduled' && !d.paused && (
+                                <small>
+                                  {d.immediate ? 'As soon as safe' : 'Maintenance window'} · Check
+                                  for updates on the PC to poll now.
+                                </small>
+                              )}
                               {offline(d) && <small>Offline or awaiting first check</small>}
                             </td>
                             <td>{accessDate(d.seenAt)}</td>
@@ -552,6 +592,7 @@ function SoftwarePanel({
                       ? h.after.start + ' – ' + h.after.end
                       : [h.after.version, h.after.target].filter(Boolean).join(' → ')}
                   </span>
+                  {h.after.reason && <small>{updateFailure[h.after.reason]}</small>}
                   <small>{accessDate(h.createdAt)}</small>
                 </article>
               ))}

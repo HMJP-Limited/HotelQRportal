@@ -103,3 +103,11 @@ html[data-pos] .staff-topbar__actions {
   background: var(--staff-brand);
   color: var(--staff-on-brand);
 }
+.terminal-settings .pos-release button:first-child:not(:last-of-type) {
+  color: var(--staff-ink);
+  background: var(--staff-subtle);
+}
+.pos-release small {
+  line-height: 1.4;
+  font-size: 12px;
+}

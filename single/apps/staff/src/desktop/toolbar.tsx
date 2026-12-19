@@ -171,17 +171,20 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
 type Release = {
   state: string;
   target?: string;
+  candidate?: string;
+  requested?: boolean;
+  phase?: string;
   notes?: string;
   rollback?: boolean;
   window?: string;
 };
 const progress: Record<string, string> = {
   current: 'This terminal is up to date.',
-  approval: 'A newer version is awaiting assignment in QR Admin.',
+  approval: 'The hotel owner must approve this update in QR Admin → Software Updates.',
   paused: 'Updates are paused in QR Admin.',
   sync: 'Waiting for the Windows service to report this installation.',
-  failed: 'The last update failed. Ask hotel IT to review and retry.',
-  recovered: 'Windows restored the previous version. Ask hotel IT to retry.',
+  failed: 'Windows could not prepare the update. Ask the owner to retry in QR Admin.',
+  recovered: 'Windows restored the previous version. Ask the owner to retry in QR Admin.',
   installing: 'Installation in progress.',
   unavailable: 'This release or its recovery package needs review in QR Admin.',
   shift: 'Close open till shifts before installing.',
@@ -192,40 +195,71 @@ function DesktopUpdates() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [watch, setWatch] = useState(false);
-  async function check(mode: 'request' | 'inspect' | 'install') {
+  const [started, setStarted] = useState(false);
+  const [canStart, setCanStart] = useState(false);
+  const endpoint = '/api/v1/staff/pos-updates/';
+  async function check(mode: 'check' | 'approval' | 'start' | 'inspect' | 'install') {
     if (busy) return;
     setBusy(true);
     try {
-      const next = await api<Release>('/api/v1/staff/pos-updates/available', {
+      const next = await api<Release>(endpoint + (mode === 'approval' ? 'request' : 'available'), {
+        ...(mode === 'approval'
+          ? { method: 'POST', body: JSON.stringify({ version: release?.candidate }) }
+          : {}),
         signal: AbortSignal.timeout(10000),
       });
       setRelease(next);
-      const install =
-        mode === 'install' && next.state === 'ready' && next.target === release?.target;
+      const same = next.target && next.target === release?.target;
+      const install = mode === 'install' && next.state === 'ready' && same;
+      const start = mode === 'start' && same;
       const local =
         next.target || next.state === 'sync'
           ? await pos!.update(
-              install ? 'install' : mode === 'request' ? 'request' : 'inspect',
+              install
+                ? 'install'
+                : start || (next.state === 'sync' && mode === 'check')
+                  ? 'request'
+                  : 'inspect',
               next.target || '',
             )
           : '';
+      const waiting = local.startsWith('Waiting');
+      const running = Boolean(
+        waiting && (start || (same && started) || next.phase === 'downloading'),
+      );
+      setStarted(running);
+      setCanStart(Boolean(next.target && waiting && !running));
       setStatus(
-        next.state === 'scheduled'
-          ? 'Installation window · ' + next.window
-          : progress[next.state] || local,
+        next.requested
+          ? 'Request sent. Waiting for the hotel owner to approve in QR Admin.'
+          : next.state === 'scheduled'
+            ? 'Installation window · ' + next.window
+            : progress[next.state] ||
+              (waiting && !running
+                ? 'Ready to download. You can keep working while Windows verifies the files.'
+                : local),
       );
       setWatch(
-        (next.state === 'sync' || local.startsWith('Waiting')) && next.state !== 'scheduled',
+        Boolean(
+          next.requested ||
+          next.state === 'sync' ||
+          running ||
+          (next.target && next.state !== 'ready'),
+        ),
       );
     } catch {
-      setStatus('Could not check for updates. Check your connection and try again.');
+      setStatus(
+        mode === 'approval'
+          ? 'Could not confirm your request. Check for updates again.'
+          : 'Could not check for updates. Check your connection and try again.',
+      );
       setWatch(false);
+      setStarted(false);
       setRelease(undefined);
     } finally {
       setBusy(false);
     }
   }
-  // Inbox refreshes re-render the shell. Keep them from restarting the staging timer.
   const inspect = useEffectEvent(() => {
     if (document.querySelector('.terminal-settings[open]')) void check('inspect');
     else setWatch(false);
@@ -237,9 +271,10 @@ function DesktopUpdates() {
   }, [watch, busy]);
   return (
     <div className="pos-release">
-      <button type="button" disabled={busy} onClick={() => void check('request')}>
+      <button type="button" disabled={busy} onClick={() => void check('check')}>
         {busy ? 'Checking…' : 'Check for updates'}
       </button>
+      {release?.candidate && <strong>Available · {release.candidate}</strong>}
       {release?.target && (
         <>
           <strong>
@@ -251,6 +286,22 @@ function DesktopUpdates() {
       <div role="status">
         {status === 'staged' ? 'Verified and ready. Save your work before closing POS.' : status}
       </div>
+      {release?.candidate && !release.requested && (
+        <button type="button" disabled={busy} onClick={() => void check('approval')}>
+          {release.state === 'approval' ? 'Request update' : 'Request retry'}
+        </button>
+      )}
+      {release?.state === 'failed' && (
+        <small>IT can check C:\Program Files\HotelQR Updates\update.log for details.</small>
+      )}
+      {release?.target && canStart && (
+        <button type="button" disabled={busy} onClick={() => void check('start')}>
+          {release.rollback ? 'Start rollback download' : 'Start update'}
+        </button>
+      )}
+      {started && (
+        <small>Windows is preparing the update and the recovery copy. You can keep working.</small>
+      )}
       {release?.state === 'ready' && status === 'staged' && (
         <button type="button" disabled={busy} onClick={() => void check('install')}>
           Close POS and install {release.target}

@@ -65,6 +65,9 @@ const report = z
       'recovered',
     ]),
     job: z.union([z.literal(''), z.string().uuid()]),
+    reason: z
+      .enum(['network', 'timeout', 'tls', 'publisher', 'integrity', 'storage', 'service'])
+      .optional(),
   })
   .strict();
 type Row = {
@@ -133,10 +136,32 @@ export class UpdateAdmin {
       where: { id: p },
       select: { timeZone: true },
     });
+    const devices = await fleet(this.db, p);
+    const latest = await this.db.auditLog.findMany({
+      where: {
+        propertyId: p,
+        action: { startsWith: 'win.update.' },
+        targetId: { in: devices.map((d) => d.id) },
+      },
+      orderBy: { createdAt: 'desc' },
+      distinct: ['targetId'],
+      select: { action: true, targetId: true, after: true },
+    });
     return {
       timeZone,
       policy: await policy(this.db, p),
-      devices: await fleet(this.db, p),
+      devices: devices.map((d) => {
+        const event = latest.find((e) => e.targetId === d.id);
+        const info = event?.after as { version?: string; target?: string; reason?: string } | null;
+        return {
+          ...d,
+          requested:
+            event?.action === 'win.update.request' && info?.version === d.version
+              ? info?.target
+              : undefined,
+          reason: d.status === 'failed' ? info?.reason : undefined,
+        };
+      }),
       releases: (await catalogue(this.db, p)).map((r) => r.meta),
       publisher,
       certExpires,
@@ -222,7 +247,8 @@ export class UpdateAdmin {
                     : c.action === 'rollback'
                       ? d.previous
                       : d.target,
-                immediate: c.action === 'assign' && c.immediate,
+                immediate:
+                  c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate,
               },
             },
           });
@@ -268,6 +294,20 @@ export class UpdateClient {
   @UseGuards(JwtAuthGuard)
   @Header('Cache-Control', 'no-store')
   async available(@CurrentUser() actor: StaffUserData) {
+    return this.offer(actor);
+  }
+
+  @Post('request')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  async request(@CurrentUser() actor: StaffUserData, @Body() input: unknown) {
+    const body = z.object({ version }).strict().safeParse(input);
+    if (!body.success) invalid();
+    return this.offer(actor, body.data.version);
+  }
+
+  private async offer(actor: StaffUserData, requestedVersion?: string) {
     if (!actor.familyId) throw new ForbiddenException();
     return this.db.$transaction(async (tx) => {
       const session = await tx.staffRefreshSession.findFirst({
@@ -292,22 +332,63 @@ export class UpdateClient {
       )
         throw new ForbiddenException();
       const p = device.propertyId;
-      const d = (await fleet(tx, p)).find((row) => row.id === id);
+      const d = (await fleet(tx, p, !!requestedVersion)).find((row) => row.id === id);
       if (!d) throw new ForbiddenException();
       const config = await policy(tx, p);
       if (!config.enabled || d.paused) return { state: 'paused' };
       if (!d.version || (session.mobileVersion && d.version !== session.mobileVersion))
         return { state: 'sync' };
-      if (['failed', 'recovered', 'installing'].includes(d.status)) return { state: d.status };
+      if (d.status === 'installing') return { state: d.status };
       const releases = await catalogue(tx, p);
-      const eligible = releases.filter((r) => sameEdition(r.meta.version, d.version!) &&
-        (d.channel !== 'stable' || r.meta.channel !== 'pilot'));
-      if (!d.target || !d.job || d.target === d.version)
+      const eligible = releases.filter(
+        (r) =>
+          sameEdition(r.meta.version, d.version!) &&
+          (d.channel !== 'stable' || r.meta.channel !== 'pilot'),
+      );
+      // Requesting approval records intent only. The owner still controls
+      // assignments, retries, release channels and maintenance windows.
+      const failed = ['failed', 'recovered'].includes(d.status);
+      if (failed || !d.target || !d.job || d.target === d.version) {
+        const candidate = failed
+          ? eligible.find((r) => r.meta.version === d.target)?.meta.version
+          : eligible.find((r) => rank(r.meta.version) > rank(d.version!))?.meta.version;
+        if (!candidate) return { state: failed ? d.status : 'current' };
+        if (!releases.some((r) => r.meta.version === d.version)) return { state: 'unavailable' };
+        if (requestedVersion && requestedVersion !== candidate) invalid();
+        const latest = await tx.auditLog.findFirst({
+          where: { propertyId: p, targetId: id, action: { startsWith: 'win.update.' } },
+          orderBy: { createdAt: 'desc' },
+          select: { action: true, after: true },
+        });
+        const info = latest?.after as { version?: string; target?: string; reason?: string } | null;
+        const pending =
+          latest?.action === 'win.update.request' &&
+          info?.version === d.version &&
+          info.target === candidate;
+        if (requestedVersion && !pending) {
+          await tx.auditLog.create({
+            data: {
+              propertyId: p,
+              actorType: 'staff',
+              actorId: actor.id,
+              action: 'win.update.request',
+              targetType: 'staff_device',
+              targetId: id,
+              after: {
+                name: d.name,
+                version: d.version,
+                target: candidate,
+                ...(failed && info?.reason ? { reason: info.reason } : {}),
+              },
+            },
+          });
+        }
         return {
-          state: eligible.some((r) => rank(r.meta.version) > rank(d.version!))
-            ? 'approval'
-            : 'current',
+          state: failed ? d.status : 'approval',
+          candidate,
+          requested: pending || !!requestedVersion,
         };
+      }
       const target = eligible.find((r) => r.meta.version === d.target);
       if (
         !target ||
@@ -326,6 +407,7 @@ export class UpdateClient {
               : 'scheduled',
         target: d.target,
         rollback: d.rollback,
+        phase: d.status,
         notes: target.meta.notes,
         window: config.start + ' – ' + config.end + ' ' + gate.timeZone,
       };
@@ -407,7 +489,12 @@ export class UpdateClient {
               action: 'win.update.' + status,
               targetType: 'staff_device',
               targetId: id,
-              after: { name: d.name, version: b.version, target: d.target },
+              after: {
+                name: d.name,
+                version: b.version,
+                target: d.target,
+                ...(status === 'failed' && b.reason ? { reason: b.reason } : {}),
+              },
             },
           });
       }

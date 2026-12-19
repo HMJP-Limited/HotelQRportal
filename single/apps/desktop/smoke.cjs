@@ -303,6 +303,8 @@ let app, page;
               'content-disposition': 'inline; filename="check-TEST-101-80mm.pdf"',
             },
           });
+        if (p.endsWith('/pos-updates/request'))
+          return ok({ ...globalThis.testRelease, requested: true });
         if (p.endsWith('/pos-updates/available'))
           return ok(globalThis.testRelease ?? { state: 'current' });
         if (p.endsWith('/checks'))
@@ -765,24 +767,46 @@ let app, page;
   await button('Check for updates').click();
   await page.getByText('This terminal is up to date.').waitFor({timeout:5000});
   await page.screenshot({path:dir+'/updates-1024.png'});
-  // Exercise the packaged dialog while its parent keeps rendering during staging.
+  // The local action requests approval without starting an unassigned update.
   await app.evaluate(({ ipcMain }) => {
-    globalThis.testRelease = { state: 'ready', target: '1.0.0-rc.24', rollback: true };
+    globalThis.testRelease = { state: 'approval', candidate: '1.0.0-rc.29' };
     globalThis.updateCalls = [];
     ipcMain.removeHandler('pos:update');
     ipcMain.handle('pos:update', (_, mode) => {
       globalThis.updateCalls.push(mode);
-      return mode === 'inspect' ? 'staged' : 'Waiting for the Windows service';
+      return mode === 'inspect' && globalThis.updateCalls.includes('request') ? 'staged' : 'Waiting for the Windows service';
     });
   });
   await button('Check for updates').click();
+  await button('Request update').click();
+  await page.getByText('Request sent.', {exact: false}).waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), []);
+  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.29'};});
+  await button('Check for updates').click();
+  await button('Start update').waitFor();
+  await page.screenshot({path:dir+'/start-1024.png'});
+  await button('Start update').click();
   await page.getByText('Waiting for the Windows service', { exact: true }).waitFor();
   for (let i = 0; i < 10; i++) {
     await page.setViewportSize({ width: 1024, height: i % 2 ? 768 : 767 });
     await page.waitForTimeout(900);
   }
-  await button('Close POS and install 1.0.0-rc.24').waitFor({ timeout: 2500 });
-  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), ['request', 'inspect']);
+  await button('Close POS and install 1.0.0-rc.29').waitFor({ timeout: 3500 });
+  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), ['inspect','request', 'inspect']);
+  await page.screenshot({path:dir+'/install-1024.png'});
+  await app.evaluate(() => {globalThis.testRelease = {state:'shift',target:'1.0.0-rc.29'};});
+  await button('Close POS and install 1.0.0-rc.29').click();
+  await page.getByText('Close open till shifts before installing.').waitFor();
+  assert(!(await app.evaluate(() => globalThis.updateCalls)).includes('install'));
+  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.24',rollback:true};});
+  await button('Check for updates').click();
+  await button('Close POS and install 1.0.0-rc.24').click();
+  await page.waitForTimeout(300);
+  assert((await app.evaluate(() => globalThis.updateCalls)).includes('install'));
+  await app.evaluate(() => {globalThis.testRelease = {state:'failed',candidate:'1.0.0-rc.29'};});
+  await button('Check for updates').click();
+  await button('Request retry').waitFor();
+  console.log('PASS request, download, re-check shift before close, rollback and retry');
   await app.evaluate(() => { delete globalThis.testRelease; });
   await button('Check for updates').click();
   await page.getByText('This terminal is up to date.').waitFor({ timeout: 5000 });

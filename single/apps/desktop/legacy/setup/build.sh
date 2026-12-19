@@ -15,6 +15,10 @@ out=$(realpath "$OUT_DIR")
 (cd ../.. && node icon.cjs "$tmp/pos.ico")
 cp setup.manifest setup.rc Plan.cs Setup.cs "$tmp/"
 cd "$tmp"
+for component in 'HotelQR POS.exe' 'resources/app.asar' 'resources/HotelQRDevice.exe' '$2/HotelQRUpdates.exe'; do
+  digest=$("${SEVEN_ZIP:-7z}" x -so "$payload/Legacy.exe" "$component" | sha256sum | cut -c1-64)
+  grep -Fq "$digest" Setup.cs || { echo "Setup pin mismatch for $component" >&2; exit 1; }
+done
 cat >Payload.cs <<'CS'
 using System.Collections.Generic;
 internal static class Payload {
@@ -29,7 +33,7 @@ echo '};}' >>Payload.cs
 x86_64-w64-mingw32-windres --preprocessor=cat -O res -i setup.rc -o setup.res
 refs=()
 for ref in mscorlib System System.Core System.Security;do refs+=("-r:$NET35_REFS/$ref.dll"); done
-name=HotelQR-POS-RC27-Legacy-AutoSetup-Windows7-SP1-x64.exe
+name=HotelQR-POS-RC28-Legacy-AutoSetup-Windows7-SP1-x64.exe
 "${MCS:-mcs}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -warnaserror -win32res:setup.res -out:"$name" "${resources[@]}" Setup.cs Payload.cs Plan.cs
 bash "$base/../../sign.sh" "$name"
 cp "$name" "$out/"
