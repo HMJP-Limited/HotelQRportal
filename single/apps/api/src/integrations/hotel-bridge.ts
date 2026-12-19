@@ -143,6 +143,8 @@ export async function terminalSettlement(
     ...sale,
   });
   if (reply.status === 'pending') return;
+  if ((reply.status === 'declined' || reply.status === 'expired') && reply.final === true)
+    return { final: reply.status } as const;
   if (
     reply.status !== 'captured' ||
     !z

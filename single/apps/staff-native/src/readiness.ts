@@ -20,9 +20,9 @@ export function printerHealth(route: Route, primary: string, backup: string): He
     backup:
       backup === 'No backup'
         ? 'none'
-        : backup === 'Online'
+        : printerState(backup) === 'online'
           ? 'online'
-          : backup.startsWith('Connected')
+          : printerState(backup) === 'unverified'
             ? 'unverified'
             : 'check',
     checkedAt: Date.now(),

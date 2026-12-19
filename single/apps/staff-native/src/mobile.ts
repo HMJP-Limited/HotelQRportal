@@ -85,6 +85,20 @@ export function matches(row: any, query: string) {
 export function recentIds(ids: string[], id: string) {
   return [id, ...ids.filter((k) => k !== id)].slice(0, 12);
 }
+export function repeatBasket(items: any[], lines: ReturnType<typeof buildLine>[]) {
+  const next = [];
+  for (const previous of lines) {
+    const quantity = previous.entry.quantity;
+    const line = repeatLine(
+      items.find((i) => i.id === previous.entry.outletMenuItemId),
+      previous,
+    );
+    if (!line || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) return;
+    next.push({ ...line, entry: { ...line.entry, quantity } });
+  }
+  return next.length ? next : undefined;
+}
+
 export function repeatLine(item: any, previous: ReturnType<typeof buildLine>) {
   if (
     !item ||

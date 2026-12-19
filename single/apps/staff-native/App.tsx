@@ -76,7 +76,9 @@ const icons: Record<string, typeof House> = {
 };
 function Home({ directory = false }: { directory?: boolean }) {
   const { t } = useLanguage();
-  const { o, go, access } = useWork();
+  const { o, go, access, client } = useWork();
+  const [pins, setPins] = useState<string[]>(() => client.read(o, 'pins') ?? []);
+  const pinned = access.pages.filter((p) => pins.includes(p.to));
   const kitchen = useFeed(
     access.has('kitchen', 'bar', 'manager', 'property_admin')
       ? '/staff/outlet/' + o.id + '/kds'
@@ -97,6 +99,13 @@ function Home({ directory = false }: { directory?: boolean }) {
   );
   return (
     <>
+      {!!pinned.length && (
+        <View style={s.row}>
+          {pinned.map((p) => (
+            <Button small title={'★ ' + t(p.label)} key={p.to} onPress={() => go(p.to)} />
+          ))}
+        </View>
+      )}
       {directory && <Field label="Find a workspace" value={query} onChangeText={search} />}
       {!directory && (
         <>
@@ -127,6 +136,7 @@ function Home({ directory = false }: { directory?: boolean }) {
           <Overview />
         </>
       )}
+      <Text style={s.small}>Hold a workspace to pin or unpin it.</Text>
       {[...new Set(shortcuts.map((p) => p.group))].map((group) => (
         <View style={s.col} key={group}>
           <Text style={s.cap}>{group}</Text>
@@ -138,6 +148,13 @@ function Home({ directory = false }: { directory?: boolean }) {
                 <Pressable
                   key={p.to}
                   style={({ pressed }) => [s.card, s.row, { opacity: pressed ? 0.7 : 1 }]}
+                  onLongPress={() => {
+                    const next = pins.includes(p.to)
+                      ? pins.filter((x) => x !== p.to)
+                      : [p.to, ...pins].slice(0, 5);
+                    client.save(o, 'pins', next);
+                    setPins(next);
+                  }}
                   onPress={() => go(p.to)}
                   accessibilityRole="button"
                 >
@@ -293,7 +310,34 @@ function Portal({ client: c }: { client: Client }) {
     };
   }, [c, lock]);
   useEffect(() => {
-    if (!online || !o || locked) return;
+    if (!o) return;
+    const native = NativeModules.HotelPrinter;
+    const pending = () => !c.closed && c.hasReplay();
+    native?.queueWake?.(pending());
+    const job = DeviceEventEmitter.addListener('staffQueueWake', async () => {
+      try {
+        if (
+          c.closed ||
+          locked ||
+          Date.now() >= c.deadline ||
+          (lock && AppState.currentState !== 'active')
+        )
+          return;
+        await c.clock();
+        await c.access();
+        const current = c.outlets.find((x) => x.id === o.id);
+        if (current)
+          await c.syncOutlets(
+            current,
+            () => !c.closed && (!lock || AppState.currentState === 'active'),
+          );
+      } catch {
+        /* preserve the original jobs until the next authorized sync */
+      } finally {
+        native?.queueFinished?.(pending());
+      }
+    });
+    if (!online || locked) return () => job.remove();
     let active = true;
     let previous = '';
     const sync = () => {
@@ -332,8 +376,12 @@ function Portal({ client: c }: { client: Client }) {
       active = false;
       wake.remove();
       stop();
+      job.remove();
     };
   }, [c, o?.id, online, locked, lock]);
+  useEffect(() => {
+    if (!c.closed) NativeModules.HotelPrinter?.queueWake?.(c.hasReplay());
+  }, [c, tick, online]);
   function leave(fn: () => void) {
     if (!dirty.current) return fn();
     Alert.alert('Leave this order?', 'Your draft will be saved for this outlet on this device.', [
@@ -377,6 +425,11 @@ function Portal({ client: c }: { client: Client }) {
       };
       const to = routes[key];
       if (to && access.pages.some((p) => p.to === to)) go(to);
+      if (key === 12) {
+        if (lock) block(true);
+        else leave(() => c.close());
+        return;
+      }
       if (key === 1) open('guide');
       if (key === 11) fullscreen((v) => !v);
       if (key === 10) go('/more');
@@ -448,8 +501,22 @@ function Portal({ client: c }: { client: Client }) {
         }}
       >
         <StatusBar hidden={full && !locked} />
-        {full && <Button small light title="Exit full screen" onPress={() => fullscreen(false)} />}
-        <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
+        {full ? (
+          <View style={[s.row, { paddingHorizontal: 10 }]}>
+            <Text style={[s.cap, s.fill]}>
+              {name(o)} · {online ? 'Online' : 'Offline'}
+            </Text>
+            <Button
+              small
+              light
+              title={'Alerts · ' + (alerts.unread + alerts.escalated)}
+              onPress={() => open('alerts')}
+            />
+            <Button small light title="Exit full screen" onPress={() => fullscreen(false)} />
+          </View>
+        ) : (
+          <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
+        )}
         {remaining > 0 && !locked && (
           <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
             <Text style={s.small}>
@@ -468,6 +535,7 @@ function Portal({ client: c }: { client: Client }) {
             <Page>
               {current === '/more' && (
                 <View style={s.row}>
+                  <Button small title="Full screen" onPress={() => fullscreen(true)} />
                   {Object.entries(extra).map(([v, t]) => (
                     <Button small key={v} title={t} light onPress={() => go(v)} />
                   ))}

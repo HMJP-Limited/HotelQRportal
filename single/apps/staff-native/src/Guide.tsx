@@ -126,6 +126,21 @@ function Training({ close }: { close: () => void }) {
     [result, answer] = useState('');
   const drills = [
     [
+      'A terminal request shows no result after a restart.',
+      'Check the original in Terminal recovery',
+      'Submit another debit',
+    ],
+    [
+      'The backup printer produced a receipt.',
+      'Confirm the copy and check the primary printer',
+      'Send another original',
+    ],
+    [
+      'A proof photo is waiting to upload.',
+      'Reconnect and check the delivery assignment',
+      'Mark the delivery complete without checking',
+    ],
+    [
       'The printer stopped halfway through a receipt.',
       'Check paper and use a marked copy',
       'Send a new original',

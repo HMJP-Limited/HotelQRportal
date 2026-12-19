@@ -1,4 +1,4 @@
-import { stats } from './readiness';
+import { printerHealth, stats } from './readiness';
 import { Alert } from './localized-alert';
 import {
   NativeModules,
@@ -12,7 +12,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '1.3.1';
+export const appVersion = '1.4.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -27,6 +27,7 @@ const messages = {
 type Check = {
   status: keyof typeof messages;
   target: string | null;
+  probe?: string;
   url?: string;
   sha256?: string;
   window?: string;
@@ -57,9 +58,16 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
         if (Store.getItem('stage.state') === 'downloading' && !downloading)
           Store.setItem('stage.state', 'failed');
         const installed = Store.getItem('stage.target') === appVersion;
+        const incident = outlet && client.read(outlet, 'incident');
         const health =
           device && outlet
             ? {
+                incident: incident?.type,
+                incidentAt: incident?.at,
+                lastExit: device.exit,
+                exitAt: device.at,
+                signalMs: client.signalMs,
+                probe: client.read(outlet, 'probe') ?? undefined,
                 freeMB: Math.floor(device.freeMB),
                 notifications:
                   Number(Platform.Version) < 33 ||
@@ -84,6 +92,36 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
           ...(health ? { health } : {}),
         });
         if (!valid()) return;
+        if (result.probe && health && outlet && valid() && !holdsNow.printing) {
+          const routes = health.routes;
+          for (const row of routes) {
+            const key = client.printerKey(outlet, row.route);
+            const state = printerHealth(
+              row.route,
+              await NativeModules.HotelPrinter.printerStatus(key),
+              await NativeModules.HotelPrinter.checkBackup(key),
+            );
+            Object.assign(row, state);
+          }
+          if (!valid()) return;
+          const answer = {
+            id: result.probe,
+            result: !routes.length
+              ? 'no route'
+              : routes.some((r) => r.primary === 'check' || r.backup === 'check')
+                ? 'check'
+                : routes.every(
+                      (r) => r.primary === 'online' && ['none', 'online'].includes(r.backup),
+                    )
+                  ? 'ready'
+                  : 'unknown',
+          };
+          client.save(outlet, 'probe', answer);
+          await client.api('/staff/mobile/update', {
+            ...client.updateHolds(),
+            health: { ...health, probe: answer },
+          });
+        }
         if (!Object.prototype.hasOwnProperty.call(messages, result.status))
           throw Error('Invalid response');
         minutes = Math.min(120, Math.max(1, Number(result.minutes) || 30));

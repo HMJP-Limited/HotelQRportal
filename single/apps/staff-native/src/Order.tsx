@@ -3,7 +3,7 @@ import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
 import { tint, surface } from './theme';
 import { Page, Rows } from './Pages';
-import { recentIds, repeatLine } from './mobile';
+import { recentIds, repeatBasket, repeatLine } from './mobile';
 import { Star, List, Repeat2 } from 'lucide-react-native';
 import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
@@ -277,14 +277,18 @@ export function Order() {
     [compact, setCompact] = useState<boolean>(() => !!client.read(o, 'compact')),
     [savedIds, stars] = useState<string[]>(() => client.read(o, 'favourites') ?? []),
     [recent, recently] = useState<string[]>(() => client.read(o, 'recent') ?? []),
-    [last, remember] = useState<Line | undefined>(() => client.read(o, 'repeat'));
+    [last, remember] = useState<Line | undefined>(
+      () =>
+        client.read(o, 'last-line') ??
+        (client.read(o, 'repeat')?.entry ? client.read(o, 'repeat') : undefined),
+    );
   function record(l: Line) {
     const ids = recentIds(recent, l.entry.outletMenuItemId);
     client.save(o, 'recent', ids);
     recently(ids);
     // Never retain guest instructions for the next order.
     const copy = { ...l, entry: { ...l.entry, notes: '' } };
-    client.save(o, 'repeat', copy);
+    client.save(o, 'last-line', copy);
     remember(copy);
   }
   function star(id: string) {
@@ -299,6 +303,11 @@ export function Order() {
   const [busy, wait] = useState(false);
   const { width } = useWindowDimensions();
   const wide = width >= 760;
+  const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
+  const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
+  const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
+  const cartNow = React.useRef(cart);
+  cartNow.current = cart;
   const searchField = React.useRef<TextInput>(null);
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('staffShortcut', (key) => {
@@ -370,7 +379,7 @@ export function Order() {
         : category === '@recent'
           ? recent.includes(r.id)
           : category === '*' || r.category?.name === category) &&
-      (!low || r.lowStock) &&
+      (!low || isLow(r)) &&
       [r.name, r.sku].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
   );
   if (category === '@recent')
@@ -432,6 +441,8 @@ export function Order() {
         try {
           const r = await client.api(orders, body);
           if (!r?.number) throw Error('Awaiting order confirmation');
+          if (!unresolved && cart.length && !cart.some((l) => l.entry.notes))
+            client.save(o, 'repeat-basket', cart);
           client.finishOrder(o, r);
           uncertain(false);
           setReceipt(r);
@@ -624,7 +635,9 @@ export function Order() {
         </View>
       </Page>
     );
-  const columns = compact ? 1 : (wide ? width - 310 : width) > 700 ? 3 : 2;
+  const columns = compact
+    ? 1
+    : Math.max(1, Math.min(5, Math.floor((wide ? width - 330 : width) / 175)));
   function favourite(r: any) {
     const active = savedIds.includes(r.id);
     return (
@@ -963,9 +976,22 @@ export function Order() {
                   <Button
                     small
                     light={!low}
-                    title={'Low stock · ' + menu.items.filter((r: any) => r.lowStock).length}
+                    title={'Low stock · ' + menu.items.filter((r: any) => isLow(r)).length}
                     onPress={() => lowOnly(!low)}
                   />
+                  {low &&
+                    [2, 5, 10].map((v) => (
+                      <Button
+                        small
+                        key={v}
+                        title={'≤ ' + v}
+                        light={threshold !== v}
+                        onPress={() => {
+                          client.save(o, 'stock-alert', v);
+                          stockAt(v);
+                        }}
+                      />
+                    ))}
                 </View>
                 {scan && (
                   <Sheet title="Scan SKU" close={() => scanning(false)}>
@@ -1044,6 +1070,21 @@ export function Order() {
                   ))}
                 </ScrollView>
 
+                {category === '@recent' && !!previousCart.length && !cart.length && (
+                  <Button
+                    small
+                    title="Repeat last basket"
+                    disabled={!online || paused || unresolved}
+                    onPress={async () => {
+                      const latest = await client.api(orders + '/outlets/' + o.id);
+                      refresh();
+                      const next = repeatBasket(latest.items, previousCart);
+                      if (latest.paused || !next || cartNow.current.length)
+                        throw Error('Menu or basket changed. Check items individually.');
+                      update(next);
+                    }}
+                  />
+                )}
                 {category === '@recent' && currentLast && last && (
                   <Button
                     light
@@ -1085,9 +1126,9 @@ export function Order() {
                     <Text verbatim style={s.text}>
                       {r.name}
                     </Text>
-                    {(r.lowStock || (r.kitchenStation && r.kitchenStation !== 'general')) && (
+                    {(isLow(r) || (r.kitchenStation && r.kitchenStation !== 'general')) && (
                       <Text style={[s.small, { paddingHorizontal: 6 }]}>
-                        {r.lowStock ? '≤ 5 · ' : ''}
+                        {isLow(r) ? '≤ ' + threshold + ' · ' : ''}
                         {r.kitchenStation}
                       </Text>
                     )}
@@ -1159,9 +1200,9 @@ export function Order() {
                     >
                       {r.name}
                     </Text>
-                    {(r.lowStock || (r.kitchenStation && r.kitchenStation !== 'general')) && (
+                    {(isLow(r) || (r.kitchenStation && r.kitchenStation !== 'general')) && (
                       <Text style={[s.small, { paddingHorizontal: 6 }]}>
-                        {r.lowStock ? '≤ 5 · ' : ''}
+                        {isLow(r) ? '≤ ' + threshold + ' · ' : ''}
                         {r.kitchenStation}
                       </Text>
                     )}

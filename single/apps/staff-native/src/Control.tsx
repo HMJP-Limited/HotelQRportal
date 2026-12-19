@@ -15,7 +15,7 @@ export function outstanding({ access, client, o }: Context) {
   const cashier = access.has('cashier');
   const actions = [
     ...(selling ? ['placing', 'pending-card:'] : []),
-    ...(pages.includes('/runner') ? ['delivery:'] : []),
+    ...(pages.includes('/runner') ? ['delivery:', 'proof:'] : []),
     ...(pages.includes('/kds') ? ['kds:'] : []),
     ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
     ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
@@ -155,7 +155,7 @@ export function Control({ close }: { close: () => void }) {
             const path =
               prefix === 'kds'
                 ? '/kds'
-                : prefix === 'delivery'
+                : prefix === 'delivery' || prefix === 'proof'
                   ? '/runner'
                   : ['placing', 'pending-card'].includes(prefix)
                     ? '/assisted-orders'
@@ -170,6 +170,16 @@ export function Control({ close }: { close: () => void }) {
                 <Text style={s.small}>
                   {new Date(created).toLocaleString(formats())} {value.problem}
                 </Text>
+                {prefix === 'proof' && value.problem && (
+                  <Button
+                    light
+                    title="Dismiss expired photo"
+                    onPress={() => {
+                      client.save(o, ref);
+                      client.onChange();
+                    }}
+                  />
+                )}
                 <Button light title="Review original" onPress={() => navigate(path)} />
               </View>
             );

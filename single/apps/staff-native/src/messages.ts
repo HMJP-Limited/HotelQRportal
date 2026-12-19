@@ -1,4 +1,28 @@
 export const messages: Record<string, [string, string, string]> = {
+  'Text size': ['Text size', 'Taille du texte', 'حجم النص'],
+  'Hold a workspace to pin or unpin it.': [
+    'Hold workspace to pin am or remove am.',
+    'Appuyez longuement pour épingler ou détacher.',
+    'اضغط مطولاً لتثبيت مساحة العمل أو إلغاء تثبيتها.',
+  ],
+  'Repeat last basket': [
+    'Repeat last basket',
+    'Reprendre le dernier panier',
+    'تكرار السلة الأخيرة',
+  ],
+  'Terminal recovery': ['Check POS payment', 'Vérification du terminal', 'استرداد عملية الدفع'],
+  'Full screen': ['Full screen', 'Plein écran', 'ملء الشاشة'],
+  'Find staff': ['Find staff', 'Rechercher un employé', 'بحث عن موظف'],
+  'Shift remaining \u00b7': ['Shift time wey remain ·', 'Temps restant ·', 'الوقت المتبقي ·'],
+  'Test backup': ['Test backup', 'Tester le secours', 'اختبار الطابعة الاحتياطية'],
+  'Calibrate & test': ['Adjust and test', 'Étalonner et tester', 'معايرة واختبار'],
+  'Close calibration': ['Close adjustment', 'Fermer l’étalonnage', 'إغلاق المعايرة'],
+  'Check the original transaction before collecting payment.': [
+    'Check the first payment before you collect money.',
+    'Vérifiez la transaction initiale avant tout encaissement.',
+    'تحقق من العملية الأصلية قبل تحصيل المبلغ.',
+  ],
+  'Verification unavailable': ['No fit verify now', 'Vérification indisponible', 'التحقق غير متاح'],
   'Opening checklist': [
     'Wetin to check as shift start',
     'Contrôles avant ouverture',

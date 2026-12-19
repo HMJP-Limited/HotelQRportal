@@ -497,7 +497,15 @@ export function Gallery({ item }: { item: any }) {
   );
 }
 
-export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any> }) {
+export function ExportList({
+  rows,
+  byId,
+  outletName,
+}: {
+  outletName: string;
+  rows: any[];
+  byId: Map<string, any>;
+}) {
   const { o, client } = useWork();
   const escape = (s: string) =>
     s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -516,7 +524,7 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
       '</h1>' +
       escape([hotel?.address, hotel?.phone].filter(Boolean).join(' · ')) +
       '<h2>' +
-      escape(name(o)) +
+      escape(outletName) +
       '</h2><table style="width:100%;text-align:start"><thead><tr><th>' +
       translate('Product') +
       '</th><th>' +
@@ -532,6 +540,19 @@ export function ExportList({ rows, byId }: { rows: any[]; byId: Map<string, any>
             r.category?.nameI18n?.[appLanguage()] ?? r.category?.nameI18n?.en,
             b?.kitchenStation,
             b?.stockMode,
+            ...client.outlets
+              .filter((x) => x.propertyId === o.propertyId && productAssigned(r, x.id))
+              .map((x) => {
+                const link = binding(r, x.id);
+                return link
+                  ? [
+                      name(x),
+                      money(link.priceMinor, link.currency),
+                      productPriceMode(r, link),
+                      link.stockMode + ' stock',
+                    ].join(' · ')
+                  : '';
+              }),
             r.basePriceMinor != null && b?.currency
               ? 'Base · ' + money(r.basePriceMinor, b.currency)
               : '',

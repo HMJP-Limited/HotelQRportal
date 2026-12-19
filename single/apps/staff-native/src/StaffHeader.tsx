@@ -137,7 +137,7 @@ function Avatar({ large = false }) {
 }
 type Open = (modal: string) => void;
 export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
-  const { o, go, online, access } = useWork();
+  const { client, o, go, online, access } = useWork();
   const { t } = useLanguage();
   const { count } = outstanding(useWork());
   const scan = access.pages.some((p) => p.to === '/assisted-orders');
@@ -185,7 +185,15 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
             style={[css.dot, (!online || !o.isAcceptingOrders) && { backgroundColor: '#ad6419' }]}
           />
           <Text numberOfLines={1} style={[s.small, { flexShrink: 1, fontSize: 11 }]}>
-            {t(!online ? 'Offline' : o.isAcceptingOrders ? 'Online' : 'Orders paused')}
+            {t(
+              !online
+                ? 'Offline'
+                : o.isAcceptingOrders
+                  ? (client.signalMs ?? 0) > 1500
+                    ? 'Slow connection'
+                    : 'Online'
+                  : 'Orders paused',
+            )}
           </Text>
         </View>
       </Pressable>
@@ -437,14 +445,14 @@ export function Profile({
   signOut: () => void;
 }) {
   const { client, access, o, go } = useWork();
-  const { t, locale, change } = useLanguage();
+  const { t, locale, change, scale, resize } = useLanguage();
   const hotel = useFeed('/staff/hotel-information/' + o.propertyId).data;
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
   const [awake, setAwake] = useState(!!client.read(o, 'awake'));
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
-  const [repeat, setRepeat] = useState(!!client.read(o, 'repeat'));
+  const [repeat, setRepeat] = useState(client.read(o, 'repeat') === true);
   const [health, setHealth] = useState<Record<string, string>>({});
   const [vibrate, toggle] = useState(() => SecureStore.getItem(key) !== 'off');
   const roles = [
@@ -527,6 +535,25 @@ export function Profile({
           }}
         />
         <Supervisor alerts={alerts} settings />
+        <Text style={s.h}>Device support</Text>
+        <Text style={s.small}>
+          Server response · {client.signalMs ?? '—'} ms · Report an issue to QR Admin at the next
+          device check-in.
+        </Text>
+        <View style={s.row}>
+          {['paper', 'payment', 'network', 'device', 'resolved'].map((type) => (
+            <Button
+              small
+              light
+              key={type}
+              title={type === 'resolved' ? 'Mark resolved' : type.toUpperCase()}
+              onPress={() => {
+                client.save(o, 'incident', { type, at: Date.now() });
+                Alert.alert('Saved for next check-in', type);
+              }}
+            />
+          ))}
+        </View>
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
@@ -540,6 +567,16 @@ export function Profile({
           <Choice label="Open after sign-in" value={initial} set={save} items={stations} />
         )}
         <Choice label="Language" items={languages} value={locale} set={change} />
+        <Choice
+          label="Text size"
+          value={String(scale)}
+          items={[
+            { id: '1', name: 'System default' },
+            { id: '1.1', name: '110%' },
+            { id: '1.2', name: '120%' },
+          ]}
+          set={(v) => resize(Number(v))}
+        />
         {alerts.supported && <Sound alerts={alerts} />}
         <Setting
           title="Vibration feedback"

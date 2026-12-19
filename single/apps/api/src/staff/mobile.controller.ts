@@ -212,7 +212,20 @@ export class MobileController {
           })
         : undefined,
     ]);
-    return { today, zone, placed, deliveries, collections };
+    const now = new Date();
+    const shift = await this.db.staffShift.findFirst({
+      where: {
+        propertyId: outlet.propertyId,
+        userId: actor.id,
+        status: 'scheduled',
+        OR: [{ outletId }, { outletId: null }],
+        startsAt: { lte: now },
+        endsAt: { gt: now },
+      },
+      select: { startsAt: true, endsAt: true },
+      orderBy: { startsAt: 'desc' },
+    });
+    return { today, zone, placed, deliveries, collections, shift };
   }
   @Post('terminal')
   async terminal(
@@ -373,6 +386,38 @@ export class MobileAdminController {
         take: 10,
       }),
     };
+  }
+  @Post('releases/:deviceId/probe')
+  async requestProbe(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('deviceId', ParseUUIDPipe) deviceId: string,
+    @Headers('x-step-up-token') step: string,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to check the device.' },
+      });
+    if (
+      !(await this.db.staffDevice.findFirst({
+        where: { id: deviceId, propertyId, platform: 'android', status: 'approved' },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('Select an approved Android device.');
+    return this.db.auditLog.create({
+      data: {
+        propertyId,
+        actorId: actor.id,
+        actorType: 'staff',
+        targetType: 'device',
+        targetId: deviceId,
+        action: 'mobile.diagnostic',
+        after: { check: 'routes' },
+      },
+      select: { id: true },
+    });
   }
   @Post('releases')
   async publish(

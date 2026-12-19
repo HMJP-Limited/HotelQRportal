@@ -108,8 +108,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.1.apk">
-            Download Android app · Pilot 13
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot15-1.4.0.apk">
+            Download Android app · Pilot 15
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -479,7 +479,7 @@ function TerminalForm({
               Use a private LAN address and port such as 192.168.1.30:9100. Pilot 14 also accepts a
               paired Bluetooth ID (bt:01:23:45:67:89:AB), a USB ID (usb:123:456) or sunmi. Find the
               ID in Print centre → Printers on the tablet. Unassigned routes use this device’s local
-              settings. Match backup paper and model.
+              settings. Match backup paper and model. Local backup IDs require Pilot 15.
             </small>
             {draft.routes?.map((row, i) => {
               const change = (patch: Partial<PrintRoute>) =>
@@ -534,7 +534,7 @@ function TerminalForm({
                     />
                   </label>
                   <label>
-                    Backup LAN printer (optional)
+                    Backup printer address or ID (optional)
                     <input
                       value={row.backup}
                       onChange={(e) => change({ backup: e.target.value.trim() })}

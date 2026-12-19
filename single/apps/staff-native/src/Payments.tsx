@@ -19,7 +19,7 @@ function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
   const [notice, note] = useState('');
   const pending = client.read(o, key);
   useEffect(() => {
-    if (pending) setWatch(pending);
+    setWatch(pending || 0);
   }, [pending]);
   useEffect(() => {
     if (!watch || !online) return;
@@ -36,8 +36,15 @@ function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
       try {
         const state = await client.api(base + '/manual-payments/' + b.id + '/terminal-status', {});
         if (!active || client.closed) return;
+        if (state.final === 'declined' || state.final === 'expired') {
+          client.finishTerminal(o, key, watch, state.final, b.number);
+          setWatch(0);
+          note(pretty(state.final));
+          refresh();
+          return;
+        }
         if (state.paymentId) {
-          client.save(o, key);
+          if (!client.finishTerminal(o, key, watch, 'Paid', b.number)) return;
           setWatch(0);
           const warning = await client.automaticReceipt(o, b.number, 'manual:' + b.id);
           if (!client.closed) Alert.alert('Terminal payment confirmed', warning || b.number);
@@ -82,6 +89,57 @@ function TerminalStatus({ bill: b, base }: { bill: any; base: string }) {
       {!watch && !!client.read(o, key) && (
         <Button small title="Check terminal again" onPress={start} />
       )}
+    </View>
+  );
+}
+function TerminalRecovery() {
+  const { client, o, online, refresh, access } = useWork();
+  const [busy, checking] = useState(false),
+    [expanded, toggle] = useState(false);
+  if (!access.has('cashier')) return null;
+  const list = client.records(o, 'terminal:').sort((a, b) => a.created - b.created);
+  const recent = client.read(o, 'pos-log') || [];
+  if (!list.length && !recent.length) return null;
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>Terminal recovery · {list.length}</Text>
+      {list.map(({ ref, value }) => (
+        <Button
+          small
+          key={ref}
+          title={'Check original · ' + ref.slice(-6) + ' · ' + new Date(value).toLocaleTimeString()}
+          disabled={busy || !online}
+          onPress={async () => {
+            checking(true);
+            try {
+              const msg = await client.recoverTerminal(o, ref, value, true);
+              if (msg) Alert.alert('Terminal recovery', msg);
+              refresh();
+            } catch {
+              Alert.alert(
+                'Verification unavailable',
+                'Check the original transaction before collecting payment.',
+              );
+            } finally {
+              checking(false);
+            }
+          }}
+        />
+      ))}
+      {!!recent.length && (
+        <Button
+          small
+          light
+          title={'Recent results · ' + recent.length}
+          onPress={() => toggle(!expanded)}
+        />
+      )}
+      {expanded &&
+        recent.map((r: any, i: number) => (
+          <Text key={i} style={s.small}>
+            {r.number} · {pretty(r.status)} · {new Date(r.at).toLocaleString()}
+          </Text>
+        ))}
     </View>
   );
 }
@@ -149,6 +207,7 @@ export function Cashier() {
     <>
       {closed && <FinalShift {...closed} />}
       <Recovery />
+      <TerminalRecovery />
       <Tabs
         value={tab}
         set={(id) => {
@@ -444,6 +503,27 @@ export function Checks() {
                 />
               );
             })}
+          </View>
+        </View>
+      )}
+      {!!menu.data?.tables?.length && data && (
+        <View style={s.card}>
+          <Text style={s.cap}>
+            No open check ·{' '}
+            {menu.data.tables.filter((t: any) => !data.some((r: any) => r.tableId === t.id)).length}
+          </Text>
+          <View style={s.row}>
+            {menu.data.tables
+              .filter((t: any) => !data.some((r: any) => r.tableId === t.id))
+              .map((t: any) => (
+                <Button
+                  small
+                  light={id !== t.id}
+                  key={t.id}
+                  title={String(t.label ?? t.name ?? t.number ?? t.id)}
+                  onPress={() => select(t.id)}
+                />
+              ))}
           </View>
         </View>
       )}

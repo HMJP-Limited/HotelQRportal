@@ -43,6 +43,20 @@ for (const provider of ['paystack', 'interswitch', 'moniepoint', 'custom']) {
       expect(await terminalSettlement(terminalBridge(propertyId, outletId, target)!, sale)).toBe(
         'DEMO-1234',
       );
+      for (const status of ['declined', 'expired']) {
+        fetch.mockImplementationOnce(async (_url: string, opt: RequestInit) =>
+          Response.json({ ...JSON.parse(String(opt.body)), status, final: true }),
+        );
+        expect(
+          await terminalSettlement(terminalBridge(propertyId, outletId, target)!, sale),
+        ).toEqual({ final: status });
+        fetch.mockImplementationOnce(async (_url: string, opt: RequestInit) =>
+          Response.json({ ...JSON.parse(String(opt.body)), status, final: false }),
+        );
+        await expect(
+          terminalSettlement(terminalBridge(propertyId, outletId, target)!, sale),
+        ).rejects.toThrow();
+      }
       const req = fetch.mock.calls[0]![1];
       expect(req.redirect).toBe('error');
       expect(JSON.parse(String(req.body))).toEqual({

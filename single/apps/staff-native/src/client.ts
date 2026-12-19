@@ -1,3 +1,4 @@
+import { toByteArray } from 'base64-js';
 import { appVersion } from './updates';
 import { Alert } from './localized-alert';
 import {
@@ -126,6 +127,7 @@ export class Client {
       silent: boolean;
     }[];
   } | null;
+  signalMs?: number;
   readonly printerHealth = new Map<string, import('./readiness').Health>();
   printerKey(o: Outlet, route: string) {
     const row = this.profile?.routes.find((v) => v.outletId === o.id && v.route === route);
@@ -207,6 +209,7 @@ export class Client {
     push.enable(false);
     if (this.closed) return;
     this.closed = true;
+    NativeModules.HotelPrinter?.queueWake?.(false);
     const token = this.token;
     this.token = '';
     this.menus.clear();
@@ -274,10 +277,12 @@ export class Client {
     };
   }
   async clock(active = false) {
+    const start = Date.now();
     const r = await this.api(
       '/auth/session/' + (active ? 'activity' : 'clock'),
       active ? {} : undefined,
     );
+    this.signalMs = Math.max(0, Math.min(120000, Date.now() - start));
     if (!r.idleUntil || !r.expiresAt) throw Error('Session limits unavailable');
     this.deadline = Math.min(r.idleUntil, r.expiresAt);
   }
@@ -423,9 +428,120 @@ export class Client {
       this.onChange();
     }
   }
+  private nextRecovery = new Map<string, number>();
+  finishTerminal(o: Outlet, ref: string, stamp: number, status: string, number: string) {
+    if (this.closed || this.read(o, ref) !== stamp) return false;
+    this.save(
+      o,
+      'pos-log',
+      [{ number, status, at: Date.now() }, ...(this.read(o, 'pos-log') ?? [])].slice(0, 20),
+    );
+    this.save(o, ref);
+    this.onChange();
+    return true;
+  }
+  async recoverTerminal(o: Outlet, ref: string, stamp: number, verify = false) {
+    if (
+      this.closed ||
+      !scope(this.user, o).has('cashier') ||
+      this.read(o, ref) !== stamp ||
+      !ref.startsWith('terminal:')
+    )
+      return;
+    const url = '/staff/outlets/' + o.id + '/manual-payments/' + encodeURIComponent(ref.slice(9));
+    const r = await this.api(url + '/recovery');
+    if (this.closed || this.read(o, ref) !== stamp) return;
+    if (r.settled) {
+      this.finishTerminal(o, ref, stamp, 'Paid', r.number);
+      return 'Payment already recorded';
+    }
+    if (r.closed)
+      return 'Closed without settlement. Ask a supervisor to check the original transaction.';
+    if (verify && r.canVerify) {
+      const result = await this.api(url + '/terminal-status', {});
+      if (result.paymentId) {
+        if (this.finishTerminal(o, ref, stamp, 'Paid', r.number))
+          return (
+            (await this.automaticReceipt(o, r.number, 'manual:' + ref.slice(9))) ||
+            'Payment recorded'
+          );
+      } else if (['declined', 'expired'].includes(result.final)) {
+        this.finishTerminal(o, ref, stamp, result.final, r.number);
+        return result.final;
+      }
+    }
+    return r.number + ' · Check the original transaction. Do not send the amount again.';
+  }
+  async reconcileTerminals(o: Outlet) {
+    if (!scope(this.user, o).has('cashier') || Date.now() < (this.nextRecovery.get(o.id) ?? 0))
+      return;
+    this.nextRecovery.set(o.id, Date.now() + 30000);
+    for (const { ref, value } of this.records(o, 'terminal:')) {
+      if (Date.now() - value < 120000) continue;
+      try {
+        await this.recoverTerminal(o, ref, value);
+      } catch {
+        break;
+      }
+    }
+  }
+  hasReplay() {
+    return !!store.getFirstSync(
+      "SELECT 1 FROM jobs WHERE actor=? AND problem IS NULL UNION ALL SELECT 1 FROM records WHERE actor=? AND (ref GLOB 'proof:*' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'seen-pending:*' OR (ref='print-results' AND payload<>'[]')) LIMIT 1",
+      this.user.id,
+      this.user.id,
+    );
+  }
+  async syncPhotos(o: Outlet) {
+    if (!scope(this.user, o).has('runner', 'manager')) return;
+    for (const { ref, value, created } of this.records(o, 'proof:')) {
+      if (value.problem) continue;
+      try {
+        const list = await this.api('/staff/outlet/' + o.id + '/ready-queue');
+        const ticket = list.find(
+          (t: any) => t.id === value.ticket && t.claimedByStaff === this.user.id,
+        );
+        if (ticket?.deliveryProof?.status === 'confirmed') {
+          this.save(o, ref);
+          continue;
+        }
+        if (!ticket || Date.now() - created > 1800000) {
+          this.save(o, ref, {
+            ticket: value.ticket,
+            number: value.number,
+            problem: 'Assignment changed or photo expired. Check delivery before continuing.',
+          });
+          continue;
+        }
+        const root = '/staff/orders/' + value.ticket + '/delivery-proof/';
+        if (!value.proofId) {
+          const r = await this.api(root + 'upload', {
+            sizeBytes: value.size,
+            contentType: value.type,
+          });
+          if (!r.uploadUrl.startsWith('https://')) throw Error('Invalid upload destination');
+          const response = await fetch(r.uploadUrl, {
+            method: 'PUT',
+            headers: r.requiredHeaders,
+            body: new Uint8Array(toByteArray(value.data)).buffer,
+            credentials: 'omit',
+          });
+          if (!response.ok) throw Error('Photo upload failed');
+          value.proofId = r.proofId;
+          this.save(o, ref, { ...value, data: undefined });
+        }
+        await this.api(root + 'confirm', { proofId: value.proofId });
+        this.save(o, ref);
+      } catch {
+        break;
+      }
+    }
+  }
   async syncDeliveries(o: Outlet) {
     if (!scope(this.user, o).pages.some((p) => p.to === '/runner')) return;
+    await this.syncPhotos(o);
     for (const { ref, value, created } of this.records(o, 'delivery:')) {
+      if (this.read(o, 'proof:' + value.ticket)) continue;
       if (value.problem) continue;
       try {
         const rows = await this.api('/staff/outlet/' + o.id + '/ready-queue');
@@ -639,7 +755,7 @@ export class Client {
         this.syncing ||
         has('SELECT 1 FROM jobs LIMIT 1') ||
         has(
-          `SELECT 1 FROM records WHERE ref='placing' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*'
+          `SELECT 1 FROM records WHERE ref='placing' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
        OR ref GLOB 'manual:*' OR ref GLOB 'cash:*' OR ref GLOB 'split:*' OR ref GLOB 'correction:*'
        OR ref GLOB 'checkout:*' OR ref GLOB 'pending-card:*' OR ref GLOB 'terminal:*' LIMIT 1`,
         ),
@@ -894,7 +1010,10 @@ export class Client {
       );
       throw e;
     }
-    log(result, result === 'Sent to printer' ? 'submitted' : 'unconfirmed');
+    log(
+      result,
+      ['Sent to printer', 'Android job completed'].includes(result) ? 'submitted' : 'unconfirmed',
+    );
     return result;
   };
   private reporting = new Set<string>();
@@ -984,7 +1103,8 @@ export class Client {
         await Sharing.shareAsync(file.uri);
         return 'Share dialog opened';
       }
-      await systemPrint(file.uri);
+      const spooler = await systemPrint(file.uri);
+      if (spooler === 'completed') return 'Android job completed';
       return 'System dialog opened';
     } finally {
       if (file.exists) file.delete();
@@ -1056,7 +1176,9 @@ export class Client {
       if (
         o !== first &&
         !this.jobs(o).length &&
-        !['delivery:', 'kds:', 'seen-pending:'].some((k) => this.records(o, k).length) &&
+        !['terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
+          (k) => this.records(o, k).length,
+        ) &&
         !this.read(o, 'print-results')?.length
       )
         continue;
@@ -1071,6 +1193,7 @@ export class Client {
     if (this.syncing || this.closed) return;
     this.syncing = true;
     try {
+      await this.reconcileTerminals(o);
       await this.syncKitchen(o);
       await this.syncDeliveries(o);
       for (const row of this.jobs(o)) {

@@ -106,6 +106,8 @@ export function Manager() {
   const meta = useFeed('/admin/finance/workspace').data?.properties.find(
     (p: any) => p.id === o.propertyId,
   );
+  const [person, findPerson] = useState(''),
+    [phase, setPhase] = useState('all');
   const [whole, all] = useState(false);
   const wide = access.roles.some(
     (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
@@ -209,18 +211,28 @@ export function Manager() {
       {tab === 'schedule' && (
         <>
           {directory.status}
+          <Field label="Find staff" value={person} onChangeText={findPerson} />
+          <Tabs
+            value={phase}
+            set={setPhase}
+            items={{ all: 'All', scheduled: 'Scheduled', completed: 'Completed' }}
+          />
+          <Text style={s.small}>Enter dates and times in UTC · {meta?.timeZone}</Text>
           <Action
             title="Schedule shift"
             path={root + 'shifts'}
             fields={[
               { key: 'userId', items: staff ?? [], label: 'Staff' },
+              ...(wide
+                ? [{ key: 'coverage', initial: 'outlet', options: ['outlet', 'property'] }]
+                : []),
               {
                 key: 'role',
                 items: (v) =>
                   (staff?.find((r: any) => r.id === v.userId)?.roleAssignments ?? [])
                     .filter(
                       (a: any) =>
-                        (!a.outletId || a.outletId === o.id) &&
+                        (!a.outletId || (v.coverage !== 'property' && a.outletId === o.id)) &&
                         ['waiter', 'kitchen', 'bar', 'runner', 'front_desk', 'manager'].includes(
                           a.role,
                         ),
@@ -236,20 +248,36 @@ export function Manager() {
                 !staff
                   ?.find((r: any) => r.id === v.userId)
                   ?.roleAssignments.some(
-                    (a: any) => a.role === v.role && (!a.outletId || a.outletId === o.id),
+                    (a: any) =>
+                      a.role === v.role &&
+                      (!a.outletId || (v.coverage !== 'property' && a.outletId === o.id)),
                   )
               )
                 throw Error('Select an assigned role');
-              return shift({ ...v, outletId: o.id });
+              const { coverage, ...rest } = v;
+              return shift({ ...rest, outletId: wide && coverage === 'property' ? null : o.id });
             }}
           />
           {data
-            ?.filter((r: any) => !r.outletId || r.outletId === o.id)
+            ?.filter(
+              (r: any) =>
+                (!r.outletId || r.outletId === o.id) &&
+                (phase === 'all' || r.status === phase) &&
+                [staff?.find((p: any) => p.id === r.userId)?.name, r.role, r.section, r.floor]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(person.trim().toLowerCase()),
+            )
             .map((r: any) => (
               <View key={r.id} style={s.card}>
                 <Text style={s.h}>{staff?.find((p: any) => p.id === r.userId)?.name}</Text>
                 <Details data={r} />
-                {r.outletId === o.id && (
+                <Text style={s.small}>
+                  {r.outletId ? name(o) : 'Entire property'} ·{' '}
+                  {new Date(r.startsAt).toLocaleString(undefined, { timeZone: meta?.timeZone })} –{' '}
+                  {new Date(r.endsAt).toLocaleString(undefined, { timeZone: meta?.timeZone })}
+                </Text>
+                {(r.outletId === o.id || (!r.outletId && wide)) && (
                   <>
                     <Action
                       title="Reschedule"

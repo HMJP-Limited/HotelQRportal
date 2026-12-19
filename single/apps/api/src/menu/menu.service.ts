@@ -88,6 +88,10 @@ export class MenuService {
               sku: item.menuItem.sku,
               kitchenStation: item.kitchenStation,
               lowStock: (availableStock(item.menuItem, item) ?? Infinity) <= 5,
+              stockBand:
+                [2, 5, 10].find(
+                  (limit) => (availableStock(item.menuItem, item) ?? Infinity) <= limit,
+                ) ?? null,
             }
           : {}),
         ...this.formatItem(

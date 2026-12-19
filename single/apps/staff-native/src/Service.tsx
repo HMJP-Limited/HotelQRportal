@@ -7,10 +7,10 @@ import { matches } from './mobile';
 import React, { useState } from 'react';
 import { StationTicket } from './PrintCentre';
 
-import { useWindowDimensions, ScrollView, View, Linking } from 'react-native';
+import { NativeModules, useWindowDimensions, ScrollView, View, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
-import { fetch as upload } from 'expo/fetch';
+
 import { consentKey } from './safety';
 import { Action } from './Action';
 import { s, Button, Field, Tabs, Choice, pretty, useFeed, useWork, red } from './ui';
@@ -100,6 +100,8 @@ function Exception({ item, base }: { item: any; base: string }) {
 function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
   const {
     client,
+    o,
+    online,
     access: { has },
     refresh,
   } = useWork();
@@ -117,21 +119,30 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     const result = await Picker.launchCameraAsync({ quality: 0.6, mediaTypes: ['images'] });
     if (result.canceled) return;
     const file = new File(result.assets[0]!.uri);
-    const r = await client.api(root + '/delivery-proof/upload', {
-      sizeBytes: file.size,
-      contentType: file.type,
+    if (!file.size || file.size > 5000000) throw Error('Take a smaller photo.');
+    if (client.read(o, 'proof:' + t.id)) throw Error('Review the pending photo in Sync centre.');
+    const data = await file.base64();
+    client.save(o, 'proof:' + t.id, {
+      ticket: t.id,
+      number: t.number,
+      type: file.type,
+      size: file.size,
+      data,
     });
-    if (!r.uploadUrl.startsWith('https://')) throw Error('Invalid upload destination');
-    const response = await upload(r.uploadUrl, {
-      method: 'PUT',
-      headers: r.requiredHeaders,
-      body: file,
-      credentials: 'omit',
-    });
-    if (!response.ok) throw Error('Photo upload failed');
-    await client.api(root + '/delivery-proof/confirm', { proofId: r.proofId });
+    if (file.uri.includes('/cache/'))
+      try {
+        file.delete();
+      } catch {
+        /* OS cache cleanup will reclaim the camera file */
+      }
+    NativeModules.HotelPrinter?.queueWake?.(true);
+    if (online) await client.sync(o);
     refresh();
-    Alert.alert('Delivery photo confirmed');
+    Alert.alert(
+      client.read(o, 'proof:' + t.id)
+        ? 'Photo queued · verify upload before completing delivery'
+        : 'Delivery photo confirmed',
+    );
   }
   return (
     <View style={s.card}>
@@ -333,6 +344,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
               )}
               <Action
                 queued={{ ...queued, delivery: true }}
+                disabled={!!client.read(o, 'proof:' + t.id)}
                 title="Mark delivered"
                 warning={'Confirm the guest received ' + t.number}
                 path={root + '/delivered'}

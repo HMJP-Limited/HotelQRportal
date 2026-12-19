@@ -644,7 +644,10 @@ function Catalogue({ path }: { path: string }) {
   const group = path.split('/').pop(),
     bindings = group === 'outlet-menu';
   const { data, status } = useFeed('/admin/menu-items?propertyId=' + o.propertyId);
-  const assigned = useFeed('/admin/outlet-menu?outletId=' + o.id);
+  const priceOutlet =
+    client.outlets.find((x) => x.id === assignedTo && x.propertyId === o.propertyId) ?? o;
+  const readOnly = priceOutlet.id !== o.id;
+  const assigned = useFeed('/admin/outlet-menu?outletId=' + priceOutlet.id);
   const categories = useFeed('/admin/menu-categories?propertyId=' + o.propertyId);
   const byId = new Map<string, any>(assigned.data?.map((r: any) => [r.menuItemId, r]));
   const rows = (data ?? []).filter(
@@ -686,11 +689,12 @@ function Catalogue({ path }: { path: string }) {
   if (sort !== 'recent')
     rows.sort((a: any, b: any) =>
       sort === 'price'
-        ? (a.basePriceMinor ?? 0) - (b.basePriceMinor ?? 0)
+        ? (byId.get(a.id)?.priceMinor ?? a.basePriceMinor ?? 0) -
+          (byId.get(b.id)?.priceMinor ?? b.basePriceMinor ?? 0)
         : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
     );
   const visible = rows.slice(current * limit, (current + 1) * limit);
-  const item = data?.find((r: any) => r.id === id);
+  const item = readOnly ? undefined : data?.find((r: any) => r.id === id);
   const binding = byId.get(id);
   const [history, show] = useState('');
   const [bulk, pricing] = useState(false);
@@ -954,7 +958,11 @@ function Catalogue({ path }: { path: string }) {
         <Choice
           label="Outlet"
           value={assignedTo}
-          set={setOutlet}
+          set={(v) => {
+            pick('');
+            pricing(false);
+            setOutlet(v);
+          }}
           items={[
             { id: '', name: 'All outlets' },
             ...client.outlets.filter((x) => x.propertyId === o.propertyId),
@@ -984,7 +992,9 @@ function Catalogue({ path }: { path: string }) {
             items={{ '10': '10', '20': '20', '50': '50', '100': '100', '1000000': 'All' }}
           />
           {pager}
-          <ExportList rows={rows} byId={byId} />
+          <Text style={s.cap}>Outlet price · {name(priceOutlet)}</Text>
+          {readOnly && <Text style={s.small}>Switch to this outlet to edit its products.</Text>}
+          {!!assigned.data && <ExportList rows={rows} byId={byId} outletName={name(priceOutlet)} />}
           {layout === 'table' ? (
             <View style={s.card}>
               <View style={s.row}>
@@ -1007,6 +1017,7 @@ function Catalogue({ path }: { path: string }) {
                         ? money(byId.get(r.id).priceMinor, byId.get(r.id).currency)
                         : 'Assign'
                     }
+                    disabled={readOnly}
                     onPress={() => pick(r.id)}
                   />
                 </View>
@@ -1038,7 +1049,13 @@ function Catalogue({ path }: { path: string }) {
                       {b ? money(b.priceMinor, b.currency) : 'Unassigned'} ·{' '}
                       {r.isActive ? 'Active' : 'Hidden'}
                     </Text>
-                    <Button small light title="Manage" onPress={() => pick(r.id)} />
+                    <Button
+                      small
+                      light
+                      title="Manage"
+                      disabled={readOnly}
+                      onPress={() => pick(r.id)}
+                    />
                   </View>
                 );
               })}

@@ -61,6 +61,12 @@ export function Shift() {
             {name(o)} · {t(o.isAcceptingOrders ? 'Accepting orders' : 'Orders paused')}
           </Text>
         </View>
+        {personal.data?.shift && Date.parse(personal.data.shift.endsAt) > Date.now() && (
+          <Text style={[s.text, { color: '#f4daa0' }]}>
+            Shift remaining ·{' '}
+            {Math.ceil((Date.parse(personal.data.shift.endsAt) - Date.now()) / 60000)} min
+          </Text>
+        )}
         {next && (
           <Pressable
             accessibilityRole="button"

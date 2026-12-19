@@ -33,6 +33,18 @@ export const readiness = z
     printing: z.boolean(),
     health: z
       .object({
+        signalMs: z.number().int().min(0).max(120000).optional(),
+        incident: z.enum(['paper', 'payment', 'network', 'device', 'resolved']).optional(),
+        incidentAt: z.number().int().positive().optional(),
+        lastExit: z.enum(['normal', 'memory', 'runtime']).optional(),
+        exitAt: z.number().int().positive().optional(),
+        probe: z
+          .object({
+            id: z.string().uuid(),
+            result: z.enum(['ready', 'check', 'unknown', 'no route']),
+          })
+          .strict()
+          .optional(),
         freeMB: z.number().int().min(0).max(10000000),
         notifications: z.boolean(),
         routes: z
@@ -111,6 +123,19 @@ export async function checkMobileUpdate(
   const rollout = row?.rollout ? rolloutSchema.parse(row.rollout) : null;
   const policy = rollout?.policy ?? defaults;
   const installed = session.mobileVersion;
+  const diagnostic =
+    body.health && device.status === 'approved' && session.mobilePlatform === 'android'
+      ? await db.auditLog.findFirst({
+          where: {
+            propertyId,
+            action: 'mobile.diagnostic',
+            targetId: device.id,
+            createdAt: { gt: new Date(Date.now() - 3600000) },
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        })
+      : null;
   const offer =
     row &&
     checkVersion(
@@ -143,6 +168,7 @@ export async function checkMobileUpdate(
   return {
     status,
     target,
+    ...(diagnostic && diagnostic.id !== body.health?.probe?.id ? { probe: diagnostic.id } : {}),
     minutes: policy.minutes,
     window:
       status === 'scheduled'

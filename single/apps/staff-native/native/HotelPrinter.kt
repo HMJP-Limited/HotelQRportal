@@ -5,6 +5,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.job.*
 import android.app.ActivityManager
 import android.app.AlertDialog
 import android.app.PendingIntent
@@ -45,9 +46,62 @@ class HotelPackage: ReactPackage {
   override fun createViewManagers(context: ReactApplicationContext):List<ViewManager<*,*>> = emptyList()
 }
 
+// Jobs never receive credentials or order payloads. Only the current authenticated
+// React host may open the encrypted outbox. After process loss, prompt for sign-in.
+class QueueWorker:JobService(){
+  companion object{
+    const val ID=15406
+    var sink:java.lang.ref.WeakReference<ReactApplicationContext>?=null
+    var active:QueueWorker?=null
+  }
+  private val main=android.os.Handler(android.os.Looper.getMainLooper())
+  private var running:JobParameters?=null
+  override fun onStartJob(params:JobParameters):Boolean{
+    val host=sink?.get()
+    if(host==null || !host.hasActiveReactInstance()){
+      runCatching{
+        val mgr=getSystemService(android.app.NotificationManager::class.java)
+        if(Build.VERSION.SDK_INT>=26)mgr.createNotificationChannel(android.app.NotificationChannel("sync","Sync reminders",android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val launch=packageManager.getLaunchIntentForPackage(packageName)?:return false
+        val tap=PendingIntent.getActivity(this,ID,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val builder=if(Build.VERSION.SDK_INT>=26)android.app.Notification.Builder(this,"sync") else android.app.Notification.Builder(this)
+        mgr.notify(ID,builder.setSmallIcon(applicationInfo.icon).setContentTitle("HotelQR Staff").setContentText("Sign in to review pending work").setAutoCancel(true).setContentIntent(tap).build())
+      }
+      return false
+    }
+    active=this;running=params
+    main.postDelayed({finish(true)},60000)
+    runCatching{host.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffQueueWake",null)}
+    return true
+  }
+  fun finish(retry:Boolean){
+    val p=running?:return
+    clear();jobFinished(p,retry)
+  }
+  private fun clear(){main.removeCallbacksAndMessages(null);active=null;running=null}
+  override fun onStopJob(params:JobParameters):Boolean{clear();return true}
+}
+
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
+  @ReactMethod fun queueWake(needed:Boolean){
+    UiThreadUtil.runOnUiThread{
+      val scheduler=ctx.getSystemService(JobScheduler::class.java)
+      runCatching{
+        if(!needed){
+          scheduler.cancel(QueueWorker.ID)
+          ctx.getSystemService(android.app.NotificationManager::class.java).cancel(QueueWorker.ID)
+        }else if(scheduler.getPendingJob(QueueWorker.ID)==null && QueueWorker.active==null){
+          QueueWorker.sink=java.lang.ref.WeakReference(ctx)
+          scheduler.schedule(JobInfo.Builder(QueueWorker.ID,android.content.ComponentName(ctx,QueueWorker::class.java))
+            .setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setMinimumLatency(15000).setBackoffCriteria(30000,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build())
+        }
+      }
+    }
+  }
+  @ReactMethod fun queueFinished(retry:Boolean){UiThreadUtil.runOnUiThread{QueueWorker.active?.finish(retry)}}
   private val strings = ctx.getSharedPreferences("staffStrings", Context.MODE_PRIVATE)
   @ReactMethod fun translations(payload:String) {
     val data=org.json.JSONObject(payload)
@@ -96,7 +150,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         prefs.edit().clear().putString("policy",role).putInt("width",width)
           .putBoolean("xp80",fields[4]=="xp80").putBoolean("silent",fields[5]=="true")
           .putString("address",if(fields[2].first().isDigit()) "lan:"+fields[2] else fields[2])
-          .putString("backup",if(fields[3].isBlank()) "" else "lan:"+fields[3]).apply()
+          .putString("backup",if(fields[3].isBlank()) "" else if(fields[3].first().isDigit()) "lan:"+fields[3] else fields[3]).apply()
     }
     return prefs
   }
@@ -161,17 +215,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val backup=profile(role).getString("backup","").orEmpty()
     worker.execute{
       if(backup.isBlank())promise.resolve("No backup")
-      else promise.resolve(runCatching{Socket().use { socket ->
-        socket.soTimeout=750
-        socket.connect(InetSocketAddress(backup.split(':')[1],backup.substringAfterLast(':').toInt()),1800)
-        deviceState(socket)
-      }}.getOrDefault("Check connection"))
+      else promise.resolve(statusFor(backup))
     }
   }
-  @ReactMethod fun printerStatus(role:String,promise:Promise) {
-    val target=profile(role).getString("address","").orEmpty()
-    worker.execute {
-      val state=runCatching {
+  private fun statusFor(target:String):String {
+      return runCatching {
         when {
           target=="sunmi" -> { sunmi{}; "SUNMI · Online" }
           target.startsWith("lan:") -> Socket().use { socket ->
@@ -184,6 +232,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           else -> "System dialog"
         }
       }.getOrDefault("Check connection")
+  }
+  @ReactMethod fun printerStatus(role:String,promise:Promise) {
+    val target=profile(role).getString("address","").orEmpty()
+    worker.execute {
+      val state=statusFor(target)
       val prefs=profile(role)
       val paper=when(prefs.getInt("width",384)){512->76;576->80;else->58}
       val model=if(prefs.getBoolean("xp80",false)) "Xprinter XP-80" else "ESC/POS"
@@ -254,7 +307,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(enabled){
         val hook=android.view.View.OnUnhandledKeyEventListener { _,e->
           val key=e.keyCode-android.view.KeyEvent.KEYCODE_F1+1
-          if(key !in listOf(1,2,3,4,6,7,8,9,10,11)) false else {
+          if(key !in listOf(1,2,3,4,6,7,8,9,10,11,12)) false else {
             if(e.action==android.view.KeyEvent.ACTION_DOWN && e.repeatCount==0 && ctx.hasActiveReactInstance())
               ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffShortcut",key)
             true
@@ -350,6 +403,38 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
 
   }
+  @ReactMethod fun calibrate(role:String,standby:Boolean,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+    val p=profile(role)
+    val width=p.getInt("width",384)
+    val target=p.getString(if(standby)"backup" else "address","").orEmpty()
+    if(target.isEmpty() || dots !in 320..width || dots%8!=0 || weight !in 110..210){
+      promise.reject("CALIBRATION","Check printer and roll width");return
+    }
+    worker.execute{
+      try{
+        connect(target){send->
+          send(("\u001b@HotelQR calibration\n"+role.substringBefore('|')+" "+(if(standby)"backup" else "primary")+"\n"+dots+" dots / "+weight+"\n").toByteArray())
+          val cols=dots/8
+          val guide=ByteArray(8+cols*72)
+          byteArrayOf(29,118,48,0,cols.toByte(),0,72,0).copyInto(guide)
+          for(y in 0..71)for(x in 0 until cols){
+            val on=y<2||y>69||x==0||x==cols-1||(y<22 && x%5==0)||(y in 26..64 && 255*x/cols<weight)
+            if(on)guide[8+y*cols+x]=(-1).toByte()
+          }
+          send(guide);send("\nBoth edges visible?\n\n\n".toByteArray())
+          if(cut)send(byteArrayOf(29,86,65,3))
+        };promise.resolve(target)
+      }catch(e:Exception){promise.reject("TEST_FAILED","Test failed. Check paper and route.")}
+    }
+  }
+  @ReactMethod fun applyCalibration(role:String,target:String,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+    val p=profile(role)
+    if(target.isBlank()||target!=p.getString("address","")||dots !in 320..p.getInt("width",384)||dots%8!=0||weight !in 110..210){
+      promise.reject("CHANGED","Check the printer again");return
+    }
+    p.edit().putInt("dots",dots).putInt("weight",weight).putBoolean("cut",cut).apply()
+    promise.resolve(true)
+  }
   @ReactMethod fun settings() = settingsFor("receipt")
   @ReactMethod fun settingsFor(role:String) {UiThreadUtil.runOnUiThread {
     val prefs=profile(role)
@@ -357,9 +442,9 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val a = ctx.currentActivity ?: return@runOnUiThread
     val entries = mutableListOf<Pair<String,()->Unit>>()
     if(prefs.contains("policy")){
-      if(address.startsWith("bt:") && Build.VERSION.SDK_INT>=31 && ctx.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)
+      if((address.startsWith("bt:") || prefs.getString("backup","").orEmpty().startsWith("bt:")) && Build.VERSION.SDK_INT>=31 && ctx.checkSelfPermission("android.permission.BLUETOOTH_CONNECT")!=0)
         entries.add("Allow Bluetooth" to { a.requestPermissions(arrayOf("android.permission.BLUETOOTH_CONNECT"),831) })
-      if(address.startsWith("usb:"))usb?.let { u -> u.deviceList.values.singleOrNull{usbId(it)==address}?.let { d->
+      for(target in listOf(address,prefs.getString("backup","").orEmpty())) if(target.startsWith("usb:"))usb?.let { u -> u.deviceList.values.singleOrNull{usbId(it)==target}?.let { d->
         if(!u.hasPermission(d))entries.add("Allow USB printer" to {
           val intent=PendingIntent.getBroadcast(a,832,Intent(ctx.packageName+".USB").setPackage(ctx.packageName),PendingIntent.FLAG_IMMUTABLE)
           u.requestPermission(d,intent)
@@ -393,6 +478,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     })
     if(address.isNotEmpty()){
       val backup=prefs.getString("backup","").orEmpty()
+      if(backup.isEmpty()){
+        val locals=mutableListOf<String>()
+        runCatching { bluetooth?.bondedDevices?.forEach { locals.add("bt:"+it.address) } }
+        usb?.let{u->u.deviceList.values.filter{interfaceFor(it)!=null && u.hasPermission(it)}.forEach{locals.add(usbId(it))}}
+        if(Build.MANUFACTURER.contains("sunmi",true)||Build.BRAND.contains("sunmi",true)) locals.add("sunmi")
+        locals.distinct().filter{it!=address}.forEach{target->
+          entries.add("Backup · "+target+" · same roll only" to {prefs.edit().putString("backup",target).apply();Unit})
+        }
+      }
       entries.add((if(backup.isEmpty()) "Set backup LAN printer · same paper and model" else "Remove backup · "+backup) to {
         if(backup.isNotEmpty())prefs.edit().remove("backup").apply() else {
           val field=EditText(a).apply {hint="192.168.1.51:9100";setSingleLine()}
@@ -466,7 +560,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val prefs=profile(role)
     AlertDialog.Builder(a).setTitle(tr("ESC/POS raster width"))
       .setItems(arrayOf("58 mm · 384 dots","76 mm · 512 dots","80 mm · 576 dots","Xprinter XP-80 · 80 mm · 576 dots")){_,i->
-        prefs.edit().putString("address",to).remove("backup").remove("dots").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
+        prefs.edit().putString("address",to).remove("backup").remove("dots").remove("weight").remove("cut").putInt("width",listOf(384,512,576,576)[i]).putBoolean("xp80",i==3).putBoolean("silent",false).apply()
         toast("Printer saved. Print a test from Printer settings.")
       }.show()
   }
@@ -555,13 +649,27 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         check(!activity.isFinishing && !activity.isDestroyed)
         val printer = requireNotNull(activity.getSystemService(PrintManager::class.java))
         val attributes = PrintAttributes.Builder().setMinMargins(PrintAttributes.Margins.NO_MARGINS).build()
-        checkNotNull(printer.print("HotelQR", PdfJob(source), attributes))
+        val job=checkNotNull(printer.print("HotelQR", PdfJob(source), attributes))
+        val stop=android.os.SystemClock.elapsedRealtime()+180000
+        val main=android.os.Handler(android.os.Looper.getMainLooper())
+        main.post(object:Runnable{
+          override fun run(){
+            try{
+              when{
+                job.isCancelled -> promise.reject("CANCELLED","Print cancelled")
+                job.isFailed -> promise.reject("SYSTEM_FAILED","Android print failed")
+                job.isCompleted -> promise.resolve("completed")
+                android.os.SystemClock.elapsedRealtime()>=stop -> promise.resolve("unconfirmed")
+                else -> main.postDelayed(this,800)
+              }
+            }catch(e:Exception){promise.resolve("unconfirmed")}
+          }
+        })
       } catch (e: Exception) {
         runCatching { source.close() }
         promise.reject("PRINT_UNAVAILABLE", "Cannot open Android printing. Enable a print service or use Share PDF.", e)
         return@runOnUiThread
       }
-      promise.resolve(null)
     }
   }
 
@@ -582,7 +690,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       signal: CancellationSignal, result: WriteResultCallback
     ) {
       // Only the Android write callback owns completion here. The React Native
-      // promise was settled when the preview opened, including on cancellation.
+      // caller observes the separate Android spooler outcome.
       Thread({
         val copied = runCatching {
           ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
@@ -664,6 +772,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                 throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
             }
             val backup=prefs.getString("backup","").orEmpty()
+            val threshold=prefs.getInt("weight",165)*10
+            val cut=prefs.getBoolean("cut",true)
             var started=false
             val transmit:((ByteArray)->Unit)->Unit={write->
               started=true
@@ -687,7 +797,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
 
                     bmp.getPixels(pixels,0,w,0,0,w,rows)
                     for(j in 0 until w*rows){ val c=pixels[j]
-                      if(Color.red(c)*3+Color.green(c)*6+Color.blue(c)<1650){
+                      if(Color.red(c)*3+Color.green(c)*6+Color.blue(c)<threshold){
                         val k=8+j/8
                         bytes[k]=(bytes[k].toInt() or (128 shr (j%8))).toByte()
                       }
@@ -695,7 +805,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                     write(bytes)
                   }}finally{bmp.recycle()}
               }
-              write(byteArrayOf(10,10,10,29,86,65,3))
+              write(if(cut)byteArrayOf(10,10,10,29,86,65,3) else byteArrayOf(10,10,10,10))
             }
             try { connect(address, transmit) } catch(e:Exception) {
               if(started || backup.isEmpty()) throw e

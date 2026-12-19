@@ -7,9 +7,21 @@ import { name as outletName } from './ui';
 import { formats } from './i18n';
 import { Text } from './locale';
 import React, { useState } from 'react';
-import { NativeModules, View, Image } from 'react-native';
+import { NativeModules, ScrollView, View, Image } from 'react-native';
 import { Printer, ChartColumn, BookOpen } from 'lucide-react-native';
-import { Button, Field, Choice, Sheet, s, useWork, useFeed, green, money, pretty } from './ui';
+import {
+  Tabs,
+  Button,
+  Field,
+  Choice,
+  Sheet,
+  s,
+  useWork,
+  useFeed,
+  green,
+  money,
+  pretty,
+} from './ui';
 import {
   dataUrl,
   documents,
@@ -38,7 +50,8 @@ const options = (values: string[]) =>
   values.map((id) => ({ id, name: id === 'default' ? 'Hotel setting' : id.toUpperCase() }));
 
 export function Preview({ uri, close }: { uri: string; close: () => void }) {
-  const [page, set] = useState(0);
+  const [page, set] = useState(0),
+    [zoom, enlarge] = useState(false);
   const [data, load] = useState<{ uri: string; aspect: number; pages: number }>();
   const [error, fail] = useState('');
   React.useEffect(() => {
@@ -73,12 +86,20 @@ export function Preview({ uri, close }: { uri: string; close: () => void }) {
               onPress={() => set(page + 1)}
             />
           </View>
-          <Image
-            accessibilityLabel="Document page"
-            source={{ uri: data.uri }}
-            resizeMode="contain"
-            style={{ width: '100%', aspectRatio: data.aspect }}
+          <Button
+            light
+            small
+            title={zoom ? 'Fit page' : 'Zoom 2×'}
+            onPress={() => enlarge(!zoom)}
           />
+          <ScrollView horizontal contentContainerStyle={{ width: zoom ? '200%' : '100%' }}>
+            <Image
+              accessibilityLabel="Document page"
+              source={{ uri: data.uri }}
+              resizeMode="contain"
+              style={{ width: '100%', aspectRatio: data.aspect }}
+            />
+          </ScrollView>
         </>
       ) : (
         <Text style={s.text}>{error || 'Preparing preview…'}</Text>
@@ -174,6 +195,76 @@ export function usePrinterChecks() {
     }),
   };
 }
+function Calibration({ id, check }: { id: string; check: Probe }) {
+  const max = check.status.includes('76 mm') ? 512 : check.status.includes('80 mm') ? 576 : 384;
+  const [expanded, toggle] = useState(false),
+    [dots, size] = useState(String(max)),
+    [weight, tone] = useState('165'),
+    [cut, setCut] = useState('yes'),
+    [verified, set] = useState(''),
+    [note, say] = useState('');
+  const key = [dots, weight, cut].join('.');
+  const test = async (backup: boolean) => {
+    set('');
+    say('Testing…');
+    const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes');
+    if (!backup) set(key + '|' + target);
+    say(
+      backup
+        ? 'Backup test sent. Inspect both edges and feed.'
+        : 'Inspect both edges, print density and feed. Narrow the width if clipping occurs.',
+    );
+  };
+  return (
+    <View style={s.col}>
+      <Button
+        small
+        light
+        title={expanded ? 'Close calibration' : 'Calibrate & test'}
+        onPress={() => toggle(!expanded)}
+      />
+      {expanded && (
+        <>
+          <Text style={s.small}>
+            Use the same roll and model on both routes. Cutting requires a cutter.
+          </Text>
+          <Tabs
+            value={dots}
+            set={size}
+            items={Object.fromEntries(
+              [max, max - 16, max - 32, max - 64].map((w) => [w, w + ' dots']),
+            )}
+          />
+          <Tabs
+            value={weight}
+            set={tone}
+            items={{ 135: 'Lighter', 165: 'Standard', 195: 'Darker' }}
+          />
+          <Tabs value={cut} set={setCut} items={{ yes: 'Feed & cut', no: 'Feed only' }} />
+          <Button title="Test primary" onPress={() => test(false)} />
+          {!!check.backup && <Button light title="Test backup" onPress={() => test(true)} />}
+          {!!note && <Text style={s.small}>{note}</Text>}
+          {verified.startsWith(key + '|') && (
+            <Button
+              title="Looks correct · Save calibration"
+              onPress={async () => {
+                await printer.applyCalibration(
+                  id,
+                  verified.split('|')[1],
+                  +dots,
+                  +weight,
+                  cut === 'yes',
+                );
+                set('');
+                say('Calibration saved for this route.');
+              }}
+            />
+          )}
+        </>
+      )}
+    </View>
+  );
+}
 function Diagnostics({ policy }: { policy: any }) {
   const { client, o } = useWork();
   const { routes, data, refresh } = usePrinterChecks();
@@ -225,6 +316,7 @@ function Diagnostics({ policy }: { policy: any }) {
                 <Text style={s.small}>
                   Backup · {check.backup} {check.standby}
                 </Text>
+                {!!check.primary && <Calibration key={fingerprint} id={id} check={check} />}
                 {!!check.ids && (
                   <Text selectable style={s.small}>
                     Device IDs · {check.ids}
@@ -383,6 +475,8 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
     [copy, mark] = useState(false),
     [tab, select] = useState(allowed.length ? 'Document' : 'Slips');
   const [busy, wait] = useState(false);
+  const [lookup, find] = useState(''),
+    [queue, filter] = useState('all');
   const fixed = forcedA4(kind);
   const preset = styles.find((r) => r.kind === kind);
   const output = async (mode: Output) => {
@@ -402,6 +496,19 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
   const zone = client.hotelZone(o);
   const history = client
     .history(o)
+    .filter((j) =>
+      [j.kind, j.ref, j.route, j.reason, j.state]
+        .join(' ')
+        .toLowerCase()
+        .includes(lookup.trim().toLowerCase()),
+    )
+    .filter(
+      (j) =>
+        queue === 'all' ||
+        (queue === 'review'
+          ? !!client.read(o, 'review-print:' + j.id)
+          : /failed|cancelled|mismatch/i.test(j.state)),
+    )
     .filter((j) => allowed.includes(j.kind as Kind) || styles.some((d) => d.kind === j.kind));
   return (
     <Sheet
@@ -546,6 +653,16 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
           <Text style={s.small}>
             Last 50 jobs for your account at this outlet on this device. Check the paper to confirm
             delivery.
+          </Text>
+          <Field label="Find a print job" value={lookup} onChangeText={find} />
+          <Tabs
+            items={{ all: 'All jobs', review: 'Check output', failed: 'Interrupted' }}
+            value={queue}
+            set={filter}
+          />
+          <Text style={s.small}>
+            {client.records(o, 'receipt-queue:').length} queued ·{' '}
+            {client.records(o, 'review-print:').length} to review in Sync centre
           </Text>
           {!!client.read(o, 'print-results')?.length && (
             <Button

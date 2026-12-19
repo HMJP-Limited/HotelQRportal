@@ -110,6 +110,48 @@ export class ManualPaymentsController {
     );
     return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
+  @Get(':id/recovery')
+  async recover(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    const bill = await this.db.order.findFirst({
+      where: {
+        id,
+        outletId,
+        outlet: assistedOutletScope(actor, true),
+        isSynthetic: false,
+        paymentMethod: 'manual_pos',
+      },
+      include: { ...billPayments, outlet: true },
+    });
+    if (!bill) throw new NotFoundException();
+    const dueMinor = dueOnBill(bill);
+    const closed = ['expired', 'cancelled', 'voided'].includes(bill.status);
+    const settled =
+      !closed &&
+      !dueMinor &&
+      !!(await this.db.payment.findFirst({
+        where: { orderId: id, status: 'captured', provider: 'hotel_manual' },
+        select: { id: true },
+      }));
+    const routes = readRoutes(bill.outlet.printRoutes);
+    return {
+      number: bill.number,
+      dueMinor,
+      currency: bill.currency,
+      settled,
+      closed,
+      canVerify: !!(
+        !closed &&
+        dueMinor &&
+        routes.enabled &&
+        routes.terminal &&
+        terminalBridge(bill.propertyId, outletId, routes.terminal)
+      ),
+    };
+  }
   @Post(':id/terminal-status')
   async status(
     @Param('outletId', ParseUUIDPipe) outletId: string,
@@ -155,6 +197,35 @@ export class ManualPaymentsController {
       reference: key,
     });
     if (!reference) return { pending: true };
+    if (typeof reference !== 'string') {
+      // Invalidate only the exact attempt that the provider declared final.
+      return this.db.$transaction(async (tx) => {
+        const result = await tx.order.updateMany({
+          where: {
+            id,
+            outletId,
+            financialRevision: order.financialRevision,
+            status: order.status,
+            payments: { none: { status: 'captured' } },
+          },
+          data: { financialRevision: { increment: 1 } },
+        });
+        if (!result.count)
+          throw new ConflictException('Balance changed. Check the original order.');
+        await tx.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: actor.id,
+            propertyId: order.propertyId,
+            targetType: 'order',
+            targetId: id,
+            action: 'pos.terminal.final',
+            after: { key, status: reference.final },
+          },
+        });
+        return { final: reference.final };
+      });
+    }
     return this.record(
       outletId,
       id,

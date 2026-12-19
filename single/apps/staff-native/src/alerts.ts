@@ -283,7 +283,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
         if (
           allowed() &&
           sound.current.on &&
-          client.read(o, 'repeat') &&
+          client.read(o, 'repeat') === true &&
           AppState.currentState === 'active'
         ) {
           const now = Date.now();

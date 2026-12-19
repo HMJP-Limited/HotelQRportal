@@ -1,5 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
-import { QueueReads, loadQueue, matches, recentIds, repeatLine, paymentTotals } from './mobile';
+import {
+  QueueReads,
+  loadQueue,
+  matches,
+  recentIds,
+  repeatBasket,
+  repeatLine,
+  paymentTotals,
+} from './mobile';
 import { exchangeReads, mergeInbox, readEntries } from './inbox';
 import { buildLine } from './policy';
 describe('Shift tools', () => {
@@ -73,6 +81,9 @@ describe('Shift tools', () => {
     };
     const l = buildLine(r, { a: 1 }, 2, '');
     expect(repeatLine(r, l)?.entry.quantity).toBe(1);
+    expect(repeatBasket([r], [l])?.[0]?.entry.quantity).toBe(2);
+    expect(repeatBasket([r], [l, buildLine(r, { a: 1 }, 1, 'allergy')])).toBeUndefined();
+    expect(repeatBasket([{ ...r, priceMinor: 4500 }], [l])).toBeUndefined();
     for (const v of [
       { priceMinor: 4500 },
       { allergenTags: ['egg'] },

@@ -56,25 +56,26 @@ const destination = z
       host!.split('.').every((x) => Number(x) <= 255 && String(Number(x)) === x)
     );
   });
+const deviceAddress = z.union([
+  destination,
+  z.literal('sunmi'),
+  z.string().regex(/^bt:(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/),
+  z
+    .string()
+    .regex(/^usb:\d{1,5}:\d{1,5}$/)
+    .refine((v) =>
+      v
+        .split(':')
+        .slice(1)
+        .every((n) => Number(n) > 0 && Number(n) <= 65535),
+    ),
+]);
 const printRoute = z
   .object({
     outletId: z.string().uuid(),
     route: z.enum(['receipt', 'kitchen', 'bar']),
-    address: z.union([
-      destination,
-      z.literal('sunmi'),
-      z.string().regex(/^bt:(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$/),
-      z
-        .string()
-        .regex(/^usb:\d{1,5}:\d{1,5}$/)
-        .refine((v) =>
-          v
-            .split(':')
-            .slice(1)
-            .every((n) => Number(n) > 0 && Number(n) <= 65535),
-        ),
-    ]),
-    backup: z.union([destination, z.literal('')]),
+    address: deviceAddress,
+    backup: z.union([deviceAddress, z.literal('')]),
     model: z.enum(['58', '76', '80', 'xp80']),
     silent: z.boolean(),
   })
@@ -111,6 +112,12 @@ export function androidProfile(
   const { outletId, routes } = policy.data;
   if (major === 1 && minor! < 3 && routes.some((r) => !destination.safeParse(r.address).success))
     throw new ForbiddenException('Install Pilot 14 to use a managed local printer.');
+  if (
+    major === 1 &&
+    minor! < 4 &&
+    routes.some((r) => r.backup && !destination.safeParse(r.backup).success)
+  )
+    throw new ForbiddenException('Install Pilot 15 to use a local backup printer.');
   const assigned = roles.filter((r) => r.propertyId === device.propertyId);
   if (
     !assigned.length ||

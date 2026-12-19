@@ -600,6 +600,12 @@ type MobileFleet = {
   devices: {
     id: string;
     health?: {
+      signalMs?: number;
+      lastExit?: string;
+      exitAt?: number;
+      incident?: string;
+      incidentAt?: number;
+      probe?: { id: string; result: string };
       freeMB: number;
       notifications: boolean;
       printMs?: number;
@@ -648,6 +654,13 @@ function MobileUpdates({
       note('Update policy saved. Devices check for changes while the app is open.');
     },
   );
+  const probe = useAccessMutation(
+    async (id: string) => ownerApi(path + '/' + id + '/probe', { method: 'POST', body: '{}' }),
+    async () => {
+      note('Requested. Open the Android app and check for updates within one hour.');
+      await q.refetch();
+    },
+  );
   useSettingsGuard(dirty, save.isPending);
   if (!q.data)
     return q.isPending ? (
@@ -659,6 +672,13 @@ function MobileUpdates({
     );
   const fleet = q.data;
   const devices = fleet.devices.filter((d) => d.platform === platform);
+  const problems = devices.filter(
+    (d) =>
+      d.health &&
+      ((d.health.incident && d.health.incident !== 'resolved') ||
+        d.health.routes?.some((r) => r.primary === 'check' || r.backup === 'check') ||
+        d.health.waiting > 0),
+  );
   const approved = devices.filter((d) => d.approval === 'approved');
   const current = fleet.releases.find((v) => v.platform === platform);
   const draft = restore ?? current;
@@ -696,6 +716,8 @@ function MobileUpdates({
             </button>
           ))}
         </div>
+        <strong>{problems.length} devices need attention</strong>
+        {probe.error && <p role="alert">{probe.error.message}</p>}
         <button onClick={() => navigate('access/mobile')}>Manage mobile devices</button>
       </div>
       <div className="sw-grid">
@@ -724,18 +746,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 14 · 1.3.1 (15). Sync pending orders and close the till before
+            Native app · Pilot 15 · 1.4.0 (16). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.1.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot15-1.4.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot14-1.3.1.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot15-1.4.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -969,6 +991,16 @@ function MobileUpdates({
                       pending
                     </p>
                     <small>
+                      {d.health.incident && (
+                        <strong style={{ display: 'block' }}>
+                          Incident · {d.health.incident} ·{' '}
+                          {new Date(d.health.incidentAt!).toLocaleString()}
+                        </strong>
+                      )}
+                      <span style={{ display: 'block' }}>
+                        Server {d.health.signalMs ?? '—'} ms · Last exit {d.health.lastExit ?? '—'}{' '}
+                        · Last check {d.health.probe?.result ?? '—'}
+                      </span>
                       Notifications {d.health.notifications ? 'allowed' : 'off'} · Last print{' '}
                       {d.health.printMs == null ? '—' : d.health.printMs + ' ms'}
                       {d.health.p95Ms != null && <> · P95 {d.health.p95Ms} ms</>}
@@ -980,6 +1012,15 @@ function MobileUpdates({
                       ))}
                     </small>
                   </>
+                )}
+                {d.approval === 'approved' && d.platform === 'android' && (
+                  <button
+                    type="button"
+                    disabled={probe.isPending}
+                    onClick={() => void probe.run(d.id)}
+                  >
+                    Check printer routes
+                  </button>
                 )}
               </article>
             ))}
