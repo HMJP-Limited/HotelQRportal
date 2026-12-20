@@ -3,7 +3,7 @@ import { scanProduct } from './release';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
-import { tint, surface } from './theme';
+import { tint, surface, night } from './theme';
 import { Page, Rows } from './Pages';
 import { tillLayout, recordSales, popular } from './pilot23';
 import { recentIds, repeatBasket, repeatLine, restoreTransfer } from './mobile';
@@ -536,6 +536,8 @@ export function Order() {
   }
   const paused = menu.paused || !o.isAcceptingOrders;
   const destination = name(o) + ' · ' + (label ?? 'Choose a destination');
+  const drinkBackground = night ? '#30464c' : undefined;
+  const menuBackground = active === 'drinks' ? drinkBackground : undefined;
   const photo = (r: any) => (r?.imageUrl?.startsWith('/') ? origin + r.imageUrl : r?.imageUrl);
   function quick(r: any) {
     if (sectionOf(r) !== active) changeMenu(sectionOf(r));
@@ -583,7 +585,8 @@ export function Order() {
             <Text style={[s.text, s.fill]}>{destination}</Text>
           </View>
           {cart.map((l, i) => {
-            const uri = photo(menu.items.find((r: any) => r.id === l.entry.outletMenuItemId));
+            const product = menu.items.find((r: any) => r.id === l.entry.outletMenuItemId);
+            const uri = photo(product);
             return (
               <View
                 style={[
@@ -593,7 +596,17 @@ export function Order() {
                 key={i}
               >
                 {!!uri && (
-                  <Image style={{ width: 50, height: 50, borderRadius: 12 }} source={{ uri }} />
+                  <Image
+                    resizeMode="contain"
+                    style={{
+                      width: 50,
+                      height: 50,
+                      borderRadius: 12,
+                      backgroundColor:
+                        sectionOf(product) === 'drinks' ? drinkBackground : undefined,
+                    }}
+                    source={{ uri }}
+                  />
                 )}
                 <View style={s.fill}>
                   <Text style={s.text}>
@@ -1524,7 +1537,12 @@ export function Order() {
                     >
                       {photo(r) ? (
                         <Image
-                          style={{ height: photoHeight, width: '100%' }}
+                          style={{
+                            height: photoHeight,
+                            width: '100%',
+                            backgroundColor: menuBackground,
+                            borderRadius: 6,
+                          }}
                           resizeMode="contain"
                           source={{ uri: photo(r) }}
                         />
@@ -1619,14 +1637,18 @@ export function Order() {
                   ]}
                 >
                   <Pressable
-                    accessibilityRole="button"
-                    style={({ pressed }) => ({ flexGrow: 1, opacity: pressed ? 0.7 : 1 })}
+                    accessible={false}
+                    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
                     onPress={() => edit(r)}
                   >
                     {photo(r) ? (
                       <Image
                         resizeMode={layout === 'pos' || !r.photoFit ? 'contain' : r.photoFit}
-                        style={{ aspectRatio: 1.55, width: '100%', backgroundColor: cream }}
+                        style={{
+                          aspectRatio: 1.55,
+                          width: '100%',
+                          backgroundColor: menuBackground ?? cream,
+                        }}
                         source={{ uri: photo(r) }}
                       />
                     ) : (
@@ -1642,28 +1664,27 @@ export function Order() {
                         <ShoppingBag color={green} />
                       </View>
                     )}
-                    <Text
-                      style={[
-                        s.text,
-                        {
-                          paddingTop: 9,
-                          paddingHorizontal: 11,
-                          fontFamily: 'Bold',
-                          fontSize: 15,
-                          letterSpacing: -0.35,
-                        },
-                      ]}
-                    >
-                      {r.name}
-                    </Text>
-                    {(isLow(r) || (r.kitchenStation && r.kitchenStation !== 'general')) && (
-                      <Text style={[s.small, { paddingHorizontal: 6 }]}>
-                        {isLow(r) ? '≤ ' + threshold + ' · ' : ''}
-                        {r.kitchenStation}
-                      </Text>
-                    )}
                   </Pressable>
-                  <View style={{ position: 'absolute', top: 3, end: 3 }}>{favourite(r)}</View>
+                  <View style={{ flexDirection: 'row', flexGrow: 1, paddingEnd: 3 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={[s.fill, { paddingStart: 11, paddingTop: 9 }]}
+                      onPress={() => edit(r)}
+                    >
+                      <Text
+                        style={[s.text, { fontFamily: 'Bold', fontSize: 15, letterSpacing: -0.35 }]}
+                      >
+                        {r.name}
+                      </Text>
+                      {(isLow(r) || (r.kitchenStation && r.kitchenStation !== 'general')) && (
+                        <Text style={s.small}>
+                          {isLow(r) ? '≤ ' + threshold + ' · ' : ''}
+                          {r.kitchenStation}
+                        </Text>
+                      )}
+                    </Pressable>
+                    {favourite(r)}
+                  </View>
                   <View
                     style={[s.row, { paddingLeft: 11, paddingRight: 6, paddingBottom: 5, gap: 2 }]}
                   >
