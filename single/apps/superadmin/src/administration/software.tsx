@@ -83,10 +83,11 @@ function InstallerLink({
 
 function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
   const installers = windowsInstallers(releases);
-  if (!installers.length) return <p>No current Windows installers are available.</p>;
   return (
     <section className="sw-downloads" aria-label="Windows POS installers">
       <h2>Download HotelQR POS</h2>
+      <RepairDownload />
+      {!installers.length && <p>No current Windows installers are available.</p>}
       <div className="sw-editions">
         {installers.map((item) => (
           <section className="sw-download" key={item.version}>
@@ -106,7 +107,6 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
           </section>
         ))}
       </div>
-      <RepairDownload />
       <p>
         Close POS in every session, verify the download and run as administrator. Windows 7 is a
         compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or

@@ -247,23 +247,53 @@
 }
 
 .sw-page .sw-repair {
-  padding: 14px 16px;
-  border: 1px solid #cbdfd1;
-  background: #f6faf6;
-  border-radius: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 285px);
+  align-items: center;
+  min-width: 0;
+  gap: 12px 24px;
+  padding: 16px 18px;
+  border: 1px solid #bdd8c7;
+  background: #f1f8f3;
+  border-radius: 14px;
   font-size: 14px;
   line-height: 1.5;
+}
+@media (max-width: 900px) {
+  .sw-page .sw-repair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sw-page .sw-repair .sw-file {
+    width: 100%;
+  }
+}
+.sw-page .sw-repair h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--sw);
+  font-size: 17px;
+}
+.sw-page .sw-repair .sw-file {
+  justify-self: end;
+  max-width: 100%;
+  text-align: center;
+}
+.sw-page .sw-repair .sw-installer {
+  justify-self: stretch;
+}
+.sw-page .sw-repair details {
+  grid-column: 1 / -1;
+  min-width: 0;
 }
 .sw-page .sw-repair summary {
   cursor: pointer;
   color: #184f40;
+  font-size: 13px;
   font-weight: 600;
 }
-.sw-page .sw-repair svg {
-  vertical-align: middle;
-  margin-right: 6px;
-}
-.sw-page .sw-repair p {
+.sw-page .sw-repair details p {
   margin: 12px 0 5px;
 }
 .sw-page .sw-repair code {

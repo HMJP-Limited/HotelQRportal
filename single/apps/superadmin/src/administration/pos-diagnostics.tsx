@@ -8,34 +8,46 @@ const repair = 'HotelQR-POS-RC33-Updater-Repair-x64.exe';
 const checksum = '72d316b8cf520ea572ac9e8c8370f6ea49e5c23c315526f89e8ed4188552e378';
 export function RepairDownload() {
   return (
-    <details className="sw-repair">
-      <summary>
-        <ShieldCheck size={17} /> Repair an existing Windows updater
-      </summary>
-      <p>
-        For managed RC26–RC33 PCs, Standard or Legacy. Sync work and close POS in every session.
-        Verify the file with hotel IT before running it as administrator. This installs hotel
-        signing certificates for all users and replaces the update service. Your POS version and
-        terminal approval stay in place.
-      </p>
-      <a
-        className="sw-installer"
-        href={'https://updates.ternopildew.com/downloads/' + checksum + '/' + repair}
-        download={repair}
-        referrerPolicy="no-referrer"
-      >
-        <Download size={16} />
-        Download signed repair
-      </a>
-      <p>File SHA-256</p>
-      <code>{checksum}</code>
-      <p>Hotel software CA SHA-256</p>
-      <code>d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf</code>
-      <p>
-        After repair, run diagnostics and confirm the results before retrying. Automatic updates
-        keep the existing service. Install this repair once on older PCs to enable reporting.
-      </p>
-    </details>
+    <section className="sw-repair" aria-label="Signed updater repair utility">
+      <div className="sw-repair-info">
+        <h3>
+          <ShieldCheck size={19} aria-hidden="true" /> Windows updater repair
+        </h3>
+        <p>
+          For existing RC26–RC33 Standard and Legacy installations. Repairs the update service
+          and hotel certificate trust without changing the POS version or terminal approval.
+        </p>
+      </div>
+      <div className="sw-file">
+        <a
+          className="sw-installer"
+          href={'https://updates.ternopildew.com/downloads/' + checksum + '/' + repair}
+          download={repair}
+          referrerPolicy="no-referrer"
+        >
+          <Download size={17} aria-hidden="true" />
+          Download signed repair utility
+        </a>
+        <span className="sw-filename">{repair}</span>
+      </div>
+      <details>
+        <summary>Repair instructions and SHA-256 checksums</summary>
+        <p>
+          Sync pending work and close POS in all Windows sessions. Verify the file and the hotel
+          software CA with hotel IT. On a managed till, run the utility as administrator to install
+          the certificates for all users and replace the updater.
+        </p>
+        <p>File SHA-256</p>
+        <code>{checksum}</code>
+        <p>Hotel software CA SHA-256</p>
+        <code>d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf</code>
+        <p>
+          Run diagnostics in Software Updates and review the results before retrying. Older PCs
+          need this one-time repair for failure reporting because automatic updates keep the
+          existing service.
+        </p>
+      </details>
+    </section>
   );
 }
 
