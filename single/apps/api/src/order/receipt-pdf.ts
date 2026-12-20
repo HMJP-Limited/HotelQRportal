@@ -25,6 +25,12 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
+  serviceCount?: {
+    unit?: 'tray' | 'person';
+    units?: number;
+    rateMinor?: number;
+    waived: boolean;
+  } | null;
   style?: PrintStyle;
   kind?: OrderDocument;
   vatRate?: string | null;
@@ -779,7 +785,23 @@ async function renderReceipt(
       if (promotion > 0n) row('Discount (included)', money(promotion));
       if (discount > 0n) row('Discount', money(-discount));
       if (adjustment > 0n) row('Adjustment', money(-adjustment));
-      if (BigInt(totals.serviceCharge) > 0n) row('Service charge', money(totals.serviceCharge));
+      if (BigInt(totals.serviceCharge) > 0n) {
+        const c = context.serviceCount;
+        row('Service charge', money(totals.serviceCharge));
+        if (
+          c?.units &&
+          c.unit &&
+          c.rateMinor &&
+          c.units * c.rateMinor === Number(totals.serviceCharge)
+        )
+          row(
+            String(c.units) +
+              ' ' +
+              (c.units === 1 ? c.unit : c.unit === 'tray' ? 'trays' : 'people') +
+              ' ×',
+            money(String(c.rateMinor)),
+          );
+      }
       if (BigInt(totals.gratuity ?? '0') > 0n) row('Gratuity', money(totals.gratuity!));
       if (BigInt(totals.ofWhichVat) > 0n || kind === 'vat')
         row(vatLabel(context.vatRate), money(totals.ofWhichVat));

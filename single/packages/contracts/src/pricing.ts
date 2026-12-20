@@ -1,7 +1,39 @@
+export type ChargeLine = { menuSection?: string; categoryId?: string | null };
+export type UnitRate = {
+  type: 'tray' | 'person';
+  value: number;
+  scope: 'all' | 'food' | 'categories';
+  categoryIds: string[];
+};
+export function eligibleCharge(rate: UnitRate, lines: ChargeLine[]) {
+  return lines.some(
+    (l) =>
+      rate.scope === 'all' ||
+      (rate.scope === 'food'
+        ? l.menuSection === 'food'
+        : !!l.categoryId && rate.categoryIds.includes(l.categoryId)),
+  );
+}
+// Resolve once per delivery. Adding more dishes to the same tray does not increase the count.
+export function resolveCharge(
+  policy: PricingPolicy,
+  lines: ChargeLine[],
+  units?: number,
+  waived = false,
+): PricingPolicy {
+  const rate = policy.unitRate;
+  if (waived || (rate && !eligibleCharge(rate, lines))) return { ...policy, fixedChargeMinor: 0 };
+  if (!rate) return policy;
+  if (!Number.isInteger(units) || !units || units < 1 || units > 99)
+    throw new RangeError('Enter a service count from 1 to 99.');
+  return { ...policy, fixedChargeMinor: rate.value * units };
+}
 export function orderTotals(
   lines: { linePriceMinor: number }[],
   policy: PricingPolicy,
 ): PriceBreakdown {
+  if (policy.unitRate && policy.fixedChargeMinor === undefined)
+    throw new RangeError('Resolve the service count before pricing.');
   // itemsSubtotal = sum of all line prices (already tax-inclusive)
   const itemsSubtotal = lines.reduce((sum, line) => {
     assertMoney(line.linePriceMinor);
@@ -45,6 +77,7 @@ export function orderTotals(
 }
 
 export interface PricingPolicy {
+  unitRate?: UnitRate;
   fixedChargeMinor?: number;
   vatRate: number | string;
   serviceChargeRate: number | string;

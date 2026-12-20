@@ -1,3 +1,4 @@
+import { serviceUnitsSchema, waiverSchema } from './service-charges.js';
 import { z } from '../zod.js';
 import { SelectedModifierSchema } from './cart.js';
 
@@ -30,6 +31,8 @@ export const AssistedCardInputSchema = z
   .strict();
 export const AssistedDraftSchema = z
   .object({
+    serviceUnits: serviceUnitsSchema.optional(),
+    waiverReason: waiverSchema.optional(),
     outletId: z.string().uuid(),
     destination,
     payment: reviewPayment.optional(),

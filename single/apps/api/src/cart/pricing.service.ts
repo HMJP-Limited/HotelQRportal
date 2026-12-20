@@ -101,6 +101,7 @@ export class PricingService {
 
     return {
       vatRate: policyRate(property.taxConfig, ['vatRate', 'rate'], this.defaultPolicy.vatRate),
+      ...(special && 'scope' in special ? { unitRate: special } : {}),
       ...(special?.type === 'fixed' ? { fixedChargeMinor: special.value } : {}),
       serviceChargeRate:
         override != null

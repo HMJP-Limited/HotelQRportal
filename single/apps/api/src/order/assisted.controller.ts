@@ -1,3 +1,4 @@
+import { canWaive } from './service-count.js';
 import { editableOrder, editView, editSchema, type Edit } from './unpaid-edit.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { CreateServiceRequestSchema } from '@hotelqr/contracts';
@@ -241,6 +242,7 @@ export class AssistedOrderController {
             },
           }
         : {}),
+      canWaive: canWaive(actor, outlet.propertyId, id),
       pricing: this.pricing.policyFrom(outlet.property, id),
       roomPricing: this.pricing.policyFrom(outlet.property, id, true),
       items: menu.items.filter(

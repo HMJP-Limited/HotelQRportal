@@ -1,3 +1,5 @@
+import { resolveCharge } from '@hotelqr/contracts';
+import { menuSection, hotelService } from '../menu/menu.service.js';
 import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
@@ -299,6 +301,7 @@ export class CartService {
               include: {
                 menuItem: {
                   include: {
+                    category: true,
                     modifierGroups: { include: { options: true } },
                     translations: {
                       where: { status: 'approved' },
@@ -320,15 +323,27 @@ export class CartService {
       });
     }
 
-    const policy = this.pricing.policyFrom(
+    const basePolicy = this.pricing.policyFrom(
       cart.outlet.property,
       cart.outletId,
       !!cart.guestSession.roomId,
     );
+    const policy = resolveCharge(
+      basePolicy,
+      cart.items.map(({ outletMenuItem: { menuItem: m } }) => ({
+        menuSection: hotelService(m.sourceData) ? 'services' : menuSection(m),
+        categoryId: m.categoryId,
+      })),
+      1,
+    );
     return {
       serviceChargeBasis:
         policy.fixedChargeMinor !== undefined
-          ? { type: 'fixed' as const, minor: String(policy.fixedChargeMinor) }
+          ? {
+              type: 'fixed' as const,
+              minor: String(policy.fixedChargeMinor),
+              ...(policy.unitRate && policy.fixedChargeMinor ? { unit: policy.unitRate.type } : {}),
+            }
           : {
               type: 'percent' as const,
               percent: Number((Number(policy.serviceChargeRate) * 100).toFixed(6)),

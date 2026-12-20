@@ -118,6 +118,11 @@ export function documentData(
     .join(' · ');
   const current = order.firsRecords.find((f) => f.invoiceRevision === order.financialRevision);
   return {
+    serviceCount: (
+      order.items[0]?.menuItemSnapshot as {
+        serviceCount?: ReceiptPrintContext['serviceCount'];
+      } | null
+    )?.serviceCount,
     promotionMinor: String(
       order.items.reduce((sum, item) => {
         const v = (item.menuItemSnapshot as { discountMinor?: number })?.discountMinor;

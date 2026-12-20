@@ -1,3 +1,4 @@
+import { useCharge, menuLines } from './charge-control.js';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,8 @@ import { ItemEditor, type Context, type Item, type Line } from './page.js';
 import './edit-unpaid.css';
 
 type Original = {
+  menuSection?: string;
+  categoryId?: string;
   id: string;
   name: string;
   quantity: number;
@@ -16,6 +19,8 @@ type Original = {
   canReduce: boolean;
 };
 type Bill = {
+  room: boolean;
+  service?: { units?: number; waived: boolean };
   id: string;
   number: string;
   revision: number;
@@ -57,6 +62,7 @@ export function EditUnpaid(props: Props) {
 function EditDialog({ outletId, reference, close, onSaved }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
+  const [context, loadContext] = useState<Context>();
   const [bill, setBill] = useState<Bill>();
   const [menu, setMenu] = useState<Item[]>([]);
   const [query, search] = useState('');
@@ -77,7 +83,10 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
     void Promise.all([api<Bill>(path), api<Context>(root + '?posMenus=1')])
       .then(([order, context]) => {
         if (!active) return;
+        loadContext(context);
         setBill(order);
+        charge.setCount(String(order.service?.units ?? 1));
+        if (order.service?.waived) charge.waive('');
         setMenu(context.paused ? [] : context.items.filter((item) => !item.serviceType));
       })
       .catch((e) => {
@@ -98,6 +107,13 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
         ? [{ id: i.id, remaining: quantities[i.id] }]
         : [],
     ) ?? [];
+  const charge = useCharge(
+    bill?.room ? context?.roomPricing : context?.pricing,
+    [...(bill?.items.filter((i) => quantities[i.id] !== 0) ?? []), ...menuLines(context, extra)],
+    bill?.currency ?? '',
+    !!context?.canWaive,
+    !!quote || busy,
+  );
   const results = menu.filter((item) =>
     (item.name + ' ' + (item.sku ?? '')).toLowerCase().includes(query.trim().toLowerCase()),
   );
@@ -110,6 +126,7 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
         method: 'POST',
         body: JSON.stringify({
           revision: bill.revision,
+          ...charge.input,
           reason,
           reductions,
           expectedTotalMinor: quote?.totalMinor,
@@ -253,6 +270,7 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                       <strong>{money(n)}</strong>
                     </div>
                   ))}
+                  {charge.description && <p>{charge.description}</p>}
                   <p>{reason}</p>
                   <p>
                     {saved
@@ -278,6 +296,10 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                 </>
               ) : (
                 <>
+                  {bill.service?.waived && (
+                    <p>A manager must confirm or remove the existing exemption.</p>
+                  )}
+                  {charge.form}
                   <h3>Add items</h3>
                   <label className="edit-search">
                     <Search size={17} />
@@ -340,7 +362,13 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                   busy ||
                   !!choice ||
                   reason.trim().length < 3 ||
-                  !(reductions.length + extra.length)
+                  !charge.valid ||
+                  !(
+                    reductions.length + extra.length ||
+                    charge.input.waiverReason ||
+                    bill?.service?.waived ||
+                    charge.input.serviceUnits !== bill?.service?.units
+                  )
                 }
                 onClick={() => void submit()}
               >

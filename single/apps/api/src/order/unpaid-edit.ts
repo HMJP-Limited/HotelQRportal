@@ -1,4 +1,4 @@
-import { AssistedDraftSchema } from '@hotelqr/contracts';
+import { AssistedDraftSchema, serviceUnitsSchema, waiverSchema } from '@hotelqr/contracts';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { roomPricingOutlets } from '../cart/pricing.service.js';
 export const editSchema = z
   .object({
     revision: z.number().int().positive(),
+    serviceUnits: serviceUnitsSchema.optional(),
+    waiverReason: waiverSchema.optional(),
     reductions: z
       .array(
         z.object({ id: z.string().uuid(), remaining: z.number().int().min(0).max(98) }).strict(),
@@ -19,7 +21,10 @@ export const editSchema = z
     expectedTotalMinor: z.number().int().positive().max(2147483647).optional(),
   })
   .strict()
-  .refine((v) => v.additions.length + v.reductions.length > 0, 'Make a change first');
+  .refine(
+    (v) => v.additions.length + v.reductions.length > 0 || !!v.serviceUnits || !!v.waiverReason,
+    'Make a change first',
+  );
 export type Edit = z.infer<typeof editSchema>;
 
 export async function editableOrder(
@@ -37,7 +42,9 @@ export async function editableOrder(
     },
     include: {
       guestSession: { select: { deviceLanguage: true, dietaryPref: true } },
-      items: true,
+      items: {
+        include: { outletMenuItem: { select: { menuItem: { select: { categoryId: true } } } } },
+      },
       outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       diningCheck: { select: { closedAt: true } },
       _count: {
@@ -122,10 +129,14 @@ export function editView(o: Awaited<ReturnType<typeof editableOrder>>) {
     revision: o.revision,
     currency: o.currency,
     totalMinor: o.totalMinor,
+    room: !!o.roomId,
+    service: o.items.length ? snapshot(o.items[0]!.menuItemSnapshot).serviceCount : null,
     items: o.items.map((i) => {
       const s = snapshot(i.menuItemSnapshot);
       return {
         id: i.id,
+        menuSection: s.menuSection,
+        categoryId: 'categoryId' in s ? s.categoryId : i.outletMenuItem.menuItem.categoryId,
         name: s.name,
         options: s.modifierDescriptions,
         notes: s.notes,

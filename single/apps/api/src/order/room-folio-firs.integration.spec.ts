@@ -526,6 +526,112 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ).toBe(0);
   });
 
+  it('prices tray deliveries once across dishes, revises the count and audits manager waivers', async () => {
+    const rooms = await prisma.outlet.findFirstOrThrow({
+      where: { propertyId, type: 'in_room_dining' },
+    });
+    const id = randomUUID();
+    await prisma.property.update({
+      where: { id: propertyId },
+      data: {
+        outletServiceCharges: {
+          outlets: { [rooms.id]: { enabled: true, percentBps: null, specialRateId: id } },
+          specialRates: [
+            {
+              id,
+              name: 'Room trays',
+              enabled: true,
+              rate: { type: 'tray', scope: 'food', categoryIds: [], value: 100000 },
+            },
+          ],
+        },
+      },
+    });
+    const line = {
+      outletMenuItemId,
+      quantity: 3,
+      selectedModifiers: [],
+      notes: null,
+      unitPriceMinor: 1075000,
+    };
+    const draft = {
+      outletId,
+      destination: { kind: 'room' as const, id: roomId },
+      items: [line],
+      payment: { method: 'cash_on_delivery' as const },
+    };
+    await expect(orders.assistedOrder(staff(), draft)).rejects.toThrow(/trays/);
+    const two = { ...draft, serviceUnits: 2 };
+    await expect(orders.assistedOrder(staff(), two)).resolves.toMatchObject({
+      total: '3425000',
+      serviceCharge: '200000',
+    });
+    await orders.assistedOrder(staff(), {
+      ...two,
+      requestId: randomUUID(),
+      expectedTotalMinor: 3425000,
+    });
+    const order = await prisma.order.findFirstOrThrow({
+      where: { propertyId, totalMinor: 3425000 },
+    });
+    const edit = {
+      revision: order.revision,
+      reductions: [],
+      additions: [{ ...line, quantity: 1 }],
+      reason: 'Extra dish on same tray',
+      serviceUnits: 2,
+    };
+    await expect(
+      orders.changeUnpaid(staff(), outletId, order.id, { ...edit, expectedTotalMinor: 4500000 }),
+    ).resolves.toMatchObject({ serviceChargeMinor: 200000, totalMinor: 4500000 });
+    await expect(
+      orders.changeUnpaid(staff(), outletId, order.id, {
+        ...edit,
+        revision: order.revision + 1,
+        additions: [],
+        serviceUnits: 3,
+        reason: 'Third tray requested',
+        expectedTotalMinor: 4600000,
+      }),
+    ).resolves.toMatchObject({ serviceChargeMinor: 300000 });
+    const revised = await prisma.orderItem.findMany({ where: { orderId: order.id } });
+    expect(revised).toHaveLength(2);
+    for (const i of revised)
+      expect(i.menuItemSnapshot).toMatchObject({
+        serviceCount: { units: 3, unit: 'tray', rateMinor: 100000 },
+      });
+    const waived = {
+      ...two,
+      waiverReason: 'Complimentary delivery',
+      requestId: randomUUID(),
+      expectedTotalMinor: 3225000,
+    };
+    await expect(
+      orders.assistedOrder({ ...staff(), roles: [{ role: 'cashier', propertyId }] }, waived),
+    ).rejects.toThrow(/manager/);
+    await expect(orders.assistedOrder(staff(), waived)).resolves.toMatchObject({
+      totalMinor: 3225000,
+    });
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { propertyId, action: 'order.service_charge_waived' },
+      }),
+    ).toMatchObject({ reason: waived.waiverReason, actorId: staff().id });
+    const cart = await carts.getOrCreateCart(guestSessionId, outletId);
+    expect(cart.serviceChargeBasis).toMatchObject({ unit: 'tray', minor: '100000' });
+    const input = {
+      ...roomOrderInput(cart.cartId, cart.items[0]!.id),
+      buyer: null,
+      roomCharge: null,
+      paymentMethod: 'cash_on_delivery' as const,
+      serviceUnits: 2,
+      expectedTotalMinor: Number(cart.totals.itemsSubtotal) + 200000,
+    };
+    await expect(
+      orders.placeOrder(guestSessionId, input, 'trays-' + marker),
+    ).resolves.toMatchObject({ order: { totalsMinor: { serviceCharge: '200000' } } });
+  });
+
   afterAll(async () => {
     if (propertyId) {
       const orderIds = (

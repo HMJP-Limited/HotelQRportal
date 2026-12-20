@@ -1,3 +1,4 @@
+import { canWaive, serviceLine, servicePolicy } from './service-count.js';
 import { editableOrder, canReduce, snapshot, type Edit } from './unpaid-edit.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { posRule } from './pos-menu.js';
@@ -920,6 +921,7 @@ export class OrderService {
               context.id,
               {
                 cartId: cart.id,
+                serviceUnits: draft.serviceUnits,
                 paymentMethod: method,
                 scheduledFor: null,
                 buyer: null,
@@ -932,6 +934,7 @@ export class OrderService {
               stay?.stayId ?? null,
               {
                 actor,
+                waiverReason: draft.waiverReason,
                 expectedTotal: placement?.expectedTotalMinor,
                 verification: stay?.verification,
               },
@@ -979,7 +982,12 @@ export class OrderService {
     idempotencyKey: string,
     requestHash: string,
     verifiedStayId: string | null,
-    assisted?: { actor: StaffUserData; expectedTotal: number | undefined; verification?: string },
+    assisted?: {
+      actor: StaffUserData;
+      waiverReason?: string;
+      expectedTotal: number | undefined;
+      verification?: string;
+    },
   ) {
     const duplicate = await tx.order.findUnique({
       where: { idempotencyKey },
@@ -1051,11 +1059,23 @@ export class OrderService {
       input.allergenAcknowledgements,
       assisted?.actor,
     );
-    const chargePolicy = this.pricing.policyFrom(
+    const basePolicy = this.pricing.policyFrom(
       cart.outlet.property,
       cart.outletId,
       !!cart.guestSession.roomId,
     );
+    const { policy: chargePolicy, detail } = servicePolicy(
+      basePolicy,
+      orderItems.map((i) => serviceLine(snapshot(i.menuItemSnapshot as Prisma.JsonValue))),
+      { serviceUnits: input.serviceUnits, waiverReason: assisted?.waiverReason },
+      canWaive(assisted?.actor, cart.outlet.propertyId, cart.outletId),
+    );
+    if (detail)
+      for (const i of orderItems)
+        i.menuItemSnapshot = {
+          ...snapshot(i.menuItemSnapshot as Prisma.JsonValue),
+          serviceCount: detail,
+        };
     const totals = this.pricing.computeTotals(
       orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
       chargePolicy,
@@ -1166,6 +1186,20 @@ export class OrderService {
       },
       include: { items: true },
     });
+    if (assisted?.waiverReason)
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: assisted.actor.id,
+          propertyId: cart.outlet.propertyId,
+          action: 'order.service_charge_waived',
+          targetType: 'order',
+          targetId: order.id,
+          reason: assisted.waiverReason,
+          before: { policy: { ...basePolicy }, units: input.serviceUnits ?? null },
+          after: { serviceChargeMinor: 0 },
+        },
+      });
     await reserveOrderStock(tx, order.id);
     if (redemption) {
       await this.loyalty!.recordRedemption(
@@ -1267,7 +1301,35 @@ export class OrderService {
             throw new BadRequestException(
               'Keep 1–50 lines. Use cancellation to remove the entire order.',
             );
-          const policy = this.pricing.policyFrom(outlet.property, outletId, !!order.roomId);
+          const kept = order.items.filter((i) => reduced.get(i.id) !== 0);
+          const chargeLines = [
+            ...kept.map((i) => {
+              const s = snapshot(i.menuItemSnapshot);
+              return serviceLine({
+                ...s,
+                categoryId: 'categoryId' in s ? s.categoryId : i.outletMenuItem.menuItem.categoryId,
+              });
+            }),
+            ...orderItems.map((i) => serviceLine(snapshot(i.menuItemSnapshot as Prisma.JsonValue))),
+          ];
+          const prior = snapshot(order.items[0]!.menuItemSnapshot).serviceCount as
+            { units?: number; waived?: boolean } | undefined;
+          if (prior?.waived && !canWaive(actor, propertyId, outletId))
+            throw new ConflictException('A manager must review an exempt order.');
+          const { policy, detail } = servicePolicy(
+            this.pricing.policyFrom(outlet.property, outletId, !!order.roomId),
+            chargeLines,
+            input,
+            canWaive(actor, propertyId, outletId),
+          );
+          if (
+            !input.reductions.length &&
+            !input.additions.length &&
+            !input.waiverReason &&
+            !prior?.waived &&
+            prior?.units === input.serviceUnits
+          )
+            throw new BadRequestException('Make a change first.');
           const totals = this.pricing.computeTotals(lines, policy);
           const subtotalMinor = Number(totals.itemsSubtotal),
             totalMinor = Number(totals.total);
@@ -1327,7 +1389,21 @@ export class OrderService {
               });
             }
           }
+          for (const i of kept)
+            if (!reduced.has(i.id) && (detail || prior)) {
+              await tx.orderItem.update({
+                where: { id: i.id },
+                data: {
+                  menuItemSnapshot: { ...snapshot(i.menuItemSnapshot), serviceCount: detail },
+                },
+              });
+            }
           for (const data of orderItems) {
+            if (detail || prior)
+              data.menuItemSnapshot = {
+                ...snapshot(data.menuItemSnapshot as Prisma.JsonValue),
+                serviceCount: detail,
+              };
             const line = await tx.orderItem.create({
               data: { ...data, order: { connect: { id } } },
             });
@@ -1355,7 +1431,12 @@ export class OrderService {
               targetId: id,
               reason: input.reason,
               before: { revision, totalMinor: order.totalMinor, items: order.items },
-              after: { ...values, revision: revision + 1, items },
+              after: {
+                ...values,
+                revision: revision + 1,
+                items,
+                waiverReason: input.waiverReason ?? null,
+              },
             },
           });
           return { ...response, revision: revision + 1 };
@@ -1515,6 +1596,7 @@ export class OrderService {
         outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
           discountMinor: Math.max(0, menuItem.priceMinor - sellingPrice) * cartItem.quantity,
+          categoryId: menuItem.menuItem.categoryId,
           kitchenStation: menuItem.kitchenStation,
           serviceType: hotelService(menuItem.menuItem.sourceData) ?? null,
           menuSection: hotelService(menuItem.menuItem.sourceData)

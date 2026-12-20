@@ -1,4 +1,5 @@
 'use client';
+import { CheckoutSummary } from './order-summary';
 import { useGuestOrderSounds } from '../components/guest-order-sounds';
 import { GuestPageAction } from '../components/guest-action-layout';
 
@@ -27,7 +28,7 @@ import { chargeMoney, displayMoney, rateDisclosure } from '../lib/display-money'
 import { createRequestId } from '../lib/request-id';
 
 export function CheckoutForm({
-  cart,
+  cart: original,
   context,
   summary,
 }: {
@@ -36,6 +37,23 @@ export function CheckoutForm({
   summary: ReactNode;
 }) {
   const formId = useId();
+  const [count, setCount] = useState('1');
+  const basis = original.serviceChargeBasis;
+  const unit = basis?.type === 'fixed' ? basis.unit : undefined;
+  const valid = !unit || /^[1-9][0-9]?$/.test(count);
+  const units = valid ? Number(count) : 1;
+  const additional = unit && basis?.type === 'fixed' ? (units - 1) * Number(basis.minor) : 0;
+  const cart = additional
+    ? {
+        ...original,
+        totals: {
+          ...original.totals,
+          serviceCharge: String(Number(original.totals.serviceCharge) + additional),
+          total: String(Number(original.totals.total) + additional),
+        },
+      }
+    : original;
+
   const t = guestText(context.locale);
   const router = useRouter();
   const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
@@ -86,7 +104,7 @@ export function CheckoutForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (inFlight.current || !methods.includes(method)) return;
+    if (!valid || inFlight.current || !methods.includes(method)) return;
     setError('');
     if (!placedOrder.current && warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
       setError(t('Confirm every allergen warning again at checkout.'));
@@ -123,6 +141,7 @@ export function CheckoutForm({
             signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               cartId: cart.cartId,
+              ...(unit ? { serviceUnits: units } : {}),
               expectedTotalMinor: Number(cart.totals.total),
               paymentMethod: method,
               scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
@@ -509,7 +528,36 @@ export function CheckoutForm({
         )}
       </div>
       <aside className="guest-checkout-review">
-        {summary}
+        {unit && basis?.type === 'fixed' ? (
+          <>
+            <label className="field-label">
+              {context.locale === 'ar'
+                ? unit === 'person'
+                  ? 'عدد الأشخاص'
+                  : 'عدد الصواني'
+                : unit === 'person'
+                  ? 'Number of people'
+                  : 'Number of trays'}{' '}
+              · {displayMoney(basis.minor, context)} × {valid ? count : '—'}
+              <input
+                type="number"
+                min={1}
+                max={99}
+                step={1}
+                required
+                form={formId}
+                inputMode="numeric"
+                value={count}
+                disabled={busy || !!pendingOrder}
+                onChange={(e) => setCount(e.currentTarget.value)}
+              />
+              {!valid && <span role="alert">1–99</span>}
+            </label>
+            <CheckoutSummary cart={cart} context={context} />
+          </>
+        ) : (
+          summary
+        )}
 
         <div className="order-destination">
           <strong>{context.outletName ?? context.propertyName}</strong>
@@ -544,7 +592,7 @@ export function CheckoutForm({
           <div className="checkout-submit-panel">
             <button
               className="primary-button primary-button--wide"
-              disabled={busy || !methods.includes(method)}
+              disabled={!valid || busy || !methods.includes(method)}
               type="submit"
               form={formId}
             >

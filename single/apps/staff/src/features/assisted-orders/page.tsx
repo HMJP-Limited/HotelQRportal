@@ -1,3 +1,4 @@
+import { useCharge, menuLines } from './charge-control.js';
 import { destinationPricing } from './destination-pricing.js';
 import { OrderServices } from '../runner/service-console.js';
 import { usePosConnection } from '../../desktop/connection.js';
@@ -88,6 +89,7 @@ export type Item = {
   }[];
 };
 export type Context = {
+  canWaive?: boolean;
   posMenus?: import('../../desktop/menus.js').PosMenus;
   pricing?: PricingPolicy;
   roomPricing?: PricingPolicy;
@@ -354,26 +356,29 @@ export function AssistedOrders() {
           : 'order';
   const [counter, showCounter] = useState(false);
   const draftKey = draftKeyFor(user.id);
-  const [restored] = useState<{ outletId: string; destination: string; lines: Line[] } | null>(
-    () => {
-      if (pending) return null;
-      try {
-        const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
-        if (
-          data &&
-          typeof data.outletId === 'string' &&
-          typeof data.destination === 'string' &&
-          Array.isArray(data.lines) &&
-          data.lines.length &&
-          Date.now() - data.at < draftLifetime
-        )
-          return data;
-      } catch {
-        /* Continue without a local draft. */
-      }
-      return null;
-    },
-  );
+  const [restored] = useState<{
+    outletId: string;
+    destination: string;
+    lines: Line[];
+    serviceUnits?: number;
+  } | null>(() => {
+    if (pending) return null;
+    try {
+      const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
+      if (
+        data &&
+        typeof data.outletId === 'string' &&
+        typeof data.destination === 'string' &&
+        Array.isArray(data.lines) &&
+        data.lines.length &&
+        Date.now() - data.at < draftLifetime
+      )
+        return data;
+    } catch {
+      /* Continue without a local draft. */
+    }
+    return null;
+  });
   const [outletId, setOutlet] = useState(restored?.outletId ?? '');
   const [destination, setDestination] = useState(restored?.destination ?? '');
   const [editingService, setEditingService] = useState(false);
@@ -395,17 +400,27 @@ export function AssistedOrders() {
   }
   const [lines, setLines] = useState<Line[]>(restored?.lines ?? []);
   const [draftError, setDraftError] = useState(false);
+  const [savedUnits, saveUnits] = useState(restored?.serviceUnits);
   useEffect(() => {
     try {
       if (pending || !lines.length) vault.removeItem(draftKey);
       else
-        vault.setItem(draftKey, JSON.stringify({ at: Date.now(), outletId, destination, lines }));
+        vault.setItem(
+          draftKey,
+          JSON.stringify({
+            at: Date.now(),
+            outletId,
+            destination,
+            lines,
+            serviceUnits: savedUnits,
+          }),
+        );
       window.dispatchEvent(new Event(draftChanged));
       setDraftError(false);
     } catch {
       setDraftError(true);
     }
-  }, [pending, draftKey, lines, outletId, destination]);
+  }, [pending, draftKey, lines, outletId, destination, savedUnits]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -530,7 +545,29 @@ export function AssistedOrders() {
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0);
   const [kind, locationId] = destination.split('/');
-  const pricing = destinationPricing(menu, destination);
+  const charge = useCharge(
+    destinationPricing(menu, destination),
+    menuLines(menu, lines),
+    menu?.currency ?? '',
+    !!menu?.canWaive && connected,
+    !!quote || busy,
+  );
+  const pricing = charge.pricing;
+  useEffect(() => {
+    if (restored?.serviceUnits) charge.setCount(String(restored.serviceUnits));
+  }, [restored]);
+  useEffect(() => {
+    saveUnits(charge.input.serviceUnits);
+  }, [charge.input.serviceUnits]);
+  useEffect(() => {
+    if (!lines.length) {
+      charge.setCount('1');
+      charge.waive(null);
+    }
+  }, [lines.length]);
+  useEffect(() => {
+    charge.waive(null);
+  }, [outletId, destination]);
   const destinationLabel =
     kind === 'pickup'
       ? 'Outlet pickup'
@@ -646,11 +683,16 @@ export function AssistedOrders() {
   }, [outlets.data, lines.length, view, busy, quote, pending, receipt]);
   const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
+    ...charge.input,
     destination:
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
     items: lines.map(({ key: _key, name: _name, options: _options, ...line }) => line),
   });
   async function review() {
+    if (!charge.valid) {
+      setError('Check the service count or exemption reason.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -840,6 +882,7 @@ export function AssistedOrders() {
           </button>
         )}
         <Desk
+          charge={charge}
           user={user.id}
           outlets={outlets.data ?? []}
           outletId={outletId}
@@ -864,6 +907,7 @@ export function AssistedOrders() {
           method={selected}
           allowed={
             !!(
+              charge.valid &&
               destinationValid &&
               outlet?.open &&
               lines.length &&
@@ -1638,6 +1682,8 @@ export function AssistedOrders() {
                     <strong>{money(subtotal, menu.currency)}</strong>
                   </div>
                 )}
+                {!quote && charge.form}
+                {quote && charge.description && <p>{charge.description}</p>}
                 {quote ? (
                   <>
                     {!connected && inApp() && (

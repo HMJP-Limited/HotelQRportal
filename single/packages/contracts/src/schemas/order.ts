@@ -1,3 +1,4 @@
+import { serviceUnitsSchema } from './service-charges.js';
 import { z } from '../zod.js';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
@@ -48,6 +49,7 @@ export type RoomChargeVerification = z.infer<typeof RoomChargeVerificationSchema
 export const PlaceOrderInputSchema = z
   .object({
     cartId: z.string().uuid(),
+    serviceUnits: serviceUnitsSchema.optional(),
     expectedTotalMinor: z.number().int().min(0).max(2147483647).optional(),
     paymentMethod: PaymentMethodSchema,
     scheduledFor: z.string().datetime().nullable(),

@@ -42,7 +42,11 @@ export const CartResponseSchema = z.object({
   cartId: z.string().uuid(),
   serviceChargeBasis: z
     .discriminatedUnion('type', [
-      z.object({ type: z.literal('fixed'), minor: MoneyMinorSchema }),
+      z.object({
+        type: z.literal('fixed'),
+        unit: z.enum(['tray', 'person']).optional(),
+        minor: MoneyMinorSchema,
+      }),
       z.object({ type: z.literal('percent'), percent: z.number().nonnegative() }),
     ])
     .optional(),

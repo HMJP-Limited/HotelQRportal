@@ -31,8 +31,16 @@ import { methodNames, type Method } from '../features/assisted-orders/payment-re
 import { pos, vault } from './bridge.js';
 import './desk.css';
 
-type Basket = { outletId: string; destination: string; lines: Line[]; label: string; at: number };
+type Basket = {
+  serviceUnits?: number;
+  outletId: string;
+  destination: string;
+  lines: Line[];
+  label: string;
+  at: number;
+};
 type Props = {
+  charge?: ReturnType<typeof import('../features/assisted-orders/charge-control.js').useCharge>;
   user: string;
   outlets: Outlet[];
   outletId: string;
@@ -185,7 +193,7 @@ export function Desk(p: Props) {
     currency,
   });
   const amount = (n: number | string) => billFmt.format(Number(n) / 100);
-  const pricing = destinationPricing(menu, p.destination);
+  const pricing = p.charge?.pricing ?? destinationPricing(menu, p.destination);
   const roomPriceMissing =
     p.destination.startsWith('room/') && !pricing && !quote && lines.length > 0;
   const totals =
@@ -247,6 +255,7 @@ export function Desk(p: Props) {
           outletId: p.outletId,
           destination: p.destination,
           lines,
+          serviceUnits: p.charge?.input.serviceUnits,
           label: p.label,
           at: Date.now(),
         }),
@@ -664,6 +673,7 @@ export function Desk(p: Props) {
               {issue}
             </div>
           )}
+          {p.charge?.form}
           <div className="pos-summary">
             <span>
               Subtotal <b>{amount(subtotal)}</b>
@@ -788,6 +798,7 @@ export function Desk(p: Props) {
                     onClick={() => {
                       p.setOutlet(b.outletId);
                       p.setDestination(b.destination);
+                      p.charge?.setCount(String(b.serviceUnits ?? 1));
                       p.setLines(b.lines);
                       forget(k);
                       reset();
@@ -819,6 +830,7 @@ export function Desk(p: Props) {
           }}
         >
           <div className="pos-review">
+            {p.charge?.description && <strong>{p.charge.description}</strong>}
             <h3>{p.label}</h3>
             <p>{methodNames[p.method]}</p>
             {lines.map((l) => (
