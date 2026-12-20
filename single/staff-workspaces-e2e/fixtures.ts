@@ -226,6 +226,25 @@ export async function fixture(page: Page, role = 'group_admin') {
         svg: '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="592"><rect width="420" height="592" fill="#0b342f"/></svg>',
       };
     else if (path.endsWith('/appearance')) body = { theme: 'slate_operations' };
+    else if (path.endsWith('/departments'))
+      body = {
+        lead: ['group_admin', 'property_admin', 'manager'].includes(role),
+        crew: [],
+        teams: [
+          {
+            team: 'housekeeping',
+            members: [],
+            exclusive: [],
+            minutes: 15,
+            paper: '80mm',
+            approval: false,
+            automatic: false,
+            copies: 1,
+            revision: 0,
+            gateway: false,
+          },
+        ],
+      };
     else if (path.endsWith('/shifts')) body = { timeZone: property.timeZone, shifts: [] };
     else if (path.endsWith('/live')) body = { propertyId, totalInFlight: 0, activeOrders: [] };
     else if (path.endsWith('/finance/report'))
