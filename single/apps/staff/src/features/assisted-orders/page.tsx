@@ -1,3 +1,4 @@
+import { destinationPricing } from './destination-pricing.js';
 import { OrderServices } from '../runner/service-console.js';
 import { usePosConnection } from '../../desktop/connection.js';
 import { SummaryButton } from '../../desktop/daily-summary.js';
@@ -529,7 +530,7 @@ export function AssistedOrders() {
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0);
   const [kind, locationId] = destination.split('/');
-  const pricing = kind === 'room' ? menu?.roomPricing : menu?.pricing;
+  const pricing = destinationPricing(menu, destination);
   const destinationLabel =
     kind === 'pickup'
       ? 'Outlet pickup'

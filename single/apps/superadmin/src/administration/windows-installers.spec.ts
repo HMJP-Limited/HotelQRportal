@@ -94,3 +94,15 @@ it('pins the RC29 Windows 7 setup separately from the service package', () => {
   expect(installerName(setup!)).toContain('RC29-Legacy-AutoSetup');
   expect(installerName(release)).toContain('RC29-Legacy-Update');
 });
+
+it('keeps RC34 Legacy Auto Setup separate from unattended updates', () => {
+  const release = {
+    ...legacy,
+    version: '1.0.0-rc.34-legacy',
+    sha256: 'f4129a450fbcf9bc2ebe32317553e51de3ec2e104728889170ae12bdc0da5fc6',
+  };
+  const [setup] = windowsInstallers([release, legacy]);
+  expect(setup?.sha256).toBe('a3b254de7849f65810362b5c83868ae3489f6505c27fc28f51f837481f3efc3e');
+  expect(installerName(setup!)).toContain('RC34-Legacy-AutoSetup');
+  expect(installerName(release)).toContain('RC34-Legacy-Update');
+});

@@ -1,3 +1,4 @@
+import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
 import { menuLabels, sectionOf, menuView, type Section } from './menus.js';
@@ -184,7 +185,9 @@ export function Desk(p: Props) {
     currency,
   });
   const amount = (n: number | string) => billFmt.format(Number(n) / 100);
-  const pricing = p.destination.startsWith('room/') ? menu?.roomPricing : menu?.pricing;
+  const pricing = destinationPricing(menu, p.destination);
+  const roomPriceMissing =
+    p.destination.startsWith('room/') && !pricing && !quote && lines.length > 0;
   const totals =
     quote ??
     (pricing
@@ -311,7 +314,14 @@ export function Desk(p: Props) {
     : menu?.paused || (outlet && !outlet.open)
       ? 'Outlet paused'
       : undefined;
-  const issue = alert || p.error || status;
+  const issue =
+    alert ||
+    p.error ||
+    (roomPriceMissing
+      ? p.connected
+        ? 'Review the order to confirm the room service fee.'
+        : 'Reconnect to load room pricing before taking payment.'
+      : status);
   return (
     <main
       className="pos-desk"
@@ -669,7 +679,7 @@ export function Desk(p: Props) {
               </>
             )}
             <span>
-              Total <b>{amount(totals?.total ?? subtotal)}</b>
+              Total <b>{roomPriceMissing ? 'Pending' : amount(totals?.total ?? subtotal)}</b>
             </span>
           </div>
           <div className="pos-pay">{p.payment}</div>
