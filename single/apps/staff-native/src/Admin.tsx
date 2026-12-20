@@ -658,6 +658,8 @@ function Catalogue({ path }: { path: string }) {
   const readOnly = priceOutlet.id !== o.id;
   const assigned = useFeed('/admin/outlet-menu?outletId=' + priceOutlet.id);
   const categories = useFeed('/admin/menu-categories?propertyId=' + o.propertyId);
+  const [stationScope, stationFilter] = useState('all'),
+    [listing, listingFilter] = useState('all');
   const byId = new Map<string, any>(assigned.data?.map((r: any) => [r.menuItemId, r]));
   const rows = (data ?? []).filter(
     (r: any) =>
@@ -665,6 +667,12 @@ function Catalogue({ path }: { path: string }) {
       (!assignedTo ||
         r.catalogOutletIds?.includes(assignedTo) ||
         r.outletMenuItems?.some((v: any) => v.outletId === assignedTo)) &&
+      (!bindings ||
+        ((stationScope === 'all' || byId.get(r.id)?.kitchenStation === stationScope) &&
+          (listing === 'all' ||
+            (listing === 'featured'
+              ? byId.get(r.id)?.featured
+              : byId.get(r.id)?.isAvailable === (listing === 'available'))))) &&
       (bindings ? byId.has(r.id) : group === 'dishes' || productCatalogueGroup(r) === group) &&
       (filter === 'all' ||
         (filter === 'active'
@@ -682,7 +690,10 @@ function Catalogue({ path }: { path: string }) {
                     : !r.imageUrl)) &&
       [r.sku, productName(r), name(r.category)].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
-  React.useEffect(() => move(0), [q, category, assignedTo, group, filter, sort, limit, o.id]);
+  React.useEffect(
+    () => move(0),
+    [q, category, assignedTo, group, filter, sort, limit, o.id, listing, stationScope],
+  );
   const pages = Math.max(1, Math.ceil(rows.length / limit)),
     current = Math.min(page, pages - 1);
 
@@ -834,6 +845,12 @@ function Catalogue({ path }: { path: string }) {
                 title={binding.isAvailable ? 'Hide at outlet' : 'Make available'}
                 body={{ isAvailable: !binding.isAvailable }}
               />
+              <Action
+                method="PUT"
+                path={'/admin/outlet-menu/' + binding.id}
+                title={binding.featured ? 'Remove from featured' : 'Feature item'}
+                body={{ featured: !binding.featured }}
+              />
               {binding.promotions?.map((p: any) => (
                 <View style={s.col} key={p.id}>
                   <Text style={s.text}>
@@ -981,6 +998,29 @@ function Catalogue({ path }: { path: string }) {
             }}
           />
         </Sheet>
+      )}
+      {bindings && (
+        <>
+          <Choice
+            label="Station"
+            value={stationScope}
+            set={stationFilter}
+            items={['all', 'general', 'hot', 'cold', 'bar', 'pastry'].map((id) => ({
+              id,
+              name: id,
+            }))}
+          />
+          <Tabs
+            value={listing}
+            set={listingFilter}
+            items={{
+              all: 'All',
+              available: 'Available',
+              unavailable: 'Unavailable',
+              featured: 'Featured',
+            }}
+          />
+        </>
       )}
       <Choice
         label="Category"

@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store';
 import { Station, station } from './Station';
 import { recoveryHint } from './release';
 import { cashButtons, queueAge } from './release';
@@ -22,12 +23,14 @@ export function outstanding({ access, client, o }: Context) {
   const selling = pages.includes('/assisted-orders');
   const cashier = access.has('cashier');
   const actions = [
-    ...(selling ? ['placing', 'pending-card:'] : []),
+    ...(selling ? ['placing', 'pending-card:', 'claim-pending'] : []),
     ...(pages.includes('/runner') ? ['delivery:', 'proof:'] : []),
     ...(pages.includes('/kds') ? ['kds:'] : []),
     ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
     ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
-  ].flatMap(entries);
+  ]
+    .flatMap(entries)
+    .sort((a, b) => a.created - b.created);
   const spool = entries('spool:');
   const reviews = entries('review-print:');
   const receipts = cashier ? entries('receipt-queue:') : [];
@@ -54,6 +57,10 @@ export function Readiness({ open }: { open?: () => void }) {
   const draft = selling ? context.client.read(o, 'draft') : null;
   const checks = [
     ...(selling ? [['Open basket', draft?.cart?.length ?? 0]] : []),
+    ...(selling
+      ? [['Shared basket recovery', context.client.read(o, 'claim-pending') ? 1 : 0]]
+      : []),
+    ['Acknowledgement pending', context.client.records(o, 'probe:').length],
     ['Offline orders', jobs.length],
     ['Unresolved actions', actions.length],
     ['Print queue and audits', spool.length + reviews.length + reports + receipts.length],
@@ -135,6 +142,14 @@ export function Control({ close }: { close: () => void }) {
       {tab === 'incidents' && (
         <View style={s.card}>
           <Text style={s.h}>Station incidents</Text>
+          <Text accessibilityLiveRegion="polite" style={s.cap}>
+            {t('Needs attention')} ·{' '}
+            {actions.filter((a) => isPayment(a) || a.value.problem).length +
+              reviews.length +
+              jobs.filter((j) => j.problem).length +
+              client.records(o, 'probe:').length}
+          </Text>
+          <Button light small title="Team tasks" onPress={() => set('team')} />
           <Text style={s.small}>
             {online ? 'Online' : 'Offline'} · {name(o)} · {count} pending
           </Text>
@@ -262,6 +277,12 @@ export function Control({ close }: { close: () => void }) {
                 }}
               />
               <Text style={s.small}>{j.problem || 'Waiting for connection'}</Text>
+              {client.read(o, 'replaying:' + j.id) && (
+                <Text style={s.small}>
+                  {t('Attempts')} · {client.read(o, 'replaying:' + j.id).attempts} ·{' '}
+                  {queueAge(client.read(o, 'replaying:' + j.id).at)}
+                </Text>
+              )}
               {j.problem && <Text style={s.small}>{recoveryHint(j.problem)}</Text>}
               <Button
                 disabled={!online || j.expired || client.profile?.cash === false}
@@ -278,6 +299,27 @@ export function Control({ close }: { close: () => void }) {
               onPress={() => payments(!paymentsOnly)}
             />
           )}
+          {(['payment', 'orders'] as const)
+            .filter((k) =>
+              k === 'payment'
+                ? context.access.pages.some((p) => p.to === '/assisted-orders/cashier')
+                : selling && !paymentsOnly,
+            )
+            .map((k) => {
+              const events = client.read(o, 'activity.' + k) ?? [];
+              return events.length ? (
+                <View key={k} style={s.card}>
+                  <Text style={s.cap}>
+                    {t(k === 'payment' ? 'Payment activity' : 'Offline orders')}
+                  </Text>
+                  {events.slice(0, 6).map((e: { at: number; status: string }, i: number) => (
+                    <Text key={i} style={s.small}>
+                      {new Date(e.at).toLocaleString(formats())} · {t(e.status)}
+                    </Text>
+                  ))}
+                </View>
+              ) : null;
+            })}
           {actions
             .filter((a) => !paymentsOnly || isPayment(a))
             .map(({ ref, value, created }) => {
@@ -287,7 +329,7 @@ export function Control({ close }: { close: () => void }) {
                   ? '/kds'
                   : prefix === 'delivery' || prefix === 'proof'
                     ? '/runner'
-                    : ['placing', 'pending-card'].includes(prefix)
+                    : ['placing', 'pending-card', 'claim-pending'].includes(prefix)
                       ? '/assisted-orders'
                       : ['terminal', 'checkout', 'cash', 'manual', 'split'].includes(prefix)
                         ? '/assisted-orders/cashier'
@@ -619,6 +661,13 @@ export function Control({ close }: { close: () => void }) {
                         operations: client.operations,
                         waiting: spool.length,
                         reviews: reviews.length,
+                        conflicts: jobs.filter((j) => j.problem).length,
+                        paymentReviews: paymentCount,
+                        pendingProbes: client.records(o, 'probe:').length,
+                        startupMs: Number(SecureStore.getItem('startup.ms')) || undefined,
+                        lockedStation: client.profile?.lockStation
+                          ? client.profile.station
+                          : undefined,
                         offline: jobs.length,
                         paused,
                       },

@@ -88,14 +88,20 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      let lockedStation;
       if (payload.fid) {
         await sessionDeadline(this.prisma, user.id, payload.fid);
-        await assertMobileDevice(this.prisma, payload.fid, request.cookies?.[deviceCookie]);
+        lockedStation = await assertMobileDevice(
+          this.prisma,
+          payload.fid,
+          request.cookies?.[deviceCookie],
+        );
       }
       const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
       activateTenantScope(tenantScope.propertyIds, tenantScope);
 
       request.user = {
+        lockedStation,
         id: user.id,
         email: user.email,
         name: user.name,

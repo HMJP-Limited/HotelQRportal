@@ -3,7 +3,7 @@ import { Guide } from './src/Guide';
 import { Text, Pressable, Alert } from './src/locale';
 import { Appearance } from 'react-native';
 import { tint, surface, night, subscribeAppearance, updateAppearance } from './src/theme';
-import { Control } from './src/Control';
+import { Control, Readiness } from './src/Control';
 import { History } from './src/MyWork';
 import { NativeModules, DeviceEventEmitter, useWindowDimensions } from 'react-native';
 import { feedback } from './src/feedback';
@@ -59,7 +59,8 @@ import {
 } from './src/ui';
 import { Order, Outbox } from './src/Order';
 import { Cashier, Checks, Handover, Folios } from './src/Payments';
-import { Service } from './src/Service';
+import { startupReady } from './src/updates';
+import { Service, usePreparation } from './src/Service';
 import { Admin, Security } from './src/Admin';
 import { useAlerts } from './src/alerts';
 
@@ -80,6 +81,7 @@ function Home({ directory = false }: { directory?: boolean }) {
   const { o, go, access, client } = useWork();
   const [pins, setPins] = useState<string[]>(() => client.read(o, 'pins') ?? []);
   const pinned = pins.flatMap((to) => access.pages.filter((p) => p.to === to));
+  const [expanded, expand] = useState(false);
   const [widgets, configure] = useState(false);
   const [order, arrange] = useState<string[]>(
     () => client.read(o, 'widgets') ?? ['Shift', 'Queues', 'Overview'],
@@ -145,7 +147,18 @@ function Home({ directory = false }: { directory?: boolean }) {
               ))}
             </View>
           )}
-          {order.includes('Shift') && <Shift />}
+          {order.includes('Shift') && (
+            <>
+              <Shift />
+              <Button
+                small
+                light
+                title={expanded ? 'Hide readiness' : 'Shift readiness'}
+                onPress={() => expand(!expanded)}
+              />
+              {expanded && <Readiness />}
+            </>
+          )}
           {order.includes('Queues') && (
             <View style={[s.row, { alignItems: 'stretch' }]}>
               {[
@@ -153,8 +166,11 @@ function Home({ directory = false }: { directory?: boolean }) {
                 { feed: delivery, path: '/runner', label: 'Delivery queue', bg: tint('#faedd1') },
               ].map(
                 ({ feed, path, label, bg }) =>
+                  access.pages.some((p) => p.to === path) &&
                   feed.data && (
                     <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t(label) + ' ' + feed.data.length}
                       key={path}
                       style={[s.card, s.fill, { backgroundColor: bg }]}
                       onPress={() => go(path)}
@@ -164,6 +180,19 @@ function Home({ directory = false }: { directory?: boolean }) {
                         <ArrowUpRight size={16} color={ink} />
                       </View>
                       <Text style={s.title}>{feed.data.length}</Text>
+                      <Text style={s.small}>
+                        {t('Needs attention')} ·{' '}
+                        {
+                          feed.data.filter(
+                            (ticket: any) =>
+                              Date.now() - Date.parse(ticket.readyAt || ticket.placedAt) >
+                              client.operations.delayMinutes * 60000,
+                          ).length
+                        }
+                      </Text>
+                      {!!client.preparation && path === '/kds' && (
+                        <Text style={s.small}>{client.preparation}</Text>
+                      )}
                     </Pressable>
                   ),
               )}
@@ -291,6 +320,12 @@ function Portal({ client: c }: { client: Client }) {
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
   const touched = useRef(Date.now());
+  c.preparation = usePreparation(
+    c,
+    chosen,
+    online && !!o && !locked,
+    access.pages.some((p) => p.to === '/kds'),
+  );
   const alerts = useAlerts(c, chosen, online && !!o && !locked, tick, () =>
     path === '/' && !modal && !basket.count && !dirty.current && !locked
       ? (Date.now() - touched.current) / 1000
@@ -305,14 +340,13 @@ function Portal({ client: c }: { client: Client }) {
       if (!valid || !data?.event || c.closed || Date.now() - data.time > 8 * 3600000) return;
       const target = c.outlets.find((row) => row.id === data.outletId);
       if (data.outletId && !target) return;
-      if (target) c.save(target, 'alert-opened', Date.now());
+      if (target) {
+        c.save(target, 'alert-opened', Date.now());
+        c.event(target, 'alerts', 'Notification opened');
+      }
       if (target && /^probe-[a-f0-9-]{36}$/.test(data.event)) {
         try {
-          await c.api('/staff/mobile/station/' + target.id, {
-            type: 'opened',
-            id: data.event.slice(6),
-          });
-          c.save(target, 'test-ack', Date.now());
+          await c.acknowledgeProbe(target, data.event.slice(6));
           notify('Firebase test acknowledged');
         } catch {
           notify('Unable to acknowledge the test');
@@ -1019,7 +1053,20 @@ export default function App() {
   const [client, set] = useState<Client>();
   useEffect(() => {
     if (!loaded && !error) return;
-    const timer = setTimeout(() => NativeModules.HotelPrinter?.reportStartup?.(), 5000);
+    try {
+      Client.checkStorage();
+      startupReady();
+    } catch {
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const device = await NativeModules.HotelPrinter?.diagnostics?.();
+        if (device?.managed && device.freeMB > 0) NativeModules.HotelPrinter.reportStartup();
+      } catch {
+        /* Station will retry */
+      }
+    }, 5000);
     return () => clearTimeout(timer);
   }, [loaded, error]);
   return (

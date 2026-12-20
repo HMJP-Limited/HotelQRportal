@@ -5,7 +5,7 @@ import { Alert, TextInput, Text, Pressable } from './locale';
 import { tint, surface } from './theme';
 import { Page, Rows } from './Pages';
 import { tillLayout, recordSales, popular } from './pilot23';
-import { recentIds, repeatBasket, repeatLine } from './mobile';
+import { recentIds, repeatBasket, repeatLine, restoreTransfer } from './mobile';
 import { Star, List, Repeat2 } from 'lucide-react-native';
 import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
@@ -253,7 +253,8 @@ export function Outbox() {
 }
 export function Order() {
   const { t } = useLanguage();
-  const { client, o, online, dirty, setBasket, selectOutlet, refresh, initialValue } = useWork();
+  const { client, o, online, access, dirty, setBasket, selectOutlet, refresh, initialValue } =
+    useWork();
   const cards = useFeed(online ? orders + '/pending-cards' : '', 30000);
   const cardList = new Map<string, any>();
   for (const row of client.records(o, 'pending-card:')) cardList.set(row.value.id, row.value);
@@ -317,7 +318,15 @@ export function Order() {
     photoHeight,
   } = tillLayout(width, height, fontScale, wide, compact, layout === 'pos');
   const dense = till;
-  const favourites = popular(client.read(o, 'sales-history') ?? []);
+  const outletPath = '/staff/mobile/printing/' + o.id;
+  const floor = useFeed(online ? outletPath + '/floor' : '', 60000);
+  const shares = useFeed(online && holding ? outletPath + '/basket' : '', 15000);
+  const favourites = [
+    ...new Set<string>([
+      ...(floor.data?.popular ?? []),
+      ...popular(client.read(o, 'sales-history') ?? []),
+    ]),
+  ];
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
   const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
@@ -330,7 +339,12 @@ export function Order() {
     });
     return () => sub.remove();
   }, []);
-  const checks = useFeed(details && online ? '/staff/outlets/' + o.id + '/checks' : '', 15000);
+  const checks = useFeed(
+    details && online && access.pages.some((p) => p.to === '/assisted-orders/table-checks')
+      ? '/staff/outlets/' + o.id + '/checks'
+      : '',
+    15000,
+  );
   const { data: menu, status } = useFeed(orders + '/outlets/' + o.id);
   useEffect(() => {
     client.save(o, 'draft', cart.length ? { cart, dest, method } : null);
@@ -662,6 +676,26 @@ export function Order() {
         </View>
       </Page>
     );
+  async function resumeClaim(pending: { id: string; cart: Line[] }) {
+    if (cartNow.current.length) return;
+    try {
+      await client.api(outletPath + '/basket/' + pending.id, {});
+    } catch (e) {
+      if (e instanceof Failure && e.status === 403) {
+        client.save(o, 'claim-pending');
+        refresh();
+      }
+      throw e;
+    }
+    if (cartNow.current.length) return;
+    client.restoreClaim(o, pending.cart);
+    update(pending.cart);
+    select('pickup');
+    pay('');
+    who('');
+    display(false);
+    configure(true);
+  }
   const holdActions = (
     <View style={s.row}>
       <Button
@@ -889,6 +923,53 @@ export function Order() {
                       Saved for eight hours on this device for your account and outlet. Hold the
                       current order before resuming another. Recheck prices and the destination.
                     </Text>
+                    {online && (
+                      <>
+                        <Text style={s.h}>Shared at this outlet</Text>
+                        <Text style={s.small}>
+                          Items only. Confirm the guest, destination and payment again.
+                        </Text>
+                        {shares.status}
+                        {shares.data?.map((offer: any) => (
+                          <View key={offer.id} style={s.card}>
+                            <Text style={s.cap}>
+                              {new Date(offer.at).toLocaleTimeString(formats())} ·{' '}
+                              {offer.id.slice(0, 6)}
+                            </Text>
+                            {offer.lines.map((l: any, i: number) => (
+                              <Text key={i} style={s.text}>
+                                {l.quantity} ×{' '}
+                                {menu.items.find((r: any) => r.id === l.outletMenuItemId)?.name ??
+                                  'Unavailable'}
+                              </Text>
+                            ))}
+                            <Button
+                              title="Claim basket"
+                              disabled={!!cart.length || !!attempt || busy || unresolved}
+                              onPress={async () => {
+                                const latest = await client.api(orders + '/outlets/' + o.id);
+                                const next = restoreTransfer(latest.items, offer.lines);
+                                if (!next || cartNow.current.length)
+                                  throw Error('Check prices, availability and selections');
+                                if (client.read(o, 'claim-pending'))
+                                  throw Error('Recover interrupted claim');
+                                const pending = { id: offer.id, cart: next };
+                                client.save(o, 'claim-pending', pending);
+                                await resumeClaim(pending);
+                              }}
+                            />
+                          </View>
+                        ))}
+                        {!!client.read(o, 'claim-pending') && (
+                          <Button
+                            light
+                            title="Recover interrupted claim"
+                            disabled={!!cart.length || !!attempt || busy || unresolved}
+                            onPress={() => resumeClaim(client.read(o, 'claim-pending'))}
+                          />
+                        )}
+                      </>
+                    )}
                     {held().map((h) => (
                       <View key={h.at} style={s.card}>
                         <Text style={s.h}>
@@ -901,10 +982,41 @@ export function Order() {
                           </Text>
                         ))}
                         <View style={s.row}>
+                          {online && (
+                            <Button
+                              small
+                              light
+                              title="Share with outlet"
+                              disabled={h.cart.some((l) => !!l.entry.notes)}
+                              onPress={async () => {
+                                const key = 'offering:' + h.at;
+                                const id = client.read(o, key) ?? randomUUID();
+                                client.save(o, key, id);
+                                await client.api(outletPath + '/basket', {
+                                  id,
+                                  lines: h.cart.map(({ entry: { notes: _, ...v } }) => v),
+                                });
+                                client.save(
+                                  o,
+                                  'held',
+                                  held().filter((r) => r.at !== h.at),
+                                );
+                                client.save(o, key);
+                                display(false);
+                                Alert.alert('Shared at this outlet', id.slice(0, 6));
+                              }}
+                            />
+                          )}
                           <Button
                             small
                             title="Resume"
-                            disabled={!!cart.length || !!attempt || busy || unresolved}
+                            disabled={
+                              !!cart.length ||
+                              !!attempt ||
+                              busy ||
+                              unresolved ||
+                              !!client.read(o, 'offering:' + h.at)
+                            }
                             onPress={() => {
                               const list = held();
                               if (!list.some((row) => row.at === h.at))
@@ -968,22 +1080,57 @@ export function Order() {
                       <View style={s.card}>
                         <Text style={s.cap}>Tables · open checks</Text>
                         {checks.status}
-                        {checks.data && (
+                        {(checks.data || floor.data) && (
                           <View style={s.row}>
                             {dests
                               .filter((d) => d.id.startsWith('table/'))
                               .map((d) => {
-                                const active = checks.data.some(
+                                const active = checks.data?.some(
                                   (r: any) => 'table/' + r.tableId === d.id,
                                 );
+                                const n = floor.data?.tables?.[d.id.slice(6)] ?? 0;
+                                const selected = dest === d.id;
+                                const state = active
+                                  ? t('Open check')
+                                  : n
+                                    ? t('Active orders')
+                                    : floor.data
+                                      ? t('No active orders')
+                                      : '—';
                                 return (
-                                  <Button
+                                  <Pressable
                                     key={d.id}
-                                    small
-                                    light={dest !== d.id}
-                                    title={d.name + (active ? ' · Open' : '')}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected }}
+                                    accessibilityLabel={d.name + ' · ' + state + ' · ' + n}
                                     onPress={() => select(d.id)}
-                                  />
+                                    style={({ pressed }) => ({
+                                      flexGrow: 1,
+                                      flexBasis: width > 700 ? '22%' : '43%',
+                                      minWidth: 108,
+                                      minHeight: 76,
+                                      gap: 5,
+                                      padding: 12,
+                                      borderRadius: 14,
+                                      borderWidth: selected ? 2 : 1,
+                                      borderColor: selected ? green : line,
+                                      backgroundColor: selected
+                                        ? tint('#d2ebdc')
+                                        : active || n
+                                          ? tint('#f9eacb')
+                                          : surface,
+                                      opacity: pressed ? 0.7 : 1,
+                                    })}
+                                  >
+                                    <View style={s.row}>
+                                      <Text style={[s.text, s.fill]}>{d.name}</Text>
+                                      {selected && <CheckCircle2 color={green} size={18} />}
+                                    </View>
+                                    <Text style={s.small}>
+                                      {state}
+                                      {floor.data ? ' · ' + n : ''}
+                                    </Text>
+                                  </Pressable>
                                 );
                               })}
                           </View>
@@ -1013,6 +1160,9 @@ export function Order() {
                     <TextInput
                       style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
                       ref={searchField}
+                      blurOnSubmit={false}
+                      autoCorrect={false}
+                      returnKeyType="search"
                       onSubmitEditing={() => {
                         const product = scanProduct(q, menu.items, items);
                         if (!paused && product) {

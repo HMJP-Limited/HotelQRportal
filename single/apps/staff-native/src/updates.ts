@@ -13,7 +13,11 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '2.2.0';
+export const appVersion = '2.3.0';
+const launched = Date.now();
+export function startupReady() {
+  Store.setItem('startup.ms', String(Math.min(86400000, Math.max(1, Date.now() - launched))));
+}
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -105,6 +109,12 @@ export function useUpdates(
                     : undefined,
                 powerSave: device.powerSave,
                 blockedChannels: device.blocked,
+                station: client.profile?.lockStation ? client.profile.station : 'all',
+                startupMs: Number(Store.getItem('startup.ms')) || undefined,
+                unresolved:
+                  client.jobs(outlet).filter((j) => j.problem).length +
+                  client.records(outlet, 'review-print:').length,
+                acknowledgedAt: client.read(outlet, 'test-ack') || undefined,
                 lastPushAt: Number(Store.getItem('device.lastPush')) || undefined,
                 lastOpenedAt: client.read(outlet, 'alert-opened') || undefined,
                 printReview: client.records(outlet, 'review-print:').length,
@@ -286,6 +296,19 @@ export function useUpdates(
               Store.setItem('stage.target', target);
               downloading = true;
               Store.setItem('stage.state', 'downloading');
+              const rescue = client.profile?.rescue;
+              if (managed && !manual && rescue?.target === target && rescue) {
+                await NativeModules.HotelPrinter.stageRelease(
+                  'https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot' +
+                    rescue.pilot +
+                    '-' +
+                    rescue.version +
+                    '.apk',
+                  rescue.sha,
+                  rescue.version,
+                );
+                await NativeModules.HotelPrinter.stageRescue(target, rescue.version, rescue.sha);
+              }
               await NativeModules.HotelPrinter.stageRelease(result.url, result.sha256, target);
               Store.setItem('stage.state', 'verified');
               if (managed && !manual && safe()) {

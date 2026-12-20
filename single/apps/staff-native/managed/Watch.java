@@ -29,6 +29,8 @@ public final class Watch extends JobService {
             if(launch!=null && !params.getExtras().getBoolean("retry")){
                 arm(this,version,true);
                 startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }else if(version.equals(getSharedPreferences("rescue",0).getString("armed",null))){
+                startForegroundService(new Intent(this,Install.class).setAction("com.hotelqr.station.RECOVER"));
             }else warn(this);
         }catch(Exception e){warn(this);}
         return false;

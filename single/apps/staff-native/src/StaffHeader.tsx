@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import { usePrinterChecks } from './PrintCentre';
 import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
@@ -334,6 +335,8 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
     blocked: number;
     silent: number;
     unrestricted: boolean;
+    batteryPct: number;
+    powerSave: boolean;
     channelDetail: string;
   }>();
   const stamp = (n: number) => (n ? new Date(n).toLocaleString(formats()) : '—');
@@ -385,6 +388,50 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
               </Text>
               <Text style={s.small}>Test accepted · {stamp(client.read(o, 'test-sent'))}</Text>
               <Text style={s.small}>Test acknowledged · {stamp(client.read(o, 'test-ack'))}</Text>
+              <Text style={s.cap}>
+                {t('Battery')} · {info.batteryPct < 0 ? '—' : info.batteryPct + '%'}{' '}
+                {info.powerSave ? t('Power saving') : ''}
+              </Text>
+              {(client.read(o, 'test-sent') ?? 0) > (client.read(o, 'test-ack') ?? 0) && (
+                <Text accessibilityLiveRegion="polite" style={s.text}>
+                  Waiting for a test tap
+                </Text>
+              )}
+              {(client.read(o, 'activity.alerts') ?? [])
+                .slice(0, 8)
+                .map((e: { at: number; status: string }, i: number) => (
+                  <Text key={i} style={s.small}>
+                    {stamp(e.at)} · {t(e.status)}
+                  </Text>
+                ))}
+              <Button
+                light
+                small
+                title="Report alert issue"
+                onPress={() =>
+                  Alert.alert('Report alert issue', 'Notify the outlet supervisor?', [
+                    { text: 'Cancel' },
+                    {
+                      text: 'Send',
+                      onPress: async () => {
+                        try {
+                          await client.api('/staff/mobile/station/' + o.id, {
+                            type: 'incident',
+                            status: 'open',
+                            note: 'Check staff notification delivery and device settings',
+                            id: randomUUID(),
+                            previous: null,
+                          });
+                          client.event(o, 'alerts', 'Reported');
+                          Alert.alert('Reported');
+                        } catch {
+                          Alert.alert('Unable to send');
+                        }
+                      },
+                    },
+                  ])
+                }
+              />
             </>
           )}
         </View>
@@ -552,6 +599,7 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
                     throw Error('Enable Android notifications first.');
                   await client.api('/staff/mobile/station/' + o.id, { type: 'test' });
                   client.save(o, 'test-sent', Date.now());
+                  client.event(o, 'alerts', 'Accepted by Firebase');
                   Alert.alert(
                     'Accepted by Firebase',
                     'Tap the test notification to acknowledge delivery.',

@@ -142,3 +142,18 @@ export async function savedCopy(file: FileData, timeZone: string, at: number, of
   }
   return dataUrl((await pdf.save()).slice().buffer);
 }
+
+// Match RC31. PDF coordinates start at the bottom, so extending the media box
+// leaves all prices and barcodes at their original physical dimensions.
+export async function rollClearance(uri: string) {
+  const { PDFDocument } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(uri, { updateMetadata: false });
+  let changed = false;
+  for (const page of pdf.getPages()) {
+    const { width, height } = page.getSize();
+    if (width >= 4.2 * 72) continue;
+    page.setSize(width, height + (3 * 72) / 25.4);
+    changed = true;
+  }
+  return changed ? pdf.saveAsBase64({ dataUri: true }) : uri;
+}

@@ -189,6 +189,21 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    if (station && actor?.lockedStation) {
+      const mixed = await this.prisma.order.findMany({
+        where: {
+          outletId,
+          id: { in: tickets.map((t) => t.id) },
+          items: { some: { outletMenuItem: { kitchenStation: { not: station } } } },
+        },
+        select: { id: true },
+      });
+      const shared = new Set(mixed.map((t) => t.id));
+      return tickets.map((ticket) => ({
+        ...this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+        mixedStation: shared.has(ticket.id),
+      }));
+    }
     return tickets.map((ticket) =>
       this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
     );
@@ -999,6 +1014,21 @@ export class StaffService {
     };
   }
 
+  async assertWholeTicket(id: string, actor: StaffUserData) {
+    if (!actor.lockedStation) return;
+    if (!actor.propertyId) throw new ForbiddenException();
+    const ticket = await this.prisma.order.findFirst({
+      where: {
+        id,
+        propertyId: actor.propertyId,
+        outletId: { in: actor.roles.flatMap((r) => (r.outletId ? [r.outletId] : [])) },
+        items: { some: {}, every: { outletMenuItem: { kitchenStation: actor.lockedStation } } },
+      },
+      select: { id: true },
+    });
+    if (!ticket) throw new ForbiddenException('A supervisor must handle mixed station tickets.');
+  }
+
   private kdsStation(actor: StaffUserData, propertyId: string, outletId: string) {
     const assignments = actor.roles.filter(
       (role) => role.propertyId === propertyId && (!role.outletId || role.outletId === outletId),
@@ -1008,9 +1038,13 @@ export class StaffService {
         ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role.role),
       )
     ) {
-      return undefined;
+      return actor.lockedStation;
     }
-    if (assignments.some((role) => role.role === 'bar')) return 'bar';
+    if (
+      (!actor.lockedStation || actor.lockedStation === 'bar') &&
+      assignments.some((role) => role.role === 'bar')
+    )
+      return 'bar';
     throw new ForbiddenException('No preparation-station access for this outlet');
   }
 

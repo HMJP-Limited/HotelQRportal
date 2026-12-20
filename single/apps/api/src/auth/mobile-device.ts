@@ -46,7 +46,8 @@ export async function assertMobileDevice(db: PrismaClient, familyId: string, coo
       where: { id: familyId },
       select: { user: { select: { roleAssignments: true } } },
     });
-    androidProfile(device, root.user.roleAssignments, session.mobileVersion);
+    const profile = androidProfile(device, root.user.roleAssignments, session.mobileVersion);
     checkTerminal(device, root.user.roleAssignments);
+    if (profile?.lockStation && profile.station !== 'all') return profile.station;
   }
 }

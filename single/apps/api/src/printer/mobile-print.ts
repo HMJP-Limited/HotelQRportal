@@ -1,5 +1,5 @@
 import { androidProfile } from '../auth/terminal.js';
-import { registerOutput } from './register.js';
+import { registerOutput, overlapsStation } from './register.js';
 import {
   Body,
   Controller,
@@ -24,6 +24,34 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { listRecords, renderRecord } from '../admin/print-management.js';
 import { automatic, profiles, profile } from './profiles.js';
 
+const basket = z
+  .object({
+    id: z.string().uuid(),
+    lines: z
+      .array(
+        z
+          .object({
+            outletMenuItemId: z.string().uuid(),
+            quantity: z.number().int().min(1).max(99),
+            unitPriceMinor: z.number().int().nonnegative().safe(),
+            selectedModifiers: z
+              .array(
+                z
+                  .object({
+                    groupId: z.string().uuid(),
+                    optionId: z.string().uuid(),
+                    qty: z.number().int().min(1).max(99),
+                  })
+                  .strict(),
+              )
+              .max(40),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
 const recordKind = z.enum(['dispatch', 'room', 'receive', 'transfer', 'count', 'waste']);
 const report = z
   .object({
@@ -80,7 +108,12 @@ export function permittedDocuments(actor: StaffUserData, propertyId: string, out
     kinds.push('folio');
   if (owner || roles.some((r) => r.role === 'property_admin' && !r.outletId))
     kinds.push('receive', 'transfer', 'count', 'waste');
-  return kinds;
+  return kinds.filter(
+    (k) =>
+      !actor.lockedStation ||
+      (k !== 'kot' && k !== 'bot') ||
+      (k === 'bot') === (actor.lockedStation === 'bar'),
+  );
 }
 @Controller('api/v1/staff/mobile/printing/:outletId')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -99,9 +132,172 @@ export class MobilePrintController {
     if (!allowed.length || (kind && !allowed.includes(kind))) throw new ForbiddenException();
     return { ...outlet, allowed };
   }
+  @Get('floor')
+  async floor(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const scope = { propertyId, outletId, isSynthetic: false };
+    const [tables, products] = await Promise.all([
+      this.db.order.groupBy({
+        by: ['tableId'],
+        where: {
+          ...scope,
+          tableId: { not: null },
+          status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] },
+        },
+        _count: true,
+      }),
+      this.db.orderItem.groupBy({
+        by: ['outletMenuItemId'],
+        where: {
+          order: {
+            ...scope,
+            placedAt: { gte: new Date(Date.now() - 7 * 86400000) },
+            status: { in: ['completed', 'delivered', 'collected'] },
+          },
+          status: { notIn: ['cancelled', 'voided'] },
+        },
+        _sum: { quantity: true },
+        orderBy: { _sum: { quantity: 'desc' } },
+        take: 12,
+      }),
+    ]);
+    return {
+      tables: Object.fromEntries(tables.map((t) => [t.tableId, t._count])),
+      popular: products.map((i) => i.outletMenuItemId),
+    };
+  }
+
+  // An immutable, anonymous basket. No guest information, free text or payment instructions.
+  @Post('basket')
+  async offer(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Body(new ZodValidationPipe(basket)) body: z.infer<typeof basket>,
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const ids = [...new Set(body.lines.map((l) => l.outletMenuItemId))];
+    if (
+      (await this.db.outletMenuItem.count({ where: { outletId, id: { in: ids } } })) !== ids.length
+    )
+      throw new ForbiddenException();
+    const id = 'basket-' + body.id;
+    await this.db.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id,
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'basket.offered',
+          targetType: 'outlet',
+          targetId: outletId,
+          after: { lines: body.lines },
+        },
+      ],
+    });
+    const existing = await this.db.auditLog.findFirst({
+      where: {
+        id,
+        actorId: actor.id,
+        propertyId,
+        targetId: outletId,
+        after: { equals: { lines: body.lines } },
+      },
+    });
+    if (!existing) throw new ForbiddenException();
+    return { id: body.id };
+  }
+
+  @Get('basket')
+  async pending(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const rows = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.offered',
+        createdAt: { gt: new Date(Date.now() - 28800000) },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, createdAt: true, after: true, actorId: true },
+    });
+    const claims = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.claimed',
+        id: { in: rows.map((r) => 'claim-' + r.id) },
+      },
+      select: { id: true },
+    });
+    const used = new Set(claims.map((c) => c.id));
+    return rows
+      .filter((r) => !used.has('claim-' + r.id))
+      .map((r) => ({
+        id: r.id.slice(7),
+        at: r.createdAt,
+        mine: r.actorId === actor.id,
+        lines: (r.after as { lines: unknown }).lines,
+      }));
+  }
+
+  @Post('basket/:id')
+  async claim(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const offer = await this.db.auditLog.findFirst({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.offered',
+        id: 'basket-' + id,
+        createdAt: { gt: new Date(Date.now() - 28800000) },
+      },
+    });
+    if (!offer || !actor.familyId) throw new ForbiddenException();
+    const key = 'claim-' + offer.id;
+    const session = createHash('sha256').update(actor.familyId).digest('hex');
+    await this.db.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id: key,
+          propertyId,
+          actorId: actor.id,
+          actorType: 'staff',
+          targetId: outletId,
+          targetType: 'outlet',
+          action: 'basket.claimed',
+          after: { session },
+        },
+      ],
+    });
+    if (
+      !(await this.db.auditLog.findFirst({
+        where: {
+          propertyId,
+          id: key,
+          actorId: actor.id,
+          after: { path: ['session'], equals: session },
+        },
+      }))
+    )
+      throw new ForbiddenException('Already claimed.');
+    return offer.after;
+  }
+
   // Polling only discovers work. /original remains the atomic cross-client reservation.
   @Get('preparation')
-  async preparation(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+  async preparation(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Query('review') review?: string,
+    @Query('cursor', new ZodValidationPipe(z.string().uuid().optional())) cursor?: string,
+  ) {
     const { allowed, propertyId } = await this.authorize(actor, outletId);
     if (!actor.familyId || actor.propertyId !== propertyId) throw new ForbiddenException();
     const session = await this.db.staffRefreshSession.findFirst({
@@ -143,7 +339,11 @@ export class MobilePrintController {
     if ((location?.printRoutes as { enabled?: boolean } | null)?.enabled === false)
       return { blocked: 'disabled', jobs: [] };
     const now = new Date(),
-      from = new Date(now.getTime() - 600000);
+      cutoff = new Date(now.getTime() - 600000),
+      range =
+        review === '1'
+          ? { gte: new Date(now.getTime() - 28800000), lt: cutoff }
+          : { gte: cutoff, lte: now };
     const orders = await this.db.order.findMany({
       where: {
         propertyId,
@@ -151,13 +351,22 @@ export class MobilePrintController {
         isSynthetic: false,
         status: { in: ['placed', 'accepted', 'preparing'] },
         printJob: null,
-        OR: [{ releaseAt: null, placedAt: { gte: from } }, { releaseAt: { gte: from, lte: now } }],
+        OR: [{ releaseAt: null, placedAt: range }, { releaseAt: range }],
       },
       select: {
         id: true,
-        items: { select: { outletMenuItem: { select: { kitchenStation: true } } } },
+        number: true,
+        placedAt: true,
+        items: {
+          select: {
+            status: true,
+            menuItemSnapshot: true,
+            outletMenuItem: { select: { kitchenStation: true } },
+          },
+        },
       },
-      orderBy: { placedAt: 'asc' },
+      orderBy: [{ placedAt: 'asc' }, { id: 'asc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: 300,
     });
     if (!orders.length) return { jobs: [] };
@@ -168,23 +377,41 @@ export class MobilePrintController {
         targetId: { in: orders.map((t) => t.id) },
         targetType: { in: ['kot', 'bot'] },
       },
-      select: { targetId: true, targetType: true },
+      select: { targetId: true, targetType: true, after: true },
     });
-    const used = new Set(issued.map((r) => String(r.targetType) + r.targetId));
+    const used = new Set(
+      issued
+        .filter((r) => overlapsStation(r.after, actor.lockedStation))
+        .map((r) => String(r.targetType) + r.targetId),
+    );
     return {
+      ...(orders.length === 300 ? { cursor: orders[299]!.id } : {}),
       jobs: orders
         .flatMap((o) =>
           routes.flatMap((r) => {
             const kind = r.route === 'bar' ? 'bot' : 'kot';
             return !used.has(kind + o.id) &&
-              o.items.some(
-                (item) => (item.outletMenuItem.kitchenStation === 'bar') === (kind === 'bot'),
-              )
-              ? [{ id: o.id, kind }]
+              o.items.some((item) => {
+                const station =
+                  (item.menuItemSnapshot as { kitchenStation?: string } | null)?.kitchenStation ??
+                  item.outletMenuItem.kitchenStation;
+                return (
+                  !['voided', 'cancelled'].includes(item.status) &&
+                  (!actor.lockedStation || actor.lockedStation === station) &&
+                  (station === 'bar') === (kind === 'bot')
+                );
+              })
+              ? [
+                  {
+                    id: o.id,
+                    kind,
+                    ...(review === '1' ? { number: o.number, placedAt: o.placedAt } : {}),
+                  },
+                ]
               : [];
           }),
         )
-        .slice(0, 20),
+        .slice(0, review === '1' ? 600 : 20),
     };
   }
 
@@ -293,6 +520,7 @@ export class MobilePrintController {
       input.kind,
       input.source ?? 'mobile',
       input.marked,
+      actor.lockedStation,
     );
   }
 
@@ -445,6 +673,9 @@ export class MobilePrintController {
           after: {
             outletId,
             source: 'mobile',
+            ...(actor.lockedStation && ['kot', 'bot'].includes(input.kind)
+              ? { station: actor.lockedStation }
+              : {}),
             outcome: input.outcome,
             route: input.route,
             reprint: !!input.reason,

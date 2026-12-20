@@ -279,6 +279,7 @@ export class AssistedOrderController {
         kind,
         query.output ?? 'desktop',
         marked,
+        actor.lockedStation,
       );
       if (reservation.repeat && !marked) {
         marked = true;

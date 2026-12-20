@@ -153,3 +153,18 @@ export function routeLabel(ticket: {
     .filter(Boolean)
     .join(' · ');
 }
+
+export function restoreTransfer(items: any[], lines: ReturnType<typeof buildLine>['entry'][]) {
+  const cart = [];
+  for (const l of lines) {
+    const item = items.find((i) => i.id === l.outletMenuItemId);
+    if (!item || item.available === false || item.allergenTags?.length || l.notes) return;
+    const counts = Object.fromEntries(l.selectedModifiers.map((m) => [m.optionId, m.qty]));
+    const next = buildLine(item, counts, l.quantity, '');
+    if (next.entry.selectedModifiers.length !== l.selectedModifiers.length) return;
+    const checked = repeatLine(item, { ...next, entry: l });
+    if (!checked) return;
+    cart.push(next);
+  }
+  return cart.length ? cart : undefined;
+}

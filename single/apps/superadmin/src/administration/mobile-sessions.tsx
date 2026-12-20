@@ -418,6 +418,8 @@ type Terminal = {
   idleLock?: boolean;
   shiftHours?: number;
   station?: string;
+  rescue?: { target: string; version: string; pilot: number; sha: string };
+  lockStation?: boolean;
   channel?: string;
 };
 function TerminalForm({
@@ -459,6 +461,8 @@ function TerminalForm({
                   outletId: data.outletId,
                   start: data.start,
                   station: data.station,
+                  lockStation: data.lockStation,
+                  rescue: data.rescue,
                   cash: data.cash,
                   kiosk: !!data.kiosk,
                   operations: data.operations,
@@ -537,7 +541,13 @@ function TerminalForm({
           Kitchen display station
           <select
             value={draft.station ?? 'all'}
-            onChange={(e) => set({ ...draft, station: e.target.value })}
+            onChange={(e) =>
+              set({
+                ...draft,
+                station: e.target.value,
+                lockStation: e.target.value === 'all' ? false : draft.lockStation,
+              })
+            }
           >
             {Object.entries({
               all: 'All stations',
@@ -558,6 +568,23 @@ function TerminalForm({
             <label>
               <input
                 type="checkbox"
+                checked={!!draft.lockStation}
+                disabled={
+                  !draft.lockStation &&
+                  (!draft.outletId || !draft.station || draft.station === 'all')
+                }
+                onChange={(e) => set({ ...draft, lockStation: e.target.checked })}
+              />{' '}
+              Lock preparation to this station · Pilot 24
+              <small>
+                Select an outlet and one station. Use only its matching kitchen or bar route. Each
+                station receives its own ticket. A supervisor handles whole orders shared across
+                stations.
+              </small>
+            </label>
+            <label>
+              <input
+                type="checkbox"
                 checked={!!draft.kiosk}
                 onChange={(e) => set({ ...draft, kiosk: e.target.checked })}
               />
@@ -565,8 +592,64 @@ function TerminalForm({
             </label>
             <small>
               Requires Pilot 13 or later. Staff must approve pinning unless managed by the hotel.
-              Station is a starting filter.
+              The starting station is a filter unless locked.
             </small>
+            <fieldset style={{ minWidth: 0, gridColumn: '1/-1' }}>
+              <legend>Forward recovery · HotelQR Station 1.2</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!draft.rescue}
+                  onChange={(e) =>
+                    set({
+                      ...draft,
+                      rescue: e.target.checked
+                        ? { target: '', version: '', pilot: 25, sha: '' }
+                        : undefined,
+                    })
+                  }
+                />{' '}
+                Pre-stage a replacement for a managed update
+              </label>
+              {draft.rescue && (
+                <>
+                  <small>
+                    Use only a tested higher build in Staff downloads. If the target fails two
+                    startup checks, Station attempts the replacement once. This does not downgrade
+                    or erase data.
+                  </small>
+                  {(['target', 'version', 'pilot', 'sha'] as const).map((k) => (
+                    <label key={k}>
+                      {
+                        {
+                          target: 'Update being protected (x.y.z)',
+                          version: 'Replacement version (x.y.z)',
+                          pilot: 'Replacement pilot number',
+                          sha: 'Replacement SHA-256',
+                        }[k]
+                      }
+                      <input
+                        required
+                        type={k === 'pilot' ? 'number' : 'text'}
+                        value={draft.rescue![k]}
+                        onChange={(e) =>
+                          set({
+                            ...draft,
+                            rescue: {
+                              ...draft.rescue!,
+                              [k]:
+                                k === 'pilot'
+                                  ? Number(e.target.value)
+                                  : e.target.value.trim().toLowerCase(),
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
+            </fieldset>
             <fieldset style={{ minWidth: 0, gridColumn: '1/-1' }}>
               <legend>Android workspace and queue limits</legend>
               <label>
@@ -774,10 +857,11 @@ function TerminalForm({
                         disabled={!row.silent}
                         onChange={(e) => change({ prep: e.target.checked })}
                       />
-                      Automatic preparation tickets on Pilot 23. Confirm test tickets on each
-                      printer every eight hours. Only new or released orders from the last ten
-                      minutes qualify. Keep Kitchen open and the device unlocked. Uses the hotel’s
-                      automatic rules and stops when a server printer gateway is configured.
+                      Automatic preparation tickets on Pilot 24 while Staff is active and unlocked.
+                      Confirm test tickets on each printer every eight hours. Only new or released
+                      orders from the last ten minutes qualify. Keep Kitchen open and the device
+                      unlocked. Uses the hotel’s automatic rules and stops when a server printer
+                      gateway is configured.
                     </label>
                   )}
                   <label>

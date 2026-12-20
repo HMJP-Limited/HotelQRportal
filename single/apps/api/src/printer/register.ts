@@ -10,7 +10,10 @@ export async function registerOutput(
   kind: string,
   source: OutputSource,
   marked = false,
+  station?: string,
 ) {
+  const prep = kind === 'kot' || kind === 'bot';
+  if (!prep) station = undefined;
   const id = createHash('sha256')
     .update(JSON.stringify(['print-original-v1', propertyId, outletId, order.id, kind]))
     .digest('hex');
@@ -20,8 +23,32 @@ export async function registerOutput(
     propertyId,
     targetType: kind,
     targetId: order.id,
-    after: { outletId, source, number: order.number },
+    after: { outletId, source, number: order.number, ...(station ? { station } : {}) },
   };
+  // Serialize combined web/desktop tickets with split Android originals across processes.
+  if (prep && !marked && db.$transaction) {
+    return db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const existing = await tx.auditLog.findMany({
+        where: {
+          propertyId,
+          targetType: kind,
+          targetId: { in: [order.id, order.number] },
+          action: { in: ['document.original_reserved', 'document.submitted'] },
+        },
+        select: { after: true },
+      });
+      const repeat = existing.some((r) => overlapsStation(r.after, station));
+      await tx.auditLog.create({
+        data: {
+          ...metadata,
+          id: repeat ? randomUUID() : station ? id + '-' + station : id,
+          action: repeat ? 'document.repeat_detected' : 'document.original_reserved',
+        },
+      });
+      return { repeat };
+    });
+  }
   if (!marked) {
     const prior = await db.auditLog.findFirst({
       where: {
@@ -48,6 +75,11 @@ export async function registerOutput(
     },
   });
   return { repeat: true };
+}
+
+export function overlapsStation(after: unknown, station?: string) {
+  const prior = (after as { station?: string } | null)?.station;
+  return !station || !prior || prior === station;
 }
 
 // Secondary documents are mutable. A new balance is a new issue, an identical

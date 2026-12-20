@@ -559,6 +559,7 @@ export class OrderService {
       true,
       kind,
       reprint,
+      actor.lockedStation,
     );
   }
 
@@ -569,6 +570,7 @@ export class OrderService {
     chooseBillOrReceipt = false,
     requested?: OrderDocument,
     reprint = false,
+    lockedStation?: string,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
     const { order, settlements, staffName } = await this.prisma.$transaction(
@@ -644,6 +646,9 @@ export class OrderService {
       order.items = order.items.filter(
         (item) =>
           !['cancelled', 'voided'].includes(item.status) &&
+          (!lockedStation ||
+            (objectRecord(item.menuItemSnapshot).kitchenStation ??
+              item.outletMenuItem.kitchenStation) === lockedStation) &&
           ((objectRecord(item.menuItemSnapshot).kitchenStation ??
             item.outletMenuItem.kitchenStation) ===
             'bar') ===

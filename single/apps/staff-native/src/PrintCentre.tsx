@@ -132,6 +132,8 @@ function routesFor(access: ReturnType<typeof useWork>['access']) {
   return routes;
 }
 type Probe = {
+  feed?: number;
+  backupFeed?: number;
   density?: number;
   backupDensity?: number;
   cut?: boolean;
@@ -228,16 +230,17 @@ function Calibration({
   const max = check.status.includes('76 mm') ? 512 : check.status.includes('80 mm') ? 576 : 384;
   const current = backup ? check.backupDots : Number(check.status.match(/(\d+) dots/)?.[1]);
   const [expanded, toggle] = useState(false),
+    [feed, setFeed] = useState(String((backup ? check.backupFeed : check.feed) ?? 3)),
     [dots, size] = useState(String(current || max)),
     [weight, tone] = useState(String((backup ? check.backupDensity : check.density) ?? 165)),
     [cut, setCut] = useState((backup ? check.backupCut : check.cut) === false ? 'no' : 'yes'),
     [verified, set] = useState(''),
     [note, say] = useState('');
-  const key = [dots, weight, cut].join('.');
+  const key = [dots, weight, cut, feed].join('.');
   const test = async () => {
     set('');
     say('Testing…');
-    const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes');
+    const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes', +feed);
     set(key + '|' + target);
     say(
       backup
@@ -281,6 +284,12 @@ function Calibration({
               195: 'Darker',
             }}
           />
+          <Text style={s.cap}>Feed lines</Text>
+          <Tabs
+            value={feed}
+            set={setFeed}
+            items={Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)]))}
+          />
           <Tabs value={cut} set={setCut} items={{ yes: 'Feed & cut', no: 'Feed only' }} />
           <Text style={s.small}>
             2 · Print a test on every configured printer using these settings.
@@ -299,6 +308,7 @@ function Calibration({
                   +dots,
                   +weight,
                   cut === 'yes',
+                  +feed,
                 );
                 set('');
                 say('Calibration saved for this route.');

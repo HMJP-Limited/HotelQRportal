@@ -45,13 +45,22 @@ public final class Install extends Service {
     private void install(Intent intent)throws Exception{
         DevicePolicyManager policy=getSystemService(DevicePolicyManager.class);
         PackageManager pm=getPackageManager();
+        android.content.SharedPreferences backup=getSharedPreferences("rescue",0);
+        boolean recover="com.hotelqr.station.RECOVER".equals(intent.getAction());
+        File stored=new File(getFilesDir(),"rescue.apk");
+        if(recover){
+            String installed=pm.getPackageInfo(APP,0).versionName;
+            if(!installed.equals(backup.getString("armed",null)) || !installed.equals(backup.getString("for",null)))throw new SecurityException();
+            intent.putExtra("target",backup.getString("target",null)).putExtra("sha",backup.getString("sha",null));
+            if(!backup.edit().clear().commit())throw new IOException();
+        }
         if(!policy.isDeviceOwnerApp(getPackageName()) ||
             pm.checkSignatures(APP,getPackageName())!=PackageManager.SIGNATURE_MATCH ||
-            !"media".equals(intent.getData().getAuthority()))throw new SecurityException();
+            (!recover && !"media".equals(intent.getData().getAuthority())))throw new SecurityException();
         File temp=File.createTempFile("approved",".apk",getCacheDir());
         try{
             MessageDigest hash=MessageDigest.getInstance("SHA-256");
-            try(InputStream in=getContentResolver().openInputStream(intent.getData());
+            try(InputStream in=recover?new FileInputStream(stored):getContentResolver().openInputStream(intent.getData());
                 FileOutputStream out=new FileOutputStream(temp)){
                 byte[] buffer=new byte[65536];
                 int n; long length=0;
@@ -68,6 +77,16 @@ public final class Install extends Service {
                 next.getLongVersionCode()<=current.getLongVersionCode() ||
                 !Arrays.equals(next.signingInfo.getApkContentsSigners(),current.signingInfo.getApkContentsSigners()))
                 throw new SecurityException();
+            String protect=intent.getStringExtra("rescueFor");
+            if(protect!=null){
+                if(!temp.renameTo(stored))throw new IOException();
+                if(!backup.edit().clear().putString("for",protect).putString("sha",digest).putString("target",next.versionName).putLong("build",next.getLongVersionCode()).commit())throw new IOException();
+                ((ResultReceiver)intent.getParcelableExtra("ready")).send(2,null);
+                return;
+            }
+            boolean paired=next.versionName.equals(backup.getString("for",null));
+            if(paired && next.getLongVersionCode()>=backup.getLong("build",0))throw new SecurityException();
+            if(!paired){backup.edit().clear().commit();stored.delete();}
             PackageInstaller installer=pm.getPackageInstaller();
             PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(APP);
@@ -95,6 +114,7 @@ public final class Install extends Service {
                     if(!answer.await(15,TimeUnit.SECONDS) || !allowed.get())throw new IOException();
                 }
                 Intent result=new Intent(this,Result.class).putExtra("version",next.versionName);
+                if(paired && !backup.edit().putString("armed",next.versionName).commit())throw new IOException();
                 session.commit(PendingIntent.getBroadcast(this,id,result,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE).getIntentSender());
             }catch(Exception e){installer.abandonSession(id);throw e;}
         }finally{temp.delete();}

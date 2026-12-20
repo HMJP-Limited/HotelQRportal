@@ -239,6 +239,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       putBoolean("verified",qualified(p,false))
       putBoolean("backupVerified",qualified(p,true))
       putInt("density",p.getInt("weight",165))
+      putInt("feed",p.getInt("primaryFeed",p.getInt("feed",3)))
+      putInt("backupFeed",p.getInt("secondaryFeed",p.getInt("feed",3)))
       putInt("backupDensity",p.getInt("secondaryweight",165))
       putBoolean("cut",p.getBoolean("cut",true))
       putBoolean("backupCut",p.getBoolean("secondarycut",true))
@@ -374,14 +376,17 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     receiver.send(if(approve)1 else 0,null)
     promise.resolve(true)
   }
-  @ReactMethod fun handoff(target:String,sha:String,promise:Promise){
+  @ReactMethod fun handoff(target:String,sha:String,promise:Promise)=sendPackage(target,sha,null,promise)
+  @ReactMethod fun stageRescue(forVersion:String,target:String,sha:String,promise:Promise)=sendPackage(target,sha,forVersion,promise)
+  private fun sendPackage(target:String,sha:String,forVersion:String?,promise:Promise){
     try{
       check(managed())
       val cache=ctx.getSharedPreferences("maintenance",Context.MODE_PRIVATE)
       check(cache.getString("release",null)==target+sha)
       val uri=Uri.parse(requireNotNull(cache.getString("uri",null)))
       check(uri.authority=="media")
-      val launch=Intent("com.hotelqr.station.UPDATE").setClassName(manager,manager+".Install")
+      if(forVersion!=null)check(ctx.packageManager.getPackageInfo(manager,0).longVersionCode>=3)
+      val launch=Intent("com.hotelqr.station.UPDATE").putExtra("rescueFor",forVersion).setClassName(manager,manager+".Install")
           .setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           .putExtra("target",target).putExtra("sha",sha)
       val handler=android.os.Handler(android.os.Looper.getMainLooper())
@@ -389,6 +394,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       val ready=object:android.os.ResultReceiver(handler){
         override fun onReceiveResult(code:Int,data:Bundle?){
           if(!done.compareAndSet(false,true))return
+          if(forVersion!=null && code==2){
+            runCatching{ctx.contentResolver.delete(uri,null,null)}
+            promise.resolve(true)
+            return
+          }
           val confirm=data?.getParcelable<android.os.ResultReceiver>("confirm")
           if(code!=1 || confirm==null){promise.reject("INSTALL","Station not ready");return}
           val id=java.util.UUID.randomUUID().toString()
@@ -547,26 +557,26 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
 
   }
-  private fun profileKey(p:android.content.SharedPreferences,backup:Boolean,dots:Int,weight:Int,cut:Boolean):String =
+  private fun profileKey(p:android.content.SharedPreferences,backup:Boolean,dots:Int,weight:Int,cut:Boolean,feed:Int):String =
     listOf(p.getString("policy",""),p.getString(if(backup)"backup" else "address",""),p.getInt("width",384),
-      p.getBoolean("xp80",false),p.getInt("feed",3),dots,weight,cut).joinToString("|")
+      p.getBoolean("xp80",false),feed,dots,weight,cut,"24").joinToString("|")
   private fun qualified(p:android.content.SharedPreferences,backup:Boolean):Boolean{
     val k=if(backup)"secondary" else ""
-    val key=profileKey(p,backup,p.getInt(k+"dots",p.getInt("width",384)),p.getInt(k+"weight",165),p.getBoolean(k+"cut",true))
+    val key=profileKey(p,backup,p.getInt(k+"dots",p.getInt("width",384)),p.getInt(k+"weight",165),p.getBoolean(k+"cut",true),p.getInt(if(backup)"secondaryFeed" else "primaryFeed",p.getInt("feed",3)))
     return p.getString(k+"approved","")==key && System.currentTimeMillis()-p.getLong(k+"checked",0) in 0L..28799999L
   }
-  @ReactMethod fun calibrate(role:String,standby:Boolean,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+  @ReactMethod fun calibrate(role:String,standby:Boolean,dots:Int,weight:Int,cut:Boolean,feed:Int,promise:Promise){
     val p=profile(role)
     val width=p.getInt("width",384)
     val target=p.getString(if(standby)"backup" else "address","").orEmpty()
-    if(target.isEmpty() || dots !in 320..width || dots%8!=0 || weight !in 110..210){
+    if(target.isEmpty() || dots !in 320..width || dots%8!=0 || weight !in 110..210 || feed !in 1..10){
       promise.reject("CALIBRATION","Check printer and roll width");return
     }
-    val sample=profileKey(p,standby,dots,weight,cut)
+    val sample=profileKey(p,standby,dots,weight,cut,feed)
     worker.execute{
       try{
         connect(target){send->
-          send(("\u001b@HotelQR calibration\n"+role.substringBefore('|')+" "+(if(standby)"backup" else "primary")+"\n"+dots+" dots / "+weight+"\n").toByteArray())
+          send(("\u001b@\u001bJ\u0018HotelQR calibration\n"+role.substringBefore('|')+" "+(if(standby)"backup" else "primary")+"\n"+dots+" dots / "+weight+"\n").toByteArray())
           val cols=dots/8
           val guide=ByteArray(8+cols*72)
           byteArrayOf(29,118,48,0,cols.toByte(),0,72,0).copyInto(guide)
@@ -574,26 +584,26 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             val on=y<2||y>69||x==0||x==cols-1||(y<22 && x%5==0)||(y in 26..64 && 255*x/cols<weight)
             if(on)guide[8+y*cols+x]=(-1).toByte()
           }
-          send(guide);send("\nBoth edges visible?\n\n\n".toByteArray())
+          send(guide);send("\nBoth edges visible?".toByteArray());send(ByteArray(feed){10})
           if(cut)send(byteArrayOf(29,86,65,3))
         }
-        check(sample==profileKey(p,standby,dots,weight,cut))
+        check(sample==profileKey(p,standby,dots,weight,cut,feed))
         val k=if(standby)"secondary" else ""
         p.edit().putString(k+"sample",sample).putLong(k+"tested",System.currentTimeMillis()).apply()
         promise.resolve(target)
       }catch(e:Exception){promise.reject("TEST_FAILED","Test failed. Check paper and route.")}
     }
   }
-  @ReactMethod fun applyCalibration(role:String,standby:Boolean,target:String,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+  @ReactMethod fun applyCalibration(role:String,standby:Boolean,target:String,dots:Int,weight:Int,cut:Boolean,feed:Int,promise:Promise){
     val p=profile(role)
     val k=if(standby)"secondary" else ""
-    val sample=profileKey(p,standby,dots,weight,cut)
+    val sample=profileKey(p,standby,dots,weight,cut,feed)
     if(target.isBlank() || target!=p.getString(if(standby)"backup" else "address","") ||
        p.getString(k+"sample","")!=sample || System.currentTimeMillis()-p.getLong(k+"tested",0) !in 0L..600000L){
       promise.reject("CHANGED","Test the selected printer again.");return
     }
     p.edit().putInt(k+"dots",dots).putInt(k+"weight",weight).putBoolean(k+"cut",cut)
-      .remove(k+"sample").putString(k+"approved",sample).putLong(k+"checked",System.currentTimeMillis()).apply()
+      .putInt(if(standby)"secondaryFeed" else "primaryFeed",feed).remove(k+"sample").putString(k+"approved",sample).putLong(k+"checked",System.currentTimeMillis()).apply()
     promise.resolve(true)
   }
   @ReactMethod fun settings() = settingsFor("receipt")
@@ -1119,7 +1129,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
               require(w in 320..width && w%8==0)
               started=true
               write(byteArrayOf(27,64))
-              if(prefs.getBoolean("xp80",false)) write(byteArrayOf(27,74,24))
+              write(byteArrayOf(27,74,24)) // 3 mm leading clearance at 203 dpi
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
                 require(h<=240000)
@@ -1146,7 +1156,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                     write(bytes)
                   }}finally{bmp.recycle()}
               }
-              write(ByteArray(prefs.getInt("feed",if(cut)3 else 4)){10} + if(cut)byteArrayOf(29,86,65,3) else byteArrayOf())
+              write(ByteArray(prefs.getInt(if(second)"secondaryFeed" else "primaryFeed",prefs.getInt("feed",3))){10} + if(cut)byteArrayOf(29,86,65,3) else byteArrayOf())
             }
             try { connect(address){transmit(false,it)} } catch(e:Exception) {
               if(started || backup.isEmpty() || !qualified(prefs,true)) throw e

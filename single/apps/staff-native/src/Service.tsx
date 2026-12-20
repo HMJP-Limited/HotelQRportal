@@ -283,13 +283,14 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
       {kitchen ? (
         <>
           <View style={s.row}>
-            {full && t.status === 'placed' && (
+            {t.mixedStation && <Text style={s.small}>Supervisor handles whole ticket</Text>}
+            {full && !t.mixedStation && t.status === 'placed' && (
               <>
                 <Action queued={queued} title="Accept" path={root + '/accept'} />
                 <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
               </>
             )}
-            {full && ['accepted', 'preparing'].includes(t.status) && (
+            {full && !t.mixedStation && ['accepted', 'preparing'].includes(t.status) && (
               <Action
                 queued={queued}
                 title={t.status === 'accepted' ? 'Start preparation' : 'Mark ready'}
@@ -365,42 +366,22 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     </View>
   );
 }
-export function Service({ kitchen }: { kitchen: boolean }) {
-  const { t } = useLanguage();
-  const [expanded, expand] = useState(false);
-  const wide = useWindowDimensions().width >= 880;
-  const [board, layout] = useState(true);
-  const {
-      o,
-      access: { has },
-      initialValue,
-      online,
-      client,
-    } = useWork(),
-    base = '/staff/outlet/' + o.id;
-  const [tab, set] = useState('all'),
-    [q, search] = useState(initialValue ?? ''),
-    [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
-    [focus, show] = useState('all'),
-    [order, sort] = useState(kitchen ? 'old' : 'route');
-  const [owner, own] = useState('all');
-  const requests = tab === 'requests';
-  const [requestFilter, chooseRequest] = useState('all');
-  const { data, status } = useFeed(
-    requests
-      ? '/staff/service-requests?outletId=' + o.id
-      : base + (kitchen ? '/kds' : '/ready-queue'),
-    15000,
-  );
+export function usePreparation(
+  client: import('./client').Client,
+  o: import('./policy').Outlet,
+  online: boolean,
+  permitted: boolean,
+) {
   const [prep, setPrep] = useState('');
   const enabled =
-    kitchen &&
+    permitted &&
     online &&
     client.profile?.routes.some(
       (r) => r.outletId === o.id && r.prep && r.silent && r.route !== 'receipt',
     );
   React.useEffect(() => {
     if (!enabled) return;
+    let cursor = '';
     let stopped = false,
       running = false;
     const active = () =>
@@ -413,12 +394,16 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       if (running || !active()) return;
       running = true;
       try {
-        const response = await client.api('/staff/mobile/printing/' + o.id + '/preparation');
+        const response = await client.api(
+          '/staff/mobile/printing/' + o.id + '/preparation' + (cursor ? '?cursor=' + cursor : ''),
+        );
+        cursor = response.cursor || '';
         if (!active()) return;
         if (response.blocked) {
           setPrep(response.blocked === 'gateway' ? 'Server gateway active' : 'Printing paused');
           return;
         }
+        if (response.jobs.length >= 20) cursor = '';
         let problem = false;
         for (const job of response.jobs) {
           if (!active()) break;
@@ -448,6 +433,49 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       clearInterval(timer);
     };
   }, [enabled, o.id, client]);
+
+  return enabled ? prep : '';
+}
+export function Service({ kitchen }: { kitchen: boolean }) {
+  const { t } = useLanguage();
+  const [expanded, expand] = useState(false);
+  const wide = useWindowDimensions().width >= 880;
+  const [board, layout] = useState(true);
+  const {
+      o,
+      access: { has },
+      initialValue,
+      online,
+      client,
+    } = useWork(),
+    base = '/staff/outlet/' + o.id;
+  const [tab, set] = useState('all'),
+    [q, search] = useState(initialValue ?? ''),
+    [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
+    [focus, show] = useState('all'),
+    [order, sort] = useState(kitchen ? 'old' : 'route');
+  const [owner, own] = useState('all');
+  const requests = tab === 'requests';
+  const [requestFilter, chooseRequest] = useState('all');
+  const { data, status } = useFeed(
+    requests
+      ? '/staff/service-requests?outletId=' + o.id
+      : base + (kitchen ? '/kds' : '/ready-queue'),
+    15000,
+  );
+  const enabled =
+    kitchen && client.profile?.routes.some((r) => r.outletId === o.id && r.prep && r.silent);
+  const [review, setReview] = useState(false);
+  const [after, setAfter] = useState('');
+  const missed = useFeed(
+    enabled && review && online
+      ? '/staff/mobile/printing/' +
+          o.id +
+          '/preparation?review=1' +
+          (after ? '&cursor=' + after : '')
+      : '',
+    30000,
+  );
   const pending = client.records(o, kitchen ? 'kds:' : 'delivery:');
   const results = (data || [])
     .map((t: any) =>
@@ -499,7 +527,66 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       header={
         <>
           {enabled && (
-            <Text style={s.small}>{client.read(o, 'print-paused') ? 'Printing paused' : prep}</Text>
+            <View style={s.card}>
+              <Text style={s.small}>
+                {client.read(o, 'print-paused') ? 'Printing paused' : client.preparation}
+              </Text>
+              <Button
+                small
+                light
+                disabled={!online}
+                title={review ? 'Close recovery' : 'Review missed tickets'}
+                onPress={() => {
+                  setReview(!review);
+                  setAfter('');
+                }}
+              />
+              {review && (
+                <>
+                  {missed.status}
+                  <Text style={s.small}>
+                    Unissued tickets from 10 minutes to 8 hours ago. Check the paper first.
+                  </Text>
+                  {missed.data?.jobs?.map((job: any) => (
+                    <Button
+                      key={job.id + job.kind}
+                      title={
+                        job.number +
+                        ' · ' +
+                        job.kind.toUpperCase() +
+                        ' · ' +
+                        new Date(job.placedAt).toLocaleTimeString(formats())
+                      }
+                      light
+                      onPress={() =>
+                        Alert.alert('Print missed ticket?', job.number, [
+                          { text: 'Cancel' },
+                          {
+                            text: 'Print',
+                            onPress: () => {
+                              void client
+                                .print(o, () =>
+                                  client.issue(o, job.id, job.kind, 'print', { prep: true }),
+                                )
+                                .then(() => setReview(false))
+                                .catch(() => Alert.alert('Check print history'));
+                            },
+                          },
+                        ])
+                      }
+                    />
+                  ))}
+                  {missed.data?.jobs?.length === 0 && (
+                    <Text style={s.text}>
+                      {missed.data.blocked ? 'Printing paused' : 'No missed tickets'}
+                    </Text>
+                  )}
+                  {!!missed.data?.cursor && (
+                    <Button small title="Next" onPress={() => setAfter(missed.data.cursor)} />
+                  )}
+                </>
+              )}
+            </View>
           )}
           {!requests && (
             <View style={s.row}>
@@ -608,7 +695,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                     light
                     title="Reset filters"
                     onPress={() => {
-                      choose('all');
+                      choose(client.profile?.lockStation ? client.profile.station! : 'all');
                       show('all');
                       sort(kitchen ? 'old' : 'route');
                     }}
@@ -650,7 +737,10 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                     />
                   </>
                 )}
-                {kitchen && (
+                {kitchen && client.profile?.lockStation && (
+                  <Text style={s.cap}>{pretty(station)}</Text>
+                )}
+                {kitchen && !client.profile?.lockStation && (
                   <Choice
                     label="Station"
                     value={station}

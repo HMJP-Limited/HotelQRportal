@@ -28,7 +28,7 @@ if [[ -n "${staff:-}" ]]; then
   aapt dump badging "$staff" | grep "^package: name='com.hotelqr.staffnative' "
   aapt dump permissions "$staff" | grep -F "com.hotelqr.station.MAINTAIN"
   cd "$out"
-  name=HotelQR-Station-1.1.0.apk
+  name=HotelQR-Station-1.2.0.apk
   apksigner sign --ks "$STAFF_KEYSTORE" --ks-key-alias "$STAFF_KEY_ALIAS" \
     --ks-pass env:STAFF_STORE_PASSWORD --key-pass env:STAFF_KEY_PASSWORD \
     --out "$name" managed.apk

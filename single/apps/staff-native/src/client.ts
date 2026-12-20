@@ -112,6 +112,11 @@ function open() {
 }
 let store: SQLite.SQLiteDatabase;
 export class Client {
+  preparation = '';
+  static checkStorage() {
+    store ??= open();
+    store.getFirstSync('SELECT 1 FROM jobs LIMIT 1');
+  }
   private token: string;
   user: User;
   outlets: Outlet[] = [];
@@ -120,6 +125,8 @@ export class Client {
     outletId: string;
     start: string;
     station?: string;
+    rescue?: { target: string; version: string; pilot: number; sha: string };
+    lockStation?: boolean;
     cash: boolean;
     kiosk: boolean;
     operations?: {
@@ -173,13 +180,17 @@ export class Client {
     const roles = scope(this.user, o).roles.map((r) => [r.role, r.outletId, r.propertyId]);
     return this.queues.get(JSON.stringify([o.id, roles, tick]), path, (url) => this.api(url));
   }
+  assignmentKey(o: Outlet) {
+    const scope = accessKey(this.user, o);
+    return this.profile?.lockStation ? scope + '#' + this.profile.station : scope;
+  }
   cached(o: Outlet, path: string) {
     if (this.closed || Date.now() >= this.deadline) return;
     const kind = cacheKind(this.user, o, path);
     if (!kind) return;
     const entry = this.read(o, 'feed:' + kind);
     if (
-      entry?.key !== accessKey(this.user, o) ||
+      entry?.key !== this.assignmentKey(o) ||
       Date.now() - entry.at > (kind === 'menu' ? 8 * 3600000 : 1800000)
     )
       return;
@@ -187,7 +198,7 @@ export class Client {
   }
   hotelZone(o: Outlet): string {
     const cached = this.read(o, 'hotel-zone');
-    return cached?.key === accessKey(this.user, o) && Date.now() - cached.at < 8 * 3600000
+    return cached?.key === this.assignmentKey(o) && Date.now() - cached.at < 8 * 3600000
       ? cached.zone
       : '';
   }
@@ -196,7 +207,7 @@ export class Client {
       const o = this.outlets.find((v) => path === '/staff/mobile/activity/' + v.id);
       if (o && result?.zone)
         this.save(o, 'hotel-zone', {
-          key: accessKey(this.user, o),
+          key: this.assignmentKey(o),
           zone: result.zone,
           at: Date.now(),
         });
@@ -205,7 +216,7 @@ export class Client {
     for (const o of this.outlets) {
       const kind = cacheKind(this.user, o, path);
       if (!kind) continue;
-      this.save(o, 'feed:' + kind, { at: Date.now(), key: accessKey(this.user, o), data: result });
+      this.save(o, 'feed:' + kind, { at: Date.now(), key: this.assignmentKey(o), data: result });
       break;
     }
   }
@@ -452,14 +463,17 @@ export class Client {
     )
       throw Error('Check collection first in the payment queue.');
     if (!previous) this.save(o, key, intent);
+    this.event(o, 'payment', previous ? 'Retry original request' : 'Request started');
     this.onChange();
     try {
       const result = await this.api(path, intent.payload, method, false, intent.id);
       if (result?.checkoutUrl?.startsWith('https://'))
         this.save(o, 'checkout:' + path, { url: result.checkoutUrl, title });
       this.save(o, key);
+      this.event(o, 'payment', 'Server responded');
       return result;
     } catch (e) {
+      this.event(o, 'payment', 'Review original');
       if (!previous && e instanceof Failure && [400, 403, 404, 422].includes(e.status))
         this.save(o, key);
       throw e;
@@ -476,6 +490,7 @@ export class Client {
       [{ number, status, at: Date.now() }, ...(this.read(o, 'pos-log') ?? [])].slice(0, 20),
     );
     this.save(o, ref);
+    this.event(o, 'payment', 'Terminal response');
     this.save(o, 'recovery:' + ref);
     this.onChange();
     return true;
@@ -752,7 +767,7 @@ export class Client {
       "SELECT ref,created FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 AND json_extract(payload,'$.key')=? ORDER BY created DESC",
       this.user.id,
       o.id,
-      accessKey(this.user, o),
+      this.assignmentKey(o),
     );
   }
   cachedPdf(o: Outlet, path: string) {
@@ -764,7 +779,7 @@ export class Client {
       return;
     const row = this.read(o, 'pdf:' + path);
     if (
-      row?.key === accessKey(this.user, o) &&
+      row?.key === this.assignmentKey(o) &&
       this.cachePolicy(o).limit > 0 &&
       Date.now() - row.at < this.cachePolicy(o).hours * 3600000
     )
@@ -908,7 +923,7 @@ export class Client {
         !v ||
         original.at !== v.at ||
         original.attempts !== v.attempts ||
-        v.key !== accessKey(this.user, o) ||
+        v.key !== this.assignmentKey(o) ||
         !kinds(scope(this.user, o)).includes(v.kind)
       )
         throw Error('Refresh the queue and check your outlet.');
@@ -935,7 +950,7 @@ export class Client {
         value.problem ||
         Date.now() - Math.min(created, value.at) > this.operations.printMinutes * 60000 ||
         (value.attempts ?? 0) >= this.operations.attempts ||
-        value.key !== accessKey(this.user, o) ||
+        value.key !== this.assignmentKey(o) ||
         value.next > Date.now()
       )
         continue;
@@ -986,7 +1001,7 @@ export class Client {
       kind: blob.orderKind,
       orderId: blob.orderId,
       at: Date.now(),
-      key: accessKey(this.user, o),
+      key: this.assignmentKey(o),
     };
     if (
       !this.closed &&
@@ -1023,7 +1038,7 @@ export class Client {
     const current = this.read(o, id);
     if (persist && (this.spool.has(id) || (current && !resume)))
       throw Error('Already queued. Open Sync centre to review.');
-    if (resume && (!current || resume !== id || current.key !== accessKey(this.user, o)))
+    if (resume && (!current || resume !== id || current.key !== this.assignmentKey(o)))
       throw Error('Review the original outlet.');
     if (persist && !resume) {
       if (
@@ -1040,7 +1055,7 @@ export class Client {
         mode,
         options,
         route,
-        key: accessKey(this.user, o),
+        key: this.assignmentKey(o),
         at: Date.now(),
       });
       this.onChange();
@@ -1452,7 +1467,9 @@ export class Client {
     const file = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.' + ext);
     try {
       file.create();
-      file.write(uri.split(',')[1]!, { encoding: 'base64' });
+      const output =
+        share || ext !== 'pdf' ? uri : await (await import('./printing')).rollClearance(uri);
+      file.write(output.split(',')[1]!, { encoding: 'base64' });
       if (share) {
         await Sharing.shareAsync(file.uri);
         return 'Share dialog opened';
@@ -1463,6 +1480,12 @@ export class Client {
     } finally {
       if (file.exists) file.delete();
     }
+  }
+  restoreClaim(o: Outlet, cart: unknown[]) {
+    store.withTransactionSync(() => {
+      this.save(o, 'draft', { cart, dest: 'pickup', method: '' });
+      this.save(o, 'claim-pending');
+    });
   }
   finishOrder(o: Outlet, receipt?: any) {
     store.withTransactionSync(() => {
@@ -1534,6 +1557,7 @@ export class Client {
         !['terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
           (k) => this.records(o, k).length,
         ) &&
+        !this.records(o, 'probe:').length &&
         !this.read(o, 'print-results')?.length
       )
         continue;
@@ -1544,11 +1568,51 @@ export class Client {
         await this.acknowledge(o, row.ref.slice('seen-pending:'.length)).catch(() => {});
     }
   }
+  // Recovery history has a fixed vocabulary and never stores payloads, customer data or error text.
+  event(o: Outlet, area: 'orders' | 'payment' | 'alerts', status: string) {
+    try {
+      const key = 'activity.' + area;
+      this.save(o, key, [{ at: Date.now(), status }, ...(this.read(o, key) ?? [])].slice(0, 30));
+    } catch {
+      /* Recording diagnostics must never change the result of a sale. */
+    }
+  }
+  async acknowledgeProbe(o: Outlet, id: string) {
+    const key = 'probe:' + id;
+    this.save(o, key, Date.now());
+    try {
+      await this.api('/staff/mobile/station/' + o.id, { type: 'opened', id });
+      this.save(o, key);
+      this.save(o, 'test-ack', Date.now());
+      this.event(o, 'alerts', 'Test acknowledged');
+    } catch (e) {
+      this.event(o, 'alerts', 'Acknowledgement pending');
+      throw e;
+    }
+  }
   async sync(o: Outlet, retry?: string) {
     void this.flushResults(o);
     if (this.syncing || this.closed) return;
     this.syncing = true;
     try {
+      for (const probe of this.records(o, 'probe:')) {
+        if (Date.now() - probe.created > 8 * 3600000) {
+          this.save(o, probe.ref);
+          this.event(o, 'alerts', 'Expired');
+          continue;
+        }
+        try {
+          await this.api('/staff/mobile/station/' + o.id, {
+            type: 'opened',
+            id: probe.ref.slice(6),
+          });
+          this.save(o, probe.ref);
+          this.save(o, 'test-ack', Date.now());
+          this.event(o, 'alerts', 'Test acknowledged');
+        } catch {
+          break;
+        }
+      }
       await this.reconcileTerminals(o);
       await this.syncKitchen(o);
       await this.syncDeliveries(o);
@@ -1562,15 +1626,36 @@ export class Client {
         )
           continue;
         try {
+          if (this.paused || this.closed || Date.now() >= this.deadline) break;
+          this.save(o, 'replaying:' + row.id, {
+            at: Date.now(),
+            attempts: (this.read(o, 'replaying:' + row.id)?.attempts ?? 0) + 1,
+          });
           const result = await this.api(orders, row.body);
           if (!result?.number) throw Error('Check order status');
-          store.runSync('DELETE FROM jobs WHERE id=? AND actor=?', row.id, this.user.id);
+          store.withTransactionSync(() => {
+            store.runSync(
+              'DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?',
+              row.id,
+              this.user.id,
+              o.id,
+            );
+            this.save(o, 'replaying:' + row.id);
+            this.event(o, 'orders', 'Order synced');
+          });
           this.save(o, 'last-confirmed', Date.now());
           this.onSynced(o, result.number);
         } catch (e) {
           if (!(e instanceof Failure) || e.status === 401 || e.status >= 500 || e.status === 429)
             break;
-          store.runSync('UPDATE jobs SET problem=? WHERE id=?', message(e), row.id);
+          this.event(o, 'orders', 'Review order');
+          store.runSync(
+            'UPDATE jobs SET problem=? WHERE id=? AND actor=? AND outlet=?',
+            message(e),
+            row.id,
+            this.user.id,
+            o.id,
+          );
         }
         this.onChange();
       }

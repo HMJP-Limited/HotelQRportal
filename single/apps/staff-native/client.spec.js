@@ -1,5 +1,6 @@
 /* global Blob, Response */
-import { afterEach, describe, it, vi, expect } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import { beforeEach, afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
 
 vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
@@ -172,7 +173,12 @@ describe('Local recovery and replay', () => {
 });
 
 describe('Receipt printing', () => {
-  const uri = 'data:application/pdf;base64,JVBERi0xLjQ=';
+  let uri;
+  beforeEach(async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([595, 842]);
+    uri = await pdf.saveAsBase64({ dataUri: true });
+  });
   function receipt() {
     vi.stubGlobal(
       'FileReader',
@@ -195,7 +201,7 @@ describe('Receipt printing', () => {
     });
     await receipt();
     expect(printer.systemPrint).toHaveBeenCalledOnce();
-    expect(printer.cleanup).toHaveBeenCalledWith('JVBERi0xLjQ=');
+    expect(printer.cleanup).toHaveBeenCalledWith(uri.split(',')[1]);
   });
   it('never sends a second copy to the system dialog after direct printing', async () => {
     printer.systemPrint.mockClear();

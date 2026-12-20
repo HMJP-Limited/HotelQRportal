@@ -694,6 +694,10 @@ type MobileFleet = {
       freeMB: number;
       notifications: boolean;
       printMs?: number;
+      startupMs?: number;
+      station?: string;
+      unresolved?: number;
+      acknowledgedAt?: number;
       p95Ms?: number;
       routes?: {
         route: string;
@@ -854,18 +858,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 23 · 2.2.0 (24). Sync pending orders and close the till before
+            Native app · Pilot 24 · 2.3.0 (25). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot23-2.2.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot24-2.3.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot23-2.2.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot24-2.3.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -873,7 +877,7 @@ function MobileUpdates({
             <summary>Managed Android tills and recovery</summary>
             <p>
               Use the staff APK on personal phones. For dedicated tills, provision HotelQR Station
-              1.1 or later as device owner during enrolment on a test device. This helper requires
+              1.2 or later as device owner during enrolment on a test device. This helper requires
               separate IT setup and the same signing identity. Allow Station notifications on the
               device. Keep a recovery APK with a higher version code available.
             </p>
@@ -882,9 +886,10 @@ function MobileUpdates({
               shift and clear pending work. Leave Home idle for two minutes with at least 40%
               battery and 512 MB free. Staff can defer the 60-second countdown. Verify sign-in,
               printer status and pending work after restart. If startup is unconfirmed, Station
-              attempts one relaunch and flags the device locally for review.
+              attempts one relaunch. If startup is still unconfirmed, it uses the approved higher
+              build staged via the Android device profile, or flags the device for review.
             </p>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.1.0.apk">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.2.0.apk">
               Station installer for IT
             </a>
           </details>
@@ -1145,6 +1150,59 @@ function MobileUpdates({
             ))}
           </select>
         </label>
+        {platform === 'android' && (
+          <details>
+            <summary>Printer fleet · {visibleDevices.length} devices</summary>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', textAlign: 'left' }}>
+                <thead>
+                  <tr>
+                    {[
+                      'Device',
+                      'Station',
+                      'Route',
+                      'Primary / backup',
+                      'Paper test',
+                      'Waiting',
+                      'Last probe',
+                    ].map((label) => (
+                      <th key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleDevices.map((d) =>
+                    d.health?.routes?.length ? (
+                      d.health.routes.map((r) => (
+                        <tr key={d.id + r.route}>
+                          <td>{d.id.slice(0, 8)}</td>
+                          <td>{d.health?.station ?? '—'}</td>
+                          <td>{r.route}</td>
+                          <td>
+                            {r.primary} / {r.backup}
+                          </td>
+                          <td>
+                            {r.confirmed == null ? '—' : r.confirmed ? 'Confirmed' : 'Required'}
+                          </td>
+                          <td>{d.health?.waiting}</td>
+                          <td>
+                            {Date.now() - r.checkedAt > 300000 ? 'Stale · ' : ''}
+                            {new Date(r.checkedAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr key={d.id}>
+                        <td>{d.id.slice(0, 8)}</td>
+                        <td colSpan={6}>No recent printer probe</td>
+                      </tr>
+                    ),
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
         {!visibleDevices.length ? (
           <p>{devices.length ? 'No matching incidents.' : 'No devices registered.'}</p>
         ) : (
@@ -1214,6 +1272,13 @@ function MobileUpdates({
                         · Last opened here ·{' '}
                         {d.health.lastOpenedAt
                           ? new Date(d.health.lastOpenedAt).toLocaleString()
+                          : '—'}
+                      </span>
+                      <span style={{ display: 'block' }}>
+                        Startup {d.health.startupMs ?? '—'} ms · Unresolved{' '}
+                        {d.health.unresolved ?? '—'} · Test acknowledged{' '}
+                        {d.health.acknowledgedAt
+                          ? new Date(d.health.acknowledgedAt).toLocaleString()
                           : '—'}
                       </span>
                       {d.health.routes?.map((r) => (

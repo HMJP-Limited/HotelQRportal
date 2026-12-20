@@ -33,6 +33,7 @@ export interface GuestSessionData {
 }
 
 export interface StaffUserData {
+  lockedStation?: 'hot' | 'cold' | 'general' | 'bar' | 'pastry';
   id: string;
   email: string;
   name: string;

@@ -88,6 +88,13 @@ export const androidPolicy = terminalPolicy
   .pick({ name: true, outletId: true, start: true, cash: true, station: true })
   .extend({
     kiosk: z.boolean(),
+    lockStation: z.boolean().optional(),
+    rescue: z.object({
+      target:z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+      pilot:z.number().int().min(25).max(9999),
+      version:z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+      sha:z.string().regex(/^[0-9a-f]{64}$/),
+    }).strict().refine(r=>r.version.localeCompare(r.target,'en',{numeric:true})>0).optional(),
     operations: z.object({
       layout: z.enum(['auto','mobile','tablet','pos']),
       retrySeconds:z.number().int().min(10).max(120),
@@ -101,6 +108,8 @@ export const androidPolicy = terminalPolicy
   .strict()
   .refine(
     (v) =>
+      (!v.lockStation || (!!v.outletId && !!v.station && v.station !== 'all' &&
+        v.routes.every((r) => r.route === 'receipt' || (r.route === 'bar') === (v.station === 'bar')))) &&
       v.routes.every((r) => !v.outletId || r.outletId === v.outletId) &&
       new Set(v.routes.map((r) => r.outletId + r.route)).size === v.routes.length,
   );
@@ -121,6 +130,8 @@ export function androidProfile(
     throw new ForbiddenException('Use Pilot 13 or later on this approved Android device.');
   if (major === 1 && minor! < 6 && policy.data.operations)
     throw new ForbiddenException('Install Pilot 17 for managed operations.');
+  if ((policy.data.lockStation || policy.data.rescue) && !(major! > 2 || (major === 2 && minor! >= 3)))
+    throw new ForbiddenException('Install Pilot 24 for station restrictions.');
   const { outletId, routes } = policy.data;
   if(major===1 && minor!<5 && routes.some(r=>r.calibration))throw new ForbiddenException('Install Pilot 16 for managed calibration.');
   if (major === 1 && minor! < 3 && routes.some((r) => !destination.safeParse(r.address).success))

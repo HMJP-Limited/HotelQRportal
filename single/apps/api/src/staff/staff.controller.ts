@@ -66,27 +66,30 @@ export class StaffController {
 
   @Post('orders/:id/accept')
   @Roles('kitchen', 'manager')
-  acceptOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
+  async acceptOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
+    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
     return this.staffService.acceptOrder(id, user.id);
   }
 
   @Post('orders/:id/reject')
   @Roles('kitchen', 'manager')
-  rejectOrder(
+  async rejectOrder(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { reason: string },
   ) {
+    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
     return this.staffService.rejectOrder(id, user.id, body.reason);
   }
 
   @Patch('orders/:id/status')
   @Roles('kitchen', 'manager')
-  advanceStatus(
+  async advanceStatus(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { status: string; items?: Array<{ id: string; status: string }> },
   ) {
+    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
     return this.staffService.advanceStatus(id, body.status, user.id, body.items);
   }
 

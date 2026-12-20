@@ -11,6 +11,8 @@ public final class Healthy extends BroadcastReceiver {
         String version=intent.getStringExtra("version");
         if(pending!=null && version!=null && version.equals(pending.getExtras().getString("version"))){
             jobs.cancel(Watch.ID);
+            c.getSharedPreferences("rescue",0).edit().clear().commit();
+            c.deleteFile("rescue.apk");
             c.getSystemService(NotificationManager.class).cancel(24);
         }
     }

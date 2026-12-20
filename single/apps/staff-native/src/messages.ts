@@ -1,4 +1,102 @@
 export const messages: Record<string, [string, string, string]> = {
+  'Open check': ['Bill still dey open', 'Addition ouverte', 'حساب مفتوح'],
+  'No active orders': ['No order dey', 'Aucune commande en cours', 'لا توجد طلبات نشطة'],
+  'Claim basket': ['Collect basket', 'Reprendre le panier', 'استلام السلة'],
+  'Feed lines': ['Lines to push paper', 'Lignes d’avance', 'عدد أسطر التغذية'],
+  'Review missed tickets': [
+    'Check tickets wey miss',
+    'Vérifier les tickets manqués',
+    'مراجعة التذاكر الفائتة',
+  ],
+  'Payment activity': ['Payment history', 'Activité des paiements', 'سجل المدفوعات'],
+  'Report alert issue': [
+    'Report alert wahala',
+    'Signaler un problème d’alerte',
+    'الإبلاغ عن مشكلة في التنبيهات',
+  ],
+  'Notify the outlet supervisor?': [
+    'Tell supervisor for this outlet?',
+    'Prévenir le responsable du point de vente ?',
+    'هل تريد إبلاغ مشرف المنفذ؟',
+  ],
+  'Unable to send': ['E no send', 'Échec de l’envoi', 'تعذّر الإرسال'],
+  Reported: ['Don report am', 'Signalé', 'تم الإبلاغ'],
+  'Hide readiness': ['Hide shift check', 'Masquer la vérification', 'إخفاء فحص الجاهزية'],
+  'Needs attention': ['Check am', 'À vérifier', 'يحتاج إلى متابعة'],
+  'Close recovery': ['Close ticket check', 'Fermer la récupération', 'إغلاق الاسترداد'],
+  'Unissued tickets from 10 minutes to 8 hours ago. Check the paper first.': [
+    'Tickets wey never print for 10 minutes reach 8 hours. Check paper first.',
+    'Tickets non émis depuis 10 minutes à 8 heures. Vérifiez le papier d’abord.',
+    'تذاكر لم تصدر منذ عشر دقائق إلى ثماني ساعات. تحقق من الورق أولاً.',
+  ],
+  'Print missed ticket?': [
+    'Print ticket wey miss?',
+    'Imprimer le ticket manqué ?',
+    'طباعة التذكرة الفائتة؟',
+  ],
+  'Check print history': [
+    'Check print record',
+    'Consulter l’historique des impressions',
+    'تحقق من سجل الطباعة',
+  ],
+  'No missed tickets': ['No ticket miss', 'Aucun ticket manqué', 'لا توجد تذاكر فائتة'],
+  'Supervisor handles whole ticket': [
+    'Na supervisor go handle full ticket',
+    'Le responsable gère le ticket complet',
+    'يتولى المشرف التذكرة كاملة',
+  ],
+  'Shared at this outlet': [
+    'Dem share am for this outlet',
+    'Partagé à ce point de vente',
+    'مشاركة في هذا المنفذ',
+  ],
+  'Items only. Confirm the guest, destination and payment again.': [
+    'Na items only. Check guest, where e go and payment again.',
+    'Articles uniquement. Confirmez à nouveau le client, la destination et le paiement.',
+    'الأصناف فقط. أعد تأكيد النزيل والوجهة والدفع.',
+  ],
+  'Check prices, availability and selections': [
+    'Check price, wetin dey and choices',
+    'Vérifiez les prix, la disponibilité et les options',
+    'راجع الأسعار والتوفر والخيارات',
+  ],
+  'Recover interrupted claim': [
+    'Continue basket wey stop',
+    'Reprendre le transfert interrompu',
+    'استئناف الاستلام المتوقف',
+  ],
+  'Share with outlet': [
+    'Share for this outlet',
+    'Partager avec le point de vente',
+    'مشاركة مع المنفذ',
+  ],
+  'Shared basket recovery': [
+    'Recover shared basket',
+    'Récupération du panier partagé',
+    'استرداد سلة مشتركة',
+  ],
+  'Acknowledgement pending': [
+    'We dey wait for confirmation',
+    'Confirmation en attente',
+    'التأكيد معلق',
+  ],
+  'Notification opened': ['Dem open alert', 'Notification ouverte', 'تم فتح الإشعار'],
+  'Waiting for a test tap': [
+    'Tap test alert make e confirm',
+    'Touchez la notification de test',
+    'بانتظار الضغط على إشعار الاختبار',
+  ],
+  Battery: ['Battery level', 'Batterie', 'البطارية'],
+  'Power saving': ['Save battery', 'Économie d’énergie', 'توفير الطاقة'],
+  'Order synced': ['Order don sync', 'Commande synchronisée', 'تمت مزامنة الطلب'],
+  'Request started': ['Request don start', 'Demande lancée', 'بدأ الطلب'],
+  'Server responded': ['Server don answer', 'Réponse du serveur', 'استجاب الخادم'],
+  'Terminal response': ['POS answer', 'Réponse du terminal', 'استجابة جهاز الدفع'],
+  Attempts: ['How many tries', 'Tentatives', 'المحاولات'],
+  'Feature item': ['Put item for front', 'Mettre en avant', 'تمييز الصنف'],
+  'Remove from featured': ['Comot from front', 'Retirer de la sélection', 'إزالة من المميزة'],
+  Featured: ['For front', 'En vedette', 'مميز'],
+
   'After a jam or power loss, inspect History before retrying. Resolve uncertain output as found or missing. Never collect payment again.':
     [
       'If paper jam or light go, check History. Mark paper wey show or miss. No collect money twice.',
@@ -3589,7 +3687,7 @@ export const messages: Record<string, [string, string, string]> = {
   ],
   Unassign: ['Unassign', 'Désigner', 'عدم الانتداب'],
   Unassigned: ['Unassigned', 'Non attribué', 'غير موقّعة'],
-  Unavailable: ['Unavailable', 'Indisponible', 'غير متاح'],
+  Unavailable: ['E no dey', 'Indisponible', 'غير متاح'],
   'Unconfirmed transaction': [
     'Unconfirmed transaction',
     'Transaction non confirmée',

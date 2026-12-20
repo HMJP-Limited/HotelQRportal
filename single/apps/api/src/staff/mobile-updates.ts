@@ -35,6 +35,10 @@ export const readiness = z
       .object({
         batteryPct: z.number().int().min(0).max(100).optional(),
         powerSave: z.boolean().optional(),
+        station: z.enum(['all', 'bar', 'general', 'hot', 'cold', 'pastry']).optional(),
+        startupMs: z.number().int().nonnegative().max(86400000).optional(),
+        unresolved: z.number().int().nonnegative().optional(),
+        acknowledgedAt: z.number().int().positive().optional(),
         lastPushAt: z.number().int().positive().optional(),
         lastOpenedAt: z.number().int().positive().optional(),
         blockedChannels: z.number().int().min(0).max(10000).optional(),
