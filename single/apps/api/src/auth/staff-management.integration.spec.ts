@@ -408,6 +408,82 @@ describe('production staff lifecycle', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it('activates unassigned staff without any grant or session until a specific assignment', async () => {
+    const { AuthService } = await import('./auth.service.js');
+    const { AdminUserService } = await import('../admin/admin.services.js');
+    const { StaffService } = await import('../staff/staff.service.js');
+    const { DEFAULT_STAFF_TIMEOUTS } = await import('@hotelqr/contracts');
+    const auth = new AuthService(prisma, { signJwt: () => 'test-only' } as never, {} as never);
+    const staff = new StaffService(
+      prisma,
+      undefined!,
+      undefined!,
+      audit,
+      undefined!,
+      undefined!,
+      undefined!,
+    );
+    const userService = new AdminUserService(prisma);
+    const assignment = {
+      propertyId,
+      role: 'cashier',
+      employmentType: 'employee',
+      name: 'Waiting staff',
+      email: 'waiting-' + marker + '@example.invalid',
+      outletId: 'unassigned',
+      expiresInHours: 96,
+    } as const;
+    await prisma.property.update({
+      where: { id: propertyId },
+      data: { staffTimeoutPolicy: { ...DEFAULT_STAFF_TIMEOUTS, inviteHours: 96 } },
+    });
+    const first = await service.invite(actor(), { ...assignment, outletId: null }, true);
+    userIds.push(first.user.id);
+    const second = await service.invite(actor(), assignment);
+    expect(second.expiresAt.getTime() - Date.now()).toBeGreaterThan(96 * 3600_000 - 60000);
+    await expect(service.invite(actor(), assignment, true)).rejects.toMatchObject({ status: 409 });
+    const token = (url: string) => new URLSearchParams(new URL(url).hash.slice(1)).get('token')!;
+    await expect(service.inspectCredential(token(first.activationUrl))).rejects.toMatchObject({
+      status: 401,
+    });
+    const id = second.user.id;
+    const pending = (await service.directory(actor(), { limit: 50 })).items.find(
+      (r) => r.id === id,
+    );
+    expect(pending).toMatchObject({ intendedRole: 'cashier', roleAssignments: [] });
+    const secret = 'New staff password 4839!';
+    await expect(
+      service.acceptCredential(token(second.activationUrl), secret),
+    ).resolves.toMatchObject({ completed: true, awaitingAssignment: true });
+    expect(await staff.getAccessibleOutlets(id)).toEqual([]);
+    await expect(auth.login(assignment.email, secret)).rejects.toMatchObject({ status: 403 });
+    expect(await prisma.staffRefreshSession.count({ where: { userId: id } })).toBe(0);
+    const selected = await prisma.outlet.create({
+      data: { propertyId, type: 'restaurant', nameI18n: { en: 'Restaurant' } },
+    });
+    const other = await prisma.outlet.create({
+      data: { propertyId, type: 'bar', nameI18n: { en: 'Bar' } },
+    });
+    try {
+      await userService.assignRole(
+        id,
+        { role: 'cashier', outletId: selected.id, scope: 'outlet', propertyId },
+        actor(),
+      );
+      expect((await staff.getAccessibleOutlets(id)).map((o) => o.id)).toEqual([selected.id]);
+      expect((await auth.login(assignment.email, secret)).user.roles).toEqual([
+        { role: 'cashier', outletId: selected.id, propertyId },
+      ]);
+      expect(
+        (await service.directory(actor(), { limit: 50 })).items.find((r) => r.id === id)
+          ?.intendedRole,
+      ).toBeUndefined();
+    } finally {
+      await prisma.staffRefreshSession.deleteMany({ where: { userId: id } });
+      await prisma.outlet.deleteMany({ where: { id: { in: [selected.id, other.id] } } });
+    }
+  });
+
   afterAll(async () => {
     await prisma.roleAssignment.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });

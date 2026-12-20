@@ -609,7 +609,7 @@ export const CreateStaffInvitationSchema = z.object({
   ...StaffProfileFields,
   propertyId: z.string().uuid(),
   role: StaffRoleSchema,
-  outletId: z.string().uuid().nullable().optional(),
+  outletId: z.union([z.string().uuid(), z.literal('unassigned')]).nullable().optional(),
   expiresInHours: z.number().int().min(1).max(168).optional(),
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;

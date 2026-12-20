@@ -64,6 +64,7 @@ function ActivatePage() {
   const [context, setContext] = useState<CredentialContext | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [complete, setComplete] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState('');
@@ -139,11 +140,13 @@ function ActivatePage() {
         }),
       });
       const body = (await response.json()) as {
+        awaitingAssignment?: boolean;
         mfaEnrollmentRequired?: boolean;
         error?: { message?: string };
       };
       if (!response.ok) throw new Error(body.error?.message ?? 'Could not set the password.');
       setMfaRequired(Boolean(body.mfaEnrollmentRequired));
+      setWaiting(!!body.awaitingAssignment);
       setComplete(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not set the password.');
@@ -159,16 +162,20 @@ function ActivatePage() {
       ) : complete ? (
         <div className="staff-activation__complete">
           <span aria-hidden="true">✓</span>
-          <p className="staff-eyebrow">Access ready</p>
+          <p className="staff-eyebrow">{waiting ? 'Account ready' : 'Access ready'}</p>
           <h1>{context?.purpose === 'invite' ? 'Welcome to the team.' : 'Password updated.'}</h1>
           <p>
-            {mfaRequired
-              ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
-              : 'Sign in with your email address and new password.'}
+            {waiting
+              ? 'Your password is set. Your hotel administrator needs to assign your outlet and role before you can sign in.'
+              : mfaRequired
+                ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
+                : 'Sign in with your email address and new password.'}
           </p>
-          <Link to="/login" className="staff-activation__primary">
-            Continue to sign in <span aria-hidden="true">→</span>
-          </Link>
+          {!waiting && (
+            <Link to="/login" className="staff-activation__primary">
+              Continue to sign in <span aria-hidden="true">→</span>
+            </Link>
+          )}
         </div>
       ) : context ? (
         <>

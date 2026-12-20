@@ -1,3 +1,6 @@
+import { Redis } from 'ioredis';
+import { CreateStaffInvitationSchema, StaffRoleSchema } from '@hotelqr/contracts';
+import { z } from 'zod';
 import { readStaffTimeouts } from './staff-timeouts.js';
 import {
   BadRequestException,
@@ -133,9 +136,33 @@ export class StaffManagementService {
     ]);
     const hasNextPage = records.length > query.limit;
     const items = hasNextPage ? records.slice(0, query.limit) : records;
+    // A proposed role is display-only. It must never enter an authorization check.
+    const unassigned = items.filter((u) => !u.roleAssignments.length).map((u) => u.id);
+    const proposals = unassigned.length
+      ? await this.prisma.auditLog.findMany({
+          where: {
+            propertyId: { in: propertyIds },
+            action: 'staff.invitation.issued',
+            targetType: 'user',
+            targetId: { in: unassigned },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          distinct: ['targetId'],
+          select: { targetId: true, after: true },
+        })
+      : [];
+    const intended = new Map(
+      proposals.map((row) => {
+        const proposal = z
+          .object({ outletId: z.literal('unassigned'), role: StaffRoleSchema })
+          .safeParse(row.after);
+        return [row.targetId, proposal.data?.role];
+      }),
+    );
     return {
       items: items.map(({ staffPhoneEnc, ...record }) => ({
         ...record,
+        intendedRole: intended.get(record.id),
         phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
       })),
       nextCursor: hasNextPage ? (items.at(-1)?.id ?? null) : null,
@@ -143,12 +170,54 @@ export class StaffManagementService {
     };
   }
 
+  // Prepared recipients are short-lived, property-bound and carry no credentials.
+  // The owner submits each via the normal MFA-protected, create-only invitation endpoint.
+  async invitationQueue(actor: StaffUserData, propertyId: string) {
+    await this.assertPropertyScope(actor, propertyId);
+    const cache = new Redis(this.config.getOrThrow<string>('valkey.url'), {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2000,
+      commandTimeout: 3000,
+      lazyConnect: true,
+    });
+    try {
+      const raw = await cache.get('staff:invitation-queue:v1:' + propertyId);
+      if (!raw) return [];
+      const rows = z
+        .array(CreateStaffInvitationSchema.strict())
+        .min(1)
+        .max(100)
+        .parse(JSON.parse(raw));
+      const { policy } = await readStaffTimeouts(this.prisma, propertyId);
+      if (
+        rows.some(
+          (row) =>
+            row.propertyId !== propertyId ||
+            row.role === 'group_admin' ||
+            row.role === 'property_admin' ||
+            (row.outletId !== null && row.outletId !== 'unassigned') ||
+            row.expiresInHours !== policy.inviteHours,
+        ) ||
+        new Set(rows.map((r) => r.email)).size !== rows.length
+      )
+        throw new ConflictException('Check the prepared invitation scopes and validity.');
+      const known = await this.prisma.user.findMany({
+        where: { propertyId, email: { in: rows.map((r) => r.email), mode: 'insensitive' } },
+        select: { email: true },
+      });
+      return rows.filter((row) => !known.some((u) => u.email.toLowerCase() === row.email));
+    } finally {
+      cache.disconnect();
+    }
+  }
+
   async invite(actor: StaffUserData, input: CreateStaffInvitation, createOnly = false) {
     await this.assertPropertyScope(actor, input.propertyId);
     this.assertRoleGrant(actor, input.role);
     if (input.role === 'group_admin' && input.outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
-    await this.assertOutlet(input.propertyId, input.outletId ?? null);
+    const outletId = input.outletId ?? null;
+    if (outletId !== 'unassigned') await this.assertOutlet(input.propertyId, outletId);
     const email = input.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({
       where: { email },
@@ -191,15 +260,16 @@ export class StaffManagementService {
         // Reissuing an unaccepted invitation replaces the initial grant instead of accumulating
         // stale privileges from earlier drafts.
         if (existing) await tx.roleAssignment.deleteMany({ where: { userId: target.id } });
-        await tx.roleAssignment.create({
-          data: {
-            userId: target.id,
-            propertyId: input.propertyId,
-            role: input.role,
-            outletId: input.outletId ?? null,
-            scope: input.outletId ? 'outlet' : 'property',
-          },
-        });
+        if (outletId !== 'unassigned')
+          await tx.roleAssignment.create({
+            data: {
+              userId: target.id,
+              propertyId: input.propertyId,
+              role: input.role,
+              outletId,
+              scope: input.outletId ? 'outlet' : 'property',
+            },
+          });
         const credential = await this.storeCredential(
           tx,
           target.id,
@@ -370,7 +440,12 @@ export class StaffManagementService {
       targetType: 'user',
       targetId: credential.userId,
     });
-    return { completed: true, purpose: credential.purpose, mfaEnrollmentRequired: privileged };
+    return {
+      completed: true,
+      purpose: credential.purpose,
+      mfaEnrollmentRequired: privileged,
+      ...(credential.user.roleAssignments.length ? {} : { awaitingAssignment: true }),
+    };
   }
 
   async updateProfile(actor: StaffUserData, userId: string, input: UpdateStaffProfile) {

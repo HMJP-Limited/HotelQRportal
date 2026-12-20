@@ -94,6 +94,15 @@ export class AuthService {
         error: { code: 'USER_INACTIVE', message: 'User not active' },
       });
     }
+    if (user.invitedAt && !user.roleAssignments.length) {
+      throw new ForbiddenException({
+        error: {
+          code: 'AWAITING_ASSIGNMENT',
+          message:
+            'Your account is active. Ask your hotel administrator to assign access before signing in.',
+        },
+      });
+    }
     const privileged = user.roleAssignments.some((assignment) => MFA_ROLES.has(assignment.role));
     if (privileged && !mfaAt) {
       throw new ForbiddenException({
@@ -351,7 +360,10 @@ export class AuthService {
           });
           return null;
         }
-        if (session.user.status !== 'active') {
+        if (
+          session.user.status !== 'active' ||
+          (session.user.invitedAt && !session.user.roleAssignments.length)
+        ) {
           await tx.staffRefreshSession.updateMany({
             where: { familyId: session.familyId, revokedAt: null },
             data: { revokedAt: new Date() },

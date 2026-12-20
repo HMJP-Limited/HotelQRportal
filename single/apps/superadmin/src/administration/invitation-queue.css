@@ -1,0 +1,41 @@
+.staff-batch {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.staff-batch ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.staff-batch li {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.5fr 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.staff-batch small {
+  display: block;
+  margin-top: 3px;
+}
+.staff-batch li span:first-of-type {
+  text-transform: capitalize;
+}
+.staff-batch button {
+  justify-self: start;
+}
+@media (max-width: 850px) {
+  .staff-batch li {
+    grid-template-columns: 1fr 1fr;
+  }
+  .staff-batch li div {
+    grid-column: 1/-1;
+  }
+  .staff-batch li span:last-child {
+    grid-column: 1/-1;
+  }
+}

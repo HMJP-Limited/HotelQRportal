@@ -629,6 +629,17 @@ export class AdminController {
     return this.staffManagement.directory(user, query);
   }
 
+  @Get('properties/:propertyId/staff-invitation-queue')
+  @Roles('group_admin')
+  invitationQueue(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Res({ passthrough: true }) response: FastifyReply,
+  ) {
+    response.header('Cache-Control', 'private, no-store');
+    return this.staffManagement.invitationQueue(user, propertyId);
+  }
+
   @Post('staff/invitations')
   @Roles('group_admin')
   createStaffInvitation(

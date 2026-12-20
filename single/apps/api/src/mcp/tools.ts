@@ -319,11 +319,15 @@ write(
   invitationTool,
   'staff_invitations',
   ['group_admin'],
-  'Prepare a new staff invitation for owner review in QR Admin. Specify the exact email, role and outlet (null for the entire property). Approval with MFA sends the invitation email.',
+  'Prepare a new staff invitation for owner review in QR Admin. Specify the exact email, role and outlet (null for the entire property, or null with unassigned=true for no access until assigned). Approval with MFA sends the invitation email.',
   CreateStaffInvitationSchema.pick({ name: true, email: true, role: true })
-    .extend({ outletId: id.nullable() })
+    .extend({ outletId: id.nullable(), unassigned: z.boolean().optional() })
     .strict(),
   async (c, input) => {
+    if (input.unassigned && (input.outletId || input.role === 'group_admin'))
+      throw new BadRequestException(
+        'Use a non-owner role and null outlet for an unassigned invitation.',
+      );
     if (input.role === 'group_admin' && input.outletId)
       throw new BadRequestException('Hotel owners require entire-property scope.');
     const existing = await c.db.user.findUnique({
@@ -342,15 +346,23 @@ write(
     return {
       method: 'POST',
       path: 'admin/staff/invitations?createOnly=true',
-      body: { ...input, propertyId: c.property },
+      body: {
+        name: input.name,
+        email: input.email,
+        role: input.role,
+        outletId: input.unassigned ? 'unassigned' : input.outletId,
+        propertyId: c.property,
+      },
       preview: {
         name: input.name,
         email: input.email,
         role: STAFF_ACCESS_GROUPS.find((r) => r.role === input.role)!.name,
         property: property.name,
-        outlet: outlet
-          ? (outlet.nameI18n as Record<string, string>).en || outlet.id
-          : 'Entire property',
+        outlet: input.unassigned
+          ? 'Unassigned · no access until assigned'
+          : outlet
+            ? (outlet.nameI18n as Record<string, string>).en || outlet.id
+            : 'Entire property',
       },
     };
   },

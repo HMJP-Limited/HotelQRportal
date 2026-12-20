@@ -1,3 +1,4 @@
+import { InvitationQueue } from './invitation-queue.js';
 import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { StaffClassificationFields, useStaffDirectoryOptions } from './staff-directory-options.js';
 import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
@@ -45,6 +46,7 @@ interface RoleAssignment {
 }
 
 interface StaffRecord {
+  intendedRole?: string;
   id: string;
   propertyId: string | null;
   email: string;
@@ -148,6 +150,7 @@ export function TeamPage({
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [unassigned, setUnassigned] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteDraft, setInviteDraft] = useState<{
     name: string;
@@ -196,6 +199,7 @@ export function TeamPage({
     );
     setPropertyId(requestedProperty);
     setInviteDraft({ name, email, role });
+    setUnassigned(false);
     setShowInvite(true);
   }, [properties.data, initialPropertyId, canGrantGroup]);
 
@@ -343,14 +347,15 @@ export function TeamPage({
     setRoleDraft({
       userId: user.id,
       original,
-      role: original?.role ?? 'front_desk',
-      outletId: original?.outletId ?? '',
+      role: original?.role ?? user.intendedRole ?? 'front_desk',
+      outletId: original?.outletId ?? (user.intendedRole ? 'choose' : ''),
     });
   };
   const saveRole = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selected || !roleDraft || roleDraft.userId !== selected.id || !roleProperty) return;
     const { role, outletId, original } = roleDraft;
+    if (outletId === 'choose') return;
     const path = '/api/v1/admin/users/' + selected.id + '/roles';
     mutation.run(async () => {
       await api(original ? path + '/' + original.id : path, {
@@ -441,6 +446,7 @@ export function TeamPage({
             setError('');
             mutation.reset();
             setInviteDraft(null);
+            setUnassigned(false);
             setShowInvite(true);
           }}
         >
@@ -462,6 +468,14 @@ export function TeamPage({
         <SecureLinkNotice value={secureLink} dismiss={() => setSecureLink(null)} />
       ) : null}
 
+      {selectedProperty && (
+        <InvitationQueue
+          key={selectedProperty.id}
+          propertyId={selectedProperty.id}
+          propertyName={selectedProperty.name}
+          refresh={refresh}
+        />
+      )}
       {showInvite ? (
         <AdminDialog
           title="Invite staff member"
@@ -539,7 +553,7 @@ export function TeamPage({
                   </select>
                 </label>
                 <label>
-                  Initial role
+                  {unassigned ? 'Intended role' : 'Initial role'}
                   <select name="role" defaultValue={inviteDraft?.role ?? 'front_desk'}>
                     {roles
                       .filter((item) => item !== 'group_admin' || canGrantGroup)
@@ -552,7 +566,14 @@ export function TeamPage({
                 </label>
                 <label>
                   Outlet scope
-                  <select name="outletId" aria-label="Outlet scope">
+                  <select
+                    key={propertyId}
+                    name="outletId"
+                    aria-label="Outlet scope"
+                    defaultValue={unassigned ? 'unassigned' : ''}
+                    onChange={(e) => setUnassigned(e.target.value === 'unassigned')}
+                  >
+                    <option value="unassigned">Unassigned · no outlet access</option>
                     <option value="">Entire property</option>
                     {(selectedProperty?.outlets ?? []).map((outlet) => (
                       <option key={outlet.id} value={outlet.id}>
@@ -566,6 +587,12 @@ export function TeamPage({
             {error && (
               <p role="alert" className="form-error">
                 {error}
+              </p>
+            )}
+            {unassigned && (
+              <p role="status">
+                They can activate their account, but cannot sign in until you grant access under
+                Roles &amp; scope. The intended role grants no permissions.
               </p>
             )}
             <div className="staff-invite__actions">
@@ -688,7 +715,11 @@ export function TeamPage({
               <span>
                 <strong>{member.name}</strong>
                 <small>{member.jobTitle || member.email}</small>
-                <em>{member.department || member.property?.name}</em>
+                <em>
+                  {member.intendedRole
+                    ? 'Unassigned · ' + roleLabel(member.intendedRole)
+                    : member.department || member.property?.name}
+                </em>
               </span>
               <span className={`team-status team-status--${member.status}`}>{member.status}</span>
             </button>
@@ -832,6 +863,12 @@ export function TeamPage({
                       Unlink company identity
                     </button>
                   </div>
+                )}
+                {selected.intendedRole && (
+                  <p>
+                    Unassigned · No outlet access. Add a role and select an outlet to grant access.
+                    Intended role: {roleLabel(selected.intendedRole)}.
+                  </p>
                 )}
                 <ul className="team-role-list">
                   {selected.roleAssignments.map((assignment) => (
@@ -1169,7 +1206,13 @@ export function TeamPage({
                             disabled={!!roleDraft.original}
                             onChange={(event) => {
                               setRolePropertyId(event.currentTarget.value);
-                              setRoleDraft({ ...roleDraft, outletId: '' });
+                              setRoleDraft({
+                                ...roleDraft,
+                                outletId:
+                                  selected.intendedRole && roleDraft.role !== 'group_admin'
+                                    ? 'choose'
+                                    : '',
+                              });
                             }}
                           >
                             {(properties.data ?? []).map((property) => (
@@ -1214,8 +1257,14 @@ export function TeamPage({
                               setRoleDraft({ ...roleDraft, outletId: event.currentTarget.value })
                             }
                           >
+                            {roleDraft.outletId === 'choose' && (
+                              <option value="choose" disabled>
+                                Select outlet scope
+                              </option>
+                            )}
                             <option value="">Entire property</option>
                             {roleDraft.outletId &&
+                              roleDraft.outletId !== 'choose' &&
                               !roleProperty?.outlets.some((o) => o.id === roleDraft.outletId) && (
                                 <option disabled value={roleDraft.outletId}>
                                   Outlet unavailable
@@ -1228,16 +1277,18 @@ export function TeamPage({
                             ))}
                           </select>
                         </label>
-                        <section aria-live="polite" className="team-scope-preview">
-                          <strong>New access · {roleLabel(roleDraft.role)}</strong>
-                          <ScopeDetails
-                            property={roleProperty}
-                            outletId={roleDraft.outletId || null}
-                          />
-                          {!roleDraft.outletId && (
-                            <small>Includes future outlets at this property.</small>
-                          )}
-                        </section>
+                        {roleDraft.outletId !== 'choose' && (
+                          <section aria-live="polite" className="team-scope-preview">
+                            <strong>New access · {roleLabel(roleDraft.role)}</strong>
+                            <ScopeDetails
+                              property={roleProperty}
+                              outletId={roleDraft.outletId || null}
+                            />
+                            {!roleDraft.outletId && (
+                              <small>Includes future outlets at this property.</small>
+                            )}
+                          </section>
+                        )}
                         <small>
                           Other assignments will stay in place. Saving a change signs this staff
                           member out on all devices.
