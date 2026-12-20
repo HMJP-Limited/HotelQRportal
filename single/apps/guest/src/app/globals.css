@@ -1203,7 +1203,7 @@ input {
   padding: 12px;
 }
 
-:is(.menu-card, .product-gallery)[data-menu-section='food']
+:is(.menu-card, .product-gallery)[data-menu-section]
   .guest-image
   img[src*='/api/v1/catalog/images/'] {
   padding: 0;
@@ -1258,6 +1258,6 @@ html[data-guest-design] .guest-item .product-gallery[data-menu-section='food'] .
 }
 
 /* The circular mask can clip the corners of packaged items. */
-html[data-guest-design='garden'] .menu-card[data-menu-section='food'] .menu-card__photo-link {
+html[data-guest-design='garden'] .menu-card[data-menu-section] .menu-card__photo-link {
   border-radius: calc(var(--guest-radius) - 3px);
 }
