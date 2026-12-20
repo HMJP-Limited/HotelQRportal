@@ -1,4 +1,4 @@
-/* Item detail uses the active guest palette, typography, density and image settings. */
+/* Item detail uses the active guest palette, typography, density and image aspect ratio. */
 .guest-item {
   width: 100%;
   max-width: 1240px;
@@ -64,10 +64,6 @@
   aspect-ratio: 4/3;
   border-radius: 0;
   background: var(--canvas);
-}
-.guest-item .item-hero img {
-  height: 100%;
-  object-fit: var(--guest-image-fit, cover);
 }
 .guest-item-description {
   padding: 28px;

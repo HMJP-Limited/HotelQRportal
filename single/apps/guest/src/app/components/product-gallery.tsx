@@ -11,7 +11,6 @@ export function ProductGallery({
     imageUrl: string | null;
     name: string;
     photos?: { url: string; alt: string }[];
-    photoFit?: 'cover' | 'contain' | null;
   };
   language: string;
   unavailable: string;
@@ -50,7 +49,7 @@ export function ProductGallery({
       <GuestImage
         src={photo?.url}
         alt={photo?.alt || item.name}
-        fit={item.photoFit}
+        fit="contain"
         unavailable={unavailable}
         loading="eager"
         className={className}
