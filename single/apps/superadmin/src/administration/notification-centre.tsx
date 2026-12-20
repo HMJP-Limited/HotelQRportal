@@ -43,9 +43,11 @@ const eventName = (id: string) =>
     ? 'SMS verification'
     : id === 'staff.invitation'
       ? 'Staff invitation'
-      : id === 'system.email_verification'
-        ? 'Email verification'
-        : id);
+      : id === 'staff.password_reset'
+        ? 'Staff password reset'
+        : id === 'system.email_verification'
+          ? 'Email verification'
+          : id);
 const channelName = (id: string) => ({ email: 'Email', sms: 'SMS', push: 'Push' })[id] ?? id;
 const statusName = (id: string) =>
   ({
@@ -728,6 +730,7 @@ export function NotificationHistoryPage({ propertyId, navigate }: Props) {
                 'system.email_verification',
                 'system.sms_verification',
                 'staff.invitation',
+                'staff.password_reset',
               ].map((e) => (
                 <option key={e} value={e}>
                   {eventName(e)}

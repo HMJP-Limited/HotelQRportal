@@ -149,7 +149,7 @@ test('invitation and reset enforce the hotel durations and reject expired redemp
     purpose: 'invite',
   });
   await expect(
-    staff.acceptCredential(token(reset.resetUrl), 'Example-Test-Password-096'),
+    staff.acceptCredential(token(reset.resetUrl!), 'Example-Test-Password-096'),
   ).rejects.toMatchObject({ status: 401 });
   vi.setSystemTime(start + 3 * 3600000);
   await expect(

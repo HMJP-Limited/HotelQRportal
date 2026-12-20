@@ -39,7 +39,7 @@ export class StaffManagementService {
     private readonly prisma: PrismaClient,
     private readonly config: ConfigService,
     private readonly audit: AuditService,
-    @Inject(StaffInvitationMail) private readonly invitationMail: Pick<StaffInvitationMail, 'send'>,
+    @Inject(StaffInvitationMail) private readonly credentialMail: Pick<StaffInvitationMail, 'send'>,
     private readonly phones: PhoneEncryptionService,
   ) {}
 
@@ -294,7 +294,7 @@ export class StaffManagementService {
         expiresAt: credential.expiresAt.toISOString(),
       },
     });
-    const delivery = await this.invitationMail.send(
+    const delivery = await this.credentialMail.send(
       input.propertyId,
       email,
       user.name,
@@ -600,42 +600,61 @@ export class StaffManagementService {
     if (target.status !== 'active') {
       throw new BadRequestException('Only active staff can receive a password reset link');
     }
-    const { policy } = await readStaffTimeouts(
-      this.prisma,
-      target.propertyId ?? target.roleAssignments[0]?.propertyId,
-    );
-    const credential = await this.prisma.$transaction((tx) =>
-      this.storeCredential(
+    const propertyId =
+      target.propertyId ?? target.staffDirectoryPropertyId ?? target.roleAssignments[0]?.propertyId;
+    if (!propertyId) throw new BadRequestException('Staff account has no property');
+    const { policy } = await readStaffTimeouts(this.prisma, propertyId);
+    const credential = await this.prisma.$transaction(async (tx) => {
+      // Serialize requests for this account and reject stale status or email changes.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: userId,
+          status: 'active',
+          email: target.email,
+          authVersion: target.authVersion,
+          propertyId: target.propertyId,
+        },
+        data: { authVersion: { increment: 1 } },
+      });
+      if (!updated.count)
+        throw new ConflictException('Staff account changed. Refresh before issuing a reset.');
+      const link = await this.storeCredential(
         tx,
         userId,
         'reset',
         Math.min(expiresInHours ?? Infinity, policy.resetHours),
         actor.id,
-      ),
-    );
-    await this.prisma.$transaction([
-      this.prisma.staffRefreshSession.updateMany({
+      );
+      await tx.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: new Date() },
-      }),
-      this.prisma.user.update({
-        where: { id: userId },
-        data: { authVersion: { increment: 1 } },
-      }),
-    ]);
-    await this.audit.log({
-      actorId: actor.id,
-      actorType: 'staff',
-      propertyId: target.propertyId ?? undefined,
-      action: 'staff.password_reset.issued',
-      targetType: 'user',
-      targetId: userId,
-      after: { reason, expiresAt: credential.expiresAt.toISOString() },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'staff.password_reset.issued',
+          targetType: 'user',
+          targetId: userId,
+          after: { reason, expiresAt: link.expiresAt.toISOString() },
+        },
+      });
+      return link;
     });
+    const delivery = await this.credentialMail.send(
+      propertyId,
+      target.email,
+      target.name,
+      credential.url,
+      credential.expiresAt,
+      'staff.password_reset',
+    );
     return {
-      resetUrl: credential.url,
+      // A one-time private handoff is only needed if the provider didn't acknowledge the email.
+      resetUrl: delivery === 'email_accepted' ? undefined : credential.url,
       expiresAt: credential.expiresAt,
-      delivery: 'manual_secure_transfer' as const,
+      delivery,
       sessionsRevoked: true,
     };
   }

@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import { ReportEmailError, ReportMail } from '../reports/report-mail.js';
 
-type InvitationDelivery =
+type CredentialDelivery =
   'email_accepted' | 'email_unavailable' | 'email_failed' | 'email_unconfirmed';
 
 @Injectable()
@@ -22,11 +22,14 @@ export class StaffInvitationMail {
     name: string,
     url: string,
     expiresAt: Date,
-  ): Promise<InvitationDelivery> {
+    event: 'staff.invitation' | 'staff.password_reset' = 'staff.invitation',
+  ): Promise<CredentialDelivery> {
+    const reset = event === 'staff.password_reset';
+    const kind = reset ? 'password reset' : 'invitation';
     let deliveryId: string | undefined;
     let providerId: string | undefined;
     let attempted = false;
-    let result: InvitationDelivery = 'email_failed';
+    let result: CredentialDelivery = 'email_failed';
     let status = 'failed';
     let reason: string | undefined;
     try {
@@ -36,7 +39,7 @@ export class StaffInvitationMail {
       });
       const row = await this.ledger.observeStart(
         propertyId,
-        'staff.invitation',
+        event,
         'email',
         channel?.provider ?? 'unconfigured',
         to,
@@ -45,23 +48,34 @@ export class StaffInvitationMail {
       if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision) {
         result = 'email_unavailable';
         status = 'skipped';
-        reason = 'Enable and verify the property email channel before sending invitations.';
+        reason = 'Enable and verify the property email channel before sending staff emails.';
       } else {
         const hotel = channel.property.name.replace(/[\r\n]+/g, ' ');
-        const text = [
-          'Hello ' + name + ',',
-          'You have been invited to join the staff portal for ' +
-            hotel +
-            '. Use this one-time link to set your password:',
-          url,
-          'This invitation expires on ' + expiresAt.toUTCString() + '.',
-          'If you were not expecting this invitation, contact the hotel directly.',
-        ].join('\n\n');
+        const text = reset
+          ? [
+              'Hello ' + name + ',',
+              'A password reset was requested for your staff account at ' + hotel + '.',
+              'Use this one-time link to choose a new password.',
+              url,
+              'The link expires on ' +
+                expiresAt.toUTCString() +
+                '. Earlier reset links no longer work.',
+              'Do not forward this link. If you did not expect this reset, contact your hotel administrator.',
+            ].join('\n\n')
+          : [
+              'Hello ' + name + ',',
+              'You have been invited to join the staff portal for ' +
+                hotel +
+                '. Use this one-time link to set your password:',
+              url,
+              'This invitation expires on ' + expiresAt.toUTCString() + '.',
+              'If you were not expecting this invitation, contact the hotel directly.',
+            ].join('\n\n');
         attempted = true;
         providerId = await this.mail.send(
           channel,
           to,
-          'Your staff invitation to ' + hotel,
+          reset ? 'Reset your staff password for ' + hotel : 'Your staff invitation to ' + hotel,
           text,
           '<hotelqr-notification-' + row.id + '@' + channel.fromEmail.split('@')[1] + '>',
         );
@@ -77,17 +91,17 @@ export class StaffInvitationMail {
       if (attempted && !refused) {
         result = 'email_unconfirmed';
         status = 'unknown';
-        reason = 'The provider did not confirm acceptance of the invitation email.';
+        reason = 'The provider did not confirm acceptance of the ' + kind + ' email.';
       } else {
-        reason = 'The invitation email could not be sent.';
+        reason = 'The ' + kind + ' email could not be sent.';
       }
-      if (!deliveryId) this.logger.warn('Could not start staff invitation email delivery history.');
+      if (!deliveryId) this.logger.warn('Could not start staff credential email delivery history.');
     }
     if (deliveryId) {
       try {
         await this.ledger.observeFinish(deliveryId, propertyId, status, providerId, reason);
       } catch {
-        this.logger.warn('Could not update staff invitation email delivery history.');
+        this.logger.warn('Could not update staff credential email delivery history.');
       }
     }
     return result;

@@ -206,6 +206,83 @@ describe('production staff lifecycle', () => {
     }
   });
 
+  it('emails only the active account, tracks delivery without the secret and replaces old resets', async () => {
+    const email = 'reset-' + marker + '@example.invalid';
+    const target = await prisma.user.create({
+      data: { propertyId, email, name: 'Reset tester', status: 'active' },
+    });
+    userIds.push(target.id);
+    const send = vi.spyOn(mail, 'send').mockResolvedValue('reset-receipt');
+    const issue = () =>
+      service.issuePasswordReset(actor(), target.id, 1, 'Verified help desk request');
+    try {
+      await expect(
+        service.issuePasswordReset(
+          {
+            ...actor(),
+            propertyId: foreignPropertyId,
+            roles: [{ role: 'property_admin', propertyId: foreignPropertyId }],
+          },
+          target.id,
+          1,
+          'Outside property scope',
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      const skipped = await issue();
+      expect(skipped.delivery).toBe('email_unavailable');
+      expect(send).not.toHaveBeenCalled();
+      await prisma.reportEmailChannel.create({
+        data: {
+          propertyId,
+          enabled: true,
+          provider: 'smtp',
+          fromEmail: 'hotel@example.invalid',
+          testedRevision: 0,
+          testedAt: new Date(),
+        },
+      });
+      const sent = await issue();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(sent).toMatchObject({ delivery: 'email_accepted', sessionsRevoked: true });
+      expect(JSON.stringify(sent)).not.toContain('hqs_reset_');
+      const [channel, recipient, subject, body, messageId] = send.mock.calls[0]!;
+      expect(channel.propertyId).toBe(propertyId);
+      expect(recipient).toBe(email);
+      expect(subject).toContain('Reset your staff password');
+      expect(body).toContain(sent.expiresAt.toUTCString());
+      expect(body).toContain('https://staff.example.invalid/activate#token=hqs_reset_');
+      const token = body.split('#token=')[1]!.split('\n')[0]!;
+      await expect(
+        service.inspectCredential(skipped.resetUrl!.split('#token=')[1]!),
+      ).rejects.toMatchObject({ status: 401 });
+      const row = await prisma.notificationDelivery.findFirstOrThrow({
+        where: { propertyId, event: 'staff.password_reset', providerMessageId: 'reset-receipt' },
+        include: { history: true },
+      });
+      expect(row.status).toBe('accepted');
+      expect(messageId).toContain(row.id);
+      expect(JSON.stringify(row)).not.toContain(token);
+      await expect(
+        service.acceptCredential(token, 'One strong test passphrase 21!'),
+      ).resolves.toMatchObject({ completed: true, purpose: 'reset' });
+      await expect(service.inspectCredential(token)).rejects.toMatchObject({ status: 401 });
+      send
+        .mockRejectedValueOnce(new ReportEmailError('failed'))
+        .mockRejectedValueOnce(new ReportEmailError('unknown'));
+      for (const delivery of ['email_failed', 'email_unconfirmed']) {
+        const fallback = await issue();
+        expect(fallback.delivery).toBe(delivery);
+        await expect(
+          service.inspectCredential(fallback.resetUrl!.split('#token=')[1]!),
+        ).resolves.toMatchObject({ purpose: 'reset' });
+      }
+      expect(send).toHaveBeenCalledTimes(3);
+    } finally {
+      send.mockRestore();
+      await prisma.reportEmailChannel.deleteMany({ where: { propertyId } });
+    }
+  });
+
   it('prevents cross-property invitation and issues only a hash-stored one-time credential', async () => {
     const sharedOutsideScope = await prisma.user.create({
       data: {
@@ -381,7 +458,7 @@ describe('production staff lifecycle', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).authVersion).toBe(
       initialAuthVersion + 2,
     );
-    const resetToken = new URLSearchParams(new URL(reset.resetUrl).hash.slice(1)).get('token')!;
+    const resetToken = new URLSearchParams(new URL(reset.resetUrl!).hash.slice(1)).get('token')!;
     expect(await service.inspectCredential(resetToken)).not.toHaveProperty('profile');
     await expect(
       service.acceptCredential(resetToken, 'A newly rotated secure passphrase!', {

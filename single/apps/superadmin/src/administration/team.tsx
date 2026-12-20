@@ -403,16 +403,38 @@ export function TeamPage({
 
   const issueReset = () => {
     if (!selected || reason.trim().length < 8) return;
-    confirmOperation('Issue password reset', async () => {
-      const response = await api<{ resetUrl: string; expiresAt: string }>(
-        `/api/v1/admin/staff/${selected.id}/password-reset`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ reason: reason.trim() }),
-        },
-      );
+    confirmOperation('Email password reset and revoke existing sessions', async () => {
+      const response = await api<{
+        resetUrl?: string;
+        expiresAt: string;
+        delivery: 'email_accepted' | 'email_unavailable' | 'email_failed' | 'email_unconfirmed';
+      }>(`/api/v1/admin/staff/${selected.id}/password-reset`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const expiry = new Date(response.expiresAt).toLocaleString();
+      if (response.delivery === 'email_accepted') {
+        setSecureLink(null);
+        return {
+          message:
+            'Email provider accepted the password reset for ' +
+            selected.email +
+            '. The link expires ' +
+            expiry +
+            '. Existing sessions were revoked.',
+        };
+      }
+      if (!response.resetUrl)
+        throw new Error('Check Delivery History before issuing another password reset.');
+      const detail =
+        response.delivery === 'email_unavailable'
+          ? 'Enable and verify the hotel email channel in Notification Settings.'
+          : response.delivery === 'email_unconfirmed'
+            ? 'The provider did not confirm acceptance. Check Delivery History first.'
+            : 'The reset email was not sent. Check Delivery History.';
       return {
-        message: 'Password reset issued and all existing sessions revoked.',
+        message:
+          'Existing sessions were revoked. ' + detail + ' You can share the link below privately.',
         link: { kind: 'password reset', url: response.resetUrl, expiresAt: response.expiresAt },
       };
     });
@@ -949,7 +971,7 @@ export function TeamPage({
                         reason.trim().length < 8
                       }
                     >
-                      Issue password reset
+                      Email password reset
                     </button>
                     <button
                       onClick={() =>

@@ -99,7 +99,7 @@ export function EmailSettingsPage({
             <div className="ntf-main-column">
               <NotificationPanel
                 title="Provider connection"
-                description="Choose your delivery service and sender identity."
+                description="This connection and sender apply to all hotel email, including invitations, password resets, reports and order notifications."
                 icon={Plug}
                 step="Step 1 · Connect"
                 aside={

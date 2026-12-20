@@ -190,6 +190,7 @@ export async function accessFixture(page: Page) {
     if (path.endsWith('/password-reset'))
       return route.fulfill({
         json: {
+          delivery: 'email_failed',
           resetUrl: 'https://staff.example.test/reset?token=one-time-reset',
           expiresAt: '2026-11-10T13:00:00Z',
         },
