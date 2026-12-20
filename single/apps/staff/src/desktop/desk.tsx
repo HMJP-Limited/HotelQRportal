@@ -1,3 +1,5 @@
+import { ServiceForm } from './service-form.js';
+import { menuLabels, sectionOf, menuView, type Section } from './menus.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -7,7 +9,6 @@ import {
   CirclePause,
   ClipboardList,
   Heart,
-  LayoutGrid,
   Image,
   List,
   MapPin,
@@ -192,12 +193,29 @@ export function Desk(p: Props) {
       : null);
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor, 0);
   const count = lines.reduce((s, l) => s + l.quantity, 0);
+  const [selection, choose] = useState<{ outlet: string; section: Section }>();
+  const [service, setService] = useState<Item | null>(null);
+  const [sending, setSending] = useState(false);
+  const [confirmation, confirmService] = useState('');
+  useEffect(() => {
+    if (!confirmation) return;
+    const timer = setTimeout(() => confirmService(''), 4500);
+    return () => clearTimeout(timer);
+  }, [confirmation]);
+  const { tabs, active, items } = menuView(
+    menu,
+    selection?.outlet === p.outletId ? selection.section : undefined,
+  );
+  function switchMenu(section: Section) {
+    choose({ outlet: p.outletId, section });
+    reset();
+  }
   const categories = new Map<string, string>();
-  menu?.items.forEach((i) => {
+  items.forEach((i) => {
     if (i.category) categories.set(i.category.id, i.category.name);
   });
   const matches =
-    menu?.items.filter(
+    items.filter(
       (i) =>
         (!category || (category === 'fav' ? favs.includes(i.id) : category === i.category?.id)) &&
         [i.name, i.sku, i.category?.name].some((s) =>
@@ -241,7 +259,11 @@ export function Desk(p: Props) {
     setHeld(held.filter((k) => k !== key));
   }
   function add(item: Item) {
-    if (locked) return;
+    if (locked || menu?.paused || !outlet?.open) return;
+    if (item.serviceType && Number(item.priceMinor) === 0) {
+      setService(item);
+      return;
+    }
     if (item.modifierGroups.length || item.allergenTags.length) {
       p.edit(item.id);
       return;
@@ -351,7 +373,8 @@ export function Desk(p: Props) {
                 const item =
                   menu?.items.find((i) => scan && i.sku?.toLowerCase() === scan.toLowerCase()) ??
                   (matches.length === 1 ? matches[0] : undefined);
-                if (item) {
+                if (item && tabs.includes(sectionOf(item))) {
+                  if (sectionOf(item) !== active) switchMenu(sectionOf(item));
                   add(item);
                   search('');
                 }
@@ -378,20 +401,21 @@ export function Desk(p: Props) {
           </button>
         </div>
         <div className="pos-filters">
-          <button
-            aria-pressed={!category}
-            onClick={() => {
-              filter('');
-              move(0);
-            }}
-          >
-            <LayoutGrid size={16} />
-            All items
-          </button>
+          {tabs.map((section) => (
+            <button
+              key={section}
+              type="button"
+              className="pos-menu-tab"
+              aria-pressed={active === section}
+              onClick={() => switchMenu(section)}
+            >
+              {menuLabels[section]}
+            </button>
+          ))}
           <button
             aria-pressed={category === 'fav'}
             onClick={() => {
-              filter('fav');
+              filter(category === 'fav' ? '' : 'fav');
               move(0);
             }}
           >
@@ -456,7 +480,7 @@ export function Desk(p: Props) {
           ) : !matches.length ? (
             <div className="pos-blank">
               {category === 'fav' ? 'Select a heart to save favourites.' : 'No matching items'}
-              <button onClick={reset}>Show all items</button>
+              <button onClick={reset}>Clear filters</button>
             </div>
           ) : (
             <div className="pos-products">
@@ -475,7 +499,11 @@ export function Desk(p: Props) {
                     >
                       {!textMode && <MenuPhoto product={i} />}
                       <span className="pos-name">{i.name}</span>
-                      <strong>{money(i.priceMinor)}</strong>
+                      <strong>
+                        {i.serviceType && Number(i.priceMinor) === 0
+                          ? 'Request service'
+                          : money(i.priceMinor)}
+                      </strong>
                       <span className="pos-plus">
                         <Plus size={19} />
                       </span>
@@ -654,6 +682,32 @@ export function Desk(p: Props) {
           </button>
         </div>
       </aside>
+      {confirmation && (
+        <div role="status" className="pos-sent">
+          {confirmation}
+        </div>
+      )}
+      {service && menu && (
+        <Modal
+          title={service.name}
+          close={() => {
+            if (!sending) setService(null);
+          }}
+        >
+          <ServiceForm
+            item={service}
+            menu={menu}
+            outletId={p.outletId}
+            destination={p.destination}
+            connected={p.connected}
+            working={setSending}
+            done={() => {
+              confirmService(service.name + ' request sent');
+              setService(null);
+            }}
+          />
+        </Modal>
+      )}
       {noteLine && (
         <Modal title={noteLine.name} close={() => setNoteLine(null)}>
           <form

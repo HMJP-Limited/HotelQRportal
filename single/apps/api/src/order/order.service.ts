@@ -1,3 +1,5 @@
+import { isWindowsPos, posRule } from './pos-menu.js';
+import { hotelService, menuSection } from '../menu/menu.service.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { BrandIdentitySchema } from '@hotelqr/contracts';
 import {
@@ -1040,12 +1042,17 @@ export class OrderService {
     const checkoutAcknowledgements = new Set(input.allergenAcknowledgements);
     const orderItems: Prisma.OrderItemCreateWithoutOrderInput[] = [];
 
+    const rule =
+      assisted && (await isWindowsPos(tx, assisted.actor))
+        ? await posRule(tx, cart.outlet.propertyId, cart.outletId)
+        : null;
     for (const cartItem of cart.items) {
       const menuItem = await tx.outletMenuItem.findFirst({
         where: { id: cartItem.outletMenuItemId, outletId: cart.outletId },
         include: {
           menuItem: {
             include: {
+              category: true,
               translations: {
                 where: { status: 'approved' },
                 orderBy: { version: 'desc' },
@@ -1062,6 +1069,15 @@ export class OrderService {
       if (
         !menuItem ||
         !menuItem.isAvailable ||
+        (rule &&
+          !rule.order.includes(
+            hotelService(menuItem.menuItem.sourceData)
+              ? 'services'
+              : menuSection(menuItem.menuItem),
+          )) ||
+        (assisted &&
+          !!hotelService(menuItem.menuItem.sourceData) &&
+          Number(menuItem.priceMinor) === 0) ||
         !canSellProduct(menuItem.menuItem, cart.outletId) ||
         menuItem.availability86s.length > 0
       ) {

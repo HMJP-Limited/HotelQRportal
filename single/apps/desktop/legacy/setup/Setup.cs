@@ -10,14 +10,14 @@ using System.Threading;
 using Microsoft.Win32;
 
 internal static class Setup {
-    const string Title = "HotelQR POS | RC31 Legacy setup";
+    const string Title = "HotelQR POS | RC32 Legacy setup";
     const string Components = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing";
     const string TlsKey = @"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.2\Client";
     const string Uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS";
     const string RunOnce = @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce";
     const string ResumeName = "HotelQRLegacySetup30";
-    const string Target = "1.0.0-rc.31-legacy";
-    const string UpdaterHash = "efe2350d7128764dba7ef1d0cc25149bd423000d664ed629e8b3b9f45dbbc04b";
+    const string Target = "1.0.0-rc.32-legacy";
+    const string UpdaterHash = "47132829576d591bb35bd4fad89bedc88590a7970c120317682e94ef8ab9dc86";
     static string folder, cache, log, lastRestart, task = "Initial checks";
     static readonly string self = Assembly.GetExecutingAssembly().Location;
     static readonly string system = Environment.SystemDirectory;
@@ -168,9 +168,9 @@ internal static class Setup {
     static bool CurrentFiles() {
         string pos=Path.Combine(programs,"HotelQR POS");
         return Value(Uninstall,"DisplayVersion")==Target &&
-          Match(Path.Combine(pos,"HotelQR POS.exe"),"e9e70d2951f9d3d4fbd6c8675131d9951beed0b4ed9c5528580a13bfcb224c47") &&
-          Match(Path.Combine(pos,@"resources\app.asar"),"cb9745d3f2f95a1ef99500fb1bffad97086c46e184bf90abbfd120f3d809d9d5") &&
-          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"9b5107051da1871a33fbc31b6352b95d7ef3919fd78eeb6be1efe240d07b06db");
+          Match(Path.Combine(pos,"HotelQR POS.exe"),"cc88bcd7da375e97b1f4b61714fa38d34e3df234f22b67f6713650b5b7d0024e") &&
+          Match(Path.Combine(pos,@"resources\app.asar"),"5931d7689106103362e6c5eea883fd93d312a103b7ef2173b9427ad4f3416195") &&
+          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"39a9c3e02226113ab0a71d1a0ebfca2ae503f924738411a19403b8f1a5464d9b");
     }
     static int Execute(bool resume) {
         Version os=Environment.OSVersion.Version;
@@ -178,7 +178,7 @@ internal static class Setup {
         new Plan().Validate(IntPtr.Size*8,os,kind);
         Check(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator),"Run setup as administrator.");
         Plan p=Inspect(); p.Validate(64,os,kind);
-        folder=Path.Combine(programs,"HotelQR Legacy Setup RC31");
+        folder=Path.Combine(programs,"HotelQR Legacy Setup RC32");
         cache=Path.Combine(folder,"Continue.exe");
         string version=Value(Uninstall,"DisplayVersion");
         Check(Plan.CanInstallOver(version),"A different or newer POS release is installed. Contact IT to avoid a downgrade.");
@@ -193,7 +193,7 @@ internal static class Setup {
             lastRestart=File.ReadAllText(marker);
         } else {
             string plan=string.Join("\n",p.Steps());
-            if(!Confirm("Windows 7 SP1 x64   |   HotelQR RC31 Legacy\n\n"+(plan==""?"Prerequisites already installed.":plan)+
+            if(!Confirm("Windows 7 SP1 x64   |   HotelQR RC32 Legacy\n\n"+(plan==""?"Prerequisites already installed.":plan)+
              "\n\nInstall missing components and POS for all users? You must have approval to accept the Microsoft licence terms and install certificates for HotelQR, Microsoft 2011, ISRG Root X1 USERTrust RSA and the two Sectigo timestamp intermediates on this PC.\n\nVerify the HotelQR CA SHA-256 with IT\n"+Payload.Files["HotelQR-CA.cer"]+
              "\n\nWindows 7 is out of support. Use a pilot till and close POS before continuing."))return 1602;
         }
@@ -201,7 +201,7 @@ internal static class Setup {
         if(File.Exists(marker))File.Delete(marker);
         using(RegistryKey startup=Registry.LocalMachine.CreateSubKey(RunOnce))startup.DeleteValue(ResumeName,false);
         log=Path.Combine(folder,"setup.log");
-        Write("RC31 Legacy setup "+(resume?"resumed":"started"));
+        Write("RC32 Legacy setup "+(resume?"resumed":"started"));
         if(p.Pending)return Restart("An earlier Windows update");
         task="Certificate verification";
         Trust("ms2011.crt",StoreName.Root);
@@ -252,14 +252,14 @@ internal static class Setup {
         bool online=PS("[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0 -Uri 'https://updates.ternopildew.com/health'; if($r.StatusCode -ne 200){exit 1}")==0;
         string status=online?"Secure update connection verified.":"Update connectivity unverified. Check network, time, TLS and trusted roots before use.";
         Write("Installed. "+status);
-        MessageBox(IntPtr.Zero,"HotelQR POS RC31 Legacy installed for all users.\n\n"+status+"\n\nOpen POS as a normal user. Confirm terminal approval and test receipt printing.",Title,online?64u:48u);
+        MessageBox(IntPtr.Zero,"HotelQR POS RC32 Legacy installed for all users.\n\n"+status+"\n\nOpen POS as a normal user. Confirm terminal approval and test receipt printing.",Title,online?64u:48u);
         return 0;
     }
     public static int Main(string[] args) {
         try {
             if(args.Length==1 && args[0]=="/verify") { CheckResources(); Console.WriteLine("All embedded SHA-256 checks passed.");return 0; }
             if(Environment.OSVersion.Platform!=PlatformID.Win32NT) {Console.WriteLine("Only Windows can install this package."); return 1150;}
-            using(var mutex=new Mutex(false,@"Global\HotelQRLegacyPrerequisites31")) {
+            using(var mutex=new Mutex(false,@"Global\HotelQRLegacyPrerequisites32")) {
                 Check(mutex.WaitOne(0,false),"Another setup is running.");
                 try{return Execute(args.Length==1 && args[0]=="/resume");}
                 finally{mutex.ReleaseMutex();}

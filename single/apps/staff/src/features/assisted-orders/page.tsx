@@ -62,6 +62,8 @@ export type Outlet = {
 };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 export type Item = {
+  menuSection?: import('../../desktop/menus.js').Section;
+  serviceType?: 'towels' | 'concierge' | 'spa';
   sku?: string;
   imageUrl?: string | null;
   photoFit?: 'cover' | 'contain' | null;
@@ -80,6 +82,7 @@ export type Item = {
   }[];
 };
 export type Context = {
+  posMenus?: import('../../desktop/menus.js').PosMenus;
   pricing?: PricingPolicy;
   paused: boolean;
   currency: string;
@@ -447,9 +450,9 @@ export function AssistedOrders() {
   }
   const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
   const context = useQuery({
-    queryKey: ['assisted-menu', user.id, menuOutletId],
+    queryKey: ['assisted-menu', user.id, menuOutletId, Boolean(pos)],
     enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
-    queryFn: () => api<Context>(endpoint + '/outlets/' + menuOutletId),
+    queryFn: () => api<Context>(endpoint + '/outlets/' + menuOutletId + (pos ? '?posMenus=1' : '')),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],

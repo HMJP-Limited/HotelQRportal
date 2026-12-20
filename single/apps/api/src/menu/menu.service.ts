@@ -9,7 +9,7 @@ import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './da
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
 import { resolvePropertyContext } from '../common/property-context.js';
 
-function menuSection(item: {
+export function menuSection(item: {
   sku: string;
   sourceData: unknown;
   category: { code: string } | null;
@@ -37,6 +37,7 @@ export class MenuService {
     filterAllergens: string[] = [],
     dietaryFilter: string[] = [],
     includeSku = false,
+    includeServices = false,
   ) {
     const outlet = await this.prisma.outlet.findFirst({
       where: { id: session.outletId, propertyId: session.propertyId, status: 'active' },
@@ -79,7 +80,9 @@ export class MenuService {
 
     const browseable = outletMenuItems
       .filter(
-        (item) => !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
+        (item) =>
+          (includeServices && !!hotelService(item.menuItem.sourceData)) ||
+          !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
       )
       .filter((item) => canSellProduct(item.menuItem, item.outletId))
       .filter((item) => item.availability86s.length === 0)
@@ -115,6 +118,12 @@ export class MenuService {
           outlet.property.timeZone,
           outlet.property.allergensEnabled !== false,
         ),
+        ...(includeServices && hotelService(item.menuItem.sourceData)
+          ? {
+              menuSection: 'services' as const,
+              serviceType: hotelService(item.menuItem.sourceData),
+            }
+          : {}),
       }));
 
     const categories = await this.prisma.menuCategory.findMany({
@@ -401,4 +410,9 @@ export class MenuService {
       fallback
     );
   }
+}
+
+export function hotelService(data: unknown) {
+  const t = (data as { hotelService?: unknown } | null)?.hotelService;
+  return t === 'towels' || t === 'spa' || t === 'concierge' ? t : undefined;
 }

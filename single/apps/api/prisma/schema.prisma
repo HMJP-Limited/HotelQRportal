@@ -10,6 +10,7 @@ datasource db {
 // ─── Tenancy & identity (07 §1) ───
 
 model Property {
+  posMenuSettings PosMenuSettings?
   printProfiles PrintProfile[]
   integrationSecrets IntegrationSecret[]
   posDayRules PosDayRule[]
@@ -2381,4 +2382,12 @@ model PrintProfile {
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   @@id([propertyId,kind])
   @@map("print_profiles")
+}
+
+model PosMenuSettings {
+  propertyId String @id
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  revision Int
+  policy Json
+  @@map("pos_menu_settings")
 }

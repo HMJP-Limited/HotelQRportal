@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS "pos_menu_settings" (
+ "propertyId" TEXT PRIMARY KEY REFERENCES "properties"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+ "revision" INTEGER NOT NULL,
+ "policy" JSONB NOT NULL
+);

@@ -1,4 +1,4 @@
-# HotelQR POS 1.0.0-rc.31 · Windows x64 test guide
+# HotelQR POS 1.0.0-rc.32 · Windows x64 test guide
 
 **HotelQR POS opens staff sign-in.** After authentication, orders and payments are live. Use an authorized pilot outlet for transactions. Cashier testing requires an approved terminal and the cashier role.
 
@@ -8,14 +8,14 @@ Use Standard on supported Windows x64 computers. Legacy is a temporary compatibi
 
 The first Legacy install is manual, including on PCs where Standard setup completed but the app failed to start. Close POS everywhere and run the Legacy installer interactively as administrator so it replaces the update service. Release approvals and rollback stay within one edition. RC26 Legacy is the first baseline and has no earlier Legacy release to restore.
 
-## Test the RC29 to RC31 update on an approved till
+## Test the RC31 to RC32 update on an approved till
 
 1. Finish the cashier shift and clear pending work and print jobs. Record the current version and selected order sound. Use the update service for this test so it can prepare the recovery copy.
-2. In [QR Admin → Software Updates](https://qr-admin.ternopildew.ltd.ng/software/updates), choose the matching RC31 edition and **As soon as safe**. Select only the pilot till and confirm **Approve update** with MFA.
+2. In [QR Admin → Software Updates](https://qr-admin.ternopildew.ltd.ng/software/updates), choose the matching RC32 edition and **As soon as safe**. Select only the pilot till and confirm **Approve update** with MFA.
 3. On the till, choose **Check for updates** and **Start update** if offered. Wait for verification and select **Close POS and install**. Reopen POS and check the version, terminal approval and sign-in.
 4. On an idle test till, disconnect the network. Confirm the branded offline notice before sign-in and the connection indicator during a session. Restore the network and check that the next automatic retry succeeds. The retry interval is five seconds. Never use live payments for the outage test.
 5. Check full product photos at 1024 × 768. Open **Incoming orders** with F9, enable sound if needed, and use **Test sound** to preview options 01 through 40. Confirm the previous choice was retained and a new choice persists after relaunch.
-6. In QR Admin choose **Roll back** for the test till. Let the service verify the recovery installer and close POS when prompted. Confirm RC29 opens and reports back to QR Admin, then repeat the approved upgrade to RC31.
+6. In QR Admin choose **Roll back** for the test till. Let the service verify the recovery installer and close POS when prompted. Confirm RC29 opens and reports back to QR Admin, then repeat the approved upgrade to RC32.
 
 ## Install once per POS computer
 
@@ -63,3 +63,11 @@ If a check fails, stop new transactions, reconcile pending work and block the af
 ## Optional training
 
 For deliberate sample-only training, press Windows + R and run `"%ProgramFiles%\HotelQR POS\HotelQR POS.exe" --practice`. Confirm the yellow Practice badge before entering test orders. Training has separate storage and cannot place hotel orders. Choose Staff sign-in when ready to leave training.
+
+## RC32 menu checks
+
+1. Open **Guest Ordering → Desktop POS menus** in QR Admin. Set the hotel default, then customise one test outlet. Confirm that saving requires owner verification.
+2. Sign in on an approved Windows till and open **Order**. Check that only the selected menu contributes items, search results, categories and favourites. Scan an exact SKU in another enabled menu to switch and add it.
+3. Add a meal, a drink and a paid service to the same table. Hold and restore the order, then review quantities, prices and the destination together.
+4. Select a complimentary service. Confirm the table or room, enter the request and send. Check the service queue and confirm the order total has stayed the same. Spa requests also need a preferred time.
+5. Disable a menu for the test outlet and reopen Order. Check that it is absent. Restore the inherited settings after testing.

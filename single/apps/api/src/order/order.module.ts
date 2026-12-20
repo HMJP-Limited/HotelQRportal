@@ -1,3 +1,5 @@
+import { PosMenusController } from './pos-menu.js';
+import { ServiceModule } from '../service/service.module.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { AssistedOrderController } from './assisted.controller.js';
 import { MenuModule } from '../menu/menu.module.js';
@@ -16,6 +18,7 @@ import { PaymentModule } from '../payment/payment.module.js';
   imports: [
     CartModule,
     MenuModule,
+    ServiceModule,
     AuthModule,
     ConsentModule,
     PmsModule,
@@ -23,7 +26,7 @@ import { PaymentModule } from '../payment/payment.module.js';
     LoyaltyModule,
     PaymentModule,
   ],
-  controllers: [OrderController, AssistedOrderController],
+  controllers: [PosMenusController, OrderController, AssistedOrderController],
   providers: [OrderService, AssistedPaymentPolicy],
   exports: [OrderService],
 })

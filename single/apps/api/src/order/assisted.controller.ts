@@ -1,3 +1,7 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { CreateServiceRequestSchema } from '@hotelqr/contracts';
+import { ServiceCallService } from '../service/service.service.js';
+import { isWindowsPos, posRule, posInitial } from './pos-menu.js';
 import { registerOutput } from '../printer/register.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { automatic } from '../printer/profiles.js';
@@ -42,6 +46,15 @@ import { OrderService } from './order.service.js';
 import { personalOrders, historyQuery, personalStats, statsQuery } from './assisted-history.js';
 import { assistedOutletScope, documentScope } from './assisted-scope.js';
 
+const requestSchema = z
+  .object({
+    requestId: z.string().uuid(),
+    itemId: z.string().uuid(),
+    kind: z.enum(['room', 'table']),
+    location: z.string().uuid(),
+    request: CreateServiceRequestSchema,
+  })
+  .strict();
 @Controller('api/v1/staff/assisted-orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(...ASSISTED_ORDER_ROLES)
@@ -53,6 +66,7 @@ export class AssistedOrderController {
     private readonly payments: PaymentService,
     private readonly policy: AssistedPaymentPolicy,
     private readonly pricing: PricingService,
+    private readonly calls: ServiceCallService,
   ) {}
   @Get('outlets')
   async outlets(@CurrentUser() actor: StaffUserData) {
@@ -77,14 +91,82 @@ export class AssistedOrderController {
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
+  @Post('outlets/:id/service-requests')
+  async requestService(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(requestSchema)) body: z.infer<typeof requestSchema>,
+  ) {
+    const outlet = await this.db.outlet.findFirst({
+      where: { ...assistedOutletScope(actor), id, status: 'active', isAcceptingOrders: true },
+    });
+    if (
+      !outlet ||
+      !(await isWindowsPos(this.db, actor)) ||
+      !(await posRule(this.db, outlet.propertyId, id)).order.includes('services')
+    )
+      throw new NotFoundException('Services unavailable');
+    const roomId = body.kind === 'room' ? body.location : null,
+      tableId = body.kind === 'table' ? body.location : null;
+    const location = roomId
+      ? await this.db.room.findFirst({ where: { id: roomId, propertyId: outlet.propertyId } })
+      : await this.db.table.findFirst({ where: { id: body.location, outletId: id } });
+    if (!location) throw new NotFoundException('Destination unavailable');
+    const offers = await this.calls.catalogue(outlet.propertyId, id);
+    if (
+      !offers.some(
+        (o) =>
+          o.type === body.request.type &&
+          o.outletMenuItemId === body.itemId &&
+          o.available &&
+          o.priceMinor === 0,
+      )
+    )
+      throw new ConflictException('Service changed. Reload the menu.');
+    // A retry from the same staff member reuses the same service session. No guest token is issued.
+    const hash = createHash('sha256')
+      .update(JSON.stringify([actor.id, id, body.requestId]))
+      .digest('hex');
+    const sid =
+      hash.slice(0, 8) +
+      '-' +
+      hash.slice(8, 12) +
+      '-4' +
+      hash.slice(13, 16) +
+      '-a' +
+      hash.slice(17, 20) +
+      '-' +
+      hash.slice(20, 32);
+    const session = await this.db.guestSession.upsert({
+      where: { id: sid },
+      update: {},
+      create: {
+        id: sid,
+        outletId: id,
+        roomId,
+        tableId,
+        qrToken: 'staff-service:' + actor.id,
+        signedTokenHash: createHash('sha256').update(randomUUID()).digest('hex'),
+      },
+    });
+    if (session.roomId !== roomId || session.tableId !== tableId || session.outletId !== id)
+      throw new ConflictException('Destination changed');
+    return this.calls.create(session.id, body.request);
+  }
   @Get('outlets/:id')
-  async context(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string) {
+  async context(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('posMenus') desktop?: string,
+  ) {
     const outlet = await this.db.outlet.findFirst({
       where: { ...assistedOutletScope(actor), id, status: 'active' },
       select: {
         propertyId: true,
+        type: true,
         property: {
           select: {
+            branding: true,
             baseCurrency: true,
             checkoutMethods: true,
             taxConfig: true,
@@ -95,6 +177,10 @@ export class AssistedOrderController {
       },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
+    const rule =
+      desktop === '1' && (await isWindowsPos(this.db, actor))
+        ? await posRule(this.db, outlet.propertyId, id)
+        : null;
     const [menu, tables, rooms, allowed] = await Promise.all([
       this.menu.getOutletMenu(
         {
@@ -107,6 +193,7 @@ export class AssistedOrderController {
         [],
         [],
         true,
+        !!rule,
       ),
       this.db.table.findMany({
         where: { outletId: id },
@@ -125,9 +212,20 @@ export class AssistedOrderController {
       this.policy.forProperty(this.db, outlet.propertyId),
     ]);
     return {
+      ...(rule
+        ? {
+            posMenus: {
+              ...rule,
+              initial: posInitial(rule, outlet.property.branding, id, outlet.type),
+            },
+          }
+        : {}),
       pricing: this.pricing.policyFrom(outlet.property, id),
       items: menu.items.filter(
-        (item) => item.available && item.currency === outlet.property.baseCurrency,
+        (item) =>
+          (!rule || rule.order.includes(item.menuSection)) &&
+          item.available &&
+          item.currency === outlet.property.baseCurrency,
       ),
       checkoutMethods: outlet.property.checkoutMethods,
       paused: menu.paused,
