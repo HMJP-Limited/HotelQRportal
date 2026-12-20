@@ -1,5 +1,5 @@
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
-import { nativeEmailEvent } from './report-provider-events.js';
+import { nativeEmailEvent, type NativeEmailEvent } from './report-provider-events.js';
 import {
   BadRequestException,
   ConflictException,
@@ -1394,6 +1394,13 @@ export class ReportsService {
       headers,
     );
     if (!event) return { received: true, ignored: true };
+    return this.applyEmailEvent(propertyId, provider, event);
+  }
+  async applyEmailEvent(
+    propertyId: string,
+    provider: 'resend' | 'brevo' | 'smtp',
+    event: NativeEmailEvent,
+  ) {
     const reference = event.providerMessageId;
     const variants = [
       reference,

@@ -471,3 +471,72 @@ test('a rejected save preserves the draft and supports discard without exposing 
   await expect(page.getByLabel('SMTP host', { exact: true })).toHaveValue('smtp.example.test');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('Brevo delivery tracking verifies a private key without replacing SMTP', async ({ page }) => {
+  const writes = await fixture(page);
+  await page.route('**/api/v1/reports/properties/*/channel', (r) =>
+    r.fulfill({
+      json: {
+        propertyId,
+        provider: 'smtp',
+        enabled: true,
+        host: 'smtp-relay.brevo.com',
+        username: 'hotel@smtp-brevo.com',
+        fromName: 'Hotel',
+        fromEmail: 'hotel@example.test',
+        port: 587,
+        secure: false,
+        passwordConfigured: true,
+        revision: 2,
+        testedRevision: 2,
+        testedAt: '2026-12-20T10:10:00Z',
+        configuredApiProviders: [],
+      },
+    }),
+  );
+  let configured = false,
+    syncs = 0;
+  await page.route('**/channel/tracking', (r) => {
+    const req = r.request();
+    if (req.method() === 'PUT') {
+      expect(req.postDataJSON()).toEqual({ revision: 0, apiKey: 'local-test-tracking-key' });
+      configured = true;
+    }
+    if (req.method() === 'DELETE') configured = false;
+    return r.fulfill({
+      json: {
+        configured,
+        connected: configured,
+        revision: configured ? 1 : 0,
+        lastSync: configured ? '2026-12-20T10:10:00Z' : null,
+      },
+    });
+  });
+  await page.route('**/channel/tracking/sync', (r) => {
+    syncs++;
+    return r.fulfill({ json: { error: null, more: false } });
+  });
+  await page.goto('/notifications/email');
+  const panel = page.locator('#brevo-tracking');
+  const key = panel.getByLabel('Brevo tracking API key', { exact: true });
+  await expect(key).toHaveAttribute('type', 'password');
+  await key.fill('local-test-tracking-key');
+  await panel.getByRole('button', { name: 'Verify and connect' }).click();
+  await expect(panel.getByText('Connected', { exact: true })).toBeVisible();
+  await expect(key).toHaveValue('');
+  await page.reload();
+  await expect(panel.getByText('Connected', { exact: true })).toBeVisible();
+  for (const width of [320, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 768 });
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await panel.getByRole('button', { name: 'Sync now' }).click();
+  await expect.poll(() => syncs).toBe(2);
+  page.once('dialog', (d) => d.accept());
+  await panel.getByRole('button', { name: 'Remove tracking key' }).click();
+  await expect(panel.getByText('Not connected', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Email provider', exact: true })).toHaveValue(
+    'smtp',
+  );
+  expect(writes).toEqual([]);
+});

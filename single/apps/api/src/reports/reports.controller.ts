@@ -1,3 +1,4 @@
+import { BrevoTracking, trackingInput } from './brevo-tracking.js';
 import {
   Body,
   Controller,
@@ -46,7 +47,10 @@ const preference = z.object({ emailEnabled: z.boolean(), inAppEnabled: z.boolean
 @Controller('api/v1/reports')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ReportsController {
-  constructor(private readonly reports: ReportsService) {}
+  constructor(
+    private readonly reports: ReportsService,
+    private readonly tracking: BrevoTracking,
+  ) {}
   @Get('meta') meta(@CurrentUser() actor: StaffUserData) {
     return this.reports.meta(actor);
   }
@@ -237,6 +241,32 @@ export class ReportsController {
     @Body(new ZodValidationPipe(ReportEmailSchema)) body: z.infer<typeof ReportEmailSchema>,
   ) {
     return this.reports.saveEmailChannel(actor, id, body);
+  }
+  @Get('properties/:propertyId/channel/tracking')
+  trackingStatus(@CurrentUser() actor: StaffUserData, @Param('propertyId', uuid) id: string) {
+    return this.tracking.view(actor, id);
+  }
+  @Put('properties/:propertyId/channel/tracking')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  configureTracking(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+    @Body(new ZodValidationPipe(trackingInput)) body: z.infer<typeof trackingInput>,
+  ) {
+    return this.tracking.configure(actor, id, body.revision, body.apiKey);
+  }
+  @Delete('properties/:propertyId/channel/tracking')
+  removeTracking(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+    @Body(new ZodValidationPipe(revision)) body: z.infer<typeof revision>,
+  ) {
+    return this.tracking.configure(actor, id, body.revision);
+  }
+  @Post('properties/:propertyId/channel/tracking/sync')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  syncTracking(@CurrentUser() actor: StaffUserData, @Param('propertyId', uuid) id: string) {
+    return this.tracking.sync(id, actor);
   }
   @Post('properties/:propertyId/channel/test')
   @Throttle({ default: { limit: 3, ttl: 60_000 } })

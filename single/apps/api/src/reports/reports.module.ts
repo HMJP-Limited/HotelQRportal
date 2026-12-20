@@ -1,3 +1,5 @@
+import { BrevoTracking } from './brevo-tracking.js';
+import { BrevoTrackingJobs } from './brevo-tracking.jobs.js';
 import { NotificationCoreModule } from '../notification/notification-core.module.js';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
@@ -22,6 +24,7 @@ import {
     AuditModule,
     BullModule.registerQueue(
       { name: 'reports-tick' },
+      { name: 'brevo-tracking' },
       { name: 'report-generation' },
       { name: 'report-delivery' },
     ),
@@ -29,6 +32,8 @@ import {
   controllers: [ReportsController],
   exports: [ReportsService],
   providers: [
+    BrevoTracking,
+    BrevoTrackingJobs,
     ReportsService,
     ReportPermissions,
     ReportCrypto,

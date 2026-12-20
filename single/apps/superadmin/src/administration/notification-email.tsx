@@ -1,6 +1,15 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Webhook, Plug, Send, ShieldCheck, Bell, ArrowUpRight, Check } from 'lucide-react';
+import {
+  MailCheck,
+  Webhook,
+  Plug,
+  Send,
+  ShieldCheck,
+  Bell,
+  ArrowUpRight,
+  Check,
+} from 'lucide-react';
 import type { ReportEmailView } from '@hotelqr/contracts';
 import { ownerApi as api } from '../api.js';
 import { ownerIdentity } from '../auth.js';
@@ -21,6 +30,203 @@ import {
   notificationDate,
 } from './notification-layout.js';
 const endpoint = '/api/v1/reports';
+type TrackingStatus = {
+  configured: boolean;
+  revision: number;
+  connected?: boolean;
+  lastSync?: string | null;
+  error?: string | null;
+  more?: boolean;
+};
+
+function BrevoTrackingPanel({
+  row,
+  blocked,
+  navigate,
+}: {
+  row: ReportEmailView;
+  blocked: boolean;
+  navigate: (s: OwnerSection) => void;
+}) {
+  const client = useQueryClient();
+  const path = endpoint + '/properties/' + row.propertyId + '/channel/tracking';
+  const status = useQuery({
+    queryKey: ['brevo-tracking', row.propertyId, row.revision],
+    queryFn: ({ signal }) => api<TrackingStatus>(path, { signal }),
+    retry: 1,
+    refetchInterval: (q) => (q.state.data?.configured ? 60000 : false),
+  });
+  const [notice, setNotice] = useState('');
+  const data = status.data;
+  const relay =
+    row.provider === 'smtp' &&
+    row.host.toLowerCase() === 'smtp-relay.brevo.com' &&
+    Boolean(row.username);
+  const action = useMutation({
+    // Only the action name goes into the mutation cache. Read the key from the form once.
+    mutationFn: async (mode: 'save' | 'sync' | 'remove') => {
+      setNotice('');
+      if (mode === 'save') {
+        const form = keyForm.current!;
+        const apiKey = String(new FormData(form).get('apiKey') ?? '').trim();
+        form.reset();
+        await api(path, {
+          method: 'PUT',
+          body: JSON.stringify({ apiKey, revision: data?.revision }),
+        });
+        setNotice('Brevo verified the tracking key. SMTP settings are unchanged.');
+      }
+      if (mode === 'remove') {
+        await api(path, { method: 'DELETE', body: JSON.stringify({ revision: data?.revision }) });
+        keyForm.current?.reset();
+        setNotice('Tracking key removed. SMTP settings are unchanged.');
+        return;
+      }
+      const result = await api<TrackingStatus>(path + '/sync', { method: 'POST', body: '{}' });
+      if (!result.error)
+        setNotice(
+          result.more
+            ? 'Sync started. Older messages will continue updating automatically.'
+            : 'Delivery history checked against Brevo.',
+        );
+    },
+    onSettled: async () => {
+      await Promise.all([
+        status.refetch(),
+        client.invalidateQueries({ queryKey: ['notification-history', row.propertyId] }),
+        client.invalidateQueries({ queryKey: ['notification-delivery', row.propertyId] }),
+      ]);
+    },
+  });
+  const keyForm = useRef<HTMLFormElement>(null);
+  const busy = blocked || action.isPending;
+  if (!relay && !data?.configured) return null;
+  const active = data?.connected && !data.error;
+  return (
+    <NotificationPanel
+      id="brevo-tracking"
+      title="Brevo delivery tracking"
+      icon={MailCheck}
+      description="Keep sending through SMTP. Check delivery, bounces and complaints every three minutes."
+      aside={
+        <NotificationStatus ready={active}>
+          {active ? 'Connected' : data?.configured ? 'Needs attention' : 'Not connected'}
+        </NotificationStatus>
+      }
+    >
+      {status.isPending && <NotificationLoading label="Checking delivery tracking…" />}
+      <Message error={status.error} />
+      {status.isError && (
+        <button onClick={() => void status.refetch()}>Retry loading tracking settings</button>
+      )}
+      {data && (
+        <>
+          {data.configured && !data.connected && (
+            <p className="ntf-alert" role="alert">
+              Tracking is paused because the SMTP account changed. Verify a matching key or remove
+              the saved key.
+            </p>
+          )}
+          {data.error && (
+            <p className="ntf-alert" role="alert">
+              {data.error}
+            </p>
+          )}
+          {data.configured && (
+            <p className="ntf-helper">
+              {data.lastSync
+                ? 'Last successful sync · ' + notificationDate(data.lastSync)
+                : 'Waiting for the first successful sync.'}
+              {data.more ? ' · Importing older messages' : ''}
+            </p>
+          )}
+          {relay && (
+            <form
+              ref={keyForm}
+              onSubmit={(e) => {
+                e.preventDefault();
+                action.mutate('save');
+              }}
+            >
+              <p className="ntf-helper">
+                In Brevo, open SMTP &amp; API → API Keys for the account with SMTP login{' '}
+                <strong>{row.username}</strong>. Enter a key with access to account details and
+                transactional email events. The first sync checks up to 90 days of history.
+              </p>
+              <NotificationSecret
+                name="apiKey"
+                label="Brevo tracking API key"
+                autoComplete="new-password"
+                required
+                minLength={10}
+                maxLength={4096}
+                disabled={busy}
+                placeholder={
+                  data.configured
+                    ? 'Key saved · enter a new key to replace it'
+                    : 'Paste your Brevo API key'
+                }
+                hint="Saved keys are encrypted. Your SMTP password stays separate."
+              />
+              <div className="ntf-actions">
+                <button className="ntf-primary" disabled={busy}>
+                  {action.isPending && action.variables === 'save'
+                    ? 'Verifying…'
+                    : data.configured
+                      ? 'Verify and replace key'
+                      : 'Verify and connect'}
+                </button>
+              </div>
+            </form>
+          )}
+          {data.configured && (
+            <div className="ntf-actions">
+              {data.connected && (
+                <button type="button" disabled={busy} onClick={() => action.mutate('sync')}>
+                  {action.isPending && action.variables === 'sync' ? 'Syncing…' : 'Sync now'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Remove the Brevo tracking key? SMTP sending and existing delivery records will be kept.',
+                    )
+                  )
+                    action.mutate('remove');
+                }}
+              >
+                Remove tracking key
+              </button>
+            </div>
+          )}
+          {blocked && (
+            <p className="ntf-helper">Finish or discard your email provider changes first.</p>
+          )}
+          {notice && <NotificationNotice>{notice}</NotificationNotice>}
+          <Message error={action.error} />
+          <a
+            className="ntf-text-link"
+            href="/notifications/history"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate('notifications/history');
+            }}
+          >
+            View all email delivery history <ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+          <p className="ntf-helper">
+            Accepted means the relay took the message. Delivered means the receiving mail server
+            accepted it.
+          </p>
+        </>
+      )}
+    </NotificationPanel>
+  );
+}
+
 export function EmailSettingsPage({
   propertyId,
   navigate,
@@ -227,6 +433,12 @@ export function EmailSettingsPage({
                   </form>
                 </div>
               </NotificationPanel>
+              <BrevoTrackingPanel
+                key={row.propertyId}
+                row={row}
+                blocked={dirty || action.isPending}
+                navigate={navigate}
+              />
               <NotificationPanel
                 title="Delivery events"
                 description="Track delivery, bounces and complaints using authenticated provider callbacks."
@@ -235,8 +447,8 @@ export function EmailSettingsPage({
                 {row.provider === 'smtp' ? (
                   <>
                     <p className="ntf-helper">
-                      Use a signed adapter for SMTP delivery events. Rotating its secret requires
-                      updating your adapter.
+                      A signed adapter is optional when Brevo tracking is connected. Rotating its
+                      secret requires updating your adapter.
                     </p>
                     <button
                       disabled={action.isPending || dirty || !row.host}

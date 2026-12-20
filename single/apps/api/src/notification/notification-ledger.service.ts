@@ -62,6 +62,13 @@ export class NotificationLedgerService {
         dedupKey: 'system:' + randomUUID(),
         recipientKind: 'system',
         recipientLabel: maskNotificationRecipient(recipient),
+        ...(channel === 'email'
+          ? {
+              recipientAddressHash: createHash('sha256')
+                .update(recipient.trim().toLowerCase())
+                .digest('hex'),
+            }
+          : {}),
         status: 'sending',
         attempts: 1,
         leaseUntil: new Date(now.getTime() + 120000),
