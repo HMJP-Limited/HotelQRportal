@@ -1,6 +1,19 @@
 # Windows POS releases from RC21
 
-## RC33 diagnostics and one-time service upgrade
+## Repair from RC35 onwards
+
+Signed Standard and Legacy installs include an offline repair tool for that edition. An automatic update installs it too. The updater itself stays running during a silent upgrade. Repair is optional and never runs as part of routine checkout or startup.
+
+1. Finish the shift, sync orders and review any pending print jobs in every profile. Wait for any update or recovery to finish.
+2. On Home or an empty order, open **POS terminal → Repair updater**. Confirm **Close POS and repair**. If the app will not open, close POS in all sessions and choose **HotelQR Updater Repair** from Windows Start.
+3. Have an administrator approve the Windows prompt and verify the hotel CA fingerprint with IT. Confirm the repair. The tool checks the installed edition, registered service location and signed payload. It restores the previous binary if starting the replacement fails.
+4. Reopen POS as a normal user and choose **Check for updates**. No new terminal approval is necessary. Use QR Admin diagnostics to confirm the service is reporting.
+
+If the signed tool is missing, damaged or from a different version, reinstall the matching full setup. The separate QR Admin download supports RC26 through RC35 as a fallback. A missing service registration requires full setup.
+
+For release testing, run the extracted helper with `/verify` and compare the embedded updater with the signed service for that package. Exercise cancellation, pending work, administrator approval and service startup on a Windows test terminal before a fleet rollout.
+
+## Diagnostics and older installations
 
 Use **Software & Devices → Software Updates**. For an approved Windows terminal, open **View failure log** or **Diagnostics**. The owner can download the selected report or confirm **Run diagnostics** with MFA. A request expires after 24 hours. The updated service picks it up on the next successful check, including checks initiated from the app. It checks the machine certificate stores and up to two cached installers. A missing cache is normal before the first download.
 

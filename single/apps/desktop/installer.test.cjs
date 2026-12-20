@@ -17,7 +17,17 @@ test('machine-wide shortcuts open staff sign-in without launching as administrat
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.startsWith('CreateShortcut '));
-  assert.equal(shortcuts.length, 2);
+  assert.equal(shortcuts.length, 3);
+  assert(
+    shortcuts.includes(
+      'CreateShortcut "$SMPROGRAMS\\HotelQR Updater Repair.lnk" "$INSTDIR\\resources\\HotelQRRepair.exe"',
+    ),
+  );
+  assert(
+    script
+      .split('Section "Uninstall"')[1]
+      .includes('Delete "$SMPROGRAMS\\HotelQR Updater Repair.lnk"'),
+  );
   for (const dir of ['$DESKTOP', '$SMPROGRAMS']) {
     assert(shortcuts.includes('CreateShortcut "' + dir + '\\HotelQR POS.lnk" ' + exe));
     assert(install.includes('Delete "' + dir + '\\HotelQR POS Practice.lnk"'));

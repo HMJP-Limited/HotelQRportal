@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { LockKeyhole, MonitorCog, Maximize2, Scan } from 'lucide-react';
+import { LockKeyhole, MonitorCog, Maximize2, Scan, Wrench } from 'lucide-react';
 
 import { pos, deskSetting, receiptPrinter, usesXp80 } from './bridge.js';
 import { mobileWorkspaces } from '../lib/mobile.js';
@@ -195,6 +195,7 @@ function DesktopUpdates() {
   const [release, setRelease] = useState<Release>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [watch, setWatch] = useState(false);
   const [started, setStarted] = useState(false);
   const [canStart, setCanStart] = useState(false);
@@ -261,6 +262,23 @@ function DesktopUpdates() {
       setBusy(false);
     }
   }
+  async function repair() {
+    if (busy || !pos?.repairUpdater) return;
+    setBusy(true);
+    setWatch(false);
+    setRepairing(true);
+    setStatus('Checking the installed repair tool…');
+    try {
+      setStatus(await pos.repairUpdater());
+    } catch {
+      setStatus(
+        'Unable to start repair. Close POS, then open HotelQR Updater Repair from Windows Start.',
+      );
+    } finally {
+      setRepairing(false);
+      setBusy(false);
+    }
+  }
   const inspect = useEffectEvent(() => {
     if (document.querySelector('.terminal-settings[open]')) void check('inspect');
     else setWatch(false);
@@ -273,8 +291,24 @@ function DesktopUpdates() {
   return (
     <div className="pos-release">
       <button type="button" disabled={busy} onClick={() => void check('check')}>
-        {busy ? 'Checking…' : 'Check for updates'}
+        {busy && !repairing ? 'Checking…' : 'Check for updates'}
       </button>
+      {pos?.repairUpdater && (
+        <>
+          <button
+            type="button"
+            className="pos-repair"
+            disabled={busy}
+            onClick={() => void repair()}
+          >
+            <Wrench size={16} aria-hidden="true" /> Repair updater
+          </button>
+          <small>
+            For update problems only. Requires a Windows administrator and closes POS. No download
+            needed.
+          </small>
+        </>
+      )}
       {release?.candidate && <strong>Available · {release.candidate}</strong>}
       {release?.target && (
         <>

@@ -4,8 +4,8 @@ import { Download, ShieldCheck } from 'lucide-react';
 import { ownerApi } from '../api.js';
 import { accessDate } from './access-ui.js';
 
-const repair = 'HotelQR-POS-RC33-Updater-Repair-x64.exe';
-const checksum = '72d316b8cf520ea572ac9e8c8370f6ea49e5c23c315526f89e8ed4188552e378';
+const repair = 'HotelQR-POS-RC35-Updater-Repair-x64.exe';
+const checksum = 'c7e53103f14b5c4d5c70df32c1ac520768a622b18e1eeb3d9849a1e48bfc1587';
 export function RepairDownload() {
   return (
     <section className="sw-repair" aria-label="Signed updater repair utility">
@@ -14,8 +14,9 @@ export function RepairDownload() {
           <ShieldCheck size={19} aria-hidden="true" /> Windows updater repair
         </h3>
         <p>
-          For existing RC26–RC33 Standard and Legacy installations. Repairs the update service
-          and hotel certificate trust without changing the POS version or terminal approval.
+          RC35 includes <strong>POS terminal → Repair updater</strong>. If POS cannot open, choose
+          <strong> HotelQR Updater Repair</strong> from Windows Start. The separate download works
+          with RC26–RC35 Standard and Legacy.
         </p>
       </div>
       <div className="sw-file">
@@ -33,18 +34,20 @@ export function RepairDownload() {
       <details>
         <summary>Repair instructions and SHA-256 checksums</summary>
         <p>
-          Sync pending work and close POS in all Windows sessions. Verify the file and the hotel
-          software CA with hotel IT. On a managed till, run the utility as administrator to install
-          the certificates for all users and replace the updater.
+          Finish transactions, sync pending work and check print jobs. For the built-in tool, start
+          from Home or an empty order. For the download, close POS in all Windows sessions and
+          verify the file first. Confirm the hotel CA with IT. A Windows administrator must approve
+          repair. It restores the service and hotel certificates without changing the POS version or
+          terminal approval.
         </p>
         <p>File SHA-256</p>
         <code>{checksum}</code>
         <p>Hotel software CA SHA-256</p>
         <code>d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf</code>
         <p>
-          Run diagnostics in Software Updates and review the results before retrying. Older PCs
-          need this one-time repair for failure reporting because automatic updates keep the
-          existing service.
+          Run diagnostics in Software Updates and review the results before retrying. Older PCs need
+          this one-time repair for failure reporting because automatic updates keep the existing
+          service.
         </p>
       </details>
     </section>
@@ -244,8 +247,8 @@ export function TerminalLog({
       {problem && <p>{problem}</p>}
       {query.data?.pending && (
         <p role="status">
-          Requested {accessDate(query.data.pending)}. The RC33 updater checks certificates and
-          cached files at its next poll. Requests expire after 24 hours.
+          Requested {accessDate(query.data.pending)}. The updater checks certificates and cached
+          files at its next poll. Requests expire after 24 hours.
         </p>
       )}
       {query.isError ? (
@@ -256,8 +259,8 @@ export function TerminalLog({
         <p role="status">Loading diagnostics…</p>
       ) : !entry ? (
         <p>
-          No reports received yet. Reporting requires the RC33 update service. Older failures have
-          only a summary.
+          No reports received yet. Reporting requires the RC33 update service or later. Older
+          failures have only a summary.
         </p>
       ) : (
         <>

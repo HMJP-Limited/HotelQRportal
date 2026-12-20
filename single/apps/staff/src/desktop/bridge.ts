@@ -30,6 +30,7 @@ type TerminalBridge = {
   attention: () => Promise<void>;
   kiosk: () => Promise<void>;
   fullscreen: () => Promise<void>;
+  repairUpdater?: () => Promise<string>;
   update: (mode: 'request' | 'inspect' | 'install', version: string) => Promise<string>;
   lock: () => Promise<void>;
 };

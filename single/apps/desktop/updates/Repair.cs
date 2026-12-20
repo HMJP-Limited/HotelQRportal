@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 class Repair {
- const string Title="HotelQR POS | RC33 updater repair";
+ const string Title="HotelQR POS | Windows updater repair";
  const string Root="d2e9fb3aa5099c1fec02c9bf56baca838b744b343091354fc31e2e6fe68b63bf";
  const string Publisher="d06f9866ec0d924aaa81c0204306fe243b214363913ce9e7dd6bd466bc71aa84";
  const string Service="HotelQRUpdates";
@@ -52,7 +52,20 @@ class Repair {
    Require(proc.WaitForExit(90000)&&proc.ExitCode==0,"Windows could not verify the signature and timestamp of "+Path.GetFileName(path)+". Check Windows trust, updates and system time.");
   }
  }
+ // The installed helper is tied to its own app and edition. An old helper
+ // left by a rollback must never replace the service for a different release.
+ internal static bool Supports(string version,string target){
+  return !String.IsNullOrEmpty(target)?String.Equals(version,target,StringComparison.Ordinal):
+   Regex.IsMatch(version,@"\A1\.0\.0-rc\.(2[6-9]|3[0-5])(-legacy)?\z");
+ }
  static void Idle(){
+  using(var profiles=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList")){
+   foreach(var name in profiles.GetSubKeyNames())using(var key=profiles.OpenSubKey(name)){
+    string profile=key.GetValue("ProfileImagePath") as string;
+    if(!String.IsNullOrEmpty(profile))
+     Require(!File.Exists(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\pending-work")),"Sync pending work and review print jobs in all Windows profiles before repair.");
+   }
+  }
   Require(Process.GetProcessesByName("HotelQR POS").Length==0,"Sync and close HotelQR POS in every session first.");
   foreach(string name in new[]{"applying","restore.json","restore.json.tmp","result","pending.txt"})
    Require(!File.Exists(Path.Combine(home,name)),"Update or recovery in progress. Finish that operation before repair.");
@@ -62,17 +75,24 @@ class Repair {
   if(svc.Status==ServiceControllerStatus.Stopped)svc.Start();
   svc.WaitForStatus(ServiceControllerStatus.Running,timeout);
  }
+ static string Installed(){
+  return (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS","DisplayVersion","")??"";
+ }
  static void Run(byte[] ca,byte[] publisher,byte[] standard,byte[] legacy){
-  var version=(string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS","DisplayVersion","")??"";
-  Require(Regex.IsMatch(version,@"\A1\.0\.0-rc\.(2[6-9]|3[0-3])(-legacy)?\z"),"Requires a supported HotelQR RC26 to RC33 installation. Use the full setup for a new PC.");
+  var version=Installed();
+  Require(Supports(version,Pins.Target),"This repair tool does not match the installed POS. Use the matching full installer.");
   bool win7=version.EndsWith("-legacy",StringComparison.Ordinal);
   var os=Environment.OSVersion.Version;
   Require(win7?(os.Major==6&&os.Minor==1&&os.Build>=7601):os.Major>=10,"Windows version does not match the installed edition.");
   var image=(string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\HotelQRUpdates","ImagePath","");
   Require(File.Exists(exe)&&String.Equals((image??"").Trim('"'),exe,StringComparison.OrdinalIgnoreCase)&&
    (File.GetAttributes(home)&FileAttributes.ReparsePoint)==0&&(File.GetAttributes(exe)&FileAttributes.ReparsePoint)==0,"Unexpected service location. Use the full installer.");
-  Idle();
   var payload=win7?legacy:standard;
+  Require(payload!=null,"Repair package does not match the installed Windows edition.");
+  // An in-app launch returns to POS after UAC and then closes the cashier window.
+  for(int n=0;n<40&&Process.GetProcessesByName("HotelQR POS").Length>0;n++)System.Threading.Thread.Sleep(250);
+  Idle();
+  using(var guard=new FileStream(Path.Combine(home,"repair.lock"),FileMode.OpenOrCreate,FileAccess.Write,FileShare.None)){
   var incoming=Path.Combine(home,"repair-"+Guid.NewGuid().ToString("N")+".exe");
   var prior=incoming+".prior";
   if(MessageBox(IntPtr.Zero,"Repair the "+(win7?"Legacy":"Standard")+" updater for "+version+" on this managed hotel computer?\n\nThis installs the hotel software CA and trusted publisher for all users and replaces only the Windows update service. Confirm this CA SHA-256 with IT first.\n\n"+Root+"\n\nPOS, terminal approval, printer settings and order data stay in place.",Title,0x124)!=6)return;
@@ -90,6 +110,7 @@ class Repair {
     try{
      svc.WaitForStatus(ServiceControllerStatus.Stopped,timeout);
      Idle();
+     Require(Installed()==version,"POS changed during repair. Reopen the installed repair tool.");
      File.Replace(incoming,exe,prior);
      Start(svc);
      success=true;
@@ -112,13 +133,17 @@ class Repair {
     if(File.Exists(incoming))File.Delete(incoming);
    }
   }
-  MessageBox(IntPtr.Zero,"RC33 updater installed and running. POS is still "+version+".\n\nIn QR Admin, open Software Updates and run diagnostics. Approve the matching RC33 release when ready.",Title,64);
+  }
+  MessageBox(IntPtr.Zero,"Windows updater repaired and running. POS is still "+version+".\n\nReopen HotelQR POS normally. Check for updates in POS terminal settings.",Title,64);
  }
  static int Main(string[] args){
   try{
    var ca=Resource("root",Root);var publisher=Resource("signer",Publisher);
-   var standard=Resource("standard",Pins.Standard);var legacy=Resource("legacy",Pins.Legacy);
-   if(args.Length==1&&args[0]=="/verify"){Console.WriteLine("Verified both service resources and public certificates.");return 0;}
+   var standard=String.IsNullOrEmpty(Pins.Standard)?null:Resource("standard",Pins.Standard);
+   var legacy=String.IsNullOrEmpty(Pins.Legacy)?null:Resource("legacy",Pins.Legacy);
+   Require(String.IsNullOrEmpty(Pins.Target)?standard!=null&&legacy!=null:
+    (Pins.Target.EndsWith("-legacy",StringComparison.Ordinal)?legacy!=null&&standard==null:standard!=null&&legacy==null),"Incomplete service package.");
+   if(args.Length==1&&args[0]=="/verify"){Console.WriteLine("Verified service payload and public certificates for "+(String.IsNullOrEmpty(Pins.Target)?"both editions":Pins.Target)+".");return 0;}
    if(Environment.OSVersion.Platform!=PlatformID.Win32NT||args.Length!=0)return 2;
    Run(ca,publisher,standard,legacy);return 0;
   }catch(Exception e){

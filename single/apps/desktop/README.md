@@ -75,3 +75,7 @@ For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 s
 Open POS terminal → Check for updates. QR Admin assigns releases. Leave POS open while the Windows service stages both signed packages. Finish print reviews, sync work and close tills. During the approved window, choose Close POS and install and confirm. Close all other POS sessions, then reopen after installation and check the version. An interactive RC24 or RC25 installation upgrades the service for immediate checks. Older service versions stage on their existing polling interval.
 
 RC25 keeps the update dialog polling while other POS widgets refresh. Leave the dialog open after checking. Once Windows verifies the assigned release and rollback package, the install action appears automatically.
+
+### Windows updater repair
+
+From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater Repair** from Windows Start. Both paths use the signed copy installed on this PC. Follow the [repair and diagnostics instructions](updates/README.md) before changing the Windows service.

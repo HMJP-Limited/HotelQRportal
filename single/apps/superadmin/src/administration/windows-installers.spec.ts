@@ -106,3 +106,15 @@ it('keeps RC34 Legacy Auto Setup separate from unattended updates', () => {
   expect(installerName(setup!)).toContain('RC34-Legacy-AutoSetup');
   expect(installerName(release)).toContain('RC34-Legacy-Update');
 });
+
+it('keeps RC35 Legacy Auto Setup separate from unattended updates', () => {
+  const release = {
+    ...legacy,
+    version: '1.0.0-rc.35-legacy',
+    sha256: '35f9e9da2fbcf48f7a09835dcf3d5a34a037c207fabbbec613cbf1606b88f635',
+  };
+  const [setup] = windowsInstallers([release, legacy]);
+  expect(setup?.sha256).toBe('da3a84a58edcb1850415ff86fb13a81a8284e5d93c71eb8024e53c5d27b2aed7');
+  expect(installerName(setup!)).toContain('RC35-Legacy-AutoSetup');
+  expect(installerName(release)).toContain('RC35-Legacy-Update');
+});

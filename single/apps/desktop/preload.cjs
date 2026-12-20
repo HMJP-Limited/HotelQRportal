@@ -26,6 +26,7 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
       ipcRenderer.invoke('pos:print', bytes, ref, outlet, operator, eventId, timeZone),
     checkPrint: (operator, at) => ipcRenderer.invoke('pos:checkPrint', operator, at),
     jobs: (operator) => ipcRenderer.invoke('pos:jobs', operator),
+    repairUpdater: () => ipcRenderer.invoke('pos:repairUpdater'),
     update: (mode, version) => ipcRenderer.invoke('pos:update', mode, version),
     lock: () => ipcRenderer.invoke('pos:lock'),
   });

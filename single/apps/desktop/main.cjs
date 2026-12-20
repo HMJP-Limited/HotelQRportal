@@ -430,8 +430,52 @@ async function start() {
   });
   ipc('lock', lock);
   let preparing=false;
+  let repairing = false;
+  if (shared) {
+    const repair = require('./repair.cjs').repairLauncher({
+      resources: process.resourcesPath,
+      home: updateHome,
+      digest: require('./package.json').repairSha256,
+      blocked: async () => {
+        if (preparing || locking || closing || win.isDestroyed() || wc.isLoading())
+          return 'Wait for POS to finish its current operation.';
+        if (printing) return 'Finish printing before repairing.';
+        if (fs.existsSync(path.join(folder, 'pending-work')))
+          return 'Sync pending work and review print jobs first.';
+        const clean = await wc.executeJavaScript(`(() =>
+          !!document.querySelector('.terminal-settings[open]') &&
+          (location.pathname === '/' || !!document.querySelector('.pos-desk[data-pos-clean=yes]')) &&
+          !document.querySelector('dialog[open]:not(.terminal-settings),[role=dialog]:not(.terminal-settings),[aria-busy=true]')
+        )()`);
+        if (!clean) return 'Save your work and open POS terminal from Home or an empty order.';
+        return '';
+      },
+      confirm: async () => {
+        const result = await dialog.showMessageBox(win, {
+          message: 'Close POS and repair the Windows updater?',
+          detail: 'Finish your shift and close POS in other Windows sessions first. Windows will ask for administrator approval. Repair restores the update service and hotel certificates. Reopen POS normally afterwards.',
+          buttons: ['Cancel', 'Close POS and repair'],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        return result.response === 1;
+      },
+      launch: (file) => shell.openPath(file),
+      close: () => win.close(),
+    });
+    ipc('repairUpdater', async () => {
+      access.operator();
+      if (repairing) return 'Repair is already starting.';
+      repairing = true;
+      try {
+        return await repair();
+      } finally {
+        repairing = false;
+      }
+    });
+  }
   async function finishUpdate(target,safe){
-    if(preparing||!safe())return;
+    if(repairing||preparing||!safe())return;
     preparing=true;
     let helper;
     try{
@@ -630,7 +674,7 @@ async function start() {
   if(shared)require('./automatic.cjs').supervise({
     win,session:ses,origin,version:app.getVersion(),folder,home:updateHome,ipc,install:finishUpdate,
     local:()=>{
-      if(locking||closing||win.isDestroyed()||wc.isLoading()||BrowserWindow.getAllWindows().some(w=>w!==win&&w.isVisible()))return 'busy';
+      if(repairing||locking||closing||win.isDestroyed()||wc.isLoading()||BrowserWindow.getAllWindows().some(w=>w!==win&&w.isVisible()))return 'busy';
       if(printing)return 'printing';
       if(fs.existsSync(path.join(folder,'pending-work')))return store('keys','jobs.').some(key=>JSON.parse(store('read',key)||'[]').some(j=>j.state==='check output'))?'review':'sync';
       return null;

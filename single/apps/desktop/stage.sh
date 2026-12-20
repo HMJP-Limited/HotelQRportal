@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target="${1:?target directory required}"
 mkdir -p "$target/renderer"
-cp updates/automatic.cjs updates/guard.cjs "$target/"
+cp updates/automatic.cjs updates/guard.cjs updates/repair.cjs "$target/"
 cp package.json main.cjs display.cjs preload.cjs vault.cjs access.cjs machine.cjs printer.cjs print.html print.mjs "$target/"
 cp -r ../staff/dist/. "$target/renderer/"
 find "$target/renderer" -name '*.map' -delete

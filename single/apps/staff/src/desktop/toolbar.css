@@ -111,3 +111,12 @@ html[data-pos] .staff-topbar__actions {
   line-height: 1.4;
   font-size: 12px;
 }
+.terminal-settings .pos-release button.pos-repair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--staff-surface, white);
+  color: var(--staff-brand);
+  border: 1px solid currentColor;
+}
