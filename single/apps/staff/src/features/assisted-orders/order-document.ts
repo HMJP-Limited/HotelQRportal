@@ -44,6 +44,7 @@ export async function submitDocument(
   kind: string,
   eventId?: string,
   reprint = false,
+  zone?: string,
 ) {
   if (!pos || currentUser()?.id !== operator) throw Error('Sign in before printing.');
   const log = (submitted: boolean, repeat: boolean) => {
@@ -55,7 +56,7 @@ export async function submitDocument(
   };
   try {
     const bytes = await blob.arrayBuffer();
-    let result = await pos.print(bytes, name, outletId, operator, eventId);
+    let result = await pos.print(bytes, name, outletId, operator, eventId, zone);
     if (result === null) {
       // Use the same authorized outlet clock as staff activity. An original never needs this lookup.
       const { zone } = await api<{ zone: string }>(
@@ -76,7 +77,7 @@ export async function submitDocument(
 export async function printPosOrder(outletId: string, reference: string, options = '') {
   const operator = currentUser()?.id;
   if (!operator) throw Error('Sign in before printing.');
-  const { blob, name } = await orderDocument(
+  const { blob, name, zone, repeat, copies } = await orderDocument(
     outletId,
     reference,
     [options, 'print=1'].filter(Boolean).join('&'),
@@ -89,7 +90,7 @@ export async function printPosOrder(outletId: string, reference: string, options
   )
     return pos.saveSummary(await blob.arrayBuffer(), 'pdf', operator, name);
   try {
-    return await submitDocument(
+    const message = await submitDocument(
       blob,
       name ?? reference,
       outletId,
@@ -97,8 +98,12 @@ export async function printPosOrder(outletId: string, reference: string, options
       reference,
       params.get('document') || (name?.startsWith('receipt-') ? 'sales' : 'check'),
       undefined,
-      params.get('reprint') === '1',
+      repeat || params.get('reprint') === '1',
+      zone,
     );
+    return copies === 2 && name?.startsWith('bill-') && message.startsWith('Submitted')
+      ? message + ' Two guest checks · guest and service unit.'
+      : message;
   } finally {
     window.dispatchEvent(new Event('hotelqr-document'));
   }

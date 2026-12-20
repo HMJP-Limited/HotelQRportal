@@ -1,3 +1,4 @@
+import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
 import { SummaryButton } from './daily-summary.js';
 import { useNavigate } from '@tanstack/react-router';
 import { methodNames, type Method } from '../features/assisted-orders/payment-result.js';
@@ -360,6 +361,15 @@ export function MyOrders({
               )}
             </div>
             <footer>
+              {order.totalMinor > 0 &&
+                order.dueMinor === order.totalMinor &&
+                ['placed', 'accepted', 'preparing'].includes(order.status) && (
+                  <EditUnpaid
+                    outletId={order.outletId}
+                    reference={order.id}
+                    disabled={print.isPending || search.trim() !== query}
+                  />
+                )}
               {print.variables?.id === order.id && (print.isError || print.isSuccess) && (
                 <small role={print.isError ? 'alert' : 'status'}>
                   {print.error?.message ?? print.data}

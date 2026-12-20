@@ -1,9 +1,10 @@
+import { editableOrder, editView, editSchema, type Edit } from './unpaid-edit.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { CreateServiceRequestSchema } from '@hotelqr/contracts';
 import { ServiceCallService } from '../service/service.service.js';
 import { posRule, posInitial } from './pos-menu.js';
 import { registerOutput } from '../printer/register.js';
-import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { profiles, recordDocument, copies } from '../printer/profiles.js';
 import { automatic } from '../printer/profiles.js';
 import { z } from 'zod';
 import { ReceiptPaperSchema } from '@hotelqr/contracts';
@@ -277,6 +278,27 @@ export class AssistedOrderController {
     return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to your order</title><main><h1>Return to your order</h1><p>You can close this tab. The staff member taking your order can check its payment status.</p></main></html>';
   }
 
+  @Get('outlets/:outletId/unpaid/:reference')
+  @Header('Cache-Control', 'private, no-store')
+  async editable(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('reference') reference: string,
+  ) {
+    return editView(await editableOrder(this.db, actor, outletId, reference));
+  }
+
+  @Post('outlets/:outletId/unpaid/:reference')
+  @HttpCode(200)
+  async changeUnpaid(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('reference') reference: string,
+    @Body(new ZodValidationPipe(editSchema)) input: Edit,
+  ) {
+    return this.orders.changeUnpaid(actor, outletId, reference, input);
+  }
+
   @Get('outlets/:outletId/print-policy')
   @Roles(...ASSISTED_ORDER_ROLES)
   async printPolicy(
@@ -375,53 +397,50 @@ export class AssistedOrderController {
       select: { id: true, propertyId: true, number: true },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet');
-    let pdf = await this.orders.getStaffOrderPrint(
+    const native = /^HotelQRStaff\//.test(reply.request?.headers?.['user-agent'] ?? '');
+    const output = query.output ?? (query.print && !native ? 'desktop' : undefined);
+    const pdf = await this.orders.getStaffOrderPrint(
       order.id,
       outletId,
       actor,
       query.document,
       query.paper,
-      query.reprint === '1',
+      !!query.reprint,
+      output
+        ? async (kind) =>
+            (
+              await registerOutput(
+                this.db,
+                actor.id,
+                order.propertyId,
+                outletId,
+                order,
+                kind,
+                output,
+                !!query.reprint,
+                actor.lockedStation,
+              )
+            ).repeat
+        : undefined,
     );
-    const kind = query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check');
-    let marked = !!query.reprint;
-    // Existing native apps make their own reservation after receiving the canonical order ID.
-    // Older packaged Windows tills already request print=1 and share the same register.
-    const native = /^HotelQRStaff\//.test(reply.request?.headers?.['user-agent'] ?? '');
-    if (query.output || (query.print && !native)) {
-      const reservation = await registerOutput(
-        this.db,
-        actor.id,
-        order.propertyId,
-        outletId,
-        order,
-        kind,
-        query.output ?? 'desktop',
-        marked,
-        actor.lockedStation,
-      );
-      if (reservation.repeat && !marked) {
-        marked = true;
-        pdf = await this.orders.getStaffOrderPrint(
-          order.id,
-          outletId,
-          actor,
-          kind,
-          query.paper,
-          true,
-        );
-      }
-    }
+    const { kind, reprint: marked } = pdf;
     await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, marked);
-    const count = query.print ? profile(await profiles(this.db, order.propertyId), kind).copies : 1;
+    // Two collated checks in ONE spool job. Never multiply other documents or downloaded PDFs.
+    const count =
+      kind === 'check' && output && query.print
+        ? marked
+          ? 1
+          : 2
+        : query.print
+          ? pdf.configuredCopies
+          : 1;
     return reply
       .type('application/pdf')
       .header('X-Order-Id', order.id)
+      .header('X-Order-Timezone', pdf.timeZone)
+      .header('X-Order-Copies', String(count))
       .header('X-Order-Copy', marked ? '1' : '0')
-      .header(
-        'X-Order-Document',
-        query.document ?? (pdf.fileName.startsWith('receipt-') ? 'sales' : 'check'),
-      )
+      .header('X-Order-Document', kind)
       .header('Content-Disposition', `inline; filename="${pdf.fileName}"`)
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')

@@ -582,3 +582,24 @@ describe('receipt printing', () => {
     }
   });
 });
+
+it('keeps a short thermal guest check small enough for low-bandwidth tills', async () => {
+  const bytes = await buildReceiptPdf(sample, 'Test Hotel', {
+    ...context,
+    kind: 'check',
+    guestBill: true,
+    paper: '76mm',
+  });
+  expect(bytes.byteLength).toBeLessThan(100000);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});
+
+it('falls back to full Inter for names outside the compact font', async () => {
+  const bytes = await buildReceiptPdf(sample, 'Готель', {
+    ...context,
+    kind: 'check',
+    guestBill: true,
+    paper: '76mm',
+  });
+  expect(bytes.byteLength).toBeGreaterThan(100000);
+});

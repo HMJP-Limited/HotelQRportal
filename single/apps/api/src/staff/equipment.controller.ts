@@ -1,3 +1,5 @@
+import { registerOutput } from '../printer/register.js';
+import { copies } from '../printer/profiles.js';
 import { terminalBridge } from '../integrations/hotel-bridge.js';
 import { sendEquipment } from '../printer/equipment.js';
 import {
@@ -266,14 +268,23 @@ export class EquipmentController {
     if (!o) throw new NotFoundException();
     const target = readRoutes(o.outlet.printRoutes).cashier;
     if (!target) throw new ConflictException('No counter printer is assigned to this outlet.');
-    const pdf = await this.orders.getStaffOrderPrint(o.id, outletId, actor);
+    const pdf = await this.orders.getStaffOrderPrint(
+      o.id,
+      outletId,
+      actor,
+      undefined,
+      undefined,
+      false,
+      async (kind) =>
+        (await registerOutput(this.db, actor.id, o.propertyId, outletId, o, kind, 'web')).repeat,
+    );
     return sendEquipment(
       this.config,
       o.propertyId,
       target,
       'receipt',
       'receipt:' + o.id + ':' + body.requestId,
-      pdf.bytes,
+      await copies(pdf.bytes, pdf.kind === 'check' && !pdf.reprint ? 2 : 1),
     );
   }
   @Post('staff/outlets/:outletId/equipment/:orderId/terminal')

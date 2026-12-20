@@ -1,6 +1,8 @@
+import { editableOrder, canReduce, snapshot, type Edit } from './unpaid-edit.js';
+import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { posRule } from './pos-menu.js';
 import { hotelService, menuSection } from '../menu/menu.service.js';
-import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { profiles, profile } from '../printer/profiles.js';
 import { BrandIdentitySchema } from '@hotelqr/contracts';
 import {
   receiptContacts,
@@ -16,7 +18,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient, type GuestSession, type CartItem } from '@prisma/client';
 import type {
   AssistedDraft,
   AssistedPlacement,
@@ -552,6 +554,7 @@ export class OrderService {
     kind?: OrderDocument,
     paper?: ReceiptPaper,
     reprint = false,
+    reserve?: (kind: OrderDocument) => Promise<boolean>,
   ) {
     const outlet = documentScope(actor, kind);
     return this.renderAuthorizedReceipt(
@@ -562,6 +565,7 @@ export class OrderService {
       kind,
       reprint,
       actor.lockedStation,
+      reserve,
     );
   }
 
@@ -573,6 +577,7 @@ export class OrderService {
     requested?: OrderDocument,
     reprint = false,
     lockedStation?: string,
+    reserve?: (kind: OrderDocument) => Promise<boolean>,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
     const { order, settlements, staffName } = await this.prisma.$transaction(
@@ -710,8 +715,14 @@ export class OrderService {
       )
         throw new ConflictException('Reconcile the tax adjustment before issuing this invoice.');
     }
+    // Reserve only after validation. A repeat uses this same financial snapshot and a single PDF render.
+    if (reserve) reprint = await reserve(kind);
     const prefix = kind === 'sales' ? 'receipt' : kind === 'check' ? 'bill' : kind;
     return {
+      kind,
+      reprint,
+      timeZone: order.property.timeZone,
+      configuredCopies: style.copies,
       bytes: await buildReceiptPdf(receipt, printedName, {
         ...data,
         style,
@@ -1033,6 +1044,359 @@ export class OrderService {
     }
 
     const fulfilmentAt = this.fulfilmentTime(input.scheduledFor);
+    const { orderItems, activeWindow } = await this.priceLines(
+      tx,
+      cart,
+      fulfilmentAt,
+      input.allergenAcknowledgements,
+      assisted?.actor,
+    );
+    const chargePolicy = this.pricing.policyFrom(
+      cart.outlet.property,
+      cart.outletId,
+      !!cart.guestSession.roomId,
+    );
+    const totals = this.pricing.computeTotals(
+      orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
+      chargePolicy,
+    );
+    if (Number(totals.total) > 2147483647)
+      this.cartConflict('ORDER_TOTAL_LIMIT', 'The order exceeds the maximum supported total.');
+    if (input.expectedTotalMinor !== undefined && input.expectedTotalMinor !== Number(totals.total))
+      this.cartConflict(
+        'TOTAL_CHANGED',
+        'The total has changed. Review the updated service charge and order total.',
+      );
+    const subtotal = Number(totals.itemsSubtotal);
+    const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
+    const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
+    if (minOrder !== null && minOrder !== undefined && subtotal < minOrder) {
+      this.cartConflict('MIN_ORDER', `Minimum order is ${minOrder} minor units`);
+    }
+    if (maxOrder !== null && maxOrder !== undefined && subtotal > maxOrder) {
+      this.cartConflict('MAX_ORDER', `Maximum order is ${maxOrder} minor units`);
+    }
+
+    if (assisted) {
+      if (Number(totals.total) > 2147483647)
+        throw new BadRequestException('Order exceeds the supported total');
+      if (assisted.expectedTotal === undefined)
+        throw new AssistedReview({
+          ...totals,
+          currency: cart.outlet.property.baseCurrency,
+          verification: assisted.verification,
+        });
+      if (Number(totals.total) !== assisted.expectedTotal)
+        this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
+    }
+    const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
+    await tx.$executeRaw(Prisma.sql`
+      SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
+    `);
+    const prefix = `${cart.outletId.slice(0, 4).toUpperCase()}-${datePart.replaceAll('-', '')}-`;
+    const count = await tx.order.count({
+      where: { outletId: cart.outletId, number: { startsWith: prefix } },
+    });
+    const orderNumber = `${prefix}${String(count + 1).padStart(4, '0')}`;
+
+    if (input.loyalty && !this.loyalty) {
+      throw new BadRequestException({
+        error: { code: 'LOYALTY_UNAVAILABLE', message: 'Loyalty redemption is unavailable' },
+      });
+    }
+    const redemption = input.loyalty
+      ? await this.loyalty!.prepareRedemption(
+          tx,
+          cart.outlet.propertyId,
+          input.loyalty,
+          Number(totals.total),
+        )
+      : null;
+    const initialStatus =
+      input.paymentMethod === 'card' && (redemption?.valueMinor ?? 0) < Number(totals.total)
+        ? 'cart_pending'
+        : 'placed';
+    const tableId = cart.guestSession.tableId;
+    let diningCheckId: string | null = null;
+    if (tableId && !input.scheduledFor) {
+      await tx.$queryRaw`SELECT id FROM tables WHERE id=${tableId} FOR UPDATE`;
+      const check = await tx.diningCheck.findFirst({
+        where: { tableId, outletId: cart.outletId, closedAt: null },
+        select: { id: true },
+      });
+      diningCheckId = check?.id ?? null;
+    }
+    const order = await tx.order.create({
+      data: {
+        propertyId: cart.outlet.propertyId,
+        outletId: cart.outletId,
+        guestSessionId,
+        roomId: cart.guestSession.roomId,
+        roomStayId: verifiedStayId,
+        tableId,
+        diningCheckId,
+        number: orderNumber,
+        status: initialStatus,
+        placedAt: new Date(),
+        scheduledFor: input.scheduledFor ? fulfilmentAt : null,
+        releaseAt: input.scheduledFor
+          ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)
+          : null,
+        subtotalMinor: subtotal,
+        appliedVatRate: String(chargePolicy.vatRate),
+        taxMinor: Number(totals.ofWhichVat),
+        serviceChargeMinor: Number(totals.serviceCharge),
+        posCollection:
+          input.paymentMethod === 'manual_pos' ? cart.outlet.property.posCollection : null,
+        ...(input.paymentMethod === 'manual_transfer' && cart.outlet.property.transferAccount
+          ? { transferAccount: cart.outlet.property.transferAccount as Prisma.InputJsonValue }
+          : {}),
+        serviceChargeIsFixed: chargePolicy.fixedChargeMinor !== undefined,
+        totalMinor: Number(totals.total),
+        currency: cart.outlet.property.baseCurrency,
+        paymentMethod: input.paymentMethod,
+        invoiceType: input.buyer?.kind ?? 'b2c',
+        buyerTin: input.buyer?.tin,
+        buyerName: input.buyer?.name,
+        loyaltyAccountId: redemption?.accountId,
+        deliveryEtaSeconds: cart.outlet.leadTimeMinutes * 60,
+        idempotencyKey,
+        idempotencyRequestHash: requestHash,
+        items: { create: orderItems },
+      },
+      include: { items: true },
+    });
+    await reserveOrderStock(tx, order.id);
+    if (redemption) {
+      await this.loyalty!.recordRedemption(
+        tx,
+        redemption,
+        order.id,
+        cart.outlet.property.baseCurrency,
+      );
+    }
+    await tx.orderEvent.create({
+      data: {
+        orderId: order.id,
+        fromStatus: null,
+        toStatus: initialStatus,
+        actorType: assisted ? 'staff' : 'guest',
+        actorId: assisted?.actor.id ?? guestSessionId,
+        note: assisted ? 'Placed on behalf of guest by ' + assisted.actor.name : undefined,
+        revision: 1,
+      },
+    });
+    const cartUpdate = await tx.cart.updateMany({
+      where: { id: cart.id, status: 'open' },
+      data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
+    });
+    if (cartUpdate.count !== 1) this.revisionConflict();
+    return order;
+  }
+
+  async changeUnpaid(actor: StaffUserData, outletId: string, reference: string, input: Edit) {
+    const result = await this.prisma
+      .$transaction(
+        async (tx) => {
+          // Cash and manual settlements lock this same row. Read payment relations only
+          // after acquiring it, so a collection committed during the wait is visible.
+          if (input.expectedTotalMinor !== undefined) {
+            const target = await tx.order.findFirst({
+              where: {
+                outletId,
+                outlet: assistedOutletScope(actor),
+                isSynthetic: false,
+                OR: [{ id: reference }, { number: reference }],
+              },
+              select: { id: true },
+            });
+            if (!target) throw new NotFoundException('Order unavailable in this outlet.');
+            await tx.$queryRaw`SELECT id FROM orders WHERE id=${target.id} AND "outletId"=${outletId} FOR UPDATE`;
+            reference = target.id;
+          }
+          const order = await editableOrder(tx, actor, outletId, reference);
+          const { id, revision, outlet, propertyId, currency } = order;
+          if (revision !== input.revision) this.revisionConflict();
+          const reduced = new Map(input.reductions.map((i) => [i.id, i.remaining]));
+          if (
+            reduced.size !== input.reductions.length ||
+            [...reduced.keys()].some((key) => !order.items.some((i) => i.id === key))
+          )
+            throw new BadRequestException('Choose each original line once.');
+          if (
+            (!outlet.isAcceptingOrders && input.additions.length) ||
+            currency !== outlet.property.baseCurrency
+          )
+            throw new ConflictException('The outlet is paused or the currency changed.');
+          const now = new Date();
+          const { activeWindow, orderItems } = await this.priceLines(
+            tx,
+            {
+              outlet,
+              outletId,
+              guestSession: order.guestSession ?? { deviceLanguage: 'en', dietaryPref: null },
+              items: input.additions.map((i) => ({
+                ...i,
+                id: i.outletMenuItemId,
+                allergenAcknowledgements: [],
+                linePriceMinor: i.unitPriceMinor * i.quantity,
+              })),
+            },
+            order.scheduledFor && order.scheduledFor > now ? order.scheduledFor : now,
+            [],
+            actor,
+          );
+          if (orderItems.some((i) => snapshot(i.menuItemSnapshot as Prisma.JsonValue).serviceType))
+            throw new ConflictException('Create a separate order for hotel services.');
+          const lines = order.items.flatMap((i) => {
+            const remaining = reduced.get(i.id);
+            if (remaining === undefined) return [{ linePriceMinor: i.linePriceMinor }];
+            if (
+              snapshot(i.menuItemSnapshot).serviceType ||
+              !canReduce(order.status, i.status) ||
+              remaining >= i.quantity ||
+              i.unitPriceMinor * i.quantity !== i.linePriceMinor
+            )
+              throw new ConflictException(
+                'Only unprepared items can be reduced. Use Add for more units.',
+              );
+            return remaining ? [{ linePriceMinor: i.unitPriceMinor * remaining }] : [];
+          });
+          lines.push(...orderItems.map((i) => ({ linePriceMinor: i.linePriceMinor })));
+          if (!lines.length || lines.length > 50)
+            throw new BadRequestException(
+              'Keep 1–50 lines. Use cancellation to remove the entire order.',
+            );
+          const policy = this.pricing.policyFrom(outlet.property, outletId, !!order.roomId);
+          const totals = this.pricing.computeTotals(lines, policy);
+          const subtotalMinor = Number(totals.itemsSubtotal),
+            totalMinor = Number(totals.total);
+          if (
+            totalMinor <= 0 ||
+            totalMinor > 2147483647 ||
+            subtotalMinor < (activeWindow?.minOrderAmount ?? outlet.minOrderAmount ?? 0) ||
+            subtotalMinor > (activeWindow?.maxOrderAmount ?? outlet.maxOrderAmount ?? 2147483647)
+          )
+            throw new ConflictException('The new total is outside the outlet order limits.');
+          const values = {
+            subtotalMinor,
+            totalMinor,
+            taxMinor: Number(totals.ofWhichVat),
+            serviceChargeMinor: Number(totals.serviceCharge),
+            appliedVatRate: String(policy.vatRate),
+            serviceChargeIsFixed: policy.fixedChargeMinor !== undefined,
+          };
+          const response = {
+            ...values,
+            number: order.number,
+            currency,
+            id,
+            status: order.status,
+            revision,
+            session: order.guestSessionId,
+            propertyId,
+          };
+          if (input.expectedTotalMinor === undefined) return response;
+          if (input.expectedTotalMinor !== totalMinor)
+            this.cartConflict('TOTAL_CHANGED', 'The total has changed. Review it again.');
+          const changed = await tx.order.updateMany({
+            where: { id, revision },
+            data: { ...values, revision: { increment: 1 }, financialRevision: { increment: 1 } },
+          });
+          if (!changed.count) this.revisionConflict();
+          // Release reservations against their original balance. Retained units keep their original price and options.
+          for (const i of order.items) {
+            const remaining = reduced.get(i.id);
+            if (remaining === undefined) continue;
+            await settleStockReservation(tx, i.id, 'release', actor.id, input.reason);
+            await tx.orderItem.delete({ where: { id: i.id } });
+            if (remaining) {
+              const original = snapshot(i.menuItemSnapshot);
+              orderItems.push({
+                outletMenuItem: { connect: { id: i.outletMenuItemId } },
+                status: i.status,
+                quantity: remaining,
+                unitPriceMinor: i.unitPriceMinor,
+                linePriceMinor: remaining * i.unitPriceMinor,
+                menuItemSnapshot: {
+                  ...original,
+                  discountMinor: Math.round(
+                    (Number(original.discountMinor ?? 0) * remaining) / i.quantity,
+                  ),
+                },
+              });
+            }
+          }
+          for (const data of orderItems) {
+            const line = await tx.orderItem.create({
+              data: { ...data, order: { connect: { id } } },
+            });
+            await reserveStockLine(tx, order, line.outletMenuItemId, line.id, line.quantity);
+          }
+          await tx.orderEvent.create({
+            data: {
+              orderId: id,
+              revision: revision + 1,
+              actorType: 'staff',
+              actorId: actor.id,
+              fromStatus: order.status,
+              toStatus: order.status,
+              note: 'Unpaid order edited',
+            },
+          });
+          const items = await tx.orderItem.findMany({ where: { orderId: id } });
+          await tx.auditLog.create({
+            data: {
+              actorType: 'staff',
+              actorId: actor.id,
+              propertyId,
+              action: 'order.unpaid_edited',
+              targetType: 'order',
+              targetId: id,
+              reason: input.reason,
+              before: { revision, totalMinor: order.totalMinor, items: order.items },
+              after: { ...values, revision: revision + 1, items },
+            },
+          });
+          return { ...response, revision: revision + 1 };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 },
+      )
+      .catch((error) => {
+        if (error?.code === 'P2034') this.revisionConflict();
+        throw error;
+      });
+    const { session, propertyId, ...view } = result;
+    if (input.expectedTotalMinor !== undefined) {
+      const message = { orderId: view.id, status: view.status, revision: view.revision };
+      this.realtime?.emitOrderUpdated(outletId, message);
+      if (session) this.realtime?.emitOrderStatus(session, propertyId, outletId, message);
+    }
+    return view;
+  }
+
+  private async priceLines(
+    tx: Prisma.TransactionClient,
+    cart: {
+      outlet: Prisma.OutletGetPayload<{ include: { property: true } }>;
+      outletId: string;
+      guestSession: Pick<GuestSession, 'deviceLanguage' | 'dietaryPref'>;
+      items: Pick<
+        CartItem,
+        | 'id'
+        | 'outletMenuItemId'
+        | 'quantity'
+        | 'selectedModifiers'
+        | 'notes'
+        | 'allergenAcknowledgements'
+        | 'unitPriceMinor'
+        | 'linePriceMinor'
+      >[];
+    },
+    fulfilmentAt: Date,
+    acknowledged: string[],
+    assisted?: StaffUserData,
+  ) {
     const activeWindow = resolveOutletDaypartWindow(
       cart.outlet,
       cart.outlet.property.timeZone,
@@ -1040,11 +1404,11 @@ export class OrderService {
     );
     const activeDaypart = activeWindow?.daypart ?? 'all_day';
     const preferences = this.preferences(cart.guestSession.dietaryPref);
-    const checkoutAcknowledgements = new Set(input.allergenAcknowledgements);
+    const checkoutAcknowledgements = new Set(acknowledged);
     const orderItems: Prisma.OrderItemCreateWithoutOrderInput[] = [];
 
     const rule = assisted
-      ? await posRule(tx, cart.outlet.propertyId, cart.outletId, assisted.actor)
+      ? await posRule(tx, cart.outlet.propertyId, cart.outletId, assisted)
       : null;
     for (const cartItem of cart.items) {
       const menuItem = await tx.outletMenuItem.findFirst({
@@ -1190,147 +1554,7 @@ export class OrderService {
       });
     }
 
-    const chargePolicy = this.pricing.policyFrom(
-      cart.outlet.property,
-      cart.outletId,
-      !!cart.guestSession.roomId,
-    );
-    const totals = this.pricing.computeTotals(
-      orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
-      chargePolicy,
-    );
-    if (Number(totals.total) > 2147483647)
-      this.cartConflict('ORDER_TOTAL_LIMIT', 'The order exceeds the maximum supported total.');
-    if (input.expectedTotalMinor !== undefined && input.expectedTotalMinor !== Number(totals.total))
-      this.cartConflict(
-        'TOTAL_CHANGED',
-        'The total has changed. Review the updated service charge and order total.',
-      );
-    const subtotal = Number(totals.itemsSubtotal);
-    const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
-    const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
-    if (minOrder !== null && minOrder !== undefined && subtotal < minOrder) {
-      this.cartConflict('MIN_ORDER', `Minimum order is ${minOrder} minor units`);
-    }
-    if (maxOrder !== null && maxOrder !== undefined && subtotal > maxOrder) {
-      this.cartConflict('MAX_ORDER', `Maximum order is ${maxOrder} minor units`);
-    }
-
-    if (assisted) {
-      if (Number(totals.total) > 2147483647)
-        throw new BadRequestException('Order exceeds the supported total');
-      if (assisted.expectedTotal === undefined)
-        throw new AssistedReview({
-          ...totals,
-          currency: cart.outlet.property.baseCurrency,
-          verification: assisted.verification,
-        });
-      if (Number(totals.total) !== assisted.expectedTotal)
-        this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
-    }
-    const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
-    await tx.$executeRaw(Prisma.sql`
-      SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
-    `);
-    const prefix = `${cart.outletId.slice(0, 4).toUpperCase()}-${datePart.replaceAll('-', '')}-`;
-    const count = await tx.order.count({
-      where: { outletId: cart.outletId, number: { startsWith: prefix } },
-    });
-    const orderNumber = `${prefix}${String(count + 1).padStart(4, '0')}`;
-
-    if (input.loyalty && !this.loyalty) {
-      throw new BadRequestException({
-        error: { code: 'LOYALTY_UNAVAILABLE', message: 'Loyalty redemption is unavailable' },
-      });
-    }
-    const redemption = input.loyalty
-      ? await this.loyalty!.prepareRedemption(
-          tx,
-          cart.outlet.propertyId,
-          input.loyalty,
-          Number(totals.total),
-        )
-      : null;
-    const initialStatus =
-      input.paymentMethod === 'card' && (redemption?.valueMinor ?? 0) < Number(totals.total)
-        ? 'cart_pending'
-        : 'placed';
-    const tableId = cart.guestSession.tableId;
-    let diningCheckId: string | null = null;
-    if (tableId && !input.scheduledFor) {
-      await tx.$queryRaw`SELECT id FROM tables WHERE id=${tableId} FOR UPDATE`;
-      const check = await tx.diningCheck.findFirst({
-        where: { tableId, outletId: cart.outletId, closedAt: null },
-        select: { id: true },
-      });
-      diningCheckId = check?.id ?? null;
-    }
-    const order = await tx.order.create({
-      data: {
-        propertyId: cart.outlet.propertyId,
-        outletId: cart.outletId,
-        guestSessionId,
-        roomId: cart.guestSession.roomId,
-        roomStayId: verifiedStayId,
-        tableId,
-        diningCheckId,
-        number: orderNumber,
-        status: initialStatus,
-        placedAt: new Date(),
-        scheduledFor: input.scheduledFor ? fulfilmentAt : null,
-        releaseAt: input.scheduledFor
-          ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)
-          : null,
-        subtotalMinor: subtotal,
-        appliedVatRate: String(chargePolicy.vatRate),
-        taxMinor: Number(totals.ofWhichVat),
-        serviceChargeMinor: Number(totals.serviceCharge),
-        posCollection:
-          input.paymentMethod === 'manual_pos' ? cart.outlet.property.posCollection : null,
-        ...(input.paymentMethod === 'manual_transfer' && cart.outlet.property.transferAccount
-          ? { transferAccount: cart.outlet.property.transferAccount as Prisma.InputJsonValue }
-          : {}),
-        serviceChargeIsFixed: chargePolicy.fixedChargeMinor !== undefined,
-        totalMinor: Number(totals.total),
-        currency: cart.outlet.property.baseCurrency,
-        paymentMethod: input.paymentMethod,
-        invoiceType: input.buyer?.kind ?? 'b2c',
-        buyerTin: input.buyer?.tin,
-        buyerName: input.buyer?.name,
-        loyaltyAccountId: redemption?.accountId,
-        deliveryEtaSeconds: cart.outlet.leadTimeMinutes * 60,
-        idempotencyKey,
-        idempotencyRequestHash: requestHash,
-        items: { create: orderItems },
-      },
-      include: { items: true },
-    });
-    await reserveOrderStock(tx, order.id);
-    if (redemption) {
-      await this.loyalty!.recordRedemption(
-        tx,
-        redemption,
-        order.id,
-        cart.outlet.property.baseCurrency,
-      );
-    }
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        fromStatus: null,
-        toStatus: initialStatus,
-        actorType: assisted ? 'staff' : 'guest',
-        actorId: assisted?.actor.id ?? guestSessionId,
-        note: assisted ? 'Placed on behalf of guest by ' + assisted.actor.name : undefined,
-        revision: 1,
-      },
-    });
-    const cartUpdate = await tx.cart.updateMany({
-      where: { id: cart.id, status: 'open' },
-      data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
-    });
-    if (cartUpdate.count !== 1) this.revisionConflict();
-    return order;
+    return { orderItems, activeWindow };
   }
 
   private resolveModifiers(

@@ -182,7 +182,13 @@ export async function fetchPrintPdf(path: string) {
   const name = response.headers
     .get('content-disposition')
     ?.match(/filename="([a-z0-9._-]+)\.pdf"/i)?.[1];
-  return { blob: await response.blob(), name };
+  return {
+    blob: await response.blob(),
+    name,
+    zone: response.headers.get('X-Order-Timezone') ?? undefined,
+    repeat: response.headers.get('X-Order-Copy') === '1',
+    copies: Number(response.headers.get('X-Order-Copies')),
+  };
 }
 
 export async function fetchStaffBlob(path: string) {

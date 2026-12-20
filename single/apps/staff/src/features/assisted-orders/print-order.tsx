@@ -1,3 +1,4 @@
+import { EditUnpaid } from './edit-unpaid.js';
 import { currentUser } from '../../lib/auth.js';
 import { pos, usesXp80 } from '../../desktop/bridge.js';
 import { useQuery } from '@tanstack/react-query';
@@ -42,6 +43,10 @@ export async function automaticReceipt(outletId: string, reference: string, even
   }
 }
 
+function savePdf(options: string) {
+  return new URLSearchParams(options).get('paper') === 'a4';
+}
+
 export function PrintOrder({
   outletId,
   reference,
@@ -80,7 +85,11 @@ export function PrintOrder({
         tell(await printPosOrder(outletId, reference, options));
         return;
       }
-      const { blob: pdf } = await orderDocument(outletId, reference, options);
+      const { blob: pdf } = await orderDocument(
+        outletId,
+        reference,
+        savePdf(options) ? options : [options, 'print=1'].filter(Boolean).join('&'),
+      );
       if (inApp()) return await printPDF(pdf);
       const url = URL.createObjectURL(pdf);
       if (preview && !preview.closed) {
@@ -172,6 +181,7 @@ export function PrintLookup({ outletId }: { outletId: string }) {
           : 'Enter the order number to open its guest bill or payment receipt. Use the PDF viewer to print.'}
       </p>
       <div className="document-choice">
+        <EditUnpaid outletId={outletId} reference={number.trim().toUpperCase()} />
         <label>
           Order number
           <input value={number} maxLength={80} onChange={(e) => setNumber(e.target.value)} />

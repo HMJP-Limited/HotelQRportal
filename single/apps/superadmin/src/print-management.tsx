@@ -550,7 +550,13 @@ export function PrintManagement({
                           </select>
                         </label>
                         <label>
-                          Print copies
+                          {kind === 'check' ? 'Other print channels' : 'Print copies'}
+                          {kind === 'check' && (
+                            <small>
+                              Staff POS and web print two original checks for the guest and service
+                              unit. Reprints use one copy.
+                            </small>
+                          )}
                           <select
                             value={style.copies}
                             onChange={(e) => patch({ copies: Number(e.target.value) })}

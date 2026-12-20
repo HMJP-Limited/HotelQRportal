@@ -1,3 +1,4 @@
+import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { SummaryDialog } from '../../desktop/daily-summary.js';
 import { CashKeys } from '../../desktop/cash.js';
 import { pos, vault } from '../../desktop/bridge.js';
@@ -371,6 +372,19 @@ export function TillPanel({
             {bill && (
               <div className={pos ? 'pos-cash-actions' : undefined}>
                 <PrintOrder outletId={outletId} reference={bill.id} />
+                {bill.dueMinor > 0 && (
+                  <EditUnpaid
+                    outletId={outletId}
+                    reference={bill.id}
+                    disabled={busy}
+                    onSaved={() => {
+                      apply('');
+                      tender('');
+                      announce('Order updated. Check the new balance.');
+                      void query.refetch();
+                    }}
+                  />
+                )}
                 {pos && bill.dueMinor > 0 && (
                   <CashKeys
                     key={bill.id}
