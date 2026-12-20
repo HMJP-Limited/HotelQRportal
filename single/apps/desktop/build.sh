@@ -33,11 +33,15 @@ if [[ -n "${HQR_SIGN_DIR:-}" ]];then
   for name in mscorlib System System.Core System.Xml System.ServiceProcess System.Security System.Runtime.Serialization; do
     refs+=("-r:${HQR_NET48_REFS:?Windows .NET Framework 4.8 reference directory required}/$name.dll")
   done
-  "${MCS:-mcs}" "${defines[@]}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs"
+  "${MCS:-mcs}" "${defines[@]}" -noconfig -nostdlib "${refs[@]}" -platform:x64 -optimize+ -out:"$tmp/HotelQRUpdates.exe" "$tmp/UpdateService.cs" updates/Diagnostics.cs
   cp updates/install.nsh "$tmp/"
+  openssl x509 -in "$HQR_SIGN_DIR/root.crt" -outform der -out "$tmp/HotelQR-CA.cer"
+  openssl x509 -in "$HQR_SIGN_DIR/sign.crt" -outform der -out "$tmp/HotelQR-Publisher.cer"
 fi
 cp windows.mjs installer.nsi sign.sh terminal-id.c resume.c "$tmp/"
 cd "$tmp"
+# Keep npm in this build even when the temporary directory has a parent workspace.
+printf "{}\n" >package.json
 python3 -m zipfile -e "$zip" win
 npm install --ignore-scripts --no-audit --no-fund @electron/asar@4.3.4 @electron/fuses@2.1.3 resedit@3.1.1
 if [[ -n "${HQR_PILOT_SEQUENCE:-}" ]]; then

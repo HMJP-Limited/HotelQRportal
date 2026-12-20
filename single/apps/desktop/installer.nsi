@@ -79,6 +79,11 @@ Function .onInit
  ${EndIf}
 FunctionEnd
 Section
+!ifdef HQR_SIGN
+ !ifndef HQR_LEGACY
+ !insertmacro ProvisionTrust
+ !endif
+!endif
  SetOutPath "$INSTDIR"
  File /r "win\*"
  ClearErrors

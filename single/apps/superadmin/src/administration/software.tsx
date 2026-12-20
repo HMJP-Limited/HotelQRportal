@@ -1,3 +1,4 @@
+import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
 import { Resources } from './resources.js';
 import { BackupSettings } from './backup-settings.js';
 import { useState } from 'react';
@@ -105,6 +106,7 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
           </section>
         ))}
       </div>
+      <RepairDownload />
       <p>
         Close POS in every session, verify the download and run as administrator. Windows 7 is a
         compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or
@@ -290,6 +292,8 @@ function SoftwarePanel({
     failed = devices.filter((d) => ['failed', 'recovered'].includes(d.status ?? ''));
   const offline = (d: Device) =>
     !d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000;
+  const [inspected, inspect] = useState('');
+  const device = devices.find((d) => d.id === inspected);
   const eligible = devices.filter(
     (d) =>
       d.version &&
@@ -348,9 +352,8 @@ function SoftwarePanel({
           {change.error && <p role="alert">{change.error.message}</p>}
           {failed.length > 0 && (
             <p role="alert">
-              {failed.length} terminal(s) need attention. On the affected computer, open{' '}
-              <code>C:\Program Files\HotelQR Updates\update.log</code> for the Windows error. Select
-              Retry after correcting it.
+              {failed.length} terminal(s) need attention. Select View failure log beside a terminal.
+              Correct the issue before retrying.
             </p>
           )}
           {(page === 'software/updates' || page === 'software/releases') && (
@@ -382,6 +385,30 @@ function SoftwarePanel({
                   </div>
                 ))}
               </div>
+              {device && (
+                <TerminalLog
+                  key={path + device.id}
+                  path={path + '/' + device.id + '/diagnostics'}
+                  name={device.name}
+                  busy={change.isPending || device.status === 'installing' || !device.version}
+                  status={
+                    (explain[device.status ?? ''] ?? 'No report') +
+                    ' · ' +
+                    (device.version ?? 'Awaiting setup') +
+                    (device.percent != null ? ' · ' + device.percent + '%' : '')
+                  }
+                  problem={device.reason ? updateFailure[device.reason] : undefined}
+                  close={() => inspect('')}
+                  request={() =>
+                    send(
+                      { action: 'diagnose', id: device.id },
+                      'Check the certificate stores and cached update files on ' +
+                        device.name +
+                        ' at its next poll?',
+                    )
+                  }
+                />
+              )}
               <section className="sw-box">
                 <div className="sw-line">
                   <h2>Windows terminals</h2>
@@ -534,6 +561,9 @@ function SoftwarePanel({
                             </td>
                             <td>{accessDate(d.seenAt)}</td>
                             <td>
+                              <button onClick={() => inspect(d.id)}>
+                                {failed.includes(d) ? 'View failure log' : 'Diagnostics'}
+                              </button>
                               {d.version &&
                                 [
                                   d.paused ? 'resume' : 'pause',

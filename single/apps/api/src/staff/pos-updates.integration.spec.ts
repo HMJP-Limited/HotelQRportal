@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
 import { UpdateAdmin, UpdateClient } from './pos-updates.controller.js';
 import { digest } from '../auth/mobile-device.js';
+import { expireTraces } from './pos-diagnostics.js';
 import { defaults } from './pos-release.js';
 import type { AuthService } from '../auth/auth.service.js';
 it.runIf(process.env.POS_FIXTURE)(
@@ -29,8 +30,9 @@ it.runIf(process.env.POS_FIXTURE)(
     const check = (v: string, status = 'check', job = '') =>
       client.check('Device ' + token, { version: v, status, job });
     const action = (body: unknown) => admin.change(actor, p, 'valid', body);
-    const a = '1.0.0-rc.21',
-      b = '1.0.0-rc.22';
+    const suffix = process.env.POS_LEGACY === '1' ? '-legacy' : '';
+    const a = '1.0.0-rc.32' + suffix,
+      b = '1.0.0-rc.33' + suffix;
     try {
       await db.property.create({ data: { id: p, name: 'POS test ' + p } });
       await db.outlet.create({
@@ -57,7 +59,7 @@ it.runIf(process.env.POS_FIXTURE)(
       });
       for (const v of [a, b]) {
         const payload = readFileSync(
-          process.env.POS_FIXTURE + '/' + v.slice(-2) + '/release.json',
+          process.env.POS_FIXTURE + '/' + v.replace('-legacy', '').slice(-2) + '/release.json',
           'utf8',
         );
         await db.$executeRaw`INSERT INTO pos_releases VALUES (${v},${payload}::jsonb,${p})`;
@@ -217,7 +219,58 @@ it.runIf(process.env.POS_FIXTURE)(
         version: a,
         status: 'rolled_back',
       });
+      await expect(admin.change(actor, p, '', { action: 'diagnose', id })).rejects.toThrow();
+      await action({ action: 'diagnose', id });
+      const probePlan = await check(a);
+      expect(probePlan).toHaveProperty('diagnostic');
+      const credential = 'Device ' + token;
+      const report = {
+        id: randomUUID(),
+        version: a,
+        job: null,
+        request: null,
+        outcome: 'failed',
+        events: [
+          {
+            utc: Math.floor(Date.now() / 1000),
+            stage: 'target',
+            code: 'chain',
+            value: 32,
+            file: 'a'.repeat(64),
+          },
+        ],
+      };
+      await expect(client.reportTrace('', report)).rejects.toThrow();
+      await expect(
+        client.reportTrace(credential, { ...report, text: 'forbidden' }),
+      ).rejects.toThrow();
+      await expect(
+        client.reportTrace(credential, {
+          ...report,
+          events: [{ ...report.events[0], code: 'private value' }],
+        }),
+      ).rejects.toThrow();
+      await client.reportTrace(credential, report);
+      await client.reportTrace(credential, report);
+      await expect(admin.diagnostics(actor, other, id)).rejects.toThrow();
+      await expect(admin.diagnostics(staff, p, id)).rejects.toThrow();
+      await expect(admin.diagnostics(actor, p, other)).rejects.toThrow();
+      const logs = await admin.diagnostics(actor, p, id);
+      expect(logs.reports).toHaveLength(1);
+      expect(logs.pending).toBeTruthy();
+      await client.reportTrace(credential, {
+        ...report,
+        id: randomUUID(),
+        outcome: 'diagnostics',
+        request: 'diagnostic' in probePlan ? probePlan.diagnostic : null,
+      });
+      expect((await admin.diagnostics(actor, p, id)).pending).toBeNull();
+      expect((await admin.read(actor, p)).devices[0].status).toBe('rolled_back');
+      await db.$executeRaw`UPDATE pos_update_traces SET "receivedAt"=now()-interval '31 days' WHERE "deviceId"=${id}`;
+      await expireTraces(db);
+      expect((await admin.diagnostics(actor, p, id)).reports).toHaveLength(0);
       await db.staffDevice.update({ where: { id }, data: { status: 'blocked' } });
+      await expect(client.reportTrace(credential, report)).rejects.toThrow();
       await expect(check(b)).rejects.toThrow();
       await expect(client.request(staff, { version: b })).rejects.toThrow();
     } finally {

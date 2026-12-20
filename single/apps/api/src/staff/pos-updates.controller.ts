@@ -15,7 +15,7 @@ import {
 import { PrismaClient, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { digest } from '../auth/mobile-device.js';
+import { device, recordTrace, expireTraces } from './pos-diagnostics.js';
 import { checkTerminal, terminalPolicy } from '../auth/terminal.js';
 import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -47,7 +47,10 @@ const change = z.discriminatedUnion('action', [
     })
     .strict(),
   z
-    .object({ action: z.enum(['pause', 'resume', 'retry', 'rollback']), id: z.string().uuid() })
+    .object({
+      action: z.enum(['pause', 'resume', 'retry', 'rollback', 'diagnose']),
+      id: z.string().uuid(),
+    })
     .strict(),
 ]);
 const report = z
@@ -163,6 +166,23 @@ export class UpdateAdmin {
     if (!roles.length || !(await resolveStaffTenantScope(this.db, roles)).propertyIds.has(p))
       throw new ForbiddenException();
   }
+  @Get(':deviceId/diagnostics')
+  @Header('Cache-Control', 'no-store')
+  async diagnostics(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('deviceId', ParseUUIDPipe) id: string,
+  ) {
+    await this.owner(actor, p);
+    if (!(await fleet(this.db, p)).some((d) => d.id === id)) throw new ForbiddenException();
+    const reports = await this.db.$queryRaw<
+      { receivedAt: Date; report: unknown }[]
+    >`SELECT "receivedAt",report FROM pos_update_traces WHERE "propertyId"=${p} AND "deviceId"=${id} AND "receivedAt">=now()-interval '30 days' ORDER BY "receivedAt" DESC LIMIT 100`;
+    const [pending] = await this.db.$queryRaw<
+      { requestedAt: Date }[]
+    >`SELECT "requestedAt" FROM pos_diagnostic_requests WHERE "propertyId"=${p} AND "deviceId"=${id} AND "requestedAt">now()-interval '24 hours'`;
+    return { reports, pending: pending?.requestedAt ?? null };
+  }
   @Get()
   async read(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
     await this.owner(actor, p);
@@ -268,7 +288,9 @@ export class UpdateAdmin {
         for (const id of new Set(ids)) {
           const d = rows.find((x) => x.id === id);
           if (!d?.version || d.status === 'installing') invalid();
-          if (c.action === 'pause' || c.action === 'resume') {
+          if (c.action === 'diagnose') {
+            await tx.$executeRaw`INSERT INTO pos_diagnostic_requests ("propertyId","deviceId",id) VALUES (${p},${id},${randomUUID()}::uuid) ON CONFLICT ("deviceId") DO UPDATE SET "propertyId"=EXCLUDED."propertyId",id=EXCLUDED.id,"requestedAt"=now()`;
+          } else if (c.action === 'pause' || c.action === 'resume') {
             await tx.$executeRaw`UPDATE pos_updates SET paused=${c.action === 'pause'} WHERE "deviceId"=${id}`;
           } else {
             const rollback = c.action === 'rollback' || (c.action === 'retry' && d.rollback);
@@ -294,7 +316,8 @@ export class UpdateAdmin {
               propertyId: p,
               actorId: actor.id,
               actorType: 'staff',
-              action: 'win.update.' + c.action,
+              action:
+                c.action === 'diagnose' ? 'win.diagnostics.request' : 'win.update.' + c.action,
               targetId: id,
               targetType: 'staff_device',
               after: {
@@ -353,6 +376,23 @@ async function readiness(
 @Controller('api/v1/staff/pos-updates')
 export class UpdateClient {
   constructor(private db: PrismaClient) {}
+  private cleanup?: ReturnType<typeof setInterval>;
+  onModuleInit() {
+    const sweep = () =>
+      void expireTraces(this.db).catch(() => console.warn('POS diagnostic cleanup failed'));
+    sweep();
+    this.cleanup = setInterval(sweep, 3600000);
+    this.cleanup.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.cleanup);
+  }
+  @Post('diagnostics')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  reportTrace(@Headers('authorization') header: string, @Body() body: unknown) {
+    return recordTrace(this.db, header, body);
+  }
   @Get('available')
   @UseGuards(JwtAuthGuard)
   @Header('Cache-Control', 'no-store')
@@ -486,14 +526,17 @@ export class UpdateClient {
     if (!parsed.success) invalid();
     const b = parsed.data;
     return this.db.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<
-        { id: string; propertyId: string }[]
-      >`SELECT id,"propertyId" FROM staff_devices WHERE platform='windows' AND status='approved' AND digest=${digest(header.slice(7))} ORDER BY id FOR UPDATE`;
-      if (rows.length !== 1) throw new ForbiddenException();
-      const { id, propertyId: p } = rows[0];
+      const { id, propertyId: p } = await device(tx, header);
+      const [probe] =
+        b.status === 'check'
+          ? await tx.$queryRaw<
+              { id: string }[]
+            >`SELECT id FROM pos_diagnostic_requests WHERE "propertyId"=${p} AND "deviceId"=${id} AND "requestedAt">now()-interval '24 hours'`
+          : [];
+      const diagnostic = probe?.id;
       const d = (await fleet(tx, p)).find((d) => d.id === id)!;
       const config = await policy(tx, p);
-      const idle = { seconds: config.minutes * 60 };
+      const idle = { seconds: config.minutes * 60, ...(diagnostic ? { diagnostic } : {}) };
       const observing = b.status === 'observe';
       if (
         observing &&
@@ -559,6 +602,7 @@ export class UpdateClient {
           return {
             job: d.job,
             ready,
+            diagnostic,
             target: t.envelope,
             recovery: r.envelope,
             rollback: d.rollback,
