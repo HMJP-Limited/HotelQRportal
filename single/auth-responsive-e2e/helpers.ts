@@ -98,7 +98,8 @@ export async function staffFixture(page: Page, theme = 'aura') {
         email: 'alexandra.morgan@riverside-hotel.example.test',
         purpose: 'invite',
       };
-    else if (path.endsWith('/credentials/complete')) body = { mfaEnrollmentRequired: true };
+    else if (path.endsWith('/credentials/complete'))
+      body = { completed: true, mfaEnrollmentRequired: true };
     else if (path.endsWith('/sso/exchange')) {
       status = 401;
       body = {

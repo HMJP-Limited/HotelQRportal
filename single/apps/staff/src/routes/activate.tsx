@@ -23,6 +23,27 @@ interface CredentialContext {
   };
 }
 
+const inspectionFailure = 'We couldn’t check this link. Please reopen it and try again.';
+const completionFailure =
+  'We couldn’t confirm your password was saved. Check your connection and try again.';
+
+async function credentialResponse<T>(response: Response, fallback: string): Promise<T> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = body?.error?.message;
+    if (typeof message === 'string' && message.trim()) throw new Error(message);
+    if (response.status === 429)
+      throw new Error('Too many attempts. Wait a few minutes and try again.');
+    if (response.status === 403)
+      throw new Error(
+        'The request was blocked. Please try again or contact your hotel administrator.',
+      );
+    throw new Error(fallback);
+  }
+  if (!body || typeof body !== 'object') throw new Error(fallback);
+  return body as T;
+}
+
 function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'; label: string }) {
   const [visible, setVisible] = useState(false);
   const id = 'activation-' + name;
@@ -63,6 +84,7 @@ function ActivatePage() {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('token') ?? '';
   const [context, setContext] = useState<CredentialContext | null>(null);
   const [loading, setLoading] = useState(true);
+  const [invalidLink, setInvalidLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [complete, setComplete] = useState(false);
@@ -71,6 +93,7 @@ function ActivatePage() {
 
   useEffect(() => {
     setContext(null);
+    setInvalidLink(!token);
     setComplete(false);
     setMfaRequired(false);
     setError('');
@@ -88,15 +111,19 @@ function ActivatePage() {
       signal: controller.signal,
     })
       .then(async (response) => {
-        const body = (await response.json()) as CredentialContext & {
-          error?: { message?: string };
-        };
-        if (!response.ok) throw new Error(body.error?.message ?? 'Credential link is invalid.');
+        if (!controller.signal.aborted) setInvalidLink([400, 401, 410].includes(response.status));
+        const body = await credentialResponse<CredentialContext>(response, inspectionFailure);
+        if (body.purpose !== 'invite' && body.purpose !== 'reset')
+          throw new Error(inspectionFailure);
         if (!controller.signal.aborted) setContext(body);
       })
       .catch((reason) => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : 'Credential link is invalid.');
+          setError(
+            reason instanceof Error && !(reason instanceof TypeError)
+              ? reason.message
+              : inspectionFailure,
+          );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -139,17 +166,21 @@ function ActivatePage() {
             : {}),
         }),
       });
-      const body = (await response.json()) as {
+      const body = await credentialResponse<{
+        completed: boolean;
         awaitingAssignment?: boolean;
         mfaEnrollmentRequired?: boolean;
-        error?: { message?: string };
-      };
-      if (!response.ok) throw new Error(body.error?.message ?? 'Could not set the password.');
+      }>(response, completionFailure);
+      if (body.completed !== true) throw new Error(completionFailure);
       setMfaRequired(Boolean(body.mfaEnrollmentRequired));
       setWaiting(!!body.awaitingAssignment);
       setComplete(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not set the password.');
+      setError(
+        reason instanceof Error && !(reason instanceof TypeError)
+          ? reason.message
+          : completionFailure,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -264,7 +295,7 @@ function ActivatePage() {
       ) : (
         <div className="staff-activation__invalid">
           <p className="staff-eyebrow">Link unavailable</p>
-          <h1>Ask for a new secure link.</h1>
+          <h1>{invalidLink ? 'Ask for a new secure link.' : 'Couldn’t open this link.'}</h1>
           <p>{error}</p>
           <Link to="/login">Return to sign in</Link>
         </div>

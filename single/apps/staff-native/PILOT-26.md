@@ -1,6 +1,6 @@
 # HotelQR Staff for Android · Pilot 26
 
-[Download Android 2.5.0 (27)](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot26-2.5.0.apk) · [SHA-256](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot26-2.5.0.apk.sha256)
+[Download Android 2.5.1 (28)](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot26-2.5.1.apk) · [SHA-256](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot26-2.5.1.apk.sha256)
 
 This release uses the HotelQR pilot signature. Finish the current sale, synchronise pending work and resolve uncertain payments and prints before upgrading. Install over the previous signed pilot. If Android reports a signature conflict, keep the installed app and contact the administrator before uninstalling or clearing storage.
 
@@ -14,6 +14,8 @@ This release uses the HotelQR pilot signature. Finish the current sale, synchron
 6. For paid services that should print through the hotel gateway, assign a dedicated printer to the exact station name `housekeeping`, `spa`, `reception`, `maintenance` or `laundry`. These lines stay off kitchen and bar tickets. The guest check still includes charges.
 
 ## Run a shift
+
+For offline room deliveries, reconnect once after upgrading to cache the current room service charge. If that policy is missing, Android requires an online review.
 
 - On Android, open **Workspaces → Service Centre** or **Runner → Requests**. On the staff website, use **Place an order → Service Centre** after selecting an outlet, or use **Runner → Requests**. Access depends on the staff member’s outlet and role.
 - Choose a department to see its target and print controls. Claim a request, perform the work and complete it. Add a note where needed. Supervisors can reassign a request or return it to the open queue. Changing an assignment on another device requires refreshing before a conflicting update can be saved.
