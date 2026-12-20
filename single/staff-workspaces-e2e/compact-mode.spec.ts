@@ -46,7 +46,7 @@ test('cashier can use payment lookup and till side by side at POS size', async (
       json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
-  await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
+  await page.route('**/assisted-orders/outlets/' + outletId + '*', (route) =>
     route.fulfill({
       json: { currency: 'NGN', rooms: [], tables: [], checkoutMethods: [], items: [] },
     }),

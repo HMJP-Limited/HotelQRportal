@@ -93,7 +93,7 @@ test('unified staff mobile scans a destination and preserves a draft across navi
       ],
     }),
   );
-  await page.route(base + 'outlets/' + outletId, (r) =>
+  await page.route(base + 'outlets/' + outletId + '*', (r) =>
     r.fulfill({
       json: {
         paused: false,
@@ -113,7 +113,7 @@ test('unified staff mobile scans a destination and preserves a draft across navi
       },
     }),
   );
-  await page.route(base + 'outlets/bar', (r) =>
+  await page.route(base + 'outlets/bar*', (r) =>
     r.fulfill({ json: { currency: 'NGN', tables: [], rooms: [], items: [] } }),
   );
   await page.route('**/outlets/*/checks', (r) => r.fulfill({ json: [] }));
