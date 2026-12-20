@@ -1,3 +1,4 @@
+import { DepartmentDispatch } from '../service/dispatch.js';
 import { PosMenusController } from './pos-menu.js';
 import { ServiceModule } from '../service/service.module.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
@@ -27,7 +28,7 @@ import { PaymentModule } from '../payment/payment.module.js';
     PaymentModule,
   ],
   controllers: [PosMenusController, OrderController, AssistedOrderController],
-  providers: [OrderService, AssistedPaymentPolicy],
+  providers: [DepartmentDispatch, OrderService, AssistedPaymentPolicy],
   exports: [OrderService],
 })
 export class OrderModule {}

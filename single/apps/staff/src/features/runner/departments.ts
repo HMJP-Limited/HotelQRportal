@@ -5,6 +5,8 @@ export function team(type: string, details?: string | null) {
     (
       {
         housekeeping: 'Housekeeping',
+        laundry: 'Laundry',
+        maintenance: 'Maintenance',
         towels: 'Housekeeping',
         concierge: 'Reception',
         spa: 'Spa',

@@ -199,10 +199,12 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   );
 }
 export function Sheet({
+  list = false,
   title,
   close,
   children,
 }: {
+  list?: boolean;
   title: string;
   close: () => void;
   children: React.ReactNode;
@@ -222,6 +224,7 @@ export function Sheet({
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             maxHeight: '92%',
+            height: list ? '92%' : undefined,
             width: '100%',
             maxWidth: 720,
             alignSelf: 'center',
@@ -241,12 +244,16 @@ export function Sheet({
               <X size={25} color={ink} />
             </Pressable>
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
-          >
-            {children}
-          </ScrollView>
+          {list ? (
+            children
+          ) : (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
+            >
+              {children}
+            </ScrollView>
+          )}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>

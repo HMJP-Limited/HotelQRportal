@@ -16,7 +16,6 @@ import {
   type Job,
   type Extra,
   type Output,
-  type Route,
   type FileData,
 } from './printing';
 import { accessKey, cacheKind, deliveryMatch } from './operations';
@@ -1233,6 +1232,66 @@ export class Client {
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     return uri;
   }
+  async servicePrint(o: Outlet, team: string, id?: string, auto = false, days = 0) {
+    const path = '/staff/outlets/' + o.id + '/departments';
+    const key = 'dept-' + team,
+      ref = id || team + '-' + Date.now();
+    const spool = 'spool:' + JSON.stringify([o.id, key, ref]);
+    if (this.read(o, spool) || this.spool.has(spool))
+      throw Error('Already queued. Open Sync centre to review.');
+    return this.spool.enqueue('receipt', spool, async () => {
+      const settings = await this.api(path);
+      const config = settings.teams.find((t: any) => t.team === team);
+      if (!config) throw Error('Check your access.');
+      const printer = NativeModules.HotelPrinter;
+      const width = await printer?.rollWidth?.(this.printerKey(o, key));
+      const system = sheets.includes(config.paper) || !width || !!this.read(o, 'system-' + key);
+      if (
+        auto &&
+        (system ||
+          !this.read(o, 'auto-' + key) ||
+          !config.automatic ||
+          this.read(o, 'print-paused') ||
+          !this.profile?.kiosk ||
+          this.profile.outletId !== o.id)
+      )
+        return;
+      if (!system) {
+        if (auto && !(await printer.automaticReady(this.printerKey(o, key))))
+          throw Error('Calibrate and enable silent printing first.');
+        if (!width || width + 'mm' !== config.paper)
+          throw Error('Set up a matching roll or choose system printing');
+      }
+      const job: Job = {
+        kind: 'dispatch',
+        id: Crypto.randomUUID(),
+        ref,
+        route: key,
+        at: Date.now(),
+        orderId: ref,
+        state: 'Interrupted · check paper',
+      };
+      this.save(o, spool, job);
+      try {
+        const blob = await this.api(path + '/print', { team, id, auto, days }, 'POST', true);
+        const uri = await readFile(blob);
+        if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
+        for (let n = 0; n < (system ? 1 : config.copies); n++) {
+          await this.dispatchPrint(
+            o,
+            { ...job, id: Crypto.randomUUID() },
+            n ? await savedCopy({ uri }, this.hotelZone(o)!, Date.now(), false) : uri,
+            false,
+            key,
+            system,
+          );
+        }
+      } finally {
+        this.save(o, spool);
+        this.onChange();
+      }
+    });
+  }
   async extra(
     o: Outlet,
     kind: Extra,
@@ -1318,7 +1377,7 @@ export class Client {
     job: Job,
     uri: string,
     share: boolean,
-    route: Route,
+    route: string,
     system: boolean,
     spoolId?: string,
   ) => {
@@ -1407,7 +1466,13 @@ export class Client {
         const next = this.read(o, 'print-results')?.[0];
         if (!next) return;
         try {
-          await this.api('/staff/mobile/printing/' + o.id + '/result', next);
+          if (next.route?.startsWith('dept-'))
+            await this.api('/staff/outlets/' + o.id + '/departments/result', {
+              team: next.route.slice(5),
+              action: next.outcome,
+              job: next.job,
+            });
+          else await this.api('/staff/mobile/printing/' + o.id + '/result', next);
         } catch (e) {
           if (!(e instanceof Failure && [400, 403].includes(e.status))) return;
         }
@@ -1449,7 +1514,7 @@ export class Client {
     uri: string,
     share = false,
     ext = 'pdf',
-    route: Route = 'receipt',
+    route: string = 'receipt',
     system = false,
     outlet?: Outlet,
   ) {
@@ -1554,7 +1619,7 @@ export class Client {
       if (
         o !== first &&
         !this.jobs(o).length &&
-        !['terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
+        !['service-draft:', 'terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
           (k) => this.records(o, k).length,
         ) &&
         !this.records(o, 'probe:').length &&
@@ -1615,6 +1680,25 @@ export class Client {
       }
       await this.reconcileTerminals(o);
       await this.syncKitchen(o);
+      if (scope(this.user, o).pages.some((p) => p.to === '/assisted-orders')) {
+        for (const { ref, value, created } of this.records(o, 'service-draft:')) {
+          if (value.problem || this.closed || this.paused) continue;
+          if (Date.now() - created > 3600000) {
+            this.save(o, ref, { ...value, problem: 'Expired · confirm with the guest' });
+            continue;
+          }
+          try {
+            await this.api(orders + '/outlets/' + o.id + '/service-requests', value.body);
+            this.save(o, ref);
+          } catch (e) {
+            if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
+            this.save(o, ref, {
+              ...value,
+              problem: 'Check request details and current availability',
+            });
+          }
+        }
+      }
       await this.syncDeliveries(o);
       this.save(o, 'sync-checked', Date.now());
       for (const row of this.jobs(o)) {

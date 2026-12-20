@@ -1,3 +1,4 @@
+import { useDepartmentPrinter } from './src/Teams';
 import { Centre } from './src/PrintCentre';
 import { Guide } from './src/Guide';
 import { Text, Pressable, Alert } from './src/locale';
@@ -320,6 +321,8 @@ function Portal({ client: c }: { client: Client }) {
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
   const touched = useRef(Date.now());
+  const serviceAccess = access.has('runner', 'waiter', 'front_desk', 'property_admin', 'manager');
+  useDepartmentPrinter(c, chosen, online && !!o && !locked && serviceAccess, !lock);
   c.preparation = usePreparation(
     c,
     chosen,
@@ -368,7 +371,9 @@ function Portal({ client: c }: { client: Client }) {
               }),
           },
         ]);
-      } else open((current) => current || 'alerts');
+      } else if (target && data.event.startsWith('dept-') && serviceAccess)
+        open((current) => current || 'services');
+      else open((current) => current || 'alerts');
     };
     const check = () => void handle().catch(() => {});
     const listener = push.onOpen(check);
@@ -916,8 +921,14 @@ function Portal({ client: c }: { client: Client }) {
           ))}
         </Sheet>
       )}
+      {modal === 'services' && serviceAccess && !locked && (
+        <Sheet list title="Service Centre" close={() => open('')}>
+          <Service kitchen={false} requestsOnly />
+        </Sheet>
+      )}
       {modal === 'device' && (
         <Sheet title="Workspaces" close={() => open('')}>
+          {serviceAccess && <Button title="Service Centre" onPress={() => open('services')} />}
           <View style={[s.row, { justifyContent: 'space-between' }]}>
             {nav.stations.map((p) => {
               const Icon = icons[p.to] || ClipboardList,

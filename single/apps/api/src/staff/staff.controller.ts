@@ -37,8 +37,8 @@ export class StaffController {
 
   @Get('outlet/:id/waiter-board')
   @Roles('waiter', 'manager', 'property_admin')
-  getWaiterBoard(@Param('id') outletId: string) {
-    return this.staffService.getWaiterBoard(outletId);
+  getWaiterBoard(@Param('id') outletId: string, @CurrentUser() actor: StaffUserData) {
+    return this.staffService.getWaiterBoard(outletId, actor);
   }
 
   // ─── Kitchen KDS ───
@@ -67,7 +67,7 @@ export class StaffController {
   @Post('orders/:id/accept')
   @Roles('kitchen', 'manager')
   async acceptOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
-    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
+    await this.staffService.assertWholeTicket(id, user);
     return this.staffService.acceptOrder(id, user.id);
   }
 
@@ -78,7 +78,7 @@ export class StaffController {
     @CurrentUser() user: StaffUserData,
     @Body() body: { reason: string },
   ) {
-    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
+    await this.staffService.assertWholeTicket(id, user);
     return this.staffService.rejectOrder(id, user.id, body.reason);
   }
 
@@ -89,7 +89,7 @@ export class StaffController {
     @CurrentUser() user: StaffUserData,
     @Body() body: { status: string; items?: Array<{ id: string; status: string }> },
   ) {
-    if (user.lockedStation) await this.staffService.assertWholeTicket(id, user);
+    await this.staffService.assertWholeTicket(id, user);
     return this.staffService.advanceStatus(id, body.status, user.id, body.items);
   }
 

@@ -37,6 +37,7 @@ export function readRoutes(value: unknown) {
 }
 export function serviceStation(snapshot: unknown) {
   const kind = (snapshot as { serviceType?: string } | null)?.serviceType;
+  if (kind === 'laundry' || kind === 'maintenance') return kind;
   return kind === 'towels'
     ? 'housekeeping'
     : kind === 'spa'

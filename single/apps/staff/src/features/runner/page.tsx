@@ -1,3 +1,4 @@
+import { ServiceConsole } from './service-console.js';
 import { team } from './departments.js';
 import { OfflineDeliveries } from './offline-deliveries.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -788,6 +789,14 @@ export function RunnerPage() {
                   {hasRequests ? `${matchingRequests.length} matching` : 'Data unavailable'}
                 </span>
               </header>
+              {outletId && canReadRequests && (
+                <ServiceConsole
+                  key={outletId}
+                  outlet={outletId}
+                  tasks={activeRequests}
+                  refresh={() => void requests.refetch()}
+                />
+              )}
               {!canReadRequests ? (
                 <div className="runner-empty">
                   <h3>Guest request access required</h3>

@@ -414,5 +414,11 @@ export class MenuService {
 
 export function hotelService(data: unknown) {
   const t = (data as { hotelService?: unknown } | null)?.hotelService;
-  return t === 'towels' || t === 'spa' || t === 'concierge' ? t : undefined;
+  return t === 'laundry' ||
+    t === 'maintenance' ||
+    t === 'towels' ||
+    t === 'spa' ||
+    t === 'concierge'
+    ? t
+    : undefined;
 }

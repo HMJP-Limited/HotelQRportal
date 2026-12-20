@@ -203,6 +203,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     runCatching{if(a.getSystemService(ActivityManager::class.java)?.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE)a.startLockTask()}
       .onFailure{toast("Enable app pinning or contact the device administrator.")}
   }}
+  @ReactMethod fun automaticReady(role:String,promise:Promise) {
+    val prefs=profile(role)
+    promise.resolve(prefs.getBoolean("silent",false) && qualified(prefs,false) &&
+      (prefs.getString("backup","").isNullOrBlank() || qualified(prefs,true)))
+  }
   @ReactMethod fun rollWidth(role:String,promise:Promise) {
     val prefs=profile(role)
     val width=when(prefs.getInt("width",384)){512->76;576->80;else->58}
@@ -1110,8 +1115,9 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             for(i in 0 until doc.pageCount) doc.openPage(i).use { page ->
               val sourceMm=page.width*25.4/72
               if(sourceMm>100){promise.resolve(false);return@execute}
-              val source=listOf(58,76,80).firstOrNull{kotlin.math.abs(sourceMm-it)<=0.6}
-              if(source==null || (source!=mm && !(mm==80 && source==76)))
+              // Shared receipt templates use a 72 mm printable canvas on both wide rolls.
+              val source=listOf(58,72,76,80).firstOrNull{kotlin.math.abs(sourceMm-it)<=0.6}
+              if(source==null || (source!=mm && !(mm>=76 && source==72) && !(mm==80 && source==76)))
                 throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
             }
             val backup=prefs.getString("backup","").orEmpty()

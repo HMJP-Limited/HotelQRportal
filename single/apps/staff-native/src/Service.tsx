@@ -1,6 +1,6 @@
 import { department } from './pilot25';
-import { systemPrint } from './systemPrint';
-import * as Print from 'expo-print';
+import { TeamControls, Assignment } from './Teams';
+
 import { nextStops, workSummary } from './pilot23';
 import { AppState } from 'react-native';
 import { formats } from './i18n';
@@ -447,7 +447,13 @@ export function usePreparation(
 
   return enabled ? prep : '';
 }
-export function Service({ kitchen }: { kitchen: boolean }) {
+export function Service({
+  kitchen,
+  requestsOnly = false,
+}: {
+  kitchen: boolean;
+  requestsOnly?: boolean;
+}) {
   const { t } = useLanguage();
   const [expanded, expand] = useState(false);
   const wide = useWindowDimensions().width >= 880;
@@ -460,13 +466,14 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       client,
     } = useWork(),
     base = '/staff/outlet/' + o.id;
-  const [tab, set] = useState('all'),
+  const [tab, set] = useState(requestsOnly ? 'requests' : 'all'),
     [q, search] = useState(initialValue ?? ''),
     [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
     [focus, show] = useState('all'),
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const [owner, own] = useState('all');
   const requests = tab === 'requests';
+  const groups = useFeed(requests ? '/staff/outlets/' + o.id + '/departments' : '', 60000);
   const summaryFeed = useFeed(
     requests ? '/staff/service-requests/summary?outletId=' + o.id : '',
     60000,
@@ -501,7 +508,9 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     )
     .filter(
       (t: any) =>
-        (!requests || team === 'all' || department(t.type, t.details) === team) &&
+        (!requests ||
+          team === 'all' ||
+          (t.team ? pretty(t.team) : department(t.type, t.details)) === team) &&
         (!requests || requestFilter === 'all' || requestFilter === t.type) &&
         (!requests ||
           owner === 'all' ||
@@ -681,13 +690,17 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                     'Spa',
                   ].map((id) => ({ id, name: id === 'all' ? 'All departments' : id }))}
                 />
-                <Button
-                  small
-                  light
-                  title="Print departmental summary"
-                  disabled={!results.length}
-                  onPress={() => printService(results, team)}
-                />
+                {groups.status}
+                {groups.data?.teams
+                  .filter((g: any) => g.team === team.toLowerCase())
+                  .map((g: any) => (
+                    <TeamControls
+                      key={o.id + g.team}
+                      group={g}
+                      lead={groups.data.lead}
+                      crew={groups.data.crew}
+                    />
+                  ))}
               </View>
             )}
             {requests && (
@@ -713,20 +726,22 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                 items={{ all: 'All requests', open: 'Unclaimed', mine: 'Assigned to me' }}
               />
             )}
-            <Tabs
-              items={
-                kitchen
-                  ? {
-                      all: 'All tickets',
-                      placed: 'New',
-                      accepted: 'Accepted',
-                      preparing: 'Preparing',
-                    }
-                  : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
-              }
-              value={tab}
-              set={set}
-            />
+            {!requestsOnly && (
+              <Tabs
+                items={
+                  kitchen
+                    ? {
+                        all: 'All tickets',
+                        placed: 'New',
+                        accepted: 'Accepted',
+                        preparing: 'Preparing',
+                      }
+                    : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
+                }
+                value={tab}
+                set={set}
+              />
+            )}
             <Field
               label="Search"
               placeholder="Order, room, table or item"
@@ -903,9 +918,20 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       }
       render={(t) =>
         requests ? (
-          <View style={s.card} key={t.id}>
+          <View
+            style={[
+              s.card,
+              { borderLeftWidth: 4, borderLeftColor: t.escalatedAt ? '#c44933' : '#218776' },
+            ]}
+            key={t.id}
+          >
+            {t.escalatedAt && <Text style={s.cap}>Escalated</Text>}
+            {groups.data?.lead && (
+              <Assignment task={t} directory={groups.data} key={t.assignedStaffId || '-'} />
+            )}
             <Text style={s.h}>
-              {department(t.type, t.details)} · {pretty(t.type)} · {t.locationLabel}
+              {t.team ? pretty(t.team) : department(t.type, t.details)} · {pretty(t.type)} ·{' '}
+              {t.locationLabel}
             </Text>
             <Text style={s.text}>
               {t.quantity} {t.details} · {t.status}
@@ -921,12 +947,19 @@ export function Service({ kitchen }: { kitchen: boolean }) {
               small
               light
               title="Print service ticket"
-              onPress={() => printService([t], department(t.type, t.details))}
+              onPress={() => client.print(o, () => client.servicePrint(o, t.team, t.id))}
             />
-            <Text style={s.cap}>{deadlineLabel(t, client.operations.delayMinutes)}</Text>
+            <Text style={s.cap}>
+              {deadlineLabel(t, t.minutes ?? client.operations.delayMinutes)}
+            </Text>
             {(t.status === 'open' ||
               (t.assignedStaffId === client.user.id && t.status === 'claimed')) && (
               <Action
+                fields={
+                  t.status === 'claimed'
+                    ? [{ key: 'note', label: 'Completion note', optional: true }]
+                    : []
+                }
                 title={t.status === 'open' ? 'Claim request' : 'Complete service'}
                 path={
                   '/staff/service-requests/' + t.id + (t.status === 'open' ? '/claim' : '/complete')
@@ -940,45 +973,6 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       }
     />
   );
-}
-
-async function printService(rows: any[], team: string) {
-  const esc = (v: unknown) =>
-    String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
-  const html =
-    '<html><meta charset="UTF-8"><body style="font:16px sans-serif"><h2>' +
-    esc(team === 'all' ? 'All departments' : team) +
-    ' · ' +
-    rows.length +
-    '</h2>' +
-    rows
-      .map(
-        (t) =>
-          '<hr/><b>' +
-          esc(department(t.type, t.details)) +
-          ' · ' +
-          esc(t.type) +
-          ' · ' +
-          esc(t.locationLabel) +
-          '</b><p>' +
-          esc(t.quantity) +
-          ' ' +
-          esc(t.details) +
-          '</p>' +
-          esc(t.status) +
-          ' · ' +
-          esc(new Date(t.requestedFor ?? t.createdAt).toLocaleString(formats())) +
-          ' · ' +
-          esc(t.id.slice(0, 8)),
-      )
-      .join('') +
-    '</body></html>';
-  const pdf = await Print.printToFileAsync({ html, width: 595, height: 842 });
-  try {
-    await systemPrint(pdf.uri);
-  } finally {
-    new File(pdf.uri).delete();
-  }
 }
 
 function deadlineLabel(t: any, minutes: number) {

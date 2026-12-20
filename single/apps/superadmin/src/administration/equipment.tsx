@@ -1,3 +1,4 @@
+import { ServiceTeams } from './service-teams.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Printer, Radio, Save } from 'lucide-react';
@@ -160,8 +161,9 @@ function RouteEditor({
           <p>
             Route paid services to a dedicated gateway printer using the exact station code{' '}
             <code>housekeeping</code> for towels, <code>spa</code> for spa bookings or{' '}
-            <code>reception</code> for concierge. Leave these unassigned for queue-only fulfilment.
-            Service items never fall back to the kitchen printer.
+            <code>reception</code> for concierge. Use <code>maintenance</code> and{' '}
+            <code>laundry</code> for the respective teams. Leave these unassigned for queue-only
+            fulfilment. Service items never fall back to the kitchen printer.
           </p>
           {r.stations.map((row, i) => (
             <div className="equipment-fields" key={i}>
@@ -242,6 +244,7 @@ function RouteEditor({
           {message && <strong role="status">{message}</strong>}
         </fieldset>
       </form>
+      <ServiceTeams outlet={o.id} />
     </details>
   );
 }

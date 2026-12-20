@@ -57,8 +57,12 @@ export interface ReplacementItem {
   allergenTags: string[];
 }
 export interface ServiceRequest {
+  team?: string;
+  printed?: boolean;
+  escalatedAt?: string | null;
   id: string;
-  type: 'waiter' | 'bill' | 'housekeeping' | 'towels' | 'concierge' | 'spa';
+  type:
+    'waiter' | 'bill' | 'housekeeping' | 'towels' | 'concierge' | 'spa' | 'laundry' | 'maintenance';
   status: 'open' | 'claimed' | 'completed';
   locationLabel: string;
   assignedSection: string | null;
@@ -80,6 +84,8 @@ export const requestLabels: Record<ServiceRequest['type'], string> = {
   towels: 'Fresh towels requested',
   concierge: 'Concierge request',
   spa: 'Spa appointment request',
+  laundry: 'Laundry request',
+  maintenance: 'Maintenance request',
 };
 export const outletName = (o: Outlet) => o.nameI18n.en ?? Object.values(o.nameI18n)[0] ?? 'Outlet';
 export const destination = (t: RunnerTicket) =>

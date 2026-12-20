@@ -216,7 +216,7 @@ export function usePrinterChecks() {
     }),
   };
 }
-function Calibration({
+export function Calibration({
   id,
   check,
   backup = false,

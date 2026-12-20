@@ -1,3 +1,4 @@
+import { OrderServices } from '../runner/service-console.js';
 import { usePosConnection } from '../../desktop/connection.js';
 import { SummaryButton } from '../../desktop/daily-summary.js';
 import { CashTabs } from '../../desktop/cash.js';
@@ -66,7 +67,8 @@ export type Outlet = {
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 export type Item = {
   menuSection?: import('../../desktop/menus.js').Section;
-  serviceType?: 'towels' | 'concierge' | 'spa' | 'housekeeping' | 'bill' | 'waiter';
+  serviceType?:
+    'maintenance' | 'laundry' | 'towels' | 'concierge' | 'spa' | 'housekeeping' | 'bill' | 'waiter';
   sku?: string;
   imageUrl?: string | null;
   photoFit?: 'cover' | 'contain' | null;
@@ -934,6 +936,15 @@ export function AssistedOrders() {
                       ? 'New order'
                       : 'Place an order'}
           </h1>
+          {view === 'order' &&
+            outlet &&
+            user.roles.some(
+              (r) =>
+                (r.role === 'group_admin' && !r.outletId) ||
+                (r.propertyId === outlet.propertyId &&
+                  (!r.outletId || r.outletId === outlet.id) &&
+                  ['property_admin', 'manager', 'front_desk', 'waiter'].includes(r.role)),
+            ) && <OrderServices key={outlet.id} user={user.id} outlet={outlet.id} />}
           {!pos && !inApp() && view === 'order' && !receipt && !pending && (
             <button className="ops-button" onClick={() => showCounter(true)}>
               Counter view

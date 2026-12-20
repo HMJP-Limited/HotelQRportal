@@ -29,3 +29,8 @@ it('requires location, service details, quantities and a future spa time', () =>
   expect(department('towels')).toBe('Housekeeping');
   expect(department('housekeeping', '[Maintenance] Tap')).toBe('Maintenance');
 });
+
+it.each(['laundry', 'maintenance'])('recognises %s when no note is present', (type) => {
+  expect(department(type).toLowerCase()).toBe(type);
+  expect(sectionOf({ serviceType: type })).toBe('services');
+});

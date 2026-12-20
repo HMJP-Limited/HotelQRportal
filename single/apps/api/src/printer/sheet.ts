@@ -47,6 +47,7 @@ export async function sheet(
   reference: string,
   rows: SheetRow[],
   sample = false,
+  customTitle?: string,
 ) {
   const format = style.paper ?? head.paper ?? 'a4',
     paper = RECEIPT_PAPERS[format],
@@ -69,7 +70,7 @@ export async function sheet(
     bold = await font('500');
   const ink = roll ? rgb(0, 0, 0) : rgb(0.06, 0.21, 0.17),
     rule = roll ? rgb(0.25, 0.25, 0.25) : rgb(0.65, 0.75, 0.7);
-  const title = PRINT_CATALOGUE[kind].toUpperCase();
+  const title = (customTitle ?? PRINT_CATALOGUE[kind]).toUpperCase();
   doc.setTitle(title);
   doc.setAuthor(head.hotel);
   let page!: PDFPage,

@@ -32,3 +32,14 @@ it('never sends paid services to KOT or BOT and requires an explicit departmenta
   expect(paper).toContain('HOUSEKEEPING SERVICE TICKET');
   expect(paper).not.toContain('KITCHEN ORDER');
 });
+
+it.each(['laundry', 'maintenance'])('keeps %s off the default kitchen route', (department) => {
+  const items = [
+    { outletMenuItem: { kitchenStation: 'hot' }, menuItemSnapshot: { serviceType: department } },
+  ];
+  const routes = { ...defaults, enabled: true, kitchen: 'chef' };
+  expect(splitTickets(items, routes)).toHaveLength(0);
+  expect(
+    splitTickets(items, { ...routes, stations: [{ station: department, printer: 'service' }] }),
+  ).toEqual([expect.objectContaining({ printer: 'service', lines: items })]);
+});

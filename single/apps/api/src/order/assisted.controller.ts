@@ -111,18 +111,37 @@ export class AssistedOrderController {
       ? await this.db.room.findFirst({ where: { id: roomId, propertyId: outlet.propertyId } })
       : await this.db.table.findFirst({ where: { id: body.location, outletId: id } });
     if (!location) throw new NotFoundException('Destination unavailable');
-    const offers = await this.calls.catalogue(outlet.propertyId, id);
-    if (
-      !offers.some(
-        (o) =>
-          o.type === body.request.type &&
-          o.outletMenuItemId === body.itemId &&
-          (body.itemId !== null || ['bill', 'waiter', 'housekeeping'].includes(o.type)) &&
-          o.available &&
-          o.priceMinor === 0,
+    const custom = body.itemId
+      ? await this.db.outletMenuItem.findFirst({
+          where: { outletId: id, id: body.itemId },
+          include: { menuItem: true },
+        })
+      : null;
+    const dept = (custom?.menuItem.sourceData as { hotelService?: string } | null)?.hotelService;
+    if (custom && (dept === 'maintenance' || dept === 'laundry')) {
+      const menu = await this.context(actor, id, '1');
+      const line = menu.items.find((x) => x.id === custom.id);
+      if (!line || Number(line.priceMinor) !== 0 || body.request.type !== 'housekeeping')
+        throw new ConflictException('Service changed. Check the current price.');
+      const prefix = dept === 'laundry' ? '[Laundry] ' : '[Maintenance] ';
+      body.request.details = (prefix + line.name + ' · ' + (body.request.details ?? '')).slice(
+        0,
+        1000,
+      );
+    } else {
+      const offers = await this.calls.catalogue(outlet.propertyId, id);
+      if (
+        !offers.some(
+          (o) =>
+            o.type === body.request.type &&
+            o.outletMenuItemId === body.itemId &&
+            (body.itemId !== null || ['bill', 'waiter', 'housekeeping'].includes(o.type)) &&
+            o.available &&
+            o.priceMinor === 0,
+        )
       )
-    )
-      throw new ConflictException('Service changed. Reload the menu.');
+        throw new ConflictException('Service changed. Reload the menu.');
+    }
     // A retry from the same staff member reuses the same service session. No guest token is issued.
     const hash = createHash('sha256')
       .update(JSON.stringify([actor.id, id, body.requestId]))

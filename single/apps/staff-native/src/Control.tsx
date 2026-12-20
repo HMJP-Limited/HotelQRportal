@@ -23,7 +23,7 @@ export function outstanding({ access, client, o }: Context) {
   const selling = pages.includes('/assisted-orders');
   const cashier = access.has('cashier');
   const actions = [
-    ...(selling ? ['placing', 'pending-card:', 'claim-pending'] : []),
+    ...(selling ? ['placing', 'pending-card:', 'claim-pending', 'service-draft:'] : []),
     ...(pages.includes('/runner') ? ['delivery:', 'proof:'] : []),
     ...(pages.includes('/kds') ? ['kds:'] : []),
     ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
@@ -256,6 +256,35 @@ export function Control({ close }: { close: () => void }) {
             <Text style={s.small}>Offline cash orders disabled on this device.</Text>
           )}
           {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
+          {actions
+            .filter((r) => r.ref.startsWith('service-draft:'))
+            .map((r) => (
+              <View style={s.card} key={r.ref}>
+                <Text style={s.h}>{r.value.label}</Text>
+                <Text style={s.small}>{r.value.problem || 'Waiting for connection'}</Text>
+                <Button
+                  small
+                  light
+                  title="Remove local request"
+                  onPress={() =>
+                    Alert.alert(
+                      'Remove local request',
+                      'Check Service Centre before sending a replacement.',
+                      [
+                        { text: 'Cancel' },
+                        {
+                          text: 'Remove',
+                          onPress: () => {
+                            client.save(o, r.ref);
+                            client.onChange();
+                          },
+                        },
+                      ],
+                    )
+                  }
+                />
+              </View>
+            ))}
           {!!jobs.length && (
             <Text style={s.cap}>
               {jobs.length} queued · {jobs.filter((j) => j.problem).length} need review
@@ -321,7 +350,7 @@ export function Control({ close }: { close: () => void }) {
               ) : null;
             })}
           {actions
-            .filter((a) => !paymentsOnly || isPayment(a))
+            .filter((a) => !a.ref.startsWith('service-draft:') && (!paymentsOnly || isPayment(a)))
             .map(({ ref, value, created }) => {
               const prefix = ref.split(':')[0]!;
               const path =

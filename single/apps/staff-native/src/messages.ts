@@ -1,4 +1,23 @@
 export const messages: Record<string, [string, string, string]> = {
+  'Configure printer': ['Set printer', 'Configurer l’imprimante', 'إعداد الطابعة'],
+  Performance: ['How work dey go', 'Performances', 'الأداء'],
+  'Use direct printer': ['Use printer direct', 'Imprimer directement', 'الطباعة المباشرة'],
+  'Use system printing': ['Use phone printer', 'Utiliser le système', 'استخدام طباعة النظام'],
+  'Pause automatic tickets': [
+    'Pause ticket printing',
+    'Suspendre les tickets automatiques',
+    'إيقاف الطباعة التلقائية مؤقتًا',
+  ],
+  'Enable automatic tickets': [
+    'Print tickets by itself',
+    'Activer les tickets automatiques',
+    'تفعيل الطباعة التلقائية',
+  ],
+  'Print request history': ['Print request history', 'Imprimer l’historique', 'طباعة سجل الطلبات'],
+  Escalated: ['Supervisor don hear', 'Transmis au responsable', 'تم التصعيد'],
+  'Update assignment': ['Change who go do am', 'Réaffecter', 'تغيير المسؤول'],
+  'Assigned to': ['Who dey handle am', 'Attribué à', 'مُسنَد إلى'],
+  'Completion note': ['Note for work wey finish', 'Note de fin', 'ملاحظة الإنجاز'],
   Food: ['Food', 'Repas', 'الطعام'],
   Drinks: ['Drinks', 'Boissons', 'المشروبات'],
   Services: ['Services', 'Services', 'الخدمات'],

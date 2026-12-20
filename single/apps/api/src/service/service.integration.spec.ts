@@ -1,3 +1,4 @@
+import { Departments, type Context } from './teams.js';
 import { ConfigService } from '@nestjs/config';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -80,10 +81,10 @@ describe('V1 durable, section-routed guest service requests', () => {
     ).resolves.toBe(1);
     expect(to).toHaveBeenCalledWith(`manager:${propertyId}`);
     expect(to).toHaveBeenCalledWith(`runner:${outletId}`);
-    expect(emit).toHaveBeenCalledWith(
-      'service.request',
-      expect.objectContaining({ ...first, correlationId: expect.any(String) }),
-    );
+    expect(emit).toHaveBeenCalledWith('service.request', {
+      outletId: first.outletId,
+      correlationId: expect.any(String),
+    });
     const routedPayloads = emit.mock.calls
       .filter(([event]) => event === 'service.request')
       .map(([, payload]) => payload as { correlationId: string });
@@ -223,6 +224,39 @@ describe('V1 durable, section-routed guest service requests', () => {
     }
   });
 
+  it('restricts tickets by team and reserves an original only once across tills', async () => {
+    const id = (await service.create(sessionId, 'bill')).id;
+    const departments = new Departments(prisma);
+    const ctx: Context = {
+      user: randomUUID(),
+      oid: outletId,
+      pid: propertyId,
+      lead: false,
+      list: [
+        {
+          team: 'cashier',
+          members: [],
+          gateway: false,
+          minutes: 15,
+          paper: '80mm',
+          copies: 1,
+          automatic: true,
+          revision: 0,
+        },
+      ],
+    };
+    await expect(departments.one({ ...ctx, list: [] }, id)).rejects.toThrow();
+    const jobs = await Promise.allSettled(
+      [1, 2].map(() => departments.document(ctx, 'cashier', id, true)),
+    );
+    expect(jobs.filter((job) => job.status === 'fulfilled')).toHaveLength(1);
+    expect(jobs.find((job) => job.status === 'rejected')).toMatchObject({
+      reason: expect.any(ConflictException),
+    });
+    expect((await departments.one(ctx, id)).printed).toBe(true);
+    expect(await service.tracking(randomUUID())).toEqual([]);
+    expect(await service.tracking(sessionId)).toContainEqual(expect.objectContaining({ id }));
+  });
   afterAll(async () => {
     if (sessionId) await prisma.guestSession.deleteMany({ where: { id: sessionId } });
     if (roomId) await prisma.room.deleteMany({ where: { id: roomId } });

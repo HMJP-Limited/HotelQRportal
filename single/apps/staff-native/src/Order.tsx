@@ -1332,10 +1332,13 @@ export function Order() {
                           const id = code.slice(15);
                           void client
                             .api(outletPath + '/basket')
-                            .then((list: any[]) => {
+                            .then(async (list: any[]) => {
                               const offer = list.find((r) => r.id === id);
                               if (!offer) throw Error('Basket unavailable at this outlet');
-                              const next = restoreTransfer(menu.items, offer.lines);
+                              const latest = await client.api(
+                                orders + '/outlets/' + o.id + '?posMenus=1',
+                              );
+                              const next = restoreTransfer(latest.items, offer.lines);
                               if (
                                 !next ||
                                 cartNow.current.length ||
@@ -1896,8 +1899,8 @@ function Request({
         onChangeText={setTime}
       />
       <Button
-        title="Send request"
-        disabled={!online || busy || !target}
+        title={online ? 'Send request' : 'Queue request offline'}
+        disabled={busy || !target}
         onPress={async () => {
           if (sending.current) return;
           const prefix =
@@ -1907,7 +1910,28 @@ function Request({
                 ? '[Laundry] '
                 : '';
           if (prefix && !details.trim()) throw Error('Enter request details');
-          const body = requestBody(item.serviceType, target, prefix + details, quantity, when);
+          const body = requestBody(
+            ['maintenance', 'laundry'].includes(item.serviceType)
+              ? 'housekeeping'
+              : item.serviceType,
+            target,
+            prefix + details,
+            quantity,
+            when,
+          );
+          if (!online) {
+            client.save(o, 'service-draft:' + requestId, {
+              label: item.name,
+              body: { requestId, itemId: item.id, ...body },
+            });
+            client.onChange();
+            close();
+            Alert.alert(
+              'Queued offline',
+              'Keep this account signed in. Check Sync centre before leaving the shift.',
+            );
+            return;
+          }
           sending.current = true;
           setBusy(true);
           try {

@@ -1,3 +1,4 @@
+import { manager as managesDepartment } from '../service/teams.js';
 import { storedBrand } from '../common/hotel-identity.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
@@ -12,6 +13,12 @@ import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
+export function isService(snapshot: unknown) {
+  return Boolean((snapshot as { serviceType?: string } | null)?.serviceType);
+}
+const prepLines: Prisma.OrderItemWhereInput = {
+  menuItemSnapshot: { path: ['serviceType'], equals: Prisma.AnyNull },
+};
 @Injectable()
 export class StaffService {
   private readonly logger = new Logger(StaffService.name);
@@ -67,7 +74,7 @@ export class StaffService {
   }
 
   /** Mobile waiter board: only operational data required to serve and settle active tables. */
-  async getWaiterBoard(outletId: string) {
+  async getWaiterBoard(outletId: string, actor: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
       select: {
@@ -79,6 +86,11 @@ export class StaffService {
       },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
+    const excluded = managesDepartment(actor, outletId, outlet.propertyId)
+      ? []
+      : await this.prisma.$queryRaw<
+          { id: string }[]
+        >`select r.id from service_requests r join service_teams t on t."outletId"=r."outletId" and t.team=r."serviceTeam" where r."outletId"=${outletId} and r.status in ('open','claimed') and cardinality(t.members)>0 and not (${actor.id}=any(t.members))`;
     const [orders, tables, requests] = await Promise.all([
       this.prisma.order.findMany({
         where: {
@@ -120,7 +132,11 @@ export class StaffService {
         orderBy: { label: 'asc' },
       }),
       this.prisma.serviceRequest.findMany({
-        where: { outletId, status: { in: ['open', 'claimed'] } },
+        where: {
+          outletId,
+          id: { notIn: excluded.map((r) => r.id) },
+          status: { in: ['open', 'claimed'] },
+        },
         select: {
           id: true,
           type: true,
@@ -159,7 +175,7 @@ export class StaffService {
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
-    const tickets = await this.prisma.order.findMany({
+    const rawTickets = await this.prisma.order.findMany({
       where: {
         outletId,
         isSynthetic: false,
@@ -189,12 +205,15 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    const tickets = rawTickets
+      .filter((t) => !t.items.length || t.items.some((i) => !isService(i.menuItemSnapshot)))
+      .map((t) => ({ ...t, items: t.items.filter((i) => !isService(i.menuItemSnapshot)) }));
     if (station && actor?.lockedStation) {
       const mixed = await this.prisma.order.findMany({
         where: {
           outletId,
           id: { in: tickets.map((t) => t.id) },
-          items: { some: { outletMenuItem: { kitchenStation: { not: station } } } },
+          items: { some: { ...prepLines, outletMenuItem: { kitchenStation: { not: station } } } },
         },
         select: { id: true },
       });
@@ -357,7 +376,7 @@ export class StaffService {
         });
       }
       const owned = await this.prisma.orderItem.count({
-        where: { orderId, id: { in: uniqueIds } },
+        where: { orderId, id: { in: uniqueIds }, ...prepLines },
       });
       if (owned !== uniqueIds.length)
         throw new BadRequestException('Order item does not belong to ticket');
@@ -400,6 +419,7 @@ export class StaffService {
       include: { order: true, outletMenuItem: { select: { kitchenStation: true } } },
     });
     if (!existing) throw new BadRequestException('Order item not found');
+    if (isService(existing.menuItemSnapshot)) throw new ForbiddenException('Use Service Centre');
     const station = this.kdsStation(actor, existing.order.propertyId, existing.order.outletId);
     if (station && existing.outletMenuItem.kitchenStation !== station) {
       throw new ForbiddenException('This item belongs to another preparation station');
@@ -1015,14 +1035,24 @@ export class StaffService {
   }
 
   async assertWholeTicket(id: string, actor: StaffUserData) {
-    if (!actor.lockedStation) return;
+    if (!actor.lockedStation) {
+      const match = await this.prisma.orderItem.findFirst({
+        where: { orderId: id, ...prepLines },
+        select: { id: true },
+      });
+      if (!match) throw new ForbiddenException('No preparation items on this order');
+      return;
+    }
     if (!actor.propertyId) throw new ForbiddenException();
     const ticket = await this.prisma.order.findFirst({
       where: {
         id,
         propertyId: actor.propertyId,
         outletId: { in: actor.roles.flatMap((r) => (r.outletId ? [r.outletId] : [])) },
-        items: { some: {}, every: { outletMenuItem: { kitchenStation: actor.lockedStation } } },
+        items: {
+          some: prepLines,
+          none: { ...prepLines, outletMenuItem: { kitchenStation: { not: actor.lockedStation } } },
+        },
       },
       select: { id: true },
     });

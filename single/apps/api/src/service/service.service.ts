@@ -157,11 +157,30 @@ export class ServiceCallService {
      WHEN type='housekeeping' AND details LIKE '[Maintenance]%' THEN 'Maintenance'
      WHEN type='housekeeping' AND details LIKE '[Laundry]%' THEN 'Laundry'
      WHEN type IN ('housekeeping','towels') THEN 'Housekeeping'
-     WHEN type='bill' THEN 'Cashier' WHEN type='spa' THEN 'Spa' WHEN type='concierge' THEN 'Reception' ELSE 'Service' END department,
+     WHEN type='laundry' THEN 'Laundry' WHEN type='maintenance' THEN 'Maintenance' WHEN type='bill' THEN 'Cashier' WHEN type='spa' THEN 'Spa' WHEN type='concierge' THEN 'Reception' ELSE 'Service' END department,
      count(*)::int total, (count(*) filter(where status='completed'))::int completed,
      round(avg(extract(epoch FROM "completedAt"-"createdAt"))/60)::int minutes
      FROM service_requests WHERE "outletId"=${outletId} AND "createdAt">=now()-interval '24 hours'
      AND status IN ('open','claimed','completed') GROUP BY 1 ORDER BY 1`;
+  }
+  async tracking(session: string) {
+    return this.prisma.serviceRequest.findMany({
+      where: {
+        guestSessionId: session,
+        status: { in: ['open', 'claimed', 'completed', 'cancelled', 'scheduled'] },
+      },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        createdAt: true,
+        requestedFor: true,
+        completedAt: true,
+        quantity: true,
+      },
+      take: 40,
+      orderBy: { createdAt: 'desc' },
+    });
   }
   async list(outletId: string, status?: string) {
     const statuses = status ? [status] : ['open', 'claimed'];
@@ -175,7 +194,7 @@ export class ServiceCallService {
     const requests = await this.prisma.serviceRequest.findMany({
       where: { outletId, status: { in: statuses } },
       orderBy: { createdAt: 'asc' },
-      take: 100,
+      take: 5000,
     });
     return requests.map((request) => this.response(request));
   }
@@ -193,10 +212,15 @@ export class ServiceCallService {
     return this.updated(id, 'service.claimed');
   }
 
-  async complete(id: string, staffId: string) {
-    const result = await this.prisma.serviceRequest.updateMany({
-      where: { id, status: 'claimed', assignedStaffId: staffId },
-      data: { status: 'completed', completedAt: new Date() },
+  async complete(id: string, staffId: string, note?: string) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const done = await tx.serviceRequest.updateMany({
+        where: { id, status: 'claimed', assignedStaffId: staffId },
+        data: { status: 'completed', completedAt: new Date() },
+      });
+      if (done.count && note)
+        await tx.$executeRaw`update service_requests set "completionNote"=${note} where id=${id}`;
+      return done;
     });
     if (result.count !== 1) {
       const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
@@ -218,7 +242,8 @@ export class ServiceCallService {
     request: { propertyId: string; outletId: string },
     response: ReturnType<ServiceCallService['response']>,
   ) {
-    const payload = correlatedPayload(response);
+    // Broadcast an invalidation only. Team-scoped reads return the actual request.
+    const payload = correlatedPayload({ outletId: response.outletId });
     this.gateway.server.to(`manager:${request.propertyId}`).emit(event, payload);
     this.gateway.server.to(`runner:${request.outletId}`).emit(event, payload);
   }

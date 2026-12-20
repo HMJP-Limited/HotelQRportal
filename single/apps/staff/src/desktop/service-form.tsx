@@ -55,7 +55,9 @@ export function ServiceForm({
               location,
               itemId: item.id.startsWith('shortcut-') ? null : item.id,
               request: {
-                type: item.serviceType,
+                type: ['maintenance', 'laundry'].includes(item.serviceType ?? '')
+                  ? 'housekeeping'
+                  : item.serviceType,
                 details:
                   (item.name === 'Maintenance'
                     ? '[Maintenance] '

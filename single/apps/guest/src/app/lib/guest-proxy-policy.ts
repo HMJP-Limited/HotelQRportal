@@ -1,6 +1,7 @@
 const ordering =
   /^(?:cart(?:\/.*)?|orders(?:\/.*)?|payments\/intent|session\/(?:preferences|language|currency)|consent(?:\/.*)?|notifications(?:\/.*)?)$/;
 export function allowedGuestPath(path: string, method: string) {
+  if (path === 'service/requests' && method === 'GET') return true;
   if (path === 'service/catalogue') return method === 'GET';
   if (
     [

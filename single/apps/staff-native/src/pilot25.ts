@@ -57,8 +57,8 @@ export function requestBody(
   };
 }
 export function department(type: string, details?: string) {
-  if (details?.startsWith('[Maintenance]')) return 'Maintenance';
-  if (details?.startsWith('[Laundry]')) return 'Laundry';
+  if (type === 'maintenance' || details?.startsWith('[Maintenance]')) return 'Maintenance';
+  if (type === 'laundry' || details?.startsWith('[Laundry]')) return 'Laundry';
   return (
     (
       {

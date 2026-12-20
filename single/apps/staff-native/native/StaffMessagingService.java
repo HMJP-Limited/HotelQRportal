@@ -35,6 +35,13 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             case "placed": title = "New order"; break;
             case "payment": title = "Payment to verify"; break;
             case "ready": title = "Ready for collection"; break;
+            case "dept-housekeeping": title = "Housekeeping request"; break;
+            case "dept-laundry": title = "Laundry request"; break;
+            case "dept-maintenance": title = "Maintenance request"; break;
+            case "dept-reception": title = "Reception request"; break;
+            case "dept-service": title = "Service request"; break;
+            case "dept-cashier": title = "Cashier request"; break;
+            case "dept-spa": title = "Spa request"; break;
             case "supervisor": title = "Supervisor review needed"; break;
             default: return;
         }
@@ -49,7 +56,7 @@ public final class StaffMessagingService extends FirebaseMessagingService {
     static void channels(Context ctx) {
         if (android.os.Build.VERSION.SDK_INT < 26) return;
         NotificationManager manager = ctx.getSystemService(NotificationManager.class);
-        String[][] channels = {{"placed", "New orders"}, {"ready", "Ready for collection"}, {"payment", "Payment review"}, {"supervisor", "Supervisor alerts"}};
+        String[][] channels = {{"placed", "New orders"}, {"ready", "Ready for collection"}, {"payment", "Payment review"}, {"supervisor", "Supervisor alerts"}, {"dept-housekeeping", "Housekeeping requests"}, {"dept-laundry", "Laundry requests"}, {"dept-maintenance", "Maintenance requests"}, {"dept-reception", "Reception requests"}, {"dept-service", "Service requests"}, {"dept-cashier", "Cashier requests"}, {"dept-spa", "Spa requests"}};
         for (String[] row : channels) {
             NotificationChannel channel = new NotificationChannel(row[0], tr(ctx, row[1]), NotificationManager.IMPORTANCE_HIGH);
             channel.enableVibration(true);

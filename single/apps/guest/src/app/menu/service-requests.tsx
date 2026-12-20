@@ -7,7 +7,7 @@ import {
   type ServiceRequestType,
 } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { guestClient } from '../lib/guest-client';
 
 const serviceLabels: Record<ServiceRequestType, string> = {
@@ -27,6 +27,34 @@ export function ServiceRequests() {
   const [state, setState] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const [open, toggle] = useState(false);
+  const [history, show] = useState<
+    { id: string; type: string; status: string; createdAt: string }[]
+  >([]);
+  const [stale, mark] = useState(false);
+  useEffect(() => {
+    if (!open || busy) return;
+    let active = true;
+    async function reload() {
+      try {
+        const data = await guestClient('service/requests');
+        if (active && Array.isArray(data)) {
+          show(data);
+          mark(false);
+        }
+      } catch {
+        if (active) mark(true);
+      }
+    }
+    void reload();
+    const timer = setInterval(() => {
+      if (!document.hidden) void reload();
+    }, 20000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [open, busy]);
   const router = useRouter();
   const [offers, setOffers] = useState<ServiceOffer[]>([]);
   const [loading, setLoading] = useState(false);
@@ -89,10 +117,31 @@ export function ServiceRequests() {
     <details
       className="service-menu-panel"
       onToggle={(event) => {
+        toggle(event.currentTarget.open);
         if (event.currentTarget.open) void loadOffers();
+        else show([]);
       }}
     >
       <summary>Hotel services</summary>
+      <section aria-live="polite">
+        {stale && <p>Request updates paused. Reconnecting…</p>}
+        {!!history.length && (
+          <>
+            <h3>Your requests</h3>
+            {history.map((r) => (
+              <p key={r.id}>
+                <strong>{serviceLabels[r.type as ServiceRequestType] ?? r.type}</strong> ·{' '}
+                {new Date(r.createdAt).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}{' '}
+                ·{' '}
+                {r.status === 'claimed' ? 'Assigned' : r.status === 'open' ? 'Received' : r.status}
+              </p>
+            ))}
+          </>
+        )}
+      </section>
       <form onSubmit={submit}>
         <label className="field-label">
           What can we help with?
