@@ -575,6 +575,8 @@ export class MobileAdminController {
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Param('deviceId', ParseUUIDPipe) deviceId: string,
     @Headers('x-step-up-token') step: string,
+    @Body('check', new ZodValidationPipe(z.enum(['routes', 'restart']).optional()))
+    check?: 'routes' | 'restart',
   ) {
     await this.scope(actor, propertyId);
     if (!this.auth.verifyStepUp(step, actor.id))
@@ -596,7 +598,7 @@ export class MobileAdminController {
         targetType: 'device',
         targetId: deviceId,
         action: 'mobile.diagnostic',
-        after: { check: 'routes' },
+        after: { check: check ?? 'routes' },
       },
       select: { id: true },
     });

@@ -1,3 +1,4 @@
+import { PrintRegister } from '../../../staff/src/features/runner/print-register.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
@@ -9,6 +10,8 @@ type Team = {
   paper: string;
   copies: number;
   minutes: number;
+  retentionDays?: number;
+  repeatMinutes?: number;
   automatic: boolean;
   revision: number;
   gateway: boolean;
@@ -80,6 +83,7 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
       )}
       {open && q.isPending && <p role="status">Loading team settings…</p>}
       {board.isError && <p role="alert">Could not load service totals or printer health.</p>}
+      {open && q.data && <PrintRegister key={path} api={ownerApi} path={path} lead />}
       {board.data && (
         <details>
           <summary>Printer health and paid services · 7 days</summary>
@@ -186,6 +190,8 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
                 automatic: f.has('automatic'),
                 members: f.getAll('member'),
                 approval: f.has('approval'),
+                retentionDays: Number(f.get('retentionDays')),
+                repeatMinutes: Number(f.get('repeatMinutes')),
                 exclusive: f.getAll('exclusive'),
               });
             }}
@@ -232,6 +238,29 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
               In Runner → Requests, select this department, calibrate the printer and enable silent
               printing. {t.gateway ? 'The gateway handles billable services.' : ''}
             </p>
+            <label>
+              Repeat overdue alerts (minutes)
+              <input
+                name="repeatMinutes"
+                type="number"
+                min="2"
+                max="120"
+                required
+                defaultValue={t.repeatMinutes ?? 15}
+              />
+            </label>
+            <label>
+              Keep evidence photos (days)
+              <input
+                name="retentionDays"
+                type="number"
+                min="1"
+                max="30"
+                required
+                defaultValue={t.retentionDays ?? 7}
+              />
+              Shortening this period permanently removes older photos during cleanup.
+            </label>
             <label>
               <input type="checkbox" name="approval" defaultChecked={t.approval} /> Require another
               supervisor to approve completion

@@ -1,6 +1,8 @@
+import { reloadAppAsync } from 'expo';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useUpdates } from './src/updates';
 
+vi.mock('expo', () => ({ reloadAppAsync: vi.fn() }));
 const ui = vi.hoisted(() => ({
   alert: vi.fn(),
   openURL: vi.fn(),
@@ -16,6 +18,7 @@ vi.mock('react', () => ({
 }));
 vi.mock('react-native', () => ({
   Alert: { alert: ui.alert },
+  NativeModules: {},
   Linking: { openURL: ui.openURL },
   AppState: {
     get currentState() {
@@ -93,3 +96,27 @@ it('does not contact the server while locked or disconnected', () => {
   check();
   expect(client.api).not.toHaveBeenCalled();
 });
+
+it.each(['print started', 'work queued', 'session locked', 'request withdrawn', 'approved'])(
+  'rechecks the station and server before a requested reload when %s',
+  async (reason) => {
+    vi.useFakeTimers();
+    const offer = { status: 'current', restart: 'probe1', minutes: 5 };
+    const client = {
+      api: vi.fn().mockResolvedValue(offer),
+      read: vi.fn(),
+      save: vi.fn(),
+      updateHolds: vi.fn(() => ({ printing: false, pending: false })),
+    };
+    useUpdates(client, true, { id: 'outlet' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reloadAppAsync).not.toHaveBeenCalled();
+    expect(client.save).toHaveBeenCalledWith({ id: 'outlet' }, 'lastReload', 'probe1');
+    if (reason === 'print started') client.updateHolds.mockReturnValue({ printing: true });
+    if (reason === 'work queued') client.updateHolds.mockReturnValue({ pending: true });
+    if (reason === 'session locked') client.paused = true;
+    if (reason === 'request withdrawn') client.api.mockResolvedValue({ status: 'current' });
+    await ui.alert.mock.lastCall[2][1].onPress();
+    expect(reloadAppAsync).toHaveBeenCalledTimes(reason === 'approved' ? 1 : 0);
+  },
+);

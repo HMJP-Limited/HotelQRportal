@@ -118,7 +118,7 @@ for (const design of STAFF_PORTAL_THEMES) {
         );
         let printed = false;
         await page.route(
-          prefix + 'outlets/' + outletId + '/print/placed-one?output=web',
+          prefix + 'outlets/' + outletId + '/print/placed-one?print=1&output=web',
           (route) => {
             printed = true;
             return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
@@ -174,7 +174,7 @@ test('a cashier can open payments and table checks directly, print an outstandin
     return route.fulfill({ json: {} });
   });
   await page.route(
-    '**/assisted-orders/outlets/' + outletId + '/print/bill-one?output=web',
+    '**/assisted-orders/outlets/' + outletId + '/print/bill-one?print=1&output=web',
     (route) => {
       printed.push(paid);
       return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });

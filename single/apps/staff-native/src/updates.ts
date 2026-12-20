@@ -1,3 +1,4 @@
+import { reloadAppAsync } from 'expo';
 import { maintenanceAllowed } from './pilot22';
 import { printerHealth, stats } from './readiness';
 import { Alert } from './localized-alert';
@@ -13,7 +14,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '2.6.0';
+export const appVersion = '2.7.0';
 const launched = Date.now();
 export function startupReady() {
   Store.setItem('startup.ms', String(Math.min(86400000, Math.max(1, Date.now() - launched))));
@@ -30,9 +31,11 @@ const messages = {
   paused: 'Updates paused by the hotel',
 };
 type Check = {
+  shiftOpen?: boolean;
   status: keyof typeof messages;
   target: string | null;
   probe?: string;
+  restart?: string;
   url?: string;
   sha256?: string;
   window?: string;
@@ -141,11 +144,70 @@ export function useUpdates(
                 installation: installed ? 'installed' : Store.getItem('stage.state') || 'idle',
               }
             : undefined;
+
         const result: Check = await client.api('/staff/mobile/update', {
           ...holdsNow,
           ...(health ? { health } : {}),
         });
         if (!valid()) return;
+        if (health)
+          NativeModules.HotelPrinter?.stationReport?.(
+            !!holdsNow.pending,
+            !!holdsNow.printing,
+            result.shiftOpen ?? result.status === 'open_shift',
+            health.notifications,
+            health.routes.length,
+          );
+        if (
+          result.restart &&
+          outlet &&
+          result.status !== 'ready' &&
+          !client.paused &&
+          client.read(outlet, 'lastReload') !== result.restart
+        ) {
+          const id = result.restart;
+          client.save(outlet, 'lastReload', id);
+          Alert.alert(
+            'Maintenance',
+            'QR Admin requested a Staff reload. Finish sales before continuing.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Reload Staff',
+                onPress: async () => {
+                  try {
+                    const current = client.updateHolds();
+                    if (
+                      !valid() ||
+                      client.paused ||
+                      current.printing ||
+                      current.pending ||
+                      downloading
+                    )
+                      throw Error();
+                    const check: Check = await client.api('/staff/mobile/update', {
+                      ...current,
+                      health,
+                    });
+                    if (
+                      check.restart !== id ||
+                      !valid() ||
+                      client.paused ||
+                      client.updateHolds().pending ||
+                      client.updateHolds().printing ||
+                      downloading
+                    )
+                      throw Error();
+                    await reloadAppAsync();
+                  } catch {
+                    Alert.alert('Maintenance', 'Check pending work and your connection.');
+                  }
+                },
+              },
+            ],
+          );
+          return;
+        }
         if (result.status !== 'ready' && countdown) {
           clearTimeout(countdown);
           countdown = undefined;

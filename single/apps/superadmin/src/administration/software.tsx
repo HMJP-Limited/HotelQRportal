@@ -781,7 +781,8 @@ function MobileUpdates({
     },
   );
   const probe = useAccessMutation(
-    async (id: string) => ownerApi(path + '/' + id + '/probe', { method: 'POST', body: '{}' }),
+    async ({ id, check }: { id: string; check: 'routes' | 'restart' }) =>
+      ownerApi(path + '/' + id + '/probe', { method: 'POST', body: JSON.stringify({ check }) }),
     async () => {
       note('Requested. Open the Android app and check for updates within one hour.');
       await q.refetch();
@@ -888,18 +889,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 27 · 2.6.0 (29). Sync pending orders and close the till before
+            Native app · Pilot 28 · 2.7.0 (30). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot27-2.6.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot28-2.7.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot27-2.6.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot28-2.7.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -919,7 +920,7 @@ function MobileUpdates({
               attempts one relaunch. If startup is still unconfirmed, it uses the approved higher
               build staged via the Android device profile, or flags the device for review.
             </p>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.2.0.apk">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.3.0.apk">
               Station installer for IT
             </a>
           </details>
@@ -1326,13 +1327,29 @@ function MobileUpdates({
                   </>
                 )}
                 {d.approval === 'approved' && d.platform === 'android' && (
-                  <button
-                    type="button"
-                    disabled={probe.isPending}
-                    onClick={() => void probe.run(d.id)}
-                  >
-                    Check printer routes
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={probe.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Ask this device to reload Staff after local confirmation? Finish all sales and close the shift first.',
+                          )
+                        )
+                          void probe.run({ id: d.id, check: 'restart' });
+                      }}
+                    >
+                      Request safe reload
+                    </button>
+                    <button
+                      type="button"
+                      disabled={probe.isPending}
+                      onClick={() => void probe.run({ id: d.id, check: 'routes' })}
+                    >
+                      Check printer routes
+                    </button>
+                  </>
                 )}
               </article>
             ))}

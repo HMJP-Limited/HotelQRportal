@@ -33,6 +33,39 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(self.send(wrong=True), 401)
         self.assertEqual(self.send(action='drawer'), 403)
 
+    def test_standby_only_before_send(self):
+        self.devices['default']['standby'] = 'other'
+        self.devices['other'] = {'host':'127.0.0.1','actions':['ticket']}
+        with socket.socket() as listener, socket.socket() as unavailable:
+            for s in [listener, unavailable]:
+                s.bind(('127.0.0.1', 0))
+            listener.listen()
+            listener.settimeout(2)
+            self.devices['other']['port'] = listener.getsockname()[1]
+            self.devices['default'].update(host='127.0.0.1', port=unavailable.getsockname()[1])
+            self.assertEqual(self.send(), 200)
+            with listener.accept()[0] as conn:
+                self.assertEqual(conn.recv(16), b'test')
+            self.assertEqual(self.send(), 200)
+
+    def test_uncertain_never_redirects(self):
+        self.devices['default']['standby'] = 'other'
+        self.devices['other'] = {'host':'127.0.0.1','actions':['ticket']}
+        with patch('gateway.socket.create_connection') as connect:
+            connect.return_value.sendall.side_effect = OSError('lost')
+            with self.assertRaises(OSError):
+                self.send()
+            self.assertEqual(self.send(), 409)
+            self.assertEqual(connect.call_count, 1)
+
+    def test_drawer_never_redirects(self):
+        self.devices['counter']['standby'] = 'other'
+        self.devices['other'] = {'host':'127.0.0.1','actions':['drawer']}
+        with patch('gateway.socket.create_connection', side_effect=OSError('offline')) as connect:
+            with self.assertRaises(OSError):
+                self.send('counter', 'drawer')
+            self.assertEqual(connect.call_count, 1)
+
     def test_network_ticket_and_dedupe(self):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))

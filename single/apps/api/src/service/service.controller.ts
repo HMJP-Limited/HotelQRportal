@@ -164,6 +164,7 @@ const feedback = z
     team: teamSchema,
     action: z.enum(['submitted', 'unconfirmed', 'cancelled', 'failed', 'confirmed', 'missing']),
     job: z.string().uuid(),
+    request: z.string().uuid().optional(),
   })
   .strict();
 const assignment = z
@@ -178,6 +179,10 @@ const documentInput = z
     team: teamSchema,
     id: z.string().uuid().optional(),
     auto: z.boolean().default(false),
+    preview: z.boolean().default(false),
+    jobs: z.array(z.string().uuid()).min(1).max(3).optional(),
+    station: z.string().trim().min(1).max(80).optional(),
+    page: z.number().int().min(1).max(10000).default(1),
     days: z.number().int().min(0).max(365).default(0),
   })
   .strict();
@@ -272,6 +277,37 @@ export class DepartmentController {
   ) {
     return this.teams.addProduct(await this.teams.context(oid, u), v.type, v.name, v.price, v.sku);
   }
+  @Get('jobs')
+  @Roles(...operators)
+  async jobs(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Query('page', new ZodValidationPipe(z.coerce.number().int().min(1).max(10000).default(1)))
+    page: number,
+  ) {
+    return this.teams.jobs(await this.teams.context(oid, u), page);
+  }
+  @Get('ledger')
+  @Roles(...leads)
+  async ledger(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Query('days', new ZodValidationPipe(z.coerce.number().int().min(1).max(365).default(7)))
+    days: number,
+    @Query('page', new ZodValidationPipe(z.coerce.number().int().min(1).max(10000).default(1)))
+    page: number,
+  ) {
+    return this.teams.ledger(await this.teams.context(oid, u), days, page);
+  }
+  @Post('opened')
+  @Roles(...operators)
+  async opened(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Body('request', ParseUUIDPipe) id: string,
+  ) {
+    return this.teams.opened(await this.teams.context(oid, u), id);
+  }
   @Post('result')
   @Roles(...operators)
   async result(
@@ -279,7 +315,7 @@ export class DepartmentController {
     @CurrentUser() u: StaffUserData,
     @Body(new ZodValidationPipe(feedback)) v: z.infer<typeof feedback>,
   ) {
-    return this.teams.outcome(await this.teams.context(oid, u), v.team, v.action, v.job);
+    return this.teams.outcome(await this.teams.context(oid, u), v.team, v.action, v.job, v.request);
   }
   @Post('settings')
   @Roles(...leads)
@@ -316,6 +352,16 @@ export class DepartmentController {
     @Body(new ZodValidationPipe(documentInput)) body: z.infer<typeof documentInput>,
   ) {
     const c = await this.teams.context(oid, u);
-    return this.teams.document(c, body.team, body.id, body.auto, body.days);
+    return this.teams.document(
+      c,
+      body.team,
+      body.id,
+      body.auto,
+      body.days,
+      body.jobs,
+      body.station,
+      body.page,
+      body.preview,
+    );
   }
 }

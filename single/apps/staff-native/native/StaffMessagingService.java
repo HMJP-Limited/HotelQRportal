@@ -46,7 +46,9 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             default: return;
         }
         String request=message.getData().get("requestId");
-        post(this,event,outlet,title,"Open HotelQR Staff to review your queue.",request!=null && request.matches("[a-f0-9-]{36}")?request:null);
+        String team=message.getData().get("department");
+        String route=team!=null && team.matches("custom-[a-z][a-z0-9-]{1,28}") && event.equals("dept-service") ? team : null;
+        post(this,event,outlet,title,"Open HotelQR Staff to review your queue.",request!=null && request.matches("[a-f0-9-]{36}")?request:null,route);
         StaffPush.signal("staffAlert");
     }
 
@@ -72,9 +74,9 @@ public final class StaffMessagingService extends FirebaseMessagingService {
     }
 
     @SuppressWarnings("deprecation")
-    static void post(Context ctx, String kind, String outlet, String title, String body) { post(ctx,kind,outlet,title,body,null); }
+    static void post(Context ctx, String kind, String outlet, String title, String body) { post(ctx,kind,outlet,title,body,null,null); }
     @SuppressWarnings("deprecation")
-    static void post(Context ctx,String kind,String outlet,String title,String body,String request) {
+    static void post(Context ctx,String kind,String outlet,String title,String body,String request,String route) {
         NotificationManager manager = ctx.getSystemService(NotificationManager.class);
         if (!manager.areNotificationsEnabled()) return;
         channels(ctx);
@@ -85,8 +87,15 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             .putExtra("staffTime", System.currentTimeMillis());
         PendingIntent open = PendingIntent.getActivity(ctx, id, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        String selected=kind.startsWith("probe-")?"placed":kind;
+        if(route!=null && android.os.Build.VERSION.SDK_INT>=26){
+            selected=route+"-"+outlet;
+            String label=route.substring(7).replace('-',' ');
+            manager.createNotificationChannel(new NotificationChannel(selected,label+" · "+outlet.substring(0,6),NotificationManager.IMPORTANCE_HIGH));
+            title=tr(ctx,title)+" · "+label;
+        }
         Notification.Builder builder = android.os.Build.VERSION.SDK_INT >= 26
-            ? new Notification.Builder(ctx, kind.startsWith("probe-") ? "placed" : kind)
+            ? new Notification.Builder(ctx,selected)
             : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
         manager.notify(id, builder.setGroup("hotelqr."+outlet+"."+kind).setSmallIcon(R.drawable.staff_alert)
             .setContentTitle(tr(ctx, title)).setContentText(tr(ctx, body))

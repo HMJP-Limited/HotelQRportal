@@ -364,16 +364,33 @@ export function Order() {
   const amount = estimate ? money(estimate.total, menu?.currency) : t('Pending');
   const menuLoaded = !!menu;
   const [presenting, present] = useState(false);
-  const displayLines = cart
-    .map(
+  useEffect(() => {
+    if (!wide) return;
+    const listener = DeviceEventEmitter.addListener('staffShortcut', (key) => {
+      if (
+        key === 5 &&
+        count &&
+        !receipt &&
+        !client.closed &&
+        !client.paused &&
+        Date.now() < client.deadline
+      )
+        present((v) => !v);
+    });
+    return () => listener.remove();
+  }, [wide, count, receipt, client]);
+  const displayLines = [
+    o.nameI18n.en,
+    '',
+    ...cart.map(
       (l) =>
         l.entry.quantity +
         ' × ' +
         l.name +
         '   ' +
         money(l.entry.quantity * l.entry.unitPriceMinor, menu?.currency),
-    )
-    .join('\n');
+    ),
+  ].join('\n');
   const feeLabel = dest.startsWith('room/') ? 'Room service charge' : 'Service charge';
   const breakdown = estimate
     ? [
@@ -1820,6 +1837,14 @@ export function Order() {
                 </View>
               ))}
             </ScrollView>
+            {height >= 680 && count > 0 && !busy && !unresolved && (
+              <Choice
+                label="Payment"
+                value={selected ?? ''}
+                set={pay}
+                items={available.map((id) => ({ id, name: t(methods[id]!) }))}
+              />
+            )}
             <Text style={s.small}>{breakdown}</Text>
             <Text style={s.cap}>Total due</Text>
             <Text style={s.title}>{amount}</Text>

@@ -144,7 +144,7 @@ for (const scenario of [
       await page.route(root + '/ticket/card-checkout', (r) =>
         r.fulfill({ json: { checkoutUrl: 'https://checkout.example.test/pay' } }),
       );
-      await page.route(root + '/outlets/' + outletId + '/print/ticket?output=web', (r) =>
+      await page.route(root + '/outlets/' + outletId + '/print/ticket?print=1&output=web', (r) =>
         r.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' }),
       );
       await page.goto('/assisted-orders');
@@ -223,7 +223,7 @@ for (const scenario of [
         );
       } else {
         const pdfRequest = page.waitForRequest(
-          root + '/outlets/' + outletId + '/print/ticket?output=web',
+          root + '/outlets/' + outletId + '/print/ticket?print=1&output=web',
         );
         await page.getByRole('button', { name: 'Print bill or receipt' }).click();
         await pdfRequest;

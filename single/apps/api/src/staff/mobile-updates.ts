@@ -144,9 +144,20 @@ export async function checkMobileUpdate(
             createdAt: { gt: new Date(Date.now() - 3600000) },
           },
           orderBy: { createdAt: 'desc' },
-          select: { id: true },
+          select: { id: true, after: true },
         })
       : null;
+  const shiftOpen = body.health
+    ? !!(await db.tillShift.count({
+        where: { closedAt: null, cashierId: actor.id, businessDay: { propertyId } },
+      }))
+    : undefined;
+  const restart =
+    diagnostic &&
+    (diagnostic.after as { check?: string } | null)?.check === 'restart' &&
+    !body.pending &&
+    !body.printing &&
+    shiftOpen === false;
   const offer =
     row &&
     checkVersion(
@@ -167,9 +178,10 @@ export async function checkMobileUpdate(
     else if (rollout && !rollout.immediate && !inWindow(policy, device.property.timeZone))
       status = 'scheduled';
     else if (
-      await db.tillShift.count({
+      shiftOpen ??
+      (await db.tillShift.count({
         where: { closedAt: null, cashierId: actor.id, businessDay: { propertyId } },
-      })
+      }))
     )
       status = 'open_shift';
     else status = 'ready';
@@ -179,6 +191,8 @@ export async function checkMobileUpdate(
   return {
     status,
     target,
+    shiftOpen,
+    ...(restart ? { restart: diagnostic.id } : {}),
     ...(diagnostic && diagnostic.id !== body.health?.probe?.id ? { probe: diagnostic.id } : {}),
     minutes: policy.minutes,
     window:

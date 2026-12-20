@@ -105,7 +105,16 @@ class Relay:
         elif action in ("drawer", "ticket", "test"):
             data = b"\x1bp\x00\x19\xfa" if action == "drawer" else body
             if device.get("host"):
-                output = socket.create_connection((device["host"], device.get("port", 9100)), 2)
+                try:
+                    output = socket.create_connection((device["host"], device.get("port", 9100)), 2)
+                except OSError:
+                    # Fail over only if the original connection never opened. A
+                    # drawer pulse must never be redirected to another till.
+                    backup = self.devices.get(device.get("standby"))
+                    if (action not in ("ticket", "test") or not backup or backup is device
+                            or not backup.get("host") or action not in backup["actions"]):
+                        raise
+                    output = socket.create_connection((backup["host"], backup.get("port", 9100)), 2)
                 perform = lambda: output.sendall(data)
             else:
                 if not re.fullmatch(r"/dev/(usb/lp|rfcomm)\d+", device["path"]):

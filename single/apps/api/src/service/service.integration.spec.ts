@@ -248,14 +248,47 @@ describe('V1 durable, section-routed guest service requests', () => {
       ],
     };
     await expect(departments.one({ ...ctx, list: [] }, id)).rejects.toThrow();
+    const preview = await departments.document(
+      ctx,
+      'cashier',
+      id,
+      false,
+      0,
+      undefined,
+      'Test',
+      1,
+      true,
+    );
+    expect(preview.getHeaders().type).toBe('application/pdf');
+    expect((await departments.one(ctx, id)).printed).toBe(false);
+    expect(await departments.jobs(ctx, 1)).toEqual([]);
     const jobs = await Promise.allSettled(
-      [1, 2].map(() => departments.document(ctx, 'cashier', id, true)),
+      [1, 2].map(() => departments.document(ctx, 'cashier', id, true, 0, [randomUUID()])),
     );
     expect(jobs.filter((job) => job.status === 'fulfilled')).toHaveLength(1);
     expect(jobs.find((job) => job.status === 'rejected')).toMatchObject({
       reason: expect.any(ConflictException),
     });
     expect((await departments.one(ctx, id)).printed).toBe(true);
+    const rows = (await departments.jobs(ctx, 1)) as { job: string }[];
+    expect(rows).toHaveLength(1);
+    const job = rows[0]!.job;
+    const other = { ...ctx, user: randomUUID() };
+    await expect(departments.outcome(other, 'cashier', 'submitted', job, id)).rejects.toThrow();
+    await expect(
+      departments.outcome(ctx, 'cashier', 'submitted', job, randomUUID()),
+    ).rejects.toThrow();
+    await departments.outcome(ctx, 'cashier', 'submitted', job, id);
+    await departments.outcome({ ...other, lead: true }, 'cashier', 'confirmed', job, id);
+    expect(await departments.outcome(ctx, 'cashier', 'submitted', job, id)).toMatchObject({
+      state: 'confirmed',
+    });
+    await expect(departments.ledger(ctx, 30, 1)).rejects.toThrow();
+    await departments.opened(ctx, id);
+    await departments.opened(ctx, id);
+    const events = (await departments.history(ctx, id)).events as { action: string }[];
+    expect(events.filter((e) => e.action === 'alert.opened')).toHaveLength(1);
+
     expect(await service.tracking(randomUUID())).toEqual([]);
     expect(await service.tracking(sessionId)).toContainEqual(expect.objectContaining({ id }));
   });

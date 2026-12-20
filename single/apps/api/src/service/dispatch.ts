@@ -52,11 +52,12 @@ export class DepartmentDispatch {
           }
         }
       }
-      await this.db.$executeRaw`delete from service_photos where created<now()-interval '7 days'`;
+      await this.db
+        .$executeRaw`delete from service_photos f using service_requests r where f.request=r.id and f.created<now()-make_interval(days=>coalesce((select "retentionDays" from service_teams t where t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")),7))`;
       await this.db
         .$executeRaw`delete from service_printer_pulses where checked<now()-interval '7 days'`;
       await this.db
-        .$executeRaw`with due as (update service_requests set "remindedAt"=now() where status in ('claimed','open') and coalesce("reviewAt","escalatedAt") is not null and coalesce("remindedAt","reviewAt","escalatedAt")<now()-interval '15 minutes' and coalesce("reviewAt","escalatedAt")>now()-interval '8 hours' returning id) insert into service_alerts(request,kind) select id,'overdue' from due`;
+        .$executeRaw`with due as (update service_requests r set "remindedAt"=now() where status in ('claimed','open') and coalesce("reviewAt","escalatedAt") is not null and coalesce("remindedAt","reviewAt","escalatedAt")<now()-make_interval(mins=>coalesce((select "repeatMinutes" from service_teams t where t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")),15)) and coalesce("reviewAt","escalatedAt")>now()-interval '8 hours' returning id) insert into service_alerts(request,kind) select id,'overdue' from due`;
       const alerts = await this.db.$queryRaw<
         { id: bigint; kind: string; request: string }[]
       >`update service_alerts a set attempts=attempts+1,available=now()+interval '3 minutes' where id in
@@ -88,6 +89,7 @@ export class DepartmentDispatch {
                     : 'dept-' + (t.team.startsWith('custom-') ? 'service' : t.team),
                 outletId: t.oid,
                 requestId: a.request,
+                department: t.team,
               });
             }),
           );

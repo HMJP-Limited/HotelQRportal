@@ -1,8 +1,8 @@
 import { availableOperators, canDispatch, printDisposition } from './pilot27';
 import { Calibration } from './PrintCentre';
 import React, { useEffect, useState } from 'react';
-import { AppState, NativeModules, View } from 'react-native';
-import { Button, Choice, s, useWork, useFeed, pretty } from './ui';
+import { DeviceEventEmitter, AppState, NativeModules, View } from 'react-native';
+import { Field, Button, Choice, s, useWork, useFeed, pretty } from './ui';
 import { Text } from './locale';
 import type { Client } from './client';
 import type { Outlet } from './policy';
@@ -20,9 +20,11 @@ export function useDepartmentPrinter(
     const allowed = () =>
       !stopped &&
       !client.closed &&
+      !client.paused &&
+      Date.now() < client.deadline &&
       (background || AppState.currentState === 'active') &&
       !client.read(o, 'print-paused');
-    const backoff = new Map<string, { until: number; count: number }>();
+
     let lastPulse = 0;
     async function poll() {
       if (busy || !allowed()) return;
@@ -79,7 +81,8 @@ export function useDepartmentPrinter(
         for (const row of rows) {
           if (!allowed()) break;
           const key = 'auto-dept-' + row.team;
-          const prev = backoff.get(row.team);
+          const recovery = 'retry-' + key;
+          const prev = client.read(o, recovery);
           if (
             !client.read(o, key) ||
             (prev && prev.until > Date.now()) ||
@@ -91,12 +94,12 @@ export function useDepartmentPrinter(
             continue;
           try {
             await client.print(o, () => client.servicePrint(o, row.team, row.id, true));
-            backoff.delete(row.team);
+            if (prev) client.save(o, recovery, null);
           } catch (error) {
             const action = printDisposition(error);
             if (action === 'skip') continue;
             const count = (prev?.count ?? 0) + 1;
-            backoff.set(row.team, {
+            client.save(o, recovery, {
               count,
               until: Date.now() + Math.min(300000, 20000 * 2 ** Math.min(4, count - 1)),
             });
@@ -121,17 +124,24 @@ export function useDepartmentPrinter(
         busy = false;
       }
     }
+    const wake = DeviceEventEmitter.addListener('staffQueueWake', () => void poll());
+    const focus = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void poll();
+    });
     const timer = setInterval(() => void poll(), 20000);
     void poll();
     return () => {
       stopped = true;
+      wake.remove();
+      focus.remove();
       clearInterval(timer);
     };
   }, [enabled, background, o.id, client]);
 }
 export function TeamControls({ group: g, lead, crew }: { group: any; lead: boolean; crew: any[] }) {
   const { client, o } = useWork();
-  const [days, period] = useState('7');
+  const [days, period] = useState('7'),
+    [page, nextPage] = useState(1);
   const report = useFeed(
     lead ? '/staff/outlets/' + o.id + '/departments/report?days=' + days : '',
     60000,
@@ -141,6 +151,8 @@ export function TeamControls({ group: g, lead, crew }: { group: any; lead: boole
   const id = client.printerKey(o, key),
     thermal = g.paper.endsWith('mm');
   const [width, roll] = useState(0);
+  const equipmentKey = 'equipment-' + key;
+  const [model, setModel] = useState<string>(() => client.read(o, equipmentKey)?.model ?? '');
   const [probe, inspect] = useState<any>();
   const check = async () => {
     try {
@@ -173,11 +185,44 @@ export function TeamControls({ group: g, lead, crew }: { group: any; lead: boole
       <Text style={s.h}>
         {pretty(g.team)} · {g.minutes} min
       </Text>
+      <Field
+        label="Printer model"
+        maxLength={70}
+        value={model}
+        onChangeText={setModel}
+        onEndEditing={(event) =>
+          client.save(o, equipmentKey, {
+            model: event.nativeEvent.text.trim(),
+            width,
+            checkedAt: Date.now(),
+            ready: !!probe?.ready,
+          })
+        }
+      />
       <Text style={s.small}>
         {g.paper} ·{' '}
         {system ? 'System print' : g.copies + ' × ' + (width ? width + 'mm' : 'Configure printer')}
         {g.gateway ? ' · Gateway for billable requests' : ''}
       </Text>
+      <View style={s.row}>
+        <Button
+          small
+          light
+          title="Previous"
+          disabled={page === 1}
+          onPress={() => nextPage(page - 1)}
+        />
+        <Text style={s.small}>
+          {(page - 1) * 500 + 1} – {page * 500}
+        </Text>
+        <Button
+          small
+          light
+          title="Next"
+          disabled={page >= 10000}
+          onPress={() => nextPage(page + 1)}
+        />
+      </View>
       {thermal && probe && (
         <>
           <Text style={s.small}>{probe.status}</Text>
@@ -226,8 +271,10 @@ export function TeamControls({ group: g, lead, crew }: { group: any; lead: boole
       )}
       <Button
         light
-        title="Print departmental summary"
-        onPress={() => client.print(o, () => client.servicePrint(o, g.team))}
+        title={'Print departmental summary · ' + page}
+        onPress={() =>
+          client.print(o, () => client.servicePrint(o, g.team, undefined, false, 0, page))
+        }
       />
       {lead && (
         <>
@@ -256,9 +303,11 @@ export function TeamControls({ group: g, lead, crew }: { group: any; lead: boole
           <Button
             small
             light
-            title="Print request history"
+            title={'Print request history · ' + page}
             onPress={() =>
-              client.print(o, () => client.servicePrint(o, g.team, undefined, false, Number(days)))
+              client.print(o, () =>
+                client.servicePrint(o, g.team, undefined, false, Number(days), page),
+              )
             }
           />
         </>

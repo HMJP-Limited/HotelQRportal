@@ -1,3 +1,4 @@
+import { serviceCopies, serviceReceipt } from './pilot28';
 import { canRetryRequest } from './pilot27';
 import { Spool, retryTime } from './spool';
 import { toByteArray } from 'base64-js';
@@ -857,7 +858,11 @@ export class Client {
         this.history(o).map((j) => (j.id === id ? job : j)),
       );
       this.save(o, key);
-      this.feedback(o, { ...job, id: Crypto.randomUUID() }, confirmed ? 'confirmed' : 'missing');
+      this.feedback(
+        o,
+        job.tracked ? job : { ...job, id: Crypto.randomUUID() },
+        confirmed ? 'confirmed' : 'missing',
+      );
     });
     void this.flushResults(o);
     this.onChange();
@@ -1233,7 +1238,25 @@ export class Client {
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     return uri;
   }
-  async servicePrint(o: Outlet, team: string, id?: string, auto = false, days = 0) {
+  async previewService(o: Outlet, team: string, id: string) {
+    const uri = await readFile(
+      await this.api(
+        '/staff/outlets/' + o.id + '/departments/print',
+        { team, id, preview: true },
+        'POST',
+        true,
+      ),
+    );
+    if (
+      this.closed ||
+      this.paused ||
+      Date.now() >= this.deadline ||
+      !uri.split(',')[1]?.startsWith('JVBER')
+    )
+      throw Error('Preview unavailable');
+    return uri;
+  }
+  async servicePrint(o: Outlet, team: string, id?: string, auto = false, days = 0, page = 1) {
     const path = '/staff/outlets/' + o.id + '/departments';
     const key = 'dept-' + team,
       ref = id || team + '-' + Date.now();
@@ -1272,35 +1295,56 @@ export class Client {
         orderId: ref,
         state: 'Interrupted · check paper',
       };
+      const copies = Array.from({ length: serviceCopies(system, config.copies) }, (_, i) =>
+        i ? Crypto.randomUUID() : job.id,
+      );
+      job.tracked = !!id;
       this.save(o, spool, job);
       try {
-        const blob = await this.api(path + '/print', { team, id, auto, days }, 'POST', true).catch(
-          (err) => {
-            if (
-              auto &&
-              err instanceof Failure &&
-              err.status === 409 &&
-              /Already issued|Not eligible for automatic printing/.test(err.message)
-            )
-              return null;
-            if (auto && id && (!(err instanceof Failure) || err.status >= 500)) {
-              this.event(
-                o,
-                'alerts',
-                'Check original before reprinting · ' + team + ' · ' + ref.slice(0, 8),
-              );
-              this.save(o, 'review-print:' + job.id, job);
-            }
-            throw err;
+        const blob = await this.api(
+          path + '/print',
+          {
+            team,
+            id,
+            auto,
+            days,
+            page,
+            ...(id
+              ? {
+                  jobs: copies,
+                  station: (
+                    this.profile?.name?.trim() || (system ? 'Android system' : 'Android')
+                  ).slice(0, 80),
+                }
+              : {}),
           },
-        );
+          'POST',
+          true,
+        ).catch((err) => {
+          if (
+            auto &&
+            err instanceof Failure &&
+            err.status === 409 &&
+            /Already issued|Not eligible for automatic printing/.test(err.message)
+          )
+            return null;
+          if (auto && id && (!(err instanceof Failure) || err.status >= 500)) {
+            this.event(
+              o,
+              'alerts',
+              'Check original before reprinting · ' + team + ' · ' + ref.slice(0, 8),
+            );
+            this.save(o, 'review-print:' + job.id, job);
+          }
+          throw err;
+        });
         if (!blob) return;
         const uri = await readFile(blob);
         if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
         for (let n = 0; n < (system ? 1 : config.copies); n++) {
           await this.dispatchPrint(
             o,
-            { ...job, id: Crypto.randomUUID() },
+            { ...job, id: copies[n]! },
             n ? await savedCopy({ uri }, this.hotelZone(o)!, Date.now(), false) : uri,
             false,
             key,
@@ -1472,6 +1516,7 @@ export class Client {
     pending.push({
       job: job.id,
       reference: job.ref,
+      ...serviceReceipt(job),
       kind: job.kind,
       reason: job.reason || undefined,
       route: job.route.toLowerCase(),
@@ -1490,6 +1535,7 @@ export class Client {
           if (next.route?.startsWith('dept-'))
             await this.api('/staff/outlets/' + o.id + '/departments/result', {
               team: next.route.slice(5),
+              request: next.request,
               action: next.outcome,
               job: next.job,
             });
@@ -1500,7 +1546,9 @@ export class Client {
         this.save(
           o,
           'print-results',
-          (this.read(o, 'print-results') ?? []).filter((r: any) => r.job !== next.job),
+          (this.read(o, 'print-results') ?? []).filter(
+            (r: any) => r.job !== next.job || r.outcome !== next.outcome,
+          ),
         );
         this.onChange();
       }

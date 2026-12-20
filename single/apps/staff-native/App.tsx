@@ -367,6 +367,10 @@ function Portal({ client: c }: { client: Client }) {
         return;
       }
       const ref = alertTarget(data.event);
+      if (target && ref)
+        void c
+          .api('/staff/outlets/' + target.id + '/departments/opened', { request: ref })
+          .catch(() => {});
       focusService(target && ref ? { outlet: target.id, id: ref } : undefined);
       if (target && target.id !== o.id) {
         Alert.alert(t('Notifications'), name(target), [

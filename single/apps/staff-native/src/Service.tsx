@@ -1,3 +1,4 @@
+import { ServiceRegister } from './Desk28';
 import { OperationsPanel, RequestProgress } from './Operations27';
 import { department } from './pilot25';
 import { TeamControls, Assignment } from './Teams';
@@ -11,7 +12,7 @@ import { useLanguage } from './locale';
 import { Rows } from './Pages';
 import { matches } from './mobile';
 import React, { useState } from 'react';
-import { StationTicket } from './PrintCentre';
+import { Preview, StationTicket } from './PrintCentre';
 
 import { NativeModules, useWindowDimensions, ScrollView, View, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
@@ -460,6 +461,7 @@ export function Service({
   clearRequest?: () => void;
 }) {
   const { t } = useLanguage();
+  const [previewTicket, showTicket] = useState<{ uri: string; outlet: string }>();
   const [expanded, expand] = useState(false);
   const screenWidth = useWindowDimensions().width;
   const wide = screenWidth >= 880;
@@ -560,6 +562,9 @@ export function Service({
       data={kitchen && wide && board ? [] : results}
       header={
         <>
+          {previewTicket?.outlet === o.id && (
+            <Preview uri={previewTicket.uri} close={() => showTicket(undefined)} />
+          )}
           {enabled && (
             <View style={s.card}>
               <Text style={s.small}>
@@ -693,6 +698,9 @@ export function Service({
                       title={history ? 'View active requests' : 'Completed requests'}
                       onPress={() => archive(!history)}
                     />
+                    {groups.data && !history && (
+                      <ServiceRegister key={o.id} lead={groups.data.lead} />
+                    )}
                     {groups.data?.lead && !history && (
                       <OperationsPanel tasks={data ?? []} select={pick} />
                     )}
@@ -972,6 +980,18 @@ export function Service({
                 : 'As soon as possible'}{' '}
               · {Math.max(0, Math.floor((Date.now() - Date.parse(t.createdAt)) / 60000))} min ago
             </Text>
+            <Button
+              small
+              light
+              title="Preview ticket"
+              disabled={!online}
+              onPress={() =>
+                void client
+                  .previewService(o, t.team, t.id)
+                  .then((uri) => showTicket({ uri, outlet: o.id }))
+                  .catch(() => Alert.alert('Preview unavailable'))
+              }
+            />
             <Button
               small
               light

@@ -1,3 +1,4 @@
+import { PrintRegister } from './print-register.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, download } from '../../lib/api.js';
@@ -82,8 +83,17 @@ export function ServiceConsole({
     tell('');
     const init = { method: 'POST', body: JSON.stringify(payload) };
     try {
-      if (part === 'print') await download(path + '/print', init);
-      else {
+      if (part === 'print') {
+        const job = crypto.randomUUID();
+        const id = (payload as { preview?: boolean }).preview
+          ? undefined
+          : (payload as { id?: string }).id;
+        await download(path + '/print', {
+          ...init,
+          body: JSON.stringify(id ? { ...payload, jobs: [job], station: 'Staff portal' } : payload),
+        });
+        if (id) tell('Ticket file issued. Confirm paper output in the print control centre.');
+      } else {
         await api(path + '/' + part, init);
         refresh();
         void report.refetch();
@@ -106,6 +116,7 @@ export function ServiceConsole({
   const available = crew.filter((x) => !current?.members.length || current.members.includes(x.id));
   return (
     <section className="service-console">
+      <PrintRegister key={path} api={api} path={path} lead={lead} />
       <div className="runner-filters">
         <label>
           Department{' '}
@@ -221,6 +232,14 @@ export function ServiceConsole({
                 onClick={() => void submit('print', { team, id: r.id })}
               >
                 {r.printed ? 'Download copy' : 'Download ticket'}
+              </button>
+              <button
+                className="runner-button"
+                type="button"
+                disabled={busy}
+                onClick={() => void submit('print', { team, id: r.id, preview: true })}
+              >
+                Preview ticket
               </button>
             </form>
           ))}

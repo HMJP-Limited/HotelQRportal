@@ -381,7 +381,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(enabled){
         val hook=android.view.View.OnUnhandledKeyEventListener { _,e->
           val key=e.keyCode-android.view.KeyEvent.KEYCODE_F1+1
-          if(key !in listOf(1,2,3,4,6,7,8,9,10,11,12)) false else {
+          if(key !in listOf(1,2,3,4,5,6,7,8,9,10,11,12)) false else {
             if(e.action==android.view.KeyEvent.ACTION_DOWN && e.repeatCount==0 && ctx.hasActiveReactInstance())
               ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffShortcut",key)
             true
@@ -401,6 +401,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     ctx.packageManager.getPackageInfo(manager,0).longVersionCode>=2 &&
     ctx.packageManager.checkSignatures(ctx.packageName,manager)==android.content.pm.PackageManager.SIGNATURE_MATCH
 
+  @ReactMethod fun stationReport(pending:Boolean,printing:Boolean,shift:Boolean,alerts:Boolean,routes:Int) {
+    runCatching {
+      val pkg="com.hotelqr.station"
+      if(ctx.packageManager.checkSignatures(ctx.packageName,pkg)==android.content.pm.PackageManager.SIGNATURE_MATCH){
+        ctx.sendBroadcast(Intent().setClassName(pkg,pkg+".Maintenance\$Snapshot").putExtra("pending",pending)
+          .putExtra("printing",printing).putExtra("shift",shift).putExtra("alerts",alerts).putExtra("routes",routes))
+      }
+    }
+  }
   @ReactMethod fun reportStartup(){
     runCatching { if(managed())ctx.sendBroadcast(Intent().setClassName(manager,manager+".Healthy").putExtra("version",ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName)) }
   }

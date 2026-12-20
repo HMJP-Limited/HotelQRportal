@@ -1,3 +1,4 @@
+import { OfflineHealth } from './Desk28';
 import React, { useState } from 'react';
 import { Image, NativeModules, View } from 'react-native';
 import * as Picker from 'expo-image-picker';
@@ -63,6 +64,7 @@ export function PreShift() {
   }, [o.id, online]);
   return (
     <View style={s.col}>
+      <OfflineHealth />
       <Button light title="Run pre-shift checks" onPress={test} />
       {results.map((r, i) => (
         <Text key={i} style={s.small}>

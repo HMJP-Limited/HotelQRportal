@@ -31,6 +31,8 @@ export const setting = z
     copies: z.number().int().min(1).max(3),
     automatic: z.boolean(),
     approval: z.boolean().optional(),
+    retentionDays: z.number().int().min(1).max(30).optional(),
+    repeatMinutes: z.number().int().min(2).max(120).optional(),
     exclusive: z.array(z.string().uuid()).max(200).optional(),
     revision: z.number().int().min(0),
   })
@@ -98,6 +100,8 @@ export class Departments {
           automatic: false,
           revision: 0,
           approval: false,
+          retentionDays: 7,
+          repeatMinutes: 15,
           exclusive: [] as string[],
         };
         return {
@@ -157,7 +161,56 @@ export class Departments {
     });
     return product;
   }
-  async outcome(c: Context, team: string, action: string, job: string) {
+  async opened(c: Context, id: string) {
+    const r = await this.one(c, id);
+    await this.db
+      .$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id},${r.team},${c.user},'alert.opened') on conflict do nothing`;
+    return { saved: true };
+  }
+  async jobs(c: Context, page: number) {
+    if (!c.list.length) return [];
+    return this.db
+      .$queryRaw`select j.job,j."requestId",j.station,j.team,j.original,j.ordinal,j.created,j.changed,j.state, (j.actor=${c.user} or ${c.lead}) as "canReview"
+    from service_print_jobs j where j."outletId"=${c.oid} and j.team in (${Prisma.join(c.list.map((t) => t.team))})
+    order by j.created desc,j.job limit 25 offset ${(page - 1) * 25}`;
+  }
+  async ledger(c: Context, days: number, page: number) {
+    if (!c.lead) throw new ForbiddenException();
+    // Money belongs to the entire order. Do not assign it arbitrarily to individual lines.
+    return this.db
+      .$queryRaw`with lines as (select i."orderId" as sale,sum(i."linePriceMinor")::text as services,
+    string_agg(distinct coalesce(r.routed,r."serviceTeam"),', ') as teams
+    from service_requests r join order_items i on i.id=r."paidItemId"
+    where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int)
+    group by i."orderId"), batch as (select o.id,o.number,o.currency,o."totalMinor" as total,o."placedAt",l.services,l.teams
+    from lines l join orders o on o.id=l.sale where o."outletId"=${c.oid}
+    order by o."placedAt" desc,o.id limit 25 offset ${(page - 1) * 25})
+    select b.*,coalesce(p.gross,0)::text as captured,coalesce(p.refunded,0)::text as refunds,
+    coalesce((select sum("amountMinor") from cash_collections where "orderId"=b.id),0)::text as cash,
+    coalesce((select sum("amountMinor") from cash_payouts where "orderId"=b.id),0)::text as payouts,
+    (select string_agg(status||' '||"amountMinor"::text,', ' order by "createdAt") from pms_postings where "orderId"=b.id) as postings
+    from batch b left join lateral(select sum("amountMinor") gross,sum("refundedAmountMinor") refunded from payments where "orderId"=b.id and currency=b.currency and status in ('captured','refunded')) p on true order by b."placedAt" desc,b.id`;
+  }
+  async outcome(c: Context, team: string, action: string, job: string, request?: string) {
+    if (request) {
+      if (!c.list.some((t) => t.team === team)) throw new ForbiddenException();
+      return this.db.$transaction(async (tx) => {
+        const [row] = await tx.$queryRaw<
+          { state: string; actor: string }[]
+        >`select state,actor from service_print_jobs where job=${job}::uuid and "requestId"=${request} and team=${team} and "outletId"=${c.oid} for update`;
+        const manual = action === 'confirmed' || action === 'missing';
+        if (!row || (row.actor !== c.user && !(c.lead && manual))) throw new ForbiddenException();
+        if (
+          row.state === action ||
+          ['confirmed', 'missing'].includes(row.state) ||
+          (!manual && row.state !== 'issued')
+        )
+          return { saved: true, state: row.state };
+        await tx.$executeRaw`update service_print_jobs set state=${action},changed=now() where job=${job}::uuid`;
+        await tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action,detail) values(${c.oid},${request},${team},${c.user},${'print.' + action},${job})`;
+        return { saved: true, state: action };
+      });
+    }
     if (!c.list.some((t) => t.team === team)) throw new ForbiddenException();
     await this.db
       .$executeRaw`insert into service_activity("outletId",team,actor,action,detail) values(${c.oid},${team},${c.user},${'print.' + action},${job})`;
@@ -211,23 +264,23 @@ export class Departments {
           ? await tx.$executeRaw`INSERT INTO service_teams ("outletId",team,minutes,members,paper,copies,automatic) VALUES (${c.oid},${v.team},${v.minutes},${v.members}::text[],${v.paper},${v.copies},${v.automatic}) ON CONFLICT DO NOTHING`
           : await tx.$executeRaw`update service_teams set minutes=${v.minutes},members=${v.members}::text[],paper=${v.paper},copies=${v.copies},automatic=${v.automatic},revision=revision+1 where "outletId"=${c.oid} and team=${v.team} and revision=${v.revision}`;
       if (!changed) throw new ConflictException('Settings changed. Refresh before saving.');
-      await tx.$executeRaw`update service_teams set approval=coalesce(${v.approval ?? null}::boolean,approval),exclusive=${exclusive}::text[] where "outletId"=${c.oid} and team=${v.team}`;
+      await tx.$executeRaw`update service_teams set "retentionDays"=coalesce(${v.retentionDays ?? null}::int,"retentionDays"),"repeatMinutes"=coalesce(${v.repeatMinutes ?? null}::int,"repeatMinutes"), approval=coalesce(${v.approval ?? null}::boolean,approval),exclusive=${exclusive}::text[] where "outletId"=${c.oid} and team=${v.team}`;
       await tx.$executeRaw`insert into service_activity("outletId",team,actor,action,detail) values(${c.oid},${v.team},${c.user},'settings',${JSON.stringify(v)})`;
       return { revision: v.revision + 1 };
     });
   }
-  async tasks(c: Context, days = 0, id?: string, team?: string) {
+  async tasks(c: Context, days = 0, id?: string, team?: string, page?: number) {
     const allowed = c.list.map((t) => t.team).filter((t) => !team || t === team);
     if (!allowed.length) return [];
     return this.db.$queryRaw<
       Task[]
-    >`select r.id,r."reviewAt",r."receivedAt",exists(select 1 from service_photos f where f.request=r.id and created>now()-interval '7 days') "hasPhoto",r."outletId",r."assignedSection",coalesce(r.routed,r."serviceTeam") team,r.type,r.status,r."locationLabel",r.details,r.quantity,r."createdAt",r."requestedFor",r."assignedStaffId",r."escalatedAt",r."completedAt",r."completionNote", COALESCE(t.minutes,15) minutes, i."linePriceMinor"::text total,r."paidItemId" IS NOT NULL paid,
+    >`select r.id,r."reviewAt",r."receivedAt",exists(select 1 from service_photos f where f.request=r.id and created>now()-make_interval(days=>coalesce(t."retentionDays",7))) "hasPhoto",r."outletId",r."assignedSection",coalesce(r.routed,r."serviceTeam") team,r.type,r.status,r."locationLabel",r.details,r.quantity,r."createdAt",r."requestedFor",r."assignedStaffId",r."escalatedAt",r."completedAt",r."completionNote", COALESCE(t.minutes,15) minutes, i."linePriceMinor"::text total,r."paidItemId" IS NOT NULL paid,
  exists(select 1 from service_activity a where a."requestId"=r.id and action='original') printed
  from service_requests r left join service_teams t on t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")
  left join order_items i on i.id=r."paidItemId"
  where r."outletId"=${c.oid} and coalesce(r.routed,r."serviceTeam") in (${Prisma.join(allowed)})
  and ${id ? Prisma.sql`r.id=${id}` : days ? Prisma.sql`r."createdAt">=now()-make_interval(days=>${days}::int) and r.status in ('open','claimed','completed')` : Prisma.sql`r.status in ('open','claimed')`}
- order by r."createdAt" ${days ? Prisma.sql`desc` : Prisma.sql`asc`},r.id limit 5001`;
+ order by r."createdAt" ${days ? Prisma.sql`desc` : Prisma.sql`asc`},r.id limit ${page ? 500 : 5001} offset ${page ? (page - 1) * 500 : 0}`;
   }
   async one(c: Context, id: string) {
     const [row] = await this.tasks(c, 0, id);
@@ -316,7 +369,7 @@ export class Departments {
       c.lead || task.assignedStaffId === c.user
         ? await this.db.$queryRaw<
             { jpeg: Buffer }[]
-          >`select jpeg from service_photos where request=${id} and created>now()-interval '7 days'`
+          >`select jpeg from service_photos where request=${id} and created>now()-make_interval(days=>${c.list.find((t) => t.team === task.team)?.retentionDays ?? 7}::int)`
         : [];
     return { events, photo: pic ? Buffer.from(pic.jpeg).toString('base64') : null };
   }
@@ -391,10 +444,24 @@ export class Departments {
       minutes: x.completed ? Math.round(x.duration / x.completed) : null,
     }));
   }
-  async document(c: Context, team: string, id?: string, auto = false, days = 0) {
+  async document(
+    c: Context,
+    team: string,
+    id?: string,
+    auto = false,
+    days = 0,
+    jobs?: string[],
+    station = 'Staff',
+    page = 1,
+    preview = false,
+  ) {
+    if (preview && (!id || auto || jobs))
+      throw new ConflictException('Preview a single ticket without a job.');
     const config = c.list.find((t) => t.team === team);
     if (!config) throw new ForbiddenException();
-    const tasks = await this.tasks(c, days, id, team);
+    if (jobs && (!id || new Set(jobs).size !== jobs.length || jobs.length > config.copies))
+      throw new ConflictException('Check copy settings');
+    const tasks = await this.tasks(c, days, id, team, id ? undefined : page);
     if (!tasks.length || tasks.length > 500) throw new ConflictException('Select 1–500 requests.');
     const r = tasks[0]!;
     if (
@@ -426,12 +493,17 @@ export class Departments {
         head,
         'dispatch',
         style,
-        (copy ? 'COPY · ' : '') + date(new Date()),
+        (preview ? 'PREVIEW · ' : copy ? 'COPY · ' : '') + date(new Date()),
         rows,
         false,
-        labels(team) + (id ? ' ticket' : ' summary'),
+        (preview ? 'PREVIEW · ' : '') + labels(team) + (id ? ' ticket' : ' summary'),
       );
     const pdf = await render(false);
+    if (preview)
+      return new StreamableFile(pdf, {
+        type: 'application/pdf',
+        disposition: 'inline; filename="preview.pdf"',
+      });
     const original = await this.db.$transaction(async (tx) => {
       if (id) {
         const current = await tx.$queryRaw<
@@ -442,9 +514,18 @@ export class Departments {
             auto ? 'Not eligible for automatic printing' : 'Department changed. Refresh and retry.',
           );
       }
-      return tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id ?? null},${team},${c.user},${id ? 'original' : 'summary'}) ON CONFLICT DO NOTHING`;
+      const first =
+        await tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id ?? null},${team},${c.user},${id ? 'original' : 'summary'}) ON CONFLICT DO NOTHING`;
+      if (auto && !first) throw new ConflictException('Already issued');
+      if (id && jobs)
+        for (const [i, job] of jobs.entries()) {
+          const recorded =
+            await tx.$executeRaw`insert into service_print_jobs(job,"outletId","requestId",team,actor,station,ordinal,original)
+        values(${job}::uuid,${c.oid},${id},${team},${c.user},${station},${i + 1},${!!first && i === 0}) on conflict do nothing`;
+          if (!recorded) throw new ConflictException('Already issued');
+        }
+      return first;
     });
-    if (auto && !original) throw new ConflictException('Already issued');
     if (!original)
       await this.db
         .$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id!},${team},${c.user},'copy')`;

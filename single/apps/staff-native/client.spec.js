@@ -2,6 +2,7 @@
 import { PDFDocument } from 'pdf-lib';
 import { beforeEach, afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
+vi.mock('expo', () => ({ reloadAppAsync: vi.fn() }));
 
 vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
 const printer = vi.hoisted(() => ({ direct: vi.fn(), systemPrint: vi.fn(), cleanup: vi.fn() }));
@@ -193,6 +194,39 @@ describe('Receipt printing', () => {
     vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
     return c.document('/test/print/receipt');
   }
+  it('previews a department PDF without a print and reports the system job against its request', async () => {
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        readAsDataURL() {
+          this.result = uri;
+          this.onload();
+        }
+      },
+    );
+    const c = client('reports', 'runner');
+    c.outlets = [o];
+    c.api = vi
+      .fn()
+      .mockResolvedValueOnce(new Blob([]))
+      .mockResolvedValueOnce({ teams: [{ team: 'bar', paper: 'a4', copies: 3 }] })
+      .mockResolvedValueOnce(new Blob([]))
+      .mockResolvedValue({ saved: true });
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    expect(await c.previewService(o, 'bar', 'task')).toBe(uri);
+    expect(c.api.mock.calls[0][1]).toEqual({ team: 'bar', id: 'task', preview: true });
+    expect(c.output).not.toHaveBeenCalled();
+    await c.servicePrint(o, 'bar', 'task');
+    await c.flushResults(o);
+    expect(c.output).toHaveBeenCalledOnce();
+    expect(c.api.mock.calls[2][1].jobs).toEqual(['receipt']);
+    expect(c.api.mock.calls[3][1]).toMatchObject({
+      team: 'bar',
+      job: 'receipt',
+      request: 'task',
+      action: 'submitted',
+    });
+  });
   it('passes the cached PDF to the Android adapter and removes it after handoff', async () => {
     printer.direct.mockResolvedValueOnce(false);
     printer.systemPrint.mockImplementationOnce(async (path) => {

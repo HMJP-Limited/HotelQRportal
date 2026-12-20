@@ -41,6 +41,7 @@ export type Job = {
   elapsedMs?: number;
   incoming?: string;
   resolution?: string;
+  tracked?: boolean;
 };
 export type FileData = { uri: string; orderId?: string; kind?: Kind; at?: number };
 export function kinds(access: ReturnType<typeof scope>) {
