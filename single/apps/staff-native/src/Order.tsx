@@ -1,3 +1,4 @@
+import { sections, sectionOf, menuLabels, requestBody, type Section } from './pilot25';
 import { scanProduct } from './release';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { formats } from './i18n';
@@ -270,6 +271,9 @@ export function Order() {
     [method, pay] = useState<string>(initialValue ? '' : (saved?.method ?? '')),
     [guest, who] = useState('');
   const [camera, requestCamera] = useCameraPermissions();
+  const [selection, pick] = useState<Section>();
+  const [handoff, showHandoff] = useState('');
+  const touch = React.useRef({ x: 0, y: 0 });
   const [scan, scanning] = useState(false),
     [low, lowOnly] = useState(false);
   const captured = React.useRef(false);
@@ -345,7 +349,7 @@ export function Order() {
       : '',
     15000,
   );
-  const { data: menu, status } = useFeed(orders + '/outlets/' + o.id);
+  const { data: menu, status } = useFeed(orders + '/outlets/' + o.id + '?posMenus=1', 30000);
   useEffect(() => {
     client.save(o, 'draft', cart.length ? { cart, dest, method } : null);
     dirty(!!cart.length);
@@ -401,7 +405,15 @@ export function Order() {
   const offline = !online;
 
   const currentLast = menu.items.find((v: any) => v.id === last?.entry.outletMenuItemId);
-  const items = menu.items.filter(
+  const { tabs, active } = sections(menu, selection);
+  function changeMenu(v: Section) {
+    pick(v);
+    filter('*');
+    lowOnly(false);
+    search('');
+  }
+  const displayed = menu.items.filter((i: any) => sectionOf(i) === active);
+  const items = displayed.filter(
     (r: any) =>
       (category === '@saved'
         ? savedIds.includes(r.id)
@@ -418,7 +430,7 @@ export function Order() {
   if (category === '@recent')
     items.sort((a: any, b: any) => recent.indexOf(a.id) - recent.indexOf(b.id));
   const categories = [
-    ...new Set<string>(menu.items.map((r: any) => r.category?.name).filter(Boolean)),
+    ...new Set<string>(displayed.map((r: any) => r.category?.name).filter(Boolean)),
   ];
   const reset = () => {
     quote(null);
@@ -526,6 +538,8 @@ export function Order() {
   const destination = name(o) + ' · ' + (label ?? 'Choose a destination');
   const photo = (r: any) => (r?.imageUrl?.startsWith('/') ? origin + r.imageUrl : r?.imageUrl);
   function quick(r: any) {
+    if (sectionOf(r) !== active) changeMenu(sectionOf(r));
+    if (r.serviceType) return edit(r);
     if (r.modifierGroups?.some((g: any) => g.min > 0) || r.allergenTags?.length) return edit(r);
     try {
       const addition = buildLine(r, {}, 1, '');
@@ -947,7 +961,9 @@ export function Order() {
                               title="Claim basket"
                               disabled={!!cart.length || !!attempt || busy || unresolved}
                               onPress={async () => {
-                                const latest = await client.api(orders + '/outlets/' + o.id);
+                                const latest = await client.api(
+                                  orders + '/outlets/' + o.id + '?posMenus=1',
+                                );
                                 const next = restoreTransfer(latest.items, offer.lines);
                                 if (!next || cartNow.current.length)
                                   throw Error('Check prices, availability and selections');
@@ -992,7 +1008,7 @@ export function Order() {
                                 const key = 'offering:' + h.at;
                                 const id = client.read(o, key) ?? randomUUID();
                                 client.save(o, key, id);
-                                await client.api(outletPath + '/basket', {
+                                const shared = await client.api(outletPath + '/basket', {
                                   id,
                                   lines: h.cart.map(({ entry: { notes: _, ...v } }) => v),
                                 });
@@ -1003,7 +1019,8 @@ export function Order() {
                                 );
                                 client.save(o, key);
                                 display(false);
-                                Alert.alert('Shared at this outlet', id.slice(0, 6));
+                                if (shared.qr) showHandoff(shared.qr);
+                                else Alert.alert('Shared at this outlet', id.slice(0, 6));
                               }}
                             />
                           )}
@@ -1154,6 +1171,54 @@ export function Order() {
                     <Button title="Done" onPress={() => configure(false)} />
                   </Sheet>
                 )}
+                <View
+                  onTouchStart={(e) => {
+                    touch.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+                  }}
+                  onTouchEnd={(e) => {
+                    const dx = e.nativeEvent.pageX - touch.current.x,
+                      dy = e.nativeEvent.pageY - touch.current.y;
+                    if (active && Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 2) {
+                      const next = tabs[tabs.indexOf(active) + (dx < 0 ? 1 : -1)];
+                      if (next) changeMenu(next);
+                    }
+                  }}
+                  style={s.row}
+                >
+                  {tabs.map((id) => (
+                    <View key={id} style={s.fill}>
+                      <Button
+                        small
+                        light={active !== id}
+                        title={menuLabels[id]}
+                        onPress={() => changeMenu(id)}
+                      />
+                    </View>
+                  ))}
+                </View>
+                {active === 'services' && (
+                  <View style={s.card}>
+                    <Text style={s.cap}>Complimentary requests</Text>
+                    <View style={[s.row, { flexWrap: 'wrap' }]}>
+                      {[
+                        ['housekeeping', 'Housekeeping'],
+                        ['bill', 'Request bill'],
+                        ['waiter', 'Call staff'],
+                        ['housekeeping', 'Maintenance'],
+                        ['housekeeping', 'Laundry inquiry'],
+                      ].map(([serviceType, name]) => (
+                        <Button
+                          small
+                          light
+                          key={name}
+                          disabled={paused || !online}
+                          title={name!}
+                          onPress={() => edit({ name, serviceType, id: null, priceMinor: 0 })}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                )}
                 <View style={dense ? [s.row, { gap: 5 }] : s.col}>
                   <View style={[s.input, s.row, dense && { flex: 1 }]}>
                     <Search color={muted} size={19} />
@@ -1197,7 +1262,7 @@ export function Order() {
                     <Button
                       small
                       light={!low}
-                      title={'Low stock · ' + menu.items.filter((r: any) => isLow(r)).length}
+                      title={'Low stock · ' + displayed.filter((r: any) => isLow(r)).length}
                       onPress={() => lowOnly(!low)}
                     />
                   </View>
@@ -1259,6 +1324,46 @@ export function Order() {
                       onBarcodeScanned={({ data }) => {
                         if (captured.current) return;
                         const code = data.trim().toLowerCase();
+                        if (/^hotelqr-basket:[a-f0-9-]{36}$/.test(code)) {
+                          captured.current = true;
+                          scanning(false);
+                          if (!online || cart.length || unresolved || attempt || busy)
+                            return Alert.alert('Connect and hold your current order first');
+                          const id = code.slice(15);
+                          void client
+                            .api(outletPath + '/basket')
+                            .then((list: any[]) => {
+                              const offer = list.find((r) => r.id === id);
+                              if (!offer) throw Error('Basket unavailable at this outlet');
+                              const next = restoreTransfer(menu.items, offer.lines);
+                              if (
+                                !next ||
+                                cartNow.current.length ||
+                                client.read(o, 'claim-pending')
+                              )
+                                throw Error('Check prices, availability and pending claims');
+                              Alert.alert(
+                                'Claim basket',
+                                next.map((l) => l.entry.quantity + ' × ' + l.name).join('\n'),
+                                [
+                                  { text: 'Cancel' },
+                                  {
+                                    text: 'Claim basket',
+                                    onPress: () => {
+                                      if (cartNow.current.length) return;
+                                      const pending = { id, cart: next };
+                                      client.save(o, 'claim-pending', pending);
+                                      void resumeClaim(pending).catch((e) =>
+                                        Alert.alert(message(e)),
+                                      );
+                                    },
+                                  },
+                                ],
+                              );
+                            })
+                            .catch((e: unknown) => Alert.alert(message(e)));
+                          return;
+                        }
                         if (
                           !code ||
                           lastCode.current.value === code ||
@@ -1275,6 +1380,7 @@ export function Order() {
                           continuous &&
                           !paused &&
                           hit &&
+                          !hit.serviceType &&
                           !hit.modifierGroups?.length &&
                           !hit.allergenTags?.length
                         ) {
@@ -1291,6 +1397,7 @@ export function Order() {
                         captured.current = true;
                         scanning(false);
                         if (!paused && hit) {
+                          changeMenu(sectionOf(hit));
                           if (hit.modifierGroups?.length) edit(hit);
                           else quick(hit);
                         } else
@@ -1360,7 +1467,7 @@ export function Order() {
                     title="Repeat last basket"
                     disabled={!online || paused || unresolved}
                     onPress={async () => {
-                      const latest = await client.api(orders + '/outlets/' + o.id);
+                      const latest = await client.api(orders + '/outlets/' + o.id + '?posMenus=1');
                       refresh();
                       const next = repeatBasket(latest.items, previousCart);
                       if (latest.paused || !next || cartNow.current.length)
@@ -1376,7 +1483,7 @@ export function Order() {
                     icon={<Repeat2 color={green} size={17} />}
                     title={t('Repeat last item') + ' · ' + currentLast.name}
                     onPress={async () => {
-                      const latest = await client.api(orders + '/outlets/' + o.id);
+                      const latest = await client.api(orders + '/outlets/' + o.id + '?posMenus=1');
                       const fresh = latest.items.find((i: any) => i.id === currentLast.id);
                       refresh();
                       if (!fresh || latest.paused || fresh.available === false)
@@ -1643,18 +1750,39 @@ export function Order() {
           </View>
         )}
       </View>
-      {item && (
-        <Editor
+      {!!handoff && (
+        <Sheet title="Shared basket" close={() => showHandoff('')}>
+          <Image
+            style={{ width: 220, height: 220, alignSelf: 'center' }}
+            source={{ uri: handoff }}
+          />
+          <Text style={s.text}>
+            Scan with Scan SKU on another device at this outlet. Claim once within eight hours.
+          </Text>
+        </Sheet>
+      )}
+      {item?.serviceType && Number(item.priceMinor) === 0 ? (
+        <Request
+          key={item.id ?? item.name}
           item={item}
-          currency={currency}
+          dest={dest}
+          choices={dests.slice(1)}
           close={() => edit(null)}
-          add={(l) => {
-            if (paused) return;
-            record(l);
-            update([...cart, l]);
-            edit(null);
-          }}
         />
+      ) : (
+        item && (
+          <Editor
+            item={item}
+            currency={currency}
+            close={() => edit(null)}
+            add={(l) => {
+              if (paused) return;
+              record(l);
+              update([...cart, l]);
+              edit(null);
+            }}
+          />
+        )
       )}
       {confirm && (
         <Sheet
@@ -1715,3 +1843,88 @@ export function Order() {
 }
 
 import { splitCheckout } from './printing';
+
+function Request({
+  item,
+  dest,
+  choices,
+  close,
+}: {
+  item: any;
+  dest: string;
+  choices: { id: string; name: string }[];
+  close: () => void;
+}) {
+  const { client, o, online, refresh } = useWork();
+  const [target, setTarget] = useState(dest === 'pickup' ? '' : dest),
+    [details, setDetails] = useState(''),
+    [quantity, count] = useState('1'),
+    [when, setTime] = useState(''),
+    [busy, setBusy] = useState(false);
+  const [requestId] = useState(() => randomUUID());
+  const sending = React.useRef(false);
+  return (
+    <Sheet
+      title={item.name}
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <Text style={s.text}>This request goes to the service team. No charge will be added.</Text>
+      <Choice label="Room or table" items={choices} value={target} set={setTarget} />
+      {item.serviceType === 'towels' && (
+        <Field
+          label="Towels (1–10)"
+          keyboardType="number-pad"
+          value={quantity}
+          onChangeText={count}
+        />
+      )}
+      <Field
+        label="Request details"
+        value={details}
+        onChangeText={setDetails}
+        maxLength={950}
+        multiline
+      />
+      <Field
+        label={
+          item.serviceType === 'spa' ? 'Preferred time · device time' : 'Preferred time · optional'
+        }
+        placeholder="YYYY-MM-DD HH:mm"
+        value={when}
+        onChangeText={setTime}
+      />
+      <Button
+        title="Send request"
+        disabled={!online || busy || !target}
+        onPress={async () => {
+          if (sending.current) return;
+          const prefix =
+            item.name === 'Maintenance'
+              ? '[Maintenance] '
+              : item.name === 'Laundry inquiry'
+                ? '[Laundry] '
+                : '';
+          if (prefix && !details.trim()) throw Error('Enter request details');
+          const body = requestBody(item.serviceType, target, prefix + details, quantity, when);
+          sending.current = true;
+          setBusy(true);
+          try {
+            await client.api(orders + '/outlets/' + o.id + '/service-requests', {
+              requestId,
+              itemId: item.id,
+              ...body,
+            });
+            refresh();
+            close();
+            Alert.alert('Request sent');
+          } finally {
+            sending.current = false;
+            setBusy(false);
+          }
+        }}
+      />
+    </Sheet>
+  );
+}

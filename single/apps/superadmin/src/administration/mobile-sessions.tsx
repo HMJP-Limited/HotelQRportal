@@ -575,7 +575,7 @@ function TerminalForm({
                 }
                 onChange={(e) => set({ ...draft, lockStation: e.target.checked })}
               />{' '}
-              Lock preparation to this station · Pilot 24
+              Lock preparation to this station · Pilot 25
               <small>
                 Select an outlet and one station. Use only its matching kitchen or bar route. Each
                 station receives its own ticket. A supervisor handles whole orders shared across
@@ -857,11 +857,12 @@ function TerminalForm({
                         disabled={!row.silent}
                         onChange={(e) => change({ prep: e.target.checked })}
                       />
-                      Automatic preparation tickets on Pilot 24 while Staff is active and unlocked.
-                      Confirm test tickets on each printer every eight hours. Only new or released
-                      orders from the last ten minutes qualify. Keep Kitchen open and the device
-                      unlocked. Uses the hotel’s automatic rules and stops when a server printer
-                      gateway is configured.
+                      Automatic preparation tickets on Pilot 25. Dedicated kiosk tills can opt into
+                      background printing while signed in and unlocked. Use the server gateway for
+                      unattended printing. Confirm test tickets on each printer every eight hours.
+                      Only new or released orders from the last ten minutes qualify. Keep Kitchen
+                      open and the device unlocked. Uses the hotel’s automatic rules and stops when
+                      a server printer gateway is configured.
                     </label>
                   )}
                   <label>

@@ -1,7 +1,7 @@
 import { automatic, profiles, profile } from './profiles.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { gatewayAuth } from './gateway-auth.js';
-import { readRoutes, splitTickets } from './routes.js';
+import { readRoutes, splitTickets, serviceStation } from './routes.js';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -68,6 +68,7 @@ interface TicketInput {
   style?: PrintStyle;
   paper?: string;
   kind?: 'bot' | 'kot';
+  department?: string;
   number: string;
   outletName: string;
   destination: string;
@@ -133,8 +134,10 @@ export class PrinterService {
     const settings = await profiles(this.prisma, order.propertyId);
     const enabled = automatic(settings);
     const groups = splitTickets(
-      order.items.filter((i) =>
-        i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen,
+      order.items.filter(
+        (i) =>
+          serviceStation(i.menuItemSnapshot) ||
+          (i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen),
       ),
       readRoutes(order.outlet.printRoutes),
     );
@@ -166,6 +169,7 @@ export class PrinterService {
         zone: order.property?.timeZone,
         paper: order.property?.receiptPrintPaper,
         style: profile(settings, lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot'),
+        department: serviceStation(lines[0]!.menuItemSnapshot),
         kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
         number: order.number,
         outletName: localized(order.outlet.nameI18n),
@@ -369,7 +373,11 @@ export function renderEscPosTicket(ticket: TicketInput) {
   const { style } = ticket;
   const columns = (style?.paper ?? ticket.paper) === '58mm' ? 32 : 42;
   const lines = [
-    ticket.kind === 'bot' ? 'BAR ORDER TICKET (BOT)' : 'KITCHEN ORDER TICKET (KOT)',
+    ticket.department
+      ? ticket.department.toUpperCase() + ' SERVICE TICKET'
+      : ticket.kind === 'bot'
+        ? 'BAR ORDER TICKET (BOT)'
+        : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
     ticket.destination,
@@ -383,7 +391,7 @@ export function renderEscPosTicket(ticket: TicketInput) {
     'QTY  ' +
       ticket.items.reduce((n, i) => n + i.quantity, 0) +
       '   /   ' +
-      (ticket.kind === 'bot' ? 'DRINKS' : 'PREPARATION'),
+      (ticket.department ? 'SERVICE' : ticket.kind === 'bot' ? 'DRINKS' : 'PREPARATION'),
     '-'.repeat(columns),
     ...ticket.items.flatMap((item) => [
       `${item.quantity} x ${item.name}`,

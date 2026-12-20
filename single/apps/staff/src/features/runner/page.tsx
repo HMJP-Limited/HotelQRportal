@@ -1,3 +1,4 @@
+import { team } from './departments.js';
 import { OfflineDeliveries } from './offline-deliveries.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
@@ -52,6 +53,7 @@ export function RunnerPage() {
     [destinationType, setDestinationType] = useState('all'),
     [sort, setSort] = useState('route'),
     [limit, setLimit] = useState(12);
+  const [department, chooseDepartment] = useState('all');
   const [requestSearch, setRequestSearch] = useState(''),
     [requestType, setRequestType] = useState('all'),
     [requestScope, setRequestScope] = useState('all'),
@@ -107,6 +109,7 @@ export function RunnerPage() {
     setLimit(12);
     setRequestSearch('');
     setRequestType('all');
+    chooseDepartment('all');
     setRequestScope('all');
     setRequestLimit(12);
   }, [outletId]);
@@ -137,6 +140,15 @@ export function RunnerPage() {
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     staleTime: 0,
+  });
+  const serviceSummary = useQuery({
+    queryKey: ['service-summary', outletId],
+    enabled: !!outletId && tab === 'requests' && canReadRequests,
+    refetchInterval: 60000,
+    queryFn: () =>
+      api<Array<{ department: string; completed: number; total: number; minutes: number | null }>>(
+        '/api/v1/staff/service-requests/summary?outletId=' + outletId,
+      ),
   });
   const requests = useQuery({
     queryKey: ['service-requests', outletId],
@@ -280,6 +292,7 @@ export function RunnerPage() {
   });
   const matchingRequests = activeRequests.filter(
     (r) =>
+      (department === 'all' || team(r.type, r.details) === department) &&
       (requestType === 'all' || r.type === requestType) &&
       (requestScope === 'all' ||
         (requestScope === 'open' && r.status === 'open') ||
@@ -544,7 +557,7 @@ export function RunnerPage() {
               aria-controls="runner-requests-panel"
               onClick={() => setTab('requests')}
             >
-              Guest requests <span>{hasRequests ? activeRequests.length : '—'}</span>
+              Service Centre <span>{hasRequests ? activeRequests.length : '—'}</span>
             </button>
           </div>
           <div id="runner-work-queue" tabIndex={-1} className="runner-work-queue">
@@ -756,7 +769,19 @@ export function RunnerPage() {
             >
               <header className="runner-section-heading">
                 <div>
-                  <h2>Guest requests</h2>
+                  <h2>Service Centre</h2>
+                  <p>Last 24 hours · Completed / requested · Average completion</p>
+                  {serviceSummary.data?.map((r) => (
+                    <p key={r.department}>
+                      {r.department} · {r.completed}/{r.total} ·{' '}
+                      {r.minutes == null ? '—' : r.minutes + ' min'}
+                    </p>
+                  ))}
+                  {hasRequests && (
+                    <button className="runner-button" onClick={() => window.print()}>
+                      Print service queue
+                    </button>
+                  )}
                   <p>Claim the call you are handling and complete it after serving the guest.</p>
                 </div>
                 <span>
@@ -793,6 +818,29 @@ export function RunnerPage() {
                       />
                     </label>
                     <label>
+                      Department
+                      <select
+                        value={department}
+                        onChange={(event) => chooseDepartment(event.target.value)}
+                      >
+                        {[
+                          'all',
+                          'Housekeeping',
+                          'Maintenance',
+                          'Laundry',
+                          'Reception',
+                          'Service',
+                          'Cashier',
+                          'Spa',
+                        ].map((id) => (
+                          <option key={id} value={id}>
+                            {id === 'all' ? 'All departments' : id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {' '}
                       <span className="runner-sr-only">Request type</span>
                       <select
                         aria-label="Request type"
@@ -859,6 +907,7 @@ export function RunnerPage() {
                                 onClick={() => {
                                   setRequestSearch('');
                                   setRequestType('all');
+                                  chooseDepartment('all');
                                   setRequestScope('all');
                                 }}
                               >

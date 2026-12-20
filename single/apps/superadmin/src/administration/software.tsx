@@ -858,18 +858,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 24 · 2.3.0 (25). Sync pending orders and close the till before
+            Native app · Pilot 25 · 2.4.0 (26). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot24-2.3.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot25-2.4.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot24-2.3.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot25-2.4.0.apk.sha256">
               View SHA-256
             </a>
           </div>

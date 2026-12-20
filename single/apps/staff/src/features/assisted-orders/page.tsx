@@ -32,6 +32,9 @@ import {
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { PrintOrder, PrintLookup } from './print-order.js';
 import { Folios } from '../till/folios.js';
+import { Handoff } from '../../desktop/handoff.js';
+import { ServiceForm } from '../../desktop/service-form.js';
+import { menuLabels, menuView, sectionOf, type Section } from '../../desktop/menus.js';
 import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
 import { TableChecks } from '../till/checks.js';
@@ -63,7 +66,7 @@ export type Outlet = {
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 export type Item = {
   menuSection?: import('../../desktop/menus.js').Section;
-  serviceType?: 'towels' | 'concierge' | 'spa';
+  serviceType?: 'towels' | 'concierge' | 'spa' | 'housekeeping' | 'bill' | 'waiter';
   sku?: string;
   imageUrl?: string | null;
   photoFit?: 'cover' | 'contain' | null;
@@ -450,9 +453,11 @@ export function AssistedOrders() {
   }
   const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
   const context = useQuery({
-    queryKey: ['assisted-menu', user.id, menuOutletId, Boolean(pos)],
+    queryKey: ['assisted-menu', user.id, menuOutletId, view, Boolean(pos)],
     enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
-    queryFn: () => api<Context>(endpoint + '/outlets/' + menuOutletId + (pos ? '?posMenus=1' : '')),
+    refetchInterval: 30000,
+    queryFn: () =>
+      api<Context>(endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : '')),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
@@ -470,16 +475,51 @@ export function AssistedOrders() {
     else if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
       setOutlet(outlets.data[0]!.id);
   }, [outlets.data, outletId, view]);
-  const menu = context.data;
+  const [section, pick] = useState<Section>();
+  const [sent, notice] = useState('');
+  const menu: Context | undefined =
+    context.data && view === 'order' && context.data.posMenus?.order.includes('services')
+      ? {
+          ...context.data,
+          items: [
+            ...context.data.items,
+            ...(
+              [
+                ['housekeeping', 'Housekeeping'],
+                ['waiter', 'Call staff'],
+                ['bill', 'Request bill'],
+                ['housekeeping', 'Maintenance'],
+                ['housekeeping', 'Laundry inquiry'],
+              ] as const
+            ).map(([serviceType, name]) => ({
+              id: 'shortcut-' + name,
+              name,
+              serviceType,
+              priceMinor: '0',
+              modifierGroups: [],
+              allergenTags: [],
+            })),
+          ],
+        }
+      : context.data;
+  const visible = menuView(menu, section);
+  function switchMenu(next: Section) {
+    pick(next);
+    setCategory('');
+    setPage(0);
+    setSearch('');
+    setItem('');
+    notice('');
+  }
   const outlet = outlets.data?.find((o) => o.id === outletId);
   const item = menu?.items.find((i) => i.id === itemId);
   const activeCategory =
-    category && menu?.items.some((i) => i.category?.id === category) ? category : '';
+    category && visible.items.some((i) => i.category?.id === category) ? category : '';
   const filtered =
-    menu?.items.filter(
+    visible.items.filter(
       (i) =>
         (!activeCategory || i.category?.id === activeCategory) &&
-        i.name.toLowerCase().includes(search.trim().toLowerCase()),
+        [i.name, i.sku].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
     ) ?? [];
   const lastPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
   const currentPage = Math.min(page, lastPage);
@@ -549,6 +589,8 @@ export function AssistedOrders() {
     setGuestName('');
   };
   function chooseOutlet(id: string) {
+    pick(undefined);
+    notice('');
     setEditingService(false);
     setViewTicket(false);
     setToolOutlets({});
@@ -1218,9 +1260,37 @@ export function AssistedOrders() {
                       <p>Ordering is paused at this outlet.</p>
                     ) : (
                       <>
+                        <nav className="assisted-sections" aria-label="Order menus">
+                          {visible.tabs.map((id) => (
+                            <button
+                              type="button"
+                              key={id}
+                              className="ops-button"
+                              aria-pressed={visible.active === id}
+                              onClick={() => switchMenu(id)}
+                            >
+                              {menuLabels[id]}
+                            </button>
+                          ))}
+                        </nav>
+                        {connected && !busy && !quote && (
+                          <Handoff
+                            key={user.id + outletId}
+                            user={user.id}
+                            outlet={outletId}
+                            lines={lines}
+                            receive={(v) => {
+                              setLines(v);
+                              setDestination('');
+                              resetPayment();
+                              setItem('');
+                            }}
+                          />
+                        )}
+                        {sent && <p role="status">{sent}</p>}
                         {inApp() ? (
                           <MobileFilters
-                            products={menu.items}
+                            products={visible.items}
                             search={search}
                             category={activeCategory}
                             change={(query, id) => {
@@ -1239,7 +1309,7 @@ export function AssistedOrders() {
                               <div>
                                 <h2>Outlet menu</h2>
                                 <p>
-                                  {menu.items.length} products at {outlet?.name}
+                                  {visible.items.length} products at {outlet?.name}
                                 </p>
                               </div>
                             </div>
@@ -1248,6 +1318,37 @@ export function AssistedOrders() {
                               <input
                                 placeholder={inApp() ? 'Find a dish or drink…' : undefined}
                                 type="search"
+                                onKeyDown={(event) => {
+                                  if (event.key !== 'Enter' || !search.trim()) return;
+                                  event.preventDefault();
+                                  const hits = menu.items.filter(
+                                    (i) => i.sku?.toLowerCase() === search.trim().toLowerCase(),
+                                  );
+                                  if (hits.length === 1) {
+                                    const hit = hits[0]!;
+                                    switchMenu(sectionOf(hit));
+                                    if (
+                                      hit.serviceType ||
+                                      hit.allergenTags.length ||
+                                      hit.modifierGroups.length
+                                    )
+                                      setItem(hit.id);
+                                    else
+                                      setLines((old) => [
+                                        ...old,
+                                        {
+                                          key: crypto.randomUUID(),
+                                          name: hit.name,
+                                          quantity: 1,
+                                          outletMenuItemId: hit.id,
+                                          selectedModifiers: [],
+                                          options: '',
+                                          notes: null,
+                                          unitPriceMinor: Number(hit.priceMinor),
+                                        },
+                                      ]);
+                                  }
+                                }}
                                 value={search}
                                 onChange={(e) => {
                                   setSearch(e.target.value);
@@ -1337,22 +1438,44 @@ export function AssistedOrders() {
                             </button>
                           </div>
                         )}
-                        {item && (
-                          <ItemEditor
-                            key={item.id}
-                            item={item}
-                            currency={menu.currency}
-                            onClose={() => setItem('')}
-                            onAdd={(line) => {
-                              setLines((previous) => [...previous, line]);
-                              setItem('');
-                              if (!inApp()) {
-                                setSearch('');
-                                setPage(0);
-                              }
-                              setError('');
-                            }}
-                          />
+                        {item?.serviceType && Number(item.priceMinor) === 0 ? (
+                          <section className="assisted-panel">
+                            <h3>{item.name}</h3>
+                            <ServiceForm
+                              key={item.id}
+                              item={item}
+                              menu={menu}
+                              outletId={outletId}
+                              destination={destination}
+                              connected={connected}
+                              working={setBusy}
+                              done={() => {
+                                setItem('');
+                                notice(item.name + ' request sent');
+                              }}
+                            />
+                            <button type="button" disabled={busy} onClick={() => setItem('')}>
+                              Cancel
+                            </button>
+                          </section>
+                        ) : (
+                          item && (
+                            <ItemEditor
+                              key={item.id}
+                              item={item}
+                              currency={menu.currency}
+                              onClose={() => setItem('')}
+                              onAdd={(line) => {
+                                setLines((previous) => [...previous, line]);
+                                setItem('');
+                                if (!inApp()) {
+                                  setSearch('');
+                                  setPage(0);
+                                }
+                                setError('');
+                              }}
+                            />
+                          )
                         )}
                       </>
                     )}

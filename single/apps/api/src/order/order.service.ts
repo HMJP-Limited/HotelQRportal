@@ -1,4 +1,4 @@
-import { isWindowsPos, posRule } from './pos-menu.js';
+import { posRule } from './pos-menu.js';
 import { hotelService, menuSection } from '../menu/menu.service.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { BrandIdentitySchema } from '@hotelqr/contracts';
@@ -647,6 +647,7 @@ export class OrderService {
         for (const item of data.items ?? []) item.allergens = [];
       order.items = order.items.filter(
         (item) =>
+          !objectRecord(item.menuItemSnapshot).serviceType &&
           !['cancelled', 'voided'].includes(item.status) &&
           (!lockedStation ||
             (objectRecord(item.menuItemSnapshot).kitchenStation ??
@@ -1042,10 +1043,9 @@ export class OrderService {
     const checkoutAcknowledgements = new Set(input.allergenAcknowledgements);
     const orderItems: Prisma.OrderItemCreateWithoutOrderInput[] = [];
 
-    const rule =
-      assisted && (await isWindowsPos(tx, assisted.actor))
-        ? await posRule(tx, cart.outlet.propertyId, cart.outletId)
-        : null;
+    const rule = assisted
+      ? await posRule(tx, cart.outlet.propertyId, cart.outletId, assisted.actor)
+      : null;
     for (const cartItem of cart.items) {
       const menuItem = await tx.outletMenuItem.findFirst({
         where: { id: cartItem.outletMenuItemId, outletId: cart.outletId },
@@ -1124,6 +1124,12 @@ export class OrderService {
         cart.outlet.property.timeZone,
         fulfilmentAt,
       );
+      if (hotelService(menuItem.menuItem.sourceData) && sellingPrice <= 0)
+        this.cartConflict(
+          'ITEM_UNAVAILABLE',
+          'Send complimentary services as a request',
+          cartItem.id,
+        );
       const currentPrice = this.pricing.computeLinePrice(
         sellingPrice,
         cartItem.quantity,
@@ -1146,6 +1152,11 @@ export class OrderService {
         menuItemSnapshot: {
           discountMinor: Math.max(0, menuItem.priceMinor - sellingPrice) * cartItem.quantity,
           kitchenStation: menuItem.kitchenStation,
+          serviceType: hotelService(menuItem.menuItem.sourceData) ?? null,
+          menuSection: hotelService(menuItem.menuItem.sourceData)
+            ? 'services'
+            : menuSection(menuItem.menuItem),
+
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
           imageUrl: menuItem.menuItem.imageUrl,
           allergenTags:

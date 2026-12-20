@@ -40,7 +40,7 @@ export function ServiceForm({
             Date.parse(date) > Date.now() + 90 * 86400000)
         )
           return report('Choose a time between 15 minutes and 90 days from now.');
-        if (item.serviceType !== 'towels' && details.trim().length < 3)
+        if (['concierge', 'spa'].includes(item.serviceType ?? '') && details.trim().length < 3)
           return report('Enter at least 3 characters.');
         sending.current = true;
         working(true);
@@ -53,10 +53,15 @@ export function ServiceForm({
               requestId,
               kind,
               location,
-              itemId: item.id,
+              itemId: item.id.startsWith('shortcut-') ? null : item.id,
               request: {
                 type: item.serviceType,
-                details: details.trim() || null,
+                details:
+                  (item.name === 'Maintenance'
+                    ? '[Maintenance] '
+                    : item.name === 'Laundry inquiry'
+                      ? '[Laundry] '
+                      : '') + details.trim() || null,
                 requestedFor: date ? new Date(date).toISOString() : null,
                 quantity: item.serviceType === 'towels' ? quantity : null,
               },
@@ -106,7 +111,7 @@ export function ServiceForm({
       <label>
         {spa ? 'Treatment requested' : 'Request details'}
         <textarea
-          required={item.serviceType !== 'towels'}
+          required={['concierge', 'spa'].includes(item.serviceType ?? '')}
           minLength={3}
           maxLength={1000}
           disabled={busy}

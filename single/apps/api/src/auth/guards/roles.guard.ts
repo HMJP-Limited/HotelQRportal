@@ -96,6 +96,15 @@ export class RolesGuard implements CanActivate {
     const query = request.query ?? {};
     const body = request.body ?? {};
 
+    if (/\/service-requests\/:id/.test(route) && params.id) {
+      const serviceRequest = await this.prisma.serviceRequest.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, outletId: true },
+      });
+      if (!serviceRequest) throw new ForbiddenException('Request unavailable');
+      return serviceRequest;
+    }
+
     // Path resources take precedence over caller-supplied filters.
     if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
       return { propertyId: String(params.id) };
@@ -213,14 +222,6 @@ export class RolesGuard implements CanActivate {
       return managerAction
         ? { propertyId: managerAction.propertyId, outletId: managerAction.order.outletId }
         : null;
-    }
-
-    if (/\/service-requests\/:id/.test(route) && params.id) {
-      const serviceRequest = await this.prisma.serviceRequest.findUnique({
-        where: { id: String(params.id) },
-        select: { propertyId: true, outletId: true },
-      });
-      return serviceRequest;
     }
 
     if (/\/table-merges\/:id/.test(route) && params.id) {

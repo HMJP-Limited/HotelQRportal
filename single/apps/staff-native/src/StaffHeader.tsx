@@ -688,6 +688,7 @@ export function Profile({
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
   const [awake, setAwake] = useState(!!client.read(o, 'awake'));
+  const [background, allowBackground] = useState(!!client.read(o, 'background-prep'));
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
   const [repeat, setRepeat] = useState(client.read(o, 'repeat') === true);
   const [health, setHealth] = useState<Record<string, string>>({});
@@ -792,6 +793,25 @@ export function Profile({
             />
           ))}
         </View>
+        {client.profile?.kiosk &&
+          client.profile.outletId === o.id &&
+          client.profile.routes.some((r) => r.prep && r.silent) && (
+            <>
+              <Setting
+                title="Background preparation"
+                value={background}
+                icon={Printer}
+                toggle={async () => {
+                  client.save(o, 'background-prep', !background);
+                  allowBackground(!background);
+                }}
+              />
+              <Text style={s.small}>
+                Only while signed in on this dedicated till with device lock off. Android may
+                suspend the app. Use a print gateway for unattended service.
+              </Text>
+            </>
+          )}
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>

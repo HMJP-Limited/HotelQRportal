@@ -9,7 +9,16 @@ import './pos-menu-settings.css';
 const names = { food: 'Food menu', drinks: 'Drink menu', services: 'Services' };
 type Section = keyof typeof names;
 type Rule = { order: Section[]; first: Section | 'auto'; hideEmpty: boolean };
-type Config = { revision: number; policy: { hotel: Rule; outlets: Record<string, Rule> } };
+type Channel = 'windows' | 'android' | 'web';
+type Overrides = { hotel?: Rule; outlets: Record<string, Rule> };
+type Config = {
+  revision: number;
+  policy: {
+    hotel: Rule;
+    outlets: Record<string, Rule>;
+    channels?: Partial<Record<Channel, Overrides>>;
+  };
+};
 
 export function PosMenuSettings({
   propertyId,
@@ -23,18 +32,30 @@ export function PosMenuSettings({
     queryKey: ['desktop-menus', propertyId],
     queryFn: () => ownerApi<Config>(path),
   });
+  const [channel, setChannel] = useState<Channel | ''>('');
   const [scope, select] = useState(''),
     [draft, edit] = useState<Config>(),
     [busy, working] = useState(false),
     [message, setMessage] = useState('');
   useSettingsGuard(!!draft, busy);
   const data = draft ?? query.data;
-  const custom = !!data?.policy.outlets[scope];
-  const rule = data?.policy.outlets[scope] ?? data?.policy.hotel;
+  const group = channel ? data?.policy.channels?.[channel] : data?.policy;
+  const custom = !!(scope ? group?.outlets[scope] : group?.hotel);
+  const rule =
+    group?.outlets[scope] ??
+    (channel ? group?.hotel : undefined) ??
+    data?.policy.outlets[scope] ??
+    data?.policy.hotel;
   function update(next?: Rule) {
     if (!data) return;
     const policy = { ...data.policy, outlets: { ...data.policy.outlets } };
-    if (!scope && next) policy.hotel = next;
+    if (channel) {
+      const nextGroup: Overrides = { ...group, outlets: { ...group?.outlets } };
+      if (!scope) nextGroup.hotel = next;
+      else if (next) nextGroup.outlets[scope] = next;
+      else delete nextGroup.outlets[scope];
+      policy.channels = { ...policy.channels, [channel]: nextGroup };
+    } else if (!scope && next) policy.hotel = next;
     else if (next) policy.outlets[scope] = next;
     else delete policy.outlets[scope];
     edit({ ...data, policy });
@@ -57,7 +78,7 @@ export function PosMenuSettings({
       const refreshed = await query.refetch();
       if (refreshed.error) throw refreshed.error;
       edit(undefined);
-      setMessage('Saved. Reopen the order screen on the POS to reload the menus.');
+      setMessage('Saved. Menus refresh within 30 seconds when connected.');
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Unable to save POS menus.');
     } finally {
@@ -67,8 +88,8 @@ export function PosMenuSettings({
   return (
     <PolicyCard
       icon={Monitor}
-      title="Desktop POS menus"
-      description="Choose the menus available for staff orders. Each outlet inherits the hotel settings unless customised."
+      title="Staff ordering menus"
+      description="Choose the menus available for staff orders. Application overrides take priority over shared settings. Within each application an outlet override takes priority over the hotel default."
     >
       {query.isPending ? (
         <p>Loading POS menus…</p>
@@ -76,6 +97,19 @@ export function PosMenuSettings({
         <button onClick={() => void query.refetch()}>Retry loading POS menus</button>
       ) : (
         <div className="pos-menu-policy">
+          <label>
+            Application
+            <select
+              value={channel}
+              disabled={busy}
+              onChange={(e) => setChannel(e.target.value as Channel | '')}
+            >
+              <option value="">All applications</option>
+              <option value="windows">Desktop POS</option>
+              <option value="android">Android</option>
+              <option value="web">Staff web</option>
+            </select>
+          </label>
           <label>
             Apply to
             <select
@@ -90,12 +124,12 @@ export function PosMenuSettings({
               {outlets.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.nameI18n.en ?? Object.values(o.nameI18n)[0]}
-                  {data?.policy.outlets[o.id] ? ' · Custom' : ''}
+                  {group?.outlets[o.id] ? ' · Custom' : ''}
                 </option>
               ))}
             </select>
           </label>
-          {scope && (
+          {(scope || channel) && (
             <label>
               <input
                 type="checkbox"
@@ -103,10 +137,10 @@ export function PosMenuSettings({
                 disabled={busy}
                 onChange={(e) => update(e.target.checked ? rule : undefined)}
               />{' '}
-              Customise this outlet
+              {scope ? 'Customise this outlet' : 'Override shared settings for this application'}
             </label>
           )}
-          <fieldset disabled={busy || (!!scope && !custom)}>
+          <fieldset disabled={busy || (!!(scope || channel) && !custom)}>
             <legend>Menu visibility and order</legend>
             {[
               ...rule.order,
@@ -178,8 +212,9 @@ export function PosMenuSettings({
             </label>
           </fieldset>
           <small>
-            Paid services go into the basket. Complimentary services are sent directly to staff.
-            Disabling a menu also prevents checkout of its items on Windows tills.
+            Paid services go into the basket. Complimentary services are sent directly to staff. A
+            disabled menu also blocks checkout of saved items for that application. Open orders
+            refresh their menus every 30 seconds.
           </small>
           <div className="pos-menu-buttons">
             <button

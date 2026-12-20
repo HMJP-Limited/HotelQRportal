@@ -1,3 +1,6 @@
+import { department } from './pilot25';
+import { systemPrint } from './systemPrint';
+import * as Print from 'expo-print';
 import { nextStops, workSummary } from './pilot23';
 import { AppState } from 'react-native';
 import { formats } from './i18n';
@@ -197,7 +200,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
       )}
       {t.items.map((i: any) => {
         const a = i.menuItemSnapshot || {},
-          station = i.outletMenuItem?.kitchenStation,
+          station = a.serviceType ? 'Routed to Service Centre' : i.outletMenuItem?.kitchenStation,
           unavailable = !!i.outletMenuItem?.availability86s?.length;
         return (
           <View
@@ -227,7 +230,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                   ].join(', ')}
                 </Text>
               )}
-            {kitchen && items && (full || station === 'bar') && (
+            {kitchen && items && !a.serviceType && (full || station === 'bar') && (
               <View style={s.row}>
                 {['accepted', 'preparing'].includes(t.status) &&
                   !['done', 'void'].includes(i.status) && (
@@ -310,12 +313,14 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 }}
               />
             )}
-            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation !== 'bar') && (
-              <StationTicket number={t.number} kind="kot" />
-            )}
-            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation === 'bar') && (
-              <StationTicket number={t.number} kind="bot" />
-            )}
+            {t.items.some(
+              (i: any) =>
+                !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation !== 'bar',
+            ) && <StationTicket number={t.number} kind="kot" />}
+            {t.items.some(
+              (i: any) =>
+                !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation === 'bar',
+            ) && <StationTicket number={t.number} kind="bot" />}
             {['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
             )}
@@ -371,6 +376,7 @@ export function usePreparation(
   o: import('./policy').Outlet,
   online: boolean,
   permitted: boolean,
+  unlockedBackground = false,
 ) {
   const [prep, setPrep] = useState('');
   const enabled =
@@ -388,7 +394,12 @@ export function usePreparation(
       !stopped &&
       !client.paused &&
       !client.closed &&
-      AppState.currentState === 'active' &&
+      Date.now() < client.deadline &&
+      (AppState.currentState === 'active' ||
+        (unlockedBackground &&
+          client.profile?.kiosk === true &&
+          client.profile.outletId === o.id &&
+          client.read(o, 'background-prep') === true)) &&
       !client.read(o, 'print-paused');
     async function poll() {
       if (running || !active()) return;
@@ -432,7 +443,7 @@ export function usePreparation(
       stopped = true;
       clearInterval(timer);
     };
-  }, [enabled, o.id, client]);
+  }, [enabled, o.id, client, unlockedBackground]);
 
   return enabled ? prep : '';
 }
@@ -456,6 +467,11 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const [owner, own] = useState('all');
   const requests = tab === 'requests';
+  const summaryFeed = useFeed(
+    requests ? '/staff/service-requests/summary?outletId=' + o.id : '',
+    60000,
+  );
+  const [team, chooseTeam] = useState('all');
   const [requestFilter, chooseRequest] = useState('all');
   const { data, status } = useFeed(
     requests
@@ -485,6 +501,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     )
     .filter(
       (t: any) =>
+        (!requests || team === 'all' || department(t.type, t.details) === team) &&
         (!requests || requestFilter === 'all' || requestFilter === t.type) &&
         (!requests ||
           owner === 'all' ||
@@ -636,6 +653,43 @@ export function Service({ kitchen }: { kitchen: boolean }) {
             </View>
           )}
           <View style={s.card}>
+            {requests && (
+              <View style={{ gap: 10 }}>
+                <Text style={s.h}>Service Centre</Text>
+                <Text style={s.cap}>
+                  Last 24 hours · Completed / requested · Average completion
+                </Text>
+                {summaryFeed.status}
+                {summaryFeed.data?.map((r: any) => (
+                  <Text key={r.department} style={s.text}>
+                    {r.department} · {r.completed}/{r.total} ·{' '}
+                    {r.minutes == null ? '—' : r.minutes + ' min'}
+                  </Text>
+                ))}
+                <Choice
+                  label="Department"
+                  value={team}
+                  set={chooseTeam}
+                  items={[
+                    'all',
+                    'Housekeeping',
+                    'Maintenance',
+                    'Laundry',
+                    'Reception',
+                    'Service',
+                    'Cashier',
+                    'Spa',
+                  ].map((id) => ({ id, name: id === 'all' ? 'All departments' : id }))}
+                />
+                <Button
+                  small
+                  light
+                  title="Print departmental summary"
+                  disabled={!results.length}
+                  onPress={() => printService(results, team)}
+                />
+              </View>
+            )}
             {requests && (
               <Tabs
                 value={requestFilter}
@@ -851,11 +905,25 @@ export function Service({ kitchen }: { kitchen: boolean }) {
         requests ? (
           <View style={s.card} key={t.id}>
             <Text style={s.h}>
-              {pretty(t.type)} · {t.locationLabel}
+              {department(t.type, t.details)} · {pretty(t.type)} · {t.locationLabel}
             </Text>
             <Text style={s.text}>
               {t.quantity} {t.details} · {t.status}
             </Text>
+            <Text style={s.small}>
+              {t.requestedFor
+                ? new Date(t.requestedFor).toLocaleString(formats())
+                : 'As soon as possible'}{' '}
+              · {Math.max(0, Math.floor((Date.now() - Date.parse(t.createdAt)) / 60000))} min
+              waiting
+            </Text>
+            <Button
+              small
+              light
+              title="Print service ticket"
+              onPress={() => printService([t], department(t.type, t.details))}
+            />
+            <Text style={s.cap}>{deadlineLabel(t, client.operations.delayMinutes)}</Text>
             {(t.status === 'open' ||
               (t.assignedStaffId === client.user.id && t.status === 'claimed')) && (
               <Action
@@ -872,4 +940,55 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       }
     />
   );
+}
+
+async function printService(rows: any[], team: string) {
+  const esc = (v: unknown) =>
+    String(v ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  const html =
+    '<html><meta charset="UTF-8"><body style="font:16px sans-serif"><h2>' +
+    esc(team === 'all' ? 'All departments' : team) +
+    ' · ' +
+    rows.length +
+    '</h2>' +
+    rows
+      .map(
+        (t) =>
+          '<hr/><b>' +
+          esc(department(t.type, t.details)) +
+          ' · ' +
+          esc(t.type) +
+          ' · ' +
+          esc(t.locationLabel) +
+          '</b><p>' +
+          esc(t.quantity) +
+          ' ' +
+          esc(t.details) +
+          '</p>' +
+          esc(t.status) +
+          ' · ' +
+          esc(new Date(t.requestedFor ?? t.createdAt).toLocaleString(formats())) +
+          ' · ' +
+          esc(t.id.slice(0, 8)),
+      )
+      .join('') +
+    '</body></html>';
+  const pdf = await Print.printToFileAsync({ html, width: 595, height: 842 });
+  try {
+    await systemPrint(pdf.uri);
+  } finally {
+    new File(pdf.uri).delete();
+  }
+}
+
+function deadlineLabel(t: any, minutes: number) {
+  const remaining = Math.ceil(
+    (Date.parse(t.requestedFor || t.createdAt) +
+      (t.requestedFor ? 0 : minutes * 60000) -
+      Date.now()) /
+      60000,
+  );
+  return remaining > 0
+    ? 'Due in ' + remaining + ' min'
+    : 'Needs attention · ' + Math.abs(remaining) + ' min overdue';
 }

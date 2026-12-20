@@ -13,7 +13,14 @@ export function accessKey(user: User, o: Outlet) {
 export function cacheKind(user: User, o: Outlet, path: string) {
   const { pages } = scope(user, o);
   const allow = (p: string) => pages.some((v) => v.to === p);
-  if (path === '/staff/assisted-orders/outlets/' + o.id && allow('/assisted-orders')) return 'menu';
+  if (
+    [
+      '/staff/assisted-orders/outlets/' + o.id,
+      '/staff/assisted-orders/outlets/' + o.id + '?posMenus=1',
+    ].includes(path) &&
+    allow('/assisted-orders')
+  )
+    return 'menu';
   if (path === '/staff/outlet/' + o.id + '/ready-queue' && allow('/runner')) return 'delivery';
   if (path === '/staff/outlet/' + o.id + '/kds' && allow('/kds')) return 'kitchen';
   if (path === '/staff/outlets/' + o.id + '/checks' && allow('/assisted-orders/table-checks'))

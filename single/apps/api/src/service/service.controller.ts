@@ -6,6 +6,7 @@ import {
   Param,
   Post,
   Query,
+  ParseUUIDPipe,
   UseGuards,
 } from '@nestjs/common';
 import { CreateServiceRequestSchema } from '@hotelqr/contracts';
@@ -85,10 +86,15 @@ export class StaffServiceRequestController {
 
   @Get()
   @Roles('runner', 'waiter', 'front_desk', 'manager', 'property_admin')
-  list(@Query('outletId') outletId: string, @Query('status') status?: string) {
+  list(@Query('outletId', ParseUUIDPipe) outletId: string, @Query('status') status?: string) {
     return this.serviceCall.list(outletId, status);
   }
 
+  @Get('summary')
+  @Roles('runner', 'waiter', 'front_desk', 'manager', 'property_admin')
+  summary(@Query('outletId', ParseUUIDPipe) outletId: string) {
+    return this.serviceCall.summary(outletId);
+  }
   @Post(':id/claim')
   @Roles('runner', 'waiter', 'front_desk', 'manager')
   claim(@Param('id') id: string, @CurrentUser() user: StaffUserData) {

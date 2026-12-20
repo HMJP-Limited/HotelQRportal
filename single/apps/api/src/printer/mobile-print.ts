@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { androidProfile } from '../auth/terminal.js';
 import { registerOutput, overlapsStation } from './register.js';
 import {
@@ -206,7 +207,10 @@ export class MobilePrintController {
       },
     });
     if (!existing) throw new ForbiddenException();
-    return { id: body.id };
+    return {
+      id: body.id,
+      qr: await QRCode.toDataURL('hotelqr-basket:' + body.id, { width: 256, margin: 4 }),
+    };
   }
 
   @Get('basket')
@@ -396,6 +400,7 @@ export class MobilePrintController {
                   (item.menuItemSnapshot as { kitchenStation?: string } | null)?.kitchenStation ??
                   item.outletMenuItem.kitchenStation;
                 return (
+                  !(item.menuItemSnapshot as { serviceType?: string } | null)?.serviceType &&
                   !['voided', 'cancelled'].includes(item.status) &&
                   (!actor.lockedStation || actor.lockedStation === station) &&
                   (station === 'bar') === (kind === 'bot')

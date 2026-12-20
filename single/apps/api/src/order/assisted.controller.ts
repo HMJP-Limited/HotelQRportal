@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { CreateServiceRequestSchema } from '@hotelqr/contracts';
 import { ServiceCallService } from '../service/service.service.js';
-import { isWindowsPos, posRule, posInitial } from './pos-menu.js';
+import { posRule, posInitial } from './pos-menu.js';
 import { registerOutput } from '../printer/register.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { automatic } from '../printer/profiles.js';
@@ -49,7 +49,7 @@ import { assistedOutletScope, documentScope } from './assisted-scope.js';
 const requestSchema = z
   .object({
     requestId: z.string().uuid(),
-    itemId: z.string().uuid(),
+    itemId: z.string().uuid().nullable(),
     kind: z.enum(['room', 'table']),
     location: z.string().uuid(),
     request: CreateServiceRequestSchema,
@@ -102,8 +102,7 @@ export class AssistedOrderController {
     });
     if (
       !outlet ||
-      !(await isWindowsPos(this.db, actor)) ||
-      !(await posRule(this.db, outlet.propertyId, id)).order.includes('services')
+      !(await posRule(this.db, outlet.propertyId, id, actor)).order.includes('services')
     )
       throw new NotFoundException('Services unavailable');
     const roomId = body.kind === 'room' ? body.location : null,
@@ -118,6 +117,7 @@ export class AssistedOrderController {
         (o) =>
           o.type === body.request.type &&
           o.outletMenuItemId === body.itemId &&
+          (body.itemId !== null || ['bill', 'waiter', 'housekeeping'].includes(o.type)) &&
           o.available &&
           o.priceMinor === 0,
       )
@@ -151,7 +151,10 @@ export class AssistedOrderController {
     });
     if (session.roomId !== roomId || session.tableId !== tableId || session.outletId !== id)
       throw new ConflictException('Destination changed');
-    return this.calls.create(session.id, body.request);
+    const previous = await this.db.serviceRequest.findFirst({ where: { guestSessionId: sid } });
+    if (previous && previous.type !== body.request.type)
+      throw new ConflictException('Request changed');
+    return previous ? this.calls.response(previous) : this.calls.create(session.id, body.request);
   }
   @Get('outlets/:id')
   async context(
@@ -177,10 +180,7 @@ export class AssistedOrderController {
       },
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
-    const rule =
-      desktop === '1' && (await isWindowsPos(this.db, actor))
-        ? await posRule(this.db, outlet.propertyId, id)
-        : null;
+    const rule = await posRule(this.db, outlet.propertyId, id, actor);
     const [menu, tables, rooms, allowed] = await Promise.all([
       this.menu.getOutletMenu(
         {
@@ -193,7 +193,7 @@ export class AssistedOrderController {
         [],
         [],
         true,
-        !!rule,
+        desktop === '1',
       ),
       this.db.table.findMany({
         where: { outletId: id },

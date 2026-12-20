@@ -35,23 +35,37 @@ export const defaults: Routing = {
 export function readRoutes(value: unknown) {
   return value == null ? defaults : Routes.parse(value);
 }
-export function splitTickets<T extends { outletMenuItem: { kitchenStation: string } }>(
-  items: T[],
-  routes: Routing,
-) {
+export function serviceStation(snapshot: unknown) {
+  const kind = (snapshot as { serviceType?: string } | null)?.serviceType;
+  return kind === 'towels'
+    ? 'housekeeping'
+    : kind === 'spa'
+      ? 'spa'
+      : kind === 'concierge'
+        ? 'reception'
+        : undefined;
+}
+export function splitTickets<
+  T extends { menuItemSnapshot?: unknown; outletMenuItem: { kitchenStation: string } },
+>(items: T[], routes: Routing) {
   const groups = new Map<string, T[]>();
   if (routes.enabled)
     for (const item of items) {
-      const station = item.outletMenuItem.kitchenStation;
+      const department = serviceStation(item.menuItemSnapshot);
+      const station = department ?? item.outletMenuItem.kitchenStation;
+      if (department && !routes.stations.some((s) => s.station === department)) continue;
       const target =
         routes.stations.find((s) => s.station === station)?.printer ??
         (station === 'bar' ? routes.bar : null) ??
         routes.kitchen ??
         '';
-      const key = (station === 'bar' ? 'bot' : 'kot') + ':' + target;
+      const key = (department ?? (station === 'bar' ? 'bot' : 'kot')) + ':' + target;
       const row = groups.get(key) ?? [];
       row.push(item);
       groups.set(key, row);
     }
-  return Array.from(groups, ([key, lines]) => ({ printer: key.slice(4), lines }));
+  return Array.from(groups, ([key, lines]) => ({
+    printer: key.slice(key.indexOf(':') + 1),
+    lines,
+  }));
 }

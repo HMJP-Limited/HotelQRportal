@@ -1198,6 +1198,7 @@ model OrderReview {
 }
 
 model ServiceRequest {
+  paidItemId      String?   @unique(map: "service_paid_line") @ignore
   id              String    @id @default(uuid())
   propertyId      String
   outletId        String

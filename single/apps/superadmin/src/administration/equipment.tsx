@@ -157,11 +157,17 @@ function RouteEditor({
             />{' '}
             Open counter drawer after confirmed cash collection
           </label>
+          <p>
+            Route paid services to a dedicated gateway printer using the exact station code{' '}
+            <code>housekeeping</code> for towels, <code>spa</code> for spa bookings or{' '}
+            <code>reception</code> for concierge. Leave these unassigned for queue-only fulfilment.
+            Service items never fall back to the kitchen printer.
+          </p>
           {r.stations.map((row, i) => (
             <div className="equipment-fields" key={i}>
               {(['station', 'printer'] as const).map((field) => (
                 <label className="studio-field" key={field}>
-                  {field === 'station' ? 'Preparation station code' : 'Printer name'}
+                  {field === 'station' ? 'Station or department code' : 'Printer name'}
                   <input
                     required
                     maxLength={64}

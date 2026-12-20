@@ -1,3 +1,4 @@
+import { team } from './departments.js';
 import { ArrowUpRight, Check, Clock3, MapPin, ShieldAlert, Truck, UserRound } from 'lucide-react';
 import {
   destination,
@@ -172,7 +173,9 @@ export function GuestRequestCard({
       aria-label={`Request ${request.locationLabel} ${requestLabels[request.type]}`}
     >
       <header>
-        <h3>{requestLabels[request.type]}</h3>
+        <h3>
+          {team(request.type, request.details)} · {requestLabels[request.type]}
+        </h3>
         <span className="runner-stage">
           {request.status === 'open' ? 'Open' : mine ? 'Assigned to you' : 'Assigned to a teammate'}
         </span>

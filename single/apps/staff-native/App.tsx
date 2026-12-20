@@ -325,6 +325,7 @@ function Portal({ client: c }: { client: Client }) {
     chosen,
     online && !!o && !locked,
     access.pages.some((p) => p.to === '/kds'),
+    !lock,
   );
   const alerts = useAlerts(c, chosen, online && !!o && !locked, tick, () =>
     path === '/' && !modal && !basket.count && !dirty.current && !locked
@@ -492,7 +493,7 @@ function Portal({ client: c }: { client: Client }) {
     });
     const stop = c.realtime(o, () => inc((v) => v + 1));
     if (access.pages.some((p) => p.to === '/assisted-orders'))
-      void c.api(orders + '/outlets/' + o.id).catch(() => {});
+      void c.api(orders + '/outlets/' + o.id + '?posMenus=1').catch(() => {});
     return () => {
       clearInterval(timer);
       active = false;

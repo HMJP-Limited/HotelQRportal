@@ -149,11 +149,29 @@ export class ServiceCallService {
     }
   }
 
+  async summary(outletId: string) {
+    return this.prisma.$queryRaw<
+      Array<{ department: string; total: number; completed: number; minutes: number | null }>
+    >`
+   SELECT CASE
+     WHEN type='housekeeping' AND details LIKE '[Maintenance]%' THEN 'Maintenance'
+     WHEN type='housekeeping' AND details LIKE '[Laundry]%' THEN 'Laundry'
+     WHEN type IN ('housekeeping','towels') THEN 'Housekeeping'
+     WHEN type='bill' THEN 'Cashier' WHEN type='spa' THEN 'Spa' WHEN type='concierge' THEN 'Reception' ELSE 'Service' END department,
+     count(*)::int total, (count(*) filter(where status='completed'))::int completed,
+     round(avg(extract(epoch FROM "completedAt"-"createdAt"))/60)::int minutes
+     FROM service_requests WHERE "outletId"=${outletId} AND "createdAt">=now()-interval '24 hours'
+     AND status IN ('open','claimed','completed') GROUP BY 1 ORDER BY 1`;
+  }
   async list(outletId: string, status?: string) {
     const statuses = status ? [status] : ['open', 'claimed'];
     if (statuses.some((value) => !['open', 'claimed', 'completed'].includes(value))) {
       throw new ConflictException('Unsupported service request status');
     }
+    await this.prisma.$executeRaw`UPDATE service_requests r SET status='open',"updatedAt"=now()
+      FROM order_items i JOIN orders o ON i."orderId"=o.id
+      WHERE r."paidItemId"=i.id AND r."outletId"=${outletId} AND r.status='scheduled'
+      AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery','delivered','collected') AND o."releaseAt"<=now()`;
     const requests = await this.prisma.serviceRequest.findMany({
       where: { outletId, status: { in: statuses } },
       orderBy: { createdAt: 'asc' },
@@ -205,7 +223,7 @@ export class ServiceCallService {
     this.gateway.server.to(`runner:${request.outletId}`).emit(event, payload);
   }
 
-  private response(request: {
+  response(request: {
     id: string;
     outletId: string;
     type: string;

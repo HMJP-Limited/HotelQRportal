@@ -782,9 +782,11 @@ export function KitchenPage() {
                                 prompt={setPrompt}
                                 print={async () => {
                                   const kinds = new Set(
-                                    items.map((i) =>
-                                      i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
-                                    ),
+                                    items
+                                      .filter((i) => !i.menuItemSnapshot.serviceType)
+                                      .map((i) =>
+                                        i.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
+                                      ),
                                   );
                                   for (const kind of kinds)
                                     try {

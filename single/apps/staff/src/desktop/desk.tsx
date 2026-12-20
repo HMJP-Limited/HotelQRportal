@@ -1,3 +1,4 @@
+import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
 import { menuLabels, sectionOf, menuView, type Section } from './menus.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -749,6 +750,19 @@ export function Desk(p: Props) {
       {panel === 'saved' && (
         <Modal title="Saved orders" close={() => show('')}>
           <div className="pos-saved">
+            {p.connected && p.outletId && !locked && (
+              <Handoff
+                key={p.user + p.outletId}
+                user={p.user}
+                outlet={p.outletId}
+                lines={lines}
+                receive={(v) => {
+                  p.setLines(v);
+                  p.setDestination('');
+                  reset();
+                }}
+              />
+            )}
             {!held.length && !p.extraCount && <p>No saved orders on this till.</p>}
             {held.map((k) => {
               const b = JSON.parse(vault.getItem(k) ?? 'null') as Basket | null;

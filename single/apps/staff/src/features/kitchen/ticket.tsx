@@ -122,7 +122,11 @@ export function KitchenTicket({
               <span className="kitchen-quantity">{item.quantity}×</span>
               <div>
                 <strong>{item.menuItemSnapshot.name ?? 'Item'}</strong>
-                <small>{stationName(item.outletMenuItem.kitchenStation)}</small>
+                <small>
+                  {item.menuItemSnapshot.serviceType
+                    ? 'Routed to Service Centre'
+                    : stationName(item.outletMenuItem.kitchenStation)}
+                </small>
               </div>
               <span className={`kitchen-item-status is-${item.status}`}>
                 {item.status === 'done' ? <Check aria-hidden="true" /> : null}
@@ -150,7 +154,7 @@ export function KitchenTicket({
               </p>
             )}
             <div className="kitchen-item-actions">
-              {canPrepare && ticket.status !== 'placed' && (
+              {canPrepare && !item.menuItemSnapshot.serviceType && ticket.status !== 'placed' && (
                 <>
                   <button
                     className="kitchen-button"
@@ -330,6 +334,7 @@ export function KitchenTicket({
         )}
         <button
           className="kitchen-button kitchen-print-button"
+          disabled={items.every((i) => i.menuItemSnapshot.serviceType)}
           onClick={print}
           aria-label={`Print ticket ${ticket.number}`}
         >

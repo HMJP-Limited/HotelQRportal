@@ -14,7 +14,7 @@ const topics = [
   [
     '/assisted-orders',
     'Taking an order',
-    'Choose Order and confirm the outlet. Select a room, table or pickup. Review options, allergies and quantities, then confirm the guest and payment method. Check order history before repeating an interrupted order.',
+    'Choose Order and confirm the outlet. Swipe the menu tabs to switch between Food, Drinks and Services. Complimentary requests go directly to the team. For shared baskets, scan the handover code with Scan SKU. Select a room, table or pickup. Review options, allergies and quantities, then confirm the guest and payment method. Check order history before repeating an interrupted order.',
   ],
   [
     '/assisted-orders',
@@ -110,6 +110,7 @@ const menu = [
   ['Grilled fish', 650000],
   ['Malt drink', 150000],
   ['Water', 50000],
+  ['Fresh towels · Housekeeping', 100000],
 ] as const;
 const fmt = (n: number) => money(n, 'NGN');
 export function Practice() {
@@ -125,6 +126,16 @@ function Training({ close }: { close: () => void }) {
   const [drill, challenge] = useState(0),
     [result, answer] = useState('');
   const drills = [
+    [
+      'A bill includes food, a drink and towels.',
+      'Send towels to Housekeeping and separate the food and bar tickets',
+      'Send all three lines to the kitchen',
+    ],
+    [
+      'The service is complimentary.',
+      'Send the request to the selected room or table',
+      'Add a cash payment',
+    ],
     [
       'A managed update is due while a receipt is missing.',
       'Postpone maintenance and check print history',

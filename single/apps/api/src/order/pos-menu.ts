@@ -36,8 +36,22 @@ export const menuRule = z
       new Set(v.order).size === v.order.length && (v.first === 'auto' || v.order.includes(v.first)),
     'Choose distinct menus and an enabled starting menu',
   );
+const overrides = z
+  .object({ hotel: menuRule.optional(), outlets: z.record(z.string().uuid(), menuRule) })
+  .strict();
 const config = z
-  .object({ hotel: menuRule, outlets: z.record(z.string().uuid(), menuRule) })
+  .object({
+    hotel: menuRule,
+    outlets: z.record(z.string().uuid(), menuRule),
+    channels: z
+      .object({
+        windows: overrides.optional(),
+        android: overrides.optional(),
+        web: overrides.optional(),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
 const writeSchema = z.object({ revision: z.number().int().nonnegative(), policy: config }).strict();
 async function read(db: Prisma.TransactionClient, p: string): Promise<z.infer<typeof writeSchema>> {
@@ -54,9 +68,22 @@ async function read(db: Prisma.TransactionClient, p: string): Promise<z.infer<ty
         },
       };
 }
-export async function posRule(db: Prisma.TransactionClient, p: string, id: string) {
+export function resolveMenus(
+  policy: z.infer<typeof config>,
+  id: string,
+  channel: 'windows' | 'android' | 'web',
+) {
+  const specific = policy.channels?.[channel];
+  return specific?.outlets[id] ?? specific?.hotel ?? policy.outlets[id] ?? policy.hotel;
+}
+export async function posRule(
+  db: Prisma.TransactionClient,
+  p: string,
+  id: string,
+  actor: StaffUserData,
+) {
   const { policy } = await read(db, p);
-  return policy.outlets[id] ?? policy.hotel;
+  return resolveMenus(policy, id, await staffChannel(db, actor));
 }
 export function posInitial(
   rule: z.infer<typeof menuRule>,
@@ -107,7 +134,13 @@ export class PosMenusController {
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to change POS menus.' },
       });
     return this.db.$transaction(async (tx) => {
-      const ids = Object.keys(body.policy.outlets);
+      const ids = [
+        ...new Set(
+          [body.policy, ...Object.values(body.policy.channels ?? {})].flatMap((group) =>
+            Object.keys(group?.outlets ?? {}),
+          ),
+        ),
+      ];
       if (
         ids.length &&
         (await tx.outlet.count({ where: { id: { in: ids }, propertyId: p } })) !== ids.length
@@ -138,12 +171,15 @@ export class PosMenusController {
 }
 
 // Use the authenticated session to enforce the outlet policy even for a
-// restored draft. Browser and mobile checkouts retain their own menus.
-export async function isWindowsPos(db: Prisma.TransactionClient, actor: StaffUserData) {
-  if (!actor.familyId) return false;
+// restored draft. Never trust a channel supplied by a client.
+export async function staffChannel(db: Prisma.TransactionClient, actor: StaffUserData) {
+  if (!actor.familyId) return 'web';
   const session = await db.staffRefreshSession.findUnique({
     where: { id: actor.familyId },
     select: { mobilePlatform: true, mobileDeviceId: true },
   });
-  return session?.mobilePlatform === 'windows' && !!session.mobileDeviceId;
+  return session?.mobileDeviceId &&
+    (session.mobilePlatform === 'windows' || session.mobilePlatform === 'android')
+    ? session.mobilePlatform
+    : 'web';
 }

@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+import { defaults, splitTickets } from './routes.js';
+import { renderEscPosTicket } from './printer.service.js';
+
+it('never sends paid services to KOT or BOT and requires an explicit departmental route', () => {
+  const items = ['food', 'bar', 'towels', 'concierge', 'spa'].map((kind, i) => ({
+    outletMenuItem: { kitchenStation: i === 1 ? 'bar' : 'hot' },
+    menuItemSnapshot: { serviceType: i >= 2 ? kind : null },
+  }));
+  const routes = { ...defaults, kitchen: 'chef', bar: 'drinks' };
+  expect(splitTickets(items, routes).map((t) => t.lines)).toEqual([[items[0]], [items[1]]]);
+  const stations = ['housekeeping', 'reception', 'spa'].map((station) => ({
+    station,
+    printer: station + '-01',
+  }));
+  expect(splitTickets(items, { ...routes, stations }).map((g) => g.printer)).toEqual([
+    'chef',
+    'drinks',
+    'housekeeping-01',
+    'reception-01',
+    'spa-01',
+  ]);
+  const paper = renderEscPosTicket({
+    department: 'housekeeping',
+    number: '1',
+    destination: 'Room 20',
+    outletName: 'Rooms',
+    placedAt: new Date(),
+    notes: null,
+    items: [{ name: 'Fresh towels', quantity: 2, allergens: [], modifiers: [], notes: null }],
+  }).toString();
+  expect(paper).toContain('HOUSEKEEPING SERVICE TICKET');
+  expect(paper).not.toContain('KITCHEN ORDER');
+});
