@@ -1,11 +1,15 @@
-import { getDocument, GlobalWorkerOptions } from './pdf.mjs';
+import { PDFWorker, getDocument, GlobalWorkerOptions } from './pdf.mjs';
 GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.mjs', location.href).href;
+
+// Start the parser while the blank window is idle. The window is discarded after one job.
+const parser = new PDFWorker();
+const warmed = parser.promise.then(() => parser, () => undefined);
 
 // Keep PDF parsing in the isolated print window. Embed the page content into
 // a clean document for export, without actions, attachments or links.
 window.renderReceipt = async (base64, reprint, save) => {
   const bytes = Uint8Array.fromBase64(base64);
-  const pdf = await getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+  const pdf = await getDocument({ worker: await warmed, data: bytes.slice(), isEvalSupported: false }).promise;
   if (pdf.numPages > 30) throw Error('Receipt too long');
   let pixels = 0,
     width = 0,
@@ -51,7 +55,7 @@ window.renderReceipt = async (base64, reprint, save) => {
     if (save) return output.toBase64();
   }
   const doc =
-    reprint ? await getDocument({ data: output, isEvalSupported: false }).promise : pdf;
+    reprint ? await getDocument({ worker: await warmed, data: output, isEvalSupported: false }).promise : pdf;
   for (let i = 1; i <= doc.numPages; i++) {
     const page = await doc.getPage(i);
     // Original roll prints need only the top clearance, not another PDF and parser.

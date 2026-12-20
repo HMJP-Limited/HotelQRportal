@@ -105,6 +105,33 @@ function submitJob(contents, options) {
     }
   });
 }
+// Prepare only a blank sandbox. No receipt, operator or job record survives a print.
+let standby, queueLookup;
+function prepareRenderer() {
+  const job = new BrowserWindow({
+    show: false,
+    webPreferences: { ...secure, partition: 'receipt', backgroundThrottling: false },
+  });
+  const ready = job.loadFile(path.join(__dirname, 'print.html')).then(
+    () => true,
+    () => false,
+  );
+  return { job, ready };
+}
+function printers() {
+  if (!queueLookup || queueLookup.expires < Date.now()) {
+    const result = win.webContents.getPrintersAsync().catch(() => []);
+    queueLookup = { expires: Date.now() + 60000, result };
+  }
+  return queueLookup.result;
+}
+function preparePrint() {
+  if (practice || !win || win.isDestroyed() || printing || standby) return;
+  try {
+    standby = prepareRenderer();
+    void printers();
+  } catch { /* A failed warm-up must never interrupt the till. */ }
+}
 async function print(bytes, ref, outlet, operator, eventId, timeZone) {
   if (
     eventId !== undefined &&
@@ -155,16 +182,11 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
       if (!decision.response) return 'Reprint cancelled.';
       reason = reasons[decision.response - 1];
     }
-    // The short-lived renderer must run at full speed even though it never becomes visible.
-    job = new BrowserWindow({
-      show: false,
-      webPreferences: { ...secure, partition: 'receipt', backgroundThrottling: false },
-    });
-    printWindow = job;
-    const [queues] = await Promise.all([
-      win.webContents.getPrintersAsync(),
-      job.loadFile(path.join(__dirname, 'print.html')),
-    ]);
+    const prepared = standby && !standby.job.isDestroyed() ? standby : prepareRenderer();
+    standby = undefined;
+    printWindow = job = prepared.job;
+    const [queues, loaded] = await Promise.all([printers(), prepared.ready]);
+    if (!loaded || job.isDestroyed()) throw Error('Print window unavailable. Retry printing.');
     const { printer, xp80, save } = receiptQueue(access.printer(), queues, !!eventKey);
     const at = Date.now();
     const stamp = previous ? reprintStamp(timeZone, at) : null;
@@ -219,6 +241,9 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     printWindow = undefined;
     job?.destroy();
     printing = false;
+    queueLookup = undefined;
+    setTimeout(preparePrint, 250);
+
   }
 }
 async function start() {
@@ -680,9 +705,14 @@ async function start() {
       return null;
     }
   });
+  win.once('closed', () => {
+    standby?.job.destroy();
+    standby = queueLookup = undefined;
+  });
   win.once('ready-to-show', () => {
     win.maximize();
     win.show();
+    setTimeout(preparePrint, 1500);
   });
   await win.loadURL(origin + '/login');
 }

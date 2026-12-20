@@ -1,3 +1,4 @@
+import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { pos } from '../../desktop/bridge.js';
 import { Landmark } from 'lucide-react';
 import { PrintOrder, useEquipment, automaticReceipt } from '../assisted-orders/print-order.js';
@@ -131,6 +132,16 @@ export function ManualPayments({
             {bill.number} · {checkoutLabels[bill.method]}
           </h3>
           <p>Outstanding {money(bill)}</p>
+          <EditUnpaid
+            outletId={outletId}
+            reference={bill.id}
+            disabled={busy}
+            onSaved={() => {
+              select(null);
+              notify('Order updated. Review the new balance before collecting payment.');
+              void bills.refetch();
+            }}
+          />
           {bill.method === 'manual_pos' && devices.data?.terminal && (
             <button
               type="button"

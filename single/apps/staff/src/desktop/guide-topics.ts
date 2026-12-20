@@ -201,7 +201,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         title: 'My orders',
         icon: History,
         key: 'F7',
-        keywords: 'past today reprint history all dates',
+        keywords: 'past today reprint history all dates edit unpaid add remove',
         steps: [
           [
             'Find a sale',
@@ -210,6 +210,14 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           [
             'Check the details',
             'Search for the order number. Select the matching order and confirm the outlet, destination and amount due.',
+          ],
+          [
+            'Correct an unpaid order',
+            'Select Edit order. Add menu items or remove unprepared items, give a reason and review the new total. Save changes and tell the service unit. Print the revised bill if needed.',
+          ],
+          [
+            'Give out the checks',
+            'The first Guest Check prints two copies. Give one to the guest and the other to the service unit. Reprints produce one marked copy.',
           ],
           cashier
             ? [

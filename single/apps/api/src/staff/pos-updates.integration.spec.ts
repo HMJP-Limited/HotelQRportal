@@ -31,8 +31,8 @@ it.runIf(process.env.POS_FIXTURE)(
       client.check('Device ' + token, { version: v, status, job });
     const action = (body: unknown) => admin.change(actor, p, 'valid', body);
     const suffix = process.env.POS_LEGACY === '1' ? '-legacy' : '';
-    const a = '1.0.0-rc.34' + suffix,
-      b = '1.0.0-rc.35' + suffix;
+    const a = '1.0.0-rc.35' + suffix,
+      b = '1.0.0-rc.36' + suffix;
     try {
       await db.property.create({ data: { id: p, name: 'POS test ' + p } });
       await db.outlet.create({

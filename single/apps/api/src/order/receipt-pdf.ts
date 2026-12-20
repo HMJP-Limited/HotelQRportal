@@ -253,15 +253,33 @@ export async function buildReceiptPdf(
   propertyName: string,
   context: ReceiptPrintContext = {},
 ) {
+  // Dynamic PDF subsetting can lose glyphs on thermal drivers. Embed a complete
+  // prebuilt Latin font and restart with the full typeface for any other script.
+  try {
+    return await renderReceipt(receipt, propertyName, context, 'compact');
+  } catch (error) {
+    if (!(error instanceof NeedsFullFont)) throw error;
+    return renderReceipt(receipt, propertyName, context, 'inter');
+  }
+}
+
+class NeedsFullFont extends Error {}
+
+async function renderReceipt(
+  receipt: PlaceOrderResponse,
+  propertyName: string,
+  context: ReceiptPrintContext,
+  family: 'compact' | 'inter',
+) {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   const [regular, bold] = await Promise.all([
     document.embedFont(
-      await readFile(new URL('../../assets/receipt/inter-400.ttf', import.meta.url)),
+      await readFile(new URL(`../../assets/receipt/${family}-400.ttf`, import.meta.url)),
       { subset: false },
     ),
     document.embedFont(
-      await readFile(new URL('../../assets/receipt/inter-500.ttf', import.meta.url)),
+      await readFile(new URL(`../../assets/receipt/${family}-500.ttf`, import.meta.url)),
       { subset: false },
     ),
   ]);
@@ -269,7 +287,11 @@ export async function buildReceiptPdf(
   const clean = (value: string) =>
     Array.from(value.normalize('NFC'))
       .filter((c) => c >= ' ' || c === '\n')
-      .map((c) => (c === '\n' || charset.has(c.codePointAt(0)!) ? c : '?'))
+      .map((c) => {
+        if (c === '\n' || charset.has(c.codePointAt(0)!)) return c;
+        if (family === 'compact') throw new NeedsFullFont();
+        return '?';
+      })
       .join('');
   const kind = context.kind ?? (context.guestBill ? 'check' : 'sales');
   const ticket = kind === 'kot' || kind === 'bot',

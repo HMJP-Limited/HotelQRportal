@@ -1,0 +1,134 @@
+dialog.unpaid-edit {
+  width: min(880px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid #d3ded8;
+  border-radius: 16px;
+  background: #fffdf8;
+  color: #143328;
+  font: 15px/1.4 system-ui;
+  box-shadow: 0 24px 80px #10291e33;
+}
+.unpaid-edit::backdrop {
+  background: #071f20a6;
+}
+.unpaid-edit :is(header, footer, .edit-line, .edit-search, .edit-product) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.unpaid-edit :is(header, footer) {
+  padding: 12px 18px;
+  background: #f2f5ee;
+  flex-wrap: wrap;
+}
+.unpaid-edit :is(h2, h3, p) {
+  margin: 0;
+  font-size: 18px;
+}
+.unpaid-edit p {
+  font-size: 14px;
+  margin-top: 14px;
+  overflow-wrap: anywhere;
+}
+.unpaid-edit [role='alert'] {
+  color: #952a0d;
+  margin: 0;
+  width: 100%;
+}
+.unpaid-edit small {
+  display: block;
+  color: #4e655b;
+  font-size: 13px;
+}
+.unpaid-edit button,
+.unpaid-edit input {
+  font: inherit;
+  color: inherit;
+  min-height: 40px;
+  min-width: 38px;
+  border: 1px solid #cdd8d0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: white;
+  cursor: pointer;
+}
+.unpaid-edit button:hover {
+  background: #e0ede5;
+}
+.unpaid-edit button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.unpaid-edit button.edit-primary {
+  background: #18583e;
+  color: white;
+  font-weight: 600;
+  padding-inline: 18px;
+}
+.unpaid-edit .edit-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  height: min(54dvh, 460px);
+}
+.unpaid-edit section {
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+  overscroll-behavior: contain;
+}
+.unpaid-edit section + section {
+  border-left: 1px solid #d9e0d8;
+}
+.unpaid-edit .edit-line {
+  padding: 10px 0;
+  border-bottom: 1px solid #d9e0d8;
+}
+.unpaid-edit .edit-line div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.unpaid-edit .edit-product {
+  width: 100%;
+  margin: 6px 0;
+  text-align: left;
+}
+.unpaid-edit .edit-search {
+  margin: 10px 0;
+}
+.unpaid-edit footer label,
+.unpaid-edit input {
+  flex: 1;
+  min-width: 0;
+}
+.unpaid-edit footer label {
+  font-size: 13px;
+}
+.unpaid-edit footer input {
+  display: block;
+  width: 100%;
+  font-size: 15px;
+}
+.unpaid-edit .assisted-editor {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.unpaid-edit .assisted-editor textarea {
+  display: block;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .unpaid-edit .edit-panes {
+    display: block;
+    overflow: auto;
+  }
+  .unpaid-edit section {
+    max-height: 42dvh;
+  }
+  .unpaid-edit footer label {
+    flex-basis: 100%;
+  }
+}
