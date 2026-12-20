@@ -1209,6 +1209,12 @@ input {
   padding: 0;
 }
 
+:is(.menu-card, .product-gallery)[data-menu-section='drinks']
+  .guest-image
+  img[src*='/api/v1/catalog/images/'] {
+  padding-top: 8px;
+}
+
 @font-face {
   font-family: 'Brand Inter';
   src: url('/brand-fonts/inter-400.ttf') format('truetype');
