@@ -85,6 +85,36 @@ class QueueWorker:JobService(){
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
+  private var customer:android.app.Presentation?=null
+  private var customerText:android.widget.TextView?=null
+  private var customerTotal:android.widget.TextView?=null
+  private fun dismissCustomer(){
+    runCatching{customer?.dismiss()}
+    customer=null;customerText=null;customerTotal=null
+  }
+  @ReactMethod fun hideDisplay(){UiThreadUtil.runOnUiThread{dismissCustomer()}}
+  @ReactMethod fun customerDisplay(lines:String,total:String,promise:Promise){
+    UiThreadUtil.runOnUiThread {
+      try{
+        val activity=ctx.currentActivity?:throw IllegalStateException()
+        val screen=(activity.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()?:throw IllegalStateException()
+        if(customer?.isShowing!=true || customer?.display?.displayId!=screen.displayId){
+          dismissCustomer()
+          val dialog=android.app.Presentation(activity,screen)
+          val c=dialog.context
+          val box=android.widget.LinearLayout(c).apply{orientation=android.widget.LinearLayout.VERTICAL;setPadding(44,36,44,36);setBackgroundColor(0xff123b34.toInt())}
+          val text=android.widget.TextView(c).apply{setTextColor(0xffffffff.toInt());textSize=24f;setLineSpacing(10f,1f)}
+          val scroll=android.widget.ScrollView(c).apply{addView(text)}
+          val amount=android.widget.TextView(c).apply{setTextColor(0xfff7da92.toInt());textSize=42f;gravity=android.view.Gravity.END}
+          box.addView(scroll,android.widget.LinearLayout.LayoutParams(-1,0,1f));box.addView(amount)
+          dialog.setContentView(box);dialog.show()
+          customer=dialog;customerText=text;customerTotal=amount
+        }
+        customerText?.text=lines;customerTotal?.text=total
+        promise.resolve(true)
+      }catch(e:Exception){dismissCustomer();promise.resolve(false)}
+    }
+  }
   @ReactMethod fun queueWake(needed:Boolean){
     UiThreadUtil.runOnUiThread{
       val scheduler=ctx.getSystemService(JobScheduler::class.java)?:return@runOnUiThread
@@ -341,6 +371,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private var listener:android.view.View.OnUnhandledKeyEventListener?=null
   @ReactMethod fun workstation(enabled:Boolean, awake:Boolean) {UiThreadUtil.runOnUiThread {
     val window=ctx.currentActivity?.window ?: return@runOnUiThread
+    if(!enabled)dismissCustomer()
     if(awake && enabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if(Build.VERSION.SDK_INT>=28){

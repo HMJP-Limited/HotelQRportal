@@ -947,7 +947,9 @@ export function AssistedOrders() {
                 (r.role === 'group_admin' && !r.outletId) ||
                 (r.propertyId === outlet.propertyId &&
                   (!r.outletId || r.outletId === outlet.id) &&
-                  ['property_admin', 'manager', 'front_desk', 'waiter'].includes(r.role)),
+                  ['property_admin', 'manager', 'front_desk', 'waiter', 'cashier'].includes(
+                    r.role,
+                  )),
             ) && <OrderServices key={outlet.id} user={user.id} outlet={outlet.id} />}
           {!pos && !inApp() && view === 'order' && !receipt && !pending && (
             <button className="ops-button" onClick={() => showCounter(true)}>

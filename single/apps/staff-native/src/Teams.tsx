@@ -1,3 +1,4 @@
+import { availableOperators, canDispatch, printDisposition } from './pilot27';
 import { Calibration } from './PrintCentre';
 import React, { useEffect, useState } from 'react';
 import { AppState, NativeModules, View } from 'react-native';
@@ -5,7 +6,7 @@ import { Button, Choice, s, useWork, useFeed, pretty } from './ui';
 import { Text } from './locale';
 import type { Client } from './client';
 import type { Outlet } from './policy';
-const names = ['maintenance', 'laundry', 'housekeeping', 'service', 'cashier', 'spa', 'reception'];
+
 export function useDepartmentPrinter(
   client: Client,
   o: Outlet,
@@ -21,26 +22,97 @@ export function useDepartmentPrinter(
       !client.closed &&
       (background || AppState.currentState === 'active') &&
       !client.read(o, 'print-paused');
+    const backoff = new Map<string, { until: number; count: number }>();
+    let lastPulse = 0;
     async function poll() {
-      if (busy || !allowed() || !names.some((t) => client.read(o, 'auto-dept-' + t))) return;
+      if (busy || !allowed()) return;
       busy = true;
       try {
+        const path = '/staff/outlets/' + o.id + '/departments';
+        const { teams } = await client.api(path);
+        for (const team of teams) {
+          if (!allowed()) return;
+          const route = 'dept-' + team.team;
+          const subscribed = client.read(o, 'auto-' + route);
+          if (subscribed && !client.read(o, 'watch-' + route))
+            client.save(o, 'watch-' + route, true);
+        }
+        if (Date.now() - lastPulse > 55000) {
+          lastPulse = Date.now();
+          for (const team of teams) {
+            if (!allowed()) return;
+            const route = 'dept-' + team.team;
+            if (!client.read(o, 'watch-' + route)) continue;
+            let state = 'paused';
+            if (client.read(o, 'auto-' + route) && team.automatic) {
+              const device = client.printerKey(o, route);
+              try {
+                const driver = NativeModules.HotelPrinter;
+                state =
+                  (await driver.rollWidth(device)) + 'mm' !== team.paper
+                    ? 'paper'
+                    : (await driver.automaticReady(device))
+                      ? 'ready'
+                      : 'calibrate';
+                if (
+                  state === 'ready' &&
+                  /offline|error|failed|disconnected|unavailable/i.test(
+                    await driver.printerStatus(device),
+                  )
+                )
+                  state = 'inspect';
+              } catch {
+                state = 'inspect';
+              }
+            }
+            await client
+              .api(path + '/pulse', {
+                team: team.team,
+                station: client.profile?.name.slice(0, 80) || 'Android',
+                state,
+              })
+              .catch(() => {});
+          }
+        }
+        if (!teams.some((t: any) => t.automatic && client.read(o, 'auto-dept-' + t.team))) return;
         const rows = await client.api('/staff/service-requests?outletId=' + o.id);
         for (const row of rows) {
           if (!allowed()) break;
           const key = 'auto-dept-' + row.team;
+          const prev = backoff.get(row.team);
           if (
             !client.read(o, key) ||
-            row.printed ||
-            Date.now() - Date.parse(row.createdAt) > 28800000
+            (prev && prev.until > Date.now()) ||
+            !canDispatch(
+              row,
+              teams.find((t: any) => t.team === row.team),
+            )
           )
             continue;
           try {
             await client.print(o, () => client.servicePrint(o, row.team, row.id, true));
-          } catch {
-            client.save(o, key, false);
-            client.event(o, 'alerts', 'Check department printer · ' + pretty(row.team));
-            client.onChange();
+            backoff.delete(row.team);
+          } catch (error) {
+            const action = printDisposition(error);
+            if (action === 'skip') continue;
+            const count = (prev?.count ?? 0) + 1;
+            backoff.set(row.team, {
+              count,
+              until: Date.now() + Math.min(300000, 20000 * 2 ** Math.min(4, count - 1)),
+            });
+            if (action === 'inspect') {
+              client.save(o, key, false);
+              lastPulse = 0;
+            }
+            if (count === 1 || action === 'inspect') {
+              client.event(
+                o,
+                'alerts',
+                (action === 'inspect' ? 'Check department printer · ' : 'Waiting to retry · ') +
+                  pretty(row.team),
+              );
+              client.onChange();
+            }
           }
         }
       } catch {
@@ -197,17 +269,14 @@ export function TeamControls({ group: g, lead, crew }: { group: any; lead: boole
 export function Assignment({ task, directory }: { task: any; directory: any }) {
   const { client, o, refresh } = useWork();
   const [who, set] = useState(task.assignedStaffId || '-');
-  const allowed = directory.teams.find((v: any) => v.team === task.team)?.members;
+
   return (
     <View style={{ gap: 8 }}>
       <Choice
         label="Assigned to"
         value={who}
         set={set}
-        items={[
-          { id: '-', name: 'Unassigned' },
-          ...directory.crew.filter((m: any) => !allowed?.length || allowed.includes(m.id)),
-        ]}
+        items={[{ id: '-', name: 'Unassigned' }, ...availableOperators(directory, task.team)]}
       />
       {who !== (task.assignedStaffId || '-') && (
         <Button

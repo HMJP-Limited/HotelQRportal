@@ -1,3 +1,4 @@
+import { basketTotals } from './pilot27';
 import { sections, sectionOf, menuLabels, requestBody, type Section } from './pilot25';
 import { scanProduct } from './release';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -11,6 +12,8 @@ import { Star, List, Repeat2 } from 'lucide-react-native';
 import { useLanguage } from './locale';
 import React, { useEffect, useState } from 'react';
 import {
+  NativeModules,
+  AppState,
   DeviceEventEmitter,
   ScrollView,
   View,
@@ -357,14 +360,63 @@ export function Order() {
   }, [cart, dirty, client, o.id, dest, method]);
   const count = cart.reduce((n, r) => n + r.entry.quantity, 0);
   const subtotal = cart.reduce((n, l) => n + l.entry.quantity * l.entry.unitPriceMinor, 0);
+  const estimate = basketTotals(menu, dest, cart);
+  const amount = estimate ? money(estimate.total, menu?.currency) : t('Pending');
+  const menuLoaded = !!menu;
+  const [presenting, present] = useState(false);
+  const displayLines = cart
+    .map(
+      (l) =>
+        l.entry.quantity +
+        ' × ' +
+        l.name +
+        '   ' +
+        money(l.entry.quantity * l.entry.unitPriceMinor, menu?.currency),
+    )
+    .join('\n');
+  const feeLabel = dest.startsWith('room/') ? 'Room service charge' : 'Service charge';
+  const breakdown = estimate
+    ? [
+        t('Subtotal') + '  ' + money(subtotal, menu.currency),
+        t('VAT included') + '  ' + money(estimate.ofWhichVat, menu.currency),
+        t(feeLabel) + '  ' + money(estimate.serviceCharge, menu.currency),
+      ].join(' · ')
+    : t('Reconnect to confirm the applicable rate.');
+  useEffect(() => {
+    if (!presenting || !count || receipt) {
+      if (presenting) present(false);
+      return;
+    }
+    let valid = true;
+    NativeModules.HotelPrinter?.customerDisplay?.(displayLines + '\n\n' + breakdown, amount)
+      .then((ok: boolean) => {
+        if (valid && !ok) {
+          present(false);
+          Alert.alert(t('Connect a customer display'));
+        }
+      })
+      .catch(() => {
+        if (valid) present(false);
+      });
+    const timeout = setTimeout(() => present(false), 90000);
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') present(false);
+    });
+    return () => {
+      valid = false;
+      clearTimeout(timeout);
+      sub.remove();
+      NativeModules.HotelPrinter?.hideDisplay?.();
+    };
+  }, [presenting, displayLines, amount, breakdown, count, receipt]);
   useEffect(() => {
     setBasket({
       count,
-      amount: money(subtotal, menu?.currency),
-      open: count && menu && !attempt ? () => review(true) : undefined,
+      amount,
+      open: count && menuLoaded && !attempt ? () => review(true) : undefined,
     });
     return () => setBasket({ count: 0, amount: '' });
-  }, [count, subtotal, menu?.currency, attempt, setBasket]);
+  }, [count, amount, menuLoaded, attempt, setBasket]);
   if (receipt)
     return (
       <Page>
@@ -1544,6 +1596,8 @@ export function Order() {
                             borderRadius: 6,
                           }}
                           resizeMode="contain"
+                          resizeMethod="resize"
+                          fadeDuration={90}
                           source={{ uri: photo(r) }}
                         />
                       ) : (
@@ -1649,6 +1703,8 @@ export function Order() {
                           width: '100%',
                           backgroundColor: menuBackground ?? cream,
                         }}
+                        resizeMethod="resize"
+                        fadeDuration={90}
                         source={{ uri: photo(r) }}
                       />
                     ) : (
@@ -1764,8 +1820,9 @@ export function Order() {
                 </View>
               ))}
             </ScrollView>
-            <Text style={s.cap}>Subtotal</Text>
-            <Text style={s.title}>{money(subtotal, currency)}</Text>
+            <Text style={s.small}>{breakdown}</Text>
+            <Text style={s.cap}>Total due</Text>
+            <Text style={s.title}>{amount}</Text>
             <Button
               title="Review order"
               disabled={!count || unresolved || busy}
@@ -1855,9 +1912,23 @@ export function Order() {
           {selected === 'room_charge' && (
             <Field label="Registered guest name" value={guest} onChangeText={who} />
           )}
+          <Text style={s.small}>{breakdown}</Text>
+          <Text style={s.h}>
+            {t('Total due')} · {amount}
+          </Text>
+          {!!NativeModules.HotelPrinter?.customerDisplay && (
+            <Button
+              light
+              small
+              title={presenting ? 'Hide customer display' : 'Show customer display'}
+              onPress={() => present(!presenting)}
+            />
+          )}
           <Button
             title={selected ? 'Review total' : 'No payment available'}
-            disabled={!selected || !label || menu.paused || !o.isAcceptingOrders}
+            disabled={
+              (offline && !estimate) || !selected || !label || menu.paused || !o.isAcceptingOrders
+            }
             onPress={verify}
           />
         </Sheet>

@@ -29,7 +29,7 @@ export function ServiceRequests() {
 
   const [open, toggle] = useState(false);
   const [history, show] = useState<
-    { id: string; type: string; status: string; createdAt: string }[]
+    { id: string; type: string; status: string; receivedAt?: string; createdAt: string }[]
   >([]);
   const [stale, mark] = useState(false);
   useEffect(() => {
@@ -137,6 +137,32 @@ export function ServiceRequests() {
                 })}{' '}
                 ·{' '}
                 {r.status === 'claimed' ? 'Assigned' : r.status === 'open' ? 'Received' : r.status}
+                {r.status === 'completed' &&
+                  (r.receivedAt ? (
+                    ' · Confirmed'
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        try {
+                          await guestClient('service/received', {
+                            method: 'POST',
+                            body: JSON.stringify({ id: r.id }),
+                          });
+                          show((rows) =>
+                            rows.map((x) =>
+                              x.id === r.id ? { ...x, receivedAt: new Date().toISOString() } : x,
+                            ),
+                          );
+                        } catch {
+                          mark(true);
+                        }
+                      }}
+                    >
+                      Confirm received
+                    </button>
+                  ))}
               </p>
             ))}
           </>

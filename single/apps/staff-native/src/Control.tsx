@@ -1,3 +1,4 @@
+import { canRetryRequest } from './pilot27';
 import * as SecureStore from 'expo-secure-store';
 import { Station, station } from './Station';
 import { recoveryHint } from './release';
@@ -261,7 +262,22 @@ export function Control({ close }: { close: () => void }) {
             .map((r) => (
               <View style={s.card} key={r.ref}>
                 <Text style={s.h}>{r.value.label}</Text>
-                <Text style={s.small}>{r.value.problem || 'Waiting for connection'}</Text>
+                <Text style={s.small}>
+                  {r.value.problem || 'Waiting for connection'} ·{' '}
+                  {queueAge(r.value.queuedAt ?? r.created)} · {r.ref.slice(-8)}
+                </Text>
+                {r.value.problem &&
+                  canRetryRequest(
+                    r.value.queuedAt ?? r.created,
+                    r.value.body?.requestId,
+                    r.ref,
+                  ) && (
+                    <Button
+                      title="Retry original request"
+                      disabled={!online}
+                      onPress={() => client.sync(o, r.ref)}
+                    />
+                  )}
                 <Button
                   small
                   light
@@ -747,6 +763,7 @@ export function Control({ close }: { close: () => void }) {
     </Sheet>
   );
 }
+import { PreShift } from './Operations27';
 function Handover() {
   const { client, o, access, online } = useWork();
   const [done, check] = useState<string[]>([]);
@@ -792,6 +809,7 @@ function Handover() {
         />
       </View>
       <Text style={s.h}>{opening ? 'Opening checklist' : 'Handover checklist'}</Text>
+      {opening && <PreShift />}
       {pending > 0 && <Text style={s.small}>Resolve pending work before handover · {pending}</Text>}
       <Text style={s.small}>
         {name(o)} · {client.user.name} · {done.length}/{steps.length}

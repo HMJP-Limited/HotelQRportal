@@ -57,6 +57,9 @@ export interface ReplacementItem {
   allergenTags: string[];
 }
 export interface ServiceRequest {
+  reviewAt?: string | null;
+  paid?: boolean;
+  completionNote?: string | null;
   team?: string;
   printed?: boolean;
   escalatedAt?: string | null;

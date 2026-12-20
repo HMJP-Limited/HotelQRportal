@@ -6,6 +6,7 @@ export function allowedGuestPath(path: string, method: string) {
   if (
     [
       'service/cart',
+      'service/received',
       'telemetry/order-journey',
       'service/requests',
       'reservations/handoff',

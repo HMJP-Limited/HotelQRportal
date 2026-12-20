@@ -1,3 +1,4 @@
+import { canRetryRequest } from './pilot27';
 import { Spool, retryTime } from './spool';
 import { toByteArray } from 'base64-js';
 import { appVersion } from './updates';
@@ -1273,7 +1274,27 @@ export class Client {
       };
       this.save(o, spool, job);
       try {
-        const blob = await this.api(path + '/print', { team, id, auto, days }, 'POST', true);
+        const blob = await this.api(path + '/print', { team, id, auto, days }, 'POST', true).catch(
+          (err) => {
+            if (
+              auto &&
+              err instanceof Failure &&
+              err.status === 409 &&
+              /Already issued|Not eligible for automatic printing/.test(err.message)
+            )
+              return null;
+            if (auto && id && (!(err instanceof Failure) || err.status >= 500)) {
+              this.event(
+                o,
+                'alerts',
+                'Check original before reprinting · ' + team + ' · ' + ref.slice(0, 8),
+              );
+              this.save(o, 'review-print:' + job.id, job);
+            }
+            throw err;
+          },
+        );
+        if (!blob) return;
         const uri = await readFile(blob);
         if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
         for (let n = 0; n < (system ? 1 : config.copies); n++) {
@@ -1682,9 +1703,14 @@ export class Client {
       await this.syncKitchen(o);
       if (scope(this.user, o).pages.some((p) => p.to === '/assisted-orders')) {
         for (const { ref, value, created } of this.records(o, 'service-draft:')) {
-          if (value.problem || this.closed || this.paused) continue;
-          if (Date.now() - created > 3600000) {
-            this.save(o, ref, { ...value, problem: 'Expired · confirm with the guest' });
+          if ((value.problem && retry !== ref) || this.closed || this.paused) continue;
+          const original = value.queuedAt ?? created;
+          if (!canRetryRequest(original, value.body?.requestId, ref)) {
+            this.save(o, ref, {
+              ...value,
+              queuedAt: original,
+              problem: 'Expired · confirm with the guest',
+            });
             continue;
           }
           try {
@@ -1694,6 +1720,7 @@ export class Client {
             if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
             this.save(o, ref, {
               ...value,
+              queuedAt: original,
               problem: 'Check request details and current availability',
             });
           }

@@ -45,7 +45,8 @@ public final class StaffMessagingService extends FirebaseMessagingService {
             case "supervisor": title = "Supervisor review needed"; break;
             default: return;
         }
-        post(this, event, outlet, title, "Open HotelQR Staff to review your queue.");
+        String request=message.getData().get("requestId");
+        post(this,event,outlet,title,"Open HotelQR Staff to review your queue.",request!=null && request.matches("[a-f0-9-]{36}")?request:null);
         StaffPush.signal("staffAlert");
     }
 
@@ -71,21 +72,23 @@ public final class StaffMessagingService extends FirebaseMessagingService {
     }
 
     @SuppressWarnings("deprecation")
-    static void post(Context ctx, String kind, String outlet, String title, String body) {
+    static void post(Context ctx, String kind, String outlet, String title, String body) { post(ctx,kind,outlet,title,body,null); }
+    @SuppressWarnings("deprecation")
+    static void post(Context ctx,String kind,String outlet,String title,String body,String request) {
         NotificationManager manager = ctx.getSystemService(NotificationManager.class);
         if (!manager.areNotificationsEnabled()) return;
         channels(ctx);
-        int id = UUID.randomUUID().hashCode();
+        int id = request==null ? UUID.randomUUID().hashCode() : (outlet+request).hashCode();
         Intent intent = new Intent(ctx, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("staffEvent", kind).putExtra("staffOutlet", outlet)
+            .putExtra("staffEvent", request==null ? kind : kind+":"+request).putExtra("staffOutlet", outlet)
             .putExtra("staffTime", System.currentTimeMillis());
         PendingIntent open = PendingIntent.getActivity(ctx, id, intent,
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = android.os.Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(ctx, kind.startsWith("probe-") ? "placed" : kind)
             : new Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
-        manager.notify(id, builder.setSmallIcon(R.drawable.staff_alert)
+        manager.notify(id, builder.setGroup("hotelqr."+outlet+"."+kind).setSmallIcon(R.drawable.staff_alert)
             .setContentTitle(tr(ctx, title)).setContentText(tr(ctx, body))
             .setColor(0xff195545).setCategory(Notification.CATEGORY_EVENT)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

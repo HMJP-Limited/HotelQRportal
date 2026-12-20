@@ -1,3 +1,4 @@
+import { OperationsPanel, RequestProgress } from './Operations27';
 import { department } from './pilot25';
 import { TeamControls, Assignment } from './Teams';
 
@@ -450,13 +451,18 @@ export function usePreparation(
 export function Service({
   kitchen,
   requestsOnly = false,
+  requestId,
+  clearRequest,
 }: {
   kitchen: boolean;
   requestsOnly?: boolean;
+  requestId?: string;
+  clearRequest?: () => void;
 }) {
   const { t } = useLanguage();
   const [expanded, expand] = useState(false);
-  const wide = useWindowDimensions().width >= 880;
+  const screenWidth = useWindowDimensions().width;
+  const wide = screenWidth >= 880;
   const [board, layout] = useState(true);
   const {
       o,
@@ -472,6 +478,9 @@ export function Service({
     [focus, show] = useState('all'),
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const [owner, own] = useState('all');
+  const [picked, pick] = useState<string>();
+  const ref = requestId || picked;
+  const [history, archive] = useState(false);
   const requests = tab === 'requests';
   const groups = useFeed(requests ? '/staff/outlets/' + o.id + '/departments' : '', 60000);
   const summaryFeed = useFeed(
@@ -482,7 +491,7 @@ export function Service({
   const [requestFilter, chooseRequest] = useState('all');
   const { data, status } = useFeed(
     requests
-      ? '/staff/service-requests?outletId=' + o.id
+      ? '/staff/service-requests?outletId=' + o.id + (history ? '&status=completed' : '')
       : base + (kitchen ? '/kds' : '/ready-queue'),
     15000,
   );
@@ -506,38 +515,37 @@ export function Service({
         ? { ...t, items: t.items.filter((i: any) => i.outletMenuItem?.kitchenStation === station) }
         : t,
     )
-    .filter(
-      (t: any) =>
-        (!requests ||
-          team === 'all' ||
-          (t.team ? pretty(t.team) : department(t.type, t.details)) === team) &&
-        (!requests || requestFilter === 'all' || requestFilter === t.type) &&
-        (!requests ||
-          owner === 'all' ||
-          (owner === 'open' && t.status === 'open') ||
-          (owner === 'mine' && t.assignedStaffId === client.user.id)) &&
-        (tab === 'all' ||
-          requests ||
-          t.status === tab ||
-          (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
-        (requests ||
-          station === 'all' ||
-          t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
-        (requests ||
-          focus === 'all' ||
-          (focus === 'issues' && t.deliveryExceptions?.length) ||
-          (focus === 'printer' && ['failed', 'dlq'].includes(t.printJob?.status)) ||
-          (focus === 'room' && t.room) ||
-          (focus === 'table' && t.table) ||
-          (focus === 'pickup' && !t.table && !t.room) ||
-          (focus === 'allergy' &&
-            t.allergensEnabled !== false &&
-            t.items?.some(
-              (i: any) =>
-                i.menuItemSnapshot.allergenTags?.length ||
-                i.menuItemSnapshot.allergenAcknowledgements?.length,
-            ))) &&
-        matches(t, q),
+    .filter((t: any) =>
+      requests && ref
+        ? t.id === ref
+        : (!requests || team === 'all' || t.team === team) &&
+          (!requests || requestFilter === 'all' || requestFilter === t.type) &&
+          (!requests ||
+            owner === 'all' ||
+            (owner === 'open' && t.status === 'open') ||
+            (owner === 'mine' && t.assignedStaffId === client.user.id)) &&
+          (tab === 'all' ||
+            requests ||
+            t.status === tab ||
+            (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
+          (requests ||
+            station === 'all' ||
+            t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
+          (requests ||
+            focus === 'all' ||
+            (focus === 'issues' && t.deliveryExceptions?.length) ||
+            (focus === 'printer' && ['failed', 'dlq'].includes(t.printJob?.status)) ||
+            (focus === 'room' && t.room) ||
+            (focus === 'table' && t.table) ||
+            (focus === 'pickup' && !t.table && !t.room) ||
+            (focus === 'allergy' &&
+              t.allergensEnabled !== false &&
+              t.items?.some(
+                (i: any) =>
+                  i.menuItemSnapshot.allergenTags?.length ||
+                  i.menuItemSnapshot.allergenAcknowledgements?.length,
+              ))) &&
+          matches(t, q),
     )
     .sort((a: any, b: any) =>
       order === 'route'
@@ -665,6 +673,31 @@ export function Service({
             {requests && (
               <View style={{ gap: 10 }}>
                 <Text style={s.h}>Service Centre</Text>
+                {ref ? (
+                  <>
+                    <Button
+                      title="View all requests"
+                      onPress={() => {
+                        pick(undefined);
+                        clearRequest?.();
+                      }}
+                    />
+                    {!results.length && (
+                      <Text style={s.small}>This request is no longer in your queue.</Text>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      light
+                      title={history ? 'View active requests' : 'Completed requests'}
+                      onPress={() => archive(!history)}
+                    />
+                    {groups.data?.lead && !history && (
+                      <OperationsPanel tasks={data ?? []} select={pick} />
+                    )}
+                  </>
+                )}
                 <Text style={s.cap}>
                   Last 24 hours · Completed / requested · Average completion
                 </Text>
@@ -680,15 +713,12 @@ export function Service({
                   value={team}
                   set={chooseTeam}
                   items={[
-                    'all',
-                    'Housekeeping',
-                    'Maintenance',
-                    'Laundry',
-                    'Reception',
-                    'Service',
-                    'Cashier',
-                    'Spa',
-                  ].map((id) => ({ id, name: id === 'all' ? 'All departments' : id }))}
+                    { id: 'all', name: 'All departments' },
+                    ...(groups.data?.teams ?? []).map((t: any) => ({
+                      id: t.team,
+                      name: pretty(t.team),
+                    })),
+                  ]}
                 />
                 {groups.status}
                 {groups.data?.teams
@@ -895,7 +925,7 @@ export function Service({
                       style={[
                         s.col,
                         {
-                          width: 274,
+                          width: Math.max(274, Math.floor((screenWidth - 90) / 3)),
                           borderTopWidth: 4,
                           borderColor: ['#9e582a', '#436aad', '#ae841f', '#237e59'][index],
                         },
@@ -926,7 +956,7 @@ export function Service({
             key={t.id}
           >
             {t.escalatedAt && <Text style={s.cap}>Escalated</Text>}
-            {groups.data?.lead && (
+            {groups.data?.lead && !t.reviewAt && !history && (
               <Assignment task={t} directory={groups.data} key={t.assignedStaffId || '-'} />
             )}
             <Text style={s.h}>
@@ -940,8 +970,7 @@ export function Service({
               {t.requestedFor
                 ? new Date(t.requestedFor).toLocaleString(formats())
                 : 'As soon as possible'}{' '}
-              · {Math.max(0, Math.floor((Date.now() - Date.parse(t.createdAt)) / 60000))} min
-              waiting
+              · {Math.max(0, Math.floor((Date.now() - Date.parse(t.createdAt)) / 60000))} min ago
             </Text>
             <Button
               small
@@ -952,19 +981,9 @@ export function Service({
             <Text style={s.cap}>
               {deadlineLabel(t, t.minutes ?? client.operations.delayMinutes)}
             </Text>
-            {(t.status === 'open' ||
-              (t.assignedStaffId === client.user.id && t.status === 'claimed')) && (
-              <Action
-                fields={
-                  t.status === 'claimed'
-                    ? [{ key: 'note', label: 'Completion note', optional: true }]
-                    : []
-                }
-                title={t.status === 'open' ? 'Claim request' : 'Complete service'}
-                path={
-                  '/staff/service-requests/' + t.id + (t.status === 'open' ? '/claim' : '/complete')
-                }
-              />
+            <RequestProgress key={t.id} task={t} directory={groups.data} />
+            {t.status === 'open' && (
+              <Action title="Claim request" path={'/staff/service-requests/' + t.id + '/claim'} />
             )}
           </View>
         ) : (

@@ -241,6 +241,8 @@ describe('V1 durable, section-routed guest service requests', () => {
           paper: '80mm',
           copies: 1,
           automatic: true,
+          exclusive: [],
+          approval: false,
           revision: 0,
         },
       ],
@@ -256,6 +258,48 @@ describe('V1 durable, section-routed guest service requests', () => {
     expect((await departments.one(ctx, id)).printed).toBe(true);
     expect(await service.tracking(randomUUID())).toEqual([]);
     expect(await service.tracking(sessionId)).toContainEqual(expect.objectContaining({ id }));
+  });
+
+  it('isolates reassigned requests, enforces two-person review and limits confirmation to the guest', async () => {
+    const teams = new Departments(prisma);
+    const { id } = await service.create(sessionId, 'housekeeping');
+    const user = randomUUID();
+    const team = 'custom-pool';
+    const config = {
+      team,
+      members: [user],
+      automatic: true,
+      paper: '80mm' as const,
+      minutes: 15,
+      copies: 1,
+      revision: 1,
+      gateway: false,
+      approval: true,
+      exclusive: [],
+    };
+    const ctx: Context = {
+      oid: outletId,
+      pid: propertyId,
+      user,
+      lead: true,
+      list: [config, { ...config, team: 'housekeeping' }],
+    };
+    await prisma.$executeRaw`insert into service_teams ("outletId",team,minutes,members,paper,copies,automatic,approval) values (${outletId},${team},15,array[${user}],'80mm',1,true,true)`;
+    await teams.decision(ctx, id, 'route', team);
+    await expect(service.claim(id, user, ['housekeeping'])).rejects.toThrow();
+    await service.claim(id, user, [team]);
+    await expect(service.complete(id, user, 'Ready')).resolves.toEqual({ pending: true });
+    await expect(teams.decision(ctx, id, 'approve')).rejects.toThrow();
+    await expect(service.acknowledge(sessionId, id)).rejects.toThrow();
+    const reviewer = { ...ctx, user: randomUUID() };
+    await teams.decision(reviewer, id, 'return');
+    await service.complete(id, user, 'Checked');
+    await teams.decision(reviewer, id, 'approve');
+    await expect(teams.decision(reviewer, id, 'approve')).rejects.toThrow();
+    await expect(service.acknowledge(randomUUID(), id)).rejects.toThrow();
+    await expect(service.acknowledge(sessionId, id)).resolves.toEqual({ received: true });
+    await expect(service.acknowledge(sessionId, id)).resolves.toEqual({ received: true });
+    await expect(teams.history({ ...ctx, list: [] }, id)).rejects.toThrow();
   });
   afterAll(async () => {
     if (sessionId) await prisma.guestSession.deleteMany({ where: { id: sessionId } });

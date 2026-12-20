@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
 type Team = {
   team: string;
+  approval: boolean;
+  exclusive: string[];
   members: string[];
   paper: string;
   copies: number;
@@ -11,11 +13,34 @@ type Team = {
   revision: number;
   gateway: boolean;
 };
-type Data = { teams: Team[]; crew: { id: string; name: string }[] };
+type Data = {
+  teams: Team[];
+  crew: { id: string; name: string; roleAssignments: { role: string }[] }[];
+};
 export function ServiceTeams({ outlet }: { outlet: string }) {
   const path = '/api/v1/staff/outlets/' + outlet + '/departments';
   const [open, show] = useState(false);
   const q = useQuery({ queryKey: [path], queryFn: () => ownerApi<Data>(path), enabled: open });
+  type Board = {
+    fleet: { team: string; station: string; checked: string; state: string }[];
+    revenue: {
+      team: string;
+      ordered: string;
+      covered: string;
+      currency: string;
+      unresolved: number;
+    }[];
+  };
+  const board = useQuery({
+    queryKey: [path, 'dashboard'],
+    queryFn: () => ownerApi<Board>(path + '/dashboard?days=7'),
+    enabled: open && !!q.data,
+    refetchInterval: 60000,
+  });
+  const crew = (team: string) =>
+    q.data?.crew.filter(
+      (m) => team === 'cashier' || m.roleAssignments.some((x) => x.role !== 'cashier'),
+    );
   const [message, tell] = useState(''),
     [busy, wait] = useState(false);
   async function save(section: string, body: object) {
@@ -54,6 +79,94 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
         </button>
       )}
       {open && q.isPending && <p role="status">Loading team settings…</p>}
+      {board.isError && <p role="alert">Could not load service totals or printer health.</p>}
+      {board.data && (
+        <details>
+          <summary>Printer health and paid services · 7 days</summary>
+          <p>
+            Active Android stations report every minute. Check stale stations after three minutes
+            without contact.
+          </p>
+          {board.data.fleet.map((f) => (
+            <p key={f.team + ':' + f.station}>
+              <strong>
+                {f.team} · {f.station}
+              </strong>{' '}
+              · {f.state} · {new Date(f.checked).toLocaleString()}
+            </p>
+          ))}
+          {!board.data.fleet.length && <p>No stations reported.</p>}
+          <p>
+            Ordered and covered service lines exclude taxes and charges. Only fully settled orders
+            count as covered.
+          </p>
+          {board.data.revenue.map((r) => (
+            <p key={r.team + r.currency}>
+              <strong>
+                {r.team} · {r.currency}
+              </strong>{' '}
+              · Ordered {(Number(r.ordered) / 100).toFixed(2)} · Covered{' '}
+              {(Number(r.covered) / 100).toFixed(2)} · {r.unresolved} unresolved lines
+            </p>
+          ))}
+          {!board.data.revenue.length && <p>No paid service lines.</p>}
+        </details>
+      )}
+      {q.data && (
+        <details>
+          <summary>Add a service department</summary>
+          <p>
+            Select at least one operator. Supervisors can route open, unprinted complimentary
+            requests here.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget,
+                d = new FormData(form);
+              if (
+                await save('settings', {
+                  team: 'custom-' + String(d.get('slug')),
+                  minutes: 15,
+                  copies: 1,
+                  paper: '80mm',
+                  automatic: false,
+                  revision: 0,
+                  members: [d.get('operator')],
+                })
+              )
+                form.reset();
+            }}
+          >
+            <div className="equipment-fields">
+              <label>
+                Department code
+                <input
+                  required
+                  name="slug"
+                  pattern="[a-z][a-z0-9\-]{1,28}"
+                  placeholder="pool-service"
+                  title="2 to 29 lowercase letters, digits or hyphens, starting with a letter"
+                />
+              </label>
+              <label>
+                First operator
+                <select name="operator" required>
+                  <option value="">Select staff</option>
+                  {crew('custom')?.map((m) => (
+                    <option value={m.id} key={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button className="policy-secondary" disabled={busy}>
+              Create department
+            </button>
+          </form>
+        </details>
+      )}
       {q.data?.teams.map((t) => (
         <details key={t.team}>
           <summary style={{ textTransform: 'capitalize' }}>
@@ -72,6 +185,8 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
                 copies: Number(f.get('copies')),
                 automatic: f.has('automatic'),
                 members: f.getAll('member'),
+                approval: f.has('approval'),
+                exclusive: f.getAll('exclusive'),
               });
             }}
           >
@@ -117,22 +232,39 @@ export function ServiceTeams({ outlet }: { outlet: string }) {
               In Runner → Requests, select this department, calibrate the printer and enable silent
               printing. {t.gateway ? 'The gateway handles billable services.' : ''}
             </p>
+            <label>
+              <input type="checkbox" name="approval" defaultChecked={t.approval} /> Require another
+              supervisor to approve completion
+            </label>
             <fieldset>
               <legend>Assigned team</legend>
               <p>
-                Leave all unchecked to allow every eligible operator. Supervisors keep oversight.
+                Standard departments with no members allow all eligible operators. Custom
+                departments require a member. Select both boxes to restrict an operator to their
+                marked service queues. Supervisors keep oversight. Other permissions stay unchanged.
               </p>
               <div className="equipment-fields">
-                {q.data?.crew.map((m) => (
-                  <label key={m.id}>
-                    <input
-                      name="member"
-                      type="checkbox"
-                      value={m.id}
-                      defaultChecked={t.members.includes(m.id)}
-                    />{' '}
-                    {m.name}
-                  </label>
+                {crew(t.team)?.map((m) => (
+                  <div key={m.id}>
+                    <label>
+                      <input
+                        name="member"
+                        type="checkbox"
+                        value={m.id}
+                        defaultChecked={t.members.includes(m.id)}
+                      />{' '}
+                      {m.name}
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="exclusive"
+                        value={m.id}
+                        defaultChecked={t.exclusive.includes(m.id)}
+                      />{' '}
+                      Limit {m.name} to marked queues
+                    </label>
+                  </div>
                 ))}
               </div>
             </fieldset>

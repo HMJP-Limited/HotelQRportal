@@ -16,6 +16,45 @@ type Stats = {
   escalated: number;
   orderedMinor: number;
 };
+function Timeline({ url }: { url: string }) {
+  const [open, toggle] = useState(false);
+  const q = useQuery({
+    queryKey: [url],
+    queryFn: () =>
+      api<{
+        events: { name: string | null; action: string; createdAt: string }[];
+        photo: string | null;
+      }>(url),
+    enabled: open,
+    gcTime: 0,
+  });
+  return (
+    <details onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>Activity and evidence</summary>
+      {open &&
+        (q.isError ? (
+          <p>Could not load activity.</p>
+        ) : q.data ? (
+          <>
+            {q.data.events.map((v, i) => (
+              <p key={i}>
+                {new Date(v.createdAt).toLocaleString()} · {v.action} · {v.name}
+              </p>
+            ))}
+            {q.data.photo && (
+              <img
+                style={{ width: 220, maxWidth: '100%' }}
+                src={'data:image/jpeg;base64,' + q.data.photo}
+                alt="Service completion"
+              />
+            )}
+          </>
+        ) : (
+          <p>Loading…</p>
+        ))}
+    </details>
+  );
+}
 export function ServiceConsole({
   outlet,
   tasks,
@@ -48,7 +87,7 @@ export function ServiceConsole({
         await api(path + '/' + part, init);
         refresh();
         void report.refetch();
-        tell('Assignment updated.');
+        tell('Request updated.');
       }
     } catch (e) {
       tell(e instanceof Error ? e.message : 'Check your connection and try again.');
@@ -112,7 +151,50 @@ export function ServiceConsole({
               <strong>
                 {r.locationLabel} · {r.type} {r.escalatedAt ? ' · Escalated' : ''}
               </strong>
-              {lead && (
+              <Timeline url={path + '/history/' + r.id} />
+              {lead && r.reviewAt && (
+                <>
+                  <span>Awaiting approval · {r.completionNote}</span>
+                  {['approve', 'return'].map((action) => (
+                    <button
+                      type="button"
+                      className="runner-button"
+                      key={action}
+                      disabled={busy}
+                      onClick={() => void submit('decision', { action, id: r.id })}
+                    >
+                      {action === 'approve' ? 'Approve completion' : 'Return to operator'}
+                    </button>
+                  ))}
+                </>
+              )}
+              {lead &&
+                r.status === 'open' &&
+                !r.printed &&
+                !r.paid &&
+                r.type !== 'bill' &&
+                teams.some((t) => t.team.startsWith('custom-')) && (
+                  <label>
+                    Route to
+                    <select
+                      value=""
+                      disabled={busy}
+                      onChange={(e) =>
+                        void submit('decision', { id: r.id, action: 'route', team: e.target.value })
+                      }
+                    >
+                      <option value="" disabled>
+                        Select department
+                      </option>
+                      {teams
+                        .filter((t) => t.team !== r.team)
+                        .map((t) => (
+                          <option key={t.team}>{t.team}</option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+              {lead && !r.reviewAt && (
                 <>
                   <select
                     className="runner-button"
@@ -243,7 +325,8 @@ export function OrderServices({ outlet, user }: { outlet: string; user: string }
                 {r.team} · {r.locationLabel} · {r.status}
               </strong>
               <span>{r.details || r.type}</span>
-              {r.status === 'claimed' && r.assignedStaffId === user && (
+              {r.reviewAt && <span>Awaiting supervisor approval</span>}
+              {!r.reviewAt && r.status === 'claimed' && r.assignedStaffId === user && (
                 <input
                   name="note"
                   maxLength={300}
@@ -251,7 +334,7 @@ export function OrderServices({ outlet, user }: { outlet: string; user: string }
                   aria-label="Completion note"
                 />
               )}
-              {(r.status === 'open' || r.assignedStaffId === user) && (
+              {!r.reviewAt && (r.status === 'open' || r.assignedStaffId === user) && (
                 <button className="ops-button" disabled={busy || q.isError}>
                   {r.status === 'open' ? 'Claim' : 'Complete'}
                 </button>

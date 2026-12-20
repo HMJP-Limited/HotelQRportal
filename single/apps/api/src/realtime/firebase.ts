@@ -62,7 +62,7 @@ export class FirebaseSender {
 
   async send(
     target: string,
-    data: { event: string; outletId: string },
+    data: { event: string; outletId: string; requestId?: string },
     validateOnly = false,
   ): Promise<'accepted' | 'invalid'> {
     for (let attempt = 0; attempt < 3; attempt++) {

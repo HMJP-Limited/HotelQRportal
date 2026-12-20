@@ -1,3 +1,4 @@
+import { alertTarget } from './src/pilot27';
 import { useDepartmentPrinter } from './src/Teams';
 import { Centre } from './src/PrintCentre';
 import { Guide } from './src/Guide';
@@ -321,7 +322,15 @@ function Portal({ client: c }: { client: Client }) {
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
   const touched = useRef(Date.now());
-  const serviceAccess = access.has('runner', 'waiter', 'front_desk', 'property_admin', 'manager');
+  const [serviceRef, focusService] = useState<{ outlet: string; id: string }>();
+  const serviceAccess = access.has(
+    'cashier',
+    'runner',
+    'waiter',
+    'front_desk',
+    'property_admin',
+    'manager',
+  );
   useDepartmentPrinter(c, chosen, online && !!o && !locked && serviceAccess, !lock);
   c.preparation = usePreparation(
     c,
@@ -357,6 +366,8 @@ function Portal({ client: c }: { client: Client }) {
         }
         return;
       }
+      const ref = alertTarget(data.event);
+      focusService(target && ref ? { outlet: target.id, id: ref } : undefined);
       if (target && target.id !== o.id) {
         Alert.alert(t('Notifications'), name(target), [
           { text: t('Cancel') },
@@ -367,11 +378,11 @@ function Portal({ client: c }: { client: Client }) {
                 select(target.id);
                 focus(undefined);
                 navigate('/');
-                open('alerts');
+                open(ref ? 'services' : 'alerts');
               }),
           },
         ]);
-      } else if (target && data.event.startsWith('dept-') && serviceAccess)
+      } else if (target && (ref || data.event.startsWith('dept-')) && serviceAccess)
         open((current) => current || 'services');
       else open((current) => current || 'alerts');
     };
@@ -538,7 +549,7 @@ function Portal({ client: c }: { client: Client }) {
     return () => sub.remove();
   });
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
-  const awake = !!o && !!c.read(o, 'awake');
+  const awake = !!o && (!!c.read(o, 'awake') || (path === '/kds' && !!c.profile?.kiosk));
   useEffect(() => {
     NativeModules.HotelPrinter?.workstation?.(!locked, awake);
     return () => NativeModules.HotelPrinter?.workstation?.(false, false);
@@ -922,8 +933,20 @@ function Portal({ client: c }: { client: Client }) {
         </Sheet>
       )}
       {modal === 'services' && serviceAccess && !locked && (
-        <Sheet list title="Service Centre" close={() => open('')}>
-          <Service kitchen={false} requestsOnly />
+        <Sheet
+          list
+          title="Service Centre"
+          close={() => {
+            focusService(undefined);
+            open('');
+          }}
+        >
+          <Service
+            kitchen={false}
+            requestsOnly
+            requestId={serviceRef?.outlet === o.id ? serviceRef.id : undefined}
+            clearRequest={() => focusService(undefined)}
+          />
         </Sheet>
       )}
       {modal === 'device' && (

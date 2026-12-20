@@ -15,7 +15,13 @@ export const teams = [
   'spa',
   'service',
 ] as const;
-export const teamSchema = z.enum(teams);
+export const teamSchema = z.union([
+  z.enum(teams),
+  z.string().regex(/^custom-[a-z][a-z0-9-]{1,28}$/),
+]);
+export function eligible(role: string, team: string) {
+  return role === 'cashier' ? team === 'cashier' : operators.includes(role);
+}
 export const setting = z
   .object({
     team: teamSchema,
@@ -24,12 +30,14 @@ export const setting = z
     paper: z.enum(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter']),
     copies: z.number().int().min(1).max(3),
     automatic: z.boolean(),
+    approval: z.boolean().optional(),
+    exclusive: z.array(z.string().uuid()).max(200).optional(),
     revision: z.number().int().min(0),
   })
   .strict();
 export type Policy = z.infer<typeof setting>;
 export const leads = ['manager', 'property_admin', 'group_admin'];
-export const operators = ['runner', 'waiter', 'front_desk', ...leads];
+export const operators = ['runner', 'waiter', 'front_desk', 'cashier', ...leads];
 export function manager(actor: StaffUserData, oid: string, pid: string) {
   return actor.roles.some(
     (r) =>
@@ -58,6 +66,9 @@ type Task = {
   total: string | null;
   paid: boolean;
   printed: boolean;
+  reviewAt?: Date;
+  receivedAt?: Date;
+  hasPhoto?: boolean;
 };
 @Injectable()
 export class Departments {
@@ -72,7 +83,11 @@ export class Departments {
       Policy[]
     >`select * from service_teams where "outletId"=${oid}`;
     const routes = readRoutes(outlet.printRoutes);
-    const list = teams
+    const local = user.roles.filter(
+      (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === oid),
+    );
+    const exclusive = config.some((t) => t.exclusive?.includes(user.id));
+    const list = Array.from(new Set<string>([...teams, ...config.map((t) => t.team)]))
       .map((team) => {
         const value = config.find((c) => c.team === team) ?? {
           team,
@@ -82,13 +97,23 @@ export class Departments {
           copies: 1,
           automatic: false,
           revision: 0,
+          approval: false,
+          exclusive: [] as string[],
         };
         return {
           ...value,
           gateway: routes.enabled && routes.stations.some((s) => s.station === team),
         };
       })
-      .filter((t) => lead || !t.members.length || t.members.includes(user.id));
+      .filter(
+        (t) =>
+          lead ||
+          (local.some((r) => eligible(r.role, t.team)) &&
+            (exclusive
+              ? t.exclusive?.includes(user.id)
+              : (!t.members.length && !t.team.startsWith('custom-')) ||
+                t.members.includes(user.id))),
+      );
     return { oid, pid: outlet.propertyId, lead, list, user: user.id };
   }
   async addProduct(
@@ -151,13 +176,34 @@ export class Departments {
           },
         },
       },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        roleAssignments: {
+          where: {
+            propertyId: c.pid,
+            role: { in: operators },
+            OR: [{ outletId: null }, { outletId: c.oid }],
+          },
+          select: { role: true },
+        },
+      },
       orderBy: { name: 'asc' },
     });
   }
   async setup(c: Context, v: Policy) {
-    const eligible = new Set((await this.crew(c)).map((u) => u.id));
-    if (v.members.some((m) => !eligible.has(m)))
+    if (!c.lead) throw new ForbiddenException();
+    const allowedCrew = new Set(
+      (await this.crew(c))
+        .filter((u) => u.roleAssignments.some((a) => eligible(a.role, v.team)))
+        .map((u) => u.id),
+    );
+    const exclusive = v.exclusive ?? c.list.find((t) => t.team === v.team)?.exclusive ?? [];
+    if (v.team.startsWith('custom-') && !v.members.length)
+      throw new ConflictException('Select staff for this custom team');
+    if (exclusive.some((id) => !v.members.includes(id)))
+      throw new ConflictException('Select dedicated staff as members too');
+    if (v.members.some((m) => !allowedCrew.has(m)))
       throw new ConflictException('Choose staff assigned to this outlet');
     return this.db.$transaction(async (tx) => {
       const changed =
@@ -165,6 +211,7 @@ export class Departments {
           ? await tx.$executeRaw`INSERT INTO service_teams ("outletId",team,minutes,members,paper,copies,automatic) VALUES (${c.oid},${v.team},${v.minutes},${v.members}::text[],${v.paper},${v.copies},${v.automatic}) ON CONFLICT DO NOTHING`
           : await tx.$executeRaw`update service_teams set minutes=${v.minutes},members=${v.members}::text[],paper=${v.paper},copies=${v.copies},automatic=${v.automatic},revision=revision+1 where "outletId"=${c.oid} and team=${v.team} and revision=${v.revision}`;
       if (!changed) throw new ConflictException('Settings changed. Refresh before saving.');
+      await tx.$executeRaw`update service_teams set approval=coalesce(${v.approval ?? null}::boolean,approval),exclusive=${exclusive}::text[] where "outletId"=${c.oid} and team=${v.team}`;
       await tx.$executeRaw`insert into service_activity("outletId",team,actor,action,detail) values(${c.oid},${v.team},${c.user},'settings',${JSON.stringify(v)})`;
       return { revision: v.revision + 1 };
     });
@@ -174,13 +221,13 @@ export class Departments {
     if (!allowed.length) return [];
     return this.db.$queryRaw<
       Task[]
-    >`select r.id,r."outletId",r."assignedSection",r."serviceTeam" team,r.type,r.status,r."locationLabel",r.details,r.quantity,r."createdAt",r."requestedFor",r."assignedStaffId",r."escalatedAt",r."completedAt",r."completionNote", COALESCE(t.minutes,15) minutes, i."linePriceMinor"::text total,r."paidItemId" IS NOT NULL paid,
+    >`select r.id,r."reviewAt",r."receivedAt",exists(select 1 from service_photos f where f.request=r.id and created>now()-interval '7 days') "hasPhoto",r."outletId",r."assignedSection",coalesce(r.routed,r."serviceTeam") team,r.type,r.status,r."locationLabel",r.details,r.quantity,r."createdAt",r."requestedFor",r."assignedStaffId",r."escalatedAt",r."completedAt",r."completionNote", COALESCE(t.minutes,15) minutes, i."linePriceMinor"::text total,r."paidItemId" IS NOT NULL paid,
  exists(select 1 from service_activity a where a."requestId"=r.id and action='original') printed
- from service_requests r left join service_teams t on t."outletId"=r."outletId" and t.team=r."serviceTeam"
+ from service_requests r left join service_teams t on t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")
  left join order_items i on i.id=r."paidItemId"
- where r."outletId"=${c.oid} and r."serviceTeam" in (${Prisma.join(allowed)})
+ where r."outletId"=${c.oid} and coalesce(r.routed,r."serviceTeam") in (${Prisma.join(allowed)})
  and ${id ? Prisma.sql`r.id=${id}` : days ? Prisma.sql`r."createdAt">=now()-make_interval(days=>${days}::int) and r.status in ('open','claimed','completed')` : Prisma.sql`r.status in ('open','claimed')`}
- order by r."createdAt",r.id limit 5001`;
+ order by r."createdAt" ${days ? Prisma.sql`desc` : Prisma.sql`asc`},r.id limit 5001`;
   }
   async one(c: Context, id: string) {
     const [row] = await this.tasks(c, 0, id);
@@ -200,6 +247,21 @@ export class Departments {
     const row = await this.one(c, id);
     if (!c.lead) throw new ForbiddenException();
     const team = c.list.find((t) => t.team === row.team)!;
+    if (staff) {
+      const member = await this.db.user.findUniqueOrThrow({
+        where: { id: staff },
+        select: { roleAssignments: true },
+      });
+      if (
+        !(
+          await this.context(c.oid, {
+            id: staff,
+            roles: member.roleAssignments,
+          } as unknown as StaffUserData)
+        ).list.some((t) => t.team === team.team)
+      )
+        throw new ForbiddenException('Select a team member');
+    }
     if (
       staff &&
       (!(await this.crew(c)).some((u) => u.id === staff) ||
@@ -207,6 +269,10 @@ export class Departments {
     )
       throw new ForbiddenException('Select an eligible team member');
     return this.db.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<
+        unknown[]
+      >`select id from service_requests where id=${id} and coalesce(routed,"serviceTeam")=${row.team} and "reviewAt" is null for update`;
+      if (!locked.length) throw new ConflictException('Review or refresh this request first');
       const result = await tx.serviceRequest.updateMany({
         where: {
           id,
@@ -223,6 +289,66 @@ export class Departments {
       if (!result.count) throw new ConflictException('Assignment changed. Refresh the queue.');
       await tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action,detail) values(${c.oid},${id},${row.team},${c.user},'assigned',${staff})`;
       return { assignedStaffId: staff };
+    });
+  }
+  async pulse(c: Context, v: { station: string; team: string; state: string }) {
+    if (!c.list.some((t) => t.team === v.team)) throw new ForbiddenException();
+    await this.db
+      .$executeRaw`insert into service_printer_pulses("outletId",team,station,state,actor) values(${c.oid},${v.team},${v.station},${v.state},${c.user}) on conflict("outletId",team,station) do update set checked=now(),state=excluded.state,actor=excluded.actor`;
+    return { ok: true };
+  }
+  async dashboard(c: Context, days: number) {
+    if (!c.lead) throw new ForbiddenException();
+    const fleet = await this.db
+      .$queryRaw`select team,station,checked,case when checked<now()-interval '3 minutes' then 'stale' else state end state from service_printer_pulses where "outletId"=${c.oid} and checked>now()-interval '7 days' order by team,station`;
+    const revenue = await this.db.$queryRaw`with sales as (
+    select distinct o.id,o.currency,o."totalMinor",coalesce((select sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0)) from payments p where p."orderId"=o.id and p.status='captured' and p.currency=o.currency),0)+coalesce((select sum("amountMinor") from cash_collections where "orderId"=o.id),0)-coalesce((select sum("amountMinor") from cash_payouts where "orderId"=o.id),0) net
+    from service_requests r join order_items i on i.id=r."paidItemId" join orders o on o.id=i."orderId" where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int))
+    select coalesce(r.routed,r."serviceTeam") team,s.currency,sum(i."linePriceMinor")::text ordered,coalesce(sum(i."linePriceMinor") filter(where s.net=s."totalMinor" and s.net>0),0)::text covered,count(*) filter(where s.net<>s."totalMinor" or s.net<=0)::int unresolved
+    from sales s join order_items i on i."orderId"=s.id join service_requests r on r."paidItemId"=i.id where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int) group by 1,2`;
+    return { fleet, revenue };
+  }
+  async history(c: Context, id: string) {
+    const task = await this.one(c, id);
+    const events = await this.db
+      .$queryRaw`select a.action,a.created as "createdAt",u.name from service_activity a left join users u on u.id=a.actor where a."outletId"=${c.oid} and a."requestId"=${id} and a.team=${task.team} order by a.id limit 100`;
+    const [pic] =
+      c.lead || task.assignedStaffId === c.user
+        ? await this.db.$queryRaw<
+            { jpeg: Buffer }[]
+          >`select jpeg from service_photos where request=${id} and created>now()-interval '7 days'`
+        : [];
+    return { events, photo: pic ? Buffer.from(pic.jpeg).toString('base64') : null };
+  }
+  async decision(c: Context, id: string, action: string, target?: string) {
+    if (!c.lead) throw new ForbiddenException();
+    const task = await this.one(c, id);
+    if (
+      action === 'route' &&
+      (target === task.team ||
+        !target ||
+        !c.list.some((t) => t.team === target) ||
+        task.paid ||
+        task.type === 'bill' ||
+        target === 'cashier')
+    )
+      throw new ConflictException('Choose a valid team for a complimentary service.');
+    return this.db.$transaction(async (tx) => {
+      // Share the row lock with ticket reservation. Check the original after acquiring it.
+      if (action === 'route')
+        await tx.$queryRaw`select id from service_requests where id=${id} for update`;
+      const n =
+        action === 'route'
+          ? await tx.$executeRaw`update service_requests set routed=${target!},"updatedAt"=now() where id=${id} and status='open' and coalesce(routed,"serviceTeam")=${task.team} and not exists(select 1 from service_activity where "requestId"=${id} and action='original')`
+          : await tx.$executeRaw`update service_requests set "reviewAt"=null,status=case when ${action}='approve' then 'completed' else 'claimed' end,"completedAt"=case when ${action}='approve' then now() else null end,"updatedAt"=now() where id=${id} and date_trunc('milliseconds',"reviewAt")=${task.reviewAt ?? null} and "assignedStaffId"<>${c.user} and status='claimed'`;
+      if (!n)
+        throw new ConflictException(
+          'Refresh the request. Printed tickets cannot move and approvals need another supervisor.',
+        );
+      await tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id},${action === 'route' ? target! : task.team},${c.user},${action})`;
+      if (action !== 'approve')
+        await tx.$executeRaw`insert into service_alerts(request,kind) values(${id},${action === 'route' ? 'opened' : 'assigned'})`;
+      return { ok: true };
     });
   }
   async report(c: Context, days: number) {
@@ -306,8 +432,18 @@ export class Departments {
         labels(team) + (id ? ' ticket' : ' summary'),
       );
     const pdf = await render(false);
-    const original = await this.db
-      .$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id ?? null},${team},${c.user},${id ? 'original' : 'summary'}) ON CONFLICT DO NOTHING`;
+    const original = await this.db.$transaction(async (tx) => {
+      if (id) {
+        const current = await tx.$queryRaw<
+          { status: string; team: string }[]
+        >`select status,coalesce(routed,"serviceTeam") team from service_requests where id=${id} and "outletId"=${c.oid} for update`;
+        if (current[0]?.team !== team || (auto && !['open', 'claimed'].includes(current[0].status)))
+          throw new ConflictException(
+            auto ? 'Not eligible for automatic printing' : 'Department changed. Refresh and retry.',
+          );
+      }
+      return tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${c.oid},${id ?? null},${team},${c.user},${id ? 'original' : 'summary'}) ON CONFLICT DO NOTHING`;
+    });
     if (auto && !original) throw new ConflictException('Already issued');
     if (!original)
       await this.db

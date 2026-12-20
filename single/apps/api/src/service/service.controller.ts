@@ -34,6 +34,10 @@ export class ServiceController {
   @Get('requests') tracking(@GuestSession() session: GuestSessionData) {
     return this.serviceCall.tracking(session.id);
   }
+  @Post('received')
+  acknowledge(@GuestSession() session: GuestSessionData, @Body('id', ParseUUIDPipe) id: string) {
+    return this.serviceCall.acknowledge(session.id, id);
+  }
   @Get('catalogue')
   catalogue(@GuestSession() session: GuestSessionData) {
     return this.serviceCall.catalogue(session.propertyId, session.outletId);
@@ -115,8 +119,12 @@ export class StaffServiceRequestController {
   @Post(':id/claim')
   @Roles(...operators)
   async claim(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: StaffUserData) {
-    await this.teams.access(id, u);
-    return this.serviceCall.claim(id, u.id);
+    const c = await this.teams.access(id, u);
+    return this.serviceCall.claim(
+      id,
+      u.id,
+      c.list.map((t) => t.team),
+    );
   }
   @Post(':id/complete')
   @Roles(...operators)
@@ -124,9 +132,20 @@ export class StaffServiceRequestController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() u: StaffUserData,
     @Body('note', new ZodValidationPipe(z.string().trim().max(300).optional())) note?: string,
+    @Body(
+      'photo',
+      new ZodValidationPipe(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9+/]+=*$/)
+          .max(850000)
+          .optional(),
+      ),
+    )
+    photo?: string,
   ) {
     await this.teams.access(id, u);
-    return this.serviceCall.complete(id, u.id, note);
+    return this.serviceCall.complete(id, u.id, note, photo);
   }
 }
 const product = z
@@ -159,7 +178,7 @@ const documentInput = z
     team: teamSchema,
     id: z.string().uuid().optional(),
     auto: z.boolean().default(false),
-    days: z.number().int().min(0).max(90).default(0),
+    days: z.number().int().min(0).max(365).default(0),
   })
   .strict();
 @Controller('api/v1/staff/outlets/:outletId/departments')
@@ -172,9 +191,77 @@ export class DepartmentController {
     const c = await this.teams.context(oid, u);
     return {
       lead: c.lead,
-      teams: c.list.map((t) => ({ ...t, members: c.lead ? t.members : [] })),
+      teams: c.list.map((t) => ({
+        ...t,
+        exclusive: c.lead ? t.exclusive : [],
+        members: c.lead ? t.members : [],
+      })),
       crew: c.lead ? await this.teams.crew(c) : [],
     };
+  }
+  @Post('pulse')
+  @Roles(...operators)
+  async pulse(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            team: teamSchema,
+            station: z.string().trim().min(1).max(80),
+            state: z.enum(['ready', 'calibrate', 'inspect', 'paused', 'paper']),
+          })
+          .strict(),
+      ),
+    )
+    v: { team: string; station: string; state: string },
+  ) {
+    return this.teams.pulse(await this.teams.context(oid, u), v);
+  }
+  @Get('dashboard')
+  @Roles(...leads)
+  async dashboard(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Query('days', new ZodValidationPipe(z.coerce.number().int().min(1).max(365).default(7)))
+    days: number,
+  ) {
+    return this.teams.dashboard(await this.teams.context(oid, u), days);
+  }
+  @Get('history/:request')
+  @Roles(...operators)
+  async history(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Param('request', ParseUUIDPipe) id: string,
+  ) {
+    return this.teams.history(await this.teams.context(oid, u), id);
+  }
+  @Post('decision')
+  @Roles(...leads)
+  async decision(
+    @Param('outletId', ParseUUIDPipe) oid: string,
+    @CurrentUser() u: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            id: z.string().uuid(),
+            action: z.enum(['approve', 'return', 'route']),
+            team: teamSchema.optional(),
+          })
+          .strict(),
+      ),
+    )
+    v: { id: string; action: string; team?: string },
+  ) {
+    return this.teams.decision(
+      await this.teams.context(oid, u),
+      v.id,
+      v.action,
+      v.action === 'route' ? v.team : undefined,
+    );
   }
   @Post('catalogue')
   @Roles('property_admin', 'group_admin')
@@ -217,7 +304,7 @@ export class DepartmentController {
   async report(
     @Param('outletId', ParseUUIDPipe) oid: string,
     @CurrentUser() u: StaffUserData,
-    @Query('days', new ZodValidationPipe(z.coerce.number().int().min(1).max(90))) days: number,
+    @Query('days', new ZodValidationPipe(z.coerce.number().int().min(1).max(365))) days: number,
   ) {
     return this.teams.report(await this.teams.context(oid, u), days);
   }
