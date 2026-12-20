@@ -221,10 +221,18 @@ export class Client {
     if (!this.token || !this.user?.roles?.length)
       throw Error('No staff assignment. Contact your administrator.');
     store ??= open();
+    // Honour each operator's configured receipt retention on restart.
+    store.runSync(
+      `DELETE FROM records WHERE instr(ref,'pdf:')=1 AND created<=? - 3600000 *
+      coalesce((SELECT CASE WHEN json_extract(policy.payload,'$.hours') IN (1,4,8,12,24)
+        THEN json_extract(policy.payload,'$.hours') ELSE 8 END FROM records policy
+        WHERE policy.actor=records.actor AND policy.outlet=records.outlet AND policy.ref='cache-policy'),8)`,
+      Date.now(),
+    );
     // Age ordinary drafts and checkout links out without discarding unresolved submissions.
     store.runSync(
       `DELETE FROM records WHERE created < ? AND (
-      instr(ref,'feed:')=1 OR instr(ref,'pdf:')=1 OR instr(ref,'printed:')=1 OR ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
+      instr(ref,'feed:')=1 OR instr(ref,'printed:')=1 OR ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
       OR (ref = 'draft' AND NOT EXISTS (
         SELECT 1 FROM records AS pending WHERE pending.actor=records.actor
           AND pending.outlet=records.outlet AND pending.ref='placing'
@@ -846,7 +854,7 @@ export class Client {
         this.syncing ||
         has('SELECT 1 FROM jobs LIMIT 1') ||
         has(
-          `SELECT 1 FROM records WHERE ref='placing' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
+          `SELECT 1 FROM records WHERE ref='placing' OR (ref='held' AND payload<>'[]') OR ref='draft' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
        OR ref GLOB 'manual:*' OR ref GLOB 'cash:*' OR ref GLOB 'split:*' OR ref GLOB 'correction:*'
        OR ref GLOB 'checkout:*' OR ref GLOB 'pending-card:*' OR ref GLOB 'terminal:*' LIMIT 1`,
         ),

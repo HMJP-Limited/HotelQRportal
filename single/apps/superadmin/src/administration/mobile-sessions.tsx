@@ -128,8 +128,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot21-2.0.0.apk">
-            Download Android app · Pilot 21
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot22-2.1.0.apk">
+            Download Android app · Pilot 22
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -316,6 +316,13 @@ export function MobileSessions({
         {!desktop && (
           <label>
             Station health
+            <small aria-live="polite">
+              {sessions.length} signed in ·{' '}
+              {sessions.filter((s) => (s.pendingPrints ?? 0) > 0).length} with pending prints ·{' '}
+              {sessions.filter((s) => !s.notifications).length} without alerts ·{' '}
+              {sessions.filter((s) => Date.now() - Date.parse(s.mobileSeenAt) > 900000).length}{' '}
+              overdue
+            </small>
             <select value={filter} onChange={(e) => show(e.target.value)}>
               <option value="all">All active sessions</option>
               <option value="queue">Print queue needs review</option>

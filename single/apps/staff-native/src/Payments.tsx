@@ -269,6 +269,13 @@ export function Cashier() {
         }}
       />
       <View style={s.card}>
+        {!!devices.data && (
+          <Text style={s.small}>
+            {devices.data.drawer
+              ? 'Drawer configured · Check cable and key position before testing'
+              : 'No drawer configured for this outlet'}
+          </Text>
+        )}
         {devices.data?.drawer && (
           <Action
             title="Open cash drawer"
@@ -896,6 +903,9 @@ function SettlementReview({ id }: { id: string }) {
     [show, toggle] = useState(false);
   const path = '/staff/mobile/station/' + o.id;
   const team = useFeed(show ? path : '', 15000);
+  const investigation = (team.data?.rows ?? []).filter(
+    (x: any) => x.targetId === id && x.after.type === 'settlement',
+  );
   const current = team.data?.rows.find(
     (x: any) => x.targetId === id && x.after.type === 'settlement',
   );
@@ -915,6 +925,12 @@ function SettlementReview({ id }: { id: string }) {
               {current.operator} · {current.after.status} · {current.after.note}
             </Text>
           )}
+          {investigation.slice(1, 8).map((r: any) => (
+            <Text key={r.id} verbatim style={s.small}>
+              {new Date(r.createdAt).toLocaleString()} · {r.operator} · {r.after.status} ·{' '}
+              {r.after.note}
+            </Text>
+          ))}
           <Field label="Investigation note" value={note} maxLength={280} onChangeText={write} />
           <Button
             small

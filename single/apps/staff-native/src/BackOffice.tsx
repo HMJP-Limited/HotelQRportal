@@ -1225,6 +1225,29 @@ function Comparison({ from, to }: { from: string; to: string }) {
       <Text style={s.small}>
         {rows.filter((r) => r.value != null).length} of {list.length} outlets reporting
       </Text>
+      {Array.from(
+        new Set(rows.filter((r) => r.value != null && r.currency).map((r) => r.currency!)),
+      ).map((currency) => {
+        const amounts = rows
+          .filter((r) => r.currency === currency && r.value != null)
+          .map((r) => r.value!);
+        return (
+          <View key={currency} style={s.card}>
+            <Text style={s.cap}>
+              {currency} · {amounts.length} outlets
+            </Text>
+            <Text style={s.h}>
+              {money(
+                amounts.reduce((a, b) => a + b, 0),
+                currency,
+              )}
+            </Text>
+            <Text style={s.small}>
+              {money(Math.min(...amounts), currency)} – {money(Math.max(...amounts), currency)}
+            </Text>
+          </View>
+        );
+      })}
       {(rank
         ? [...rows].sort(
             (a, b) =>

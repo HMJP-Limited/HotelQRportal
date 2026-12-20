@@ -901,6 +901,7 @@ export function ExportList({
   );
 }
 
+import { mergeCounts } from './pilot22';
 type CountLine = {
   id: string;
   source: string;
@@ -1130,7 +1131,7 @@ function SharedCounts({
     !data?.stock ||
     stale ||
     !sheet.length ||
-    sheet.length > 100 ||
+    sheet.length > 500 ||
     note.trim().length < 3 ||
     locked;
   const restore = (r: any) => {
@@ -1149,10 +1150,46 @@ function SharedCounts({
     <View style={s.card}>
       <Text style={s.h}>Shared stocktakes</Text>
       <Text style={s.small}>
-        Share up to 100 counts. A different administrator must approve the batch. Posting checks
+        Share up to 500 counts. A different administrator must approve the batch. Posting checks
         every balance together.
       </Text>
       {status}
+      {!!sheet.length &&
+        latest
+          .filter((r) => r.after.status === 'draft' && r.targetId !== active?.targetId)
+          .map((r) => (
+            <Button
+              light
+              small
+              key={'merge' + r.id}
+              title={
+                'Merge draft · ' +
+                r.operator +
+                ' · ' +
+                r.after.rows.length +
+                ' · ' +
+                r.targetId.slice(-6)
+              }
+              onPress={() => {
+                const merged = mergeCounts(sheet, r.after.rows as CountLine[], o.id);
+                Alert.alert(
+                  'Merge counts?',
+                  merged.length +
+                    ' products. Matching counts appear once. Review before submitting.',
+                  [
+                    { text: 'Cancel' },
+                    {
+                      text: 'Merge',
+                      onPress: () => {
+                        ask(false);
+                        save(merged);
+                      },
+                    },
+                  ],
+                );
+              }}
+            />
+          ))}
       {latest.map((r) => (
         <Button
           small

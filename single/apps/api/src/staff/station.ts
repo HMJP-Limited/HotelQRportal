@@ -53,7 +53,7 @@ export const change = z.discriminatedUnion('type', [
     .object({
       type: z.literal('stocktake'),
       ...key,
-      rows: z.array(line).max(100),
+      rows: z.array(line).max(500),
       status: z.enum(['draft', 'review', 'posted', 'discarded']),
       note,
     })
@@ -276,13 +276,27 @@ export async function changeStation(
             throw new ForbiddenException();
           data = {
             ...data,
-            assigned: input.status === 'assigned' ? actor.id : ((old?.assigned as string) ?? null),
-            due: (old?.due as number) ?? Date.now() + 900000,
+            assigned:
+              input.status === 'open'
+                ? null
+                : input.status === 'assigned'
+                  ? actor.id
+                  : ((old?.assigned as string) ?? null),
+            due:
+              !old || (old.status === 'resolved' && input.status === 'open')
+                ? Date.now() +
+                  ((
+                    await tx.$queryRaw<
+                      { minutes: number }[]
+                    >`SELECT minutes FROM mobile_supervisor_settings WHERE "outletId"=${outletId}`
+                  )[0]?.minutes || 15) *
+                    60000
+                : (old.due as number),
           };
         }
       }
       return tx.auditLog.create({ data: { ...base, targetId, after: data }, select: fields });
     },
-    { timeout: 20000 },
+    { timeout: type === 'stocktake' ? 90000 : 20000 },
   );
 }

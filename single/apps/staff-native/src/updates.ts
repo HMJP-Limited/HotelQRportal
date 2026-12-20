@@ -1,3 +1,4 @@
+import { maintenanceAllowed } from './pilot22';
 import { printerHealth, stats } from './readiness';
 import { Alert } from './localized-alert';
 import {
@@ -12,7 +13,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '2.0.0';
+export const appVersion = '2.1.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -34,8 +35,16 @@ type Check = {
   notes?: string;
   minutes: number;
 };
-export function useUpdates(client: Client, online: boolean, outlet?: import('./policy').Outlet) {
+export function useUpdates(
+  client: Client,
+  online: boolean,
+  outlet?: import('./policy').Outlet,
+  idle?: () => number,
+) {
+  const idleNow = useRef(idle);
+  idleNow.current = idle;
   const [detail, set] = useState('Check for updates');
+  const defer = useRef(() => {});
   const request = useRef(() => {});
   useEffect(() => {
     if (!online) {
@@ -45,6 +54,14 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
     let active = true,
       busy = false;
     let timer: ReturnType<typeof setTimeout>;
+    let countdown: ReturnType<typeof setTimeout> | undefined;
+    let later = 0;
+    defer.current = () => {
+      later = Date.now() + 1800000;
+      clearTimeout(countdown);
+      countdown = undefined;
+      set('Maintenance deferred');
+    };
     const valid = () => active && !client.closed && AppState.currentState === 'active';
     async function check(manual = false, expected?: string) {
       if (!valid() || busy) return;
@@ -58,6 +75,22 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
         if (Store.getItem('stage.state') === 'downloading' && !downloading)
           Store.setItem('stage.state', 'failed');
         const installed = Store.getItem('stage.target') === appVersion;
+        if (installed && device && Store.getItem('stage.checked') !== appVersion) {
+          // A signed-in session, operational local database and bridge are all required.
+          Store.setItem('stage.checked', appVersion);
+          if (outlet)
+            client.save(outlet, 'last-upgrade', {
+              at: Date.now(),
+              version: appVersion,
+              holds: holdsNow,
+            });
+          Alert.alert(
+            'Update installed',
+            holdsNow.pending || holdsNow.printing
+              ? 'Open Sync centre to review pending work before using the till.'
+              : 'Check the outlet and print a test ticket before starting service.',
+          );
+        }
         const incident = outlet && client.read(outlet, 'incident');
         const health =
           device && outlet
@@ -101,6 +134,10 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
           ...(health ? { health } : {}),
         });
         if (!valid()) return;
+        if (result.status !== 'ready' && countdown) {
+          clearTimeout(countdown);
+          countdown = undefined;
+        }
         if (result.probe && health && outlet && valid() && !holdsNow.printing) {
           const routes = health.routes;
           for (const row of routes) {
@@ -178,7 +215,7 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
         ]
           .filter(Boolean)
           .join(' · ');
-        set(label);
+        if (!countdown) set(label);
         if (result.status !== 'ready' || !result.target || !result.url) {
           if (manual) Alert.alert('Staff app ' + appVersion, label);
           return;
@@ -194,6 +231,38 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
         }
         // Never follow a stale prompt after an assignment or release link changed.
         const offer = target + ' ' + result.url + ' ' + (result.sha256 ?? '');
+        const managed = !!(device?.managed && result.sha256 && idleNow.current);
+        const safe = () =>
+          valid() &&
+          maintenanceAllowed(
+            idleNow.current?.() ?? 0,
+            client.updateHolds(),
+            device?.freeMB,
+            device?.batteryPct,
+          );
+        if (managed && !manual && !expected) {
+          minutes = 1;
+          if (Date.now() < later || !safe() || countdown) return;
+          let seconds = 60;
+          const touched = idleNow.current!();
+          const step = () => {
+            if (!safe() || (idleNow.current?.() ?? 0) < touched) {
+              countdown = undefined;
+              if (valid()) set('Maintenance deferred');
+              return;
+            }
+            if (!seconds) {
+              countdown = undefined;
+              later = Date.now() + 1800000;
+              void check(false, offer);
+              return;
+            }
+            set('Managed update · ' + seconds-- + 's');
+            countdown = setTimeout(step, 1000);
+          };
+          step();
+          return;
+        }
         if (expected === offer) {
           if (result.sha256) {
             if (
@@ -217,6 +286,20 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
               Store.setItem('stage.state', 'downloading');
               await NativeModules.HotelPrinter.stageRelease(result.url, result.sha256, target);
               Store.setItem('stage.state', 'verified');
+              if (managed && !manual && safe()) {
+                const fresh: Check = await client.api('/staff/mobile/update', client.updateHolds());
+                if (
+                  fresh.status === 'ready' &&
+                  fresh.target === target &&
+                  fresh.sha256 === result.sha256 &&
+                  fresh.url === result.url &&
+                  safe()
+                ) {
+                  set('Installing verified update');
+                  await NativeModules.HotelPrinter.handoff(target, result.sha256);
+                  return;
+                }
+              }
               if (valid()) {
                 set('Verified · ' + target);
                 Alert.alert(
@@ -292,9 +375,9 @@ export function useUpdates(client: Client, online: boolean, outlet?: import('./p
       active = false;
       request.current = () => {};
       clearTimeout(timer);
-      downloading = false;
+      clearTimeout(countdown);
       listener.remove();
     };
   }, [client, online, outlet?.id]);
-  return { detail, check: () => request.current() };
+  return { detail, defer: () => defer.current(), check: () => request.current() };
 }

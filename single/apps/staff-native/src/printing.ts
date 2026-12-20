@@ -104,8 +104,8 @@ export function printKey(orderId: string, kind: Job['kind']) {
 }
 export function cacheSettings(input?: { hours?: number; limit?: number }) {
   return {
-    hours: [1, 4, 8].includes(input?.hours ?? 0) ? input!.hours! : 8,
-    limit: [0, 12, 25, 50, 100].includes(input?.limit ?? -1) ? input!.limit! : 12,
+    hours: [1, 4, 8, 12, 24].includes(input?.hours ?? 0) ? input!.hours! : 8,
+    limit: [0, 12, 25, 50, 100, 250].includes(input?.limit ?? -1) ? input!.limit! : 12,
   };
 }
 export function isCopy(jobs: Job[], orderId: string, kind: Job['kind']) {

@@ -1,4 +1,32 @@
 export const messages: Record<string, [string, string, string]> = {
+  'All request types': ['All kain requests', 'Toutes les demandes', 'كل أنواع الطلبات'],
+  'Show navigation': ['Show menu', 'Afficher le menu', 'إظهار القائمة'],
+  'Hide navigation': ['Hide menu', 'Masquer le menu', 'إخفاء القائمة'],
+  'All tasks': ['All work', 'Toutes les tâches', 'جميع المهام'],
+  Overdue: ['Time don pass', 'En retard', 'متأخر'],
+  'Merge draft': ['Join draft', 'Fusionner le brouillon', 'دمج المسودة'],
+  'Postpone 30 minutes': ['Wait 30 minutes', 'Reporter de 30 minutes', 'تأجيل ٣٠ دقيقة'],
+  'Maintenance deferred': ['Update go wait', 'Maintenance reportée', 'تأجيل الصيانة'],
+  'Check the backup printer': [
+    'Check second printer',
+    'Vérifier l’imprimante de secours',
+    'تحقق من الطابعة الاحتياطية',
+  ],
+  'Load paper and close the cover': [
+    'Put paper close cover',
+    'Mettre le papier et fermer le capot',
+    'ضع الورق وأغلق الغطاء',
+  ],
+  'Check the hotel paper size': [
+    'Check hotel paper size',
+    'Vérifier le format de l’hôtel',
+    'تحقق من حجم الورق',
+  ],
+  'Run calibration and inspect the test ticket': [
+    'Calibrate and check test slip',
+    'Calibrer et vérifier le ticket test',
+    'عاير الطابعة وتحقق من الإيصال التجريبي',
+  ],
   'Try again': ['Try am again', 'Réessayer', 'حاول مجددا'],
   'Look up the original reference before retrying. Do not collect another payment.': [
     'Check first reference. No collect money twice.',

@@ -1,6 +1,7 @@
 import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { printerGuide } from './pilot22';
 import { stats, printerHealth, rollAdvice } from './readiness';
 import { Alert } from './locale';
 import { name as outletName } from './ui';
@@ -300,6 +301,7 @@ function Diagnostics({ policy }: { policy: any }) {
           policy?.paper ||
           '';
         const fingerprint = JSON.stringify([id, check, paper]);
+        const guide = check && printerGuide(check.status, paper, check.standby);
         const verification = 'verified-printer:' + route;
         const last = client.read(o, verification);
         const checked = last?.fingerprint === fingerprint && Date.now() - last.at < 8 * 3600000;
@@ -311,6 +313,14 @@ function Diagnostics({ policy }: { policy: any }) {
                 ? ' · QR Admin'
                 : ''}
             </Text>
+            {guide && (
+              <View style={s.col}>
+                <Text style={s.cap}>{guide.profile}</Text>
+                <Text accessibilityLiveRegion="polite" style={s.text}>
+                  {guide.action}
+                </Text>
+              </View>
+            )}
             <Text style={s.text}>{check?.status ?? 'Checking printer…'}</Text>
             <View style={s.row}>
               <Button
@@ -343,6 +353,7 @@ function Diagnostics({ policy }: { policy: any }) {
                   </Text>
                 )}
                 {!!check.primary &&
+                  guide?.eligible &&
                   printerHealth(route, check.status, check.standby).primary !== 'check' && (
                     <Button
                       small
@@ -368,6 +379,10 @@ function Diagnostics({ policy }: { policy: any }) {
         );
       })}
       <Text style={s.h}>Print diagnostics</Text>
+      <Text style={s.small}>
+        After a jam or power loss, inspect History before retrying. Resolve uncertain output as
+        found or missing. Never collect payment again.
+      </Text>
       <Text style={s.small}>
         {metrics.samples} timed jobs · Median {metrics.medianMs ?? '—'} ms · P95{' '}
         {metrics.p95Ms ?? '—'} ms · {metrics.unresolved} to review

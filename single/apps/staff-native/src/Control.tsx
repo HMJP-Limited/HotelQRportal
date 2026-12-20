@@ -742,14 +742,14 @@ function SavedDocuments() {
       <Tabs
         value={String(policy.limit)}
         set={(v) => change(+v, policy.hours)}
-        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50', 100: '100' }}
+        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50', 100: '100', 250: '250' }}
       />
       {!!policy.limit && (
         <>
           <Tabs
             value={String(policy.hours)}
             set={(v) => change(policy.limit, +v)}
-            items={{ 1: '1 h', 4: '4 h', 8: '8 h' }}
+            items={{ 1: '1 h', 4: '4 h', 8: '8 h', 12: '12 h', 24: '24 h' }}
           />
           <Button
             small

@@ -310,6 +310,7 @@ export function Order() {
   const layout = client.profile?.operations?.layout ?? preferred;
   const wide = splitCheckout(width, layout) && height >= 475 && fontScale <= 1.4;
   const till = wide && width > height && width >= 960;
+  const dense = till && fontScale <= 1.15;
   const side = till ? 320 : 300;
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
@@ -643,6 +644,30 @@ export function Order() {
         </View>
       </Page>
     );
+  const holdActions = (
+    <View style={s.row}>
+      <Button
+        small
+        light
+        title="Hold order"
+        disabled={!cart.length || !!attempt || busy || unresolved || held().length >= 20}
+        onPress={() => {
+          client.save(o, 'held', [...held(), { at: Date.now(), cart, dest, method }]);
+          client.save(o, 'draft');
+          update([]);
+          select('pickup');
+          pay('');
+          who('');
+        }}
+      />
+      <Button
+        small
+        light
+        title={t('Held orders') + ' · ' + held().length}
+        onPress={() => display(true)}
+      />
+    </View>
+  );
   const columns = compact
     ? 1
     : Math.max(
@@ -677,6 +702,7 @@ export function Order() {
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <View style={s.fill}>
           <Rows
+            dense={dense}
             columns={columns}
             data={items}
             header={
@@ -700,136 +726,154 @@ export function Order() {
                       onPress={() => setReceipt(r)}
                     />
                   ))}
-                <View style={s.row}>
-                  <Text style={[s.title, s.fill]}>{t('New order')}</Text>
-                  <Pressable
-                    accessibilityLabel={t(compact ? 'Grid view' : 'Compact view')}
-                    accessibilityRole="button"
-                    style={[
-                      s.row,
-                      {
-                        minHeight: 44,
-                        paddingHorizontal: 12,
-                        borderRadius: 14,
-                        backgroundColor: surface,
-                      },
-                    ]}
-                    onPress={() => {
-                      client.save(o, 'compact', !compact);
-                      setCompact(!compact);
-                    }}
-                  >
-                    {compact ? (
-                      <LayoutGrid size={18} color={green} />
-                    ) : (
-                      <List size={18} color={green} />
-                    )}
-                    <Text style={s.small}>{t(compact ? 'Grid' : 'Compact')}</Text>
-                  </Pressable>
-                </View>
-                <View
-                  style={[
-                    s.row,
-                    {
-                      borderRadius: 19,
-                      overflow: 'hidden',
-                      backgroundColor: '#10232f',
-                      padding: 15,
-                      minHeight: 80,
-                      gap: 12,
-                    },
-                  ]}
-                >
-                  <View
-                    style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
-                    pointerEvents="none"
-                  >
-                    <Svg width="100%" height="100%">
-                      <Defs>
-                        <LinearGradient id="forest">
-                          <Stop offset="0" stopColor="#10232f" />
-                          <Stop offset="1" stopColor="#1e493e" />
-                        </LinearGradient>
-                      </Defs>
-                      <Rect width="100%" height="100%" fill="url(#forest)" />
-                    </Svg>
+                {dense ? (
+                  <View style={[s.row, { gap: 5 }]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t('Edit order details')}
+                      onPress={() => configure(true)}
+                      style={[
+                        s.fill,
+                        { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 6 },
+                      ]}
+                    >
+                      <Pencil size={15} color={green} />
+                      <View style={s.fill}>
+                        <Text numberOfLines={1} style={[s.text, { fontFamily: 'Bold' }]}>
+                          {destination}
+                        </Text>
+                        <Text numberOfLines={1} style={s.small}>
+                          {t(
+                            paused
+                              ? 'Orders paused'
+                              : (methods[selected ?? ''] ?? 'No payment available'),
+                          )}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <Button
+                      small
+                      light
+                      title={compact ? 'Grid' : 'Compact'}
+                      onPress={() => {
+                        client.save(o, 'compact', !compact);
+                        setCompact(!compact);
+                      }}
+                    />
                   </View>
-                  <Svg
-                    width={225}
-                    height={110}
-                    style={{ position: 'absolute', right: -20 }}
-                    viewBox="0 0 280 110"
-                  >
-                    {Array.from({ length: 30 }, (_, i) => (
-                      <Path
-                        key={i}
-                        d="M0 128C118 122 67 -29 205 6Q262 23 297 -38"
-                        fill="none"
-                        stroke="#ffe0a2"
-                        strokeWidth={0.75}
-                        opacity={0.24}
-                        transform={'translate(' + (i - 5) * 5 + ' ' + (i - 5) * 3 + ')'}
-                      />
-                    ))}
-                  </Svg>
-                  <View style={{ padding: 11, borderRadius: 14, backgroundColor: '#ffffff22' }}>
-                    <MapPin size={20} color={gold} />
-                  </View>
-                  <View style={s.fill}>
-                    <Text style={[s.text, { color: 'white', fontFamily: 'Bold', fontSize: 15 }]}>
-                      {destination}
-                    </Text>
-                    <Text style={[s.small, { color: 'white' }]}>
-                      {t(
-                        paused
-                          ? 'Orders paused'
-                          : (methods[selected ?? ''] ?? 'No payment available'),
-                      )}
-                    </Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit order details"
-                    style={[
-                      s.row,
-                      {
-                        gap: 5,
-                        backgroundColor: surface,
-                        paddingHorizontal: 13,
-                        minHeight: 40,
-                        borderRadius: 25,
-                      },
-                    ]}
-                    onPress={() => configure(true)}
-                  >
-                    <Pencil size={14} color={ink} />
-                    <Text style={s.text}>Edit</Text>
-                  </Pressable>
-                </View>
-                <View style={s.row}>
-                  <Button
-                    small
-                    light
-                    title="Hold order"
-                    disabled={
-                      !cart.length || !!attempt || busy || unresolved || held().length >= 20
-                    }
-                    onPress={() => {
-                      client.save(o, 'held', [...held(), { at: Date.now(), cart, dest, method }]);
-                      client.save(o, 'draft');
-                      update([]);
-                      select('pickup');
-                      pay('');
-                      who('');
-                    }}
-                  />
-                  <Button
-                    small
-                    light
-                    title={t('Held orders') + ' · ' + held().length}
-                    onPress={() => display(true)}
-                  />
-                </View>
+                ) : (
+                  <>
+                    <View style={s.row}>
+                      <Text style={[s.title, s.fill]}>{t('New order')}</Text>
+                      <Pressable
+                        accessibilityLabel={t(compact ? 'Grid view' : 'Compact view')}
+                        accessibilityRole="button"
+                        style={[
+                          s.row,
+                          {
+                            minHeight: 44,
+                            paddingHorizontal: 12,
+                            borderRadius: 14,
+                            backgroundColor: surface,
+                          },
+                        ]}
+                        onPress={() => {
+                          client.save(o, 'compact', !compact);
+                          setCompact(!compact);
+                        }}
+                      >
+                        {compact ? (
+                          <LayoutGrid size={18} color={green} />
+                        ) : (
+                          <List size={18} color={green} />
+                        )}
+                        <Text style={s.small}>{t(compact ? 'Grid' : 'Compact')}</Text>
+                      </Pressable>
+                    </View>
+                    <View
+                      style={[
+                        s.row,
+                        {
+                          borderRadius: 19,
+                          overflow: 'hidden',
+                          backgroundColor: '#10232f',
+                          padding: 15,
+                          minHeight: 80,
+                          gap: 12,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
+                        pointerEvents="none"
+                      >
+                        <Svg width="100%" height="100%">
+                          <Defs>
+                            <LinearGradient id="forest">
+                              <Stop offset="0" stopColor="#10232f" />
+                              <Stop offset="1" stopColor="#1e493e" />
+                            </LinearGradient>
+                          </Defs>
+                          <Rect width="100%" height="100%" fill="url(#forest)" />
+                        </Svg>
+                      </View>
+                      <Svg
+                        width={225}
+                        height={110}
+                        style={{ position: 'absolute', right: -20 }}
+                        viewBox="0 0 280 110"
+                      >
+                        {Array.from({ length: 30 }, (_, i) => (
+                          <Path
+                            key={i}
+                            d="M0 128C118 122 67 -29 205 6Q262 23 297 -38"
+                            fill="none"
+                            stroke="#ffe0a2"
+                            strokeWidth={0.75}
+                            opacity={0.24}
+                            transform={'translate(' + (i - 5) * 5 + ' ' + (i - 5) * 3 + ')'}
+                          />
+                        ))}
+                      </Svg>
+                      <View style={{ padding: 11, borderRadius: 14, backgroundColor: '#ffffff22' }}>
+                        <MapPin size={20} color={gold} />
+                      </View>
+                      <View style={s.fill}>
+                        <Text
+                          style={[s.text, { color: 'white', fontFamily: 'Bold', fontSize: 15 }]}
+                        >
+                          {destination}
+                        </Text>
+                        <Text style={[s.small, { color: 'white' }]}>
+                          {t(
+                            paused
+                              ? 'Orders paused'
+                              : (methods[selected ?? ''] ?? 'No payment available'),
+                          )}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit order details"
+                        style={[
+                          s.row,
+                          {
+                            gap: 5,
+                            backgroundColor: surface,
+                            paddingHorizontal: 13,
+                            minHeight: 40,
+                            borderRadius: 25,
+                          },
+                        ]}
+                        onPress={() => configure(true)}
+                      >
+                        <Pencil size={14} color={ink} />
+                        <Text style={s.text}>Edit</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                )}
+                {!dense && holdActions}
                 {holding && (
                   <Sheet title="Held orders" close={() => display(false)}>
                     <Text style={s.small}>
@@ -954,50 +998,54 @@ export function Order() {
                     <Button title="Done" onPress={() => configure(false)} />
                   </Sheet>
                 )}
-                <View style={[s.input, s.row]}>
-                  <Search color={muted} size={19} />
-                  <TextInput
-                    style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
-                    ref={searchField}
-                    onSubmitEditing={() => {
-                      const product = scanProduct(q, menu.items, items);
-                      if (!paused && product) {
-                        quick(product);
-                        search('');
-                      }
-                    }}
-                    accessibilityLabel={t('Search the menu')}
-                    placeholder={t('Search the menu')}
-                    placeholderTextColor={muted}
-                    value={q}
-                    onChangeText={(v) => {
-                      search(v);
-                    }}
-                  />
+                <View style={dense ? [s.row, { gap: 5 }] : s.col}>
+                  <View style={[s.input, s.row, dense && { flex: 1 }]}>
+                    <Search color={muted} size={19} />
+                    <TextInput
+                      style={[s.text, s.fill, { minHeight: 45, fontSize: 16 }]}
+                      ref={searchField}
+                      onSubmitEditing={() => {
+                        const product = scanProduct(q, menu.items, items);
+                        if (!paused && product) {
+                          quick(product);
+                          search('');
+                        }
+                      }}
+                      accessibilityLabel={t('Search the menu')}
+                      placeholder={t('Search the menu')}
+                      placeholderTextColor={muted}
+                      value={q}
+                      onChangeText={(v) => {
+                        search(v);
+                      }}
+                    />
+                  </View>
+                  <View style={s.row}>
+                    <Button
+                      small
+                      light
+                      title="Scan SKU"
+                      disabled={paused}
+                      onPress={async () => {
+                        if (!camera?.granted && !(await requestCamera()).granted)
+                          return Alert.alert('Camera permission required');
+                        captured.current = false;
+                        announce('');
+                        lastCode.current = { value: '', at: 0 };
+                        scanning(true);
+                      }}
+                    />
+                    <Button
+                      small
+                      light={!low}
+                      title={'Low stock · ' + menu.items.filter((r: any) => isLow(r)).length}
+                      onPress={() => lowOnly(!low)}
+                    />
+                  </View>
                 </View>
-                <View style={s.row}>
-                  <Button
-                    small
-                    light
-                    title="Scan SKU"
-                    disabled={paused}
-                    onPress={async () => {
-                      if (!camera?.granted && !(await requestCamera()).granted)
-                        return Alert.alert('Camera permission required');
-                      captured.current = false;
-                      announce('');
-                      lastCode.current = { value: '', at: 0 };
-                      scanning(true);
-                    }}
-                  />
-                  <Button
-                    small
-                    light={!low}
-                    title={'Low stock · ' + menu.items.filter((r: any) => isLow(r)).length}
-                    onPress={() => lowOnly(!low)}
-                  />
-                  {low &&
-                    [2, 5, 10].map((v) => (
+                {low && (
+                  <View style={s.row}>
+                    {[2, 5, 10].map((v) => (
                       <Button
                         small
                         key={v}
@@ -1009,7 +1057,8 @@ export function Order() {
                         }}
                       />
                     ))}
-                </View>
+                  </View>
+                )}
                 {scan && (
                   <Sheet title="Scan SKU" close={() => scanning(false)}>
                     <View style={s.row}>
@@ -1187,7 +1236,69 @@ export function Order() {
               </>
             }
             render={(r) =>
-              compact ? (
+              dense && !compact ? (
+                <View style={[s.card, { padding: 5, gap: 2, borderRadius: 12 }]}>
+                  <View style={[s.row, { gap: 3 }]}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={r.name}
+                      onPress={() => edit(r)}
+                      style={s.fill}
+                    >
+                      {photo(r) ? (
+                        <Image
+                          style={{ height: 43, width: '100%' }}
+                          resizeMode="contain"
+                          source={{ uri: photo(r) }}
+                        />
+                      ) : (
+                        <ShoppingBag color={green} size={32} />
+                      )}
+                    </Pressable>
+                    {favourite(r)}
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={r.name}
+                    onPress={() => edit(r)}
+                  >
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        s.text,
+                        { fontFamily: 'Bold', fontSize: 13, lineHeight: 16, minHeight: 32 },
+                      ]}
+                    >
+                      {r.name}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      t('Add') + ' ' + r.name + ' ' + money(r.priceMinor, currency)
+                    }
+                    disabled={paused}
+                    style={[
+                      s.row,
+                      {
+                        minHeight: 40,
+                        paddingHorizontal: 5,
+                        borderRadius: 8,
+                        backgroundColor: green,
+                        gap: 2,
+                        opacity: paused ? 0.5 : 1,
+                      },
+                    ]}
+                    onPress={() => quick(r)}
+                  >
+                    <Text style={[s.fill, { color: 'white', fontSize: 12, fontFamily: 'Bold' }]}>
+                      {isLow(r) ? '≤ ' + threshold + ' · ' : ''}
+                      {money(r.priceMinor, currency)}
+                    </Text>
+                    <Plus color="white" size={16} />
+                  </Pressable>
+                </View>
+              ) : compact ? (
                 <View style={[s.card, s.row, { padding: 9, gap: 5 }]}>
                   {favourite(r)}
                   <Pressable style={s.fill} accessibilityRole="button" onPress={() => edit(r)}>
@@ -1306,6 +1417,7 @@ export function Order() {
             <Text style={s.cap}>Current ticket · {count}</Text>
             <Text style={s.h}>{destination}</Text>
             <Button small light title="Order details" onPress={() => configure(true)} />
+            {dense && holdActions}
             <ScrollView style={s.fill}>
               {!count && <Text style={s.small}>Select products to start your order.</Text>}
               {cart.map((l, i) => (

@@ -25,3 +25,17 @@ describe('station policies', () => {
     expect(change.safeParse({ type: 'assessment', score: 5 }).success).toBe(false);
   });
 });
+it('accepts a full hotel worksheet and rejects an oversized request', () => {
+  const id = 'd8977493-63a9-4322-8778-301be5b0aede';
+  const line = { id, source: 'shared', expected: 1, quantity: 1, revision: 1, at: Date.now() };
+  const data = {
+    type: 'stocktake',
+    id,
+    previous: null,
+    rows: Array(500).fill(line),
+    status: 'draft',
+    note: 'drinks',
+  };
+  expect(change.safeParse(data).success).toBe(true);
+  expect(change.safeParse({ ...data, rows: [...data.rows, line] }).success).toBe(false);
+});

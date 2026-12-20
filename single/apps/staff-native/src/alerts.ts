@@ -23,8 +23,14 @@ type Review = {
   minutes: number;
   counts: { kind: 'placed' | 'ready' | 'payment'; through: string; count: number }[];
 };
-export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
-  const updates = useUpdates(client, online, o);
+export function useAlerts(
+  client: Client,
+  o: Outlet,
+  online: boolean,
+  tick: number,
+  idle?: () => number,
+) {
+  const updates = useUpdates(client, online, o, idle);
   const key = 'alerts.' + client.user.id;
   const [on, set] = useState(() => Store.getItem(key) === 'yes');
   const [remote, pushed] = useState(false);

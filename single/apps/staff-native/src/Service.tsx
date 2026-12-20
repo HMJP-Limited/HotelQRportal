@@ -382,6 +382,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const [owner, own] = useState('all');
   const requests = tab === 'requests';
+  const [requestFilter, chooseRequest] = useState('all');
   const { data, status } = useFeed(
     requests
       ? '/staff/service-requests?outletId=' + o.id
@@ -397,6 +398,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
     )
     .filter(
       (t: any) =>
+        (!requests || requestFilter === 'all' || requestFilter === t.type) &&
         (!requests ||
           owner === 'all' ||
           (owner === 'open' && t.status === 'open') ||
@@ -473,6 +475,22 @@ export function Service({ kitchen }: { kitchen: boolean }) {
             </View>
           )}
           <View style={s.card}>
+            {requests && (
+              <Tabs
+                value={requestFilter}
+                set={chooseRequest}
+                items={{
+                  all: 'All request types',
+                  ...Object.fromEntries(
+                    Array.from(
+                      new Set<string>((data ?? []).map((r: any) => r.type).filter(Boolean)),
+                    )
+                      .sort()
+                      .map((key) => [key, key.replaceAll('_', ' ')]),
+                  ),
+                }}
+              />
+            )}
             {requests && (
               <Tabs
                 value={owner}

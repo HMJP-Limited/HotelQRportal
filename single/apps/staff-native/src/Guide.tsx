@@ -126,6 +126,21 @@ function Training({ close }: { close: () => void }) {
     [result, answer] = useState('');
   const drills = [
     [
+      'A managed update is due while a receipt is missing.',
+      'Postpone maintenance and check print history',
+      'Restart during printing',
+    ],
+    [
+      'Two staff counted the same product differently.',
+      'Recount the item together',
+      'Add both counts',
+    ],
+    [
+      'Android shows Letter for a thermal bill.',
+      'Select the roll or use direct printing',
+      'Print without checking the preview',
+    ],
+    [
       'An unsent job is waiting after a connection loss.',
       'Check paper and open Sync centre',
       'Print a second original',

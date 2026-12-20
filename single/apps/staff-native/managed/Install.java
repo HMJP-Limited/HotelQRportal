@@ -1,0 +1,78 @@
+package com.hotelqr.station;
+
+import android.app.*;
+import android.app.admin.DevicePolicyManager;
+import android.content.*;
+import android.content.pm.*;
+import android.os.IBinder;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+
+/** Companion for enrolled tills. No network access, credentials or application data. */
+public final class Install extends Service {
+    static final String APP="com.hotelqr.staffnative";
+    static final String CHANNEL="maintenance";
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    @Override public IBinder onBind(Intent intent){return null;}
+    @Override public void onDestroy(){worker.shutdown();super.onDestroy();}
+    static Notification notice(Context c,String text){
+        return new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("HotelQR Station").setContentText(text).build();
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        getSystemService(NotificationManager.class).createNotificationChannel(
+            new NotificationChannel(CHANNEL,"Staff updates",NotificationManager.IMPORTANCE_DEFAULT));
+        startForeground(23,notice(this,"Verifying the approved staff update"));
+        worker.execute(()->{
+            try { install(intent); }
+            catch(Exception e){Result.finishUpdate(this,false);}
+            finally {stopSelf(startId);}
+        });
+        return START_NOT_STICKY;
+    }
+    private void install(Intent intent)throws Exception{
+        DevicePolicyManager policy=getSystemService(DevicePolicyManager.class);
+        PackageManager pm=getPackageManager();
+        if(!policy.isDeviceOwnerApp(getPackageName()) ||
+            pm.checkSignatures(APP,getPackageName())!=PackageManager.SIGNATURE_MATCH ||
+            !"media".equals(intent.getData().getAuthority()))throw new SecurityException();
+        File temp=File.createTempFile("approved",".apk",getCacheDir());
+        try{
+            MessageDigest hash=MessageDigest.getInstance("SHA-256");
+            try(InputStream in=getContentResolver().openInputStream(intent.getData());
+                FileOutputStream out=new FileOutputStream(temp)){
+                byte[] buffer=new byte[65536];
+                int n; long length=0;
+                while((n=in.read(buffer))!=-1){
+                    if((length+=n)>209715200L)throw new IOException();
+                    hash.update(buffer,0,n); out.write(buffer,0,n);
+                }
+            }
+            String digest=String.format("%064x",new java.math.BigInteger(1,hash.digest()));
+            if(!digest.equals(intent.getStringExtra("sha")))throw new SecurityException();
+            PackageInfo current=pm.getPackageInfo(APP,PackageManager.GET_SIGNING_CERTIFICATES);
+            PackageInfo next=pm.getPackageArchiveInfo(temp.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
+            if(next==null || !APP.equals(next.packageName) || !next.versionName.equals(intent.getStringExtra("target")) ||
+                next.getLongVersionCode()<=current.getLongVersionCode() ||
+                !Arrays.equals(next.signingInfo.getApkContentsSigners(),current.signingInfo.getApkContentsSigners()))
+                throw new SecurityException();
+            PackageInstaller installer=pm.getPackageInstaller();
+            PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(APP);
+            if(android.os.Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+            int id=installer.createSession(params);
+            try(PackageInstaller.Session session=installer.openSession(id)){
+                try(FileInputStream in=new FileInputStream(temp);OutputStream out=session.openWrite("base.apk",0,temp.length())){
+                    byte[] b=new byte[65536];int n;
+                    while((n=in.read(b))!=-1)out.write(b,0,n);
+                    session.fsync(out);
+                }
+                Intent result=new Intent(this,Result.class).putExtra("version",next.versionName);
+                session.commit(PendingIntent.getBroadcast(this,id,result,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE).getIntentSender());
+            }catch(Exception e){installer.abandonSession(id);throw e;}
+        }finally{temp.delete();}
+    }
+}

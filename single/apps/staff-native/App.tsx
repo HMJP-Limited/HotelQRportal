@@ -290,7 +290,13 @@ function Portal({ client: c }: { client: Client }) {
   const [notice, notify] = useState('');
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
-  const alerts = useAlerts(c, chosen, online && !!o && !locked, tick);
+  const touched = useRef(Date.now());
+  const alerts = useAlerts(c, chosen, online && !!o && !locked, tick, () =>
+    path === '/' && !modal && !basket.count && !dirty.current && !locked
+      ? (Date.now() - touched.current) / 1000
+      : 0,
+  );
+  const [fold, setFold] = useState(true);
   useEffect(() => {
     if (locked || !o) return;
     let valid = true;
@@ -489,7 +495,7 @@ function Portal({ client: c }: { client: Client }) {
     });
     return () => sub.remove();
   });
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const awake = !!o && !!c.read(o, 'awake');
   useEffect(() => {
     NativeModules.HotelPrinter?.workstation?.(!locked, awake);
@@ -531,6 +537,11 @@ function Portal({ client: c }: { client: Client }) {
     extra['/folios'] = 'Reception folios';
   const allowed = access.pages.find((p) => p.to === path);
   const current = allowed || path === '/more' || extra[path] ? path : '/';
+  const tillMode =
+    current === '/assisted-orders' &&
+    screenWidth >= 960 &&
+    screenWidth > screenHeight &&
+    fontScale <= 1.15;
   const nav = navigation(access, saved);
   const intent = target?.outlet === o.id && target.path === current ? target : undefined;
   const scanAllowed = access.pages.some((p) => p.to === '/assisted-orders');
@@ -580,6 +591,7 @@ function Portal({ client: c }: { client: Client }) {
       <View
         style={[s.fill, { direction: locale === 'ar' ? 'rtl' : 'ltr' }]}
         onTouchStart={() => {
+          touched.current = Date.now();
           if (!locked && online && Date.now() - last.current > 20000) {
             last.current = Date.now();
             void c.clock(true).catch(() => {});
@@ -592,6 +604,7 @@ function Portal({ client: c }: { client: Client }) {
             <Text style={[s.cap, s.fill]}>
               {name(o)} · {online ? 'Online' : 'Offline'}
             </Text>
+            <Button small light title="Sync centre" onPress={() => open('sync')} />
             <Button
               small
               light
@@ -610,6 +623,14 @@ function Portal({ client: c }: { client: Client }) {
           </View>
         ) : (
           <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
+        )}
+        {!locked && alerts.updates.detail.startsWith('Managed update') && (
+          <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
+            <Text accessibilityLiveRegion="polite" style={[s.text, s.fill]}>
+              {alerts.updates.detail}
+            </Text>
+            <Button small title="Postpone 30 minutes" onPress={alerts.updates.defer} />
+          </View>
         )}
         {!locked && !online && (
           <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
@@ -674,7 +695,18 @@ function Portal({ client: c }: { client: Client }) {
               <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
             </View>
           )}
-        {!full && (
+        {!full && tillMode && (
+          <View style={[s.row, { justifyContent: 'center' }]}>
+            <Button
+              small
+              light
+              title={fold ? 'Show navigation' : 'Hide navigation'}
+              onPress={() => setFold(!fold)}
+            />
+            {fold && <Button small light title="Switch" onPress={() => open('device')} />}
+          </View>
+        )}
+        {!full && !(tillMode && fold) && (
           <View
             style={{
               backgroundColor: surface,
