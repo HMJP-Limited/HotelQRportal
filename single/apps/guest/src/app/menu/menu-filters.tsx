@@ -4,24 +4,12 @@ import {
   DietaryTagSchema,
   type AllergenTag,
   type DietaryTag,
+  type GuestMenuSection,
   type LanguageTag,
 } from '@hotelqr/contracts';
 import { guestCopy, menuTagLabel } from '../lib/guest-copy';
 import { MenuIcon } from './menu-icon';
-export function menuFilterHref(
-  language: string,
-  allergens: string[],
-  dietary: string[],
-  query = '',
-  category = 'all',
-) {
-  const params = new URLSearchParams({ lang: language });
-  if (allergens.length) params.set('filter', allergens.join(','));
-  if (dietary.length) params.set('dietary', dietary.join(','));
-  if (query) params.set('q', query);
-  if (category !== 'all') params.set('category', category);
-  return `/menu?${params}`;
-}
+import { menuFilterHref } from './menu-navigation';
 export function MenuFilters({
   disabled,
   language,
@@ -30,6 +18,7 @@ export function MenuFilters({
   availableAllergens,
   query,
   category,
+  section,
 }: {
   disabled: boolean;
   language: LanguageTag;
@@ -38,6 +27,7 @@ export function MenuFilters({
   availableAllergens: AllergenTag[];
   query: string;
   category: string;
+  section: GuestMenuSection;
 }) {
   const copy = guestCopy(language),
     [open, setOpen] = useState(false),
@@ -95,6 +85,7 @@ export function MenuFilters({
           </header>
           <form action="/menu" method="get" ref={form}>
             <input type="hidden" name="lang" value={language} />
+            <input type="hidden" name="menu" value={section} />
             {query && <input type="hidden" name="q" value={query} />}
             <input type="hidden" name="category" value={category} />
             <p className="menu-filter-guidance">{copy.filterGuidance}</p>
@@ -134,7 +125,9 @@ export function MenuFilters({
             )}
             <p className="menu-filter-note">{copy.ingredientGuidance}</p>
             <footer>
-              <a href={menuFilterHref(language, [], [], query, category)}>{copy.clearFilters}</a>
+              <a href={menuFilterHref(language, [], [], query, category, section)}>
+                {copy.clearFilters}
+              </a>
               <button type="submit" className="primary-button">
                 {copy.applyFilters}
                 <MenuIcon name="check" />

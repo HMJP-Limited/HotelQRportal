@@ -32,10 +32,15 @@ export const LANGUAGE_SWITCHERS = {
   search: 'Searchable picker',
 } as const;
 
+export const GuestMenuSectionSchema = z.enum(['food', 'drinks']);
+export type GuestMenuSection = z.infer<typeof GuestMenuSectionSchema>;
+
 export const GuestPresentationSchema = z
   .object({
     design: GuestDesignSchema.default('express'),
     languageSwitcher: LanguageSwitcherDesignSchema.default('sheet'),
+    menuSwitcher: z.enum(['buttons', 'dropdown']).default('buttons'),
+    defaultMenu: z.enum(['auto', ...GuestMenuSectionSchema.options]).default('auto'),
     colourMode: z.enum(['hotel', 'preset']).default('hotel'),
     density: z.enum(['comfortable', 'compact']).default('comfortable'),
     imageAspect: z.enum(['auto', 'square', 'landscape']).default('auto'),
@@ -62,11 +67,16 @@ export const GuestPresentationSchema = z
   .strict();
 export type GuestPresentation = z.infer<typeof GuestPresentationSchema>;
 
+const OutletGuestPresentationSchema = GuestPresentationSchema.extend({
+  menuSwitcher: z.enum(['buttons', 'dropdown']).optional(),
+  defaultMenu: z.enum(['auto', ...GuestMenuSectionSchema.options]).optional(),
+});
+
 export const GuestExperienceConfigSchema = z
   .object({
     default: GuestPresentationSchema.prefault({}),
     outletOverrides: z
-      .record(z.string().uuid(), GuestPresentationSchema)
+      .record(z.string().uuid(), OutletGuestPresentationSchema)
       .refine(
         (value) => Object.keys(value).length <= 100,
         'At most 100 outlet overrides are supported',
@@ -79,7 +89,7 @@ export type GuestExperienceConfig = z.infer<typeof GuestExperienceConfigSchema>;
 export const UpdateGuestExperienceSchema = z
   .object({
     outletId: z.string().uuid().nullable().default(null),
-    settings: GuestPresentationSchema.nullable(),
+    settings: OutletGuestPresentationSchema.nullable(),
     expectedUpdatedAt: z.string().datetime().optional(),
   })
   .strict()
@@ -96,7 +106,14 @@ export type UpdateGuestExperience = z.infer<typeof UpdateGuestExperienceSchema>;
 export function resolveGuestPresentation(value: unknown, outletId?: string): GuestPresentation {
   const parsed = GuestExperienceConfigSchema.safeParse(value);
   if (!parsed.success) return GuestPresentationSchema.parse({});
-  return (outletId && parsed.data.outletOverrides[outletId]) || parsed.data.default;
+  const { default: defaults, outletOverrides } = parsed.data;
+  const override = outletId ? outletOverrides[outletId] : undefined;
+  if (!override) return defaults;
+  return {
+    ...override,
+    menuSwitcher: override.menuSwitcher ?? defaults.menuSwitcher,
+    defaultMenu: override.defaultMenu ?? defaults.defaultMenu,
+  };
 }
 
 export const GUEST_DESIGNS: Record<

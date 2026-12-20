@@ -7,6 +7,7 @@ import {
   GuestExperienceConfigSchema,
   GuestPresentationSchema,
   LanguageTagSchema,
+  resolveGuestPresentation,
   textDirection,
   type GuestPresentation,
   type LanguageTag,
@@ -81,7 +82,7 @@ export function GuestExperienceForm({
 
   function load(source: ExperienceProperty, target: string) {
     const config = configuration(source.branding);
-    setSettings(config.outletOverrides[target] ?? config.default);
+    setSettings(resolveGuestPresentation(config, target || undefined));
     setInherit(Boolean(target && !config.outletOverrides[target]));
     setRevision(source.updatedAt);
     setDirty(false);
@@ -402,6 +403,43 @@ export function GuestExperienceForm({
                     <p>Control the options guests see while browsing.</p>
                   </div>
                 )}
+                <div className="guest-design-fields">
+                  <label>
+                    Menu switch style
+                    <select
+                      value={settings.menuSwitcher}
+                      onChange={(event) =>
+                        change(
+                          'menuSwitcher',
+                          event.target.value as GuestPresentation['menuSwitcher'],
+                        )
+                      }
+                    >
+                      <option value="buttons">Two visible buttons</option>
+                      <option value="dropdown">Dropdown</option>
+                    </select>
+                  </label>
+                  <label>
+                    Menu shown first
+                    <select
+                      value={settings.defaultMenu}
+                      onChange={(event) =>
+                        change(
+                          'defaultMenu',
+                          event.target.value as GuestPresentation['defaultMenu'],
+                        )
+                      }
+                    >
+                      <option value="auto">Automatic by outlet type</option>
+                      <option value="food">Food Menu</option>
+                      <option value="drinks">Drinks Menu</option>
+                    </select>
+                  </label>
+                </div>
+                <p className="form-guidance">
+                  Automatic opens Drinks at bars and Food elsewhere. When only one menu is
+                  available, guests go straight to it.
+                </p>
                 <div className="guest-design-toggles">
                   {(
                     [

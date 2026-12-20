@@ -2,6 +2,7 @@ import { z } from '../zod.js';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 import { GuestPropertyContextSchema } from './property.js';
+import { GuestMenuSectionSchema } from './guest-presentation.js';
 
 export const AllergenTagSchema = z.enum([
   // EU-14 per EU Reg 1169/2011
@@ -130,6 +131,7 @@ export const ModifierGroupSchema = z.object({
 export const OutletMenuItemSchema = z.object({
   id: z.string().uuid(),
   menuItemId: z.string().uuid(),
+  menuSection: GuestMenuSectionSchema.optional(),
   name: z.string().min(1),
   description: z.string().nullable(),
   allergenDisclosure: z.string().nullable(),
@@ -214,6 +216,7 @@ export const MenuResponseSchema = z.object({
     }),
   ),
   context: GuestPropertyContextSchema,
+  availableMenuSections: z.array(GuestMenuSectionSchema).optional(),
   items: z.array(OutletMenuItemSchema),
 });
 export type MenuResponse = z.infer<typeof MenuResponseSchema>;

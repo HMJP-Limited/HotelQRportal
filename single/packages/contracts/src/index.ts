@@ -23,6 +23,7 @@ export * from './schemas/scim.js';
 export * from './schemas/qr-session.js';
 export * from './schemas/qr-design.js';
 export * from './schemas/menu.js';
+export * from './catalogue-group.js';
 export * from './schemas/cart.js';
 export * from './schemas/order.js';
 export * from './schemas/payment.js';

@@ -3,11 +3,22 @@ import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js'
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import type { LanguageTag } from '@hotelqr/contracts';
+import { productCatalogueGroup, type GuestMenuSection, type LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './daypart.js';
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
 import { resolvePropertyContext } from '../common/property-context.js';
+
+function menuSection(item: {
+  sku: string;
+  sourceData: unknown;
+  category: { code: string } | null;
+}): GuestMenuSection {
+  const group = productCatalogueGroup(item);
+  return group === 'red' || (group === 'ungrouped' && item.category?.code.startsWith('tdh-red-'))
+    ? 'drinks'
+    : 'food';
+}
 
 @Injectable()
 export class MenuService {
@@ -66,7 +77,7 @@ export class MenuService {
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
 
-    const items = outletMenuItems
+    const browseable = outletMenuItems
       .filter(
         (item) => !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
       )
@@ -75,7 +86,11 @@ export class MenuService {
       .filter((item) => {
         const windows = parseItemDayparts(item.availabilityWindows);
         return windows.includes('all_day') || windows.includes(daypart);
-      })
+      });
+    const availableMenuSections = [
+      ...new Set(browseable.map((item) => menuSection(item.menuItem))),
+    ];
+    const items = browseable
       .filter(
         (item) =>
           outlet.property.allergensEnabled === false ||
@@ -83,6 +98,7 @@ export class MenuService {
       )
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
       .map((item) => ({
+        menuSection: menuSection(item.menuItem),
         ...(includeSku
           ? {
               sku: item.menuItem.sku,
@@ -139,6 +155,7 @@ export class MenuService {
         undefined,
         outlet.id,
       ),
+      availableMenuSections,
       items,
     };
   }

@@ -30,6 +30,8 @@ describe('customer ordering presentation contracts', () => {
     expect(BrandingConfigSchema.parse({}).guestExperience).toBeUndefined();
     expect(resolveGuestPresentation(undefined)).toMatchObject({
       design: 'express',
+      menuSwitcher: 'buttons',
+      defaultMenu: 'auto',
       showSearch: true,
       stickyBasket: true,
       imageFit: 'cover',
@@ -43,6 +45,22 @@ describe('customer ordering presentation contracts', () => {
     expect(resolveGuestPresentation(config, outletId).design).toBe('resort');
     expect(resolveGuestPresentation(config).design).toBe('garden');
     expect(resolveGuestPresentation(config, 'other').design).toBe('garden');
+  });
+  it('inherits menu settings independently of a legacy outlet design override', () => {
+    const config = {
+      default: { design: 'garden', menuSwitcher: 'dropdown', defaultMenu: 'drinks' },
+      outletOverrides: { [outletId]: { design: 'resort', defaultMenu: 'food' } },
+    };
+    expect(resolveGuestPresentation(config, outletId)).toMatchObject({
+      design: 'resort',
+      menuSwitcher: 'dropdown',
+      defaultMenu: 'food',
+    });
+    expect(resolveGuestPresentation(config)).toMatchObject({
+      design: 'garden',
+      menuSwitcher: 'dropdown',
+      defaultMenu: 'drinks',
+    });
   });
   it('allows clearing an override while requiring a hotel default', () => {
     expect(UpdateGuestExperienceSchema.safeParse({ outletId, settings: null }).success).toBe(true);

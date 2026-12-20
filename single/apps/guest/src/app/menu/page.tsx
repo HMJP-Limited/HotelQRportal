@@ -5,9 +5,7 @@ import { MenuPhotoCredits } from './photo-credits';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
-  AllergenTagSchema,
   CartResponseSchema,
-  DietaryTagSchema,
   GuestPresentationSchema,
   LanguageTagSchema,
   MenuResponseSchema,
@@ -16,9 +14,9 @@ import {
 import type { MenuResponse } from '@hotelqr/contracts';
 import { guestApi, GuestApiError, guestPropertyContext } from '../lib/api';
 import { guestCopy } from '../lib/guest-copy';
-import { featuredMenuItem, guestWelcome } from '../lib/guest-presentation';
+import { guestWelcome } from '../lib/guest-presentation';
 import { rateDisclosure } from '../lib/display-money';
-import { GuestImage } from '../components/guest-image';
+import { ResortMenuPhoto } from './resort-menu-photo';
 import { GuestLocation } from '../components/guest-location';
 import { LanguageSwitcher } from './language-switcher';
 import { PreferenceSync } from './preference-sync';
@@ -26,18 +24,13 @@ import { CurrencySwitcher } from './currency-switcher';
 import { ServiceRequests } from './service-requests';
 import { ReservationHandoff } from './reservation-handoff';
 import { MenuBrowser } from './menu-browser';
+import { readMenuQuery, type MenuQuery } from './menu-navigation';
 import { MenuBasketLink, OrderDock, OrderPanelProvider } from './order-dock';
 
 export const dynamic = 'force-dynamic';
 
 interface MenuPageProps {
-  searchParams: Promise<{
-    lang?: string;
-    filter?: string | string[];
-    dietary?: string | string[];
-    q?: string;
-    category?: string;
-  }>;
+  searchParams: Promise<MenuQuery>;
 }
 
 export default async function MenuPage({ searchParams }: MenuPageProps) {
@@ -48,9 +41,10 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
   const query = new URLSearchParams();
   if (params.lang && LanguageTagSchema.safeParse(params.lang).success)
     query.set('lang', params.lang);
-  const selectedAllergens =
-    context.allergensEnabled === false ? [] : validList(params.filter, AllergenTagSchema);
-  const selectedDietary = validList(params.dietary, DietaryTagSchema);
+  const { allergens: selectedAllergens, dietary: selectedDietary } = readMenuQuery(
+    params,
+    context.allergensEnabled !== false,
+  );
   if (selectedAllergens.length) query.set('filter', selectedAllergens.join(','));
   if (selectedDietary.length) query.set('dietary', selectedDietary.join(','));
   let menu: MenuResponse;
@@ -114,12 +108,10 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             </div>
             <GuestLocation context={context} language={menu.language} />
             {presentation.design === 'resort' ? (
-              <GuestImage
-                src={featuredMenuItem(menu.items, presentation.featuredMenuItemId)?.imageUrl}
-                alt=""
-                className="guest-resort-photo"
+              <ResortMenuPhoto
+                menu={menu}
+                presentation={presentation}
                 unavailable={copy.photoUnavailable}
-                loading="eager"
               />
             ) : null}
             <h1>
@@ -130,7 +122,7 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             {welcome.subheading ? <p className="guest-menu-welcome">{welcome.subheading}</p> : null}
             <div className="guest-menu-meta">
               <span className="daypart-pill">{copy[menu.daypart]}</span>
-              <MenuBasketLink label={copy.cart} />
+              <MenuBasketLink label={copy.cart} language={menu.language} />
             </div>
           </header>
           {rateDisclosure(context) ? (
@@ -149,8 +141,6 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
             presentation={presentation}
             allergens={selectedAllergens}
             dietary={selectedDietary}
-            initialSearch={typeof params.q === 'string' ? params.q.slice(0, 100) : ''}
-            initialCategory={typeof params.category === 'string' ? params.category : ''}
           />
           {menu.items.some((item) => item.imageUrl) ? (
             <MenuPhotoCredits language={menu.language} />
@@ -165,28 +155,4 @@ export default async function MenuPage({ searchParams }: MenuPageProps) {
       </OrderPanelProvider>
     </main>
   );
-}
-
-function queryList(value: string | string[] | undefined) {
-  return (Array.isArray(value) ? value : [value ?? ''])
-    .flatMap((entry) => entry.split(','))
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .join(',');
-}
-
-function validList<T extends string>(
-  value: string | string[] | undefined,
-  schema: { safeParse: (input: unknown) => { success: boolean; data?: T } },
-): T[] {
-  return [
-    ...new Set(
-      queryList(value)
-        .split(',')
-        .flatMap((entry) => {
-          const parsed = schema.safeParse(entry);
-          return parsed.success && parsed.data ? [parsed.data] : [];
-        }),
-    ),
-  ];
 }

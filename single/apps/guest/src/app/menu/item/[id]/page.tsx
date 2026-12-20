@@ -19,6 +19,13 @@ import { menuTagLabel } from '../../../lib/guest-copy';
 import { itemCopy } from '../item-copy';
 import { guestCopy } from '../../../lib/guest-copy';
 import { ProductGallery } from '../../../components/product-gallery';
+import {
+  menuCartHref,
+  menuFilterHref,
+  menuItemHref,
+  readMenuQuery,
+  type MenuQuery,
+} from '../../menu-navigation';
 import { GuestImage } from '../../../components/guest-image';
 import { AddToCartForm } from './add-to-cart-form';
 import { displayMoney, rateDisclosure } from '../../../lib/display-money';
@@ -30,7 +37,7 @@ export default async function ItemPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ lang?: string }>;
+  searchParams: Promise<MenuQuery>;
 }) {
   const [{ id }, query, cookieStore] = await Promise.all([params, searchParams, cookies()]);
   const sid = cookieStore.get('sid')?.value;
@@ -54,6 +61,15 @@ export default async function ItemPage({
 
   const context = await guestPropertyContext(sid);
   item = { ...item, context };
+  const browse = readMenuQuery(query, context.allergensEnabled !== false);
+  const backToMenu = menuFilterHref(
+    language,
+    browse.allergens,
+    browse.dietary,
+    browse.query,
+    browse.category,
+    browse.section,
+  );
   const brand = await guestLogoBrand(context);
   const presentation = context.presentation ?? GuestPresentationSchema.parse({});
   const copy = guestCopy(language),
@@ -67,11 +83,11 @@ export default async function ItemPage({
     >
       <GuestActionLayout enabled={presentation.stickyBasket} maxWidth={850}>
         <header className="guest-item-header">
-          <Link className="back-link" href={`/menu?lang=${language}`}>
+          <Link className="back-link" href={backToMenu}>
             {isRtlLanguage(language) ? `${copy.backToMenu} →` : `← ${copy.backToMenu}`}
           </Link>
           <GuestLogo brand={brand} />
-          <Link className="guest-item-cart" href="/cart">
+          <Link className="guest-item-cart" href={menuCartHref(backToMenu)}>
             {copy.cart} <span aria-hidden="true">↗</span>
           </Link>
         </header>
@@ -133,7 +149,12 @@ export default async function ItemPage({
               )}
             </div>
           </section>
-          <AddToCartForm key={item.id} item={item} language={language} />
+          <AddToCartForm
+            key={item.id}
+            item={item}
+            language={language}
+            cartHref={menuCartHref(backToMenu)}
+          />
         </div>
         {item.recommendations.length > 0 && (
           <section className="guest-item-recommendations" aria-labelledby="recommendations-heading">
@@ -145,7 +166,7 @@ export default async function ItemPage({
               {item.recommendations.map((recommendation) => (
                 <Link
                   key={`${recommendation.type}-${recommendation.item.id}`}
-                  href={`/menu/item/${recommendation.item.id}?lang=${language}`}
+                  href={menuItemHref(recommendation.item.id, backToMenu)}
                 >
                   <GuestImage
                     src={recommendation.item.imageUrl}

@@ -254,10 +254,23 @@ export class AdminPropertyService {
       throw new BadRequestException('Correct the hotel branding before saving its guest design');
     const branding = parsed.data;
     const experience = GuestExperienceConfigSchema.parse(branding.guestExperience ?? {});
+    const settings = input.settings;
     if (input.outletId) {
-      if (input.settings) experience.outletOverrides[input.outletId] = input.settings;
-      else delete experience.outletOverrides[input.outletId];
-    } else if (input.settings) experience.default = input.settings;
+      if (settings) {
+        const previous = experience.outletOverrides[input.outletId];
+        experience.outletOverrides[input.outletId] = {
+          ...settings,
+          menuSwitcher: settings.menuSwitcher ?? previous?.menuSwitcher,
+          defaultMenu: settings.defaultMenu ?? previous?.defaultMenu,
+        };
+      } else delete experience.outletOverrides[input.outletId];
+    } else if (settings) {
+      experience.default = {
+        ...settings,
+        menuSwitcher: settings.menuSwitcher ?? experience.default.menuSwitcher,
+        defaultMenu: settings.defaultMenu ?? experience.default.defaultMenu,
+      };
+    }
     await this.validateExperienceReferences(id, experience);
     const updated = await this.prisma.property
       .update({

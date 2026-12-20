@@ -21,11 +21,13 @@ import { itemCopy } from '../item-copy';
 export function AddToCartForm({
   item,
   language = 'en',
+  cartHref = '/cart',
   onAdded,
   initialConflicts = [],
 }: {
   item: MenuItemDetail;
   language?: LanguageTag;
+  cartHref?: string;
   onAdded?: (cart: CartResponse) => void;
   initialConflicts?: AllergenTag[];
 }) {
@@ -130,7 +132,7 @@ export function AddToCartForm({
       firstItemAdded(cart.cartId);
       if (onAdded) onAdded(cart);
       else {
-        router.push('/cart');
+        router.push(cartHref);
         router.refresh();
       }
     } catch (caught) {

@@ -2,6 +2,7 @@
 
 import { menuOpened } from '../lib/order-metrics';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import {
   createContext,
   useContext,
@@ -16,6 +17,7 @@ import { displayMoney } from '../lib/display-money';
 import type { CartResponse, GuestPropertyContext, LanguageTag } from '@hotelqr/contracts';
 import { guestCopy } from '../lib/guest-copy';
 import { MenuIcon } from './menu-icon';
+import { menuCartHref, menuFilterHref, readMenuQuery } from './menu-navigation';
 
 type OrderPanelState = {
   cart: CartResponse | null;
@@ -79,11 +81,36 @@ export function OrderPanelProvider({
   );
 }
 
-export function MenuBasketLink({ label }: { label: string }) {
+function useMenuCartHref(language: LanguageTag) {
+  const params = useSearchParams();
+  const browse = readMenuQuery(
+    {
+      menu: params.get('menu') ?? undefined,
+      category: params.get('category') ?? undefined,
+      q: params.get('q') ?? undefined,
+      filter: params.getAll('filter'),
+      dietary: params.getAll('dietary'),
+    },
+    true,
+  );
+  return menuCartHref(
+    menuFilterHref(
+      language,
+      browse.allergens,
+      browse.dietary,
+      browse.query,
+      browse.category,
+      browse.section,
+    ),
+  );
+}
+
+export function MenuBasketLink({ label, language }: { label: string; language: LanguageTag }) {
   const { cart } = useOrderPanel();
+  const href = useMenuCartHref(language);
   const quantity = cart?.items.reduce((sum, line) => sum + line.quantity, 0);
   return (
-    <Link className="hero-cart-link" href="/cart">
+    <Link className="hero-cart-link" href={href}>
       {label}
       {quantity !== undefined && ' (' + quantity + ')'}
     </Link>
@@ -122,6 +149,7 @@ export function OrderDock({
   context: GuestPropertyContext;
 }) {
   const copy = guestCopy(language);
+  const href = useMenuCartHref(language);
   const panel = useContext(OrderPanel);
   const cart = panel?.cart;
   const total = cart ? displayMoney(cart.totals.total, context, language) : undefined;
@@ -137,7 +165,7 @@ export function OrderDock({
       hidden={!expanded}
       id={panel?.summaryId}
     >
-      <Link href="/cart" className="order-dock-link">
+      <Link href={href} className="order-dock-link">
         <MenuIcon name="basket" />
         <span>
           {copy.viewOrder}

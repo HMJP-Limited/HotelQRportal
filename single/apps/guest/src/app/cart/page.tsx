@@ -1,5 +1,5 @@
 import { GuestActionLayout } from '../components/guest-action-layout';
-import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
+import { CartResponseSchema, LanguageTagSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -10,13 +10,14 @@ import { GuestLogo } from '../components/guest-logo';
 import { guestLogoBrand } from '../lib/public-branding';
 import { GuestLocation } from '../components/guest-location';
 import { rateDisclosure } from '../lib/display-money';
+import { menuFilterHref, readMenuQuery, type MenuQuery } from '../menu/menu-navigation';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CartPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<MenuQuery & { edit?: string }>;
 }) {
   const sid = (await cookies()).get('sid')?.value;
   if (!sid) redirect('/');
@@ -32,6 +33,17 @@ export default async function CartPage({
   }
   const copy = cartCopy(context.locale),
     brand = await guestLogoBrand(context);
+  const params = await searchParams;
+  const browse = readMenuQuery(params, context.allergensEnabled !== false);
+  const language = LanguageTagSchema.safeParse(params.lang).data ?? context.locale;
+  const backToMenu = menuFilterHref(
+    language,
+    browse.allergens,
+    browse.dietary,
+    browse.query,
+    browse.category,
+    browse.section,
+  );
   return (
     <main
       className="guest-shell commerce-shell guest-cart"
@@ -41,7 +53,7 @@ export default async function CartPage({
     >
       <GuestActionLayout enabled={context.presentation?.stickyBasket ?? true} maxWidth={950}>
         <header className="guest-cart-header">
-          <Link className="back-link" href={`/menu?lang=${context.locale}`}>
+          <Link className="back-link" href={backToMenu}>
             {context.locale === 'ar' ? '→' : '←'} {copy.continueBrowsing}
           </Link>
           <GuestLogo brand={brand} />
@@ -55,7 +67,7 @@ export default async function CartPage({
           </div>
           <GuestLocation context={context} />
         </div>
-        <CartActions editLine={(await searchParams).edit} cart={cart} context={context} />
+        <CartActions editLine={params.edit} cart={cart} context={context} backToMenu={backToMenu} />
         {rateDisclosure(context) && (
           <p className="currency-disclosure">{rateDisclosure(context)}</p>
         )}

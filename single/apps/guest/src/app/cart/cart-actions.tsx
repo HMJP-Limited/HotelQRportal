@@ -28,10 +28,12 @@ export function CartActions({
   editLine,
   cart: initialCart,
   context,
+  backToMenu,
 }: {
   editLine?: string;
   cart: CartResponse;
   context: GuestPropertyContext;
+  backToMenu: string;
 }) {
   const router = useRouter(),
     copy = cartCopy(context.locale),
@@ -261,7 +263,7 @@ export function CartActions({
           <span aria-hidden="true">＋</span>
           <h2>{copy.emptyTitle}</h2>
           <p>{copy.emptyHint}</p>
-          <Link className="primary-link" href={`/menu?lang=${context.locale}`}>
+          <Link className="primary-link" href={backToMenu}>
             {copy.browse}
           </Link>
         </section>
@@ -428,7 +430,7 @@ export function CartActions({
                 );
               })}
             </div>
-            <Link className="guest-cart-add-more" href={`/menu?lang=${context.locale}`}>
+            <Link className="guest-cart-add-more" href={backToMenu}>
               ＋ {copy.continueBrowsing}
             </Link>
           </section>
