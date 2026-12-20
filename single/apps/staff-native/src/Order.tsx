@@ -445,12 +445,12 @@ export function Order() {
       destination: kind === 'pickup' ? { kind } : { kind, id },
       items: cart.map((l) => l.entry),
     };
-    if (offline && (!menu.pricing || selected !== cash))
-      throw Error('Reconnect to verify this order');
+    const pricing = kind === 'room' ? menu.roomPricing : menu.pricing;
+    if (offline && (!pricing || selected !== cash)) throw Error('Reconnect to verify this order');
     const totals = offline
       ? orderTotals(
           cart.map((l) => ({ linePriceMinor: l.entry.unitPriceMinor * l.entry.quantity })),
-          menu.pricing,
+          pricing,
         )
       : await client.api(orders + '/review', {
           ...draft,

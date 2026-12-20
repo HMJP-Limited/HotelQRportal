@@ -63,6 +63,7 @@ export function Practice() {
   const menu: Context = {
     items,
     pricing,
+    roomPricing: pricing,
     paused: false,
     currency: 'NGN',
     cardAvailable: false,

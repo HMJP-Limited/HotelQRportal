@@ -9,6 +9,12 @@ import { ServiceChargePlanSchema } from '@hotelqr/contracts';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
+// Always load through the ordering outlet's property. Only IDs are needed for pricing.
+export const roomPricingOutlets = {
+  where: { type: 'in_room_dining', status: 'active' },
+  select: { id: true },
+} as const;
+
 /**
  * Pricing engine implementing FR-CO-003 and 08-api-contracts.md §7.
  *
@@ -63,14 +69,26 @@ export class PricingService {
   }
 
   policyFrom(
-    property: { taxConfig: unknown; serviceChargePolicy: unknown; outletServiceCharges?: unknown },
+    property: {
+      taxConfig: unknown;
+      serviceChargePolicy: unknown;
+      outletServiceCharges?: unknown;
+      outlets?: { id: string }[];
+    },
     outletId?: string,
+    roomDelivery = false,
   ): PricingPolicy {
     const plan =
       outletId && property.outletServiceCharges
         ? ServiceChargePlanSchema.parse(property.outletServiceCharges)
         : null;
-    const outlet = outletId ? plan?.outlets[outletId] : undefined;
+    // A room delivery uses one room-service policy in place of the selling outlet's
+    // fee. Keep the original policy if the hotel has no unique configured room outlet.
+    const roomOutlets = roomDelivery
+      ? property.outlets?.filter(({ id }) => plan?.outlets[id])
+      : undefined;
+    const chargeOutletId = roomOutlets?.length === 1 ? roomOutlets[0]!.id : outletId;
+    const outlet = chargeOutletId ? plan?.outlets[chargeOutletId] : undefined;
     const special = outlet?.enabled
       ? plan?.specialRates.find((r) => r.id === outlet.specialRateId && r.enabled)?.rate
       : undefined;

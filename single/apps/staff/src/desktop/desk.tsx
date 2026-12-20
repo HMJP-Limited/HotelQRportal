@@ -184,12 +184,13 @@ export function Desk(p: Props) {
     currency,
   });
   const amount = (n: number | string) => billFmt.format(Number(n) / 100);
+  const pricing = p.destination.startsWith('room/') ? menu?.roomPricing : menu?.pricing;
   const totals =
     quote ??
-    (menu?.pricing
+    (pricing
       ? orderTotals(
           lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
-          menu.pricing,
+          pricing,
         )
       : null);
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor, 0);

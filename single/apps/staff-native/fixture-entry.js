@@ -40,6 +40,7 @@ const menu = {
   currency: 'NGN',
   paused: false,
   pricing: { vatRate: '0.075', serviceChargeRate: '0.1' },
+  roomPricing: { vatRate: '0.075', serviceChargeRate: '0.1', fixedChargeMinor: 100000 },
   checkoutMethods: ['cash_on_delivery', 'manual_pos', 'manual_transfer'],
   tables: [{ id: actor, label: '04' }],
   rooms: [],

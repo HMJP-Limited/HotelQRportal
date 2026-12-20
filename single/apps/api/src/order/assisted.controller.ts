@@ -7,7 +7,7 @@ import { profiles, profile, recordDocument, copies } from '../printer/profiles.j
 import { automatic } from '../printer/profiles.js';
 import { z } from 'zod';
 import { ReceiptPaperSchema } from '@hotelqr/contracts';
-import { PricingService } from '../cart/pricing.service.js';
+import { PricingService, roomPricingOutlets } from '../cart/pricing.service.js';
 import {
   Body,
   ConflictException,
@@ -194,6 +194,7 @@ export class AssistedOrderController {
             taxConfig: true,
             serviceChargePolicy: true,
             outletServiceCharges: true,
+            outlets: roomPricingOutlets,
           },
         },
       },
@@ -240,6 +241,7 @@ export class AssistedOrderController {
           }
         : {}),
       pricing: this.pricing.policyFrom(outlet.property, id),
+      roomPricing: this.pricing.policyFrom(outlet.property, id, true),
       items: menu.items.filter(
         (item) =>
           (!rule || rule.order.includes(item.menuSection)) &&

@@ -14,7 +14,7 @@ import type {
 } from '@hotelqr/contracts';
 import { parseItemDayparts, resolveOutletDaypartWindow } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
-import { PricingService } from './pricing.service.js';
+import { PricingService, roomPricingOutlets } from './pricing.service.js';
 
 type CartValidationError = { code: string; message: string; itemId?: string };
 
@@ -310,8 +310,8 @@ export class CartService {
             },
           },
         },
-        guestSession: { select: { deviceLanguage: true } },
-        outlet: { include: { property: true } },
+        guestSession: { select: { deviceLanguage: true, roomId: true } },
+        outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       },
     });
     if (!cart) {
@@ -320,7 +320,11 @@ export class CartService {
       });
     }
 
-    const policy = this.pricing.policyFrom(cart.outlet.property, cart.outletId);
+    const policy = this.pricing.policyFrom(
+      cart.outlet.property,
+      cart.outletId,
+      !!cart.guestSession.roomId,
+    );
     return {
       serviceChargeBasis:
         policy.fixedChargeMinor !== undefined

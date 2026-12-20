@@ -93,3 +93,53 @@ describe('outlet service charge selection', () => {
     expect(calculate(true, true, 'fixed', [])).toBe('0');
   });
 });
+
+describe('room delivery pricing', () => {
+  const pricing = createPricing();
+  const restaurant = '11111111-1111-4111-8111-111111111111';
+  const rooms = '22222222-2222-4222-8222-222222222222';
+  const fixed = '33333333-3333-4333-8333-333333333333';
+  const property = {
+    taxConfig: { vatRate: '0.075' },
+    serviceChargePolicy: null,
+    outlets: [{ id: rooms }],
+    outletServiceCharges: {
+      outlets: {
+        [restaurant]: { enabled: true, percentBps: 500, specialRateId: null },
+        [rooms]: { enabled: true, percentBps: 750, specialRateId: fixed },
+      },
+      specialRates: [
+        { id: fixed, name: 'Room fee', enabled: true, rate: { type: 'fixed', value: 100_000 } },
+      ],
+    },
+  };
+  const lines = [{ linePriceMinor: 107_500 }, { linePriceMinor: 107_500 }];
+  it('replaces the source fee once, including when Rooms sells the order', () => {
+    for (const outletId of [restaurant, rooms]) {
+      const policy = pricing.policyFrom(property, outletId, true);
+      expect(pricing.computeTotals(lines, policy)).toMatchObject({
+        serviceCharge: '100000',
+        ofWhichVat: '15000',
+        total: '315000',
+      });
+      expect(pricing.computeTotals([], policy).total).toBe('0');
+    }
+    expect(
+      pricing.computeTotals(lines, pricing.policyFrom(property, restaurant)).serviceCharge,
+    ).toBe('10000');
+  });
+  it('respects changes to the room rate and switch', () => {
+    const updated = structuredClone(property);
+    updated.outletServiceCharges.specialRates[0]!.enabled = false;
+    expect(pricing.policyFrom(updated, restaurant, true).serviceChargeRate).toBe(0.075);
+    updated.outletServiceCharges.outlets[rooms].enabled = false;
+    expect(pricing.policyFrom(updated, restaurant, true).serviceChargeRate).toBe(0);
+  });
+  it('keeps the source policy when a hotel has no unique room policy', () => {
+    for (const outlets of [[], [{ id: rooms }, { id: restaurant }]]) {
+      expect(pricing.policyFrom({ ...property, outlets }, restaurant, true)).toEqual(
+        pricing.policyFrom(property, restaurant),
+      );
+    }
+  });
+});

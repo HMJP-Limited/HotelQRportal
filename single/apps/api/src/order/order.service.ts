@@ -50,7 +50,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { assistedOutletScope, documentScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
-import { PricingService } from '../cart/pricing.service.js';
+import { PricingService, roomPricingOutlets } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { FirsService } from '../firs/firs.service.js';
 import { parseItemDayparts, resolveOutletDaypartWindow } from '../menu/daypart.js';
@@ -984,7 +984,7 @@ export class OrderService {
       include: {
         items: true,
         guestSession: true,
-        outlet: { include: { property: true } },
+        outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       },
     });
     if (!cart || cart.guestSessionId !== guestSessionId || cart.status !== 'open') {
@@ -1190,7 +1190,11 @@ export class OrderService {
       });
     }
 
-    const chargePolicy = this.pricing.policyFrom(cart.outlet.property, cart.outletId);
+    const chargePolicy = this.pricing.policyFrom(
+      cart.outlet.property,
+      cart.outletId,
+      !!cart.guestSession.roomId,
+    );
     const totals = this.pricing.computeTotals(
       orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
       chargePolicy,

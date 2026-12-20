@@ -89,6 +89,7 @@ export type Item = {
 export type Context = {
   posMenus?: import('../../desktop/menus.js').PosMenus;
   pricing?: PricingPolicy;
+  roomPricing?: PricingPolicy;
   paused: boolean;
   currency: string;
   checkoutMethods?: Method[];
@@ -528,6 +529,7 @@ export function AssistedOrders() {
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0);
   const [kind, locationId] = destination.split('/');
+  const pricing = kind === 'room' ? menu?.roomPricing : menu?.pricing;
   const destinationLabel =
     kind === 'pickup'
       ? 'Outlet pickup'
@@ -658,12 +660,13 @@ export function AssistedOrders() {
         !connected &&
         (inApp() || offlineCash) &&
         selected === 'cash_on_delivery' &&
-        menu?.pricing
+        menu &&
+        pricing
       ) {
         setQuote({
           ...orderTotals(
             lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
-            menu.pricing,
+            pricing,
           ),
           currency: menu.currency,
         });
@@ -867,7 +870,7 @@ export function AssistedOrders() {
               !menu.paused &&
               methods.length &&
               (selected !== 'room_charge' || guestName.trim().length >= 2) &&
-              (connected || (offlineCash && menu.pricing && selected === 'cash_on_delivery'))
+              (connected || (offlineCash && pricing && selected === 'cash_on_delivery'))
             )
           }
           busy={busy}
@@ -1688,8 +1691,7 @@ export function AssistedOrders() {
                     disabled={
                       busy ||
                       !destinationValid ||
-                      (!connected &&
-                        !(inApp() && menu?.pricing && selected === 'cash_on_delivery')) ||
+                      (!connected && !(inApp() && pricing && selected === 'cash_on_delivery')) ||
                       !outlet?.open ||
                       !lines.length ||
                       !menu ||

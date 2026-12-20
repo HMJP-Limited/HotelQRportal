@@ -102,12 +102,35 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     const outlet = await prisma.outlet.create({
       data: {
         propertyId,
-        nameI18n: { en: 'In-room Dining' },
-        type: 'in_room_dining',
+        nameI18n: { en: 'Restaurant' },
+        type: 'restaurant',
         daypartConfig: [{ daypart: 'all_day', start: '00:00', end: '00:00' }],
       },
     });
     outletId = outlet.id;
+    const rooms = await prisma.outlet.create({
+      data: { propertyId, nameI18n: { en: 'Rooms' }, type: 'in_room_dining' },
+    });
+    const rateId = randomUUID();
+    await prisma.property.update({
+      where: { id: propertyId },
+      data: {
+        outletServiceCharges: {
+          outlets: {
+            [outletId]: { enabled: false, percentBps: null, specialRateId: null },
+            [rooms.id]: { enabled: true, percentBps: null, specialRateId: rateId },
+          },
+          specialRates: [
+            {
+              id: rateId,
+              name: 'Room delivery',
+              enabled: true,
+              rate: { type: 'fixed', value: 100_000 },
+            },
+          ],
+        },
+      },
+    });
     const room = await prisma.room.create({
       data: { propertyId, number: '1204', floor: '12' },
     });
@@ -181,14 +204,59 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     }
   });
 
+  it('charges once for staff cash delivery to a room and rejects a stale pickup total', async () => {
+    const draft = {
+      outletId,
+      destination: { kind: 'room' as const, id: roomId },
+      items: [
+        {
+          outletMenuItemId,
+          quantity: 2,
+          selectedModifiers: [],
+          notes: null,
+          unitPriceMinor: 1_075_000,
+        },
+      ],
+      payment: { method: 'cash_on_delivery' as const },
+    };
+    await expect(
+      orders.assistedOrder(staff(), { ...draft, destination: { kind: 'pickup' } }),
+    ).resolves.toMatchObject({ serviceCharge: '0', total: '2150000' });
+    await expect(orders.assistedOrder(staff(), draft)).resolves.toMatchObject({
+      serviceCharge: '100000',
+      total: '2250000',
+    });
+    await expect(
+      orders.assistedOrder(staff(), {
+        ...draft,
+        requestId: randomUUID(),
+        expectedTotalMinor: 2_150_000,
+      }),
+    ).rejects.toMatchObject({ response: { error: { code: 'TOTAL_CHANGED' } } });
+    const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2_250_000 };
+    const result = await orders.assistedOrder(staff(), placement);
+    expect(result).toMatchObject({ totalMinor: 2_250_000, paymentMethod: 'cash_on_delivery' });
+    expect(await orders.assistedOrder(staff(), placement)).toEqual(result);
+    expect(await prisma.order.findMany({ where: { outletId, roomId } })).toMatchObject([
+      { serviceChargeIsFixed: true, serviceChargeMinor: 100_000, totalMinor: 2_250_000 },
+    ]);
+  });
+
   it('pre-clears a B2B invoice, posts the exact folio total, and replays idempotently', async () => {
     const cart = await createCartItem();
+    expect(await carts.getOrCreateCart(guestSessionId, outletId)).toMatchObject({
+      serviceChargeBasis: { type: 'fixed', minor: '100000' },
+      totals: { serviceCharge: '100000', total: '1175000' },
+    });
     const input = roomOrderInput(cart.cartId, cart.itemId);
     const idempotencyKey = `room-success-${marker}`;
     const first = await orders.placeOrder(guestSessionId, input, idempotencyKey);
     const replay = await orders.placeOrder(guestSessionId, input, idempotencyKey);
     successfulOrderId = first.order.id;
 
+    expect(
+      await prisma.order.findUniqueOrThrow({ where: { id: successfulOrderId } }),
+    ).toMatchObject({ outletId, roomId, serviceChargeIsFixed: true, serviceChargeMinor: 100_000 });
     expect(replay.order.id).toBe(successfulOrderId);
     expect(first.order).toMatchObject({
       status: 'placed',
@@ -470,15 +538,15 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
       await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
       await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
-      await prisma.cartItem.deleteMany({ where: { cart: { guestSessionId } } });
-      await prisma.cart.deleteMany({ where: { guestSessionId } });
+      await prisma.cartItem.deleteMany({ where: { cart: { outletId } } });
+      await prisma.cart.deleteMany({ where: { outletId } });
       await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
-      await prisma.guestSession.deleteMany({ where: { id: guestSessionId } });
+      await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.roomStay.deleteMany({ where: { roomId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
       await prisma.room.deleteMany({ where: { id: roomId } });
-      await prisma.outlet.deleteMany({ where: { id: outletId } });
+      await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }
     await prisma.$disconnect();
