@@ -30,6 +30,11 @@
 			SecRule ARGS:transport "@streq polling" "t:none,chain"
 			SecRule ARGS:EIO "@streq 4" "t:none,chain"
 			SecRule REQUEST_HEADERS:Content-Type "@rx ^text/plain(?:;|$)" "t:lowercase,setvar:'tx.allowed_request_content_type=|text/plain|'"
+			# Coraza flattens invitation fields into json.profile.* and CRS 930120
+			# mistakes the .profile segment for a file. Exclude only these five
+			# schema-defined keys from that rule. Values remain fully inspected.
+			SecRule REQUEST_URI "@streq /api/v1/auth/credentials/complete" "id:100018,phase:1,pass,nolog,t:none,chain"
+			SecRule REQUEST_METHOD "@streq POST" "t:none,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.name,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.phoneNumber,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.employeeNumber,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.department,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.jobTitle"
 			Include @owasp_crs/*.conf
 			SecRuleEngine On
 			SecRequestBodyAccess On
