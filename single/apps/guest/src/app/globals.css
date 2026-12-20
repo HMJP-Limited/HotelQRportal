@@ -1241,6 +1241,7 @@ input {
 /* Use the full 4:3 food frame in both the menu and the product gallery. */
 html[data-guest-design]
   .guest-menu
+  .guest-menu-browser
   .menu-list
   .menu-card[data-menu-section='food']
   .menu-card__image,
@@ -1254,4 +1255,9 @@ html[data-guest-design] .guest-item .product-gallery[data-menu-section='food'] .
   html[data-guest-design='express'] .guest-menu .menu-card[data-menu-section='food'] {
     grid-template-columns: 144px minmax(0, 1fr);
   }
+}
+
+/* The circular mask can clip the corners of packaged items. */
+html[data-guest-design='garden'] .menu-card[data-menu-section='food'] .menu-card__photo-link {
+  border-radius: calc(var(--guest-radius) - 3px);
 }
