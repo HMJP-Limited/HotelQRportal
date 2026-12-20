@@ -187,3 +187,25 @@ describe('RolesGuard outlet scope', () => {
     ).resolves.toBe(true);
   });
 });
+
+describe('unassigned staff invitation scope', () => {
+  it('checks the property without a fictitious outlet and still rejects non-owners', async () => {
+    const lookup = vi.fn().mockResolvedValue(null);
+    const db = { outlet: { findUnique: lookup } } as unknown as PrismaClient;
+    const check = (role: string, url = '/api/v1/admin/staff/invitations') =>
+      new RolesGuard(reflector('group_admin'), db).canActivate(
+        context({
+          method: 'POST',
+          routeOptions: { url },
+          body: { propertyId: 'property', outletId: 'unassigned' },
+          query: { createOnly: 'true' },
+          user: { roles: [{ role, propertyId: 'property' }] },
+        }),
+      );
+    await expect(check('group_admin')).resolves.toBe(true);
+    await expect(check('cashier')).rejects.toThrow();
+    expect(lookup).not.toHaveBeenCalled();
+    await expect(check('group_admin', '/api/v1/admin/users/user/roles')).rejects.toThrow();
+    expect(lookup).toHaveBeenCalledOnce();
+  });
+});

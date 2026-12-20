@@ -151,6 +151,13 @@ export class RolesGuard implements CanActivate {
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
+      // Unassigned is an invitation mode, never an outlet or a permission grant.
+      if (
+        route.endsWith('/admin/staff/invitations') &&
+        request.method === 'POST' &&
+        body.outletId === 'unassigned' &&
+        query.outletId == null
+      ) return { propertyId: String(explicitPropertyId) };
       if (suppliedOutletId) {
         const outlet = await this.prisma.outlet.findUnique({
           where: { id: String(suppliedOutletId) },
