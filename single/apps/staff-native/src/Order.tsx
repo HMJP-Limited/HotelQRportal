@@ -4,6 +4,7 @@ import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
 import { tint, surface } from './theme';
 import { Page, Rows } from './Pages';
+import { tillLayout, recordSales, popular } from './pilot23';
 import { recentIds, repeatBasket, repeatLine } from './mobile';
 import { Star, List, Repeat2 } from 'lucide-react-native';
 import { useLanguage } from './locale';
@@ -309,9 +310,14 @@ export function Order() {
   const preferred = client.read(o, 'order-layout') ?? 'auto';
   const layout = client.profile?.operations?.layout ?? preferred;
   const wide = splitCheckout(width, layout) && height >= 475 && fontScale <= 1.4;
-  const till = wide && width > height && width >= 960;
-  const dense = till && fontScale <= 1.15;
-  const side = till ? 320 : 300;
+  const {
+    landscape: till,
+    side,
+    columns,
+    photoHeight,
+  } = tillLayout(width, height, fontScale, wide, compact, layout === 'pos');
+  const dense = till;
+  const favourites = popular(client.read(o, 'sales-history') ?? []);
   const [threshold, stockAt] = useState<number>(() => client.read(o, 'stock-alert') ?? 5);
   const isLow = (r: any) => (r.stockBand != null ? r.stockBand <= threshold : !!r.lowStock);
   const previousCart: Line[] = client.read(o, 'repeat-basket') ?? [];
@@ -385,12 +391,16 @@ export function Order() {
     (r: any) =>
       (category === '@saved'
         ? savedIds.includes(r.id)
-        : category === '@recent'
-          ? recent.includes(r.id)
-          : category === '*' || r.category?.name === category) &&
+        : category === '@popular'
+          ? favourites.includes(r.id)
+          : category === '@recent'
+            ? recent.includes(r.id)
+            : category === '*' || r.category?.name === category) &&
       (!low || isLow(r)) &&
       [r.name, r.sku].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
   );
+  if (category === '@popular')
+    items.sort((a: any, b: any) => favourites.indexOf(a.id) - favourites.indexOf(b.id));
   if (category === '@recent')
     items.sort((a: any, b: any) => recent.indexOf(a.id) - recent.indexOf(b.id));
   const categories = [
@@ -452,6 +462,14 @@ export function Order() {
           if (!r?.number) throw Error('Awaiting order confirmation');
           if (!unresolved && cart.length && !cart.some((l) => l.entry.notes))
             client.save(o, 'repeat-basket', cart);
+          client.save(
+            o,
+            'sales-history',
+            recordSales(
+              client.read(o, 'sales-history') ?? [],
+              cart.map((l) => l.entry.outletMenuItemId),
+            ),
+          );
           client.finishOrder(o, r);
           uncertain(false);
           setReceipt(r);
@@ -668,15 +686,6 @@ export function Order() {
       />
     </View>
   );
-  const columns = compact
-    ? 1
-    : Math.max(
-        1,
-        Math.min(
-          layout === 'pos' ? 6 : 5,
-          Math.floor((wide ? width - side - 30 : width) / (layout === 'pos' || till ? 144 : 175)),
-        ),
-      );
   function favourite(r: any) {
     const active = savedIds.includes(r.id);
     return (
@@ -1148,7 +1157,13 @@ export function Order() {
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{ gap: 8 }}
                 >
-                  {['*', '@saved', '@recent', ...categories].map((id) => (
+                  {[
+                    '*',
+                    '@saved',
+                    '@recent',
+                    ...(favourites.length ? ['@popular'] : []),
+                    ...categories,
+                  ].map((id) => (
                     <Pressable
                       key={id}
                       accessibilityRole="button"
@@ -1177,11 +1192,13 @@ export function Order() {
                       >
                         {id === '*'
                           ? t('All items')
-                          : id === '@saved'
-                            ? t('Favourites')
-                            : id === '@recent'
-                              ? t('Recent')
-                              : id}
+                          : id === '@popular'
+                            ? t('Frequently sold')
+                            : id === '@saved'
+                              ? t('Favourites')
+                              : id === '@recent'
+                                ? t('Recent')
+                                : id}
                       </Text>
                     </Pressable>
                   ))}
@@ -1247,7 +1264,7 @@ export function Order() {
                     >
                       {photo(r) ? (
                         <Image
-                          style={{ height: 43, width: '100%' }}
+                          style={{ height: photoHeight, width: '100%' }}
                           resizeMode="contain"
                           source={{ uri: photo(r) }}
                         />
@@ -1417,6 +1434,12 @@ export function Order() {
             <Text style={s.cap}>Current ticket · {count}</Text>
             <Text style={s.h}>{destination}</Text>
             <Button small light title="Order details" onPress={() => configure(true)} />
+            {dense && (
+              <Text style={s.small}>
+                {Math.round(width)} × {Math.round(height)} · {columns} {t('columns')} ·{' '}
+                {t('Ticket')} {side}
+              </Text>
+            )}
             {dense && holdActions}
             <ScrollView style={s.fill}>
               {!count && <Text style={s.small}>Select products to start your order.</Text>}

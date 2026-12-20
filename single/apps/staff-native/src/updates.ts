@@ -13,7 +13,7 @@ import * as Store from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
 import type { Client } from './client';
 
-export const appVersion = '2.1.0';
+export const appVersion = '2.2.0';
 let downloading = false;
 const messages = {
   current: 'Up to date',
@@ -105,6 +105,8 @@ export function useUpdates(
                     : undefined,
                 powerSave: device.powerSave,
                 blockedChannels: device.blocked,
+                lastPushAt: Number(Store.getItem('device.lastPush')) || undefined,
+                lastOpenedAt: client.read(outlet, 'alert-opened') || undefined,
                 printReview: client.records(outlet, 'review-print:').length,
                 signalMs: client.signalMs,
                 probe: client.read(outlet, 'probe') ?? undefined,
@@ -287,16 +289,44 @@ export function useUpdates(
               await NativeModules.HotelPrinter.stageRelease(result.url, result.sha256, target);
               Store.setItem('stage.state', 'verified');
               if (managed && !manual && safe()) {
-                const fresh: Check = await client.api('/staff/mobile/update', client.updateHolds());
+                const fresh: Check = await client.api('/staff/mobile/update', {
+                  ...client.updateHolds(),
+                  health,
+                });
+                const finalDevice = await NativeModules.HotelPrinter.diagnostics();
                 if (
                   fresh.status === 'ready' &&
                   fresh.target === target &&
                   fresh.sha256 === result.sha256 &&
                   fresh.url === result.url &&
+                  finalDevice?.managed &&
+                  Date.now() >= later &&
+                  maintenanceAllowed(
+                    idleNow.current?.() ?? 0,
+                    client.updateHolds(),
+                    finalDevice.freeMB,
+                    finalDevice.batteryPct,
+                  ) &&
                   safe()
                 ) {
-                  set('Installing verified update');
-                  await NativeModules.HotelPrinter.handoff(target, result.sha256);
+                  const bridge = NativeModules.HotelPrinter;
+                  const id = await bridge.handoff(target, result.sha256);
+                  const state = await bridge.diagnostics();
+                  const approve =
+                    valid() &&
+                    Date.now() >= later &&
+                    state.managed &&
+                    maintenanceAllowed(
+                      idleNow.current?.() ?? 0,
+                      client.updateHolds(),
+                      state.freeMB,
+                      state.batteryPct,
+                    );
+                  const accepted = await bridge.confirmInstall(id, approve);
+                  if (valid())
+                    set(
+                      approve && accepted ? 'Installing verified update' : 'Maintenance deferred',
+                    );
                   return;
                 }
               }

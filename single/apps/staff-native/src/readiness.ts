@@ -8,6 +8,7 @@ export function printerState(label: string) {
   return 'check';
 }
 export type Health = {
+  confirmed?: boolean;
   route: Route;
   primary: ReturnType<typeof printerState>;
   backup: 'online' | 'check' | 'none' | 'unverified';

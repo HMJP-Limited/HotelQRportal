@@ -78,6 +78,7 @@ const printRoute = z
     backup: z.union([deviceAddress, z.literal('')]),
     model: z.enum(['58', '76', '80', 'xp80']),
     silent: z.boolean(),
+    prep: z.boolean().optional(),
     calibration:z.object({dots:z.number().int().min(320).max(576).multipleOf(8),density:z.number().int().min(110).max(210),feed:z.number().int().min(1).max(10),cut:z.boolean()}).strict().optional(),
   })
   .strict()

@@ -1,3 +1,5 @@
+import { nextStops, workSummary } from './pilot23';
+import { AppState } from 'react-native';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
 import { routeLabel } from './mobile';
@@ -372,6 +374,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       o,
       access: { has },
       initialValue,
+      online,
       client,
     } = useWork(),
     base = '/staff/outlet/' + o.id;
@@ -389,6 +392,62 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       : base + (kitchen ? '/kds' : '/ready-queue'),
     15000,
   );
+  const [prep, setPrep] = useState('');
+  const enabled =
+    kitchen &&
+    online &&
+    client.profile?.routes.some(
+      (r) => r.outletId === o.id && r.prep && r.silent && r.route !== 'receipt',
+    );
+  React.useEffect(() => {
+    if (!enabled) return;
+    let stopped = false,
+      running = false;
+    const active = () =>
+      !stopped &&
+      !client.paused &&
+      !client.closed &&
+      AppState.currentState === 'active' &&
+      !client.read(o, 'print-paused');
+    async function poll() {
+      if (running || !active()) return;
+      running = true;
+      try {
+        const response = await client.api('/staff/mobile/printing/' + o.id + '/preparation');
+        if (!active()) return;
+        if (response.blocked) {
+          setPrep(response.blocked === 'gateway' ? 'Server gateway active' : 'Printing paused');
+          return;
+        }
+        let problem = false;
+        for (const job of response.jobs) {
+          if (!active()) break;
+          const route = job.kind === 'kot' ? 'kitchen' : 'bar';
+          const row = client.profile?.routes.find((r) => r.route === route && r.outletId === o.id);
+          if (!row?.prep || !row.silent || !['kot', 'bot'].includes(job.kind)) continue;
+          const hw = await NativeModules.HotelPrinter.hardwareIds(client.printerKey(o, route));
+          if (!hw.verified || (hw.backup && !hw.backupVerified)) {
+            problem = true;
+            continue;
+          }
+          if (!active() || client.read(o, 'spool:' + JSON.stringify([o.id, job.kind, job.id])))
+            continue;
+          await client.print(o, () => client.issue(o, job.id, job.kind, 'print', { prep: true }));
+        }
+        if (!stopped) setPrep(problem ? 'Check printer calibration' : 'Automatic tickets enabled');
+      } catch {
+        if (!stopped) setPrep('Review automatic tickets in Sync centre');
+      } finally {
+        running = false;
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 12000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [enabled, o.id, client]);
   const pending = client.records(o, kitchen ? 'kds:' : 'delivery:');
   const results = (data || [])
     .map((t: any) =>
@@ -432,17 +491,32 @@ export function Service({ kitchen }: { kitchen: boolean }) {
         : (order === 'old' ? 1 : -1) *
           (Date.parse(a.placedAt || a.readyAt) - Date.parse(b.placedAt || b.readyAt)),
     );
+  const stops = nextStops<any>(results, client.user.id);
+  const summary = workSummary(results, Date.now());
   return (
     <Rows
       data={kitchen && wide && board ? [] : results}
       header={
         <>
-          {!kitchen && !requests && order === 'route' && !!results.length && (
+          {enabled && (
+            <Text style={s.small}>{client.read(o, 'print-paused') ? 'Printing paused' : prep}</Text>
+          )}
+          {!requests && (
+            <View style={s.row}>
+              {summary.stages.map(([state, n]) => (
+                <Text key={state} style={s.cap}>
+                  {pretty(state)} · {n}
+                </Text>
+              ))}
+              {summary.oldest > 0 && <Text style={s.small}>Oldest · {summary.oldest} min</Text>}
+            </View>
+          )}
+          {!kitchen && !requests && order === 'route' && !!stops.length && (
             <View style={s.card}>
               <Text style={s.h}>Suggested next stops</Text>
               {Array.from(
                 new Set<string>(
-                  results.map((r: any) =>
+                  stops.map((r: any) =>
                     r.room
                       ? 'Room ' + r.room.number
                       : r.table
@@ -458,7 +532,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                       {i + 1} · {label}
                     </Text>
                     <Text style={s.small}>
-                      {results
+                      {stops
                         .filter(
                           (r: any) =>
                             (r.room

@@ -352,6 +352,7 @@ type Context = {
 export const Workspace = createContext<Context>(null!);
 export const useWork = () => useContext(Workspace);
 export function useFeed(path: string, interval = 0) {
+  const { t } = useLanguage();
   const { client, online, tick, o, access } = useWork();
   const identity = JSON.stringify([o.id, access.roles, path]);
   const [state, set] = useState<{ path: string; data?: any; error?: string }>({ path });
@@ -391,7 +392,21 @@ export function useFeed(path: string, interval = 0) {
     status: error ? (
       <Text style={[s.text, { color: red }]}>{error}</Text>
     ) : data == null && path ? (
-      <View style={[s.card, { height: 92 }]} accessibilityLabel="Loading">
+      <View
+        style={s.card}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityState={{ busy: true }}
+        accessibilityLabel={t('Loading')}
+      >
+        <View style={s.row}>
+          {[1, 2, 3].map((k) => (
+            <View
+              key={k}
+              style={{ height: 34, flex: 1, borderRadius: 9, backgroundColor: line, opacity: 0.6 }}
+            />
+          ))}
+        </View>
         <View style={{ height: 15, width: '40%', backgroundColor: line, borderRadius: 8 }} />
         <View style={{ height: 13, width: '70%', backgroundColor: cream, borderRadius: 7 }} />
       </View>

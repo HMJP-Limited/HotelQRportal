@@ -86,7 +86,11 @@ export function Control({ close }: { close: () => void }) {
   const { o, client, online, refresh, go, access } = context;
   const { spool, jobs, reviews, actions, reports, receipts, seen, selling, count } =
     outstanding(context);
-  const [tab, set] = useState('work');
+  const [tab, set] = useState(count ? 'incidents' : 'work');
+  const [paymentsOnly, payments] = useState(false);
+  const isPayment = (a: { ref: string }) =>
+    /^(cash|manual|split|terminal|checkout|pending-card):/.test(a.ref);
+  const paymentCount = actions.filter(isPayment).length;
   const [health, show] = useState<string[]>([]);
   const { t } = useLanguage();
   const allowed = kinds(access);
@@ -148,6 +152,16 @@ export function Control({ close }: { close: () => void }) {
           {!!reviews.length && (
             <Text style={s.text}>Check the paper before repeating a print job.</Text>
           )}
+          {!!paymentCount && (
+            <Button
+              light
+              title={'Review payments · ' + paymentCount}
+              onPress={() => {
+                payments(true);
+                set('work');
+              }}
+            />
+          )}
           {routes.map((route) => {
             const h = client.printerHealth.get(client.printerKey(o, route));
             return (
@@ -164,7 +178,10 @@ export function Control({ close }: { close: () => void }) {
           <Button
             light
             title={'Recover work · ' + (actions.length + jobs.length + seen.length)}
-            onPress={() => set('work')}
+            onPress={() => {
+              payments(false);
+              set('work');
+            }}
           />
           <Button light title="Check device health" onPress={() => set('devices')} />
           <Readiness />
@@ -253,40 +270,50 @@ export function Control({ close }: { close: () => void }) {
               />
             </View>
           ))}
-          {actions.map(({ ref, value, created }) => {
-            const prefix = ref.split(':')[0]!;
-            const path =
-              prefix === 'kds'
-                ? '/kds'
-                : prefix === 'delivery' || prefix === 'proof'
-                  ? '/runner'
-                  : ['placing', 'pending-card'].includes(prefix)
-                    ? '/assisted-orders'
-                    : ['terminal', 'checkout'].includes(prefix)
-                      ? '/assisted-orders/cashier'
-                      : '/';
-            return (
-              <View key={ref} style={s.card}>
-                <Text style={s.h}>
-                  {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
-                </Text>
-                <Text style={s.small}>
-                  {new Date(created).toLocaleString(formats())} {value.problem}
-                </Text>
-                {prefix === 'proof' && value.problem && (
-                  <Button
-                    light
-                    title="Dismiss expired photo"
-                    onPress={() => {
-                      client.save(o, ref);
-                      client.onChange();
-                    }}
-                  />
-                )}
-                <Button light title="Review original" onPress={() => navigate(path)} />
-              </View>
-            );
-          })}
+          {(paymentCount > 0 || paymentsOnly) && (
+            <Button
+              light
+              small
+              title={paymentsOnly ? 'Show all actions' : 'Review payments'}
+              onPress={() => payments(!paymentsOnly)}
+            />
+          )}
+          {actions
+            .filter((a) => !paymentsOnly || isPayment(a))
+            .map(({ ref, value, created }) => {
+              const prefix = ref.split(':')[0]!;
+              const path =
+                prefix === 'kds'
+                  ? '/kds'
+                  : prefix === 'delivery' || prefix === 'proof'
+                    ? '/runner'
+                    : ['placing', 'pending-card'].includes(prefix)
+                      ? '/assisted-orders'
+                      : ['terminal', 'checkout', 'cash', 'manual', 'split'].includes(prefix)
+                        ? '/assisted-orders/cashier'
+                        : '/';
+              return (
+                <View key={ref} style={s.card}>
+                  <Text style={s.h}>
+                    {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
+                  </Text>
+                  <Text style={s.small}>
+                    {new Date(created).toLocaleString(formats())} {value.problem}
+                  </Text>
+                  {prefix === 'proof' && value.problem && (
+                    <Button
+                      light
+                      title="Dismiss expired photo"
+                      onPress={() => {
+                        client.save(o, ref);
+                        client.onChange();
+                      }}
+                    />
+                  )}
+                  <Button light title="Review original" onPress={() => navigate(path)} />
+                </View>
+              );
+            })}
           {!!(spool.length + reviews.length + reports + receipts.length + seen.length) && (
             <Button light title="Review print queue" onPress={() => set('print')} />
           )}

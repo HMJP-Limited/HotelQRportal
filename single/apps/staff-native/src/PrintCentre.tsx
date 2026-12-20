@@ -131,7 +131,20 @@ function routesFor(access: ReturnType<typeof useWork>['access']) {
   if (allowed.includes('bot')) routes.push('bar');
   return routes;
 }
-type Probe = { primary: string; backup: string; ids: string; status: string; standby: string };
+type Probe = {
+  density?: number;
+  backupDensity?: number;
+  cut?: boolean;
+  backupCut?: boolean;
+  verified?: boolean;
+  backupVerified?: boolean;
+  backupDots?: number;
+  primary: string;
+  backup: string;
+  ids: string;
+  status: string;
+  standby: string;
+};
 export function usePrinterChecks() {
   const { client, o, access } = useWork();
   const routes = routesFor(access);
@@ -166,7 +179,12 @@ export function usePrinterChecks() {
             };
           }
           if (!alive) return;
-          client.printerHealth.set(id, printerHealth(route, result.status, result.standby));
+          client.printerHealth.set(id, {
+            ...printerHealth(route, result.status, result.standby),
+            confirmed: result.primary
+              ? !!(result.verified && (!result.backup || result.backupVerified))
+              : undefined,
+          });
           data.set(route, result);
           save({ key, data: new Map(data) });
         }
@@ -196,23 +214,31 @@ export function usePrinterChecks() {
     }),
   };
 }
-function Calibration({ id, check }: { id: string; check: Probe }) {
+function Calibration({
+  id,
+  check,
+  backup = false,
+  refresh,
+}: {
+  id: string;
+  check: Probe;
+  backup?: boolean;
+  refresh: () => void;
+}) {
   const max = check.status.includes('76 mm') ? 512 : check.status.includes('80 mm') ? 576 : 384;
-  const [backupTest, tested] = useState('');
+  const current = backup ? check.backupDots : Number(check.status.match(/(\d+) dots/)?.[1]);
   const [expanded, toggle] = useState(false),
-    [dots, size] = useState(String(max)),
-    [weight, tone] = useState('165'),
-    [cut, setCut] = useState('yes'),
+    [dots, size] = useState(String(current || max)),
+    [weight, tone] = useState(String((backup ? check.backupDensity : check.density) ?? 165)),
+    [cut, setCut] = useState((backup ? check.backupCut : check.cut) === false ? 'no' : 'yes'),
     [verified, set] = useState(''),
     [note, say] = useState('');
   const key = [dots, weight, cut].join('.');
-  const test = async (backup: boolean) => {
-    if (!backup) set('');
-    else tested('');
+  const test = async () => {
+    set('');
     say('Testing…');
     const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes');
-    if (!backup) set(key + '|' + target);
-    else tested(key);
+    set(key + '|' + target);
     say(
       backup
         ? 'Backup test sent. Inspect both edges and feed.'
@@ -224,7 +250,7 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
       <Button
         small
         light
-        title={expanded ? 'Close calibration' : 'Calibrate & test'}
+        title={expanded ? 'Close calibration' : backup ? 'Calibrate backup' : 'Calibrate primary'}
         onPress={() => toggle(!expanded)}
       />
       {expanded && (
@@ -237,31 +263,38 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
             value={dots}
             set={size}
             items={Object.fromEntries(
-              [max, max - 16, max - 32, max - 64].map((w) => [w, w + ' dots']),
+              Array.from(new Set([max, max - 16, max - 32, max - 64, current || max])).map((w) => [
+                w,
+                w + ' dots',
+              ]),
             )}
           />
           <Tabs
             value={weight}
             set={tone}
-            items={{ 135: 'Lighter', 165: 'Standard', 195: 'Darker' }}
+            items={{
+              [String((backup ? check.backupDensity : check.density) ?? 165)]: String(
+                (backup ? check.backupDensity : check.density) ?? 165,
+              ),
+              135: 'Lighter',
+              165: 'Standard',
+              195: 'Darker',
+            }}
           />
           <Tabs value={cut} set={setCut} items={{ yes: 'Feed & cut', no: 'Feed only' }} />
           <Text style={s.small}>
             2 · Print a test on every configured printer using these settings.
           </Text>
-          <Text style={s.small}>
-            Primary · {verified.startsWith(key + '|') ? 'Sent' : 'Test required'}
-            {check.backup ? ' · Backup · ' + (backupTest === key ? 'Sent' : 'Test required') : ''}
-          </Text>
-          <Button title="Test primary" onPress={() => test(false)} />
-          {!!check.backup && <Button light title="Test backup" onPress={() => test(true)} />}
+          <Text style={s.small}>{verified.startsWith(key + '|') ? 'Sent' : 'Test required'}</Text>
+          <Button title={backup ? 'Test backup' : 'Test primary'} onPress={test} />
           {!!note && <Text style={s.small}>{note}</Text>}
-          {verified.startsWith(key + '|') && (!check.backup || backupTest === key) && (
+          {verified.startsWith(key + '|') && (
             <Button
               title="Looks correct · Save calibration"
               onPress={async () => {
                 await printer.applyCalibration(
                   id,
+                  backup,
                   verified.split('|')[1],
                   +dots,
                   +weight,
@@ -269,6 +302,7 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
                 );
                 set('');
                 say('Calibration saved for this route.');
+                refresh();
               }}
             />
           )}
@@ -302,9 +336,6 @@ function Diagnostics({ policy }: { policy: any }) {
           '';
         const fingerprint = JSON.stringify([id, check, paper]);
         const guide = check && printerGuide(check.status, paper, check.standby);
-        const verification = 'verified-printer:' + route;
-        const last = client.read(o, verification);
-        const checked = last?.fingerprint === fingerprint && Date.now() - last.at < 8 * 3600000;
         return (
           <View style={s.card} key={route}>
             <Text style={s.h}>
@@ -328,7 +359,6 @@ function Diagnostics({ policy }: { policy: any }) {
                 light
                 title="Configure"
                 onPress={() => {
-                  client.save(o, verification);
                   mark((v) => v + 1);
                   printer.settingsFor(id);
                 }}
@@ -341,7 +371,21 @@ function Diagnostics({ policy }: { policy: any }) {
                 <Text style={s.small}>
                   Backup · {check.backup} {check.standby}
                 </Text>
-                {!!check.primary && <Calibration key={fingerprint} id={id} check={check} />}
+                {!!check.primary && (
+                  <Calibration key={fingerprint} id={id} check={check} refresh={refresh} />
+                )}
+                {!!check.backup && (
+                  <>
+                    <Text style={s.small}>Backup · {check.backupDots} dots</Text>
+                    <Calibration
+                      key={'secondary' + fingerprint}
+                      id={id}
+                      check={check}
+                      backup
+                      refresh={refresh}
+                    />
+                  </>
+                )}
                 {!!check.ids && (
                   <Text selectable style={s.small}>
                     Device IDs · {check.ids}
@@ -352,27 +396,13 @@ function Diagnostics({ policy }: { policy: any }) {
                     Hotel · {paper} {rollAdvice(check.status, paper)}
                   </Text>
                 )}
-                {!!check.primary &&
-                  guide?.eligible &&
-                  printerHealth(route, check.status, check.standby).primary !== 'check' && (
-                    <Button
-                      small
-                      light={!checked}
-                      title={
-                        checked
-                          ? '✓ Checked · ' + new Date(last.at).toLocaleTimeString()
-                          : 'I checked a test ticket'
-                      }
-                      onPress={() => {
-                        client.save(
-                          o,
-                          verification,
-                          checked ? undefined : { fingerprint, at: Date.now() },
-                        );
-                        mark((v) => v + 1);
-                      }}
-                    />
-                  )}
+                {!!check.primary && (
+                  <Text style={s.cap}>
+                    {check.verified && (!check.backup || check.backupVerified)
+                      ? 'Test ticket confirmed'
+                      : 'Silent printing requires a confirmed test ticket on each printer.'}
+                  </Text>
+                )}
               </>
             )}
           </View>

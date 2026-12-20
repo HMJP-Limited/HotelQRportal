@@ -1,3 +1,4 @@
+import { androidProfile } from '../auth/terminal.js';
 import { registerOutput } from './register.js';
 import {
   Body,
@@ -98,6 +99,95 @@ export class MobilePrintController {
     if (!allowed.length || (kind && !allowed.includes(kind))) throw new ForbiddenException();
     return { ...outlet, allowed };
   }
+  // Polling only discovers work. /original remains the atomic cross-client reservation.
+  @Get('preparation')
+  async preparation(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { allowed, propertyId } = await this.authorize(actor, outletId);
+    if (!actor.familyId || actor.propertyId !== propertyId) throw new ForbiddenException();
+    const session = await this.db.staffRefreshSession.findFirst({
+      where: {
+        id: actor.familyId,
+        userId: actor.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        idleUntil: { gt: new Date() },
+      },
+      select: { mobileDeviceId: true, mobileVersion: true },
+    });
+    if (!session?.mobileDeviceId) throw new ForbiddenException();
+    const device = await this.db.staffDevice.findFirst({
+      where: { id: session.mobileDeviceId, propertyId, status: 'approved', platform: 'android' },
+    });
+    if (!device) throw new ForbiddenException();
+    const setup = androidProfile(device, actor.roles, session.mobileVersion);
+    const rules = automatic(await profiles(this.db, propertyId));
+    const routes = setup?.routes.filter(
+      (r) =>
+        r.outletId === outletId &&
+        r.prep &&
+        r.silent &&
+        (r.route === 'bar'
+          ? rules.bar && allowed.includes('bot')
+          : r.route === 'kitchen' && rules.kitchen && allowed.includes('kot')),
+    );
+    if (!routes?.length) throw new ForbiddenException();
+    const location = await this.db.outlet.findUnique({
+      where: { id: outletId },
+      select: {
+        printRoutes: true,
+        property: { select: { integrationConfig: { select: { printerProvider: true } } } },
+      },
+    });
+    const gateway = location?.property.integrationConfig?.printerProvider;
+    if (gateway && gateway !== 'none') return { blocked: 'gateway', jobs: [] };
+    if ((location?.printRoutes as { enabled?: boolean } | null)?.enabled === false)
+      return { blocked: 'disabled', jobs: [] };
+    const now = new Date(),
+      from = new Date(now.getTime() - 600000);
+    const orders = await this.db.order.findMany({
+      where: {
+        propertyId,
+        outletId,
+        isSynthetic: false,
+        status: { in: ['placed', 'accepted', 'preparing'] },
+        printJob: null,
+        OR: [{ releaseAt: null, placedAt: { gte: from } }, { releaseAt: { gte: from, lte: now } }],
+      },
+      select: {
+        id: true,
+        items: { select: { outletMenuItem: { select: { kitchenStation: true } } } },
+      },
+      orderBy: { placedAt: 'asc' },
+      take: 300,
+    });
+    if (!orders.length) return { jobs: [] };
+    const issued = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        action: { in: ['document.original_reserved', 'document.submitted'] },
+        targetId: { in: orders.map((t) => t.id) },
+        targetType: { in: ['kot', 'bot'] },
+      },
+      select: { targetId: true, targetType: true },
+    });
+    const used = new Set(issued.map((r) => String(r.targetType) + r.targetId));
+    return {
+      jobs: orders
+        .flatMap((o) =>
+          routes.flatMap((r) => {
+            const kind = r.route === 'bar' ? 'bot' : 'kot';
+            return !used.has(kind + o.id) &&
+              o.items.some(
+                (item) => (item.outletMenuItem.kitchenStation === 'bar') === (kind === 'bot'),
+              )
+              ? [{ id: o.id, kind }]
+              : [];
+          }),
+        )
+        .slice(0, 20),
+    };
+  }
+
   @Get()
   async policy(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
     const { allowed, propertyId, property } = await this.authorize(actor, outletId);

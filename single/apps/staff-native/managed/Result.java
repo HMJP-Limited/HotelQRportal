@@ -16,6 +16,7 @@ public final class Result extends BroadcastReceiver {
             ok=status==PackageInstaller.STATUS_SUCCESS && c.getPackageManager().getPackageInfo(Install.APP,0)
                 .versionName.equals(intent.getStringExtra("version"));
         }catch(PackageManager.NameNotFoundException ignored){}
+        if(ok)Watch.arm(c,intent.getStringExtra("version"),false);
         finishUpdate(c,ok);
     }
     static void finishUpdate(Context c,boolean ok){

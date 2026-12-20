@@ -40,7 +40,8 @@ export function printerGuide(label: string, document: string, backup: string) {
     : label.startsWith('SUNMI')
       ? 'SUNMI'
       : 'ESC/POS';
-  const dots = roll === 58 ? 384 : roll === 76 ? 512 : roll === 80 ? 576 : 0;
+  const nominal = roll === 58 ? 384 : roll === 76 ? 512 : roll === 80 ? 576 : 0;
+  const dots = Number(label.match(/(\d+) dots/)?.[1]) || nominal;
   const action =
     label === 'System dialog'
       ? 'Select the configured paper in Android'
@@ -48,7 +49,7 @@ export function printerGuide(label: string, document: string, backup: string) {
         ? 'Load paper and close the cover'
         : /failed|offline|disconnected|check connection/i.test(label)
           ? 'Check power and reconnect the printer'
-          : !roll
+          : !roll || dots > nominal || dots < 320 || dots % 8 !== 0
             ? 'Configure a thermal printer'
             : !paper
               ? 'Check the hotel paper size'

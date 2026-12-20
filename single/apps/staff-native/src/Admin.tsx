@@ -703,10 +703,15 @@ function Catalogue({ path }: { path: string }) {
   );
   if (sort !== 'recent')
     rows.sort((a: any, b: any) =>
-      sort === 'price'
-        ? (byId.get(a.id)?.priceMinor ?? a.basePriceMinor ?? 0) -
-          (byId.get(b.id)?.priceMinor ?? b.basePriceMinor ?? 0)
-        : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
+      sort === 'sku'
+        ? String(a.sku).localeCompare(String(b.sku), undefined, { numeric: true })
+        : sort === 'review'
+          ? Number(!!b.reviewRequired) - Number(!!a.reviewRequired) ||
+            productName(a).localeCompare(productName(b))
+          : sort === 'price'
+            ? (byId.get(a.id)?.priceMinor ?? a.basePriceMinor ?? 0) -
+              (byId.get(b.id)?.priceMinor ?? b.basePriceMinor ?? 0)
+            : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
     );
   const visible = rows.slice(current * limit, (current + 1) * limit);
   const item = readOnly ? undefined : data?.find((r: any) => r.id === id);
@@ -1001,7 +1006,14 @@ function Catalogue({ path }: { path: string }) {
       <Tabs
         value={sort}
         set={sortBy}
-        items={{ recent: 'Default', asc: 'A–Z', desc: 'Z–A', price: 'Price' }}
+        items={{
+          recent: 'Default',
+          asc: 'A–Z',
+          desc: 'Z–A',
+          price: 'Price',
+          sku: 'SKU',
+          review: 'Review first',
+        }}
       />
       {access.propertyWide && bulk ? (
         <Pricing rows={rows} close={() => pricing(false)} />

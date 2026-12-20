@@ -305,12 +305,14 @@ function Portal({ client: c }: { client: Client }) {
       if (!valid || !data?.event || c.closed || Date.now() - data.time > 8 * 3600000) return;
       const target = c.outlets.find((row) => row.id === data.outletId);
       if (data.outletId && !target) return;
+      if (target) c.save(target, 'alert-opened', Date.now());
       if (target && /^probe-[a-f0-9-]{36}$/.test(data.event)) {
         try {
           await c.api('/staff/mobile/station/' + target.id, {
             type: 'opened',
             id: data.event.slice(6),
           });
+          c.save(target, 'test-ack', Date.now());
           notify('Firebase test acknowledged');
         } catch {
           notify('Unable to acknowledge the test');
@@ -504,6 +506,7 @@ function Portal({ client: c }: { client: Client }) {
   useEffect(() => {
     if (locked || modal || !o) return;
     const sub = DeviceEventEmitter.addListener('staffShortcut', (key: number) => {
+      touched.current = Date.now();
       const routes: Record<number, string> = {
         3: '/assisted-orders',
         4: '/assisted-orders/table-checks',
@@ -539,7 +542,7 @@ function Portal({ client: c }: { client: Client }) {
   const current = allowed || path === '/more' || extra[path] ? path : '/';
   const tillMode =
     current === '/assisted-orders' &&
-    screenWidth >= 960 &&
+    screenWidth >= 840 &&
     screenWidth > screenHeight &&
     fontScale <= 1.15;
   const nav = navigation(access, saved);
@@ -1014,6 +1017,11 @@ export default function App() {
     Semi: PlusJakartaSans_600SemiBold,
   });
   const [client, set] = useState<Client>();
+  useEffect(() => {
+    if (!loaded && !error) return;
+    const timer = setTimeout(() => NativeModules.HotelPrinter?.reportStartup?.(), 5000);
+    return () => clearTimeout(timer);
+  }, [loaded, error]);
   return (
     <ScreenGuard client={client}>
       <LanguageProvider>

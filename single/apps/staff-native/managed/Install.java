@@ -5,6 +5,11 @@ import android.app.admin.DevicePolicyManager;
 import android.content.*;
 import android.content.pm.*;
 import android.os.IBinder;
+import android.os.Bundle;
+import android.os.ResultReceiver;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -28,7 +33,11 @@ public final class Install extends Service {
         startForeground(23,notice(this,"Verifying the approved staff update"));
         worker.execute(()->{
             try { install(intent); }
-            catch(Exception e){Result.finishUpdate(this,false);}
+            catch(Exception e){
+                ResultReceiver ready=intent==null?null:intent.getParcelableExtra("ready");
+                if(ready!=null)ready.send(0,null);
+                else Result.finishUpdate(this,false);
+            }
             finally {stopSelf(startId);}
         });
         return START_NOT_STICKY;
@@ -69,6 +78,21 @@ public final class Install extends Service {
                     byte[] b=new byte[65536];int n;
                     while((n=in.read(b))!=-1)out.write(b,0,n);
                     session.fsync(out);
+                }
+                // Pilot 23+ must still be idle after the installer has staged every byte.
+                ResultReceiver ready=intent.getParcelableExtra("ready");
+                if(ready!=null){
+                    CountDownLatch answer=new CountDownLatch(1);
+                    AtomicBoolean allowed=new AtomicBoolean(false);
+                    Bundle message=new Bundle();
+                    message.putParcelable("confirm",new ResultReceiver(null){
+                        @Override protected void onReceiveResult(int code, Bundle data){
+                            allowed.set(code==1);
+                            answer.countDown();
+                        }
+                    });
+                    ready.send(1,message);
+                    if(!answer.await(15,TimeUnit.SECONDS) || !allowed.get())throw new IOException();
                 }
                 Intent result=new Intent(this,Result.class).putExtra("version",next.versionName);
                 session.commit(PendingIntent.getBroadcast(this,id,result,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE).getIntentSender());

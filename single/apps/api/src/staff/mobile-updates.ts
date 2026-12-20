@@ -35,6 +35,8 @@ export const readiness = z
       .object({
         batteryPct: z.number().int().min(0).max(100).optional(),
         powerSave: z.boolean().optional(),
+        lastPushAt: z.number().int().positive().optional(),
+        lastOpenedAt: z.number().int().positive().optional(),
         blockedChannels: z.number().int().min(0).max(10000).optional(),
         printReview: z.number().int().min(0).max(100000).optional(),
         signalMs: z.number().int().min(0).max(120000).optional(),
@@ -58,6 +60,7 @@ export const readiness = z
                 route: z.enum(['receipt', 'kitchen', 'bar']),
                 primary: z.enum(['online', 'check', 'system', 'unverified']),
                 backup: z.enum(['online', 'check', 'none', 'unverified']),
+                confirmed: z.boolean().optional(),
                 checkedAt: z.number().int().positive(),
               })
               .strict(),

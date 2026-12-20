@@ -328,6 +328,15 @@ import { tones, playTone, toneFor, toneGroups, soundVolume } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
   const { client, o } = useWork();
   const [event, select] = useState('placed');
+  const [info, showHealth] = useState<{
+    notifications: boolean;
+    channels: number;
+    blocked: number;
+    silent: number;
+    unrestricted: boolean;
+    channelDetail: string;
+  }>();
+  const stamp = (n: number) => (n ? new Date(n).toLocaleString(formats()) : '—');
   const [pattern, vibrate] = useState(
     () => SecureStore.getItem('vibration.' + client.user.id + '.placed') || 'short',
   );
@@ -350,6 +359,36 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
   const { t } = useLanguage();
   return (
     <View>
+      {NativeModules.HotelPrinter?.diagnostics && (
+        <View style={s.card}>
+          <Button
+            title="Notification health"
+            small
+            light
+            onPress={async () => showHealth(await NativeModules.HotelPrinter.diagnostics())}
+          />
+          {info && (
+            <>
+              <Text style={s.text}>
+                {info.notifications ? 'Notifications allowed' : 'Notifications disabled'} ·{' '}
+                {info.unrestricted ? 'Battery unrestricted' : 'Check battery restrictions'}
+              </Text>
+              <Text style={s.small}>
+                Channels · {info.channels} · Blocked · {info.blocked} · Silent · {info.silent}
+              </Text>
+              {!!info.channelDetail && <Text style={s.small}>{info.channelDetail}</Text>}
+              <Text style={s.small}>
+                Last in-app push · {stamp(Number(SecureStore.getItem('device.lastPush')))}
+              </Text>
+              <Text style={s.small}>
+                Last opened here · {stamp(client.read(o, 'alert-opened'))}
+              </Text>
+              <Text style={s.small}>Test accepted · {stamp(client.read(o, 'test-sent'))}</Text>
+              <Text style={s.small}>Test acknowledged · {stamp(client.read(o, 'test-ack'))}</Text>
+            </>
+          )}
+        </View>
+      )}
       <Setting
         title="Order alerts"
         icon={a.on ? BellRing : BellOff}
@@ -512,6 +551,7 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
                   if (!(await notifications.permission(true)))
                     throw Error('Enable Android notifications first.');
                   await client.api('/staff/mobile/station/' + o.id, { type: 'test' });
+                  client.save(o, 'test-sent', Date.now());
                   Alert.alert(
                     'Accepted by Firebase',
                     'Tap the test notification to acknowledge delivery.',

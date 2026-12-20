@@ -682,6 +682,8 @@ type MobileFleet = {
       batteryPct?: number;
       powerSave?: boolean;
       blockedChannels?: number;
+      lastPushAt?: number;
+      lastOpenedAt?: number;
       printReview?: number;
       signalMs?: number;
       lastExit?: string;
@@ -693,7 +695,13 @@ type MobileFleet = {
       notifications: boolean;
       printMs?: number;
       p95Ms?: number;
-      routes?: { route: string; primary: string; backup: string; checkedAt: number }[];
+      routes?: {
+        route: string;
+        primary: string;
+        backup: string;
+        confirmed?: boolean;
+        checkedAt: number;
+      }[];
       waiting: number;
       installation: string;
     } | null;
@@ -846,18 +854,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 22 · 2.1.0 (23). Sync pending orders and close the till before
+            Native app · Pilot 23 · 2.2.0 (24). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot22-2.1.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot23-2.2.0.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot22-2.1.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot23-2.2.0.apk.sha256">
               View SHA-256
             </a>
           </div>
@@ -865,17 +873,18 @@ function MobileUpdates({
             <summary>Managed Android tills and recovery</summary>
             <p>
               Use the staff APK on personal phones. For dedicated tills, provision HotelQR Station
-              as device owner during enrolment on a test device. This helper requires separate IT
-              setup and the same signing identity. Keep a recovery APK with a higher version code
-              available.
+              1.1 or later as device owner during enrolment on a test device. This helper requires
+              separate IT setup and the same signing identity. Allow Station notifications on the
+              device. Keep a recovery APK with a higher version code available.
             </p>
             <p>
               Assign the signed release with its SHA-256 and maintenance window below. Close the
               shift and clear pending work. Leave Home idle for two minutes with at least 40%
               battery and 512 MB free. Staff can defer the 60-second countdown. Verify sign-in,
-              printer status and pending work after restart.
+              printer status and pending work after restart. If startup is unconfirmed, Station
+              attempts one relaunch and flags the device locally for review.
             </p>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.0.0.apk">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.1.0.apk">
               Station installer for IT
             </a>
           </details>
@@ -1199,9 +1208,22 @@ function MobileUpdates({
                       Notifications {d.health.notifications ? 'allowed' : 'off'} · Last print{' '}
                       {d.health.printMs == null ? '—' : d.health.printMs + ' ms'}
                       {d.health.p95Ms != null && <> · P95 {d.health.p95Ms} ms</>}
+                      <span style={{ display: 'block' }}>
+                        Last in-app push ·{' '}
+                        {d.health.lastPushAt ? new Date(d.health.lastPushAt).toLocaleString() : '—'}{' '}
+                        · Last opened here ·{' '}
+                        {d.health.lastOpenedAt
+                          ? new Date(d.health.lastOpenedAt).toLocaleString()
+                          : '—'}
+                      </span>
                       {d.health.routes?.map((r) => (
                         <span style={{ display: 'block' }} key={r.route}>
                           {r.route} · {r.primary} · Backup {r.backup} ·{' '}
+                          {r.confirmed == null
+                            ? ''
+                            : r.confirmed
+                              ? 'Paper confirmed · '
+                              : 'Test required · '}
                           {new Date(r.checkedAt).toLocaleString()}
                         </span>
                       ))}

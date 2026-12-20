@@ -137,6 +137,7 @@ export class Client {
       backup: string;
       model: string;
       silent: boolean;
+      prep?: boolean;
       calibration?: { dots: number; density: number; feed: number; cut: boolean };
     }[];
   } | null;
@@ -867,7 +868,7 @@ export class Client {
         has("SELECT 1 FROM records WHERE ref='print-results'  AND payload <> '[]' LIMIT 1"),
     };
   }
-  private spool = new Spool();
+  private spool = new Spool(true);
   private get printing() {
     return this.spool.busy;
   }
@@ -1009,6 +1010,7 @@ export class Client {
     options: {
       paper?: string;
       offline?: boolean;
+      prep?: boolean;
       event?: string;
       incoming?: string;
       forceCopy?: boolean;
@@ -1086,6 +1088,10 @@ export class Client {
           });
           if (typeof decision?.repeat !== 'boolean')
             throw Error('Check the printer before continuing.');
+          if (options.prep && (repeat || decision.repeat)) {
+            this.save(o, id);
+            return;
+          }
           repeat = repeat || decision.repeat;
           this.save(o, printKey(orderId, kind), true);
           assertAccess();

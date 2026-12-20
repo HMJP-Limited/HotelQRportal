@@ -364,6 +364,7 @@ export function useAlerts(
       if (state === 'active') run();
     });
     const receipt = push.onAlert(() => {
+      Store.setItem('device.lastPush', String(Date.now()));
       lastPush = Date.now();
       run();
     });

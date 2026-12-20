@@ -901,6 +901,7 @@ export function ExportList({
   );
 }
 
+import { overlappingCounts } from './pilot23';
 import { mergeCounts } from './pilot22';
 type CountLine = {
   id: string;
@@ -1036,6 +1037,12 @@ export function Stocktake({ products }: { products: any[] }) {
       <Text style={s.h}>
         {sheet.length} counts · {sheet.filter((x) => x.quantity !== x.expected).length} variances
       </Text>
+      {!!sheet.length && (
+        <Text style={s.small}>
+          Short · {sheet.reduce((n, r) => n + Math.max(0, r.expected - r.quantity), 0)} · Over ·{' '}
+          {sheet.reduce((n, r) => n + Math.max(0, r.quantity - r.expected), 0)}
+        </Text>
+      )}
       {sheet.map((row) => {
         const p = products.find((x) => x.id === row.id);
         const valid =
@@ -1171,7 +1178,32 @@ function SharedCounts({
                 r.targetId.slice(-6)
               }
               onPress={() => {
-                const merged = mergeCounts(sheet, r.after.rows as CountLine[], o.id);
+                const incoming = r.after.rows as CountLine[];
+                const conflicts = overlappingCounts(sheet, incoming);
+                if (conflicts.length) {
+                  Alert.alert(
+                    'Conflicting counts. Recount the overlapping products before merging.',
+                    conflicts
+                      .slice(0, 10)
+                      .map(([local, remote]) => {
+                        const p = products.find((x) => x.id === local.id);
+                        return (
+                          (p ? productName(p) : local.id) +
+                          ' · ' +
+                          local.quantity +
+                          ' / ' +
+                          remote.quantity +
+                          ' · v' +
+                          local.revision +
+                          ' / v' +
+                          remote.revision
+                        );
+                      })
+                      .join('\n') + (conflicts.length > 10 ? '\n+' + (conflicts.length - 10) : ''),
+                  );
+                  return;
+                }
+                const merged = mergeCounts(sheet, incoming, o.id);
                 Alert.alert(
                   'Merge counts?',
                   merged.length +

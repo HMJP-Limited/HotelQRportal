@@ -396,6 +396,7 @@ type PrintRoute = {
   backup: string;
   model: string;
   silent: boolean;
+  prep?: boolean;
   calibration?: { dots: number; density: number; feed: number; cut: boolean };
 };
 type Terminal = {
@@ -756,10 +757,29 @@ function TerminalForm({
                     <input
                       type="checkbox"
                       checked={row.silent}
-                      onChange={(e) => change({ silent: e.target.checked })}
+                      onChange={(e) =>
+                        change({
+                          silent: e.target.checked,
+                          prep: e.target.checked ? row.prep : false,
+                        })
+                      }
                     />
-                    Send without a prompt
+                    Send without a prompt after testing both printers
                   </label>
+                  {row.route !== 'receipt' && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={!!row.prep && row.silent}
+                        disabled={!row.silent}
+                        onChange={(e) => change({ prep: e.target.checked })}
+                      />
+                      Automatic preparation tickets on Pilot 23. Confirm test tickets on each
+                      printer every eight hours. Only new or released orders from the last ten
+                      minutes qualify. Keep Kitchen open and the device unlocked. Uses the hotel’s
+                      automatic rules and stops when a server printer gateway is configured.
+                    </label>
+                  )}
                   <label>
                     <input
                       type="checkbox"
