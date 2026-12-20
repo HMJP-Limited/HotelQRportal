@@ -298,6 +298,7 @@ export function MenuBrowser({
       <article
         className={`menu-card${spotlight ? ' menu-card--spotlight' : ''}`}
         data-available={item.available}
+        data-menu-section={item.menuSection}
         key={item.id}
       >
         <Link className="menu-card__photo-link" href={href} aria-label={item.name}>

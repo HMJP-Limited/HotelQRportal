@@ -1,4 +1,5 @@
 'use client';
+import type { GuestMenuSection } from '@hotelqr/contracts';
 import { useRef, useState } from 'react';
 import { GuestImage } from './guest-image';
 export function ProductGallery({
@@ -10,6 +11,7 @@ export function ProductGallery({
   item: {
     imageUrl: string | null;
     name: string;
+    menuSection?: GuestMenuSection;
     photos?: { url: string; alt: string }[];
   };
   language: string;
@@ -31,6 +33,7 @@ export function ProductGallery({
   return (
     <div
       className="product-gallery"
+      data-menu-section={item.menuSection}
       onTouchStart={(e) => {
         start.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       }}

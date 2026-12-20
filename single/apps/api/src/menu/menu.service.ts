@@ -98,7 +98,6 @@ export class MenuService {
       )
       .filter((item) => dietaryFilter.every((tag) => item.menuItem.dietaryTags.includes(tag)))
       .map((item) => ({
-        menuSection: menuSection(item.menuItem),
         ...(includeSku
           ? {
               sku: item.menuItem.sku,
@@ -291,6 +290,7 @@ export class MenuService {
     return {
       id: item.id,
       menuItemId: item.menuItem.id,
+      menuSection: menuSection(item.menuItem),
       name: translation?.name ?? this.localised(item.menuItem.baseNameI18n, language, 'Menu item'),
       description: guestDescription,
       allergenDisclosure: allergensEnabled ? (translation?.allergenDisclosure ?? null) : null,

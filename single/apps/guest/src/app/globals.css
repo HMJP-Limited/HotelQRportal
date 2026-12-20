@@ -1203,6 +1203,12 @@ input {
   padding: 12px;
 }
 
+:is(.menu-card, .product-gallery)[data-menu-section='food']
+  .guest-image
+  img[src*='/api/v1/catalog/images/'] {
+  padding: 0;
+}
+
 @font-face {
   font-family: 'Brand Inter';
   src: url('/brand-fonts/inter-400.ttf') format('truetype');
