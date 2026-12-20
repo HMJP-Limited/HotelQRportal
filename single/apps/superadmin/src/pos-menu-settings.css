@@ -66,3 +66,16 @@
   line-height: 1.6;
   color: #415f50;
 }
+.pos-menu-policy .pos-menu-setting button,
+.pos-menu-policy .pos-menu-buttons button:first-child {
+  color: #174733;
+  background: #f6faf7;
+}
+.pos-menu-policy .pos-menu-setting button {
+  display: inline-grid;
+  place-items: center;
+}
+.pos-menu-policy .pos-menu-setting button:enabled:hover,
+.pos-menu-policy .pos-menu-buttons button:first-child:enabled:hover {
+  background: #dcefe4;
+}

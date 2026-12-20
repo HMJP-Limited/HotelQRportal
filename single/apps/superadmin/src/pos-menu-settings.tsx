@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Monitor } from 'lucide-react';
+import { ArrowUp, ArrowDown, Monitor } from 'lucide-react';
 import { PolicyCard } from './administration/policy-ui.js';
 import { useSettingsGuard } from './administration/settings-studio.js';
 import { ownerApi } from './api.js';
@@ -144,7 +144,7 @@ export function PosMenuSettings({
                           reorder(order);
                         }}
                       >
-                        {dir < 0 ? '↑' : '↓'}
+                        {dir < 0 ? <ArrowUp size={18} /> : <ArrowDown size={18} />}
                       </button>
                     ))}
                 </div>
