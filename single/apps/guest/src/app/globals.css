@@ -1237,3 +1237,21 @@ input {
   font-weight: 500 900;
   font-display: swap;
 }
+
+/* Use the full 4:3 food frame in both the menu and the product gallery. */
+html[data-guest-design]
+  .guest-menu
+  .menu-list
+  .menu-card[data-menu-section='food']
+  .menu-card__image,
+html[data-guest-design] .guest-item .product-gallery[data-menu-section='food'] .item-hero {
+  aspect-ratio: 4 / 3;
+  height: auto;
+  min-height: 0;
+}
+
+@media (min-width: 900px) {
+  html[data-guest-design='express'] .guest-menu .menu-card[data-menu-section='food'] {
+    grid-template-columns: 144px minmax(0, 1fr);
+  }
+}
