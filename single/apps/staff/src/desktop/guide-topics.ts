@@ -471,7 +471,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         [
           'Protect unfinished work',
           orders
-            ? 'Sign in with your PIN online and sync first. Offline PIN works for 12 hours on this till. Save unpaid orders, then open Saved to print guest checks or kitchen tickets. Sign in online as the original operator to sync. Check before preparing twice.'
+            ? 'Sign in with your PIN online and sync first. Offline PIN works for 12 hours on this till. Save unpaid orders, then open Saved to print guest checks or kitchen tickets. Cashiers can open Offline till with today’s synced business day, record cash or log POS and transfers, then count cash and close. Sign back in online as the same cashier. Choose More → Offline till and verify credited references before posting. Never collect again while reconciliation is pending.'
             : 'Keep the order number and check the latest status once the connection returns.',
         ],
         [

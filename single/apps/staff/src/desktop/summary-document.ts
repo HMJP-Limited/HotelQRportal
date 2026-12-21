@@ -1,6 +1,7 @@
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  offline?: { pending: number; rejected: number };
   logo?: string;
   style?: import('@hotelqr/contracts').PrintStyle;
   design?: string;
@@ -65,6 +66,12 @@ export function fields(r: Report): [string, number][] {
     ['Cash paid out', t.payout],
     ['Refunds on captures', t.refunded],
     ['Net collected', t.net],
+    ...(r.offline
+      ? ([
+          ['Unverified', r.offline.pending],
+          ['Rejected', r.offline.rejected],
+        ] as [string, number][])
+      : []),
     ...(d
       ? ([
           ['Opening float', d.opening],

@@ -1,3 +1,4 @@
+import { OfflineFinanceController } from './offline-finance.controller.js';
 import { DayScheduler, DayRulesController } from './pos-day.js';
 import { SummaryController } from './pos-summary.js';
 import { CartModule } from '../cart/cart.module.js';
@@ -14,6 +15,7 @@ import { FinanceService } from './finance.service.js';
 @Module({
   imports: [AuthModule, CartModule],
   controllers: [
+    OfflineFinanceController,
     DayRulesController,
     SummaryController,
     ServiceChargesController,

@@ -829,6 +829,13 @@ export class FinanceService {
         if (locked.status !== 'open') return { result: locked, summary };
         if (await tx.tillShift.count({ where: { businessDayId: id, closedAt: null } }))
           throw new ConflictException('Close all cashier shifts before closing the outlet.');
+        const waiting = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM pos_offline_finance WHERE "propertyId"=${locked.propertyId} AND "outletId"=${locked.outletId} AND "businessDate"=${locked.businessDate}::date AND result IS NULL LIMIT 1`;
+        if (waiting.length)
+          throw new ConflictException(
+            'Reconcile uploaded offline shifts first. Owners can review exceptions in Business days.',
+          );
         const result = await tx.businessDay.update({
           where: { id },
           data: {

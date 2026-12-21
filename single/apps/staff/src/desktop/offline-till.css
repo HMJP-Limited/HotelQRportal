@@ -1,0 +1,163 @@
+dialog.offline-till {
+  width: min(960px, 96vw);
+  max-width: 96vw;
+  height: min(710px, 94vh);
+  max-height: 94vh;
+  border: 1px solid #a8bcae;
+  border-radius: 16px;
+  padding: 0;
+  background: #f5f4ee;
+  color: #173e31;
+  font: 14px/1.4 system-ui;
+  box-shadow: 0 22px 70px #0b241d40;
+  margin: auto;
+}
+.offline-till[open] {
+  display: flex;
+  flex-direction: column;
+}
+.offline-till::backdrop {
+  background: #0a231f99;
+}
+.offline-till header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: #173f34;
+  color: white;
+}
+.offline-till h2,
+.offline-till h3 {
+  margin: 0;
+  font-size: 19px;
+}
+.offline-till header span {
+  flex: 1;
+}
+.offline-till header select {
+  max-width: 210px;
+}
+.offline-till > strong {
+  background: #fff2c9;
+  padding: 10px 20px;
+}
+.offline-till main {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+  flex: 1;
+}
+.offline-till section {
+  padding: 16px;
+  background: #fffefa;
+  overflow: auto;
+  border: 1px solid #dcdace;
+  border-radius: 12px;
+  min-width: 0;
+}
+.offline-till :is(input:not([type='checkbox']), select, button) {
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #bccfc5;
+  color: #173e31;
+  background: white;
+  font: inherit;
+  max-width: 100%;
+}
+.offline-till :is(form, fieldset) {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid #dbded3;
+}
+.offline-till form :is(input:not([type='checkbox']), select) {
+  width: 100%;
+}
+.offline-till input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  accent-color: #215b48;
+}
+.offline-till button {
+  background: #225e49;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+.offline-till button:disabled {
+  opacity: 0.55;
+}
+.offline-till :is(p, article div) {
+  margin: 10px 0;
+}
+.offline-till article div {
+  border-top: 1px solid #ddd;
+  padding: 6px 0;
+}
+.offline-till summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.off-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.off-grid div {
+  border-radius: 9px;
+  padding: 10px 7px;
+  background: #edf3eb;
+  font-size: 12px;
+}
+.off-grid b {
+  display: block;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .offline-till main {
+    display: block;
+    overflow: auto;
+  }
+  .offline-till header {
+    flex-wrap: wrap;
+  }
+}
+dialog.offline-till header select {
+  width: 210px;
+  max-width: 210px;
+}
+dialog.offline-till header input[type='date'] {
+  width: 172px;
+}
+dialog.offline-till header h2 {
+  white-space: nowrap;
+  font-weight: 700;
+}
+dialog.offline-till :is(h3, h4, b) {
+  font-weight: 650;
+}
+dialog.offline-till main button {
+  background: #225e49;
+  color: white;
+  font-weight: 600;
+}
+.independent-pos > header button.pos-open-history {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.offline-till form label {
+  min-width: 0;
+}
+.offline-till form {
+  grid-template-columns: minmax(0, 1fr);
+}

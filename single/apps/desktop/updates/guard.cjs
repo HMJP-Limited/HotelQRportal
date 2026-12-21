@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const pending =
-  /^hotelqr\.(?:assisted\.pending|cash\.pending|outbox|check\.part|kds\.offline-actions)\./;
+  /^hotelqr\.(?:assisted\.pending|cash\.pending|finance|outbox|check\.part|kds\.offline-actions)\./;
 function guardedVault(store, profile) {
   const marker = path.join(profile, 'pending-work');
   const mark = () => fs.writeFileSync(marker, '1');
@@ -17,6 +17,14 @@ function guardedVault(store, profile) {
         if (!pending.test(key)) return false;
         const data = store('read', key);
         if ([null, '', 'null', '[]', '{}'].includes(data)) return false;
+        if (key.startsWith('hotelqr.finance.')) {
+          try {
+            const result = JSON.parse(data)?.result;
+            return !result?.shiftId && result?.resolved !== true;
+          } catch {
+            return true;
+          }
+        }
         if (key.startsWith('hotelqr.outbox.')) {
           try {
             const row = JSON.parse(data);

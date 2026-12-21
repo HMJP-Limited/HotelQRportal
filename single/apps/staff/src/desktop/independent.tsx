@@ -1,3 +1,4 @@
+import { OfflineTill } from './offline-till.js';
 import { useEffect, useState } from 'react';
 import { pos, deskSetting } from './bridge.js';
 import { OrderWorkspace } from '../features/assisted-orders/page.js';
@@ -47,7 +48,7 @@ export function OfflineUnlock({ begin }: { begin: (session: LocalShift) => void 
         }
       }}
     >
-      <strong>Independent POS · unpaid orders only</strong>
+      <strong>Independent POS · offline sign-in</strong>
       <select name="profile" aria-label="Offline profile" required>
         {profiles.map((p) => (
           <option key={p.id} value={p.id}>
@@ -88,13 +89,14 @@ export function IndependentPOS({ session }: { session: LocalShift }) {
         <span role="status">
           {connected
             ? 'Back online · sign in to sync saved orders'
-            : 'Offline · unpaid orders only'}{' '}
+            : 'Offline · orders saved locally'}{' '}
           · until{' '}
           {new Date(session.until).toLocaleTimeString('en-GB', {
             hour: '2-digit',
             minute: '2-digit',
           })}
         </span>
+        <OfflineTill user={session.user} local={!connected} independent />
         <button onClick={() => void pos?.lock()}>{connected ? 'Sign in to sync' : 'Lock'}</button>
       </header>
       <OrderWorkspace local={session} search={{}} />
