@@ -11,7 +11,7 @@ import { adminPages, type OwnerSection } from './navigation-data.js';
 import { available, installerName, windowsInstallers } from './windows-installers.js';
 import './software.css';
 
-type Policy = { enabled: boolean; minutes: number; start: string; end: string };
+type Policy = { rapid?: boolean; enabled: boolean; minutes: number; start: string; end: string };
 type Device = {
   id: string;
   name: string;
@@ -20,6 +20,7 @@ type Device = {
   status: string | null;
   percent?: number;
   blocker?: string;
+  listening?: boolean;
   hold?: string;
   paused: boolean;
   target: string | null;
@@ -140,7 +141,7 @@ const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
   printing: 'Waiting for prints',
   waiting: 'Waiting for POS to close or sync',
-  running: 'Close POS in all Windows sessions',
+  running: 'Waiting for POS to be idle in all Windows sessions',
   sync: 'Sync pending work or review print output on the PC',
   review: 'Check the paper and review My recent print jobs',
   draft: 'Finish the current task or return to Home',
@@ -149,6 +150,7 @@ const explain: Record<string, string> = {
   postponed: 'Staff postponed for 30 minutes',
   staged: 'Download verified',
   scheduled: 'Scheduled',
+  dispatching: 'Immediate · Awaiting Windows updater',
   installed: 'Installed',
   rolled_back: 'Rolled back',
   recovered: 'Recovered after failure',
@@ -179,7 +181,7 @@ function PolicyEditor({
     >
       <h2>Maintenance window</h2>
       <p>
-        Each computer checks for approved releases on this schedule. Turning updates off pauses all
+        The maintenance window applies to scheduled installs. Turning updates off pauses all
         scheduled work. An installation already underway will finish.
       </p>
       <label>
@@ -190,6 +192,18 @@ function PolicyEditor({
         />{' '}
         Enable automatic updates
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={p.rapid !== false}
+          onChange={(e) => set({ ...p, rapid: e.target.checked })}
+        />{' '}
+        Keep Windows updaters connected for immediate delivery
+      </label>
+      <p>
+        Connected updaters wait for approvals and reconnect after 15 seconds. When this is off, the
+        regular check interval applies. A PC already waiting for its next check will join then.
+      </p>
       <div className="sw-grid">
         <label>
           Start time
@@ -210,7 +224,7 @@ function PolicyEditor({
           />
         </label>
         <label>
-          Check interval in minutes
+          Regular check interval in minutes
           <input
             type="number"
             min={1}
@@ -264,14 +278,16 @@ function SoftwarePanel({
     enabled: !mobile,
     refetchInterval: (query) =>
       query.state.data?.devices.some((d) =>
-        ['downloading', 'installing', 'waiting'].includes(d.status ?? ''),
+        ['dispatching', 'scheduled', 'downloading', 'installing', 'waiting', 'staged'].includes(
+          d.status ?? '',
+        ),
       )
         ? 5000
         : 15000,
   });
   const [message, note] = useState(''),
     [target, choose] = useState(''),
-    [now, soon] = useState(false),
+    [timing, setTiming] = useState('window'),
     [selected, select] = useState<string[]>([]);
   const change = useAccessMutation(
     async (body: Record<string, unknown>) =>
@@ -279,7 +295,7 @@ function SoftwarePanel({
     async () => {
       await q.refetch();
       select([]);
-      note('Saved. Terminals pick up changes at their next check.');
+      note('Saved. Track delivery and installation below.');
     },
   );
   function send(data: Record<string, unknown>, text: string) {
@@ -291,7 +307,8 @@ function SoftwarePanel({
     devices = f?.devices ?? [],
     failed = devices.filter((d) => ['failed', 'recovered'].includes(d.status ?? ''));
   const offline = (d: Device) =>
-    !d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000;
+    !d.listening &&
+    (!d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000);
   const [inspected, inspect] = useState('');
   const device = devices.find((d) => d.id === inspected);
   const eligible = devices.filter(
@@ -300,6 +317,8 @@ function SoftwarePanel({
       d.version !== target &&
       d.version.endsWith('-legacy') === target.endsWith('-legacy') &&
       d.status !== 'installing' &&
+      (timing !== 'push' ||
+        !['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status ?? '')) &&
       f?.releases.some(
         (r) => r.version === target && (r.channel !== 'pilot' || d.channel === 'pilot'),
       ) &&
@@ -342,7 +361,10 @@ function SoftwarePanel({
           <div className="sw-line">
             <span>
               {f.policy.enabled ? 'Automatic updates enabled' : 'Automatic updates paused'} ·{' '}
-              {f.policy.start} – {f.policy.end} · {f.timeZone} · Every {f.policy.minutes} min
+              {f.policy.start} – {f.policy.end} · {f.timeZone} ·{' '}
+              {f.policy.rapid === false
+                ? 'Every ' + f.policy.minutes + ' min'
+                : 'Immediate delivery enabled'}
             </span>
             <button onClick={() => q.refetch()}>
               <RefreshCw size={15} /> Refresh
@@ -370,7 +392,7 @@ function SoftwarePanel({
                     n: devices.filter((d) => !offline(d)).length,
                   },
                   {
-                    label: 'In progress',
+                    label: 'Pending updates',
                     icon: Download,
                     n: devices.filter(
                       (d) => d.target && d.version !== d.target && !d.paused && !failed.includes(d),
@@ -415,10 +437,9 @@ function SoftwarePanel({
                   <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
                 </div>
                 <p>
-                  A request from a terminal needs owner approval. Select its release and terminal,
-                  choose the installation time and approve. For a failed assignment, use Retry.
-                  Windows verifies the installer and rollback copy before POS can close for
-                  installation.
+                  Select a signed release, choose when to install and approve the selected
+                  computers. Windows verifies both the update and rollback package. No staff login
+                  is required.
                 </p>
                 <div className="sw-grid">
                   <label>
@@ -441,30 +462,69 @@ function SoftwarePanel({
                   <label>
                     Install
                     <select
-                      value={now ? 'now' : 'window'}
-                      onChange={(e) => soon(e.target.value === 'now')}
+                      value={timing}
+                      onChange={(e) => {
+                        setTiming(e.target.value);
+                        select([]);
+                      }}
                     >
                       <option value="window">During maintenance</option>
                       <option value="now">As soon as safe</option>
+                      <option value="push" disabled={f.policy.rapid === false}>
+                        Immediate
+                      </option>
                     </select>
                   </label>
                   <button
-                    disabled={!selected.length || change.isPending || !f.policy.enabled}
+                    disabled={
+                      !selected.length ||
+                      change.isPending ||
+                      !f.policy.enabled ||
+                      (timing === 'push' && f.policy.rapid === false) ||
+                      selected.some((id) => !eligible.some((d) => d.id === id))
+                    }
                     onClick={() =>
                       send(
-                        { action: 'assign', devices: selected, target, immediate: now },
+                        {
+                          action: 'assign',
+                          devices: selected,
+                          target,
+                          immediate: timing !== 'window',
+                          ...(timing === 'push' ? { dispatch: true } : {}),
+                        },
                         'Approve ' +
                           target +
                           ' for ' +
                           selected.length +
                           ' terminal(s) ' +
-                          (now ? 'as soon as safe?' : 'during maintenance?'),
+                          (timing === 'push'
+                            ? 'immediately? Windows will install automatically when safe, without staff confirmation.'
+                            : timing === 'now'
+                              ? 'as soon as safe?'
+                              : 'during maintenance?'),
                       )
                     }
                   >
-                    Approve update ({selected.length})
+                    {timing === 'push' ? 'Approve now' : 'Approve update'} ({selected.length})
                   </button>
                 </div>
+                {f.policy.rapid === false ? (
+                  <p>Enable immediate delivery in Update Policies to use Immediate.</p>
+                ) : timing === 'push' ? (
+                  <p className="sw-dispatch" role="status">
+                    <strong>Automatic installation · No staff confirmation required</strong>
+                    Connected PCs receive the update now. Others collect it when they reconnect.
+                    Windows waits for shifts to close, orders to sync and printing to finish. POS
+                    closes automatically from a safe idle screen.
+                  </p>
+                ) : (
+                  <p>
+                    {timing === 'window'
+                      ? 'Install during the maintenance window.'
+                      : 'Install at the next check when safe.'}{' '}
+                    Choose Immediate to send approval to connected updaters now.
+                  </p>
+                )}
                 {devices.length ? (
                   <div className="sw-table">
                     <table>
@@ -509,7 +569,10 @@ function SoftwarePanel({
                             </td>
                             <td>
                               <strong>{d.name}</strong>
-                              <small>{d.channel}</small>
+                              <small>
+                                {d.channel}
+                                {d.listening ? ' · Connected' : ''}
+                              </small>
                               {d.requested && (
                                 <strong>
                                   {failed.includes(d) ? 'Retry requested' : 'Update requested'} ·{' '}
@@ -553,11 +616,13 @@ function SoftwarePanel({
                               )}
                               {d.status === 'scheduled' && !d.paused && (
                                 <small>
-                                  {d.immediate ? 'As soon as safe' : 'Maintenance window'} · Check
-                                  for updates on the PC to poll now.
+                                  {d.immediate ? 'As soon as safe' : 'Maintenance window'} ·
+                                  Automatic at next eligible check
                                 </small>
                               )}
-                              {offline(d) && <small>Offline or awaiting first check</small>}
+                              {offline(d) && (
+                                <small>Offline or overdue · Waiting for connection</small>
+                              )}
                             </td>
                             <td>{accessDate(d.seenAt)}</td>
                             <td>

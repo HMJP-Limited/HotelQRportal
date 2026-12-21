@@ -44,6 +44,7 @@ const change = z.discriminatedUnion('action', [
       devices: z.array(z.string().uuid()).min(1).max(500),
       target: version,
       immediate: z.boolean(),
+      dispatch: z.boolean().optional(),
     })
     .strict(),
   z
@@ -107,6 +108,24 @@ function observe(id: string, job: string, percent?: number, blocker?: string) {
     at: Date.now(),
   });
 }
+// Windows service v1 already holds HTTP requests for up to 60s and honours a
+// 15s retry interval. Keep one authenticated idle request per device, outside
+// any transaction. Notifications only trigger a fresh, fully authorised check.
+const listening = new Map<string, (wake: boolean) => void>();
+function listen(id: string) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (wake: boolean) => {
+      clearTimeout(timer);
+      if (listening.get(id) === finish) listening.delete(id);
+      resolve(wake);
+    };
+    const timer = setTimeout(() => finish(false), 22000);
+    timer.unref();
+    listening.get(id)?.(false);
+    if (listening.size >= 2000) return finish(false);
+    listening.set(id, finish);
+  });
+}
 type Row = {
   id: string;
   terminal: unknown;
@@ -133,7 +152,7 @@ async function catalogue(tx: Tx, p: string) {
     })
     .sort((a, b) => rank(b.meta.version) - rank(a.meta.version));
 }
-async function policy(tx: Tx, p: string) {
+async function policy(tx: Tx, p: string): Promise<z.infer<typeof settings>> {
   const [row] = await tx.$queryRaw<
     { policy: unknown }[]
   >`SELECT policy FROM pos_update_policy WHERE "propertyId"=${p}`;
@@ -234,6 +253,7 @@ export class UpdateAdmin {
         return {
           ...d,
           ...diagnostics[index],
+          listening: listening.has(d.id),
           requested:
             event?.action === 'win.update.request' && info?.version === d.version
               ? info?.target
@@ -267,7 +287,13 @@ export class UpdateAdmin {
     const parsed = change.safeParse(body);
     if (!parsed.success) invalid();
     const c = parsed.data;
-    return this.db.$transaction(async (tx) => {
+    const dispatch = c.action === 'assign' && c.dispatch;
+    if (dispatch && !c.immediate) invalid();
+    const saved = await this.db.$transaction(async (tx) => {
+      if (dispatch) {
+        const config = await policy(tx, p);
+        if (!config.enabled || config.rapid === false) invalid();
+      }
       if (c.action === 'policy') {
         await tx.$executeRaw`INSERT INTO pos_update_policy VALUES (${p},${JSON.stringify(c.policy)}::jsonb) ON CONFLICT ("propertyId") DO UPDATE SET policy=EXCLUDED.policy`;
         await tx.auditLog.create({
@@ -307,9 +333,14 @@ export class UpdateAdmin {
               (c.action === 'retry' && !['failed', 'recovered'].includes(d.status))
             )
               invalid();
+            if (
+              dispatch &&
+              ['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status)
+            )
+              invalid();
             const now =
               c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate;
-            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status='scheduled',"changedAt"=now() WHERE "deviceId"=${id}`;
+            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status=${dispatch ? 'dispatching' : 'scheduled'},"changedAt"=now() WHERE "deviceId"=${id}`;
           }
           await tx.auditLog.create({
             data: {
@@ -329,6 +360,7 @@ export class UpdateAdmin {
                     : c.action === 'rollback'
                       ? d.previous
                       : d.target,
+                ...(dispatch ? { dispatch: true } : {}),
                 immediate:
                   c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate,
               },
@@ -338,6 +370,9 @@ export class UpdateAdmin {
       }
       return { saved: true };
     });
+    // Never wake the service until the assignment AND its audit record commit.
+    if (dispatch) for (const id of new Set(c.devices)) listening.get(id)?.(true);
+    return saved;
   }
 }
 
@@ -520,12 +555,23 @@ export class UpdateClient {
   @Post()
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async check(@Headers('authorization') header: string, @Body() body: unknown) {
+  async check(
+    @Headers('authorization') header: string,
+    @Body() body: unknown,
+    @Headers('user-agent') agent?: string,
+  ) {
+    const first = await this.poll(header, body, agent);
+    if (first.listener && (await first.listener)) return (await this.poll(header, body)).result;
+    return first.result;
+  }
+
+  private async poll(header: string, body: unknown, agent?: string) {
     if (!/^Device [a-zA-Z0-9_-]{43}$/.test(header)) throw new ForbiddenException();
     const parsed = report.safeParse(body);
     if (!parsed.success) invalid();
     const b = parsed.data;
-    return this.db.$transaction(async (tx) => {
+    let listener: Promise<boolean> | undefined;
+    const result = await this.db.$transaction(async (tx) => {
       const { id, propertyId: p } = await device(tx, header);
       const [probe] =
         b.status === 'check'
@@ -612,6 +658,20 @@ export class UpdateClient {
         status = 'failed';
       } else if (!finished && b.status !== 'check') return idle;
       await save();
+      if (
+        agent === 'HotelQRUpdater/1' &&
+        b.status === 'check' &&
+        !b.job &&
+        !diagnostic &&
+        config.enabled &&
+        config.rapid !== false &&
+        !d.paused &&
+        !cancelled
+      ) {
+        // Register under the device lock, before assignment can commit.
+        listener = listen(id);
+        return { seconds: 15 };
+      }
       return idle;
       async function save() {
         if (finished || cancelled) hints.delete(id);
@@ -638,5 +698,6 @@ export class UpdateClient {
           });
       }
     });
+    return { listener, result };
   }
 }

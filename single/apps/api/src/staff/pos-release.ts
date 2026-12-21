@@ -15,10 +15,16 @@ export const publisher = 'd06f9866ec0d924aaa81c0204306fe243b214363913ce9e7dd6bd4
 export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
-  .regex(/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.[1-9]\d{0,3})?(?:-legacy)?$/);
-export const sameEdition = (a: string, b: string) => a.endsWith('-legacy') === b.endsWith('-legacy');
+  .regex(
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.[1-9]\d{0,3})?(?:-legacy)?$/,
+  );
+export const sameEdition = (a: string, b: string) =>
+  a.endsWith('-legacy') === b.endsWith('-legacy');
 export const rank = (v: string) => {
-  const [base, rc] = version.parse(v).replace(/-legacy$/, '').split('-rc.');
+  const [base, rc] = version
+    .parse(v)
+    .replace(/-legacy$/, '')
+    .split('-rc.');
   return [...base.split('.'), rc ?? '10000'].reduce((n, x) => n * 10001 + Number(x), 0);
 };
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -64,6 +70,7 @@ const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const settings = z
   .object({
     enabled: z.boolean(),
+    rapid: z.boolean().optional(),
     start: clock,
     end: clock,
     minutes: z.number().int().min(1).max(120),

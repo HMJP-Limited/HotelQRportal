@@ -116,8 +116,43 @@ it.runIf(process.env.POS_FIXTURE)(
       expect(await check(a)).not.toHaveProperty('target');
       const assign = { action: 'assign', devices: [id], target: b, immediate: true };
       await expect(action({ ...assign, devices: [other] })).rejects.toThrow();
-      await action(assign);
-      const plan = await check(a);
+      const rapid = { ...assign, dispatch: true };
+      await expect(action({ ...rapid, immediate: false })).rejects.toThrow();
+      await action({ action: 'policy', policy: { ...defaults, rapid: false } });
+      await expect(action(rapid)).rejects.toThrow();
+      expect(
+        await client.check(
+          'Device ' + token,
+          { version: a, status: 'check', job: '' },
+          'HotelQRUpdater/1',
+        ),
+      ).toMatchObject({ seconds: 1800 });
+      await action({ action: 'policy', policy: defaults });
+      // An offline PC can claim a committed assignment without a live listener.
+      await action(rapid);
+      expect(await check(a)).toMatchObject({ ready: true });
+      await action({ action: 'pause', id });
+      expect(await check(a)).not.toHaveProperty('target');
+      await action({ action: 'resume', id });
+      await action({ action: 'policy', policy: { ...defaults, enabled: false } });
+      await expect(action(rapid)).rejects.toThrow();
+      await action({ action: 'policy', policy: defaults });
+      await db.$executeRaw`UPDATE pos_updates SET job=NULL,target=NULL,status='idle' WHERE "deviceId"=${id}`;
+      const waiting = client.check(
+        'Device ' + token,
+        { version: a, status: 'check', job: '' },
+        'HotelQRUpdater/1',
+      );
+      await expect.poll(async () => (await admin.read(actor, p)).devices[0].listening).toBe(true);
+      await expect(admin.change(actor, p, '', rapid)).rejects.toThrow();
+      await expect(action({ ...rapid, devices: [id, other] })).rejects.toThrow();
+      expect((await admin.read(actor, p)).devices[0].listening).toBe(true);
+      await action(rapid);
+      const plan = await waiting;
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({
+        status: 'dispatching',
+        listening: false,
+      });
       expect(plan).toMatchObject({ ready: true });
       const firstJob = 'job' in plan ? plan.job! : '';
       expect(await client.available(staff)).toMatchObject({ state: 'ready', target: b });
