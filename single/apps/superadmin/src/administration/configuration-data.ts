@@ -235,7 +235,6 @@ export const configurationGroups = [
         'software/hotel-sku',
         'Download Hotel SKU for Android, approve phones and manage app sessions.',
       ),
-      setting('software/sku', 'Manage barcode assignments, approvals, access and product labels.'),
     ],
   },
   {

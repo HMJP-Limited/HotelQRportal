@@ -1,4 +1,3 @@
-import { SkuPanel } from '@hotelqr/auth-ui/sku';
 import { HotelSkuDownload } from './hotel-sku-download.js';
 import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
@@ -125,7 +124,6 @@ const tabs = [
   'software/mobile',
   'software/hotel-view',
   'software/hotel-sku',
-  'software/sku',
   'software/releases',
   'software/policy',
   'software/history',
@@ -272,23 +270,7 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
         className="sw-page"
       >
         <SoftwareTabs page={props.page} navigate={props.navigate} />
-        <HotelSkuDownload
-          key={props.propertyId}
-          propertyId={props.propertyId}
-          navigate={props.navigate}
-        />
-      </StudioPage>
-    );
-  if (props.page === 'software/sku')
-    return (
-      <StudioPage
-        eyebrow="Software & Devices"
-        title="SKU & Barcodes"
-        description="Manage product scans, labels and registration access."
-        className="sw-page"
-      >
-        <SoftwareTabs page={props.page} navigate={props.navigate} />
-        <SkuPanel key={props.propertyId} propertyId={props.propertyId} api={ownerApi} />
+        <HotelSkuDownload key={props.propertyId} propertyId={props.propertyId} />
       </StudioPage>
     );
   if (props.page === 'software/hotel-view')

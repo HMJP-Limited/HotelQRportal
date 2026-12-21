@@ -1,4 +1,6 @@
-import { SkuPanel } from '@hotelqr/auth-ui/sku';
+import { useSkuProperties } from '../../lib/sku-properties.js';
+import { api } from '../../lib/api.js';
+import { currentUser } from '../../lib/auth.js';
 import { useRasterPreview } from '@hotelqr/auth-ui/raster-preview';
 import { StoreOperations } from './store-operations.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -24,7 +26,6 @@ import {
   Grid2X2,
   Table2,
 } from 'lucide-react';
-import { api } from '../../lib/api.js';
 import { useWorkspace } from './context.js';
 import { Drawer, formatMoney } from './ui.js';
 import { Panel, QueryNotice, SearchField, useOnline } from '../operations/ui.js';
@@ -112,6 +113,7 @@ export function ProductCatalogue({
   renderTranslation: (item: MenuItem) => ReactNode;
   group?: CatalogueGroup;
 }) {
+  const sku = useSkuProperties(currentUser()!.id);
   const { menuItems, outlets, menuCategories, currentProperty, mutate, setScopeProtection } =
       useWorkspace(),
     online = useOnline();
@@ -123,7 +125,7 @@ export function ProductCatalogue({
     [page, setPage] = useState(0),
     [pageSize, setPageSize] = useState(savedPageSize),
     [layout, setLayout] = useState(savedLayout),
-    [view, setView] = useState<'products' | 'bulk' | 'sku'>('products'),
+    [view, setView] = useState<'products' | 'bulk'>('products'),
     [selectedProductId, setSelectedProductId] = useState<string | null>(() =>
       new URLSearchParams(window.location.search).get('product'),
     ),
@@ -206,10 +208,7 @@ export function ProductCatalogue({
     setOutlet('all');
     setPage(0);
   }
-  function navigateWorkspace(
-    nextView: 'products' | 'bulk' | 'sku',
-    productId: string | null = null,
-  ) {
+  function navigateWorkspace(nextView: 'products' | 'bulk', productId: string | null = null) {
     if (mutate.isPending || workspaceBusy) return;
     if (workspaceDirty && !window.confirm('Discard unsaved product workspace changes?')) return;
     setWorkspaceDirty(false);
@@ -350,14 +349,15 @@ export function ProductCatalogue({
         >
           <Grid2X2 aria-hidden="true" /> Bulk pricing
         </button>
-        <button
-          type="button"
-          className="ops-button"
-          aria-pressed={view === 'sku'}
-          onClick={() => navigateWorkspace('sku')}
-        >
-          SKU &amp; Barcodes
-        </button>
+        {sku.isSuccess && sku.data.some((p) => p.id === currentProperty.id) && (
+          <Link
+            className="ops-button"
+            to="/management/catalogue/sku"
+            search={{ propertyId: currentProperty.id }}
+          >
+            SKU &amp; Barcodes
+          </Link>
+        )}
         <span>
           {group === 'services'
             ? 'Guest requests and outlet pricing'
@@ -367,9 +367,7 @@ export function ProductCatalogue({
       <QueryNotice query={menuItems} label="Products" />
       <QueryNotice query={outlets} label="Outlets" />
       <QueryNotice query={menuCategories} label="Categories" />
-      {view === 'sku' ? (
-        <SkuPanel key={currentProperty.id} propertyId={currentProperty.id} api={api} />
-      ) : view === 'bulk' ? (
+      {view === 'bulk' ? (
         <BulkPricing
           items={items}
           group={group}

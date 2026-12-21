@@ -1,17 +1,10 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Download, ShieldCheck } from 'lucide-react';
+import { Download, ShieldCheck } from 'lucide-react';
 import QRCode from 'qrcode';
-import { hotelSkuRelease as app } from '@hotelqr/auth-ui/sku';
+import { hotelSkuRelease as app } from '@hotelqr/auth-ui/sku-release';
 import { HotelSkuDevices } from './hotel-sku-devices.js';
-import type { AccessNavigation } from './access-ui.js';
 
-export function HotelSkuDownload({
-  propertyId,
-  navigate,
-}: {
-  propertyId: string;
-  navigate: AccessNavigation;
-}) {
+export function HotelSkuDownload({ propertyId }: { propertyId: string }) {
   const [qr, setQr] = useState('');
   useEffect(() => {
     let active = true;
@@ -75,18 +68,12 @@ export function HotelSkuDownload({
             the device code shown on the phone with the entry above. Approve the phone and sign in
             again.
           </li>
-          <li>
-            Allow camera access when scanning. Product permissions and barcode review rules are
-            managed separately in SKU &amp; Barcodes.
-          </li>
+          <li>Allow camera access on the phone when scanning for the first time.</li>
           <li>
             For a lost phone, block the device above. Blocking ends online access. It does not erase
             data stored on the phone.
           </li>
         </ol>
-        <button type="button" onClick={() => navigate('software/sku')}>
-          Open SKU &amp; Barcodes <ArrowRight size={16} aria-hidden="true" />
-        </button>
       </details>
     </section>
   );

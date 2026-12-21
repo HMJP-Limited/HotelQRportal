@@ -388,10 +388,6 @@
   font-size: 14px;
   line-height: 1.55;
 }
-.sw-sku-setup button {
-  justify-self: start;
-  min-height: 44px;
-}
 .sw-page .sw-sku-access button[aria-pressed='true'] {
   background: var(--sw);
   color: white;

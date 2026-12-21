@@ -34,3 +34,42 @@ it('suppresses all barcode links when the hotel pauses sales', async () => {
   expect((await barcodeMenu(db as never, 'property', rows)).size).toBe(0);
   expect(db.$queryRaw).toHaveBeenCalledTimes(1);
 });
+
+it('lists only properties with a matching barcode role or grant and excludes locked stations', async () => {
+  const { BarcodeController } = await import('./barcodes.js');
+  const roles = [
+    'group_admin',
+    'property_admin',
+    'manager',
+    'accountant',
+    'waiter',
+    'waiter',
+    'manager',
+    'runner',
+  ].map((role, i) => ({ role, propertyId: String(i), outletId: i >= 4 ? 'outlet' : undefined }));
+  const actor = {
+    id: 'staff',
+    name: 'Test',
+    email: 'staff@example.invalid',
+    propertyId: '0',
+    roles,
+  };
+  const rows = roles.map(({ propertyId: id }) => ({
+    id,
+    name: 'Hotel ' + id,
+    grant: id === '4' ? 'registrar' : id === '5' ? 'inventory' : null,
+  }));
+  const query = vi.fn().mockResolvedValue(rows);
+  const controller = new BarcodeController({ $queryRaw: query } as never, {} as never);
+  expect(await controller.properties({ ...actor, lockedStation: 'bar' })).toEqual([]);
+  expect(await controller.properties({ ...actor, roles: [] })).toEqual([]);
+  expect(query).not.toHaveBeenCalled();
+  expect(await controller.properties(actor)).toEqual(
+    rows.slice(0, 6).map(({ id, name }) => ({ id, name })),
+  );
+  expect(query).toHaveBeenCalledWith(
+    expect.anything(),
+    actor.id,
+    roles.map((r) => r.propertyId),
+  );
+});

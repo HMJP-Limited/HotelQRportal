@@ -10,6 +10,7 @@
     "./brand": "./src/hotel-brand.tsx",
     "./order-chime": "./src/use-order-chime.ts",
     "./loading-skeleton": "./src/loading-skeleton.tsx",
+    "./sku-release": "./src/sku-release.ts",
     "./sku": "./src/sku.tsx"
   },
   "dependencies": {

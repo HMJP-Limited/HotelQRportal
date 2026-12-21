@@ -101,7 +101,7 @@ export async function barcodeMenu(db: Tx, p: string, rows: { id: string; menuIte
   }
   return index;
 }
-function rights(actor: StaffUserData, p: string, s: z.infer<typeof options>) {
+function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>, 'grants'>) {
   const roles = actor.roles.filter((r) => r.propertyId === p);
   if (!roles.length || actor.lockedStation) throw new ForbiddenException();
   const has = (...names: string[]) => roles.some((r) => !r.outletId && names.includes(r.role));
@@ -123,6 +123,27 @@ export class BarcodeController {
     private db: PrismaClient,
     private auth: AuthService,
   ) {}
+  // Navigation must reflect delegated grants without loading a product catalogue
+  // or granting access to the general management workspace.
+  @Get('properties')
+  @Header('Cache-Control', 'no-store')
+  async properties(@CurrentUser() actor: StaffUserData) {
+    if (actor.lockedStation || !actor.roles.length) return [];
+    const ids = [...new Set(actor.roles.map((role) => role.propertyId))];
+    const rows = await this.db.$queryRaw<{ id: string; name: string; grant: string | null }[]>`
+      SELECT p.id, p.name, o.settings->'grants'->>${actor.id}::text AS "grant"
+      FROM properties p LEFT JOIN sku_options o ON o.property_id=p.id
+      WHERE p.id = ANY(${ids}::text[]) ORDER BY p.name, p.id`;
+    return rows
+      .filter(
+        ({ id, grant }) =>
+          rights(actor, id, {
+            grants: grant === 'registrar' || grant === 'inventory' ? { [actor.id]: grant } : {},
+          }).read,
+      )
+      .map(({ id, name }) => ({ id, name }));
+  }
+
   @Get(':property')
   @Header('Cache-Control', 'no-store')
   async data(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {

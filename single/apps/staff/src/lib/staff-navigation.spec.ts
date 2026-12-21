@@ -76,3 +76,10 @@ describe('staff navigation access policy', () => {
     expect(staffRoleLabel(person)).toBe('Bar team');
   });
 });
+
+it('shows SKU & Barcodes in Product Catalogue only when the API grants access', () => {
+  const staff = user('waiter', 'outlet');
+  expect(paths(staff)).not.toContain('/management/catalogue/sku');
+  const catalogue = staffNavigation(staff, true).filter((p) => p.group === 'Product Catalogue');
+  expect(catalogue).toMatchObject([{ to: '/management/catalogue/sku', label: 'SKU & Barcodes' }]);
+});

@@ -8,7 +8,7 @@
   --sku-edge: color-mix(in srgb, currentColor 19%, transparent);
   --sku-wash: color-mix(in srgb, currentColor 4%, transparent);
 }
-.sku-panel :is(button, input, select, .sku-link) {
+.sku-panel :is(button, input, select) {
   font: inherit;
   color: inherit;
   border: 1px solid var(--sku-edge);
@@ -19,8 +19,7 @@
   max-width: 100%;
   width: auto;
 }
-.sku-panel button,
-.sku-link {
+.sku-panel button {
   cursor: pointer;
   font-weight: 600;
 }

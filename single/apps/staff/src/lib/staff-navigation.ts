@@ -1,4 +1,5 @@
 import {
+  Barcode,
   LayoutDashboard,
   NotebookTabs,
   FileBarChart2,
@@ -26,7 +27,7 @@ import {
   type StaffPortalPage,
 } from '@hotelqr/contracts';
 
-export type StaffPage = StaffPortalPage['to'] | '/management/brand';
+export type StaffPage = StaffPortalPage['to'] | '/management/brand' | '/management/catalogue/sku';
 export interface StaffNavItem {
   to: StaffPage;
   label: string;
@@ -52,14 +53,25 @@ const icons: Record<StaffPortalPage['icon'], LucideIcon> = {
   qr: QrCode,
   security: ShieldCheck,
 };
-export function staffNavigation(user: StaffIdentity): StaffNavItem[] {
-  return STAFF_PORTAL_PAGES.filter((page) => canOpenStaffPage(user, page)).map((page) => ({
+export function staffNavigation(user: StaffIdentity, hasSkuAccess = false): StaffNavItem[] {
+  const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) =>
+    canOpenStaffPage(user, page),
+  ).map((page) => ({
     to: page.to,
     label: page.label,
     description: page.description,
     group: page.group,
     icon: icons[page.icon],
   }));
+  if (hasSkuAccess)
+    items.push({
+      to: '/management/catalogue/sku',
+      label: 'SKU & Barcodes',
+      description: 'Register product codes, review assignments and print barcode labels',
+      group: 'Product Catalogue',
+      icon: Barcode,
+    });
+  return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {
   if (isHotelOwner(user)) return 'Hotel administrator';

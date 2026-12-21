@@ -48,6 +48,7 @@ import { Route as ManagementCatalogueBlueRouteImport } from './routes/management
 import { Route as ManagementCatalogueOtherRouteImport } from './routes/management.catalogue.other'
 import { Route as ManagementCatalogueRedRouteImport } from './routes/management.catalogue.red'
 import { Route as ManagementCatalogueServicesRouteImport } from './routes/management.catalogue.services'
+import { Route as ManagementCatalogueSkuRouteImport } from './routes/management.catalogue.sku'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -248,6 +249,11 @@ const ManagementCatalogueServicesRoute =
     path: '/management/catalogue/services',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ManagementCatalogueSkuRoute = ManagementCatalogueSkuRouteImport.update({
+  id: '/management/catalogue/sku',
+  path: '/management/catalogue/sku',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -289,6 +295,7 @@ export interface FileRoutesByFullPath {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -330,6 +337,7 @@ export interface FileRoutesByTo {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -372,6 +380,7 @@ export interface FileRoutesById {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -415,6 +424,7 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -456,6 +466,7 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   id:
     | '__root__'
     | '/'
@@ -497,6 +508,7 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -537,6 +549,7 @@ export interface RootRouteChildren {
   ManagementCatalogueOtherRoute: typeof ManagementCatalogueOtherRoute
   ManagementCatalogueRedRoute: typeof ManagementCatalogueRedRoute
   ManagementCatalogueServicesRoute: typeof ManagementCatalogueServicesRoute
+  ManagementCatalogueSkuRoute: typeof ManagementCatalogueSkuRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -814,6 +827,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementCatalogueServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/catalogue/sku': {
+      id: '/management/catalogue/sku'
+      path: '/management/catalogue/sku'
+      fullPath: '/management/catalogue/sku'
+      preLoaderRoute: typeof ManagementCatalogueSkuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -869,6 +889,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManagementCatalogueOtherRoute: ManagementCatalogueOtherRoute,
   ManagementCatalogueRedRoute: ManagementCatalogueRedRoute,
   ManagementCatalogueServicesRoute: ManagementCatalogueServicesRoute,
+  ManagementCatalogueSkuRoute: ManagementCatalogueSkuRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

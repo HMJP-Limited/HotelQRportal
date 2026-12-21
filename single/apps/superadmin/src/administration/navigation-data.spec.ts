@@ -50,15 +50,14 @@ it('lists Hotel View only under Software & Devices', () => {
   expect(groups[0]?.items.some((item) => item.section === 'software/hotel-view')).toBe(true);
 });
 
-it('separates the Hotel SKU installer from barcode management in Software & Devices', () => {
+it('lists only Hotel SKU app management in QR Admin', () => {
   const downloads = navigationGroups.flatMap((group) =>
     group.items
       .filter((item) => matchesNavigation(item, 'Hotel SKU APK'))
       .map((item) => [group.id, item.section, item.label]),
   );
   expect(downloads).toEqual([['software', 'software/hotel-sku', 'Hotel SKU']]);
-  const software = navigationGroups.find((group) => group.id === 'software');
-  expect(software?.items.find((item) => item.section === 'software/sku')?.label).toBe(
-    'SKU & Barcodes',
-  );
+  const pages = navigationGroups.flatMap((g) => g.items);
+  expect(pages.map((item) => item.label)).not.toContain('SKU & Barcodes');
+  expect(pages.map((item) => item.section)).not.toContain('software/sku');
 });

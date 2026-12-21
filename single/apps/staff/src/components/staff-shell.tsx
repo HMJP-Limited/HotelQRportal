@@ -1,3 +1,5 @@
+import { useSkuProperties } from '../lib/sku-properties.js';
+import { hotelSkuRelease } from '@hotelqr/auth-ui/sku-release';
 import { SyncCentre } from '../desktop/sync-centre.js';
 import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
@@ -67,7 +69,8 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     : 'dark';
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
-  const items = staffNavigation(user),
+  const sku = useSkuProperties(user.id);
+  const items = staffNavigation(user, sku.isSuccess && sku.data.length > 0),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
   const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
@@ -622,7 +625,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       </a>
                     )}
                     {!pos && (
-                      <a href="/downloads/Hotel-SKU-1.0.0.apk" download>
+                      <a href={'/downloads/' + hotelSkuRelease.filename} download>
                         <Download aria-hidden="true" />
                         <span>
                           Hotel SKU<small>Barcode registration · Android</small>

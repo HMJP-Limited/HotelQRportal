@@ -223,6 +223,7 @@ export const labels: Record<string, [string, string, string]> = {
   'Outlet Management': ['Manage outlets', 'Points de vente', 'إدارة المنافذ'],
   Destinations: ['Where to deliver', 'Destinations', 'الوجهات'],
   'All Products': ['All products', 'Tous les produits', 'كل المنتجات'],
+  'SKU & Barcodes': ['SKU & Barcodes', 'Références et codes-barres', 'رموز المنتجات والباركود'],
   'Hotel Services': ['Hotel services', 'Services hôteliers', 'خدمات الفندق'],
   'My Reports': ['My reports', 'Mes rapports', 'تقاريري'],
   'My account security': ['My account security', 'Sécurité du compte', 'أمان الحساب'],

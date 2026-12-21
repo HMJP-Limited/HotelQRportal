@@ -2,14 +2,6 @@ import { useEffect, useState } from 'react';
 import { retailCode } from '@hotelqr/contracts';
 import { labelFile, readRows, csv } from './sku-files.js';
 import './sku.css';
-const version = '1.0.0';
-const filename = `Hotel-SKU-${version}.apk`;
-export const hotelSkuRelease = {
-  version,
-  filename,
-  url: `https://staff.ternopildew.ltd.ng/downloads/${filename}`,
-} as const;
-
 const flags = {
   sales: 'Enable barcode sales',
   approval: 'Require a second manager for all registrations',
@@ -124,7 +116,7 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
   if (!data)
     return (
       <div className="sku-panel" role="status">
-        {msg || 'Opening Hotel SKU…'}
+        {msg || 'Opening SKU & Barcodes…'}
         <button onClick={() => work(refresh)}>Refresh</button>
       </div>
     );
@@ -175,12 +167,9 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
     <section className="sku-panel">
       <div className="sku-row">
         <div>
-          <h3>Hotel SKU</h3>
+          <h3>Barcode coverage</h3>
           <small>{data.property} · Barcode management</small>
         </div>
-        <a className="sku-link" href={hotelSkuRelease.url}>
-          Download Android app ↓
-        </a>
         <button disabled={busy} onClick={() => work(refresh)}>
           Refresh
         </button>
