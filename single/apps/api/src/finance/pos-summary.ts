@@ -99,6 +99,9 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     orderBy: { placedAt: 'asc' },
     select: {
       ...billPayments,
+      id: true,
+      outletId: true,
+      paymentMethod: true,
       number: true,
       placedAt: true,
       status: true,
@@ -111,7 +114,18 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     },
   });
   const items = new Map<string, { name: string; qty: number; amount: number }>();
+  const internalIds = orders.filter((o) => o.paymentMethod === 'owner_internal').map((o) => o.id);
+  const links = internalIds.length
+    ? await tx.$queryRaw<
+        { order_id: string; state: string; purpose: string }[]
+      >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
+    : [];
+  const byOrder = new Map(links.map((r) => [r.order_id, r]));
   const totals = {
+    covered: 0,
+    review: 0,
+    disputed: 0,
+    waste: 0,
     orders: 0,
     cancelled: 0,
     sales: 0,
@@ -130,28 +144,66 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
   };
   const bills = orders.map((o) => {
     const cancelled = ['voided', 'cancelled', 'expired'].includes(o.status);
+    const internal = o.paymentMethod === 'owner_internal';
+    const link = byOrder.get(o.id);
+    const state =
+      link?.state === 'approved' &&
+      ['completed', 'delivered', 'completed_with_comp'].includes(o.status)
+        ? 'covered'
+        : (link?.state ?? 'review');
     let amount = 0;
     if (cancelled) totals.cancelled++;
     else {
       totals.orders++;
       const credit = o.managerActions.reduce((s, a) => s + a.amountMinor, 0);
       amount = Math.max(0, o.totalMinor - credit);
-      totals.credits += credit;
-      totals.sales += amount;
-      totals.vat += o.taxMinor;
-      totals.service += o.serviceChargeMinor;
-      totals.outstanding += dueOnBill(o);
+      if (internal) {
+        totals[
+          state === 'covered' || state === 'disputed' || state === 'waste' ? state : 'review'
+        ] += amount;
+      } else {
+        totals.credits += credit;
+        totals.sales += amount;
+        totals.vat += o.taxMinor;
+        totals.service += o.serviceChargeMinor;
+        totals.outstanding += dueOnBill(o);
+      }
       for (const i of o.items) {
         if (['cancelled', 'voided'].includes(i.status)) continue;
-        const name = String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
+        const name =
+          (internal ? 'Internal · ' : '') +
+          String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
         const row = items.get(name) ?? { name, qty: 0, amount: 0 };
         row.qty += i.quantity;
         row.amount += i.linePriceMinor;
         items.set(name, row);
       }
     }
-    return { number: o.number, at: o.placedAt, status: o.status, amount };
+    return {
+      number: o.number,
+      at: o.placedAt,
+      outlet: label(sites.find((s) => s.id === o.outletId) ?? site),
+      status: internal
+        ? 'Internal · ' + (cancelled ? o.status : state) + ' · ' + (link?.purpose ?? '')
+        : o.status,
+      amount,
+    };
   });
+  // Requests never dispatched have no order number or sale. Keep their audit trail out of receipts.
+  const unplaced = await tx.$queryRaw<
+    { id: string; state: string; amount: number; created: Date; title: string; purpose: string }[]
+  >`SELECT id, state,amount,created,snapshot->>'outlet' AS title,snapshot->>'purpose' AS purpose FROM owner_orders WHERE property_id=${propertyId} AND outlet_id=ANY(${base.outletId.in}::text[]) AND order_id IS NULL AND created>=${w.start} AND created<${w.end} ${who ? Prisma.sql`AND creator=${who}` : Prisma.empty}`;
+  for (const r of unplaced) {
+    if (['requested', 'correction'].includes(r.state)) totals.review += r.amount;
+    bills.push({
+      number: 'Request ' + r.id.slice(-8),
+      outlet: r.title,
+      at: r.created,
+      status: 'Internal · ' + r.state + ' · ' + r.purpose,
+      amount: r.amount,
+    });
+  }
+  bills.sort((a, b) => +a.at - +b.at);
   const cashScope = w.shift
     ? { shiftId: w.shift.id }
     : w.day
@@ -279,7 +331,8 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     kind: w.final ? 'Z' : 'X',
     scope: w.scope,
     property: p.name,
-    outlet: w.scope === 'hotel' ? 'All outlets' : label(site),
+    outlet:
+      w.scope === 'mine_all' ? 'All my outlets' : w.scope === 'hotel' ? 'All outlets' : label(site),
     outletId: site.id,
     operator,
     currency,
@@ -320,7 +373,8 @@ const params = z
     site: z.string().uuid(),
     print: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-    mode: z.enum(['mine', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    variant: z.enum(['full', 'main', 'orders', 'payments']).optional(),
+    mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     start: z.string().date().optional(),
     end: z.string().date().optional(),
     id: z.string().max(64).optional(),
@@ -356,6 +410,7 @@ export class SummaryController {
         });
         return {
           id: o.id,
+          propertyId: o.propertyId,
           name: label(o),
           today: clock(o.property.timeZone).date,
           zone: o.property.timeZone,
@@ -407,10 +462,16 @@ export class SummaryController {
             o.id,
             'summary',
             q.id ??
-              [q.mode, q.start, q.end, ['mine', 'shift'].includes(q.mode) ? a.id : ''].join('-'),
+              [
+                q.mode,
+                q.start,
+                q.end,
+                ['mine', 'mine_all', 'shift'].includes(q.mode) ? a.id : '',
+              ].join('-'),
             {
               ...(report as object),
               issued: undefined,
+              variant: q.variant === 'full' ? undefined : q.variant,
               ...(q.mode === 'shift' ? { to: undefined } : {}),
             },
           )
@@ -463,11 +524,13 @@ export class SummaryController {
         const tomorrow = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
         return summary(
           tx,
-          scope === 'hotel' ? all.filter((s) => s.propertyId === o.propertyId) : [o],
+          scope === 'hotel' || scope === 'mine_all'
+            ? [o, ...all.filter((s) => s.propertyId === o.propertyId && s.id !== o.id)]
+            : [o],
           {
             start: localMidnight(start, zone),
             end: localMidnight(tomorrow, zone),
-            operator: scope === 'mine' ? a.id : undefined,
+            operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,
             scope,
           },
         );

@@ -355,6 +355,11 @@ async function renderReceipt(
     receipt.order.currency,
     receipt.order.status,
   );
+  const ownerMeal = context.paymentMethod === 'owner_internal';
+  if (ownerMeal) {
+    settlement.status = 'Internal';
+    settlement.showBalance = false;
+  }
   let page: PDFPage;
   let y = 0;
   const ends: number[] = [];
@@ -551,7 +556,7 @@ async function renderReceipt(
   if (context.synthetic || context.reprint) y -= thermal ? 5 : 8;
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
-  const title = documentType.toUpperCase();
+  const title = ownerMeal && kind === 'check' ? 'INTERNAL CHECK' : documentType.toUpperCase();
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);

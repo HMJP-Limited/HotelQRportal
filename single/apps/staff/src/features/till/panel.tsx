@@ -20,7 +20,7 @@ type Bill = {
   refundMinor: number;
   dueMinor: number;
 };
-type Till = {
+export type Till = {
   today: string;
   propertyId: string;
   currency: string;

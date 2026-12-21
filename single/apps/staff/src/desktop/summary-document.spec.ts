@@ -134,3 +134,27 @@ describe('Daily summary layout', () => {
     }
   });
 });
+
+describe('Separate daily printouts', () => {
+  it.each(['full', 'main', 'orders', 'payments'] as const)(
+    'includes only the requested sections for %s',
+    async (variant) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      try {
+        await documentPdf(
+          { ...report, scope: 'mine_all', outlet: 'All my outlets' },
+          variant,
+          '58mm',
+        );
+        const lines = draw.mock.calls.map(([line]) => line);
+        expect(lines.includes('ITEMS SOLD')).toBe(['full', 'main'].includes(variant));
+        expect(lines.includes('ORDERS')).toBe(['full', 'orders'].includes(variant));
+        expect(lines.includes('PAYMENTS')).toBe(['full', 'payments'].includes(variant));
+        expect(lines.includes('SALES')).toBe(variant !== 'payments');
+        expect(lines.includes('COLLECTIONS')).toBe(variant !== 'orders');
+      } finally {
+        draw.mockRestore();
+      }
+    },
+  );
+});

@@ -123,7 +123,7 @@ export async function personalOrders(
         ...order
       } = row;
       return {
-        dueMinor: dueOnBill(row),
+        dueMinor: row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row),
         ...order,
         table: table?.label ?? null,
         room: room?.number ?? null,
@@ -239,6 +239,7 @@ export async function personalStats(
   const grouped = await db.order.groupBy({
     by: ['currency', 'status'],
     where: {
+      paymentMethod: { not: 'owner_internal' },
       ...myOrdersWhere(actor, propertyId, scope),
       outletId: query.outletId,
       placedAt: interval,

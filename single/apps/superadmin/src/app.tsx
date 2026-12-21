@@ -18,6 +18,7 @@ import { EmailSettingsPage } from './administration/notification-email.js';
 import { ReportsPage } from './administration/reports.js';
 import { HotelConfigurationPage } from './administration/configuration.js';
 import { readOwnerPropertyHint, rememberOwnerProperty } from './administration/property-scope.js';
+import { OwnerOrders } from '@hotelqr/report-ui';
 import { SystemFinancePage } from './administration/system-finance.js';
 import { LiveOperationsPage } from './administration/live-operations.js';
 import type { OverviewPeriod, SystemOverview } from '@hotelqr/contracts';
@@ -870,10 +871,19 @@ function HotelCommandCenter({
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section === 'finance' ? (
-              <SystemFinancePage
-                properties={overview.data.properties}
-                staffOrigin={overview.data.navigation.staffPortalOrigin}
-              />
+              <>
+                <OwnerOrders
+                  key={identity.id + propertyId}
+                  admin
+                  request={ownerApi}
+                  operator={identity.id}
+                  propertyId={propertyId}
+                />
+                <SystemFinancePage
+                  properties={overview.data.properties}
+                  staffOrigin={overview.data.navigation.staffPortalOrigin}
+                />
+              </>
             ) : null}
             {section === 'configuration' ? (
               <HotelConfigurationPage

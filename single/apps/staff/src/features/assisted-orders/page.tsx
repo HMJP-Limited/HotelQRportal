@@ -1,5 +1,7 @@
+import { OutletBalances } from '../till/outlet-balances.js';
 import { capture, CameraScan, useReader } from './scan.js';
 import type { LocalShift } from '../../desktop/independent.js';
+import { OwnerRequest } from '@hotelqr/report-ui';
 import { LocalPrint, offlineNumber } from '../../desktop/local-ticket.js';
 import { blocked, fetchMenu, fresh, savedMenu, type PosContext } from '../../desktop/catalogue.js';
 import { BillPayment } from '../till/bill-payment.js';
@@ -494,8 +496,10 @@ export function OrderWorkspace({
     if (alertOutlet && view === 'cash') setToolOutlets((prev) => ({ ...prev, cash: alertOutlet }));
     if (view === 'cash' && targetBill && collection) setCashTab(collection);
   }, [alertOutlet, view, targetBill, collection]);
-  const toolChoice =
-    view === 'cash' && targetBill
+  const multiple = view === 'cash' && allowedOutlets.length > 1;
+  const toolChoice = multiple
+    ? alertOutlet
+    : view === 'cash' && targetBill
       ? alertOutlet
       : (toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId);
   const toolOutlet =
@@ -1161,6 +1165,31 @@ export function OrderWorkspace({
           busy={busy}
           review={() => void review()}
           quote={quote}
+          internal={
+            quote &&
+            outlet &&
+            connected &&
+            !busy &&
+            !local &&
+            !pos?.practice &&
+            !localReview && (
+              <OwnerRequest
+                propertyId={outlet.propertyId}
+                operator={user.id}
+                request={api}
+                expected={Number(quote.total)}
+                draft={draft()}
+                done={() => {
+                  setQuote(null);
+                  setLines([]);
+                  setDestination('');
+                  resetPayment();
+                  setError('');
+                  notice('Owner order sent for confirmation.');
+                }}
+              />
+            )
+          }
           cancel={() => setQuote(null)}
           place={() => {
             if (quote)
@@ -1314,14 +1343,14 @@ export function OrderWorkspace({
             value={toolOutlet?.id ?? ''}
             onChange={(e) => {
               setToolOutlets({ ...toolOutlets, [view]: e.target.value });
-              if (view === 'cash' && targetBill)
+              if (view === 'cash')
                 void navigate({
                   to: '/assisted-orders/cashier',
-                  search: { outletId: e.target.value },
+                  search: e.target.value ? { outletId: e.target.value } : {},
                 });
             }}
           >
-            <option value="">Select outlet</option>
+            <option value="">{multiple ? 'All my outlets' : 'Select outlet'}</option>
             {allowedOutlets.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
@@ -1998,6 +2027,9 @@ export function OrderWorkspace({
           card={menu.cardAvailable}
           transfer={!!menu.bankTransferAvailable}
         />
+      )}
+      {multiple && !targetBill && !toolOutlet && (
+        <OutletBalances outlets={allowedOutlets} actor={user.id} />
       )}
       {view === 'cash' && targetBill && !toolOutlet && !outlets.isLoading && (
         <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>

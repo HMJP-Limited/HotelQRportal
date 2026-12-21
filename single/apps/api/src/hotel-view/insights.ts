@@ -62,8 +62,13 @@ export async function insights(
   const w = dateRange(property.timeZone, q.from, q.to);
   const period = { gte: w.start, lt: w.end },
     dates = { gte: new Date(q.from), lte: new Date(q.to) };
-  const order = { ...scope, isSynthetic: false, currency };
-  const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o.currency=${currency} ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty}`;
+  const order = {
+    ...scope,
+    paymentMethod: { not: 'owner_internal' },
+    isSynthetic: false,
+    currency,
+  };
+  const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.currency=${currency} ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty}`;
   const done = Prisma.sql`${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${w.start} AND o."deliveredAt"<${w.end}`;
   const placed = Prisma.sql`${sql} AND o."placedAt">=${w.start} AND o."placedAt"<${w.end}`;
   const outletNames = new Map(
@@ -87,7 +92,7 @@ export async function insights(
       const services =
         await db.$queryRaw`SELECT r.type,r."locationLabel" AS destination,t."nameI18n"->>'en' outlet,r.quantity,r.status,coalesce(r.routed,r."serviceTeam") team,u.name AS staff,r."createdAt",r."requestedFor",r."claimedAt",r."escalatedAt",r."completedAt",r."completionNote",i."linePriceMinor" AS "chargeMinor",o.number,o.id AS "orderId" FROM service_requests r JOIN outlets t ON t.id=r."outletId" LEFT JOIN users u ON u.id=r."assignedStaffId" LEFT JOIN order_items i ON i.id=r."paidItemId" LEFT JOIN orders o ON o.id=i."orderId" AND o."propertyId"=r."propertyId" WHERE r."propertyId"=${p} AND r."createdAt">=${w.start} AND r."createdAt"<${w.end} AND (i.id IS NULL OR (o.currency=${currency} AND NOT o."isSynthetic")) ${outletId ? Prisma.sql`AND r."outletId"=${outletId}` : Prisma.empty} ORDER BY r."createdAt" DESC,r.id ${limit}`;
       const breakfast =
-        await db.$queryRaw`SELECT r.number AS room,b."serviceDate" AS day,e->>'status' AS status,e->>'mode' AS mode,e->>'pending' AS pending,o.id AS "orderId",o.number FROM breakfast_register b JOIN rooms r ON r.id=b."roomId" CROSS JOIN LATERAL jsonb_array_elements(b.entries) WITH ORDINALITY x(e,n) LEFT JOIN orders o ON o.id=e->>'orderId' AND o."propertyId"=b."propertyId" WHERE b."propertyId"=${p} AND b."serviceDate" BETWEEN ${dates.gte} AND ${dates.lte} AND (o.id IS NULL OR (NOT o."isSynthetic" AND o.currency=${currency})) ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty} ORDER BY 2 DESC,r.id,n ${limit}`;
+        await db.$queryRaw`SELECT r.number AS room,b."serviceDate" AS day,e->>'status' AS status,e->>'mode' AS mode,e->>'pending' AS pending,o.id AS "orderId",o.number FROM breakfast_register b JOIN rooms r ON r.id=b."roomId" CROSS JOIN LATERAL jsonb_array_elements(b.entries) WITH ORDINALITY x(e,n) LEFT JOIN orders o ON o.id=e->>'orderId' AND o."propertyId"=b."propertyId" WHERE b."propertyId"=${p} AND b."serviceDate" BETWEEN ${dates.gte} AND ${dates.lte} AND (o.id IS NULL OR (NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.currency=${currency})) ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty} ORDER BY 2 DESC,r.id,n ${limit}`;
       return { services, breakfast };
     }
     case 'scores': {

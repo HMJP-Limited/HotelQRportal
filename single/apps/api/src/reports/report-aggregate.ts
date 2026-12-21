@@ -38,7 +38,7 @@ export async function collectAggregateReport(
       ),
     ]),
   );
-  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
+  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false AND o."paymentMethod"<>'owner_internal' ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
   const outletScope = input.outletIds.length
     ? Prisma.sql`AND "outletId" IN (${Prisma.join(input.outletIds)})`
     : Prisma.empty;

@@ -1,3 +1,4 @@
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { firebase } from '../realtime/firebase.js';
 import { applePush } from '../realtime/apple-push.js';
 import {
@@ -277,6 +278,60 @@ export class MobileInboxController {
         name: String((menuItemSnapshot as { name?: string } | null)?.name ?? 'Item').slice(0, 160),
       })),
     }));
+  }
+
+  @Get('incoming/:propertyId/:orderId')
+  @Header('Cache-Control', 'private, no-store')
+  async incomingDetails(
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    const row = await this.db.order.findFirst({
+      where: { id: orderId, ...this.incomingScope(propertyId, actor) },
+      select: {
+        status: true,
+        paymentMethod: true,
+        notes: true,
+        currency: true,
+        subtotalMinor: true,
+        taxMinor: true,
+        tipMinor: true,
+        serviceChargeMinor: true,
+        totalMinor: true,
+        ...billPayments,
+        items: {
+          select: {
+            quantity: true,
+            menuItemSnapshot: true,
+            linePriceMinor: true,
+            unitPriceMinor: true,
+          },
+        },
+      },
+    });
+    if (!row) throw new ForbiddenException('Order is no longer waiting or available.');
+    return {
+      paymentMethod: row.paymentMethod,
+      notes: row.notes,
+      currency: row.currency,
+      subtotalMinor: row.subtotalMinor,
+      taxMinor: row.taxMinor,
+      tipMinor: row.tipMinor,
+      serviceChargeMinor: row.serviceChargeMinor,
+      totalMinor: row.totalMinor,
+      dueMinor: row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row),
+      items: row.items.map(({ menuItemSnapshot, ...line }) => {
+        const snapshot = menuItemSnapshot as { name?: string; modifierDescriptions?: unknown };
+        return {
+          ...line,
+          name: String(snapshot?.name || 'Item'),
+          modifiers: Array.isArray(snapshot?.modifierDescriptions)
+            ? snapshot.modifierDescriptions.filter((x) => typeof x === 'string')
+            : [],
+        };
+      }),
+    };
   }
 
   @Post('incoming/:propertyId/:orderId/seen')

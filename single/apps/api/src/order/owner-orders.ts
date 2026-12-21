@@ -1,0 +1,746 @@
+import { isDeepStrictEqual } from 'node:util';
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { AssistedDraftSchema, ASSISTED_ORDER_ROLES, type AssistedDraft } from '@hotelqr/contracts';
+import { z } from 'zod';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { AuthService } from '../auth/auth.service.js';
+import {
+  CurrentUser,
+  type StaffUserData as Actor,
+} from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { dateWindow, localToday } from '../reports/report-calendar.js';
+import { OrderService } from './order.service.js';
+import { settleOrderStock } from '../catalog/catalog-inventory.js';
+
+type Tx = Prisma.TransactionClient;
+const uuid = z.string().uuid();
+const money = z.number().int().min(0).max(2147483647);
+const purpose = {
+  beneficiary: uuid,
+  purpose: z.enum(['Personal meal', 'Business hospitality']),
+  occasion: z.string().trim().max(160),
+  guests: z.number().int().min(1).max(500),
+};
+const reason = z.string().trim().min(3).max(400);
+const request = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('policy'),
+      perOrder: money,
+      daily: money,
+      directors: z.array(uuid).max(100),
+      revision: money,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('request'),
+      id: uuid,
+      ...purpose,
+      expected: money,
+      draft: AssistedDraftSchema,
+      replaces: uuid.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('convert'),
+      id: uuid,
+      ...purpose,
+      guestOrder: uuid,
+      reason,
+      expected: money,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('decide'),
+      id: uuid,
+      revision: money,
+      decision: z.enum([
+        'confirm',
+        'release',
+        'reject',
+        'correct',
+        'personal',
+        'cover',
+        'waste',
+        'stop',
+        'reassign',
+      ]),
+      reason: reason.optional(),
+      method: z.enum(['manual_pos', 'manual_transfer', 'cash_on_delivery']).optional(),
+      beneficiary: uuid.optional(),
+    })
+    .strict(),
+]);
+type Input = z.infer<typeof request>;
+type RecordRow = {
+  id: string;
+  property_id: string;
+  outlet_id: string;
+  creator: string;
+  beneficiary: string;
+  order_id: string | null;
+  state: string;
+  revision: number;
+  amount: number;
+  exception_by: string | null;
+  exception_at: Date | null;
+  created: Date;
+  changed: Date;
+  history: unknown[];
+  snapshot: {
+    draft?: AssistedDraft;
+    purpose: string;
+    occasion: string;
+    guests: number;
+    destination: string;
+    lines: unknown[];
+    outlet: string;
+    name: string;
+    creatorName: string;
+    source?: string;
+  };
+};
+type Policy = { revision: number; perOrder: number; daily: number; directors: string[] };
+const closed = ['cancelled', 'voided', 'expired'];
+const supervisor = ['manager', 'property_admin', 'group_admin'];
+const finance = ['accountant', 'property_admin', 'group_admin'];
+function role(a: Actor, p: string, roles: readonly string[], o?: string) {
+  return a.roles.some(
+    (r) =>
+      r.propertyId === p &&
+      roles.includes(r.role) &&
+      (!r.outletId || (r.outletId === o && r.role !== 'group_admin')),
+  );
+}
+function allowed(ok: unknown): asserts ok {
+  if (!ok) throw new ForbiddenException('You cannot perform this action.');
+}
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw new ConflictException(message);
+}
+const event = (a: Actor, action: string, reason?: string) => ({
+  at: new Date().toISOString(),
+  actor: a.id,
+  name: a.name,
+  action,
+  reason,
+});
+async function policy(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    Policy[]
+  >`SELECT revision,per_order AS "perOrder",daily,directors FROM owner_order_policy WHERE property_id=${p}`;
+  return row ?? { revision: 0, perOrder: 0, daily: 0, directors: [] };
+}
+async function directory(tx: Tx, p: string, config: Policy, all = false) {
+  return tx.user.findMany({
+    where: {
+      status: 'active',
+      roleAssignments: { some: { propertyId: p } },
+      ...(!all
+        ? {
+            OR: [
+              { id: { in: config.directors } },
+              { roleAssignments: { some: { propertyId: p, role: 'group_admin', outletId: null } } },
+            ],
+          }
+        : {}),
+    },
+    select: { id: true, name: true, employeeNumber: true },
+    orderBy: { name: 'asc' },
+  });
+}
+async function lock(tx: Tx, p: string) {
+  await tx.$queryRaw`SELECT id FROM properties WHERE id=${p} FOR UPDATE`;
+}
+async function cap(tx: Tx, p: string, amount: number) {
+  const cfg = await policy(tx, p);
+  const hotel = await tx.property.findUniqueOrThrow({
+    where: { id: p },
+    select: { timeZone: true },
+  });
+  const day = localToday(hotel.timeZone);
+  const { start, end } = dateWindow(day, day, hotel.timeZone);
+  const [used] = await tx.$queryRaw<
+    { n: bigint }[]
+  >`SELECT coalesce(sum(amount),0) AS n FROM owner_orders WHERE property_id=${p} AND exception_at>=${start} AND exception_at<${end}`;
+  check(
+    cfg.perOrder > 0 &&
+      cfg.daily > 0 &&
+      amount <= cfg.perOrder &&
+      Number(used!.n) + amount <= cfg.daily,
+    'Exception disabled or limit exceeded. Wait for confirmation.',
+  );
+}
+async function record(tx: Tx, p: string, a: Actor, id: string, action: string, reason?: string) {
+  await tx.auditLog.create({
+    data: {
+      actorId: a.id,
+      actorType: 'staff',
+      propertyId: p,
+      action: 'owner_order.' + action,
+      targetType: 'owner_order',
+      targetId: id,
+      reason,
+    },
+  });
+}
+async function subject(tx: Tx, p: string, id: string) {
+  const user = await tx.user.findFirst({
+    where: { id, status: 'active' },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      propertyId: true,
+      roleAssignments: {
+        where: { propertyId: p },
+        select: { outletId: true, propertyId: true, role: true },
+      },
+    },
+  });
+  allowed(user);
+  return {
+    ...user,
+    roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
+  };
+}
+async function find(tx: Tx, p: string, id: string) {
+  const [row] = await tx.$queryRaw<
+    RecordRow[]
+  >`SELECT * FROM owner_orders WHERE property_id=${p} AND id=${id}`;
+  allowed(row);
+  return row;
+}
+
+@Controller(['api/v1/staff/owner-orders/:propertyId', 'api/v1/superadmin/owner-orders/:propertyId'])
+@UseGuards(JwtAuthGuard)
+export class OwnerOrdersController {
+  constructor(
+    private db: PrismaClient,
+    private orders: OrderService,
+    private auth: AuthService,
+  ) {}
+  private access(p: string, a: Actor) {
+    allowed(!a.lockedStation && a.roles.some((r) => r.propertyId === p));
+  }
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async list(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('view') view?: string,
+  ) {
+    this.access(p, a);
+    const hotel = await this.db.property.findUniqueOrThrow({
+      where: { id: p },
+      select: { name: true, timeZone: true, checkoutMethods: true, baseCurrency: true },
+    });
+    const zone = hotel.timeZone,
+      today = localToday(zone);
+    const admin = role(a, p, ['group_admin']);
+    const config = await policy(this.db, p);
+    const people = await directory(this.db, p, config);
+    const selectable = people.filter((u) => u.id !== a.id);
+    const creator = a.roles.some(
+      (r) =>
+        r.propertyId === p &&
+        role(a, p, [...ASSISTED_ORDER_ROLES, 'group_admin'], r.outletId ?? undefined),
+    );
+    const base = {
+      today,
+      zone,
+      hotel: hotel.name,
+      actor: a.id,
+      methods: hotel.checkoutMethods.filter((m) =>
+        ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(m),
+      ),
+      people: creator ? selectable : [],
+      admin,
+    };
+    if (view === 'directory') return base;
+    const { start, end } = dateWindow(from || today, to || from || today, zone);
+    const full = role(a, p, [...supervisor, ...finance]);
+    const outlets = a.roles
+      .filter(
+        (r) => r.propertyId === p && r.outletId && [...supervisor, ...finance].includes(r.role),
+      )
+      .map((r) => r.outletId!);
+    const rows = await this.db.$queryRaw<
+      (RecordRow & { number: string | null; status: string | null })[]
+    >`
+   SELECT r.*,o.number,o.status FROM owner_orders r LEFT JOIN orders o ON o.id=r.order_id
+   WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR r.creator=${a.id} OR r.beneficiary=${a.id})
+    AND ${view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
+   ORDER BY r.created DESC`;
+    const entries = rows.map((r) => {
+      const mine = r.beneficiary === a.id,
+        own = r.creator === a.id;
+      const manager = role(a, p, supervisor, r.outlet_id) && !mine && !own;
+      const review = role(a, p, finance, r.outlet_id) && !mine && !own && a.id !== r.exception_by;
+      const elapsed = Date.now() - r.changed.getTime();
+      const cancelled = closed.includes(r.status ?? '');
+      const fulfilled = ['delivered', 'completed', 'completed_with_comp'].includes(r.status ?? '');
+      const state = cancelled
+        ? 'cancelled'
+        : r.state === 'approved' && fulfilled
+          ? 'covered'
+          : r.state;
+      const actions: string[] = [];
+      if (!cancelled) {
+        if (mine && ['requested', 'released'].includes(state))
+          actions.push('confirm', 'personal', 'correct', 'reject');
+        if (manager && state === 'requested' && config.daily && r.amount <= config.perOrder)
+          actions.push('release');
+        if (manager && !r.order_id && ['requested', 'correction'].includes(state))
+          actions.push('reassign');
+        if (review && state === 'disputed') actions.push('cover', 'waste');
+        if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
+      }
+      const { draft, ...details } = r.snapshot;
+      const pendingAt = (cutoff: Date) => {
+        if (r.created >= cutoff) return false;
+        const events = r.history as { at: string; action: string; state?: string }[];
+        const last = events.filter((h) => new Date(h.at) < cutoff).at(-1);
+        if (last?.state)
+          return ['requested', 'released', 'correction', 'disputed'].includes(last.state);
+        return (
+          (!!last &&
+            ['request', 'convert', 'release', 'reassign', 'correct'].includes(last.action)) ||
+          (!!last &&
+            last.action === 'reject' &&
+            !!r.exception_at &&
+            r.exception_at < cutoff &&
+            !cancelled)
+        );
+      };
+      const opening = pendingAt(start),
+        closing = pendingAt(end) && !cancelled,
+        addition = r.created >= start && r.created < end;
+      return {
+        ...details,
+        beneficiaryId: r.beneficiary,
+        opening,
+        closing,
+        addition,
+        id: r.id,
+        number: r.number,
+        order: r.order_id,
+        outletId: r.outlet_id,
+        status: r.status,
+        state,
+        revision: r.revision,
+        created: r.created,
+        amount: r.amount,
+        actions,
+        mine,
+        own,
+        history: r.history,
+        reminder: !['requested', 'released', 'correction', 'disputed'].includes(state)
+          ? ''
+          : elapsed >= 86400000
+            ? 'Finance review overdue'
+            : elapsed >= 900000
+              ? 'Follow up now'
+              : '',
+        attention:
+          (mine && actions.includes('confirm')) ||
+          (own && state === 'correction') ||
+          (manager && elapsed >= 900000 && ['requested', 'released'].includes(state)) ||
+          (review && (state === 'disputed' || elapsed >= 86400000)),
+      };
+    });
+    return {
+      ...base,
+      entries: entries.filter(
+        (r) =>
+          view === 'inbox' ||
+          r.addition ||
+          r.opening ||
+          r.history.some((h) => {
+            const t = new Date((h as { at: string }).at);
+            return t >= start && t < end;
+          }),
+      ),
+      ...(admin && view === 'policy'
+        ? { config, accounts: await directory(this.db, p, config, true) }
+        : {}),
+    };
+  }
+
+  @Post()
+  async change(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(request)) b: Input,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    this.access(p, a);
+    const admin = role(a, p, ['group_admin']);
+    if (b.action === 'policy') {
+      allowed(admin);
+      if (!this.auth.verifyStepUp(token, a.id))
+        throw new ForbiddenException({
+          error: { code: 'STEP_UP_REQUIRED', message: 'Verify the owner policy change.' },
+        });
+      check(
+        (!b.perOrder && !b.daily) || (b.perOrder > 0 && b.daily >= b.perOrder),
+        'Set both limits, or set both to zero.',
+      );
+      return this.db.$transaction(async (tx) => {
+        await lock(tx, p);
+        const prev = await policy(tx, p);
+        check(prev.revision === b.revision, 'Settings changed. Refresh first.');
+        const accounts = await directory(tx, p, prev, true);
+        allowed(b.directors.every((id) => accounts.some((u) => u.id === id)));
+        await tx.$executeRaw`INSERT INTO owner_order_policy(property_id,revision,per_order,daily,directors) VALUES(${p},1,${b.perOrder},${b.daily},${b.directors}::text[]) ON CONFLICT(property_id) DO UPDATE SET revision=owner_order_policy.revision+1,per_order=excluded.per_order,daily=excluded.daily,directors=excluded.directors`;
+        await tx.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: a.id,
+            propertyId: p,
+            action: 'owner_order.policy',
+            targetType: 'property',
+            targetId: p,
+            before: { ...prev },
+            after: b,
+          },
+        });
+        return { ok: true };
+      });
+    }
+    if (b.action === 'decide') return this.decide(p, a, b);
+    const converting = b.action === 'convert';
+    check(b.beneficiary !== a.id, 'Another member of staff must enter your order.');
+    check(
+      b.purpose !== 'Business hospitality' || b.occasion.length >= 3,
+      'Enter the hospitality occasion.',
+    );
+    let lines: unknown, charges: unknown;
+    if (b.action === 'request') {
+      allowed(
+        role(a, p, [...ASSISTED_ORDER_ROLES, 'group_admin'], b.draft.outletId) && !b.draft.payment,
+      );
+      allowed(await this.db.outlet.count({ where: { id: b.draft.outletId, propertyId: p } }));
+      const quote = await this.orders.assistedOrder(a, b.draft, { reference: b.id });
+      if (
+        !('total' in quote) ||
+        Number(quote.total) !== b.expected ||
+        b.expected <= 0 ||
+        quote.currency !== 'NGN'
+      )
+        throw new BadRequestException('Check the order and current prices.');
+      lines = quote.lines;
+      charges = { service: Number(quote.serviceCharge), vat: Number(quote.ofWhichVat) };
+    }
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const [prior] = await tx.$queryRaw<
+          RecordRow[]
+        >`SELECT * FROM owner_orders WHERE id=${b.id}`;
+        if (prior) {
+          check(
+            prior.property_id === p &&
+              prior.creator === a.id &&
+              prior.beneficiary === b.beneficiary &&
+              prior.amount === b.expected &&
+              prior.snapshot.occasion === b.occasion &&
+              prior.snapshot.purpose === b.purpose &&
+              prior.snapshot.guests === b.guests &&
+              (b.action === 'request'
+                ? isDeepStrictEqual(prior.snapshot.draft, b.draft)
+                : prior.order_id === b.guestOrder),
+            'Reference already used.',
+          );
+          return { id: b.id };
+        }
+        const person = (await directory(tx, p, await policy(tx, p))).find(
+          (u) => u.id === b.beneficiary,
+        );
+        allowed(person);
+        let site = '',
+          destination = '',
+          order: string | null = null,
+          source: string | undefined;
+        if (b.action === 'convert') {
+          const q = await tx.order.findFirst({
+            where: {
+              id: b.guestOrder,
+              propertyId: p,
+              createdByStaff: null,
+              isSynthetic: false,
+              guestSession: { is: { qrToken: { not: 'staff-assisted' } } },
+              status: 'placed',
+              currency: 'NGN',
+              totalMinor: b.expected,
+              releaseAt: null,
+              diningCheckId: null,
+              invoiceType: 'b2c',
+              loyaltyAccountId: null,
+              paymentMethod: { in: ['manual_pos', 'manual_transfer', 'cash_on_delivery'] },
+              payments: { none: {} },
+              cashCollections: { none: {} },
+              managerActions: { none: {} },
+              pmsPostings: { none: {} },
+            },
+            include: { items: true, room: true, table: true },
+          });
+          check(q && q.totalMinor > 0, 'QR order changed or cannot be converted.');
+          allowed(role(a, p, supervisor, q.outletId));
+          await cap(tx, p, b.expected);
+          site = q.outletId;
+          order = q.id;
+          source = q.number;
+          destination = q.room
+            ? 'Room ' + q.room.number
+            : q.table
+              ? 'Table ' + q.table.label
+              : 'Pickup';
+          lines = q.items.map((i) => ({
+            name: (i.menuItemSnapshot as { name: string }).name,
+            qty: i.quantity,
+            amount: i.linePriceMinor,
+            options: (i.menuItemSnapshot as { modifierDescriptions?: string[] })
+              .modifierDescriptions,
+          }));
+          charges = { service: q.serviceChargeMinor, vat: q.taxMinor };
+          await tx.order.update({
+            where: { id: q.id },
+            data: {
+              paymentMethod: 'owner_internal',
+              trackCashCollection: false,
+              transferAccount: Prisma.DbNull,
+              posCollection: null,
+              financialRevision: { increment: 1 },
+              revision: { increment: 1 },
+            },
+          });
+        } else {
+          site = b.draft.outletId;
+          const d = b.draft.destination;
+          destination =
+            d.kind === 'room'
+              ? 'Room ' +
+                (await tx.room.findFirstOrThrow({ where: { id: d.id, propertyId: p } })).number
+              : d.kind === 'table'
+                ? 'Table ' +
+                  (await tx.table.findFirstOrThrow({ where: { id: d.id, outletId: site } })).label
+                : 'Pickup';
+          if (b.replaces) {
+            const prev = await find(tx, p, b.replaces);
+            allowed(
+              prev.creator === a.id &&
+                prev.beneficiary === person.id &&
+                prev.state === 'correction' &&
+                !prev.order_id,
+            );
+            await tx.$executeRaw`UPDATE owner_orders SET state='replaced',revision=revision+1,changed=now(),history=history||${JSON.stringify([event(a, 'replaced', b.id)])}::jsonb WHERE id=${prev.id}`;
+          }
+        }
+        const outlet = await tx.outlet.findFirstOrThrow({
+          where: { id: site, propertyId: p, status: 'active' },
+          select: { nameI18n: true, property: { select: { baseCurrency: true } } },
+        });
+        check(outlet.property.baseCurrency === 'NGN', 'Owner policy uses NGN only.');
+        const snapshot = {
+          draft: b.action === 'request' ? b.draft : undefined,
+          lines,
+          charges,
+          source,
+          destination,
+          name: person.name,
+          creatorName: a.name,
+          outlet: (outlet.nameI18n as { en: string }).en || 'Outlet',
+          purpose: b.purpose,
+          occasion: b.occasion,
+          guests: b.guests,
+        };
+        const action = converting ? 'convert' : 'request';
+        await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history,exception_at,exception_by) VALUES(${b.id},${p},${site},${a.id},${person.id},${order},${converting ? 'released' : 'requested'},${b.expected},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify([event(a, action, b.action === 'convert' ? b.reason : b.replaces)])}::jsonb,${converting ? new Date() : null},${converting ? a.id : null})`;
+        await record(tx, p, a, b.id, action, b.action === 'convert' ? b.reason : undefined);
+        return { id: b.id };
+      },
+      { isolationLevel: 'Serializable' },
+    );
+  }
+
+  private async decide(p: string, a: Actor, b: Extract<Input, { action: 'decide' }>) {
+    const choice = b.decision;
+    const before = await find(this.db, p, b.id);
+    check(before.revision === b.revision, 'This request changed. Refresh before deciding.');
+    if (!['confirm', 'personal'].includes(choice) && !b.reason)
+      throw new BadRequestException('Provide a reason.');
+    const apply = async (tx: Tx, placed?: string) => {
+      await lock(tx, p);
+      const r = await find(tx, p, b.id);
+      check(r.revision === b.revision, 'This request was already reviewed.');
+      const name = r.snapshot.name;
+      const eligible = await directory(tx, p, await policy(tx, p));
+      const self = a.id === r.beneficiary;
+      const independent = !self && a.id !== r.creator;
+      const manager = independent && role(a, p, supervisor, r.outlet_id);
+      const linked = r.order_id ?? placed;
+      const order = linked
+        ? await tx.order.findFirstOrThrow({
+            where: { id: linked, propertyId: p, outletId: r.outlet_id },
+            include: {
+              property: {
+                select: { checkoutMethods: true, posCollection: true, transferAccount: true },
+              },
+            },
+          })
+        : null;
+      check(
+        !order ||
+          (!closed.includes(order.status) &&
+            order.paymentMethod === 'owner_internal' &&
+            order.totalMinor === r.amount),
+        'Fulfilment or amount changed. Refresh before deciding.',
+      );
+      let state: string;
+      if (choice === 'reassign') {
+        allowed(manager && !r.order_id && ['requested', 'correction'].includes(r.state));
+        const next = eligible.find((u) => u.id === b.beneficiary);
+        allowed(next && next.id !== a.id && next.id !== r.creator && next.id !== r.beneficiary);
+        await tx.$executeRaw`UPDATE owner_orders SET beneficiary=${next.id},snapshot=jsonb_set(snapshot,'{name}',${JSON.stringify(next.name)}::jsonb) WHERE id=${r.id}`;
+        b.reason += ' · ' + name + ' to ' + next.name;
+        state = 'requested';
+      } else if (choice === 'release') {
+        allowed(
+          manager &&
+            r.state === 'requested' &&
+            placed &&
+            eligible.some((u) => u.id === r.beneficiary),
+        );
+        await cap(tx, p, r.amount);
+        state = 'released';
+      } else if (choice === 'stop') {
+        allowed(manager && r.state === 'disputed' && order?.status === 'placed');
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: 'cancelled',
+            cancelledAt: new Date(),
+            cancelReason: b.reason,
+            revision: { increment: 1 },
+          },
+        });
+        await tx.orderEvent.create({
+          data: {
+            orderId: order.id,
+            fromStatus: 'placed',
+            toStatus: 'cancelled',
+            actorType: 'staff',
+            actorId: a.id,
+            note: b.reason,
+            revision: order.revision + 1,
+          },
+        });
+        await settleOrderStock(tx, order.id, 'release', a.id);
+        state = 'rejected';
+      } else if (choice === 'cover' || choice === 'waste') {
+        allowed(
+          independent &&
+            a.id !== r.exception_by &&
+            role(a, p, finance, r.outlet_id) &&
+            r.state === 'disputed' &&
+            order,
+        );
+        if (choice === 'waste') {
+          check(
+            ['accepted', 'preparing', 'ready', 'placed'].includes(order.status),
+            'Only record prepared, unserved food as waste.',
+          );
+          await settleOrderStock(tx, order.id, 'fulfill', a.id);
+          await tx.order.update({
+            where: { id: order.id },
+            data: { status: 'completed_with_comp', revision: { increment: 1 } },
+          });
+          await tx.orderEvent.create({
+            data: {
+              orderId: order.id,
+              fromStatus: order.status,
+              toStatus: 'completed_with_comp',
+              actorType: 'staff',
+              actorId: a.id,
+              note: 'Waste · ' + b.reason,
+              revision: order.revision + 1,
+            },
+          });
+        }
+        state = choice === 'cover' ? 'approved' : 'waste';
+      } else {
+        allowed(
+          self &&
+            eligible.some((u) => u.id === a.id) &&
+            ['requested', 'released'].includes(r.state),
+        );
+        if (choice === 'personal') {
+          check(
+            order && b.method && order.property.checkoutMethods.includes(b.method),
+            'Choose an enabled payment method.',
+          );
+          await tx.order.update({
+            where: { id: order.id },
+            data: {
+              paymentMethod: b.method,
+              trackCashCollection: true,
+              financialRevision: { increment: 1 },
+              revision: { increment: 1 },
+              posCollection: b.method === 'manual_pos' ? order.property.posCollection : null,
+              transferAccount:
+                b.method === 'manual_transfer' && order.property.transferAccount
+                  ? (order.property.transferAccount as Prisma.InputJsonValue)
+                  : Prisma.DbNull,
+            },
+          });
+          state = 'personal';
+        } else if (choice === 'confirm') {
+          allowed(order);
+          state = 'approved';
+        } else state = order ? 'disputed' : choice === 'correct' ? 'correction' : 'rejected';
+      }
+      const history = [{ ...event(a, choice, b.reason ?? b.method), state }];
+      await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,order_id=${linked ?? null},changed=now(),history=history||${JSON.stringify(history)}::jsonb WHERE id=${b.id}`;
+      if (choice === 'release')
+        await tx.$executeRaw`UPDATE owner_orders SET exception_at=now(),exception_by=${a.id} WHERE id=${b.id}`;
+      await record(tx, p, a, b.id, choice, b.reason);
+    };
+    if (!before.order_id && ['confirm', 'release', 'personal'].includes(choice)) {
+      allowed(before.state === 'requested' && before.snapshot.draft);
+      allowed(
+        choice === 'release'
+          ? role(a, p, supervisor, before.outlet_id)
+          : before.beneficiary === a.id,
+      );
+      const creator = await subject(this.db, p, before.creator);
+      await this.orders.assistedOrder(
+        creator,
+        { ...before.snapshot.draft, requestId: b.id, expectedTotalMinor: before.amount },
+        { reference: b.id, attach: apply },
+      );
+    } else await this.db.$transaction((tx) => apply(tx), { isolationLevel: 'Serializable' });
+    return { id: b.id };
+  }
+}

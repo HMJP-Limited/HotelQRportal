@@ -86,13 +86,23 @@ export async function collectReportSnapshot(
   const needsOrders = !['access', 'reliability'].includes(input.pack);
   const matchingOrders = needsOrders
     ? await db.order.count({
-        where: { ...scope, isSynthetic: false, OR: [{ placedAt: when }, { deliveredAt: when }] },
+        where: {
+          ...scope,
+          paymentMethod: { not: 'owner_internal' },
+          isSynthetic: false,
+          OR: [{ placedAt: when }, { deliveredAt: when }],
+        },
       })
     : 0;
   if (matchingOrders > LIMIT) return collectAggregateReport(db, input, now);
   const orderRecords = needsOrders
     ? await db.order.findMany({
-        where: { ...scope, isSynthetic: false, OR: [{ placedAt: when }, { deliveredAt: when }] },
+        where: {
+          ...scope,
+          paymentMethod: { not: 'owner_internal' },
+          isSynthetic: false,
+          OR: [{ placedAt: when }, { deliveredAt: when }],
+        },
         select: {
           id: true,
           number: true,

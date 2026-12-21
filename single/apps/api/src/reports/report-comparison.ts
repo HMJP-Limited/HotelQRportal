@@ -23,7 +23,7 @@ export async function withReportComparison(
   const previous = previousReportPeriod(input.localFrom, input.localTo);
   const current = dateWindow(input.localFrom, input.localTo, input.timeZone),
     prior = dateWindow(previous.from, previous.to, input.timeZone);
-  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
+  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false AND o."paymentMethod"<>'owner_internal' ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
   type Row = { metric: string; currency: string; value: string };
   const collect = async (window: typeof current): Promise<Row[]> => {
     if (input.pack === 'products')

@@ -1,7 +1,8 @@
+import { OwnerRequest } from '@hotelqr/report-ui';
 import { TonePicker } from './tone-picker.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { ASSISTED_ORDER_ROLES, checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 import {
   BellRing,
   Printer,
@@ -129,7 +130,7 @@ export function useIncoming(
       ),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
-  return { enabled, tickets, unread, seen, feed, operator: user.id };
+  return { path, enabled, tickets, unread, seen, feed, operator: user.id };
 }
 
 export function IncomingOrders({
@@ -156,6 +157,7 @@ export function IncomingOrders({
   });
   const dialog = useRef<HTMLDialogElement>(null);
   const [filter, setFilter] = useState('');
+  const [detail, showDetails] = useState('');
   const [showSeen, setShowSeen] = useState(false);
   const latest = unread[0];
   const open = () => dialog.current?.showModal();
@@ -216,6 +218,7 @@ export function IncomingOrders({
         onClose={() => {
           setFilter('');
           setShowSeen(false);
+          showDetails('');
           if (!seen.isPending) seen.reset();
           if (!print.isPending) print.reset();
         }}
@@ -273,7 +276,7 @@ export function IncomingOrders({
         )}
         <div className="pos-arrivals-list">
           {visible.map((t) => (
-            <article key={t.id} data-new={!t.seen}>
+            <article data-expanded={detail === t.id} key={t.id} data-new={!t.seen}>
               <div>
                 <strong>{t.destination}</strong>
                 <span> · {t.outlet}</span>
@@ -289,6 +292,13 @@ export function IncomingOrders({
                 <p>{t.items.map((item) => item.quantity + ' × ' + item.name).join(' · ')}</p>
               </div>
               <div className="pos-arrival-actions">
+                <button
+                  type="button"
+                  aria-expanded={detail === t.id}
+                  onClick={() => showDetails(detail === t.id ? '' : t.id)}
+                >
+                  {detail === t.id ? 'Hide details' : 'Details'}
+                </button>
                 <button
                   type="button"
                   aria-label={'Print ' + t.destination + ' order ' + t.number}
@@ -314,6 +324,9 @@ export function IncomingOrders({
                   </button>
                 )}
               </div>
+              {detail === t.id && (
+                <GuestDetails path={incoming.path + '/' + t.id} operator={incoming.operator} />
+              )}
             </article>
           ))}
           {!visible.length && !feed.isError && (
@@ -347,5 +360,90 @@ export function IncomingOrders({
         </footer>
       </dialog>
     </>
+  );
+}
+
+type GuestBill = {
+  notes?: string;
+  currency: string;
+  paymentMethod: PaymentMethod;
+  subtotalMinor: number;
+  totalMinor: number;
+  dueMinor: number;
+  tipMinor: number | null;
+  serviceChargeMinor: number;
+  taxMinor: number;
+  items: {
+    name: string;
+    quantity: number;
+    modifiers: string[];
+    unitPriceMinor: number;
+    linePriceMinor: number;
+  }[];
+};
+function GuestDetails({ path, operator }: { path: string; operator: string }) {
+  const query = useQuery({
+    queryKey: ['guest-details', operator, path],
+    queryFn: ({ signal }) => api<GuestBill>(path, { signal }),
+    gcTime: 0,
+    refetchInterval: 8000,
+    retry: false,
+  });
+  if (query.isError) return <div role="alert">Cannot load order. Refresh incoming orders.</div>;
+  const b = query.data;
+  if (!b) return <div role="status">Loading details…</div>;
+  const money = (minor: number) =>
+    new Intl.NumberFormat('en-NG', { style: 'currency', currency: b.currency }).format(minor / 100);
+  return (
+    <div className="guest-lines">
+      {b.items.map((item, i) => (
+        <div key={i}>
+          <span>
+            {item.quantity} × {item.name}
+            {item.quantity > 1 && ' @ ' + money(item.unitPriceMinor)}
+            {item.modifiers.map((m, j) => (
+              <small key={j}>{m}</small>
+            ))}
+          </span>
+          <b>{money(item.linePriceMinor)}</b>
+        </div>
+      ))}
+      {b.notes && <p>Guest notes · {b.notes}</p>}
+      {(
+        [
+          ['Subtotal', b.subtotalMinor],
+          ['VAT included', b.taxMinor],
+          ['Service charge', b.serviceChargeMinor],
+          ['Tip', b.tipMinor],
+          ['Total', b.totalMinor],
+          ['Balance due', b.dueMinor],
+        ] as const
+      ).map(([label, v]) =>
+        v || label === 'Total' || label === 'Balance due' ? (
+          <div key={label}>
+            {label}
+            <b>{money(v ?? 0)}</b>
+          </div>
+        ) : null,
+      )}
+      <small>{checkoutLabels[b.paymentMethod] ?? 'Internal order'}</small>
+      {b.totalMinor > 0 &&
+        b.dueMinor === b.totalMinor &&
+        ['manual_transfer', 'cash_on_delivery', 'manual_pos'].includes(b.paymentMethod) &&
+        currentUser()?.roles.some(
+          (r) =>
+            r.propertyId === path.split('/').slice(-2)[0] &&
+            ['manager', 'property_admin', 'group_admin'].includes(r.role),
+        ) && (
+          <OwnerRequest
+            operator={operator}
+            propertyId={path.split('/').slice(-2)[0]!}
+            request={api}
+            guestOrder={path.split('/').pop()}
+            expected={b.totalMinor}
+            done={() => void query.refetch()}
+          />
+        )}
+    </div>
   );
 }

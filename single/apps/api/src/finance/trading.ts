@@ -48,6 +48,7 @@ export async function hotelTrading(
   const current = await db.order.aggregate({
     where: {
       ...scope,
+      paymentMethod: { not: 'owner_internal' },
       isSynthetic: false,
       currency,
       status: { in: COMPLETED },

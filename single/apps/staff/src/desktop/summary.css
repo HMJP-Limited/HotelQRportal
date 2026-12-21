@@ -252,3 +252,10 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   background: var(--staff-brand);
   color: var(--staff-on-brand);
 }
+.daily-summary .summary-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin: 8px 0;
+}

@@ -43,25 +43,7 @@ export function ManualPayments({
   const [method, choose] = useState('');
   const bills = useQuery({
     queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id],
-    queryFn: async ({ signal }) => {
-      const url = path + '?settlement=enabled&number=' + encodeURIComponent(number);
-      if (!pos) return api<Bill[]>(url);
-      const all = new Map<string, Bill>();
-      const seen = new Set<string>();
-      let cursor = '';
-      do {
-        if (seen.has(cursor)) throw Error('Repeated payment page');
-        seen.add(cursor);
-        const result: Bill[] | { orders: Bill[]; nextCursor: string | null } = await api(
-          url + '&view=mobile&after=' + cursor,
-          { signal },
-        );
-        if (Array.isArray(result)) return result;
-        for (const row of result.orders) all.set(row.id, row);
-        cursor = result.nextCursor ?? '';
-      } while (cursor);
-      return [...all.values()];
-    },
+    queryFn: ({ signal }) => loadManualBills(path, number, signal, !!pos),
     refetchOnMount: 'always',
     refetchInterval: 30000,
   });
@@ -364,4 +346,29 @@ export function ManualPayments({
       )}
     </section>
   );
+}
+
+export async function loadManualBills(
+  path: string,
+  number: string,
+  signal: AbortSignal,
+  paginate = true,
+) {
+  const url = path + '?settlement=enabled&number=' + encodeURIComponent(number);
+  if (!paginate) return api<Bill[]>(url, { signal });
+  const all = new Map<string, Bill>();
+  const seen = new Set<string>();
+  let cursor = '';
+  do {
+    if (seen.has(cursor)) throw Error('Repeated payment page');
+    seen.add(cursor);
+    const result: Bill[] | { orders: Bill[]; nextCursor: string | null } = await api(
+      url + '&view=mobile&after=' + cursor,
+      { signal },
+    );
+    if (Array.isArray(result)) return result;
+    for (const row of result.orders) all.set(row.id, row);
+    cursor = result.nextCursor ?? '';
+  } while (cursor);
+  return [...all.values()];
 }

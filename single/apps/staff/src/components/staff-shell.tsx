@@ -1,5 +1,7 @@
 import { useSkuProperties } from '../lib/sku-properties.js';
 import { hotelSkuRelease } from '@hotelqr/auth-ui/sku-release';
+import { OwnerOrders } from '@hotelqr/report-ui';
+import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { SyncCentre } from '../desktop/sync-centre.js';
 import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
@@ -464,6 +466,15 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                 incoming={alerts.incoming.enabled}
               />
             }
+            {!!propertyId && online && !pos?.practice && (
+              <OwnerOrders
+                key={user.id + propertyId}
+                request={api}
+                operator={user.id}
+                propertyId={propertyId}
+                save={pos ? (lines) => saveOwnerStatement(lines, user.id) : undefined}
+              />
+            )}
             {pos && <DesktopBar user={user} />}
             {hasStaffRole(user, 'manager', 'property_admin') && (
               <ReportInbox request={api} hrefBase="/reports" />

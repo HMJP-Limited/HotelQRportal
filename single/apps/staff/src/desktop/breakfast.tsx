@@ -1,7 +1,9 @@
+import { pos } from './bridge.js';
+import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { Coffee, RefreshCw, X } from 'lucide-react';
+import { Printer, Coffee, RefreshCw, X } from 'lucide-react';
 import { api, ApiError } from '../lib/api.js';
 import type { StaffIdentity } from '../lib/auth.js';
 import { usePosConnection } from './connection.js';
@@ -38,7 +40,10 @@ type Room = {
   staff?: string;
   updatedAt?: string;
 };
-type Board = {
+export type Board = {
+  propertyName: string;
+  paper: string;
+  reportOutlet?: string;
   day: string;
   today: string;
   zone: string;
@@ -193,7 +198,45 @@ export function Breakfast({
       busy(false);
     }
   };
-  const bills = data?.bills ?? [];
+  const bills = (data?.bills ?? []).filter(
+    (b) => !['voided', 'expired', 'cancelled'].includes(b.status),
+  );
+  const printReport = async () => {
+    if (!data?.rights.reports || saving || !online) return;
+    busy(true);
+    warn('');
+    try {
+      const fresh = await api<Board>(url + '&day=' + data.day);
+      const { breakfastPdf } = await import('./breakfast-document.js');
+      const bytes = await breakfastPdf(fresh, user.name);
+      if (!pos) {
+        warn(
+          browserDocument(
+            new Blob([bytes], { type: 'application/pdf' }),
+            'Breakfast-' + fresh.day + '.pdf',
+            true,
+          ),
+        );
+        return;
+      }
+      if (!fresh.reportOutlet)
+        throw Error('Configure a rooms outlet before printing breakfast reports.');
+      warn(
+        (await pos.print(
+          bytes,
+          'Breakfast-' + fresh.day + '-' + fresh.paper,
+          fresh.reportOutlet,
+          user.id,
+          undefined,
+          fresh.zone,
+        )) ?? 'Check the printer.',
+      );
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'Could not print breakfast summary.');
+    } finally {
+      busy(false);
+    }
+  };
   return (
     <dialog
       ref={dialog}
@@ -210,6 +253,16 @@ export function Breakfast({
           <h2>Breakfast register</h2>
           <small>{data?.zone} · One included per occupied room</small>
         </div>
+        {data?.rights.reports && (
+          <button
+            aria-label="Print breakfast summary"
+            title="Print breakfast summary for all rooms"
+            disabled={saving || !online}
+            onClick={() => void printReport()}
+          >
+            <Printer size={16} /> Summary
+          </button>
+        )}
         <input
           aria-label="Service date"
           type="date"

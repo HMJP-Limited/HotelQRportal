@@ -48,6 +48,8 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
     where: { id: p },
     select: {
       timeZone: true,
+      name: true,
+      receiptPrintPaper: true,
       baseCurrency: true,
       taxConfig: true,
       serviceChargePolicy: true,
@@ -65,6 +67,7 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
   return {
     outlet,
     property,
+    reportOutlet: rights.reports ? roomOutlet?.id : undefined,
     today: localToday(property.timeZone),
     methods,
     rights: {
@@ -101,7 +104,11 @@ export class BreakfastController {
     @CurrentUser() actor: StaffUserData,
     @Query('day') date?: string,
   ) {
-    const { property, today, methods, rights, outlet } = await access(this.db, p, actor);
+    const { property, today, methods, rights, outlet, reportOutlet } = await access(
+      this.db,
+      p,
+      actor,
+    );
     const day = date || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today)
       throw new BadRequestException('Choose today or an earlier day.');
@@ -141,6 +148,9 @@ export class BreakfastController {
       day,
       today,
       zone: property.timeZone,
+      reportOutlet,
+      propertyName: property.name,
+      paper: property.receiptPrintPaper,
       methods,
       rights,
       outlet,

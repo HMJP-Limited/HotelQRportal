@@ -110,6 +110,27 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
     tip: 'Missing a workspace or outlet? Ask the owner to check Staff Management → Roles & scope in QR Admin. Sign in again after a change.',
   };
   topics.push(first);
+  if (orders)
+    topics.push({
+      title: 'Owner / Director orders',
+      icon: BookOpen,
+      keywords: 'hospitality director meal coverage supervisor',
+      steps: [
+        [
+          'Request online',
+          'Review an order, choose Owner / Director order, select the account and purpose and send for confirmation. For hospitality include the occasion and guests.',
+        ],
+        [
+          'Review decisions',
+          'Open the address book beside Guide. The named person can confirm, return, reject or choose personal payment. Collect personal payments separately in Till.',
+        ],
+        [
+          'Urgent instructions',
+          'An independent supervisor can release within the hotel limits with a reason. For a QR order use Incoming orders → Details. Escalate disputes to Finance.',
+        ],
+      ],
+      tip: 'Offline, hold a draft until connected. Never record hotel coverage as cash.',
+    });
   if (
     orders ||
     cashier ||
@@ -136,7 +157,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Verify collection',
-          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access.',
+          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms.',
         ],
       ],
       tip: 'Stay online. Check the date, room and latest status before trying again. Only supervisors can reopen unserved requests.',
@@ -216,7 +237,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Review new tickets',
-            'Open Incoming orders. Match the outlet, table or room and order number before responding.',
+            'Open Incoming orders (F9). QR orders appear for staff covering that outlet. Choose Details to check the destination, items, guest notes and balance without clearing the alert.',
           ],
           [
             'Print or acknowledge',
@@ -295,7 +316,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Select the outlet',
-            'Open Till and check Service outlet. On smaller screens choose Cash till.',
+            'Open Till (F6). All my outlets combines your outstanding bills. Select a service outlet to manage its shift or review a bill to open that order. On smaller screens choose Cash till.',
           ],
           [
             'Check the business day',
@@ -341,7 +362,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Review the day',
-          'Choose Daily summary from Home, My orders or Till. Select the outlet and dates. My activity counts your sales separately from payments you took.',
+          'Choose Daily summary from Home, My orders or Till. Under Report, choose All my outlets for one personal report across the hotel. Print from selects the outlet for printing. My activity covers one outlet.',
         ],
         [
           'Check a shift',
@@ -349,7 +370,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Include transactions if needed, then Print daily summary, PDF or Excel. Store financial exports securely.',
+          'Choose Full report for all transactions, Without transactions for totals and items, Orders only or Payments only. Use the checkbox to control transactions in the preview and PDF. Excel includes all rows.',
         ],
         [
           'Finish',

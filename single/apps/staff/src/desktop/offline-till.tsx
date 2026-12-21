@@ -462,26 +462,36 @@ export function OfflineTill({
                   Only this cashier’s local records. Sales cover offline orders. Collections can
                   include earlier bills. Use Finance for final totals.
                 </p>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      const { documentPdf } = await import('./summary-document.js');
-                      return (
-                        (await pos!.print(
-                          (await documentPdf(report, true)) as ArrayBuffer,
-                          'LOCAL-DAY-' + crypto.randomUUID() + '-58mm',
-                          o.id,
-                          user.id,
-                          undefined,
-                          zone,
-                        )) ?? 'Check print queue.'
-                      );
-                    })
-                  }
-                >
-                  Print offline summary
-                </button>
+                {(['full', 'main', 'orders', 'payments'] as const).map((variant) => (
+                  <button
+                    key={variant}
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const { documentPdf } = await import('./summary-document.js');
+                        return (
+                          (await pos!.print(
+                            (await documentPdf(report, variant)) as ArrayBuffer,
+                            'LOCAL-DAY-' + crypto.randomUUID() + '-58mm',
+                            o.id,
+                            user.id,
+                            undefined,
+                            zone,
+                          )) ?? 'Check print queue.'
+                        );
+                      })
+                    }
+                  >
+                    {
+                      {
+                        full: 'Print offline summary',
+                        main: 'Without transactions',
+                        orders: 'Orders only',
+                        payments: 'Payments only',
+                      }[variant]
+                    }
+                  </button>
+                ))}
                 {history
                   .filter((s) => s.outlet === o.id && s.date === selected)
                   .map((s) => (

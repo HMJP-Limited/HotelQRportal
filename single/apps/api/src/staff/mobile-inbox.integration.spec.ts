@@ -1,3 +1,4 @@
+import { SummaryController } from '../finance/pos-summary.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { describe, it, expect } from 'vitest';
@@ -81,6 +82,12 @@ describe('Staff mobile queue', () => {
         expect(visible.find((t) => t.id === id)?.table).toBe('04');
         expect(visible.every((t) => t.outletId === outletId && !t.seen)).toBe(true);
         expect(visible[0]).not.toHaveProperty('payments');
+        const detail = await a.incomingDetails(propertyId, id, operator);
+        expect(detail.dueMinor).toBe(100);
+        expect(detail).not.toHaveProperty('payments');
+        await expect(
+          a.incomingDetails(propertyId, entries[108]!.id, operator),
+        ).rejects.toMatchObject({ status: 403 });
         await expect(a.acknowledge(propertyId, entries[108]!.id, operator)).rejects.toMatchObject({
           status: 403,
         });
@@ -104,9 +111,38 @@ describe('Staff mobile queue', () => {
         { status: 'placed', isSynthetic: true },
       ]) {
         await db.order.update({ where: { id }, data });
+        await expect(a.incomingDetails(propertyId, id, actor)).rejects.toMatchObject({
+          status: 403,
+        });
         expect((await a.incoming(propertyId, actor)).some((t) => t.id === id)).toBe(false);
       }
       await db.order.update({ where: { id }, data: { isSynthetic: false } });
+      // Personal reports follow the staff placement event, never a guest alert read.
+      await db.orderEvent.createMany({
+        data: [1, 2, 108].map((i) => ({
+          orderId: entries[i]!.id,
+          actorId: i === 2 ? staff[1]!.id : actor.id,
+          actorType: 'staff',
+          revision: 1,
+          toStatus: 'placed',
+        })),
+      });
+      const reports = new SummaryController(db);
+      const both = {
+        ...actor,
+        roles: [...actor.roles, { role: 'cashier', outletId: other, propertyId }],
+      };
+      const request = { mode: 'mine_all' as const, site: outletId };
+      await expect(reports.read(actor, request)).resolves.toMatchObject({
+        totals: { orders: 1, sales: 100 },
+      });
+      await expect(reports.read(both, request)).resolves.toMatchObject({
+        totals: { orders: 2, sales: 200 },
+        outlet: 'All my outlets',
+      });
+      await expect(reports.read(both, { ...request, mode: 'hotel' })).rejects.toMatchObject({
+        status: 403,
+      });
       const req = {
         kind: 'payment' as const,
         ids: [entries[0]!.id, entries[108]!.id],
@@ -122,6 +158,7 @@ describe('Staff mobile queue', () => {
         status: 403,
       });
     } finally {
+      await db.orderEvent.deleteMany({ where: { order: { propertyId } } });
       await db.order.deleteMany({ where: { propertyId } });
       await db.user.deleteMany({ where: { propertyId } });
       await db.guestSession.deleteMany({ where: { outletId: { in: [outletId, other] } } });

@@ -1,0 +1,48 @@
+.outlet-balances {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr);
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+}
+.outlet-balances .assisted-panel {
+  display: block;
+  overflow: auto;
+  min-width: 0;
+  padding: 14px;
+}
+.outlet-balances h2 {
+  font-size: 18px;
+  margin: 0 0 10px;
+}
+.outlet-balances input {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.outlet-balances section > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--staff-line);
+  padding: 8px 0;
+  font-size: 14px;
+}
+.outlet-balances span {
+  flex: 1;
+  min-width: 130px;
+  overflow-wrap: anywhere;
+}
+.outlet-balances small {
+  display: block;
+  margin-top: 4px;
+}
+.outlet-balances b {
+  white-space: nowrap;
+}
+@media (max-width: 800px) {
+  .outlet-balances {
+    display: block;
+  }
+}

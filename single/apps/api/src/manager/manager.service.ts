@@ -70,6 +70,8 @@ export class ManagerService {
 
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Order not found');
+    if (order.paymentMethod === 'owner_internal')
+      throw new ConflictException('Resolve this order through Owner orders.');
     if (
       order.paymentMethod.startsWith('manual_') &&
       (await this.prisma.payment.count({

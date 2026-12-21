@@ -59,6 +59,7 @@ type Props = {
   method: Method;
   allowed: boolean;
   busy: boolean;
+  internal?: React.ReactNode;
   review: () => void;
   quote: Quote | null;
   cancel: () => void;
@@ -890,6 +891,7 @@ export function Desk(p: Props) {
               {p.connected ? 'Place order' : 'Save unpaid order'}
               <ArrowRight size={18} />
             </button>
+            {p.internal}
           </div>
         </Modal>
       )}

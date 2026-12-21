@@ -21,6 +21,10 @@ export type Report = {
   to: string;
   issued: string;
   totals: {
+    covered?: number;
+    review?: number;
+    disputed?: number;
+    waste?: number;
     orders: number;
     cancelled: number;
     sales: number;
@@ -39,7 +43,7 @@ export type Report = {
   };
   items: { name: string; qty: number; amount: number }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
-  bills: { number: string; at: string; amount: number; status: string }[];
+  bills: { outlet?: string; number: string; at: string; amount: number; status: string }[];
   receipts: { number: string; at: string; method: string; amount: number }[];
 };
 export function stamp(s: string, zone: string) {
@@ -58,6 +62,12 @@ export function fields(r: Report): [string, number][] {
     ['Service charge', t.service],
     ['Credits applied', t.credits],
     ['Outstanding', t.outstanding],
+    ...([
+      ['Hotel covered', t.covered],
+      ['Internal pending', t.review],
+      ['Disputed', t.disputed],
+      ['Waste', t.waste],
+    ].filter((r) => r[1]) as [string, number][]),
     ['Cash collected', t.cash],
     ['Bank transfers', t.transfer],
     ['POS terminals', t.terminal],
@@ -96,6 +106,7 @@ export function heading(r: Report) {
     ' · ' +
     ({
       mine: 'My activity',
+      mine_all: 'My activity',
       shift: 'Till shift',
       day: 'Business day',
       hotel: 'Hotel',
@@ -180,7 +191,16 @@ export async function sheet(r: Report) {
   }).slice().buffer;
 }
 
-export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
+export const reportTypes = {
+  full: 'Full report',
+  main: 'Without transactions',
+  orders: 'Orders only',
+  payments: 'Payments only',
+} as const;
+export type ReportType = keyof typeof reportTypes;
+export async function documentPdf(r: Report, detail: boolean | ReportType, paper = r.paper) {
+  const variant = typeof detail === 'boolean' ? (detail ? 'full' : 'main') : detail;
+  const main = variant === 'full' || variant === 'main';
   const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
@@ -234,7 +254,13 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   };
   let page = pdf.addPage([media, height]),
     y = pad;
-  pdf.setTitle(clean(r.property) + ' | Daily summary');
+  const title =
+    variant === 'orders'
+      ? 'ORDER REPORT'
+      : variant === 'payments'
+        ? 'PAYMENT REPORT'
+        : 'DAILY SUMMARY';
+  pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
     s: string,
     x: number,
@@ -287,7 +313,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     used.push(y);
     page = pdf.addPage([media, height]);
     y = pad;
-    text('DAILY SUMMARY', 0, y, small, true);
+    text(title, 0, y, small, true);
     text(r.kind === 'Z' ? 'Z · Final' : 'X · Interim', width, y, small, true, 'right');
     y += row;
     rule(y);
@@ -313,7 +339,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   y += 5;
   rule(y, 1);
   y += gap;
-  const title = 'DAILY SUMMARY';
+
   const titleSize = roll ? (narrow ? 10 : 12) : format === 'a5' ? 14 : 17;
   const side = (width - measure(title, titleSize, true)) / 2 - 7;
   if (side > 8 && design !== 'minimal') {
@@ -375,27 +401,29 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
   const units = r.items.reduce((n, i) => n + i.qty, 0);
-  const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
-  const counts = [
-    ['Orders', r.totals.orders],
-    ['Units sold', units],
-    ['Payments', payments],
-    ['Cancelled / void', r.totals.cancelled],
-  ] as const;
-  const cols = roll ? 2 : 4,
-    tile = (width - 5 * (cols - 1)) / cols,
-    tileH = roll ? 32 : 42;
-  ensure(gap + ((tileH + 5) * 4) / cols);
-  y += 5;
-  counts.forEach(([label, n], i) => {
-    const x = (tile + 5) * (i % cols);
-    box(x, tile, tileH, y);
-    const number = String(n);
-    const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
-    text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
-    text(label, x + tile / 2, y + tileH - small - 5, small, true, 'center');
-    if ((i + 1) % cols === 0) y += tileH + 5;
-  });
+  if (main) {
+    const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
+    const counts = [
+      ['Orders', r.totals.orders],
+      ['Units sold', units],
+      ['Payments', payments],
+      ['Cancelled / void', r.totals.cancelled],
+    ] as const;
+    const cols = roll ? 2 : 4,
+      tile = (width - 5 * (cols - 1)) / cols,
+      tileH = roll ? 32 : 42;
+    ensure(gap + ((tileH + 5) * 4) / cols);
+    y += 5;
+    counts.forEach(([label, n], i) => {
+      const x = (tile + 5) * (i % cols);
+      box(x, tile, tileH, y);
+      const number = String(n);
+      const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
+      text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
+      text(label, x + tile / 2, y + tileH - small - 5, small, true, 'center');
+      if ((i + 1) % cols === 0) y += tileH + 5;
+    });
+  }
   function section(label: string) {
     y += gap;
     text(label, 0, y, font + 1, true);
@@ -404,7 +432,14 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     rule(y, 1);
     y += 4;
   }
-  for (const [label, amount] of fields(r)) {
+  const totals = fields(r);
+  const collections = totals.findIndex(([name]) => name === 'Cash collected');
+  const till = totals.findIndex(([name]) => name === 'Opening float');
+  for (const [label, amount] of variant === 'orders'
+    ? totals.slice(0, collections)
+    : variant === 'payments'
+      ? totals.slice(collections, till === -1 ? undefined : till)
+      : totals) {
     const group =
       label === 'Total sales'
         ? 'SALES'
@@ -481,16 +516,20 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       y += 5;
     }
   }
-  table(
-    'ITEMS SOLD',
-    r.items.map((i) => ({ ...i, label: i.name })),
-    true,
-  );
-  if (detail) {
+  if (main)
+    table(
+      r.items.some((i) => i.name.startsWith('Internal · '))
+        ? 'ITEMS · SALES AND INTERNAL'
+        : 'ITEMS SOLD',
+      r.items.map((i) => ({ ...i, label: i.name })),
+      true,
+    );
+  if (variant === 'full' || variant === 'orders') {
     table(
       'ORDERS',
       r.bills.map((b) => ({
-        label: b.number,
+        label:
+          b.number + (b.outlet && ['mine_all', 'hotel'].includes(r.scope) ? ' · ' + b.outlet : ''),
         extra:
           stamp(b.at, r.zone) +
           ' · ' +
@@ -498,6 +537,8 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
         amount: b.amount,
       })),
     );
+  }
+  if (variant === 'full' || variant === 'payments') {
     const tender: Record<string, string> = {
       terminal: 'POS',
       transfer: 'Bank transfer',
@@ -513,7 +554,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       })),
     );
   }
-  if (r.totals.room || r.totals.refunded) {
+  if (variant !== 'orders' && (r.totals.room || r.totals.refunded)) {
     ensure(gap + row * 4);
     y += gap;
     if (r.totals.room) center('Room postings excluded from collections.', small);

@@ -14,11 +14,14 @@ import {
   heading,
   period,
   type Report,
+  type ReportType,
+  reportTypes,
 } from './summary-document.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import './summary.css';
 
 type Option = {
+  propertyId: string;
   id: string;
   name: string;
   today: string;
@@ -64,7 +67,6 @@ export function SummaryDialog({
     [start, from] = useState(''),
     [end, to] = useState(''),
     [id, pick] = useState(final ?? ''),
-    [detail, expand] = useState(true),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
   const operator = currentUser()!.id;
@@ -92,19 +94,20 @@ export function SummaryDialog({
     gcTime: 0,
     retry: false,
   });
+  const [detail, expand] = useState(true);
   const r = q.data;
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  async function output(format: 'pdf' | 'xlsx' | 'print') {
+  async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
     if (!r || busy) return;
     setBusy(true);
     note('');
     try {
-      const r = await api<Report>(path + '?' + params + '&issue=' + format);
+      const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
       const bytes =
         format === 'xlsx'
           ? await sheet(r)
-          : await documentPdf(r, detail, format === 'pdf' ? 'a4' : r.paper);
+          : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper);
       const ref =
         r.id ?? ['Summary', r.scope, r.from.slice(0, 10), r.to.slice(0, 10), operator].join('-');
       if (!pos) {
@@ -124,8 +127,14 @@ export function SummaryDialog({
       }
       note(
         format === 'print'
-          ? ((await pos.print(bytes, ref, r.outletId, operator, undefined, r.zone)) ??
-              'Could not confirm the hotel time zone. Retry the reprint.')
+          ? ((await pos.print(
+              bytes,
+              variant === 'full' ? ref : ref + '-' + variant,
+              r.outletId,
+              operator,
+              undefined,
+              r.zone,
+            )) ?? 'Could not confirm the hotel time zone. Retry the reprint.')
           : await pos.saveSummary(bytes, format, operator),
       );
     } catch (e) {
@@ -163,12 +172,16 @@ export function SummaryDialog({
       {!final && o && (
         <fieldset disabled={busy} onChange={() => note('')}>
           <label>
-            Outlet
+            {mode === 'mine_all' ? 'Print from' : 'Outlet'}
             <select
               value={o.id}
               onChange={(e) => {
                 choose(e.target.value);
-                scope('mine');
+                if (
+                  mode !== 'mine_all' ||
+                  opts.data?.find((x) => x.id === e.target.value)?.propertyId !== o.propertyId
+                )
+                  scope('mine');
                 pick('');
                 from('');
                 to('');
@@ -191,6 +204,9 @@ export function SummaryDialog({
               }}
             >
               <option value="mine">My activity</option>
+              {(opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1 && (
+                <option value="mine_all">All my outlets</option>
+              )}
               {o.shift && <option value="shift">My current shift</option>}
               {o.finance && <option value="outlet">Whole outlet</option>}
               {o.hotel && <option value="hotel">Whole hotel</option>}
@@ -293,6 +309,10 @@ export function SummaryDialog({
               </tbody>
             </table>
             {!r.items.length && <p>No items sold for this period.</p>}
+            <label className="summary-preview">
+              <input type="checkbox" checked={detail} onChange={(e) => expand(e.target.checked)} />
+              Include transactions in preview and PDF
+            </label>
             {detail && (
               <table>
                 <thead>
@@ -320,19 +340,27 @@ export function SummaryDialog({
       </div>
       <footer>
         {notice && <p role="status">{notice}</p>}
-        <label>
-          <input type="checkbox" checked={detail} onChange={(e) => expand(e.target.checked)} />{' '}
-          Include transactions
-        </label>
-        {(['xlsx', 'pdf', 'print'] as const).map((f) => (
+        {(Object.keys(reportTypes) as ReportType[]).map((variant) => (
           <button
             type="button"
-            key={f}
-            className={'ops-button ' + (f === 'print' ? 'is-primary' : '')}
+            className={'ops-button ' + (variant === 'full' ? 'is-primary' : '')}
+            key={variant}
             disabled={busy || !r || q.isError || q.isFetching}
-            onClick={() => void output(f)}
+            onClick={() => void output('print', variant)}
           >
-            {f === 'print' ? 'Print daily summary' : f === 'xlsx' ? 'Excel' : 'PDF'}
+            <Printer size={16} />
+            {reportTypes[variant]}
+          </button>
+        ))}
+        {(['xlsx', 'pdf'] as const).map((f) => (
+          <button
+            type="button"
+            className="ops-button"
+            key={f}
+            disabled={busy || !r || q.isError || q.isFetching}
+            onClick={() => void output(f, f === 'pdf' && !detail ? 'main' : 'full')}
+          >
+            {f === 'xlsx' ? 'Excel' : 'PDF'}
           </button>
         ))}
       </footer>

@@ -93,9 +93,9 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
   const period = { gte: w.start, lt: w.end },
     dates = { gte: new Date(w.from), lte: new Date(w.to) };
   const scope = { propertyId: p, outletId: q.outlet },
-    order = { ...scope, currency, isSynthetic: false };
+    order = { ...scope, currency, paymentMethod: { not: 'owner_internal' }, isSynthetic: false };
   const done = { ...order, status: { in: COMPLETED }, deliveredAt: period };
-  const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o.currency=${currency} ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}`;
+  const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.currency=${currency} ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}`;
   const completeSql = Prisma.sql`${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${w.start} AND o."deliveredAt"<${w.end}`;
   const stale = new Date(+now - opts.delay * 60000);
   return db.$transaction(
@@ -387,7 +387,12 @@ export async function drill(
     scope = { propertyId: p, outletId: q.outlet },
     period = { gte: w.start, lt: w.end },
     dates = { gte: new Date(w.from), lte: new Date(w.to) };
-  const order = { ...scope, isSynthetic: false, currency },
+  const order = {
+      ...scope,
+      paymentMethod: { not: 'owner_internal' },
+      isSynthetic: false,
+      currency,
+    },
     time = (d: Date) =>
       d.toLocaleString('en-GB', {
         timeZone: zone,
@@ -698,7 +703,7 @@ export async function drill(
     };
     if (key === 'bill') where.id = parse(z.string().uuid(), q.id);
     else if (key === 'outstanding') {
-      const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o.currency=${currency} ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}`;
+      const sql = Prisma.sql`o."propertyId"=${p} AND NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.currency=${currency} ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}`;
       const ids = await db.$queryRaw<
         { id: string }[]
       >`SELECT id FROM (${balances(sql)}) bills WHERE due>0 ORDER BY "placedAt" DESC,id LIMIT 40 OFFSET ${page.skip}`;

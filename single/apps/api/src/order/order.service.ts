@@ -300,7 +300,7 @@ export class OrderService {
     );
     if (newStatus === 'completed' && updated.guestSessionId) {
       await this.consentService.schedulePhonePurge(updated.guestSessionId, new Date());
-      if (updated.invoiceType === 'b2c') {
+      if (updated.invoiceType === 'b2c' && updated.paymentMethod !== 'owner_internal') {
         await this.firsService.prepareOrder(updated.id);
         await this.firsService.transmitB2C(updated.id);
       }
@@ -726,6 +726,7 @@ export class OrderService {
       configuredCopies: style.copies,
       bytes: await buildReceiptPdf(receipt, printedName, {
         ...data,
+        paymentMethod: order.paymentMethod,
         style,
         staffName,
         kind,
@@ -830,9 +831,15 @@ export class OrderService {
   async assistedOrder(
     actor: StaffUserData,
     draft: (AssistedDraft | AssistedPlacement) & { pricingRevision?: number },
+    internal?: {
+      reference: string;
+      attach?: (tx: Prisma.TransactionClient, id: string) => Promise<void>;
+    },
   ) {
     const placement = 'requestId' in draft ? draft : null;
-    const key = 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
+    const key = internal
+      ? 'director:' + internal.reference
+      : 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
     const hash = canonicalHash(draft);
     for (let attempt = 0; ; attempt++) {
       try {
@@ -849,6 +856,7 @@ export class OrderService {
             if (!outlet) throw new NotFoundException('Outlet unavailable');
             const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
             if (prior) {
+              if (internal) throw new ConflictException('Already reviewed. Refresh owner orders.');
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
@@ -890,7 +898,7 @@ export class OrderService {
               throw new BadRequestException('Choose a table at this outlet');
             const method = draft.payment?.method ?? 'cash_on_delivery';
             let stay: { stayId: string; verification: string } | undefined;
-            if (!outlet.property.checkoutMethods.includes(method))
+            if (!internal && !outlet.property.checkoutMethods.includes(method))
               throw new ConflictException('This payment method is disabled.');
             if (method === 'card' || method === 'room_charge') {
               const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
@@ -963,11 +971,16 @@ export class OrderService {
               stay?.stayId ?? null,
               {
                 actor,
+                internal: !!internal,
                 waiverReason: draft.waiverReason,
                 expectedTotal: placement?.expectedTotalMinor,
                 verification: stay?.verification,
               },
             );
+            if (internal) {
+              if (!internal.attach) throw new ConflictException('Missing approval');
+              await internal.attach(tx, order.id);
+            }
             return order;
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 },
@@ -1014,6 +1027,7 @@ export class OrderService {
     assisted?: {
       actor: StaffUserData;
       waiverReason?: string;
+      internal?: boolean;
       expectedTotal: number | undefined;
       verification?: string;
     },
@@ -1040,7 +1054,10 @@ export class OrderService {
         error: { code: 'INVALID_CART', message: 'Cart not found or already placed' },
       });
     }
-    if (!cart.outlet.property.checkoutMethods.includes(input.paymentMethod)) {
+    if (
+      !assisted?.internal &&
+      !cart.outlet.property.checkoutMethods.includes(input.paymentMethod)
+    ) {
       throw new ConflictException(
         'This payment method has been disabled. Refresh checkout and choose an available method.',
       );
@@ -1134,6 +1151,17 @@ export class OrderService {
           ...totals,
           currency: cart.outlet.property.baseCurrency,
           verification: assisted.verification,
+          ...(assisted.internal
+            ? {
+                lines: orderItems.map((i) => ({
+                  name: (i.menuItemSnapshot as { name: string }).name,
+                  options: (i.menuItemSnapshot as { modifierDescriptions: string[] })
+                    .modifierDescriptions,
+                  qty: i.quantity,
+                  amount: i.linePriceMinor,
+                })),
+              }
+            : {}),
         });
       if (Number(totals.total) !== assisted.expectedTotal)
         this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
@@ -1167,7 +1195,7 @@ export class OrderService {
         : 'placed';
     const tableId = cart.guestSession.tableId;
     let diningCheckId: string | null = null;
-    if (tableId && !input.scheduledFor) {
+    if (!assisted?.internal && tableId && !input.scheduledFor) {
       await tx.$queryRaw`SELECT id FROM tables WHERE id=${tableId} FOR UPDATE`;
       const check = await tx.diningCheck.findFirst({
         where: { tableId, outletId: cart.outletId, closedAt: null },
@@ -1203,7 +1231,8 @@ export class OrderService {
         serviceChargeIsFixed: chargePolicy.fixedChargeMinor !== undefined,
         totalMinor: Number(totals.total),
         currency: cart.outlet.property.baseCurrency,
-        paymentMethod: input.paymentMethod,
+        trackCashCollection: !assisted?.internal,
+        paymentMethod: assisted?.internal ? 'owner_internal' : input.paymentMethod,
         invoiceType: input.buyer?.kind ?? 'b2c',
         buyerTin: input.buyer?.tin,
         buyerName: input.buyer?.name,
@@ -1245,7 +1274,11 @@ export class OrderService {
         toStatus: initialStatus,
         actorType: assisted ? 'staff' : 'guest',
         actorId: assisted?.actor.id ?? guestSessionId,
-        note: assisted ? 'Placed on behalf of guest by ' + assisted.actor.name : undefined,
+        note: assisted?.internal
+          ? 'Owner order requested by ' + assisted.actor.name
+          : assisted
+            ? 'Placed on behalf of guest by ' + assisted.actor.name
+            : undefined,
         revision: 1,
       },
     });
@@ -1952,6 +1985,7 @@ class AssistedReview extends Error {
     readonly quote: ReturnType<PricingService['computeTotals']> & {
       currency: string;
       verification?: string;
+      lines?: unknown;
     },
   ) {
     super('Review complete');

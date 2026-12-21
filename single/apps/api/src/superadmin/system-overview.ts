@@ -113,7 +113,12 @@ export async function collectSystemOverview(
     }),
     db.order.groupBy({
       by: ['outletId', 'currency'],
-      where: { ...order, status: { in: COMPLETED }, deliveredAt: window },
+      where: {
+        ...order,
+        paymentMethod: { not: 'owner_internal' },
+        status: { in: COMPLETED },
+        deliveredAt: window,
+      },
       _sum: { totalMinor: true },
       _count: { _all: true },
     }),
