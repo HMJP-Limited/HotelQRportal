@@ -22,6 +22,6 @@ javac -encoding UTF-8 -source 11 -target 11 -cp "$ANDROID_JAR:$B/jars/*" $(find 
 jar cf "$B/code.jar" -C "$B/classes" .
 java -cp "$R8" com.android.tools.r8.D8 --min-api 30 --lib "$ANDROID_JAR" --output "$B" "$B/code.jar" "$B"/jars/*.jar
 (cd "$B"; python3 -c 'import zipfile;import glob; z=zipfile.ZipFile("app.apk","a",zipfile.ZIP_DEFLATED); [z.write(f) for f in glob.glob("classes*.dex")];z.close()'; zipalign -f 4 app.apk aligned.apk
-apksigner sign --ks "$HV_KEY" --ks-pass env:HV_PASSWORD --out Hotel-View-1.0.0.apk aligned.apk
-apksigner verify --verbose Hotel-View-1.0.0.apk
-sha256sum Hotel-View-1.0.0.apk > Hotel-View-1.0.0.apk.sha256)
+apksigner sign --ks "$HV_KEY" --ks-pass env:HV_PASSWORD --out Hotel-View-1.1.0.apk aligned.apk
+apksigner verify --verbose Hotel-View-1.1.0.apk
+sha256sum Hotel-View-1.1.0.apk > Hotel-View-1.1.0.apk.sha256)

@@ -3,6 +3,7 @@ import {
   Building2,
   LayoutTemplate,
   MapPin,
+  MonitorCog,
   Palette,
   QrCode,
   ShieldCheck,
@@ -220,6 +221,19 @@ export const configurationGroups = [
     ],
   },
   {
+    id: 'software',
+    title: 'Software & Devices',
+    description: 'Manage the apps installed on your devices.',
+    icon: MonitorCog,
+    items: [
+      setting('software/mobile', 'Manage staff mobile app releases and updates.'),
+      setting(
+        'software/hotel-view',
+        'Download Hotel View and manage owner devices, executive access and alert thresholds.',
+      ),
+    ],
+  },
+  {
     id: 'people',
     title: 'People & secure access',
     description: 'Give staff the right access and protect owner sign-in.',
@@ -234,10 +248,6 @@ export const configurationGroups = [
       setting('access/job-titles', 'Manage job titles used on staff invitations and profiles.'),
       setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
       setting('access/mobile', 'Review active mobile sessions and sign out lost devices.'),
-      setting(
-        'access/hotel-view',
-        'Manage executive access, devices and financial alert thresholds.',
-      ),
       setting(
         'access/terminals',
         'Approve desktop tills, configure outlets and printers, and end sessions.',

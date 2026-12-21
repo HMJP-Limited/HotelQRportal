@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
-import { AccessPage, type AccessNavigation } from './access-ui.js';
 import './hotel-view.css';
 
 const switches = {
@@ -20,13 +19,7 @@ const fields = {
 } as const;
 type Settings = Record<keyof typeof switches, boolean> & Record<keyof typeof fields, number>;
 type Device = { id: string; label: string; seen: string; blocked: boolean; linked: boolean };
-export function HotelView({
-  propertyId,
-  navigate,
-}: {
-  propertyId: string;
-  navigate: AccessNavigation;
-}) {
+export function HotelView({ propertyId }: { propertyId: string }) {
   const path = '/api/v1/superadmin/hotel-view/' + propertyId;
   const [draft, set] = useState<Settings>();
   const [notice, tell] = useState('');
@@ -45,25 +38,22 @@ export function HotelView({
   });
   const s = draft ?? q.data?.settings;
   return (
-    <AccessPage
-      title="Hotel View"
-      section="access/hotel-view"
-      description="Owner reports and remote decisions. Staff app access stays separate."
-      navigate={navigate}
-    >
+    <>
       <div className="hv-device">
         <div>
           <h3>Hotel View for Android</h3>
           <p>
-            Version 1.0.0 · Android 11 or newer. Use your owner credentials and authenticator. Store
-            and share reports only on trusted devices.
+            Version 1.1.0 · Android 11 or newer. Sign in with your owner account and authenticator,
+            then enable biometric sign-in in your profile.
           </p>
         </div>
-        <a className="policy-primary" href="/downloads/Hotel-View-1.0.0.apk" download>
+        <a className="sw-installer" href="/downloads/Hotel-View-1.1.0.apk" download>
           Download APK
         </a>
       </div>
-      {q.isPending && <div role="status">Loading settings…</div>}
+      {q.isPending && (
+        <div className="sw-loading" role="status" aria-label="Loading Hotel View settings" />
+      )}
       {(change.error || q.error) && (
         <p role="alert" className="form-error">
           {(change.error ?? q.error)?.message}
@@ -205,6 +195,6 @@ export function HotelView({
           </div>
         ))}
       </section>
-    </AccessPage>
+    </>
   );
 }

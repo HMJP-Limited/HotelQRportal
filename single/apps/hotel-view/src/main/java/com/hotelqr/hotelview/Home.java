@@ -8,7 +8,6 @@ import android.app.*;
 import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.hardware.biometrics.*;
 import android.os.*;
 import android.util.Base64;
 import android.view.*;
@@ -23,6 +22,7 @@ import org.json.*;
 
 public final class Home extends Design {
   Data data;
+  final QuickAccess access = new QuickAccess(this);
 
   final Handler timer = new Handler(Looper.getMainLooper());
   final ExecutorService workers = Executors.newFixedThreadPool(3);
@@ -102,11 +102,12 @@ public final class Home extends Design {
     super.onStop();
     active = false;
     timer.removeCallbacks(refresh);
-    if (!locked || loading) lock();
+    if (!locked || loading || !data.pref.contains("session")) lock();
   }
 
   protected void onDestroy() {
     timer.removeCallbacksAndMessages(null);
+    access.cancel();
     workers.shutdownNow();
     super.onDestroy();
   }
@@ -121,6 +122,7 @@ public final class Home extends Design {
   }
 
   void lock() {
+    access.cancel();
     epoch++;
     locked = true;
     if (current != null) current.dismiss();
@@ -145,6 +147,7 @@ public final class Home extends Design {
           });
     Watch.schedule(this, false);
     getSystemService(NotificationManager.class).cancelAll();
+    access.clear();
     data.clear();
     tab = 0;
     hotel = outlet = from = to = "";
@@ -164,45 +167,131 @@ public final class Home extends Design {
 
   void login() {
     pageStart();
-    space(body, 38);
-    TextView badge = label(body, "HV", 24, gold, true);
-    badge.setTypeface(Typeface.SERIF);
-    round(badge, green, 18);
-    pad(badge, 16, 15);
-    space(body, 22);
-    label(body, "HOTEL VIEW   /   OWNER", 12, accent, true).setLetterSpacing(.14f);
-    space(body, 9);
-    label(body, "Welcome back", 35, ink, true).setTypeface(Typeface.SERIF);
-    space(body, 7);
-    label(body, "Your hotel’s performance, in one place.", 15, muted, false);
-    if (!data.read("session").isEmpty()) {
-      space(body, 17);
-      button(body, "Unlock Hotel View", true, this::unlock);
-      button(body, "Sign out and switch account", false, this::forget);
-      space(body, 16);
-      label(
-          body,
-          "Your device lock protects saved reports. An expired session requires a new sign-in.",
-          13,
-          muted,
-          false);
+    if (Build.VERSION.SDK_INT < 35) {
+      getWindow()
+          .getDecorView()
+          .setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+      getWindow().setStatusBarColor(0xff092d2a);
+    }
+    boolean returning = data.pref.contains("session");
+    root.setBackgroundColor(paper);
+    scroll.setBackgroundColor(paper);
+    pad(body, 0, 0);
+    banner(body);
+    LinearLayout sheet = stack(body);
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sheet.getLayoutParams();
+    lp.topMargin = -dp(20);
+    sheet.setLayoutParams(lp);
+    GradientDrawable surface = new GradientDrawable();
+    surface.setColor(paper);
+    float r = dp(24);
+    surface.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+    sheet.setBackground(surface);
+    pad(sheet, 23, 22);
+    TextView title = label(sheet, returning ? "Welcome back" : "Owner sign-in", 27, ink, true);
+    title.setAccessibilityHeading(true);
+    space(sheet, 7);
+    if (returning) {
+      boolean bio = access.enabled() && access.supported();
+      label(sheet, "Unlock to view your hotel’s reports and activity.", 14, muted, false);
+      space(sheet, 20);
+      Artwork glyph = icon(sheet, bio ? Symbol.FINGER : Symbol.LOCK, accent, 88);
+      round(glyph, soft, 44);
+      pad(glyph, 19, 19);
+      ((LinearLayout.LayoutParams) glyph.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+      space(sheet, 14);
+      if (bio) action(sheet, "Sign in with biometrics", Symbol.FINGER, true, () -> unlock(true));
+      action(sheet, "Use device lock", Symbol.LOCK, !bio, () -> unlock(false));
+      if (!bio) {
+        space(sheet, 10);
+        label(
+            sheet,
+            access.enabled()
+                ? "Biometrics unavailable. Check your phone’s security settings."
+                : "Manage biometric sign-in in your profile after unlocking.",
+            13,
+            muted,
+            false);
+      }
+      TextView alternate = label(sheet, "Sign in with another account", 14, accent, true);
+      alternate.setGravity(Gravity.CENTER);
+      alternate.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, dp(54)));
+      tap(
+          alternate,
+          () -> {
+            current =
+                dialogBuilder()
+                    .setTitle("Sign out of this account?")
+                    .setMessage(
+                        "Saved reports and sign-in details will be cleared from this phone.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Sign out", (d, i) -> forget())
+                    .show();
+          });
       return;
     }
+    label(sheet, "Continue with your QR Admin account.", 14, muted, false);
     EditText email =
-        field(body, "Owner email", TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-    EditText password = field(body, "Password", TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD);
+        entry(
+            sheet,
+            "Email address",
+            "name@hotel.com",
+            Symbol.EMAIL,
+            TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            false);
+    EditText password =
+        entry(
+            sheet,
+            "Password",
+            "Your password",
+            Symbol.LOCK,
+            TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD,
+            true);
     EditText code =
-        field(
-            body, "Authenticator or recovery code", TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD);
-    space(body, 11);
-    TextView status = label(body, "", 13, warning, true);
-    button(
-        body,
-        "Sign in securely   →",
-        true,
+        entry(
+            sheet,
+            "Verification code",
+            "6-digit code",
+            Symbol.SHIELD,
+            TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD,
+            false);
+    code.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    TextView recovery = label(sheet, "Use a recovery code", 13, accent, true);
+    recovery.setGravity(Gravity.CENTER_VERTICAL);
+    recovery.setMinHeight(dp(44));
+    tap(
+        recovery,
         () -> {
-          if (loading) return;
-          if (password.length() == 0 || email.length() == 0 || code.length() < 6) {
+          boolean useText = (code.getInputType() & TYPE_MASK_CLASS) == TYPE_CLASS_NUMBER;
+          code.setText("");
+          code.setInputType(
+              useText
+                  ? TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD
+                  : TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
+          code.setHint(useText ? "Recovery code" : "6-digit code");
+          code.setTypeface(Typeface.DEFAULT);
+          recovery.setText(useText ? "Use authenticator code" : "Use a recovery code");
+          code.requestFocus();
+        });
+    CheckBox biometric = new CheckBox(this);
+    if (access.supported()) {
+      biometric.setText("Enable biometric sign-in on this phone");
+      biometric.setTextColor(ink);
+      biometric.setTextSize(14);
+      biometric.setMinHeight(dp(46));
+      biometric.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
+      sheet.addView(biometric, MATCH_PARENT, WRAP_CONTENT);
+    }
+    TextView status = label(sheet, "", 13, warning, true);
+    status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    status.setVisibility(View.GONE);
+    Runnable submit =
+        () -> {
+          if (loading || !locked) return;
+          status.setVisibility(View.VISIBLE);
+          if (password.length() == 0
+              || email.getText().toString().trim().isEmpty()
+              || code.length() < 6) {
             status.setText("Enter your email, password and verification code.");
             return;
           }
@@ -220,60 +309,108 @@ public final class Home extends Design {
                   data.installation());
           status.setText("Verifying owner access…");
           code.setText("");
+          getSystemService(android.view.inputmethod.InputMethodManager.class)
+              .hideSoftInputFromWindow(code.getWindowToken(), 0);
           run(
               () -> ask("login", "", payload, true),
               o -> {
                 token = o.optString("token");
                 password.setText("");
                 try {
-                  if (getSystemService(KeyguardManager.class).isDeviceSecure())
-                    data.save("session", token);
+                  if (access.secure()) data.save("session", token);
                 } catch (Exception ex) {
-                  message("Device storage unavailable. Sign in again after locking.");
+                  message("Secure storage unavailable. Sign in again after locking.");
                 }
-                connect();
+                if (biometric.isChecked() && data.pref.contains("session")) {
+                  lock();
+                  enroll(true);
+                } else connect();
               },
               status);
+        };
+    button(sheet, "Sign in securely", true, submit);
+    code.setOnEditorActionListener(
+        (v, id, event) -> {
+          if (id != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+          submit.run();
+          return true;
         });
-    space(body, 16);
-    label(
-        body,
-        "Use your QR Admin owner account. Set up an authenticator in Account Security before"
-            + " signing in.",
-        13,
-        muted,
-        false);
+    space(sheet, 18);
+    LinearLayout hint = line(sheet);
+    hint.setGravity(Gravity.CENTER);
+    icon(hint, Symbol.SHIELD, accent, 17);
+    space(hint, 6);
+    label(hint, "Two-step verification", 12, muted, true);
   }
 
-  void unlock() {
-    if (!getSystemService(KeyguardManager.class).isDeviceSecure()) {
+  void unlock(boolean biometric) {
+    if (!access.secure()) {
       forget();
+      message("Device lock removed. Sign in again.");
       return;
     }
-    new BiometricPrompt.Builder(this)
-        .setTitle("Unlock Hotel View")
-        .setAllowedAuthenticators(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG
-                | BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-        .build()
-        .authenticate(
-            new CancellationSignal(),
-            getMainExecutor(),
-            new BiometricPrompt.AuthenticationCallback() {
-              public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
-                token = data.read("session");
-                unlocked = true;
-                connect();
-              }
-            });
+    access.prompt(
+        biometric,
+        false,
+        s -> {
+          token = s;
+          unlocked = true;
+          connect();
+        },
+        msg -> {
+          login();
+          message(msg);
+        });
+  }
+
+  void enroll(boolean first) {
+    access.prompt(
+        true,
+        true,
+        s -> {
+          message("Biometric sign-in enabled.");
+          if (first) {
+            token = s;
+            connect();
+          } else profile();
+        },
+        msg -> {
+          if (first) login();
+          else if (!locked) profile();
+          message(msg);
+        });
+  }
+
+  void opening(String title) {
+    pageStart();
+    LinearLayout brand = line(body);
+    Artwork logo = icon(brand, Symbol.LOGO, gold, 42);
+    round(logo, green, 14);
+    pad(logo, 6, 6);
+    space(brand, 12);
+    label(brand, title, 17, ink, true)
+        .setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    space(body, 20);
+    LinearLayout placeholder = stack(body);
+    placeholder.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    for (int height : new int[] {170, 82, 54, 54, 54}) {
+      View item = new View(this);
+      placeholder.addView(item, MATCH_PARENT, dp(height));
+      round(item, line, 18);
+      space(placeholder, 12);
+    }
+    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      placeholder.setAlpha(.42f);
+      placeholder.animate().alpha(1).setDuration(550).start();
+    }
   }
 
   void connect() {
+    colors(dark);
     locked = false;
     offline = false;
     touch();
-    pageStart();
-    heading(body, "Opening your hotel…");
+    opening("Opening your hotel…");
     run(
         () -> ask("me", token, null, true),
         m -> {
@@ -397,9 +534,7 @@ public final class Home extends Design {
 
   void summary(boolean force) {
     if (force) {
-      pageStart();
-      heading(body, "Updating overview…");
-      button(body, "Sign out", false, this::forget);
+      opening("Updating overview…");
     }
     String path = hotel + "/summary" + query(), session = token;
     run(
@@ -451,73 +586,114 @@ public final class Home extends Design {
     draw();
   }
 
+  String initials() {
+    String[] parts = me.optString("name", "").trim().split("\\s+");
+    if (parts[0].isEmpty()) return "HV";
+    return (parts[0].substring(0, 1)
+            + (parts.length > 1 ? parts[parts.length - 1].substring(0, 1) : ""))
+        .toUpperCase(Locale.ROOT);
+  }
+
+  void properties() {
+    if (offline) {
+      message("Reconnect to switch hotels.");
+      return;
+    }
+    JSONArray list = me.optJSONArray("properties");
+    String[] names = new String[list.length()];
+    for (int i = 0; i < names.length; i++) names[i] = list.optJSONObject(i).optString("name");
+    choose("Select hotel", names, this::selectHotel);
+  }
+
   void shell() {
     pageStart();
-    LinearLayout top = line(body);
-    TextView mark = label(top, "HV", 17, gold, true);
-    pad(mark, 9, 10);
-    round(mark, green, 12);
-    mark.setTypeface(Typeface.SERIF);
-    space(top, 10);
+    boolean detail = !section.isEmpty();
+    LinearLayout bar = box(true);
+    bar.setBackgroundColor(paper);
+    bar.setElevation(dp(2));
+    root.addView(bar, 0, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+    pad(bar, 12, 9);
+    if (detail) {
+      iconButton(bar, Symbol.BACK, accent, "Back to dashboard", () -> open(tab));
+    } else {
+      Artwork logo = icon(bar, Symbol.LOGO, gold, 42);
+      round(logo, green, 14);
+      pad(logo, 6, 6);
+      space(bar, 10);
+    }
+    LinearLayout property = box(true);
+    grow(bar, property);
+    property.setMinimumHeight(dp(48));
     LinearLayout name = box(false);
-    grow(top, name);
-    label(name, "Hotel View", 18, ink, true);
-    label(name, model.optString("name") + "  ⌄", 12, muted, false);
-    tap(
-        name,
-        () -> {
-          if (offline) {
-            message("Reconnect to switch hotels.");
-            return;
-          }
-          JSONArray list = me.optJSONArray("properties");
-          String[] names = new String[list.length()];
-          for (int i = 0; i < names.length; i++) names[i] = list.optJSONObject(i).optString("name");
-          choose("Select hotel", names, this::selectHotel);
-        });
-    String owner = me.optString("name", "Owner");
-    TextView person =
-        label(
-            top,
-            owner.substring(0, Math.min(2, owner.length())).toUpperCase(Locale.ROOT),
-            14,
-            accent,
-            true);
+    grow(property, name);
+    label(name, "Hotel View", 17, ink, true);
+    space(name, 2);
+    TextView selected = label(name, model.optString("name"), 12, muted, false);
+    selected.setSingleLine(true);
+    selected.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    if (me.optJSONArray("properties").length() > 1) {
+      icon(property, Symbol.DOWN, accent, 17);
+      property.setContentDescription("Select hotel, " + model.optString("name"));
+      tap(property, this::properties);
+    }
+    if (!detail) {
+      iconButton(
+          bar,
+          Symbol.SYNC,
+          accent,
+          offline ? "Reconnect" : "Refresh dashboard",
+          () -> {
+            if (offline) connect();
+            else if (!loading) summary(true);
+          });
+    }
+    LinearLayout person = box(true);
     person.setGravity(Gravity.CENTER);
-    person.setMinWidth(dp(46));
-    person.setMinHeight(dp(46));
-    round(person, soft, 27);
+    bar.addView(person, dp(48), dp(48));
+    TextView avatar = label(person, initials(), 14, accent, true);
+    avatar.setGravity(Gravity.CENTER);
+    avatar.setMinWidth(dp(40));
+    avatar.setMinHeight(dp(40));
+    round(avatar, soft, 22);
     person.setContentDescription("Profile and security");
     tap(person, this::profile);
-    space(body, 14);
-    LinearLayout meta = line(body);
-    String range = from.isEmpty() ? "Today" : from.equals(to) ? from : from + " – " + to;
-    TextView time = text(range + "  ▾", 12, accent, true);
-    grow(meta, time);
-    pad(time, 0, 9);
-    tap(time, this::dates);
-    String update =
-        Instant.parse(model.optString("at"))
-            .atZone(ZoneId.of(model.optString("zone")))
-            .format(DateTimeFormatter.ofPattern("HH:mm"));
-    TextView sync =
-        label(
-            meta,
-            (offline ? "Offline · " : "Updated ") + update + "   ↻",
-            12,
-            offline ? warning : muted,
-            true);
-    pad(sync, 3, 9);
-    tap(
-        sync,
-        () -> {
-          section = "";
-          if (offline) connect();
-          else summary(true);
-        });
+    if (!detail) {
+      LinearLayout meta = line(body);
+      LinearLayout picker = box(true);
+      grow(meta, picker);
+      picker.setMinimumHeight(dp(48));
+      icon(picker, Symbol.CALENDAR, accent, 18);
+      space(picker, 7);
+      DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMM yyyy");
+      String range =
+          from.isEmpty()
+              ? "Today"
+              : LocalDate.parse(from).format(fmt)
+                  + (to.equals(from) ? "" : " – " + LocalDate.parse(to).format(fmt));
+      TextView time = text(range, 13, accent, true);
+      grow(picker, time);
+      icon(picker, Symbol.DOWN, accent, 15);
+      picker.setContentDescription("Reporting period, " + range);
+      tap(picker, this::dates);
+      space(meta, 14);
+      String update =
+          Instant.parse(model.optString("at"))
+              .atZone(ZoneId.of(model.optString("zone")))
+              .format(DateTimeFormatter.ofPattern("HH:mm"));
+      View dot = new View(this);
+      meta.addView(dot, dp(7), dp(7));
+      round(dot, offline ? warning : 0xff26a978, 5);
+      space(meta, 6);
+      label(
+          meta,
+          (offline ? "Offline · " : "Updated ") + update,
+          12,
+          offline ? warning : muted,
+          false);
+    }
     if (offline)
       label(body, "Saved snapshot · " + model.optString("to") + " · Read only", 13, warning, true);
-    if (!outlet.isEmpty()) {
+    if (!outlet.isEmpty() && !detail) {
       String place = model.optJSONArray("outlets").optJSONObject(0).optString("name");
       button(
           body,
@@ -534,28 +710,62 @@ public final class Home extends Design {
   void nav() {
     LinearLayout bottom = line(root);
     bottom.setBackgroundColor(paper);
-    pad(bottom, 3, 6);
+    bottom.setElevation(dp(9));
+    pad(bottom, 4, 8);
     int unread = 0;
-    JSONArray a = model.optJSONArray("alerts");
-    for (int i = 0; i < a.length(); i++) if (!a.optJSONObject(i).optBoolean("read")) unread++;
+    JSONArray alerts = model.optJSONArray("alerts");
+    for (int i = 0; i < alerts.length(); i++)
+      if (!alerts.optJSONObject(i).optBoolean("read")) unread++;
     String[] names = {"Today", "Outlets", "Money", "Alerts", "Reports"};
-    String[] symbols = {"⌂", "▥", "₦", "◉", "▤"};
-    for (int i = 0; i < 5; i++) {
-      final int n = i;
+    Symbol[] marks = {Symbol.TODAY, Symbol.STORE, Symbol.WALLET, Symbol.BELL, Symbol.REPORT};
+    for (int i = 0; i < names.length; i++) {
+      int n = i;
+      boolean selected = i == tab && !section.equals("profile");
       LinearLayout item = box(false);
       grow(bottom, item);
-      pad(item, 0, 5);
+      item.setMinimumHeight(dp(56));
       item.setGravity(Gravity.CENTER);
-      if (tab == i) round(item, soft, 15);
-      label(
+      item.setSelected(selected);
+      FrameLayout frame = new FrameLayout(this);
+      item.addView(frame, dp(56), dp(34));
+      Artwork mark = new Artwork(this, marks[i], selected ? gold : muted);
+      frame.addView(mark, new FrameLayout.LayoutParams(dp(52), dp(34), Gravity.CENTER));
+      pad(mark, 0, 6);
+      if (selected) round(mark, green, 20);
+      String description = names[i];
+      if (i == 3 && unread > 0) {
+        TextView badge = text(unread > 99 ? "99+" : String.valueOf(unread), 10, white, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setMinWidth(dp(17));
+        badge.setMinHeight(dp(17));
+        pad(badge, 3, 0);
+        round(badge, 0xffbf4238, 11);
+        frame.addView(
+            badge,
+            new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END | Gravity.TOP));
+        description += ", " + unread + " unread";
+      }
+      space(item, 4);
+      TextView caption = label(item, names[i], 11, selected ? accent : muted, selected);
+      caption.setGravity(Gravity.CENTER);
+      caption.setSingleLine();
+      caption.setAutoSizeTextTypeUniformWithConfiguration(
+          9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+      item.setContentDescription(description);
+      tap(
           item,
-          symbols[i] + (i == 3 && unread > 0 ? " " + unread : ""),
-          18,
-          i == 3 && unread > 0 ? warning : tab == i ? accent : muted,
-          true);
-      space(item, 3);
-      label(item, names[i], 11, tab == i ? accent : muted, tab == i);
-      tap(item, () -> open(n));
+          () -> {
+            if (tab == n && section.isEmpty()) {
+              scroll.smoothScrollTo(0, 0);
+              return;
+            }
+            open(n);
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+              body.setAlpha(.65f);
+              body.setTranslationY(dp(6));
+              body.animate().translationY(0).alpha(1f).setDuration(155).start();
+            }
+          });
     }
   }
 
@@ -676,13 +886,23 @@ public final class Home extends Design {
     grow(p, v);
     round(v, paper, 15);
     pad(v, 12, 14);
-    label(v, title, 12, muted, true);
+    LinearLayout head = line(v);
+    boolean paid = key.equals("collections");
+    Artwork mark = icon(head, paid ? Symbol.IN : Symbol.OUT, paid ? accent : warning, 25);
+    pad(mark, 4, 4);
+    round(mark, paid ? soft : dark ? 0xff493021 : 0xffffecdc, 9);
+    space(head, 6);
+    grow(head, text(title, 12, muted, true));
     space(v, 6);
     TextView figure = label(v, value, 19, ink, true);
     figure.setSingleLine();
     figure.setAutoSizeTextTypeUniformWithConfiguration(11, 19, 1, 2);
     figure.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, dp(29)));
     tap(v, () -> list(key));
+  }
+
+  String completed(int count) {
+    return count + (count == 1 ? " completed order" : " completed orders");
   }
 
   void overview() {
@@ -696,23 +916,28 @@ public final class Home extends Design {
     pad(hero, 18, 15);
     LinearLayout t = line(hero);
     grow(t, text("Completed sales", 14, white, true));
-    TextView reveal = label(t, hide ? "Show" : "Hide", 12, gold, true);
-    pad(reveal, 7, 8);
-    tap(
-        reveal,
+    iconButton(
+        t,
+        hide ? Symbol.HIDDEN : Symbol.EYE,
+        gold,
+        hide ? "Show amounts" : "Hide amounts",
         () -> {
           hide = !hide;
           data.pref.edit().putBoolean("hide", hide).apply();
           draw();
         });
     TextView total = label(hero, amount("sales"), 32, white, true);
+    total.setSingleLine();
+    total.setAutoSizeTextTypeUniformWithConfiguration(
+        15, 34, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    total.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, dp(44)));
     tap(total, () -> list("sales"));
     long before = model.optLong("previous");
     space(hero, 5);
     label(
         hero,
         before == 0 || hide
-            ? model.optInt("count") + " completed orders"
+            ? completed(model.optInt("count"))
             : String.format(
                 Locale.US,
                 "%+.1f%%   vs previous period",
@@ -729,8 +954,9 @@ public final class Home extends Design {
           hero,
           "Cumulative sales   ·   "
               + a.optJSONObject(0).optString("bucket")
-              + "  –  "
-              + a.optJSONObject(a.length() - 1).optString("bucket")
+              + (a.length() == 1
+                  ? ""
+                  : "  –  " + a.optJSONObject(a.length() - 1).optString("bucket"))
               + (model.optString("from").equals(model.optString("to")) ? " h" : ""),
           11,
           white,
@@ -743,7 +969,7 @@ public final class Home extends Design {
     tile(pair, "Unpaid now", amount("outstanding"), "outstanding");
     heading(body, "Needs attention");
     alerts(true);
-    button(body, "Executive briefing   →", false, this::briefing);
+    action(body, "Executive briefing", Symbol.REPORT, false, this::briefing);
     heading(body, "At a glance");
     row(
         body,
@@ -759,7 +985,7 @@ public final class Home extends Design {
     epoch++;
     section = "briefing";
     shell();
-    button(body, "‹   Back to overview", false, () -> open(0));
+
     heading(body, "Executive briefing");
     label(body, "Calculated from the selected period and current balances.", 13, muted, false);
     long sales = model.optLong("sales"), previous = model.optLong("previous");
@@ -775,7 +1001,7 @@ public final class Home extends Design {
     row(
         body,
         "Average completed bill",
-        count + " completed orders",
+        completed(count),
         count == 0 ? "—" : money(Math.round((double) sales / count)),
         () -> list("sales"));
     JSONArray outlets = model.optJSONArray("outlets");
@@ -877,14 +1103,12 @@ public final class Home extends Design {
       LinearLayout card = card(body);
       LinearLayout header = line(card);
       grow(header, text(o.optString("name"), 16, ink, true));
-      label(
+      boolean enabled = o.optString("status").equals("active") && o.optBoolean("open");
+      chip(
           header,
-          !o.optString("status").equals("active")
-              ? "Inactive"
-              : o.optBoolean("open") ? "● Open" : "Paused",
-          12,
-          o.optBoolean("open") ? accent : warning,
-          true);
+          !o.optString("status").equals("active") ? "Inactive" : enabled ? "Open" : "Paused",
+          enabled ? accent : warning,
+          enabled ? soft : dark ? 0xff493021 : 0xffffecdc);
       space(card, 8);
       label(
           card,
@@ -932,7 +1156,7 @@ public final class Home extends Design {
     row(
         body,
         "Completed sales",
-        model.optString("count") + " completed orders",
+        completed(model.optInt("count")),
         amount("sales"),
         () -> list("sales"));
     row(
@@ -1071,7 +1295,7 @@ public final class Home extends Design {
         () -> ask(path, token, null, true),
         result -> {
           shell();
-          button(body, "‹   Back to dashboard", false, () -> open(tab));
+
           heading(body, title(k));
           if (k.equals("rooms"))
             label(
@@ -1176,7 +1400,7 @@ public final class Home extends Design {
         field(
             panel, "Fresh authenticator code", TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
     AlertDialog d =
-        new AlertDialog.Builder(this)
+        dialogBuilder()
             .setTitle("Confirm " + label)
             .setView(panel)
             .setNegativeButton("Cancel", null)
@@ -1330,7 +1554,7 @@ public final class Home extends Design {
                         "Authenticator code",
                         TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
                 AlertDialog d =
-                    new AlertDialog.Builder(this)
+                    dialogBuilder()
                         .setTitle("Schedule " + periods[j] + " report")
                         .setView(panel)
                         .setNegativeButton("Cancel", null)
@@ -1389,7 +1613,7 @@ public final class Home extends Design {
   }
 
   void saveFile() {
-    new AlertDialog.Builder(this)
+    dialogBuilder()
         .setTitle("Export a private report?")
         .setMessage(
             "The exported copy will be outside Hotel View’s secure storage. Choose a private"
@@ -1420,17 +1644,24 @@ public final class Home extends Design {
     export = null;
   }
 
-  void toggle(String label, String key, boolean fallback) {
+  void toggle(LinearLayout panel, String label, String key, boolean fallback) {
     Switch v = new Switch(this);
     v.setText(label);
     v.setTextColor(ink);
     v.setTextSize(15);
+    v.setThumbTintList(android.content.res.ColorStateList.valueOf(white));
+    v.setTrackTintList(
+        new android.content.res.ColorStateList(
+            new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
+            new int[] {green, muted}));
+    v.setSwitchPadding(dp(12));
     v.setChecked(data.pref.getBoolean(key, fallback));
     pad(v, 3, 15);
-    body.addView(v, MATCH_PARENT, WRAP_CONTENT);
+    panel.addView(v, MATCH_PARENT, WRAP_CONTENT);
     v.setOnCheckedChangeListener(
         (button, on) -> {
           data.pref.edit().putBoolean(key, on).apply();
+          if (key.equals("hide")) hide = on;
           if (key.equals("dark")) {
             dark = on;
             colors(on);
@@ -1445,7 +1676,15 @@ public final class Home extends Design {
             if (on && Build.VERSION.SDK_INT >= 33)
               requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 2);
             Watch.schedule(this, on);
-            workers.execute(() -> ((OwnerApp) getApplication()).register(data));
+            profile();
+            workers.execute(
+                () -> {
+                  ((OwnerApp) getApplication()).register(data);
+                  runOnUiThread(
+                      () -> {
+                        if (!locked && section.equals("profile") && !isDestroyed()) profile();
+                      });
+                });
           }
         });
   }
@@ -1467,34 +1706,120 @@ public final class Home extends Design {
     loading = false;
     section = "profile";
     shell();
-    heading(body, me.optString("name"));
-    label(body, "Hotel owner · Hotel View 1.0.0", 13, muted, false);
-    toggle("Dark appearance", "dark", false);
-    toggle("Device notifications", "notify", false);
-    toggle("Only critical notifications", "critical", false);
-    toggle("Quiet hours · 10 pm to 7 am", "quiet", true);
-    if (data.pref.getBoolean("notify", false))
+    space(body, 10);
+    LinearLayout hero = card(body);
+    LinearLayout who = line(hero);
+    TextView initials = label(who, initials(), 19, gold, true);
+    initials.setGravity(Gravity.CENTER);
+    initials.setLayoutParams(new LinearLayout.LayoutParams(dp(54), dp(54)));
+    round(initials, green, 27);
+    space(who, 13);
+    LinearLayout names = box(false);
+    grow(who, names);
+    label(names, me.optString("name"), 18, ink, true);
+    space(names, 4);
+    label(names, "Hotel owner", 13, muted, false);
+    heading(body, "Sign-in & security");
+    LinearLayout panel = card(body);
+    LinearLayout status = line(panel);
+    icon(status, Symbol.FINGER, accent, 24);
+    space(status, 10);
+    grow(status, text("Biometric sign-in", 15, ink, true));
+    boolean available = access.supported();
+    boolean enrolled = access.enabled();
+    chip(status, enrolled && available ? "On" : "Off", accent, soft);
+    space(panel, 9);
+    if (!access.secure() || !data.pref.contains("session")) {
       label(
-          body,
-          data.pref.getBoolean("direct", false)
-              ? "Firebase connected"
-              : "Android periodic checks · Firebase pending",
+          panel,
+          "Set a device lock and sign in again to use quick access on this phone.",
+          13,
+          muted,
+          false);
+    } else if (available) {
+      label(
+          panel,
+          "Use your fingerprint or supported face unlock until your hotel session expires. You can"
+              + " always use your device lock.",
+          13,
+          muted,
+          false);
+      if (!enrolled) button(panel, "Enable biometrics", true, () -> enroll(false));
+    } else {
+      label(
+          panel,
+          "Add a fingerprint or a strong face unlock in Android settings. If your phone does not"
+              + " support either, use its device lock.",
+          13,
+          muted,
+          false);
+    }
+    if (!available || !access.secure()) {
+      button(
+          panel,
+          "Open security settings",
+          false,
+          () -> {
+            try {
+              startActivity(new Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+              message("Open Security in your phone settings.");
+            }
+          });
+    }
+    if (enrolled)
+      button(
+          panel,
+          "Turn off biometric sign-in",
+          false,
+          () -> {
+            access.clear();
+            profile();
+          });
+    action(panel, "Lock now", Symbol.LOCK, false, this::lock);
+    heading(body, "Preferences");
+    LinearLayout options = card(body);
+    toggle(options, "Dark appearance", "dark", false);
+    toggle(options, "Hide amounts", "hide", false);
+    heading(body, "Notifications");
+    LinearLayout prefs = card(body);
+    toggle(prefs, "Device notifications", "notify", false);
+    if (data.pref.getBoolean("notify", false)) {
+      label(
+          prefs,
+          !getSystemService(NotificationManager.class).areNotificationsEnabled()
+              ? "Notifications blocked by Android"
+              : data.pref.getBoolean("direct", false)
+                  ? "Firebase connected"
+                  : "Periodic checks · Firebase pending",
           13,
           accent,
           true);
-    label(
+      toggle(prefs, "Only critical notifications", "critical", false);
+      toggle(prefs, "Quiet hours · 10 pm to 7 am", "quiet", true);
+    }
+    label(prefs, "Financial details stay off the lock screen.", 13, muted, false);
+    space(body, 12);
+    button(
         body,
-        "Background checks use the active session and Android scheduling. Financial details stay"
-            + " off the lock screen.",
-        13,
-        muted,
-        false);
-    button(body, "Lock now", false, this::lock);
-    button(body, "Sign out and clear saved data", true, this::forget);
+        "Sign out and clear saved data",
+        false,
+        () -> {
+          current =
+              dialogBuilder()
+                  .setTitle("Sign out of Hotel View?")
+                  .setMessage("Saved reports and quick sign-in will be removed from this phone.")
+                  .setNegativeButton("Cancel", null)
+                  .setPositiveButton("Sign out", (d, i) -> forget())
+                  .show();
+        });
+    space(body, 20);
+    label(body, "Hotel View  ·  1.1.0", 12, muted, false).setGravity(Gravity.CENTER);
   }
 
   public void onBackPressed() {
-    if (!locked && model != null && (!section.isEmpty() || tab != 0)) open(0);
+    if (!locked && model != null && !section.isEmpty()) open(tab);
+    else if (!locked && model != null && tab != 0) open(0);
     else super.onBackPressed();
   }
 }

@@ -51,6 +51,7 @@ export const adminPages = {
   'software/releases': 'Release Management',
   'software/updates': 'Software Updates',
   'software/mobile': 'Mobile Updates',
+  'software/hotel-view': 'Hotel View',
   'reports/library': 'Report Library',
   'reports/schedules': 'Report Schedules',
   'reports/recipients': 'Report Recipients',
@@ -90,7 +91,6 @@ export const adminPages = {
   'payments/room-charges': 'Room Charges & PMS',
   'access/timeouts': 'Session & Link Timeouts',
   'access/mobile': 'Staff Mobile',
-  'access/hotel-view': 'Hotel View',
   'access/terminals': 'POS Terminals',
   'access/staff-mcp': 'Staff Operations MCP',
   'access/groups': 'Staff Access Groups',
@@ -210,7 +210,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'payments/room-charges': MapPin,
   'access/timeouts': Clock3,
   'access/mobile': Smartphone,
-  'access/hotel-view': Smartphone,
+  'software/hotel-view': Smartphone,
   'software/updates': Download,
   'software/mobile': Smartphone,
   'software/releases': PackageCheck,
@@ -250,7 +250,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/firs': 'tax invoices e-invoicing',
   'payments/room-charges': 'reservation opera pms',
   'access/mobile': 'devices phones tablets android ios sessions revoke push mobile',
-  'access/hotel-view': 'owner executive reporting android download devices alert rules approvals',
+  'software/hotel-view': 'owner executive reporting android download devices alert rules approvals',
   'access/timeouts':
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':

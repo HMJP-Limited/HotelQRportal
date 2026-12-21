@@ -44,3 +44,12 @@
   width: 100%;
   min-height: 44px;
 }
+.hv-device > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.hv-device input[type='file'] {
+  display: block;
+  max-width: 100%;
+}

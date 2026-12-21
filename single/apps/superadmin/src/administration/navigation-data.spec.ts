@@ -39,3 +39,11 @@ it('links server resources to Software & Devices and disk cleanup searches',()=>
  expect(found).toHaveLength(1);
  expect(matchesNavigation(found[0]!, 'disk cleanup')).toBe(true);
 });
+
+it('lists Hotel View only under Software & Devices', () => {
+  const groups = navigationGroups.filter((group) =>
+    group.items.some((item) => item.label === 'Hotel View'),
+  );
+  expect(groups.map((group) => group.id)).toEqual(['software']);
+  expect(groups[0]?.items.some((item) => item.section === 'software/hotel-view')).toBe(true);
+});

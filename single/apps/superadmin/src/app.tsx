@@ -1,4 +1,3 @@
-import { HotelView } from './administration/hotel-view.js';
 import { ResourceAlert } from './administration/resources.js';
 import { Software } from './administration/software.js';
 import { PosDays } from './administration/pos-days.js';
@@ -950,9 +949,6 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             )}
-            {section === 'access/hotel-view' && propertyId && (
-              <HotelView key={propertyId} propertyId={propertyId} navigate={navigate} />
-            )}
             {section === 'access/mobile' && (
               <MobileSessions key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}
@@ -1107,6 +1103,14 @@ function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) 
 
 function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path === 'access/hotel-view') {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/software/hotel-view' + window.location.search + window.location.hash,
+    );
+    return 'software/hotel-view';
+  }
   if (path === 'reports/channels') {
     window.history.replaceState({}, '', '/notifications/email');
     return 'notifications/email';

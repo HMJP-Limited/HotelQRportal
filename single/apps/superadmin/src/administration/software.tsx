@@ -1,3 +1,4 @@
+import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
 import { Resources } from './resources.js';
 import { BackupSettings } from './backup-settings.js';
@@ -120,6 +121,7 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
 const tabs = [
   'software/updates',
   'software/mobile',
+  'software/hotel-view',
   'software/releases',
   'software/policy',
   'software/history',
@@ -245,7 +247,30 @@ function PolicyEditor({
     </form>
   );
 }
+function SoftwareTabs({ page, navigate }: { page: OwnerSection; navigate: AccessNavigation }) {
+  return (
+    <div className="sw-tabs">
+      {tabs.map((t) => (
+        <button key={t} aria-current={page === t ? 'page' : undefined} onClick={() => navigate(t)}>
+          {adminPages[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
 export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
+  if (props.page === 'software/hotel-view')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Hotel View"
+        description="Manage the owner app, registered devices and executive alerts."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <HotelView key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
   if (props.page === 'software/resources')
     return <Resources key={props.propertyId} propertyId={props.propertyId} />;
   if (props.page === 'software/backups')
@@ -337,17 +362,7 @@ function SoftwarePanel({
       }
       className="sw-page"
     >
-      <div className="sw-tabs">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            aria-current={page === t ? 'page' : undefined}
-            onClick={() => navigate(t)}
-          >
-            {adminPages[t]}
-          </button>
-        ))}
-      </div>
+      <SoftwareTabs page={page} navigate={navigate} />
       {mobile ? (
         <MobileUpdates key={propertyId} propertyId={propertyId} navigate={navigate} />
       ) : q.isPending ? (

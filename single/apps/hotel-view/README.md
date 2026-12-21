@@ -1,15 +1,21 @@
-# Hotel View 1.0 for Android
+# Hotel View 1.1 for Android
 
 Hotel View is a standalone Java Android app with its own package, signing identity, installation registry, authentication token and encrypted storage. It shares HotelQR reporting data and owner identity. It does not require the staff app. Use Android 11 or newer.
 
 ## Owner setup
 
-1. In QR Admin open **Access & Audit → Hotel View**. Select your property, review exception thresholds, report access and executive actions. Download the APK.
+1. In QR Admin open [Software & Devices → Hotel View](https://qr-admin.ternopildew.ltd.ng/software/hotel-view). Select your property, review exception thresholds, report access and executive actions. Download the APK.
 2. Install on a trusted device. Use your hotel owner email, password and authenticator. An account with only an outlet assignment cannot sign in. The app follows the existing maximum and idle session limits. It locks when backgrounded and after about two minutes of inactivity.
-3. Tap the property name to change hotels, the date to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Use **Hide** to conceal monetary labels on the dashboard.
+3. Tap the property name to change hotels, the date to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Tap the eye beside completed sales to conceal amounts on the dashboard.
 4. Under **Money → Pending decisions** review expenses and manager requests. Review outlet controls from an outlet and staff access from the team directory. Executive changes require an authenticator code and a reason. Only eligible records can be changed. QR Admin can turn off executive actions.
 5. Use **Reports** to create a report, set up daily, weekly or monthly in-app summaries, or save completed PDF, Excel and CSV files. The existing report worker processes jobs asynchronously. Reopen the list to check progress. A file saved through the Android document picker is outside app control.
 6. To revoke a device, open **My Hotel View installations** in QR Admin and block the installation. Reinstallation generates a different ID. Use account security to revoke user access if credentials may have been exposed.
+
+## Biometric sign-in
+
+On a phone with a secure screen lock and a strong fingerprint or face credential, select **Enable biometric sign-in on this phone** during sign-in or tap your initials → **Sign-in & security → Enable biometrics**. Confirm with Android. All qualifying biometrics enrolled on the phone can unlock the app, so use a personal device. After upgrading from 1.0, use **Use device lock** once to reach your profile.
+
+Tap **Lock now**, then **Sign in with biometrics** to test. **Use device lock** accepts the Android PIN, pattern or password as a fallback. A change in biometric enrollment can require setup again. To disable quick biometric sign-in, use **Turn off biometric sign-in** in the profile. To remove the saved session, sign out. The server still enforces owner access, revocation and session limits. Expiry requires full sign-in. Executive changes still require a fresh code.
 
 ## Reporting conventions
 
@@ -27,6 +33,6 @@ A secure screen lock enables saved sign-in, a 24-hour offline copy of the latest
 
 Use JDK 17, Gradle 8.11.1, Android command-line tools (aapt2, zipalign and apksigner), Python 3, and the Android 35 platform jar. Supply ANDROID_JAR, R8 (D8 jar), HV_KEY (dedicated keystore path) and HV_PASSWORD through the build environment. RES_JAR optionally points to a platform resource jar compatible with the installed aapt2. Run `./build.sh`. Publish the verified APK and SHA-256 file together in QR Admin's static downloads directory. Keep the same signing key for upgrades. The pilot key must be backed up privately. No credentials or Firebase project file belong in source control.
 
-For the isolated Android 15 test run `QA=yes OUT=build/qa ./build.sh`. The QA package uses loopback port 56277. Supply HV_QA_USER as a temporary JSON object containing the fixture email, password and current code. Run `./test.sh` against a disposable local hotel with one MFA owner, completed sales of 1,100,000 minor units and 100,000 minor units of service charge today. The test checks sign-in, totals, the briefing, five tabs, detail lists and sign-out. It refuses production URLs. Run API and QR Admin Vitest suites in their respective workspaces.
+For the isolated Android 15 test run `QA=yes OUT=build/qa ./build.sh`. The QA package uses loopback port 56277. Supply HV_QA_USER as a temporary JSON object containing the fixture email, password and current code. Run `./test.sh` against a disposable local hotel with one MFA owner, completed sales of 1,100,000 minor units and 100,000 minor units of service charge today. Tests cover sign-in controls, simulated biometric availability and fallback, totals, the briefing, five tabs, detail lists, dark mode, locking and sign-out. It refuses production URLs. Run API and QR Admin Vitest suites in their respective workspaces.
 
 For rollout, back up the database, apply both Hotel View migrations, publish the API and QR Admin together and verify the download hash. A rollback can restore the previous API and frontend images while retaining the additive tables. Check actual biometric unlock, offline recovery, notification delivery and exports on a managed Android phone before a wider release.
