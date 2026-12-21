@@ -18,7 +18,6 @@ enum Symbol {
   NEXT("M9 6L15 12L9 18"),
   BACK("M20 12H4M11 5L4 12L11 19"),
   CALENDAR("M4 5H20V21H4ZM8 3V7M16 3V7M4 10H20M8 14H10M14 14H16M8 17H10"),
-  SYNC("M20 4V10H14M4 20V14H10M20 10A8 8 0 0 0 5 8M4 14A8 8 0 0 0 19 16"),
   LOCK("M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17"),
   EMAIL("M3 5H21V19H3ZM3 6L12 13L21 6"),
   SHIELD("M12 2L20 5V11Q20 18 12 22Q4 18 4 11V5ZM8.5 11.5L11 14L16 9"),
@@ -29,7 +28,10 @@ enum Symbol {
           + " 20M9 21C12 18 12 15 12 12M13 19L15 22"),
   IN("M5 5L19 19M8 19H19V8"),
   OUT("M5 19L19 5M8 5H19V16"),
-  LOGO("M4 19V5M4 12H11M11 5V19M11 5L16 19L21 5");
+  LOGO(
+      "M12 0L12.8 2.1L15 3L12.8 3.9L12 6L11.2 3.9L9 3L11.2 2.1ZM1 15.5V11.2L5.9 8.5V11.5L3.6"
+          + " 12.8V14.2L5.9 15.6V18.4ZM23 15.5V11.2L18.1 8.5V11.5L20.4 12.8V14.2L18.1"
+          + " 15.6V18.4ZM0.7 17.2L12 21.9L23.3 17.2L12 24Z");
   final Path path;
 
   Symbol(String commands) {
@@ -38,6 +40,9 @@ enum Symbol {
 }
 
 final class Artwork extends View {
+  private static final Path TOWER =
+      PathParser.createPathFromPathData(
+          "M7.5 17.3V7.3L10.7 5.6V16L12 17L13.3 16V5.6L16.5 7.3V17.3L12 20Z");
   private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Symbol symbol;
 
@@ -45,8 +50,8 @@ final class Artwork extends View {
     super(context);
     this.symbol = symbol;
     pen.setColor(color);
-    pen.setStrokeWidth(symbol == Symbol.LOGO ? 1.65f : 1.8f);
-    pen.setStyle(Paint.Style.STROKE);
+    pen.setStrokeWidth(1.8f);
+    pen.setStyle(symbol == Symbol.LOGO ? Paint.Style.FILL : Paint.Style.STROKE);
     pen.setStrokeJoin(Paint.Join.ROUND);
     pen.setStrokeCap(Paint.Cap.ROUND);
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -61,6 +66,12 @@ final class Artwork extends View {
     c.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
     c.scale(size / 24, size / 24);
     c.drawPath(symbol.path, pen);
+    if (symbol == Symbol.LOGO) {
+      int color = pen.getColor();
+      pen.setColor(0xfffffaea);
+      c.drawPath(TOWER, pen);
+      pen.setColor(color);
+    }
   }
 
   // An architectural elevation anchored to the right edge of the login banner.

@@ -61,7 +61,7 @@ public class Watch extends JobService {
     m.notify(
         42,
         new Notification.Builder(c, "owner")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.mark)
             .setContentTitle("Hotel View")
             .setContentText("New items need your attention. Unlock to review.")
             .setVisibility(Notification.VISIBILITY_PRIVATE)

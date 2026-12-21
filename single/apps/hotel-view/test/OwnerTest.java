@@ -77,6 +77,13 @@ public class OwnerTest {
     assertNotNull(home.model);
     assertEquals(1100000, home.model.getLong("sales"));
     assertEquals(100000, home.model.getLong("service"));
+    View dashboard = home.body;
+    home.summary(false);
+    waitForScreen();
+    assertSame(dashboard, home.body);
+    assertFalse(
+        views.stream().anyMatch(v -> "Refresh dashboard".equals(v.getContentDescription())));
+    assertFalse(LiveUpdates.sameDashboard(home.model, new JSONObject().put("sales", 0)));
     home.briefing();
     waitForScreen();
     assertTrue(
@@ -158,5 +165,75 @@ public class OwnerTest {
     home.forget();
     assertFalse(home.access.enabled());
     assertFalse(home.data.pref.contains("session"));
+  }
+
+  @Test
+  public void authenticatorRoundTrip() throws Exception {
+    var activity = Robolectric.buildActivity(Home.class).setup();
+    home = activity.get();
+    waitForScreen();
+    text("Continue with your account.");
+    home.signInPassword.setText("fixture");
+    home.verification.setText("000000");
+    control("Show password").performClick();
+    activity.pause().stop().restart().start().resume();
+    assertEquals("fixture", home.signInPassword.getText().toString());
+    assertNotNull(home.signInPassword.getTransformationMethod());
+    assertEquals(0, home.verification.length());
+    activity.pause().stop();
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(61, java.util.concurrent.TimeUnit.SECONDS);
+    assertEquals(0, home.signInPassword.length());
+  }
+
+  @Test
+  public void readRecoveryAndReportPolling() throws Exception {
+    home = Robolectric.buildActivity(Home.class).setup().get();
+    home.token = "local";
+    home.locked = false;
+    home.updates.start();
+    int[] calls = {0};
+    Runnable task = () -> calls[0]++;
+    var loop = Shadows.shadowOf(Looper.getMainLooper());
+    assertFalse(LiveUpdates.temporary(new Data.Failure(401, "Expired")));
+    assertFalse(LiveUpdates.temporary(new Data.Failure(403, "Blocked")));
+    assertTrue(LiveUpdates.temporary(new Data.Failure(503, "Unavailable")));
+    assertEquals(60000, LiveUpdates.delay(10, false));
+    assertEquals(60000, LiveUpdates.delay(0, true));
+    home.updates.lost(task, new java.net.SocketTimeoutException());
+    loop.idleFor(5, java.util.concurrent.TimeUnit.SECONDS);
+    assertEquals(1, calls[0]);
+    home.updates.online();
+    JSONObject result = new JSONObject("{rows:[{note:'Today · queued'}]}");
+    assertTrue(home.updates.reports(result, task));
+    loop.idleFor(9, java.util.concurrent.TimeUnit.SECONDS);
+    assertEquals(2, calls[0]);
+    home.updates.online();
+    assertFalse(home.updates.reports(result, task));
+    home.updates.online();
+    assertTrue(home.updates.reports(new JSONObject("{rows:[{note:'Today · ready'}]}"), task));
+    assertFalse(home.updates.pending());
+    home.updates.lost(task, new java.io.IOException());
+    home.lock();
+    loop.idleFor(65, java.util.concurrent.TimeUnit.SECONDS);
+    assertEquals(2, calls[0]);
+  }
+
+  @Test
+  public void writeFailureIsNeverReplayed() throws Exception {
+    home = Robolectric.buildActivity(Home.class).setup().get();
+    home.locked = false;
+    home.token = "local";
+    int[] calls = {0};
+    home.run(
+        () -> {
+          calls[0]++;
+          throw new java.net.SocketTimeoutException();
+        },
+        v -> fail(),
+        new TextView(home));
+    waitForScreen();
+    assertFalse(home.updates.pending());
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(65, java.util.concurrent.TimeUnit.SECONDS);
+    assertEquals(1, calls[0]);
   }
 }

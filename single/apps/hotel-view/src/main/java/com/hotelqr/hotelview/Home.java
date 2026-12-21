@@ -25,6 +25,25 @@ public final class Home extends Design {
   final QuickAccess access = new QuickAccess(this);
 
   final Handler timer = new Handler(Looper.getMainLooper());
+  final LiveUpdates updates = new LiveUpdates(this, timer);
+  final int[] positions = new int[5];
+  TextView observation;
+  EditText signInPassword, verification;
+  long clearAt;
+  final Runnable clearForm =
+      () -> {
+        if (this.locked && signInPassword != null) {
+          signInPassword.setText("");
+          verification.setText("");
+        }
+      };
+  View signal;
+  String displayedFrom = "", displayedTo = "", displayedOutlet = "";
+
+  boolean idle() {
+    return SystemClock.elapsedRealtime() - lastTouch > 120000;
+  }
+
   final ExecutorService workers = Executors.newFixedThreadPool(3);
   JSONObject me, model;
   String token = "",
@@ -46,11 +65,15 @@ public final class Home extends Design {
       new Runnable() {
         public void run() {
           if (!active || locked || token.isEmpty()) return;
-          if (SystemClock.elapsedRealtime() - lastTouch > 120000) {
+          if (idle()) {
             lock();
             return;
           }
-          if (!loading && section.isEmpty() && tab != 4) summary(false);
+          if (!loading
+              && !updates.pending()
+              && model != null
+              && section.isEmpty()
+              && (current == null || !current.isShowing())) summary(false);
           timer.postDelayed(this, 30000);
         }
       };
@@ -82,18 +105,22 @@ public final class Home extends Design {
     super.onNewIntent(i);
     if (i.getBooleanExtra("alerts", false)) {
       tab = 3;
-      if (!locked) open(3);
+      if (!locked && model != null) open(3);
     }
   }
 
   protected void onResume() {
     super.onResume();
     active = true;
+    timer.removeCallbacks(clearForm);
+    if (clearAt > 0 && SystemClock.elapsedRealtime() >= clearAt) clearForm.run();
+    clearAt = 0;
     touch();
     if (!locked) startUpdates();
   }
 
   void startUpdates() {
+    updates.start();
     timer.removeCallbacks(refresh);
     timer.postDelayed(refresh, 30000);
   }
@@ -101,11 +128,21 @@ public final class Home extends Design {
   protected void onStop() {
     super.onStop();
     active = false;
+    updates.stop();
     timer.removeCallbacks(refresh);
-    if (!locked || loading || !data.pref.contains("session")) lock();
+    if (!locked || loading) lock();
+    else if (signInPassword != null) {
+      // Leave time to copy a code from an authenticator. Never persist either field.
+      verification.setText("");
+      if (signInPassword.getTransformationMethod() == null)
+        togglePassword((LinearLayout) signInPassword.getParent(), signInPassword);
+      clearAt = SystemClock.elapsedRealtime() + 60000;
+      timer.postDelayed(clearForm, 60000);
+    }
   }
 
   protected void onDestroy() {
+    updates.stop();
     timer.removeCallbacksAndMessages(null);
     access.cancel();
     workers.shutdownNow();
@@ -122,6 +159,9 @@ public final class Home extends Design {
   }
 
   void lock() {
+    updates.stop();
+    timer.removeCallbacks(refresh);
+    Arrays.fill(positions, 0);
     access.cancel();
     epoch++;
     locked = true;
@@ -155,6 +195,9 @@ public final class Home extends Design {
   }
 
   void pageStart() {
+    timer.removeCallbacks(clearForm);
+    signInPassword = verification = null;
+    signal = observation = null;
     root.removeAllViews();
     root.setBackgroundColor(bg);
     scroll = new ScrollView(this);
@@ -230,7 +273,7 @@ public final class Home extends Design {
           });
       return;
     }
-    label(sheet, "Continue with your QR Admin account.", 14, muted, false);
+    label(sheet, "Continue with your account.", 14, muted, false);
     EditText email =
         entry(
             sheet,
@@ -255,6 +298,12 @@ public final class Home extends Design {
             Symbol.SHIELD,
             TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD,
             false);
+    signInPassword = password;
+    verification = code;
+    email.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+    email.setNextFocusForwardId(password.getId());
+    password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+    password.setNextFocusForwardId(code.getId());
     code.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
     TextView recovery = label(sheet, "Use a recovery code", 13, accent, true);
     recovery.setGravity(Gravity.CENTER_VERTICAL);
@@ -410,23 +459,35 @@ public final class Home extends Design {
     locked = false;
     offline = false;
     touch();
+    startUpdates();
+    hotel = "";
     opening("Opening your hotel…");
-    run(
-        () -> ask("me", token, null, true),
+    read(
+        "me",
+        true,
         m -> {
           me = m;
           JSONArray list = m.optJSONArray("properties");
+          if (list == null || list.length() == 0) {
+            forget();
+            message("No hotels are available for this account.");
+            return;
+          }
           String old = data.read("hotel");
           int n = 0;
           for (int i = 0; i < list.length(); i++)
             if (list.optJSONObject(i).optString("id").equals(old)) n = i;
-          selectHotel(n);
-          startUpdates();
+          if (offline && model != null && list.optJSONObject(n).optString("id").equals(hotel)) {
+            summary(false);
+          } else selectHotel(n);
         },
-        null);
+        this::dashboardUnavailable);
   }
 
   void selectHotel(int index) {
+    if (!hotel.isEmpty()) opening("Opening your hotel…");
+    Arrays.fill(positions, 0);
+    displayedFrom = displayedTo = displayedOutlet = "";
     epoch++;
     loading = false;
     model = null;
@@ -442,6 +503,30 @@ public final class Home extends Design {
   }
 
   void run(Callable<JSONObject> job, Consumer<JSONObject> done, TextView status) {
+    updates.clear();
+    request(job, done, status, null);
+  }
+
+  void read(String path, boolean userAction, Consumer<JSONObject> done, Runnable unavailable) {
+    String session = token;
+    request(
+        () -> ask(path, session, null, userAction),
+        result -> {
+          updates.online();
+          done.accept(result);
+        },
+        null,
+        e -> {
+          unavailable.run();
+          updates.lost(() -> read(path, false, done, unavailable), e);
+        });
+  }
+
+  void request(
+      Callable<JSONObject> job,
+      Consumer<JSONObject> done,
+      TextView status,
+      Consumer<Exception> recover) {
     int current = ++epoch;
     loading = true;
     workers.execute(
@@ -450,31 +535,37 @@ public final class Home extends Design {
             JSONObject result = job.call();
             runOnUiThread(
                 () -> {
-                  if (epoch != current || isFinishing()) return;
+                  if (epoch != current || isFinishing() || isDestroyed()) return;
                   loading = false;
                   done.accept(result);
                 });
           } catch (Exception err) {
             runOnUiThread(
                 () -> {
-                  if (epoch != current || isFinishing()) return;
+                  if (epoch != current || isFinishing() || isDestroyed()) return;
                   loading = false;
                   String msg =
                       err instanceof Data.Failure
                           ? err.getMessage()
-                          : "Connection unavailable. Check the network and retry.";
+                          : "Couldn’t confirm the request. Check your connection.";
+                  if (recover != null && LiveUpdates.temporary(err)) {
+                    recover.accept(err);
+                    return;
+                  }
+                  updates.clear();
                   if (status != null) {
                     status.setText(msg);
                     return;
                   }
                   if (err instanceof Data.Failure) {
                     int code = ((Data.Failure) err).status;
-                    if (code == 401 && !msg.toLowerCase().contains("code")) {
+                    if (code == 401 && (recover != null || !msg.toLowerCase().contains("code"))) {
                       message("Please sign in again.");
                       forget();
                       return;
                     }
                     if (code == 403) {
+                      offline = false;
                       model = null;
                       data.pref
                           .edit()
@@ -485,23 +576,22 @@ public final class Home extends Design {
                           .apply();
                     }
                   }
-                  if (model == null
-                      || err instanceof Data.Failure && ((Data.Failure) err).status == 403) {
+                  if (model == null) {
                     pageStart();
                     heading(body, "Hotel View");
                     label(body, msg, 15, warning, true);
-                    button(body, "Retry", true, this::connect);
-                    if (unlocked
-                        && !(err instanceof Data.Failure)
-                        && !data.read("snapshot").isEmpty())
-                      button(body, "Open saved overview", false, this::saved);
+                    if (me != null && me.optJSONArray("properties").length() > 1)
+                      button(body, "Switch hotel", true, this::properties);
                     button(body, "Sign out", false, this::forget);
                   } else {
-                    message(msg);
-                    if (!(err instanceof Data.Failure)) {
-                      offline = true;
-                      section = "";
-                      draw();
+                    if (recover != null && !section.isEmpty()) {
+                      shell();
+                      heading(body, title(section));
+                      label(body, msg, 14, warning, true);
+                    } else {
+                      if (section.equals("command") || section.equals("report")) open(tab);
+                      showTime();
+                      message(msg);
                     }
                   }
                 });
@@ -509,20 +599,46 @@ public final class Home extends Design {
         });
   }
 
-  void saved() {
+  void dashboardUnavailable() {
+    if (model == null && unlocked && saved()) return;
+    if (model == null) {
+      if (updates.reconnecting()) return;
+      pageStart();
+      heading(body, "Waiting for a connection");
+      label(
+          body,
+          "Your dashboard will open automatically when the service is available.",
+          15,
+          muted,
+          false);
+      button(body, "Return to sign-in", false, this::lock);
+      return;
+    }
+    if (!offline) {
+      int y = scroll.getScrollY();
+      offline = true;
+      draw();
+      restorePosition(y);
+    }
+  }
+
+  boolean saved() {
     try {
       JSONObject cache = new JSONObject(data.read("snapshot"));
       if (Math.abs(System.currentTimeMillis() - cache.getLong("time")) > 86400000
-          || !cache.getString("hotel").equals(data.read("hotel"))) throw new Exception();
+          || !cache.getString("hotel").equals(data.read("hotel"))
+          || (!hotel.isEmpty() && !cache.getString("hotel").equals(hotel))) return false;
       me = cache.getJSONObject("me");
       hotel = cache.getString("hotel");
       model = cache.getJSONObject("model");
+      displayedFrom = displayedTo = displayedOutlet = "";
       from = to = outlet = section = "";
       offline = true;
       tab = 0;
       draw();
+      return true;
     } catch (Exception e) {
-      message("No recent overview saved for this hotel.");
+      return false;
     }
   }
 
@@ -532,16 +648,55 @@ public final class Home extends Design {
         + (outlet.isEmpty() ? "" : "outlet=" + outlet + "&");
   }
 
+  void restorePosition(int y) {
+    ScrollView target = scroll;
+    if (y > 0)
+      target.post(
+          () -> {
+            if (scroll == target) target.scrollTo(0, y);
+          });
+  }
+
+  void showTime() {
+    if (observation == null || model == null) return;
+    String updated =
+        Instant.parse(model.optString("at"))
+            .atZone(ZoneId.of(model.optString("zone")))
+            .format(DateTimeFormatter.ofPattern("HH:mm"));
+    observation.setText((offline ? "Saved " : "As of ") + updated);
+    observation.setTextColor(offline ? warning : muted);
+    round(signal, offline ? warning : 0xff26a978, 5);
+  }
+
   void summary(boolean force) {
+    // Keep the current scope visible until the requested scope has actually loaded.
+    String path = hotel + "/summary" + query();
+    String nextFrom = from, nextTo = to, nextOutlet = outlet;
+    from = displayedFrom;
+    to = displayedTo;
+    outlet = displayedOutlet;
     if (force) {
-      opening("Updating overview…");
+      updates.clear();
+      if (observation != null) observation.setText("Loading…");
     }
-    String path = hotel + "/summary" + query(), session = token;
-    run(
-        () -> ask(path, session, null, force),
+    read(
+        path,
+        force,
         o -> {
           int y = force ? 0 : scroll.getScrollY();
-          model = o;
+          boolean keepScreen = !force && !offline && LiveUpdates.sameDashboard(model, o);
+          from = displayedFrom = nextFrom;
+          to = displayedTo = nextTo;
+          outlet = displayedOutlet = nextOutlet;
+          if (force) Arrays.fill(positions, 0);
+          if (keepScreen) {
+            // Keep callbacks bound to the same objects, including alert read state.
+            try {
+              model.put("at", o.get("at"));
+            } catch (JSONException ignored) {
+            }
+            showTime();
+          } else model = o;
           offline = false;
           if (from.isEmpty() && outlet.isEmpty()) {
             if (data.pref.getBoolean("notify", false)) Watch.show(this, data, o);
@@ -562,10 +717,12 @@ public final class Home extends Design {
             } catch (Exception ignored) {
             }
           }
-          draw();
-          if (y > 0) scroll.post(() -> scroll.scrollTo(0, y));
+          if (!keepScreen) {
+            draw();
+            restorePosition(y);
+          }
         },
-        null);
+        this::dashboardUnavailable);
   }
 
   String money(long n) {
@@ -579,11 +736,18 @@ public final class Home extends Design {
     return money(model.optLong(key));
   }
 
+  void rememberPosition() {
+    if (model != null && section.isEmpty()) positions[tab] = scroll.getScrollY();
+  }
+
   void open(int n) {
+    rememberPosition();
+    if (!offline) updates.clear();
     tab = n;
     section = ref = search = "";
     page = 0;
     draw();
+    restorePosition(positions[n]);
   }
 
   String initials() {
@@ -636,17 +800,6 @@ public final class Home extends Design {
       property.setContentDescription("Select hotel, " + model.optString("name"));
       tap(property, this::properties);
     }
-    if (!detail) {
-      iconButton(
-          bar,
-          Symbol.SYNC,
-          accent,
-          offline ? "Reconnect" : "Refresh dashboard",
-          () -> {
-            if (offline) connect();
-            else if (!loading) summary(true);
-          });
-    }
     LinearLayout person = box(true);
     person.setGravity(Gravity.CENTER);
     bar.addView(person, dp(48), dp(48));
@@ -660,8 +813,10 @@ public final class Home extends Design {
     if (!detail) {
       LinearLayout meta = line(body);
       LinearLayout picker = box(true);
+      pad(picker, 12, 0);
+      round(picker, soft, 16);
       grow(meta, picker);
-      picker.setMinimumHeight(dp(48));
+      picker.setMinimumHeight(dp(44));
       icon(picker, Symbol.CALENDAR, accent, 18);
       space(picker, 7);
       DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMM yyyy");
@@ -676,23 +831,14 @@ public final class Home extends Design {
       picker.setContentDescription("Reporting period, " + range);
       tap(picker, this::dates);
       space(meta, 14);
-      String update =
-          Instant.parse(model.optString("at"))
-              .atZone(ZoneId.of(model.optString("zone")))
-              .format(DateTimeFormatter.ofPattern("HH:mm"));
-      View dot = new View(this);
-      meta.addView(dot, dp(7), dp(7));
-      round(dot, offline ? warning : 0xff26a978, 5);
+      signal = new View(this);
+      meta.addView(signal, dp(7), dp(7));
       space(meta, 6);
-      label(
-          meta,
-          (offline ? "Offline · " : "Updated ") + update,
-          12,
-          offline ? warning : muted,
-          false);
+      observation = label(meta, "", 12, muted, false);
+      showTime();
     }
     if (offline)
-      label(body, "Saved snapshot · " + model.optString("to") + " · Read only", 13, warning, true);
+      label(body, "Offline · " + model.optString("to") + " · Read only", 13, warning, true);
     if (!outlet.isEmpty() && !detail) {
       String place = model.optJSONArray("outlets").optJSONObject(0).optString("name");
       button(
@@ -759,6 +905,7 @@ public final class Home extends Design {
               scroll.smoothScrollTo(0, 0);
               return;
             }
+            item.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             open(n);
             if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
               body.setAlpha(.65f);
@@ -982,6 +1129,9 @@ public final class Home extends Design {
   }
 
   void briefing() {
+    rememberPosition();
+    updates.clear();
+    loading = false;
     epoch++;
     section = "briefing";
     shell();
@@ -1269,6 +1419,7 @@ public final class Home extends Design {
   }
 
   void list(String key) {
+    rememberPosition();
     page = 0;
     search = ref = "";
     section = key;
@@ -1276,9 +1427,15 @@ public final class Home extends Design {
   }
 
   void fetchList() {
+    updates.clear();
+    detailWaiting = false;
+    fetchList(false);
+  }
+
+  void fetchList(boolean background) {
     if (offline) {
       section = "";
-      message("Reconnect to load details.");
+      message("Details are available when connected.");
       return;
     }
     String k = section,
@@ -1291,11 +1448,30 @@ public final class Home extends Design {
                 + page
                 + (ref.isEmpty() ? "" : "&id=" + ref)
                 + (search.isEmpty() ? "" : "&search=" + enc(search));
-    run(
-        () -> ask(path, token, null, true),
+    if (!background) {
+      shell();
+      heading(body, title(k));
+      LinearLayout skeleton = stack(body);
+      skeleton.setContentDescription("Getting records");
+      for (int i = 0; i < 4; i++) {
+        space(skeleton, 12);
+        View row = new View(this);
+        skeleton.addView(row, MATCH_PARENT, dp(60));
+        round(row, line, 14);
+      }
+    }
+    read(
+        path,
+        !background,
         result -> {
-          shell();
-
+          boolean reports = k.equals("reports");
+          boolean changed = !reports || updates.reports(result, () -> fetchList(true));
+          if (background && !changed && !detailWaiting) return;
+          int y = background ? scroll.getScrollY() : 0;
+          detailWaiting = false;
+          if (background) shell();
+          else body.removeAllViews();
+          restorePosition(y);
           heading(body, title(k));
           if (k.equals("rooms"))
             label(
@@ -1378,8 +1554,19 @@ public final class Home extends Design {
                   fetchList();
                 });
         },
-        null);
+        () -> {
+          if (!detailWaiting) {
+            detailWaiting = true;
+            if (!background) {
+              shell();
+              heading(body, title(k));
+            }
+            label(body, "Waiting for a connection…", 14, warning, true);
+          }
+        });
   }
+
+  boolean detailWaiting;
 
   void command(String action, JSONObject item) {
     if (!allowed()) return;
@@ -1584,9 +1771,7 @@ public final class Home extends Design {
         () -> ask(url, s, b, true),
         ok -> {
           message(
-              scheduled
-                  ? "Schedule created."
-                  : "Report queued. Refresh the library to check progress.");
+              scheduled ? "Schedule created." : "Report queued. It will appear here when ready.");
           list(scheduled ? "schedules" : "reports");
         },
         null);
@@ -1702,6 +1887,8 @@ public final class Home extends Design {
   }
 
   void profile() {
+    rememberPosition();
+    updates.clear();
     epoch++;
     loading = false;
     section = "profile";
@@ -1814,7 +2001,7 @@ public final class Home extends Design {
                   .show();
         });
     space(body, 20);
-    label(body, "Hotel View  ·  1.1.0", 12, muted, false).setGravity(Gravity.CENTER);
+    label(body, "Hotel View  ·  1.2.0", 12, muted, false).setGravity(Gravity.CENTER);
   }
 
   public void onBackPressed() {

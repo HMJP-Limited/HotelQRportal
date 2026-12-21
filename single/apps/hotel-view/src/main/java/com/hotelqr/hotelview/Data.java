@@ -111,8 +111,11 @@ final class Data {
         h.setRequestMethod("POST");
         h.setDoOutput(true);
         h.setRequestProperty("Content-Type", "application/json");
+        byte[] payload = post.toString().getBytes(StandardCharsets.UTF_8);
+        // Streaming a fixed payload keeps the transport from transparently replaying POSTs.
+        h.setFixedLengthStreamingMode(payload.length);
         try (OutputStream stream = h.getOutputStream()) {
-          stream.write(post.toString().getBytes(StandardCharsets.UTF_8));
+          stream.write(payload);
         }
       }
       int status = h.getResponseCode();

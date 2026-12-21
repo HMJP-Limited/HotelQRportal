@@ -1,4 +1,4 @@
-# Hotel View 1.1 for Android
+# Hotel View 1.2 for Android
 
 Hotel View is a standalone Java Android app with its own package, signing identity, installation registry, authentication token and encrypted storage. It shares HotelQR reporting data and owner identity. It does not require the staff app. Use Android 11 or newer.
 
@@ -8,7 +8,7 @@ Hotel View is a standalone Java Android app with its own package, signing identi
 2. Install on a trusted device. Use your hotel owner email, password and authenticator. An account with only an outlet assignment cannot sign in. The app follows the existing maximum and idle session limits. It locks when backgrounded and after about two minutes of inactivity.
 3. Tap the property name to change hotels, the date to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Tap the eye beside completed sales to conceal amounts on the dashboard.
 4. Under **Money → Pending decisions** review expenses and manager requests. Review outlet controls from an outlet and staff access from the team directory. Executive changes require an authenticator code and a reason. Only eligible records can be changed. QR Admin can turn off executive actions.
-5. Use **Reports** to create a report, set up daily, weekly or monthly in-app summaries, or save completed PDF, Excel and CSV files. The existing report worker processes jobs asynchronously. Reopen the list to check progress. A file saved through the Android document picker is outside app control.
+5. Use **Reports** to create a report, set up daily, weekly or monthly in-app summaries, or save completed PDF, Excel and CSV files. The existing report worker processes jobs asynchronously. Queued and processing reports update automatically while the library is open. A file saved through the Android document picker is outside app control.
 6. To revoke a device, open **My Hotel View installations** in QR Admin and block the installation. Reinstallation generates a different ID. Use account security to revoke user access if credentials may have been exposed.
 
 ## Biometric sign-in
@@ -16,6 +16,14 @@ Hotel View is a standalone Java Android app with its own package, signing identi
 On a phone with a secure screen lock and a strong fingerprint or face credential, select **Enable biometric sign-in on this phone** during sign-in or tap your initials → **Sign-in & security → Enable biometrics**. Confirm with Android. All qualifying biometrics enrolled on the phone can unlock the app, so use a personal device. After upgrading from 1.0, use **Use device lock** once to reach your profile.
 
 Tap **Lock now**, then **Sign in with biometrics** to test. **Use device lock** accepts the Android PIN, pattern or password as a fallback. A change in biometric enrollment can require setup again. To disable quick biometric sign-in, use **Turn off biometric sign-in** in the profile. To remove the saved session, sign out. The server still enforces owner access, revocation and session limits. Expiry requires full sign-in. Executive changes still require a fresh code.
+
+## Keeping your place
+
+Switch tabs to return to your previous scroll position. Tap the selected tab to go to the top. The time beside the date picker reflects the latest dashboard check in the hotel time zone. Hotel View checks for changes while the dashboard is open. An unchanged check leaves the page in place.
+
+A brief service interruption keeps available figures on screen with a read-only indicator. Hotel View checks again automatically, with longer intervals during extended outages. Waiting detail screens reopen when their data is available. Signing out or locking cancels pending checks. Decisions and report submissions are never automatically resubmitted. If a submission could not be confirmed, check its status before submitting again.
+
+When copying a verification code from another app, you have one minute to return before the password is cleared. The app masks the password in the background and clears any previous verification code.
 
 ## Reporting conventions
 
