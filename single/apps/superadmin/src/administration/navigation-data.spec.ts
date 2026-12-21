@@ -34,10 +34,12 @@ it('makes signing backup settings discoverable once from Software & Devices', ()
   expect(matchesNavigation(found[0]!, 'storage box')).toBe(true);
 });
 
-it('links server resources to Software & Devices and disk cleanup searches',()=>{
- const found=navigationGroups.flatMap(g=>g.items).filter(i=>i.section==='software/resources');
- expect(found).toHaveLength(1);
- expect(matchesNavigation(found[0]!, 'disk cleanup')).toBe(true);
+it('links server resources to Software & Devices and disk cleanup searches', () => {
+  const found = navigationGroups
+    .flatMap((g) => g.items)
+    .filter((i) => i.section === 'software/resources');
+  expect(found).toHaveLength(1);
+  expect(matchesNavigation(found[0]!, 'disk cleanup')).toBe(true);
 });
 
 it('lists Hotel View only under Software & Devices', () => {
@@ -46,4 +48,17 @@ it('lists Hotel View only under Software & Devices', () => {
   );
   expect(groups.map((group) => group.id)).toEqual(['software']);
   expect(groups[0]?.items.some((item) => item.section === 'software/hotel-view')).toBe(true);
+});
+
+it('separates the Hotel SKU installer from barcode management in Software & Devices', () => {
+  const downloads = navigationGroups.flatMap((group) =>
+    group.items
+      .filter((item) => matchesNavigation(item, 'Hotel SKU APK'))
+      .map((item) => [group.id, item.section, item.label]),
+  );
+  expect(downloads).toEqual([['software', 'software/hotel-sku', 'Hotel SKU']]);
+  const software = navigationGroups.find((group) => group.id === 'software');
+  expect(software?.items.find((item) => item.section === 'software/sku')?.label).toBe(
+    'SKU & Barcodes',
+  );
 });

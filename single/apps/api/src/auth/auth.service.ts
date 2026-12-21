@@ -1,3 +1,4 @@
+import { checkSkuAccess, skuPlatform } from './hotel-sku-access.js';
 import { checkVersion, releases } from './staff-release.js';
 import { androidProfile, checkTerminal } from './terminal.js';
 import { digest } from './mobile-device.js';
@@ -709,6 +710,8 @@ export class AuthService {
     });
     const propertyId = row.user.propertyId;
     if (!propertyId) throw new ForbiddenException('No staff property assigned.');
+    const sku = platform === 'android' && version?.startsWith('sku-');
+    if (sku) platform = skuPlatform;
     const key = { propertyId, digest: digest(cookie) };
     const device = await this.prisma.staffDevice.upsert({
       where: { propertyId_digest: key },
@@ -756,14 +759,17 @@ export class AuthService {
           message:
             'Device ' +
             device.id.slice(0, 8) +
-            (platform === 'windows'
-              ? ' requires approval in QR Admin → POS terminals. Sign in again after approval.'
-              : ' requires approval in QR Admin → Staff mobile. Sign in again after approval.'),
+            (platform === skuPlatform
+              ? ' requires approval in QR Admin → Software & Devices → Hotel SKU. Sign in again after approval.'
+              : platform === 'windows'
+                ? ' requires approval in QR Admin → POS terminals. Sign in again after approval.'
+                : ' requires approval in QR Admin → Staff mobile. Sign in again after approval.'),
         },
       });
     }
     try {
-      if ((platform === 'android' || platform === 'ios') && !version?.startsWith('sku-'))
+      if (sku) await checkSkuAccess(this.prisma, device);
+      if (platform === 'android' || platform === 'ios')
         checkVersion(
           (await releases(this.prisma, propertyId)).find((r) => r.platform === platform),
           version,

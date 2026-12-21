@@ -227,11 +227,15 @@ export const configurationGroups = [
     icon: MonitorCog,
     items: [
       setting('software/mobile', 'Manage staff mobile app releases and updates.'),
-      setting('software/sku', 'Register product barcodes, print labels and manage Hotel SKU.'),
       setting(
         'software/hotel-view',
         'Download Hotel View and manage owner devices, executive access and alert thresholds.',
       ),
+      setting(
+        'software/hotel-sku',
+        'Download Hotel SKU for Android, approve phones and manage app sessions.',
+      ),
+      setting('software/sku', 'Manage barcode assignments, approvals, access and product labels.'),
     ],
   },
   {

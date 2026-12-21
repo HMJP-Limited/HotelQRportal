@@ -9,6 +9,8 @@ RBAC model. The future multi-tenant design is documentation-only under `docs-saa
 
 A guest scans a room, table or outlet QR, browses a contextual menu, orders and follows progress. Staff manage menus, prepare and deliver orders, reconcile payments and handle privacy operations. A separate rewards application exposes membership balances and hotel handoffs.
 
+**Hotel SKU for Android** is managed in QR Admin under **Software & Devices → Hotel SKU**. Owners can download the APK, manage phone approvals and end sessions. Use **SKU & Barcodes** for product assignments, barcode approvals and labels. See the [installation and operations guide](single/apps/hotel-sku/README.md).
+
 > **Reviewed 25 September 2026:** substantial application code exists, but this is **not an approved production release**. Source implementation, requirement evidence and fresh automated results are different things. Provider certification and infrastructure acceptance remain. Read [current status](IMPLEMENTATION-STATUS.md) before deployment or sales claims.
 
 [Setup](docs/getting-started.md) · [Architecture](docs/architecture.md) · [Service walkthroughs](docs/service-walkthroughs.md) · [API inventory](docs/api-route-inventory.md) · [Operations](docs/operations.md) · [Testing](docs/testing-and-evidence.md) · [Contributing](CONTRIBUTING.md)

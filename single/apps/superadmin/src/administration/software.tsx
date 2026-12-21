@@ -1,5 +1,5 @@
 import { SkuPanel } from '@hotelqr/auth-ui/sku';
-import { ownerApi as skuApi } from '../api.js';
+import { HotelSkuDownload } from './hotel-sku-download.js';
 import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
 import { Resources } from './resources.js';
@@ -124,6 +124,7 @@ const tabs = [
   'software/updates',
   'software/mobile',
   'software/hotel-view',
+  'software/hotel-sku',
   'software/sku',
   'software/releases',
   'software/policy',
@@ -262,6 +263,22 @@ function SoftwareTabs({ page, navigate }: { page: OwnerSection; navigate: Access
   );
 }
 export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
+  if (props.page === 'software/hotel-sku')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Hotel SKU"
+        description="Install the Android app, control device access and review active sign-ins."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <HotelSkuDownload
+          key={props.propertyId}
+          propertyId={props.propertyId}
+          navigate={props.navigate}
+        />
+      </StudioPage>
+    );
   if (props.page === 'software/sku')
     return (
       <StudioPage
@@ -271,7 +288,7 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
         className="sw-page"
       >
         <SoftwareTabs page={props.page} navigate={props.navigate} />
-        <SkuPanel key={props.propertyId} propertyId={props.propertyId} api={skuApi} />
+        <SkuPanel key={props.propertyId} propertyId={props.propertyId} api={ownerApi} />
       </StudioPage>
     );
   if (props.page === 'software/hotel-view')

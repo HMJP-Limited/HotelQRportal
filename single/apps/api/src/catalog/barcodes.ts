@@ -76,7 +76,7 @@ type Link = {
 async function policy(tx: Tx, p: string) {
   const [row] = await tx.$queryRaw<
     { settings: unknown; revision: number }[]
-  >`select settings,revision from sku_options where property_id=${p}`;
+  >`select settings - 'appAccess' as settings,revision from sku_options where property_id=${p}`;
   return { settings: options.parse(row?.settings ?? {}), revision: row?.revision ?? 0 };
 }
 async function links(tx: Tx, p: string) {
@@ -256,7 +256,7 @@ export class BarcodeController {
             }))
           )
             throw new BadRequestException('Choose active staff in this property.');
-          await tx.$executeRaw`update sku_options set settings=${JSON.stringify(b.settings)}::jsonb,revision=revision+1 where property_id=${p}`;
+          await tx.$executeRaw`update sku_options set settings=settings || ${JSON.stringify(b.settings)}::jsonb,revision=revision+1 where property_id=${p}`;
           await audit('settings', { before: settings, after: b.settings });
           return { ok: true };
         }

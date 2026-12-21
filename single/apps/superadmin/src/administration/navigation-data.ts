@@ -52,6 +52,7 @@ export const adminPages = {
   'software/updates': 'Software Updates',
   'software/mobile': 'Mobile Updates',
   'software/hotel-view': 'Hotel View',
+  'software/hotel-sku': 'Hotel SKU',
   'software/sku': 'SKU & Barcodes',
   'reports/library': 'Report Library',
   'reports/schedules': 'Report Schedules',
@@ -212,7 +213,8 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'access/timeouts': Clock3,
   'access/mobile': Smartphone,
   'software/hotel-view': Smartphone,
-  'software/sku': Smartphone,
+  'software/hotel-sku': Smartphone,
+  'software/sku': QrCode,
   'software/updates': Download,
   'software/mobile': Smartphone,
   'software/releases': PackageCheck,
@@ -253,7 +255,9 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/room-charges': 'reservation opera pms',
   'access/mobile': 'devices phones tablets android ios sessions revoke push mobile',
   'software/hotel-view': 'owner executive reporting android download devices alert rules approvals',
-  'software/sku': 'barcode scan registration product labels android inventory',
+  'software/hotel-sku':
+    'android apk download app install barcode scanner phone checksum approval devices sessions',
+  'software/sku': 'barcode registration product labels inventory approvals',
   'access/timeouts':
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':

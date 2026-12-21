@@ -427,6 +427,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/mobile/activity/:outletId` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/terminal` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/destination` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
+| `GET` | `/api/v1/superadmin/mobile/:propertyId/hotel-sku` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
+| `POST` | `/api/v1/superadmin/mobile/:propertyId/hotel-sku` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
 | `GET` | `/api/v1/superadmin/mobile/:propertyId/station-history` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
 | `GET` | `/api/v1/superadmin/mobile/:propertyId` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
 | `GET` | `/api/v1/superadmin/mobile/:propertyId/releases` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |

@@ -339,3 +339,82 @@
 .sw-page .sw-advice p {
   margin: 4px 0 0;
 }
+
+.sw-page .sw-sku-download {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: clamp(16px, 2vw, 26px);
+}
+.sw-sku-info {
+  display: grid;
+  flex: 1 1 340px;
+  min-width: 0;
+  max-width: 62ch;
+  gap: 10px;
+}
+.sw-sku-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.sw-page .sw-sku-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  width: auto;
+  font-size: 14px;
+}
+.sw-sku-download figure {
+  display: grid;
+  justify-items: center;
+  margin: 0 auto;
+  font-size: 13px;
+  text-align: center;
+}
+.sw-sku-download img {
+  max-width: 100%;
+  height: auto;
+}
+.sw-sku-setup ol {
+  display: grid;
+  gap: 10px;
+  padding-inline-start: 20px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.sw-sku-setup button {
+  justify-self: start;
+  min-height: 44px;
+}
+.sw-page .sw-sku-access button[aria-pressed='true'] {
+  background: var(--sw);
+  color: white;
+}
+.sw-page .sw-sku-access,
+.sw-page .sw-sku-setup {
+  overflow-wrap: anywhere;
+}
+.sw-sku-device {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid #d5e5da;
+  padding-top: 14px;
+}
+.sw-sku-device strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sw-sku-setup summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.sw-sku-setup[open] > * + * {
+  margin-top: 14px;
+}

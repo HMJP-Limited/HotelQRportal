@@ -1,3 +1,4 @@
+import { checkSkuAccess, skuPlatform } from './hotel-sku-access.js';
 import { checkVersion, releases } from './staff-release.js';
 import { androidProfile, checkTerminal } from './terminal.js';
 import { createHash } from 'node:crypto';
@@ -23,6 +24,7 @@ export async function assertMobileDevice(
   const device = await db.staffDevice.findUnique({
     where: { id: session.mobileDeviceId },
     select: {
+      id: true,
       platform: true,
       terminal: true,
       propertyId: true,
@@ -41,7 +43,10 @@ export async function assertMobileDevice(
     throw new ForbiddenException({
       error: { code: 'DEVICE_APPROVAL', message: 'Device approval required.' },
     });
-  if (session.mobileVersion?.startsWith('sku-')) {
+  if (device.platform === skuPlatform || session.mobileVersion?.startsWith('sku-')) {
+    await checkSkuAccess(db, device);
+    if (path?.startsWith('/api/v1/staff/sku/') && path !== '/api/v1/staff/sku/' + device.propertyId)
+      throw new ForbiddenException('Choose the device property.');
     if (
       !path ||
       !/^\/api\/v1\/(?:staff\/sku\/[a-f0-9-]{36}|auth\/(?:logout|session\/(?:activity|clock)))$/.test(
