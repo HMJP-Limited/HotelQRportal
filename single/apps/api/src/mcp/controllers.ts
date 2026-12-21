@@ -34,7 +34,8 @@ import {
   origin,
   resource,
 } from './access.js';
-import { invitationTool, requiresStepUp } from './tools.js';
+import { invitationTools } from './invitations.js';
+import { requiresStepUp } from './tools.js';
 import { McpRuntime } from './runtime.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -237,7 +238,7 @@ export class McpAdminController {
       where: {
         propertyId,
         userId: actor.id,
-        tool: invitationTool,
+        tool: { in: invitationTools },
         status: 'pending',
         expiresAt: { gt: new Date() },
         grant: { revokedAt: null, expiresAt: { gt: new Date() }, client: { enabled: true } },

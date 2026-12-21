@@ -677,6 +677,29 @@ export class AdminController {
     return this.staffManagement.invite(user, body, createOnly === 'true');
   }
 
+  @Post('staff/:id/invitations/resend')
+  @Roles('group_admin')
+  resendStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            propertyId: z.uuid(),
+            invitedAt: z.iso.datetime(),
+            email: z.email(),
+          })
+          .strict(),
+      ),
+    )
+    body: { propertyId: string; invitedAt: string; email: string },
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.resendInvitation(user, id, body);
+  }
+
   @Patch('staff/:id/profile')
   @Roles('group_admin')
   updateStaffProfile(

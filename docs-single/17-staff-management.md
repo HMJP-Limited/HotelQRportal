@@ -74,7 +74,7 @@ identity, validates its initial role/property/outlet scope, and returns an activ
 The URL fragment contains a random 256-bit token, so the browser does not transmit it to
 Cloudflare, the origin request log, or referrer destinations. PostgreSQL stores only its SHA-256
 digest, purpose, expiry, issuer, and consumption state. Invitation lifetime is bounded to 1–168
-hours; the Staff Team UI uses 48 hours.
+hours. QR Admin uses the hotel's invitation timeout.
 
 Reissuing an invitation revokes its previous token and replaces the unaccepted identity's initial
 role grant, preventing stale draft privileges from accumulating. Sensitive auth/admin responses
@@ -89,11 +89,24 @@ purpose and a maximum 24-hour lifetime; the UI uses two hours. Issuing or comple
 revokes existing refresh sessions. The public inspect/complete routes are rate limited and use the
 same generic invalid/expired response for unknown, used, revoked, and expired tokens.
 
-The current implementation deliberately labels link delivery `manual_secure_transfer`: the
-one-time URL must be transferred through the hotel's approved help-desk or workforce channel.
-It is not silently sent through an unconfigured email vendor. A production property must document
-the approved channel and verify the recipient before transfer. Automated mail delivery, if added,
-must preserve one-use disclosure, avoid logging URLs, and use a separately configured provider.
+### Resend a pending invitation
+
+In QR Admin, select the invited person under **Staff Management**, choose **Resend invitation**,
+check the recipient, then choose **Send new link**. The hotel must have a verified email channel.
+The server sends only to the address on file. Resending keeps the staff ID, profile, proposed role
+and every outlet assignment. An unassigned user still needs an assignment before signing in.
+
+An owner with property-wide MCP access and the staff invitations group can call
+`prepare_staff_invitation_resend` with an exact email or staff ID and a fresh idempotency key.
+Open the returned QR Admin confirmation link and approve with MFA within five minutes.
+A pending invitation in `get_my_scope` also has a `resendReviewUrl` for direct review in QR Admin.
+Opening a review link never sends an email.
+
+The API rejects expired, revoked, used or superseded invitations. Once the link is replaced,
+only the new link works, even if the provider fails to confirm delivery. Check Notification
+Settings before retrying. Provider acceptance alone does not confirm inbox delivery.
+The audit log records `staff.invitation.resent` and the notification ledger tracks the new email.
+No activation link is returned by resend or stored in an MCP receipt.
 
 Set the exact public staff origin used in generated URLs:
 

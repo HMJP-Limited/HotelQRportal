@@ -62,6 +62,7 @@ interface StaffRecord {
   ssoIssuer: string | null;
   status: string;
   invitedAt: string | null;
+  pendingInvitationExpiresAt?: string | null;
   activatedAt: string | null;
   suspendedAt: string | null;
   deactivatedAt: string | null;
@@ -137,6 +138,7 @@ export function TeamPage({
     title: string;
     operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>;
   } | null>(null);
+  const [resend, setResend] = useState<StaffRecord | null>(null);
   const photoJob = useRef(0);
   const confirmOperation = (
     title: string,
@@ -230,6 +232,40 @@ export function TeamPage({
       setSelectedId(directoryItems[0]?.id ?? '');
     }
   }, [directoryItems, selectedId]);
+  // Review links only open a dialog. Never send on navigation or follow a later invitation.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('resend');
+    if (
+      !id ||
+      !canGrantGroup ||
+      propertyId !== url.searchParams.get('property') ||
+      !directory.data ||
+      directory.isFetching
+    )
+      return;
+    const person = directoryItems.find((row) => row.id === id && row.propertyId === propertyId);
+    if (!person && directory.hasNextPage && !directory.isFetchNextPageError) {
+      void directory.fetchNextPage();
+      return;
+    }
+    const issued = url.searchParams.get('issued');
+    url.searchParams.delete('resend');
+    url.searchParams.delete('issued');
+    window.history.replaceState(window.history.state, '', url);
+    if (
+      person?.status === 'invited' &&
+      person.invitedAt &&
+      String(Date.parse(person.invitedAt)) === issued &&
+      person.pendingInvitationExpiresAt &&
+      Date.parse(person.pendingInvitationExpiresAt) > Date.now()
+    ) {
+      setSelectedId(person.id);
+      setResend(person);
+    } else {
+      setError('This invitation is no longer current. Check the staff record before resending.');
+    }
+  }, [canGrantGroup, propertyId, directory, directoryItems]);
   const selected = directoryItems.find((item) => item.id === selectedId) ?? null;
   const portrait = photo === undefined ? selected?.photoDataUrl : photo;
   const selectedProperty = properties.data?.find((property) => property.id === propertyId);
@@ -270,6 +306,39 @@ export function TeamPage({
   useEffect(() => {
     if (mutation.error) setError(mutation.error.message);
   }, [mutation.error]);
+
+  async function resendInvitation(person: StaffRecord) {
+    const result = await api<{ delivery: string; expiresAt: string }>(
+      '/api/v1/admin/staff/' + person.id + '/invitations/resend',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          propertyId: person.propertyId,
+          email: person.email,
+          invitedAt: person.invitedAt,
+        }),
+      },
+    );
+    setSecureLink(null);
+    if (result.delivery === 'email_accepted') {
+      return {
+        message:
+          'The email provider accepted the new invitation for ' +
+          person.email +
+          '. The link expires ' +
+          formatDate(result.expiresAt) +
+          '.',
+      };
+    }
+    return {
+      message: '',
+      warning:
+        (result.delivery === 'email_unconfirmed'
+          ? 'Email acceptance is unconfirmed.'
+          : 'The invitation email was not sent.') +
+        ' The previous link has been cancelled. Check Notification Settings before trying again.',
+    };
+  }
 
   const invite = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -776,6 +845,31 @@ export function TeamPage({
                   </span>
                 </div>
               </header>
+              {canGrantGroup &&
+                selected.status === 'invited' &&
+                selected.invitedAt &&
+                selected.propertyId &&
+                selected.pendingInvitationExpiresAt &&
+                Date.parse(selected.pendingInvitationExpiresAt) > Date.now() && (
+                  <div className="team-pending-invitation">
+                    <div>
+                      <strong>Awaiting activation</strong>
+                      <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="team-primary"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setError('');
+                        setNotice('');
+                        setResend(selected);
+                      }}
+                    >
+                      Resend invitation
+                    </button>
+                  </div>
+                )}
               <div className="team-security-facts">
                 <span>
                   <strong>{selected._count.passkeys}</strong> passkeys
@@ -1353,6 +1447,44 @@ export function TeamPage({
           )}
         </section>
       </div>
+      {resend && (
+        <AdminDialog
+          title="Resend invitation"
+          busy={mutation.isPending}
+          close={() => setResend(null)}
+        >
+          <div className="access-dialog-body team-resend-dialog">
+            <p>
+              Send a new activation link to <strong>{resend.name}</strong> at{' '}
+              <strong style={{ overflowWrap: 'anywhere' }}>{resend.email}</strong>?
+            </p>
+            <p>
+              The previous link will stop working. The staff profile, roles and outlet access will
+              stay the same.
+            </p>
+            <AccessNotice error={error} />
+            <div className="access-dialog-actions">
+              <button
+                type="button"
+                className="policy-secondary"
+                disabled={mutation.isPending}
+                onClick={() => setResend(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={mutation.isPending}
+                onClick={async () => {
+                  if (await mutation.run(() => resendInvitation(resend))) setResend(null);
+                }}
+              >
+                {mutation.isPending ? 'Sending…' : 'Send new link'}
+              </button>
+            </div>
+          </div>
+        </AdminDialog>
+      )}
       {confirmation && (
         <AdminDialog
           title={confirmation.title}

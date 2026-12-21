@@ -409,7 +409,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
     rows: [
       [
         'Staff Management',
-        'Owners can prepare staff invitations in MCP and approve them with MFA in QR Admin. Eligible managers can read the scheduling directory.',
+        'Owners can prepare new invitations and resends in MCP, then approve them with MFA in QR Admin. Eligible managers can read the scheduling directory.',
         'Activate or suspend staff, edit employees, roles and outlet assignments.',
       ],
       [

@@ -3,7 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
 import { AccessNotice, AccessState, useAccessMutation } from './access-ui.js';
 
-type Preview = { name: string; email: string; role: string; property: string; outlet: string };
+type Preview = {
+  operation?: 'resend';
+  name: string;
+  email: string;
+  role: string;
+  property: string;
+  outlet: string;
+};
 type Pending = { id: string; preview: Preview; expiresAt: string };
 type Decision = { status: string; result?: { emailDelivery?: string } | null };
 type Review = Decision & { client: string; preview: Preview; expiresAt: string };
@@ -41,6 +48,7 @@ export function McpInvitations({ base }: { base: string }) {
     },
   );
   const review = detail.data;
+  const resend = review?.preview.operation === 'resend';
   return (
     <section className="staff-panel ops-plan" aria-labelledby="invitation-approval-title">
       <h2 id="invitation-approval-title">Staff invitation approvals</h2>
@@ -59,7 +67,16 @@ export function McpInvitations({ base }: { base: string }) {
           ) : (
             review && (
               <>
-                <h3>{review.preview.name}</h3>
+                <h3>
+                  {resend ? 'Resend invitation to ' : 'Invite '}
+                  {review.preview.name}
+                </h3>
+                {resend && (
+                  <p>
+                    Resending replaces the previous link and keeps all roles and outlet settings
+                    unchanged.
+                  </p>
+                )}
                 <dl>
                   {Object.entries({
                     'Invitation email': review.preview.email,
@@ -83,7 +100,9 @@ export function McpInvitations({ base }: { base: string }) {
                     </p>
                     <div className="access-actions">
                       <button disabled={decide.isPending} onClick={() => void decide.run(true)}>
-                        Approve with MFA and send invitation
+                        {resend
+                          ? 'Approve with MFA and resend invitation'
+                          : 'Approve with MFA and send invitation'}
                       </button>
                       <button disabled={decide.isPending} onClick={() => void decide.run(false)}>
                         Decline invitation
@@ -93,7 +112,7 @@ export function McpInvitations({ base }: { base: string }) {
                 ) : (
                   <p role="status">
                     {review.status === 'completed'
-                      ? 'Invitation created. ' +
+                      ? (resend ? 'Invitation link replaced. ' : 'Invitation created. ') +
                         (deliveryText[review.result?.emailDelivery ?? ''] ??
                           'Check delivery history in Notification Settings.')
                       : 'Request status · ' +
@@ -125,7 +144,10 @@ export function McpInvitations({ base }: { base: string }) {
       ) : list.data?.length ? (
         list.data.map((row) => (
           <div className="ops-plan__row" key={row.id}>
-            <strong>{row.preview.name}</strong>
+            <strong>
+              {row.preview.operation === 'resend' ? 'Resend · ' : ''}
+              {row.preview.name}
+            </strong>
             <span>
               {row.preview.email} · {row.preview.role}
             </span>

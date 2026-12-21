@@ -1,4 +1,4 @@
-import { approvalUrl } from './invitations.js';
+import { approvalUrl, invitationTools } from './invitations.js';
 import {
   BadRequestException,
   ConflictException,
@@ -23,7 +23,7 @@ import {
 import { McpAccessService, digest, resource, type McpAccess } from './access.js';
 import { ServiceCallService } from '../service/service.service.js';
 import { OrderService } from '../order/order.service.js';
-import { requiresStepUp, ToolContext, toolsFor, invitationTool, McpAttachment } from './tools.js';
+import { requiresStepUp, ToolContext, toolsFor, McpAttachment } from './tools.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { currentCorrelationId } from '../telemetry/correlation.js';
@@ -46,7 +46,7 @@ function actionable(command: McpCommand) {
   const pending = command.status === 'pending' && command.expiresAt > new Date();
   const confirmationUrl = !pending
     ? undefined
-    : command.tool === invitationTool
+    : invitationTools.includes(command.tool)
       ? approvalUrl(command.propertyId, command.id)
       : new URL('/?mcp_action=' + command.id, process.env.STAFF_PUBLIC_ORIGIN).href;
   return {
@@ -125,7 +125,7 @@ export class McpRuntime {
         });
         return {
           ...actionable(row),
-          ...(row.status === 'completed' && row.tool !== invitationTool
+          ...(row.status === 'completed' && !invitationTools.includes(row.tool)
             ? { delivery: await this.access.actionLinks(row.id) }
             : {}),
         };
@@ -183,8 +183,8 @@ export class McpRuntime {
         id,
         userId: actor.id,
         ...(invitationProperty
-          ? { propertyId: invitationProperty, tool: invitationTool }
-          : { tool: { not: invitationTool } }),
+          ? { propertyId: invitationProperty, tool: { in: invitationTools } }
+          : { tool: { notIn: invitationTools } }),
       },
       include: { grant: true },
     });
@@ -259,36 +259,35 @@ export class McpRuntime {
           ['checkoutUrl', 'proofId', 'requiredHeaders', 'uploadUrl', 'expiresAt'].includes(k),
         ),
       );
-      if (tool.name !== invitationTool && Object.keys(transient).length)
+      if (!invitationTools.includes(tool.name) && Object.keys(transient).length)
         await this.access.cacheActionLinks(id, transient);
-      const result =
-        tool.name === invitationTool
-          ? {
-              emailDelivery:
-                nativeResult &&
-                'delivery' in nativeResult &&
-                typeof nativeResult.delivery === 'string'
-                  ? nativeResult.delivery
-                  : 'email_unconfirmed',
-            }
-          : Object.fromEntries(
-              Object.entries(nativeResult ?? {}).filter(
-                ([k, v]) =>
-                  [
-                    'id',
-                    'number',
-                    'status',
-                    'revision',
-                    'currency',
-                    'totalMinor',
-                    'folioPosted',
-                    'amountMinor',
-                    'success',
-                    'queued',
-                    'paymentMethod',
-                  ].includes(k) && typeof v !== 'object',
-              ),
-            );
+      const result = invitationTools.includes(tool.name)
+        ? {
+            emailDelivery:
+              nativeResult &&
+              'delivery' in nativeResult &&
+              typeof nativeResult.delivery === 'string'
+                ? nativeResult.delivery
+                : 'email_unconfirmed',
+          }
+        : Object.fromEntries(
+            Object.entries(nativeResult ?? {}).filter(
+              ([k, v]) =>
+                [
+                  'id',
+                  'number',
+                  'status',
+                  'revision',
+                  'currency',
+                  'totalMinor',
+                  'folioPosted',
+                  'amountMinor',
+                  'success',
+                  'queued',
+                  'paymentMethod',
+                ].includes(k) && typeof v !== 'object',
+            ),
+          );
       const saved = await this.access.db.mcpCommand.update({
         where: { id },
         data: { status: 'completed', result: json(result) },

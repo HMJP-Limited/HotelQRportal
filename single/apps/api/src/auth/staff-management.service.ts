@@ -110,6 +110,12 @@ export class StaffManagementService {
           ssoIssuer: true,
           status: true,
           invitedAt: true,
+          credentialTokens: {
+            where: { purpose: 'invite' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 1,
+            select: { expiresAt: true, consumedAt: true, revokedAt: true },
+          },
           activatedAt: true,
           suspendedAt: true,
           deactivatedAt: true,
@@ -160,7 +166,16 @@ export class StaffManagementService {
       }),
     );
     return {
-      items: items.map(({ staffPhoneEnc, ...record }) => ({
+      items: items.map(({ staffPhoneEnc, credentialTokens: [latest], ...record }) => ({
+        pendingInvitationExpiresAt:
+          record.status === 'invited' &&
+          !record.activatedAt &&
+          latest &&
+          !latest.consumedAt &&
+          !latest.revokedAt &&
+          latest.expiresAt > new Date()
+            ? latest.expiresAt
+            : null,
         ...record,
         intendedRole: intended.get(record.id),
         phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
@@ -309,6 +324,85 @@ export class StaffManagementService {
       expiresAt: credential.expiresAt,
       delivery,
     };
+  }
+
+  async resendInvitation(
+    actor: StaffUserData,
+    userId: string,
+    expected: { propertyId: string; invitedAt: string; email: string },
+  ) {
+    if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId))
+      throw new ForbiddenException('Only a hotel owner can resend invitations.');
+    const { propertyId } = expected;
+    await this.assertPropertyScope(actor, propertyId);
+    const target = await this.assertCanAdministerUser(actor, userId);
+    if (
+      target.propertyId !== propertyId ||
+      (target.staffDirectoryPropertyId && target.staffDirectoryPropertyId !== propertyId) ||
+      target.roleAssignments.some((role) => role.propertyId !== propertyId)
+    )
+      throw new ForbiddenException('Invitation outside this property.');
+    const channel = await this.prisma.reportEmailChannel.findUnique({
+      where: { propertyId },
+      select: { enabled: true, testedAt: true, testedRevision: true, revision: true },
+    });
+    if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision)
+      throw new ConflictException('Verify the hotel email channel before resending.');
+    const { policy } = await readStaffTimeouts(this.prisma, propertyId);
+    const credential = await this.prisma.$transaction(async (tx) => {
+      // Claim exactly the version reviewed. Never rebuild the profile or access grants.
+      const now = new Date();
+      const stale = () =>
+        new ConflictException(
+          'This invitation changed or is no longer pending. Refresh Staff Management.',
+        );
+      const claimed = await tx.user.updateMany({
+        where: {
+          id: userId,
+          propertyId,
+          email: expected.email,
+          status: 'invited',
+          activatedAt: null,
+          invitedAt: new Date(expected.invitedAt),
+        },
+        data: { invitedAt: now },
+      });
+      if (!claimed.count) throw stale();
+      const current = await tx.staffCredentialToken.findFirst({
+        where: { userId, purpose: 'invite' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      });
+      if (!current) throw stale();
+      const replaced = await tx.staffCredentialToken.updateMany({
+        where: { id: current.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now },
+      });
+      if (!replaced.count) throw stale();
+      const link = await this.storeCredential(tx, userId, 'invite', policy.inviteHours, actor.id);
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'staff.invitation.resent',
+          targetType: 'user',
+          targetId: userId,
+          after: { expiresAt: link.expiresAt.toISOString() },
+        },
+      });
+      return link;
+    });
+    const delivery = await this.credentialMail.send(
+      propertyId,
+      target.email,
+      target.name,
+      credential.url,
+      credential.expiresAt,
+      'staff.invitation',
+      credential.id,
+    );
+    return { delivery, expiresAt: credential.expiresAt };
   }
 
   async inspectCredential(token: string) {

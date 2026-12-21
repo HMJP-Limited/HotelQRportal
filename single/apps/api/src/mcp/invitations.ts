@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { maskNotificationRecipient } from '../notification/notification-ledger.service.js';
 import type { ToolContext } from './tools.js';
 
+export const invitationTools = ['prepare_staff_invitation', 'prepare_staff_invitation_resend'];
 export const approvalPage = z
   .object({
     after: z.uuid().optional(),
@@ -32,7 +33,7 @@ export async function approvals(c: ToolContext, { after, limit }: z.output<typeo
     propertyId: c.property,
     grantId: c.access.grant.id,
     userId: c.actor.id,
-    tool: 'prepare_staff_invitation',
+    tool: { in: invitationTools },
     status: 'pending',
     expiresAt: { gt: new Date() },
     grant: { revokedAt: null, expiresAt: { gt: new Date() }, client: { enabled: true } },
@@ -49,9 +50,10 @@ export async function approvals(c: ToolContext, { after, limit }: z.output<typeo
   return {
     total,
     items: rows.slice(0, limit).map(({ id, preview, createdAt, expiresAt }) => {
-      const { name, email, role, outlet } = preview as Record<string, string>;
+      const { name, email, role, outlet, operation } = preview as Record<string, string>;
       return {
         commandId: id,
+        operation: operation ?? 'invite',
         name,
         email: maskNotificationRecipient(email),
         role,
@@ -322,13 +324,28 @@ export async function invitationSummary(c: ToolContext) {
   ]);
   const summary = (page: typeof pending) => ({
     total: page.total,
-    items: page.items.map(({ staffId, status, emailDelivery, expiresAt, activatedAt }) => ({
-      staffId,
-      status,
-      emailDelivery,
-      expiresAt,
-      activatedAt,
-    })),
+    items: page.items.map(
+      ({ staffId, status, emailDelivery, expiresAt, activatedAt, invitedAt }) => ({
+        ...(status === 'awaiting_activation' && invitedAt && process.env.SUPERADMIN_PUBLIC_ORIGIN
+          ? {
+              resendReviewUrl: new URL(
+                '/access/staff?property=' +
+                  c.property +
+                  '&resend=' +
+                  staffId +
+                  '&issued=' +
+                  invitedAt.getTime(),
+                process.env.SUPERADMIN_PUBLIC_ORIGIN,
+              ).href,
+            }
+          : {}),
+        staffId,
+        status,
+        emailDelivery,
+        expiresAt,
+        activatedAt,
+      }),
+    ),
     nextCursor: page.nextCursor,
   });
   return {

@@ -843,6 +843,10 @@ try {
   );
   const scopeSummary = (await tool(ownerGrant, 'get_my_scope')).invitations;
   assert.equal(scopeSummary.awaitingActivation.total, 1);
+  const reviewLink = new URL(scopeSummary.awaitingActivation.items[0].resendReviewUrl);
+  assert.equal(reviewLink.pathname, '/access/staff');
+  assert.equal(reviewLink.searchParams.get('resend'), invited.id);
+  assert.equal(reviewLink.searchParams.get('issued'), String(invited.invitedAt.getTime()));
   assert.equal(scopeSummary.awaitingActivation.items[0].emailDelivery.status, 'accepted');
   assert.ok(!JSON.stringify(scopeSummary).includes(email));
   const detail = () => tool(ownerGrant, 'get_staff_invitation', { staffId: invited.id });
@@ -931,6 +935,136 @@ try {
   assert.equal(role.role, 'manager');
   assert.equal(role.outletId, null);
   assert.equal(sent, 2);
+  const resendTool = 'prepare_staff_invitation_resend';
+  const resendInput = { email: directEmail, idempotencyKey: uuid() };
+  const resendUrl = directPath.replace(
+    '/invitations',
+    '/' + direct.user.id + '/invitations/resend',
+  );
+  const getDirect = () =>
+    db.user.findUniqueOrThrow({
+      where: { id: direct.user.id },
+      include: { roleAssignments: true },
+    });
+  const prior = await getDirect();
+  const resendBody = {
+    email: prior.email,
+    propertyId: hotel.id,
+    invitedAt: prior.invitedAt.toISOString(),
+  };
+  for (const token of [limitedOwner, tokens.waiter, tokens.group_admin])
+    await denied(token, resendTool, resendInput);
+  await denied(ownerGrant, resendTool, { staffId: invited.id, idempotencyKey: uuid() });
+  await denied(ownerGrant, resendTool, { ...resendInput, role: 'cashier' });
+  for (const [headers, expected] of [
+    [{}, 401],
+    [admin.headers, 403],
+    [waiterSession.headers, 403],
+  ]) {
+    assert.equal((await call('POST', resendUrl, headers, resendBody)).statusCode, expected);
+  }
+  for (const [patch, expected] of [
+    [{ role: 'cashier' }, 400],
+    [{ email }, 409],
+    [{ propertyId: foreign.id }, 403],
+  ]) {
+    assert.equal(
+      (await call('POST', resendUrl, signedInOwner, { ...resendBody, ...patch })).statusCode,
+      expected,
+    );
+  }
+  const resend = await tool(ownerGrant, resendTool, resendInput);
+  const stale = await tool(ownerGrant, resendTool, {
+    staffId: direct.user.id,
+    idempotencyKey: uuid(),
+  });
+  assert.equal(resend.preview.operation, 'resend');
+  assert.equal(resend.preview.outlet, 'Entire property');
+  assert.equal(resend.commandId, (await tool(ownerGrant, resendTool, resendInput)).commandId);
+  assert.ok(
+    (await tool(ownerGrant, 'list_pending_invitation_approvals')).items.some(
+      (i) => i.commandId === resend.commandId && i.operation === 'resend',
+    ),
+  );
+  const resendReview = base + '/invitations/' + resend.commandId;
+  assert.equal(
+    (await call('POST', resendReview, signedInOwner, { approve: true })).statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await call('POST', '/api/v1/staff/mcp/actions/' + resend.commandId, ownerHeaders, {
+        approve: true,
+      })
+    ).statusCode,
+    404,
+  );
+  assert.equal(sent, 2);
+  for (let i = 0; i < 2; i++) {
+    const receipt = success(await call('POST', resendReview, ownerHeaders, { approve: true }));
+    assert.deepEqual(receipt.result, { emailDelivery: 'email_accepted' });
+    assert.ok(!/activationUrl|hqs_invite_|tokenHash/.test(JSON.stringify(receipt)));
+  }
+  assert.equal(sent, 3);
+  assert.equal(
+    (await call('POST', base + '/invitations/' + stale.commandId, ownerHeaders, { approve: true }))
+      .statusCode,
+    409,
+  );
+  assert.equal((await call('POST', resendUrl, signedInOwner, resendBody)).statusCode, 409);
+  const current = await getDirect();
+  assert.deepEqual(current.roleAssignments, prior.roleAssignments);
+  const links = await db.staffCredentialToken.findMany({
+    where: { userId: current.id, purpose: 'invite' },
+    orderBy: { createdAt: 'asc' },
+  });
+  assert.equal(links.length, 2);
+  assert.ok(links[0].revokedAt && !links[1].revokedAt);
+  assert.equal(
+    (await tool(ownerGrant, 'get_staff_invitation', { staffId: current.id })).emailDelivery
+      .evidence,
+    'linked',
+  );
+
+  // A pending, unassigned waiter must stay unassigned even after a concurrent resend.
+  const unassigned = success(
+    await call('POST', directPath, signedInOwner, {
+      ...directBody,
+      role: 'waiter',
+      outletId: 'unassigned',
+    }),
+  );
+  assert.equal(unassigned.user.id, prior.id);
+  const unassignedUser = await getDirect();
+  const unassignedBody = { ...resendBody, invitedAt: unassignedUser.invitedAt.toISOString() };
+  const unassignedPreview = await tool(ownerGrant, resendTool, {
+    ...resendInput,
+    idempotencyKey: uuid(),
+  });
+  assert.match(unassignedPreview.preview.outlet, /Unassigned/);
+  assert.match(unassignedPreview.preview.role, /intended/);
+  const attempts = await Promise.all(
+    [1, 2].map(() => call('POST', resendUrl, signedInOwner, unassignedBody)),
+  );
+  assert.deepEqual(attempts.map((r) => r.statusCode).sort(), [201, 409]);
+  assert.equal(sent, 5);
+  assert.ok(!/activationUrl|hqs_invite_/.test(attempts.map((r) => r.payload).join('')));
+  const unchanged = await getDirect();
+  assert.deepEqual(unchanged.roleAssignments, []);
+  assert.equal(unchanged.status, 'invited');
+  assert.equal(
+    await db.auditLog.count({ where: { action: 'staff.invitation.resent', targetId: prior.id } }),
+    2,
+  );
+  assert.equal(
+    await db.staffCredentialToken.count({
+      where: { userId: prior.id, purpose: 'invite', revokedAt: null, consumedAt: null },
+    }),
+    1,
+  );
+  console.log(
+    'PASS invitation resend, owner MFA, replay, pending-only, stale requests and unchanged access.',
+  );
   ReportMail.prototype.send = originalMail;
   console.log(
     'Direct owner invitation accepted with sign-in MFA alone, with property and email verified.',
