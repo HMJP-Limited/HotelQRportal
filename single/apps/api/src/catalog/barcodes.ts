@@ -1,0 +1,374 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { PrismaClient, type Prisma } from '@prisma/client';
+import { productCatalogueGroup, retailCode, type ScanLink } from '@hotelqr/contracts';
+import { z } from 'zod';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { AuthService } from '../auth/auth.service.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { applyMovement, stockOperationSchema } from './store.controller.js';
+import { randomUUID } from 'node:crypto';
+import { assistedOutletScope } from '../order/assisted-scope.js';
+type Tx = Prisma.TransactionClient;
+const uuid = z.string().uuid(),
+  reason = z.string().trim().min(3).max(200);
+const options = z
+  .object({
+    sales: z.boolean().default(true),
+    approval: z.boolean().default(false),
+    offline: z.boolean().default(true),
+    sound: z.boolean().default(true),
+    vibrate: z.boolean().default(true),
+    continuous: z.boolean().default(true),
+    autoSubmit: z.boolean().default(false),
+    labels: z.boolean().default(true),
+    grants: z.record(uuid, z.enum(['registrar', 'inventory'])).default({}),
+    labelWidth: z.number().int().min(30).max(150).default(50),
+    labelHeight: z.number().int().min(20).max(150).default(30),
+  })
+  .strict();
+const link = z
+  .object({
+    item: uuid,
+    code: z.string().trim().min(3).max(160),
+    label: z.string().trim().min(2).max(64),
+    units: z.number().int().min(1).max(99).default(1),
+    alternative: uuid.optional(),
+    stockOnly: z.boolean().default(false),
+    replacement: uuid.optional(),
+    reason: reason.optional(),
+  })
+  .strict();
+const body = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('register'), entries: z.array(link).min(1).max(250) }),
+  z.object({ action: z.literal('settings'), revision: z.number().int(), settings: options }),
+  z.object({ action: z.enum(['approve', 'decline', 'retire', 'verify']), id: uuid, reason }),
+  z.object({ action: z.literal('stock'), item: uuid, operation: stockOperationSchema }),
+  z.object({
+    action: z.literal('scan'),
+    outlet: uuid,
+    code: z.string().trim().min(1).max(64),
+    result: z.enum(['matched', 'unknown', 'resolved']),
+  }),
+]);
+type Link = {
+  id: string;
+  item_id: string;
+  normalized: string;
+  code: string;
+  state: string;
+  actor: string;
+  details: z.infer<typeof link>;
+};
+async function policy(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    { settings: unknown; revision: number }[]
+  >`select settings,revision from sku_options where property_id=${p}`;
+  return { settings: options.parse(row?.settings ?? {}), revision: row?.revision ?? 0 };
+}
+async function links(tx: Tx, p: string) {
+  return tx.$queryRaw<
+    Link[]
+  >`select id,item_id,code,normalized,state,details,actor,created from sku_links where property_id=${p} and state in ('active','pending') order by created desc`;
+}
+export async function barcodeMenu(db: Tx, p: string, rows: { id: string; menuItemId: string }[]) {
+  const index = new Map<string, ScanLink[]>();
+  const { settings } = await policy(db, p);
+  if (settings.sales) {
+    const ids = new Map(rows.map((r) => [r.menuItemId, r.id]));
+    for (const l of await links(db, p)) {
+      const d = l.details;
+      if (l.state !== 'active' || d.stockOnly || !ids.has(l.item_id)) continue;
+      const a = d.alternative ? ids.get(d.alternative) : undefined;
+      if (d.alternative && !a) continue;
+      const list = index.get(l.item_id) ?? [];
+      list.push({ id: l.id, key: l.normalized, label: d.label, units: d.units, alternative: a });
+      index.set(l.item_id, list);
+    }
+  }
+  return index;
+}
+function rights(actor: StaffUserData, p: string, s: z.infer<typeof options>) {
+  const roles = actor.roles.filter((r) => r.propertyId === p);
+  if (!roles.length || actor.lockedStation) throw new ForbiddenException();
+  const has = (...names: string[]) => roles.some((r) => !r.outletId && names.includes(r.role));
+  const admin = has('group_admin', 'property_admin');
+  const manager = admin || has('manager');
+  const grant = s.grants[actor.id];
+  return {
+    admin,
+    manager,
+    register: manager || !!grant,
+    stock: admin || grant === 'inventory',
+    read: manager || !!grant || has('accountant'),
+  };
+}
+@Controller('api/v1/staff/sku')
+@UseGuards(JwtAuthGuard)
+export class BarcodeController {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+  ) {}
+  @Get(':property')
+  @Header('Cache-Control', 'no-store')
+  async data(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {
+    const { settings, revision } = await policy(this.db, p);
+    const access = rights(actor, p, settings);
+    if (!access.read)
+      throw new ForbiddenException('Hotel SKU registration or reporting access required.');
+    const [products, records, people, events, outlets, property] = await Promise.all([
+      this.db.menuItem.findMany({
+        where: { propertyId: p },
+        select: {
+          id: true,
+          sku: true,
+          baseNameI18n: true,
+          sourceData: true,
+          packageSize: true,
+          imageUrl: true,
+          isActive: true,
+          stockUnit: true,
+          stockTracked: true,
+          stockBalances: {
+            select: { locationKey: true, onHand: true, reserved: true, revision: true },
+          },
+          outletMenuItems: {
+            select: {
+              outletId: true,
+              priceMinor: true,
+              currency: true,
+              isAvailable: true,
+              stockMode: true,
+            },
+          },
+        },
+        orderBy: { sku: 'asc' },
+      }),
+      links(this.db, p),
+      access.admin
+        ? this.db.user.findMany({
+            where: { roleAssignments: { some: { propertyId: p } }, status: 'active' },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' },
+          })
+        : [],
+      access.manager || !access.register
+        ? this.db
+            .$queryRaw`select e.id,e.action,e.created,e.details,u.name from sku_events e left join users u on u.id=e.actor where e.property_id=${p} order by e.created desc limit 1000`
+        : [],
+      this.db.outlet.findMany({
+        where: { propertyId: p, status: 'active' },
+        select: { id: true, nameI18n: true },
+      }),
+      this.db.property.findUniqueOrThrow({ where: { id: p }, select: { name: true } }),
+    ]);
+    return {
+      property: property.name,
+      access,
+      settings: { ...settings, grants: access.admin ? settings.grants : {} },
+      revision,
+      people,
+      outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en: string }).en })),
+      events,
+      links: records,
+      products: products
+        .filter(
+          (i) =>
+            !['services', 'ungrouped'].includes(productCatalogueGroup(i)) ||
+            (!i.sku.startsWith('PERF-') && productCatalogueGroup(i) === 'ungrouped'),
+        )
+        .map((i) => ({
+          id: i.id,
+          sku: i.sku,
+          name: (i.baseNameI18n as { en: string }).en || i.sku,
+          group: productCatalogueGroup(i),
+          size: i.packageSize,
+          image: i.imageUrl,
+          active: i.isActive,
+          stockUnit: i.stockUnit,
+          tracked: i.stockTracked,
+          balances: access.stock ? i.stockBalances : [],
+          offers: i.outletMenuItems.map((o) => ({ ...o, priceMinor: String(o.priceMinor) })),
+        })),
+    };
+  }
+  @Post(':property')
+  async change(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(body)) b: z.infer<typeof body>,
+    @Headers('x-step-up-token') proof?: string,
+    @Headers('user-agent') ua = '',
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        const audit = async (action: string, v: unknown) => {
+          const data = JSON.stringify({ data: v, device: ua.slice(0, 120) });
+          await tx.$executeRaw`insert into sku_events (id,property_id,actor,action,details) values (${randomUUID()},${p},${actor.id},${action},${data}::jsonb)`;
+        };
+        if (!actor.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
+        if (b.action === 'scan') {
+          if (
+            !(await tx.outlet.findFirst({
+              where: { ...assistedOutletScope(actor), propertyId: p, id: b.outlet },
+            }))
+          )
+            throw new ForbiddenException();
+          if (!retailCode(b.code)) throw new BadRequestException('Invalid code');
+          await audit(b.result, b);
+          return { ok: true };
+        }
+
+        await tx.$executeRaw`INSERT INTO sku_options(property_id) VALUES (${p}) ON CONFLICT DO NOTHING`;
+        await tx.$queryRaw`SELECT property_id FROM sku_options WHERE property_id=${p} FOR UPDATE`;
+        const { settings, revision } = await policy(tx, p);
+        const a = rights(actor, p, settings);
+        if (b.action === 'settings') {
+          if (!a.admin) throw new ForbiddenException();
+          if (!this.auth.verifyStepUp(proof, actor.id))
+            throw new ForbiddenException({
+              error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity.' },
+            });
+          if (revision !== b.revision) throw new ConflictException('Reload the latest settings.');
+          const users = Object.keys(b.settings.grants);
+          if (
+            users.length !==
+            (await tx.user.count({
+              where: {
+                id: { in: users },
+                roleAssignments: { some: { propertyId: p } },
+                status: 'active',
+              },
+            }))
+          )
+            throw new BadRequestException('Choose active staff in this property.');
+          await tx.$executeRaw`update sku_options set settings=${JSON.stringify(b.settings)}::jsonb,revision=revision+1 where property_id=${p}`;
+          await audit('settings', { before: settings, after: b.settings });
+          return { ok: true };
+        }
+        if (!a.register) throw new ForbiddenException();
+        if (b.action === 'stock') {
+          if (
+            !a.stock ||
+            !(await tx.menuItem.findFirst({
+              where: { id: b.item, propertyId: p, stockTracked: true },
+            }))
+          )
+            throw new ForbiddenException('Only previously stock-tracked items can be adjusted.');
+          // A property inventory grant delegates this movement only. Never extend the session.
+          const movement = await applyMovement(tx, b.item, actor, b.operation, p);
+          return { ok: true, id: movement.id };
+        }
+        const existing = await links(tx, p);
+        const catalog = await tx.menuItem.findMany({
+          where: { propertyId: p },
+          select: { id: true, sku: true, sourceData: true },
+        });
+        function validate(d: z.infer<typeof link>) {
+          const k = retailCode(d.code);
+          if (!k) throw new BadRequestException('Check the barcode format and retail check digit.');
+          if (
+            catalog.some(
+              (i) => retailCode(i.sku) === k || i.sku.toUpperCase() === d.code.toUpperCase(),
+            )
+          )
+            throw new ConflictException('Internal SKU already in use.');
+          if (d.item === d.alternative || (d.alternative && d.units !== 1))
+            throw new BadRequestException('Choose a distinct selling unit on a single pack.');
+          for (const id of [d.item, d.alternative].filter(Boolean)) {
+            const item = catalog.find((i) => i.id === id);
+            if (!item || productCatalogueGroup(item) === 'services' || item.sku.startsWith('PERF-'))
+              throw new ForbiddenException('Product outside this catalogue.');
+          }
+          return k;
+        }
+        if (b.action === 'register') {
+          const results = [];
+          for (const d of b.entries) {
+            const k = validate(d);
+            const live = existing.find((l) => l.normalized === k && l.state === 'active');
+            const prior = existing.find(
+              (l) => l.normalized === k && l.item_id === d.item && l.state !== 'retired',
+            );
+            if (prior) {
+              if (
+                prior.details.units !== d.units ||
+                prior.details.alternative !== d.alternative ||
+                prior.details.stockOnly !== d.stockOnly
+              )
+                throw new ConflictException(
+                  'Different packaging already linked. Review the assignment.',
+                );
+              results.push({ id: prior.id, state: prior.state });
+              continue;
+            }
+            if (d.replacement && (!d.reason || live?.id !== d.replacement))
+              throw new ConflictException('Review the current barcode and enter a reason.');
+            const state = !a.manager || settings.approval || live ? 'pending' : 'active';
+            const id = randomUUID();
+            await tx.$executeRaw`INSERT INTO sku_links (id,property_id,item_id,code,normalized,details,state,actor) VALUES (${id},${p},${d.item},${d.code},${k},${JSON.stringify(d)}::jsonb,${state},${actor.id})`;
+            existing.push({
+              id,
+              actor: actor.id,
+              item_id: d.item,
+              code: d.code,
+              normalized: k,
+              details: d,
+              state,
+            });
+            await audit(live ? 'conflict' : state, { ...d, id });
+            results.push({ id, state, conflict: !!live });
+          }
+          return { results };
+        }
+        const row = existing.find((l) => l.id === b.id);
+        if (!row) throw new ConflictException('Assignment changed. Refresh.');
+        if (b.action === 'verify') {
+          if (row.state !== 'active') throw new ConflictException();
+        } else {
+          if (!a.manager) throw new ForbiddenException();
+          const next = { approve: 'active', decline: 'declined', retire: 'retired' }[b.action];
+          if ((b.action === 'retire') !== (row.state === 'active'))
+            throw new ConflictException('Invalid transition.');
+          if (b.action === 'approve') {
+            if (row.actor === actor.id)
+              throw new ForbiddenException('Another manager must approve this submission.');
+            validate(row.details);
+            const old = existing.find(
+              (l) => l.normalized === row.normalized && l.state === 'active',
+            );
+            if (old) {
+              if (!a.admin || row.details.replacement !== old.id || !row.details.reason)
+                throw new ConflictException(
+                  'Retire or explicitly request replacement of the current link before approval.',
+                );
+              await tx.$executeRaw`UPDATE sku_links SET state='retired' WHERE property_id=${p} AND id=${old.id}`;
+              await audit('replaced', { old, reason: b.reason });
+            } else if (row.details.replacement)
+              throw new ConflictException(
+                'Original mapping has changed. Decline and submit again.',
+              );
+          }
+          await tx.$executeRaw`update sku_links set state=${next} where property_id=${p} and id=${row.id}`;
+        }
+        await audit(b.action, { ...b, previous: row });
+        return { ok: true };
+      },
+      { timeout: 15000 },
+    );
+  }
+}

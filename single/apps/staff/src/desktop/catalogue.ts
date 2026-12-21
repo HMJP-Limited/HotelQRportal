@@ -36,6 +36,17 @@ const option = z.object({
 const item = z.object({
   id,
   name: id,
+  barcodes: z
+    .array(
+      z.object({
+        id: id.optional(),
+        key: id,
+        units: z.number().int().min(1).max(99),
+        label: id,
+        alternative: id.optional(),
+      }),
+    )
+    .optional(),
   sku: z
     .string()
     .nullish()

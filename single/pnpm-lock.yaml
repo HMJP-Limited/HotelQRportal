@@ -787,6 +787,15 @@ importers:
 
   packages/auth-ui:
     dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      jsbarcode:
+        specifier: 3.12.1
+        version: 3.12.1
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
       '@hotelqr/contracts':
         specifier: workspace:*
         version: link:../contracts
@@ -915,6 +924,9 @@ importers:
         version: 5.9.3
 
 packages:
+
+  jsbarcode@3.12.1:
+    resolution: {integrity: sha512-QZQSqIknC2Rr/YOUyOkCBqsoiBAOTYK+7yNN3JsqfoUtJtkazxNw1dmPpxuv7VVvqW13kA3/mKiLq+s/e3o9hQ==}
 
   '@alloc/quick-lru@5.2.0':
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==}
@@ -8115,6 +8127,8 @@ packages:
       '@types/emscripten': '>=1.39.11'
 
 snapshots:
+
+  jsbarcode@3.12.1: {}
 
   '@alloc/quick-lru@5.2.0': {}
 

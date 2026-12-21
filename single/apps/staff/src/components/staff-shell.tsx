@@ -329,9 +329,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
         {!pos && (
           <a
             className="staff-sidebar__security"
-            href="/downloads/HotelQR-Staff-Pilot29-2.8.0.apk"
+            href="/downloads/HotelQR-Staff-Pilot29-2.8.1.apk"
             download
-            title="HotelQR Staff · Pilot 29 · 2.8.0"
+            title="HotelQR Staff · Pilot 29 · 2.8.1"
           >
             <Download aria-hidden="true" />
             <span>Download Android app</span>
@@ -613,10 +613,19 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                   </div>
                   <div className="staff-profile-links">
                     {!pos && (
-                      <a href="/downloads/HotelQR-Staff-Pilot29-2.8.0.apk" download>
+                      <a href="/downloads/HotelQR-Staff-Pilot29-2.8.1.apk" download>
                         <Download aria-hidden="true" />
                         <span>
-                          Download Android app<small>HotelQR Staff · Pilot 29 · 2.8.0</small>
+                          Download Android app<small>HotelQR Staff · Pilot 29 · 2.8.1</small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </a>
+                    )}
+                    {!pos && (
+                      <a href="/downloads/Hotel-SKU-1.0.0.apk" download>
+                        <Download aria-hidden="true" />
+                        <span>
+                          Hotel SKU<small>Barcode registration · Android</small>
                         </span>
                         <ChevronRight aria-hidden="true" />
                       </a>

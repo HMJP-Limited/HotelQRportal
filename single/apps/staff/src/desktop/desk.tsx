@@ -1,3 +1,4 @@
+import { capture, useReader } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
@@ -62,7 +63,7 @@ type Props = {
   quote: Quote | null;
   cancel: () => void;
   place: () => void;
-  edit: (id: string) => void;
+  edit: (id: string, scanLinkId?: string) => void;
   editor: ReactNode;
   error: string;
   extras: ReactNode;
@@ -273,26 +274,43 @@ export function Desk(p: Props) {
     vault.removeItem(key);
     setHeld(held.filter((k) => k !== key));
   }
-  function add(item: Item) {
+  function processScan(code: string) {
+    if (!menu || !outlet || locked || menu.paused || !outlet.open || service) return;
+    capture(
+      code,
+      menu.items.filter((i) => tabs.includes(sectionOf(i))),
+      outlet,
+      (item, units, scanLinkId) => {
+        switchMenu(sectionOf(item));
+        add(item, units, scanLinkId);
+        input.current?.focus();
+      },
+      warn,
+      p.connected && !pos?.practice && p.user !== 'practice',
+    );
+  }
+  useReader(!locked && !service && !!menu, processScan);
+  function add(item: Item, units = 1, scanLinkId?: string) {
     if (locked || menu?.paused || !outlet?.open) return;
     if (item.serviceType && Number(item.priceMinor) === 0) {
       setService(item);
       return;
     }
     if (item.modifierGroups.length || item.allergenTags.length) {
-      p.edit(item.id);
+      p.edit(item.id, scanLinkId);
       return;
     }
     const found = lines.find(
       (l) =>
         l.outletMenuItemId === item.id &&
+        l.scanLinkId === scanLinkId &&
         !l.notes &&
         !l.options &&
-        l.quantity < 99 &&
+        l.quantity + units <= 99 &&
         l.unitPriceMinor === Number(item.priceMinor),
     );
     if (found) {
-      change(found, 1);
+      change(found, units);
       return;
     }
     p.setLines([
@@ -300,9 +318,10 @@ export function Desk(p: Props) {
       {
         key: crypto.randomUUID(),
         outletMenuItemId: item.id,
+        scanLinkId,
         name: item.name,
         options: '',
-        quantity: 1,
+        quantity: units,
         unitPriceMinor: Number(item.priceMinor),
         notes: null,
         selectedModifiers: [],
@@ -395,14 +414,9 @@ export function Desk(p: Props) {
                   );
                   return;
                 }
-                const item =
-                  menu?.items.find((i) => scan && i.sku?.toLowerCase() === scan.toLowerCase()) ??
-                  (matches.length === 1 ? matches[0] : undefined);
-                if (item && tabs.includes(sectionOf(item))) {
-                  if (sectionOf(item) !== active) switchMenu(sectionOf(item));
-                  add(item);
-                  search('');
-                }
+                if (!scan) return;
+                processScan(scan);
+                search('');
               }}
             />
             <kbd>F2</kbd>

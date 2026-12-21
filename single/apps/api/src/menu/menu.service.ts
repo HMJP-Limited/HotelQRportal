@@ -1,3 +1,4 @@
+import { barcodeMenu } from '../catalog/barcodes.js';
 import { gallery } from '../catalog/gallery.js';
 import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
@@ -93,6 +94,7 @@ export class MenuService {
     const availableMenuSections = [
       ...new Set(browseable.map((item) => menuSection(item.menuItem))),
     ];
+    const codes = includeSku ? await barcodeMenu(this.prisma, outlet.propertyId, browseable) : null;
     const items = browseable
       .filter(
         (item) =>
@@ -104,6 +106,7 @@ export class MenuService {
         ...(includeSku
           ? {
               sku: item.menuItem.sku,
+              barcodes: codes?.get(item.menuItemId) ?? [],
               kitchenStation: item.kitchenStation,
               lowStock: (availableStock(item.menuItem, item) ?? Infinity) <= 5,
               stockBand:

@@ -54,10 +54,12 @@ export async function applyMovement(
   id: string,
   actor: StaffUserData,
   input: z.infer<typeof operation>,
+  inventoryGrant?: string,
 ) {
   const properties = actor.roles
     .filter((r) => ['property_admin', 'group_admin'].includes(r.role) && !r.outletId)
     .map((r) => r.propertyId);
+  if (inventoryGrant) properties.push(inventoryGrant);
   const item = await tx.menuItem.findFirst({
     where: { id, propertyId: { in: properties } },
     select: { id: true, propertyId: true },

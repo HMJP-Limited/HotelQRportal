@@ -1,0 +1,104 @@
+.sku-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  color: inherit;
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+  --sku-edge: color-mix(in srgb, currentColor 19%, transparent);
+  --sku-wash: color-mix(in srgb, currentColor 4%, transparent);
+}
+.sku-panel :is(button, input, select, .sku-link) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--sku-edge);
+  background: var(--sku-wash);
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  min-height: 44px;
+  max-width: 100%;
+  width: auto;
+}
+.sku-panel button,
+.sku-link {
+  cursor: pointer;
+  font-weight: 600;
+}
+.sku-panel button:hover,
+.sku-panel button[aria-pressed='true'],
+.sku-panel button.sku-primary {
+  background: var(--primary, #16564a);
+  color: var(--on-primary, white);
+}
+.sku-panel button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.sku-panel :is(h3, p) {
+  margin: 0;
+}
+.sku-panel label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.87rem;
+}
+.sku-panel :is(input, select) {
+  min-width: 0;
+}
+.sku-panel .sku-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.sku-panel .sku-fields {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+}
+.sku-panel .sku-card {
+  padding: 1rem;
+  border-radius: 14px;
+  border: 1px solid var(--sku-edge);
+  display: grid;
+  gap: 0.7rem;
+  background: var(--sku-wash);
+  min-width: 0;
+}
+.sku-panel .sku-card small {
+  opacity: 0.85;
+}
+.sku-panel .sku-kpi {
+  font-size: 1.7rem;
+  font-weight: 650;
+}
+.sku-panel .sku-table {
+  overflow: auto;
+  max-height: 63vh;
+}
+.sku-panel table {
+  width: 100%;
+  font-size: 0.88rem;
+  text-align: left;
+}
+.sku-panel :is(td, th) {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--sku-edge);
+  min-width: 100px;
+  vertical-align: middle;
+}
+.sku-panel pre {
+  white-space: pre-wrap;
+  max-width: 55ch;
+  font-size: 0.75rem;
+}
+.sku-panel .sku-msg {
+  padding: 0.8rem;
+  border-inline-start: 4px solid currentColor;
+  background: var(--sku-wash);
+}
+.sku-panel option {
+  background: Canvas;
+  color: CanvasText;
+}

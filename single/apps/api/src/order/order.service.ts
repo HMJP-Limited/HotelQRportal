@@ -859,6 +859,25 @@ export class OrderService {
               throw new ConflictException(
                 'Service charges changed. Refresh the menu and review this order.',
               );
+            // A queued order keeps its original product. Recheck the immutable link
+            // after the idempotent replay check and before performing any writes.
+            const scans = draft.items.filter((line) => line.scanLinkId);
+            if (scans.length) {
+              const valid = await tx.$queryRaw<{ id: string }[]>`
+                select l.id from jsonb_to_recordset(${JSON.stringify(scans)}::jsonb)
+                  as line("scanLinkId" text,"outletMenuItemId" text)
+                join sku_links l on l.id=line."scanLinkId" and l.property_id=${outlet.propertyId}
+                join sku_options s on s.property_id=l.property_id
+                join outlet_menu_items m on m.id=line."outletMenuItemId" and m."outletId"=${outlet.id}
+                where l.state='active' and coalesce(s.settings->>'sales','true')='true'
+                  and coalesce(l.details->>'stockOnly','false')='false'
+                  and (m."menuItemId"=l.item_id or m."menuItemId"=l.details->>'alternative')
+                for share of l, s`;
+              if (valid.length !== scans.length)
+                throw new ConflictException(
+                  'Barcode assignment changed. Refresh the menu and review the saved order.',
+                );
+            }
             const dest = draft.destination;
             const roomId = dest.kind === 'room' ? dest.id : null;
             const tableId = dest.kind === 'table' ? dest.id : null;
@@ -919,7 +938,7 @@ export class OrderService {
                 guestSessionId: context.id,
                 outletId: outlet.id,
                 items: {
-                  create: draft.items.map((item) => ({
+                  create: draft.items.map(({ scanLinkId: _scanLinkId, ...item }) => ({
                     ...item,
                     linePriceMinor: item.quantity * item.unitPriceMinor,
                   })),

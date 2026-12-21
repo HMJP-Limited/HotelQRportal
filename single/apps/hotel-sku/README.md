@@ -1,0 +1,28 @@
+# Hotel SKU 1.0
+
+Hotel SKU is a native Android 11+ companion for linking a physical barcode to an existing property product. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
+
+## Launch at a property
+
+1. In QR Admin open **Software & Devices → SKU & Barcodes → Settings**. Check the property name. Review the property-wide permissions, approval policy, offline capture, feedback and label settings. An administrator confirms settings with step-up verification. Staff with catalogue access can also open **Product Catalogue → All Products → SKU & Barcodes**.
+2. Download **Hotel SKU** from the panel or the staff profile. Install on an approved Android device, sign in with the hotel account and complete MFA when required. Allow camera access or enter codes manually. Device approval rules still apply.
+3. Choose **Register a barcode** and match the product name, internal SKU, packaging and physical size. Scan the whole barcode and verify the unit before submission. Use **All products** to add another code to an existing item. Check **Approvals** for any pending links. A second manager is required for delegated submissions. Replacing a conflicting live assignment needs a reason and another authorized administrator.
+4. Scan each distinct size separately. For Malta Guinness choose the matching bottle size. Link the Olmeca 70 cl bottle to TDH-RED-094 and keep the shot TDH-RED-081 separate. Only set a second selling unit if staff should explicitly choose between two existing listings. A six-pack of the same single item can add six units. A separately priced pack needs its own existing listing. Units are whole numbers. No bottle-to-shot fractional conversion is inferred.
+5. Refresh the outlet menu on every till. Select the actual destination, then use a keyboard scanner with an Enter suffix or type the code in product search and press Enter. In HotelQR Staff use **Scan SKU**. Continuous camera mode suppresses repeated frames. Use **Allow same SKU again** for a second identical bottle. Verify the outlet price, quantity, applicable charges, bill and receipt before general rollout.
+
+## Operating rules
+
+- Active links are unique per property after normalization. Existing internal SKU search remains available. Unrecognized codes never create products. A stock-only code stays out of sales. Review recent unknown scans, changes and verifications in **Activity**. Download CSV for a record of the latest 1,000 events.
+- Property administrators and group administrators can manage access and tracked stock. Property managers can link and review. Delegating registrar or inventory rights grants property-wide product and price visibility. Inventory rights allow tracked stock operations. These grants do not assign sales outlets. The sales menu only receives links for eligible products in the selected outlet.
+- **Import** accepts the downloaded CSV layout or the first worksheet of an XLSX. Keep codes as text, including leading zeros. The Ternopil Dew product checklist uses columns A, F and G for the existing SKU, verified size and barcode. Leave unverified barcodes blank. Review the preview before submitting up to 250 links at once.
+- **Labels** produces Code 128 files in SVG, PNG, JPEG, single-label PDF and A4 PDF. Select an available outlet when including prices. Print at actual size, check the quiet zones and scan a sample. Label output is independent of receipts, QR cards and ID cards.
+- Start online to authenticate and load the catalogue. When enabled, disconnected submissions are saved in private app storage by user and property. Keep Home or Queue open while connected for automatic retries, or choose **Sync next capture**. After an app restart, sign in again. Resolve declined entries before clearing the device or uninstalling. Inventory changes require a connection. Confirm each stock movement and refresh after a conflict.
+- Pause barcode sales in Settings or retire a link in Assignments. Refresh tills. The server validates scanned links on order review and placement. A retired or changed link on an unsent order requires review. Replaying a completed request returns the prior order. Existing sales history stays intact.
+
+## Build and verification
+
+Apply the additive migration 20261221160000_hotel_sku before releasing the API. Release the matching contracts and both web bundles. Rebuild the packaged POS renderer and the React Native staff app for installed devices. Keep old clients available during the upgrade.
+
+Run bash build.sh from this directory with Android build tools, Java, Python 3 and curl on PATH. Set ANDROID_JAR to android.jar, R8 to the R8 jar, SKU_KEY to a protected keystore and SKU_PASS_FILE to its password file. RES_JAR optionally selects the Android resource jar for aapt2. Use the same signing identity for in-place updates. The build checks the ZXing dependency digest, verifies the signed APK and writes its SHA-256 file in build/.
+
+The Robolectric suite uses API 35, JUnit 4 and an isolated API fixture on loopback port 56279. Supply HV_QA_USER as JSON with email, password and a fresh code for a synthetic user. It mutates a test catalogue. Never route this fixture to a real hotel. Run the contracts, API, staff portal, QR Admin and staff-native suites and the desktop unit tests. For hardware acceptance use a phone, actual bottles, USB scanner and intended label and receipt printers at a training outlet.

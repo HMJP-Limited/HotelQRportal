@@ -1,7 +1,12 @@
 import { basketQuote } from './pilot29';
 import { Charge } from './Charge';
 import { sections, sectionOf, menuLabels, requestBody, type Section } from './pilot25';
-import { scanProduct } from './release';
+import {
+  resolveScan,
+  expandUpce,
+  retailCode,
+  type ScanLink,
+} from '../../../packages/contracts/src/barcode';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { formats } from './i18n';
 import { Alert, TextInput, Text, Pressable } from './locale';
@@ -635,25 +640,57 @@ export function Order() {
   const drinkBackground = night ? '#30464c' : undefined;
   const menuBackground = active === 'drinks' ? drinkBackground : undefined;
   const photo = (r: any) => (r?.imageUrl?.startsWith('/') ? origin + r.imageUrl : r?.imageUrl);
-  function quick(r: any) {
+  function lookup(text: string) {
+    const hit = resolveScan(
+      menu.items as { sku: string; id: string; name: string; barcodes?: ScanLink[] }[],
+      text,
+    );
+    if (online && text.length <= 64 && retailCode(text))
+      void client
+        .api('/staff/sku/' + o.propertyId, {
+          action: 'scan',
+          outlet: o.id,
+          code: text,
+          result: hit ? 'matched' : 'unknown',
+        })
+        .catch(() => {});
+    return hit;
+  }
+  function sale(hit: NonNullable<ReturnType<typeof lookup>>) {
+    const alt = hit.alternative;
+    if (alt)
+      return Alert.alert('Choose a selling unit', hit.label, [
+        { text: hit.item.name, onPress: () => quick({ ...hit.item, scanLinkId: hit.scanLinkId }) },
+        { text: alt.name, onPress: () => quick({ ...alt, scanLinkId: hit.scanLinkId }) },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    if (
+      hit.units > 1 &&
+      ((hit.item as any).modifierGroups?.length || (hit.item as any).allergenTags?.length)
+    )
+      return Alert.alert('Review this product manually before selling a pack.');
+    quick({ ...hit.item, scanLinkId: hit.scanLinkId }, hit.units);
+  }
+  function quick(r: any, units = 1) {
     if (sectionOf(r) !== active) changeMenu(sectionOf(r));
     if (r.serviceType) return edit(r);
     if (r.modifierGroups?.some((g: any) => g.min > 0) || r.allergenTags?.length) return edit(r);
     try {
-      const addition = buildLine(r, {}, 1, '');
+      const addition = buildLine(r, {}, units, '');
       record(addition);
       update((old) => {
         const match = old.find(
           (l) =>
             l.entry.outletMenuItemId === r.id &&
+            l.entry.scanLinkId === r.scanLinkId &&
             !l.entry.notes &&
             !l.options &&
-            l.entry.quantity < 99 &&
+            l.entry.quantity + units <= 99 &&
             addition.entry.unitPriceMinor === l.entry.unitPriceMinor,
         );
         return match
           ? old.map((l) =>
-              l === match ? { ...l, entry: { ...l.entry, quantity: l.entry.quantity + 1 } } : l,
+              l === match ? { ...l, entry: { ...l.entry, quantity: l.entry.quantity + units } } : l,
             )
           : [...old, addition];
       });
@@ -1352,9 +1389,9 @@ export function Order() {
                       autoCorrect={false}
                       returnKeyType="search"
                       onSubmitEditing={() => {
-                        const product = scanProduct(q, menu.items, items);
+                        const product = lookup(q);
                         if (!paused && product) {
-                          quick(product);
+                          sale(product);
                           search('');
                         }
                       }}
@@ -1444,7 +1481,8 @@ export function Order() {
                           'qr',
                         ],
                       }}
-                      onBarcodeScanned={({ data }) => {
+                      onBarcodeScanned={({ data: raw, type }) => {
+                        const data = type === 'upc_e' ? expandUpce(raw) : raw;
                         if (captured.current) return;
                         const code = data.trim().toLowerCase();
                         if (/^hotelqr-basket:[a-f0-9-]{36}$/.test(code)) {
@@ -1501,13 +1539,12 @@ export function Order() {
                         )
                           return;
                         lastCode.current = { value: code, at: Date.now() };
-                        const hits = menu.items.filter(
-                          (v: any) =>
-                            v.sku && v.sku.trim().toLowerCase() === data.trim().toLowerCase(),
-                        );
-                        const hit = hits.length === 1 ? hits[0] : undefined;
+                        const found = lookup(data);
+                        const hit: any = found?.item;
                         if (
                           continuous &&
+                          found &&
+                          !found.alternative &&
                           !paused &&
                           hit &&
                           !hit.serviceType &&
@@ -1515,21 +1552,22 @@ export function Order() {
                           !hit.allergenTags?.length
                         ) {
                           try {
-                            buildLine(hit, {}, 1, '');
+                            buildLine(hit, {}, found.units, '');
                           } catch {
                             announce('Review this item in the menu');
                             return;
                           }
-                          quick(hit);
+                          sale(found);
                           announce('Added · ' + hit.name);
                           return;
                         }
                         captured.current = true;
                         scanning(false);
-                        if (!paused && hit) {
+                        if (!paused && hit && found) {
                           changeMenu(sectionOf(hit));
-                          if (hit.modifierGroups?.length) edit(hit);
-                          else quick(hit);
+                          if (hit.modifierGroups?.length && !found.alternative && found.units === 1)
+                            edit({ ...hit, scanLinkId: found.scanLinkId });
+                          else sale(found);
                         } else
                           Alert.alert(
                             'Check product',

@@ -1,3 +1,5 @@
+import { SkuPanel } from '@hotelqr/auth-ui/sku';
+import { ownerApi as skuApi } from '../api.js';
 import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
 import { Resources } from './resources.js';
@@ -122,6 +124,7 @@ const tabs = [
   'software/updates',
   'software/mobile',
   'software/hotel-view',
+  'software/sku',
   'software/releases',
   'software/policy',
   'software/history',
@@ -259,6 +262,18 @@ function SoftwareTabs({ page, navigate }: { page: OwnerSection; navigate: Access
   );
 }
 export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
+  if (props.page === 'software/sku')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="SKU & Barcodes"
+        description="Manage product scans, labels and registration access."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <SkuPanel key={props.propertyId} propertyId={props.propertyId} api={skuApi} />
+      </StudioPage>
+    );
   if (props.page === 'software/hotel-view')
     return (
       <StudioPage
@@ -969,18 +984,18 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 29 · 2.8.0 (31). Sync pending orders and close the till before
+            Native app · Pilot 29 · 2.8.1 (32). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot29-2.8.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot29-2.8.1.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot29-2.8.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot29-2.8.1.apk.sha256">
               View SHA-256
             </a>
           </div>

@@ -1,0 +1,95 @@
+package com.hotelqr.sku;
+
+import android.content.SharedPreferences;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import org.json.*;
+
+final class Api {
+  String root = "https://staff.ternopildew.ltd.ng/api/v1/";
+  static final String DEVICE = "__Host-hqr_staff_device";
+  String token = "", refresh = "", device = "";
+  final SharedPreferences prefs;
+
+  Api(SharedPreferences p) {
+    prefs = p;
+    device = p.getString("device", "");
+  }
+
+  static class Denied extends Exception {
+    Denied(String v) {
+      super(v);
+    }
+  }
+
+  JSONObject call(String path, JSONObject body) throws Exception {
+    return request(path, body, true);
+  }
+
+  private JSONObject request(String path, JSONObject body, boolean retry) throws Exception {
+    HttpURLConnection con = (HttpURLConnection) new URL(root + path).openConnection();
+    try {
+      con.setConnectTimeout(10000);
+      con.setReadTimeout(18000);
+      con.setInstanceFollowRedirects(false);
+      con.setRequestProperty("User-Agent", "HotelSKU/1.0.0 Android " + android.os.Build.MODEL);
+      if (!token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);
+      con.setRequestProperty(
+          "Cookie",
+          DEVICE
+              + "="
+              + device
+              + (path.startsWith("auth/") ? "; hqr_staff_refresh=" + refresh : ""));
+      if (body != null) {
+        con.setRequestMethod("POST");
+        con.setDoOutput(true);
+        con.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream out = con.getOutputStream()) {
+          out.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+      }
+      int status = con.getResponseCode();
+      for (String header : con.getHeaderFields().keySet())
+        if ("Set-Cookie".equalsIgnoreCase(header)) {
+          for (String v : con.getHeaderFields().get(header)) {
+            String kv = v.split(";", 2)[0];
+            if (kv.startsWith(DEVICE + "=")) {
+              device = kv.substring(DEVICE.length() + 1);
+              prefs.edit().putString("device", device).apply();
+            }
+            if (kv.startsWith("hqr_staff_refresh=")) refresh = kv.substring(kv.indexOf('=') + 1);
+          }
+        }
+      if (status == 401 && retry && !refresh.isEmpty() && !path.startsWith("auth/")) {
+        request("auth/refresh", new JSONObject(), false);
+        return request(path, body, false);
+      }
+      InputStream in = status >= 400 ? con.getErrorStream() : con.getInputStream();
+      StringBuilder b = new StringBuilder();
+      if (in != null)
+        try (BufferedReader reader =
+            new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+          String l;
+          while ((l = reader.readLine()) != null) b.append(l);
+        }
+      JSONObject res;
+      try {
+        res = new JSONObject(b.length() == 0 ? "{}" : b.toString());
+      } catch (JSONException e) {
+        throw new IOException("Check network connection.");
+      }
+      if (status < 200 || status >= 300) {
+        JSONObject err = res.optJSONObject("error");
+        String msg =
+            (err == null ? res : err).optString("message", "Request declined (" + status + ")");
+        if (status == 401 || status == 403 && body == null) throw new Denied(msg);
+        throw new Exception(msg);
+      }
+      if (res.has("accessToken")) token = res.getString("accessToken");
+      return res;
+    } finally {
+      con.disconnect();
+    }
+  }
+}

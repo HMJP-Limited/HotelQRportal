@@ -66,6 +66,7 @@ export function buildLine(
     options: options.join(', '),
     entry: {
       outletMenuItemId: item.id,
+      ...(item.scanLinkId ? { scanLinkId: String(item.scanLinkId) } : {}),
       quantity,
       selectedModifiers,
       unitPriceMinor,

@@ -95,6 +95,7 @@ export class JwtAuthGuard implements CanActivate {
           this.prisma,
           payload.fid,
           request.cookies?.[deviceCookie],
+          request.url?.split('?')[0],
         );
       }
       const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);

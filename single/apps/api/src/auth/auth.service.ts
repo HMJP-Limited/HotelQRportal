@@ -763,7 +763,7 @@ export class AuthService {
       });
     }
     try {
-      if (platform === 'android' || platform === 'ios')
+      if ((platform === 'android' || platform === 'ios') && !version?.startsWith('sku-'))
         checkVersion(
           (await releases(this.prisma, propertyId)).find((r) => r.platform === platform),
           version,

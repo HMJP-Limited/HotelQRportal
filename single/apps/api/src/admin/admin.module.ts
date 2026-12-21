@@ -1,3 +1,4 @@
+import { BarcodeController } from '../catalog/barcodes.js';
 import { MobilePrintController } from '../printer/mobile-print.js';
 import { PrintManagementController } from './print-management.js';
 import { HotelInformationController } from './hotel-information.js';
@@ -31,6 +32,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
 @Module({
   imports: [AuthModule, AuditModule],
   controllers: [
+    BarcodeController,
     GuestInformationController,
     StaffDirectoryOptionsController,
     AdminController,
