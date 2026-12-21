@@ -76,9 +76,10 @@ Cloudflare, the origin request log, or referrer destinations. PostgreSQL stores 
 digest, purpose, expiry, issuer, and consumption state. Invitation lifetime is bounded to 1–168
 hours. QR Admin uses the hotel's invitation timeout.
 
-Reissuing an invitation revokes its previous token and replaces the unaccepted identity's initial
-role grant, preventing stale draft privileges from accumulating. Sensitive auth/admin responses
-are marked `Cache-Control: no-store` at the API boundary.
+Submitting the full invitation form again for an unactivated account replaces the profile
+details and initial role grant. To preserve access, use **Resend invitation** for a pending
+link or **Reissue invitation** for a revoked link. Sensitive auth/admin responses are marked
+`Cache-Control: no-store` at the API boundary.
 
 The recipient opens `/activate`, reviews the intended account, and sets a password of at least 12
 characters. Acceptance uses an atomic one-use claim, revokes sibling credentials, activates the
