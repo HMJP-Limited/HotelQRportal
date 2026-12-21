@@ -1,4 +1,5 @@
-import { basketTotals } from './pilot27';
+import { basketQuote } from './pilot29';
+import { Charge } from './Charge';
 import { sections, sectionOf, menuLabels, requestBody, type Section } from './pilot25';
 import { scanProduct } from './release';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -54,7 +55,7 @@ import {
   cream,
 } from './ui';
 import { orders, origin, Failure, message } from './client';
-import { buildLine, cash, orderTotals } from './policy';
+import { buildLine, cash } from './policy';
 
 const methods: Record<string, string> = {
   manual_pos: 'POS terminal',
@@ -83,7 +84,7 @@ function Counter({
     </View>
   );
 }
-function Editor({
+export function Editor({
   item,
   add,
   close,
@@ -264,11 +265,13 @@ export function Order() {
   for (const row of client.records(o, 'pending-card:')) cardList.set(row.value.id, row.value);
   for (const row of cards.data ?? []) if (row.outletId === o.id) cardList.set(row.id, row);
   const [details, configure] = useState(false);
-  type Held = { at: number; dest: string; method: string; cart: Line[] };
+  type Held = { units?: string; at: number; dest: string; method: string; cart: Line[] };
   const held = (): Held[] =>
     (client.read(o, 'held') ?? []).filter((v: Held) => Date.now() - v.at < 8 * 3600000);
   const [holding, display] = useState(false);
   const [saved] = useState(() => client.read(o, 'draft'));
+  const [units, setUnits] = useState<string>(saved?.units ?? '1');
+  const [exemption, waive] = useState<string | null>(null);
   const [unresolved, uncertain] = useState(() => !!client.read(o, 'placing'));
   const [dest, select] = useState<string>(initialValue ?? saved?.dest ?? 'pickup'),
     [method, pay] = useState<string>(initialValue ? '' : (saved?.method ?? '')),
@@ -354,13 +357,32 @@ export function Order() {
   );
   const { data: menu, status } = useFeed(orders + '/outlets/' + o.id + '?posMenus=1', 30000);
   useEffect(() => {
-    client.save(o, 'draft', cart.length ? { cart, dest, method } : null);
+    client.save(o, 'draft', cart.length ? { cart, dest, method, units } : null);
     dirty(!!cart.length);
     return () => dirty(false);
-  }, [cart, dirty, client, o.id, dest, method]);
+  }, [cart, dirty, client, o.id, dest, method, units]);
   const count = cart.reduce((n, r) => n + r.entry.quantity, 0);
   const subtotal = cart.reduce((n, l) => n + l.entry.quantity * l.entry.unitPriceMinor, 0);
-  const estimate = basketTotals(menu, dest, cart);
+  const charge = basketQuote(menu, dest, cart, units, exemption, online);
+  const estimate = charge.totals;
+  useEffect(() => {
+    waive(null);
+  }, [dest, online, menu?.canWaive]);
+  useEffect(() => {
+    if (!count) {
+      setUnits('1');
+      waive(null);
+    }
+  }, [count]);
+  const feeNote = charge.input.waiverReason
+    ? t('Service charge waived')
+    : charge.rate
+      ? t(charge.rate.type === 'tray' ? 'Trays' : 'People') +
+        ' · ' +
+        units +
+        ' × ' +
+        money(charge.rate.value, menu.currency)
+      : '';
   const amount = estimate ? money(estimate.total, menu?.currency) : t('Pending');
   const menuLoaded = !!menu;
   const [presenting, present] = useState(false);
@@ -396,6 +418,7 @@ export function Order() {
     ? [
         t('Subtotal') + '  ' + money(subtotal, menu.currency),
         t('VAT included') + '  ' + money(estimate.ofWhichVat, menu.currency),
+        ...(feeNote ? [feeNote] : []),
         t(feeLabel) + '  ' + money(estimate.serviceCharge, menu.currency),
       ].join(' · ')
     : t('Reconnect to confirm the applicable rate.');
@@ -502,25 +525,27 @@ export function Order() {
     ...new Set<string>(displayed.map((r: any) => r.category?.name).filter(Boolean)),
   ];
   const reset = () => {
+    waive(null);
+    setUnits('1');
     quote(null);
     review(false);
     update([]);
     who('');
   };
   async function verify() {
+    if (!charge.valid || !estimate) throw Error('Review the service charge and menu');
     const requestId = randomUUID();
     const draft = {
+      ...charge.input,
+      pricingRevision: menu.pricingRevision,
       outletId: o.id,
       destination: kind === 'pickup' ? { kind } : { kind, id },
       items: cart.map((l) => l.entry),
     };
-    const pricing = kind === 'room' ? menu.roomPricing : menu.pricing;
-    if (offline && (!pricing || selected !== cash)) throw Error('Reconnect to verify this order');
+    if (offline && (selected !== cash || draft.waiverReason))
+      throw Error('Reconnect to verify this order');
     const totals = offline
-      ? orderTotals(
-          cart.map((l) => ({ linePriceMinor: l.entry.unitPriceMinor * l.entry.quantity })),
-          pricing,
-        )
+      ? estimate
       : await client.api(orders + '/review', {
           ...draft,
           payment:
@@ -530,6 +555,7 @@ export function Order() {
         });
     quote({
       totals,
+      feeNote,
       offline,
       body: {
         ...draft,
@@ -578,13 +604,14 @@ export function Order() {
             }
             throw e;
           }
-          if (body.payment.method !== cash)
+          if (body.waiverReason || body.payment.method !== cash)
             throw Error('Connection interrupted. Retry this same order to check its status.', {
               cause: e,
             });
         }
       }
-      if (body.payment.method !== cash) throw Error('Reconnect to place this order');
+      if (body.waiverReason || body.payment.method !== cash)
+        throw Error('Reconnect to place this order');
       client.enqueue(o, {
         body,
         label,
@@ -716,6 +743,7 @@ export function Order() {
             })}
           </View>
           <Text style={s.text}>
+            {attempt.feeNote ? attempt.feeNote + ' · ' : ''}
             {methods[attempt.body.payment.method]} · Taken by {client.user.name}
           </Text>
           <View style={s.row}>
@@ -740,7 +768,10 @@ export function Order() {
               disabled={
                 unresolved
                   ? !online
-                  : paused || !label || (!online && attempt.body.payment.method !== cash)
+                  : paused ||
+                    !label ||
+                    (!online &&
+                      (!!attempt.body.waiverReason || attempt.body.payment.method !== cash))
               }
             />
           </View>
@@ -772,7 +803,7 @@ export function Order() {
         </View>
       </Page>
     );
-  async function resumeClaim(pending: { id: string; cart: Line[] }) {
+  async function resumeClaim(pending: { id: string; cart: Line[]; units?: string }) {
     if (cartNow.current.length) return;
     try {
       await client.api(outletPath + '/basket/' + pending.id, {});
@@ -784,7 +815,8 @@ export function Order() {
       throw e;
     }
     if (cartNow.current.length) return;
-    client.restoreClaim(o, pending.cart);
+    client.restoreClaim(o, pending.cart, pending.units);
+    setUnits(pending.units ?? '1');
     update(pending.cart);
     select('pickup');
     pay('');
@@ -800,7 +832,7 @@ export function Order() {
         title="Hold order"
         disabled={!cart.length || !!attempt || busy || unresolved || held().length >= 20}
         onPress={() => {
-          client.save(o, 'held', [...held(), { at: Date.now(), cart, dest, method }]);
+          client.save(o, 'held', [...held(), { at: Date.now(), cart, dest, method, units }]);
           client.save(o, 'draft');
           update([]);
           select('pickup');
@@ -1051,7 +1083,11 @@ export function Order() {
                                   throw Error('Check prices, availability and selections');
                                 if (client.read(o, 'claim-pending'))
                                   throw Error('Recover interrupted claim');
-                                const pending = { id: offer.id, cart: next };
+                                const pending = {
+                                  id: offer.id,
+                                  cart: next,
+                                  units: String(offer.serviceUnits ?? 1),
+                                };
                                 client.save(o, 'claim-pending', pending);
                                 await resumeClaim(pending);
                               }}
@@ -1092,6 +1128,9 @@ export function Order() {
                                 client.save(o, key, id);
                                 const shared = await client.api(outletPath + '/basket', {
                                   id,
+                                  ...(h.units && Number(h.units) > 0
+                                    ? { serviceUnits: Number(h.units) }
+                                    : {}),
                                   lines: h.cart.map(({ entry: { notes: _, ...v } }) => v),
                                 });
                                 client.save(
@@ -1122,6 +1161,7 @@ export function Order() {
                                 throw Error('This order has expired.');
                               client.save(o, 'draft', {
                                 cart: h.cart,
+                                units: h.units,
                                 dest: h.dest,
                                 method: h.method,
                               });
@@ -1131,6 +1171,7 @@ export function Order() {
                                 list.filter((row) => row.at !== h.at),
                               );
                               update(h.cart);
+                              setUnits(h.units ?? '1');
                               select(h.dest);
                               pay(h.method);
                               display(false);
@@ -1436,7 +1477,11 @@ export function Order() {
                                     text: 'Claim basket',
                                     onPress: () => {
                                       if (cartNow.current.length) return;
-                                      const pending = { id, cart: next };
+                                      const pending = {
+                                        id,
+                                        cart: next,
+                                        units: String(offer.serviceUnits ?? 1),
+                                      };
                                       client.save(o, 'claim-pending', pending);
                                       void resumeClaim(pending).catch((e) =>
                                         Alert.alert(message(e)),
@@ -1937,6 +1982,15 @@ export function Order() {
           {selected === 'room_charge' && (
             <Field label="Registered guest name" value={guest} onChangeText={who} />
           )}
+          <Charge
+            value={charge}
+            count={units}
+            setCount={setUnits}
+            reason={exemption}
+            waive={waive}
+            currency={currency}
+          />
+          {charge.unavailable && <Text style={s.text}>Review unavailable items</Text>}
           <Text style={s.small}>{breakdown}</Text>
           <Text style={s.h}>
             {t('Total due')} · {amount}
@@ -1952,7 +2006,12 @@ export function Order() {
           <Button
             title={selected ? 'Review total' : 'No payment available'}
             disabled={
-              (offline && !estimate) || !selected || !label || menu.paused || !o.isAcceptingOrders
+              !charge.valid ||
+              !estimate ||
+              !selected ||
+              !label ||
+              menu.paused ||
+              !o.isAcceptingOrders
             }
             onPress={verify}
           />

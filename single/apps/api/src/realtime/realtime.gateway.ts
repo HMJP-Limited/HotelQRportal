@@ -487,10 +487,19 @@ export class RealtimeGateway
   }
 
   emitOrderUpdated(outletId: string, payload: unknown) {
+    if ((payload as { amendment?: boolean })?.amendment) {
+      void notifyMobile(this.prisma, outletId, 'amended').catch(() =>
+        this.logger.warn('Amendment alert unavailable'),
+      );
+      this.server.to('runner:' + outletId).emit('order.updated', correlatedPayload(payload));
+    }
     this.server.to(`kitchen:${outletId}`).emit('order.updated', correlatedPayload(payload));
   }
 
   emitOrderCancelled(outletId: string, payload: unknown) {
+    void notifyMobile(this.prisma, outletId, 'cancelled').catch(() =>
+      this.logger.warn('Cancellation alert unavailable'),
+    );
     const eventPayload = correlatedPayload(payload);
     this.server.to(`kitchen:${outletId}`).emit('order.cancelled', eventPayload);
     this.server.to(`runner:${outletId}`).emit('ticket.revoked', eventPayload);

@@ -1,3 +1,4 @@
+import { Amend } from './Amend';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
 import { tint } from './theme';
@@ -288,6 +289,7 @@ export function Cashier() {
         <Field label="Bill or receipt number" value={ref} onChangeText={print} />
         <Tools compact initial={ref} />
         {!!ref.trim() && <Documents reference={ref.trim()} />}
+        <Amend reference={ref} />
       </View>
       {status}
       {tab === 'settlements' ? (
@@ -517,6 +519,7 @@ export function Cashier() {
                 )
               )}
               <Documents reference={b.number} />
+              <Amend reference={b.number} />
             </View>
           ))}
           {paging}

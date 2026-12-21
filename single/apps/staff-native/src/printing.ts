@@ -42,8 +42,17 @@ export type Job = {
   incoming?: string;
   resolution?: string;
   tracked?: boolean;
+  copies?: number;
 };
-export type FileData = { uri: string; orderId?: string; kind?: Kind; at?: number };
+export type FileData = {
+  reserved?: boolean;
+  marked?: boolean;
+  copies?: number;
+  uri: string;
+  orderId?: string;
+  kind?: Kind;
+  at?: number;
+};
 export function kinds(access: ReturnType<typeof scope>) {
   const leader = access.has('manager', 'property_admin');
   const sale = access.pages.some((p) => p.to === '/assisted-orders');
@@ -132,6 +141,12 @@ export async function savedCopy(file: FileData, timeZone: string, at: number, of
   const stamp = reprintStamp(timeZone, at);
   const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.load(file.uri);
+  // The server collates entire documents. Keep every page of just one set.
+  const sets = file.copies ?? 1;
+  if (!Number.isInteger(sets) || sets < 1 || sets > 3 || pdf.getPageCount() % sets !== 0)
+    throw Error('Verify the print service before retrying');
+  const pages = pdf.getPageCount() / sets;
+  for (let i = pdf.getPageCount() - 1; i >= pages; i--) pdf.removePage(i);
   for (const p of pdf.getPages()) {
     const { height, width } = p.getSize();
     p.setSize(width, height + 18);

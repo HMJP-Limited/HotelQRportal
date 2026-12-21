@@ -1,3 +1,4 @@
+import { Review29 } from './Review29';
 import { localTime, shiftTime, addDays } from './localShift';
 import { Text } from './locale';
 import React, { useState } from 'react';
@@ -616,6 +617,7 @@ export function Finance() {
   }
   return (
     <>
+      <Review29 key={o.id} finance />
       {allowWhole && tab !== 'report' && (
         <Tabs
           value={whole ? 'all' : 'one'}

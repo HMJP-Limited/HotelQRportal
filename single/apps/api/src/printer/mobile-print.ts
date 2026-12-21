@@ -28,6 +28,7 @@ import { automatic, profiles, profile } from './profiles.js';
 const basket = z
   .object({
     id: z.string().uuid(),
+    serviceUnits: z.number().int().min(1).max(99).optional(),
     lines: z
       .array(
         z
@@ -193,7 +194,10 @@ export class MobilePrintController {
           action: 'basket.offered',
           targetType: 'outlet',
           targetId: outletId,
-          after: { lines: body.lines },
+          after: {
+            lines: body.lines,
+            ...(body.serviceUnits ? { serviceUnits: body.serviceUnits } : {}),
+          },
         },
       ],
     });
@@ -203,7 +207,12 @@ export class MobilePrintController {
         actorId: actor.id,
         propertyId,
         targetId: outletId,
-        after: { equals: { lines: body.lines } },
+        after: {
+          equals: {
+            lines: body.lines,
+            ...(body.serviceUnits ? { serviceUnits: body.serviceUnits } : {}),
+          },
+        },
       },
     });
     if (!existing) throw new ForbiddenException();
@@ -243,6 +252,7 @@ export class MobilePrintController {
         at: r.createdAt,
         mine: r.actorId === actor.id,
         lines: (r.after as { lines: unknown }).lines,
+        serviceUnits: (r.after as { serviceUnits?: number }).serviceUnits,
       }));
   }
 

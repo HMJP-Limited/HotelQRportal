@@ -88,6 +88,10 @@ export async function send(
       return Object.assign(await r.blob(), {
         orderId: r.headers.get('X-Order-Id') ?? undefined,
         issue: r.headers.get('X-HotelQR-Issue'),
+        reserved: r.headers.get('X-Order-Reserved') === '1',
+        marked: r.headers.get('X-Order-Copy') === '1',
+        copies: Number(r.headers.get('X-Order-Copies') || 1),
+        zone: r.headers.get('X-Order-Timezone'),
         orderKind: r.headers.get('X-Order-Document') ?? undefined,
       });
     const text = await r.text();
@@ -771,6 +775,14 @@ export class Client {
       this.assignmentKey(o),
     );
   }
+  invalidateOrderCopies(o: Outlet, id: string) {
+    // An amendment invalidates every page size and reference alias on this device.
+    store.runSync(
+      "DELETE FROM records WHERE outlet=? AND instr(ref,'pdf:')=1 AND json_extract(payload,'$.orderId')=?",
+      o.id,
+      id,
+    );
+  }
   cachedPdf(o: Outlet, path: string) {
     if (
       this.closed ||
@@ -998,12 +1010,26 @@ export class Client {
       if (!saved) throw Error('Open the bill online before printing a saved copy.');
       return saved;
     }
-    const blob = await this.api(path, undefined, undefined, true);
+    const reserve = /[?&]print=1(?:&|$)/.test(path);
+    const blob = await this.api(
+      reserve ? path + '&output=mobile' : path,
+      undefined,
+      undefined,
+      true,
+    );
+    if (
+      reserve &&
+      (!blob.reserved || (blob.orderKind === 'check' && blob.copies !== (blob.marked ? 1 : 2)))
+    )
+      throw Error('Verify the print service before retrying');
     const uri = await readFile(blob);
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     const file = {
       uri,
       kind: blob.orderKind,
+      reserved: blob.reserved,
+      marked: blob.marked,
+      copies: blob.copies,
       orderId: blob.orderId,
       at: Date.now(),
       key: this.assignmentKey(o),
@@ -1012,6 +1038,8 @@ export class Client {
       !this.closed &&
       this.cachePolicy(o).limit > 0 &&
       uri.length <= 1800000 &&
+      !blob.marked &&
+      (!blob.copies || (Number.isInteger(blob.copies) && blob.copies >= 1 && blob.copies <= 3)) &&
       !path.includes('reprint=') &&
       !path.includes('document=')
     ) {
@@ -1085,7 +1113,7 @@ export class Client {
           ref,
           requested,
           paper,
-          (mode === 'preview' || mode === 'save') && !offline && options.forceCopy,
+          !offline && options.forceCopy,
           !offline && (mode === 'print' || mode === 'system'),
         );
         let file = await this.orderFile(o, path, offline);
@@ -1100,12 +1128,14 @@ export class Client {
         if (!offline) {
           if (!file.orderId || !file.kind || file.kind === 'auto')
             throw Error('Confirm the order before printing.');
-          const decision = await this.api('/staff/mobile/printing/' + o.id + '/original', {
-            kind,
-            id: orderId,
-            source: mode === 'save' || mode === 'share' ? mode : 'mobile',
-            marked: repeat || !!options.forceCopy,
-          });
+          const decision = file.reserved
+            ? { repeat: file.marked }
+            : await this.api('/staff/mobile/printing/' + o.id + '/original', {
+                kind,
+                id: orderId,
+                source: mode === 'save' || mode === 'share' ? mode : 'mobile',
+                marked: repeat || !!options.forceCopy,
+              });
           if (typeof decision?.repeat !== 'boolean')
             throw Error('Check the printer before continuing.');
           if (options.prep && (repeat || decision.repeat)) {
@@ -1123,7 +1153,7 @@ export class Client {
             if (persist) this.save(o, id);
             return;
           }
-          if (!offline)
+          if (!offline && !file.marked)
             file = await this.orderFile(
               o,
               printPath(o.id, orderId, kind, paper, true, persist),
@@ -1180,6 +1210,7 @@ export class Client {
           reason,
           event,
           incoming: options.incoming,
+          copies: offline ? 1 : file.copies,
           prepareMs: Date.now() - started,
           at: Date.now(),
           route: mode === 'share' ? 'Share' : system ? 'System' : route,
@@ -1615,9 +1646,9 @@ export class Client {
       if (file.exists) file.delete();
     }
   }
-  restoreClaim(o: Outlet, cart: unknown[]) {
+  restoreClaim(o: Outlet, cart: unknown[], units = '1') {
     store.withTransactionSync(() => {
-      this.save(o, 'draft', { cart, dest: 'pickup', method: '' });
+      this.save(o, 'draft', { cart, dest: 'pickup', method: '', units });
       this.save(o, 'claim-pending');
     });
   }

@@ -1,3 +1,6 @@
+import { appVersion } from './updates';
+import { stats as printStats } from './readiness';
+import { ExportPage } from './Review29';
 import React, { useState } from 'react';
 import { Share, View } from 'react-native';
 import { Text, Alert } from './locale';
@@ -152,6 +155,9 @@ export function ServiceRegister({ lead }: { lead: boolean }) {
                 )}
               </View>
             ))}
+          {online && lead && (
+            <ExportPage name={ledger ? 'service-sales-minor' : 'department-jobs'} rows={data} />
+          )}
           {online && data?.length === 0 && <Text style={s.small}>No records</Text>}
           <View style={s.row}>
             <Button
@@ -190,7 +196,14 @@ export function OfflineHealth() {
       },
     ];
   });
+  const history = client.history(o);
   const stats = {
+    appVersion,
+    printer: printStats(history),
+    pendingReceipts: client.records(o, 'receipt-queue:').length,
+    pendingSpool: client.records(o, 'spool:').length,
+    prepared: history.filter((r) => r.copies === 2 && r.kind === 'check').length,
+    orderConflicts: client.jobs(o).filter((j) => j.problem).length,
     equipment: client
       .records(o, 'equipment-')
       .map((r) => ({ width: r.value.width, ready: r.value.ready, checkedAt: r.value.checkedAt })),

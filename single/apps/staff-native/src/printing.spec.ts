@@ -46,6 +46,14 @@ describe('Print centre', () => {
     );
     for (const zone of ['', 'not-a-zone']) expect(() => reprintStamp(zone, at)).toThrow();
   });
+  it('keeps a single complete set for offline copies of collated checks', async () => {
+    const p = await PDFDocument.create();
+    for (const height of [240, 100, 240, 100]) p.addPage([226, height]);
+    const uri = await p.saveAsBase64({ dataUri: true });
+    const copy = await savedCopy({ uri, copies: 2 }, 'Africa/Lagos', Date.now());
+    expect((await PDFDocument.load(copy)).getPages().map((v) => v.getHeight())).toEqual([258, 118]);
+    await expect(savedCopy({ uri, copies: 3 }, 'Africa/Lagos', Date.now())).rejects.toThrow();
+  });
   it('marks every offline page without cropping original content', async () => {
     const p = await PDFDocument.create();
     p.addPage([226, 240]);

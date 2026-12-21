@@ -1,3 +1,4 @@
+import { Amend } from './Amend';
 import type { OrderStatus } from '../../../packages/contracts/src/schemas/order';
 import { scope } from './policy';
 import { name as outletName } from './ui';
@@ -313,6 +314,9 @@ export function History({ incoming }: { incoming: boolean }) {
           <View key={row.id} style={s.card}>
             <Text style={s.cap}>{outletName(home)}</Text>
             <Text style={s.h}>#{row.number}</Text>
+            {home.id === o.id && ['placed', 'accepted', 'preparing'].includes(row.status) && (
+              <Amend reference={row.number} />
+            )}
             <Text style={s.text}>
               {row.room
                 ? 'Room ' + row.room

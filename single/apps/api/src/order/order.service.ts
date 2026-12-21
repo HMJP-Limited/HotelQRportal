@@ -827,7 +827,10 @@ export class OrderService {
     });
   }
 
-  async assistedOrder(actor: StaffUserData, draft: AssistedDraft | AssistedPlacement) {
+  async assistedOrder(
+    actor: StaffUserData,
+    draft: (AssistedDraft | AssistedPlacement) & { pricingRevision?: number },
+  ) {
     const placement = 'requestId' in draft ? draft : null;
     const key = 'assisted:' + canonicalHash([actor.id, placement?.requestId ?? randomUUID()]);
     const hash = canonicalHash(draft);
@@ -840,7 +843,7 @@ export class OrderService {
               select: {
                 id: true,
                 propertyId: true,
-                property: { select: { checkoutMethods: true } },
+                property: { select: { checkoutMethods: true, serviceChargeRevision: true } },
               },
             });
             if (!outlet) throw new NotFoundException('Outlet unavailable');
@@ -849,6 +852,13 @@ export class OrderService {
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
+            if (
+              draft.pricingRevision !== undefined &&
+              outlet.property.serviceChargeRevision !== draft.pricingRevision
+            )
+              throw new ConflictException(
+                'Service charges changed. Refresh the menu and review this order.',
+              );
             const dest = draft.destination;
             const roomId = dest.kind === 'room' ? dest.id : null;
             const tableId = dest.kind === 'table' ? dest.id : null;
@@ -1449,7 +1459,12 @@ export class OrderService {
       });
     const { session, propertyId, ...view } = result;
     if (input.expectedTotalMinor !== undefined) {
-      const message = { orderId: view.id, status: view.status, revision: view.revision };
+      const message = {
+        orderId: view.id,
+        status: view.status,
+        revision: view.revision,
+        amendment: true,
+      };
       this.realtime?.emitOrderUpdated(outletId, message);
       if (session) this.realtime?.emitOrderStatus(session, propertyId, outletId, message);
     }

@@ -1,3 +1,5 @@
+import { revisions, revisionTicket } from './revision-log.js';
+import { jobCopies } from '../printer/job-copies.js';
 import { canWaive } from './service-count.js';
 import { editableOrder, editView, editSchema, type Edit } from './unpaid-edit.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -195,6 +197,7 @@ export class AssistedOrderController {
             checkoutMethods: true,
             taxConfig: true,
             serviceChargePolicy: true,
+            serviceChargeRevision: true,
             outletServiceCharges: true,
             outlets: roomPricingOutlets,
           },
@@ -242,6 +245,7 @@ export class AssistedOrderController {
             },
           }
         : {}),
+      pricingRevision: outlet.property.serviceChargeRevision,
       canWaive: canWaive(actor, outlet.propertyId, id),
       pricing: this.pricing.policyFrom(outlet.property, id),
       roomPricing: this.pricing.policyFrom(outlet.property, id, true),
@@ -280,6 +284,47 @@ export class AssistedOrderController {
     return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to your order</title><main><h1>Return to your order</h1><p>You can close this tab. The staff member taking your order can check its payment status.</p></main></html>';
   }
 
+  @Get('outlets/:outletId/revisions')
+  @Roles('manager', 'group_admin', 'property_admin', 'accountant', 'kitchen', 'bar')
+  @Header('Cache-Control', 'private, no-store')
+  async changes(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Query(
+      new ZodValidationPipe(
+        z.object({
+          page: z.coerce.number().int().min(1).max(10000),
+          ref: z.string().trim().max(100).optional(),
+        }),
+      ),
+    )
+    query: { page: number; ref?: string },
+  ) {
+    const { result, next } = await revisions(
+      this.db,
+      actor,
+      outlet,
+      query.page,
+      undefined,
+      query.ref,
+    );
+    return { rows: result, next };
+  }
+  @Get('outlets/:outletId/revisions/:job/:kind')
+  @Roles('manager', 'group_admin', 'property_admin', 'kitchen', 'bar')
+  async amendmentTicket(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Param('job', ParseUUIDPipe) job: string,
+    @Param('kind', new ZodValidationPipe(z.enum(['kot', 'bot']))) kind: 'kot' | 'bot',
+    @Res() reply: FastifyReply,
+  ) {
+    const pdf = await revisionTicket(this.db, actor, outlet, job, kind);
+    return reply
+      .type('application/pdf')
+      .header('Cache-Control', 'private, no-store')
+      .send(Buffer.from(pdf));
+  }
   @Get('outlets/:outletId/unpaid/:reference')
   @Header('Cache-Control', 'private, no-store')
   async editable(
@@ -376,7 +421,7 @@ export class AssistedOrderController {
             paper: ReceiptPaperSchema.optional(),
             reprint: z.literal('1').optional(),
             print: z.literal('1').optional(),
-            output: z.enum(['desktop', 'web']).optional(),
+            output: z.enum(['desktop', 'web', 'mobile']).optional(),
           })
           .strict(),
       ),
@@ -386,7 +431,7 @@ export class AssistedOrderController {
       paper?: import('./receipt-pdf.js').ReceiptPaper;
       reprint?: '1';
       print?: '1';
-      output?: 'desktop' | 'web';
+      output?: 'desktop' | 'web' | 'mobile';
     } = {},
   ) {
     const order = await this.db.order.findFirst({
@@ -428,16 +473,10 @@ export class AssistedOrderController {
     const { kind, reprint: marked } = pdf;
     await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, marked);
     // Two collated checks in ONE spool job. Never multiply other documents or downloaded PDFs.
-    const count =
-      kind === 'check' && output && query.print
-        ? marked
-          ? 1
-          : 2
-        : query.print
-          ? pdf.configuredCopies
-          : 1;
+    const count = jobCopies(kind, !!output, !!query.print, marked, pdf.configuredCopies);
     return reply
       .type('application/pdf')
+      .header('X-Order-Reserved', output ? '1' : '0')
       .header('X-Order-Id', order.id)
       .header('X-Order-Timezone', pdf.timeZone)
       .header('X-Order-Copies', String(count))
@@ -554,14 +593,26 @@ export class AssistedOrderController {
   @HttpCode(200)
   review(
     @CurrentUser() actor: StaffUserData,
-    @Body(new ZodValidationPipe(AssistedDraftSchema)) body: AssistedDraft,
+    @Body(
+      new ZodValidationPipe(
+        AssistedDraftSchema.extend({ pricingRevision: z.number().int().nonnegative().optional() }),
+      ),
+    )
+    body: AssistedDraft,
   ) {
     return this.orders.assistedOrder(actor, body);
   }
   @Post()
   place(
     @CurrentUser() actor: StaffUserData,
-    @Body(new ZodValidationPipe(AssistedPlacementSchema)) body: AssistedPlacement,
+    @Body(
+      new ZodValidationPipe(
+        AssistedPlacementSchema.extend({
+          pricingRevision: z.number().int().nonnegative().optional(),
+        }),
+      ),
+    )
+    body: AssistedPlacement,
   ) {
     return this.orders.assistedOrder(actor, body);
   }

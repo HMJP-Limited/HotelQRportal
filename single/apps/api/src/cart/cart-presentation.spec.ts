@@ -30,6 +30,8 @@ function fixture(language = 'en') {
         allergenAcknowledgements: ['milk'],
         outletMenuItem: {
           menuItem: {
+            sku: 'TDH-BLUE-001',
+            categoryId: id(8),
             imageUrl: null,
             allergenTags: ['peanuts'],
             baseNameI18n: { en: 'Rice', ar: 'أرز' },

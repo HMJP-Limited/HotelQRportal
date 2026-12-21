@@ -34,7 +34,7 @@ export function servicePolicy(
     throw new BadRequestException(
       'Enter the number of ' +
         (rate.type === 'tray' ? 'trays' : 'people') +
-        ' (1–99). Refresh the menu if needed.',
+        ' (1–99). Use Pilot 29 or later, Desktop RC37 or the staff web portal.',
     );
   if (!applies && units !== undefined)
     throw new BadRequestException('The service rate changed. Refresh and review the order.');

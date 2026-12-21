@@ -33,6 +33,9 @@ export function PreShift() {
         }
         const state = await device.printerStatus(id);
         const ok = await device.automaticReady(id);
+        const standby = await device.checkBackup(id).catch(() => null);
+        if (standby && standby !== 'No backup')
+          checks.push(pretty(route) + ' · Backup · ' + standby);
         checks.push(
           pretty(route) +
             ' · ' +

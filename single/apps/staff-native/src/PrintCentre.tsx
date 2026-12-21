@@ -1,3 +1,4 @@
+import { Amend } from './Amend';
 import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -656,6 +657,12 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       ) : tab === 'Document' ? (
         <>
           <Field label="Order number" value={ref} onChangeText={enter} maxLength={100} />
+          <Amend reference={ref} />
+          {(kind === 'check' || kind === 'auto') && (
+            <Text style={s.small}>
+              Guest checks print twice on first issue. Reprints produce one marked copy.
+            </Text>
+          )}
           <Choice
             label="Document"
             items={allowed.map((id) => ({ id, name: documents[id] }))}
@@ -797,6 +804,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
               <Text style={s.text}>
                 {j.resolution} {j.elapsedMs != null ? ' · ' + j.elapsedMs + ' ms' : ''}
                 {j.state}
+                {j.copies === 2 && j.kind === 'check' ? ' · 2 × guest check' : ''}
                 {j.reason ? ' · ' + j.reason : ''}
               </Text>
               {allowed.includes(j.kind as Kind) ? (

@@ -56,6 +56,7 @@ describe('unpaid order revisions', () => {
     const bill = await fixture({
       items: [{}, { serviceType: 'laundry' }].map((s) => ({
         status: 'pending',
+        outletMenuItem: { menuItem: { categoryId: null } },
         menuItemSnapshot: { name: 'Test', costPriceMinor: 515, ...s },
       })),
     }).load();

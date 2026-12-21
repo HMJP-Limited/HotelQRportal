@@ -1,3 +1,4 @@
+import { Review29 } from './Review29';
 import { ServiceRegister } from './Desk28';
 import { OperationsPanel, RequestProgress } from './Operations27';
 import { department } from './pilot25';
@@ -562,6 +563,7 @@ export function Service({
       data={kitchen && wide && board ? [] : results}
       header={
         <>
+          {kitchen && <Review29 key={o.id} />}
           {previewTicket?.outlet === o.id && (
             <Preview uri={previewTicket.uri} close={() => showTicket(undefined)} />
           )}

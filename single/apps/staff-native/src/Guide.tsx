@@ -127,6 +127,21 @@ function Training({ close }: { close: () => void }) {
     [result, answer] = useState('');
   const drills = [
     [
+      'Three meals share two trays at ₦500 per tray.',
+      'Enter 2 trays and verify ₦1,000',
+      'Charge for all three dishes',
+    ],
+    [
+      'One unpaid order needs an extra dish.',
+      'Review changes and give a reason',
+      'Repeat the whole order',
+    ],
+    [
+      'An original guest check has already printed.',
+      'Check both slips and request one marked copy',
+      'Print two more originals',
+    ],
+    [
       'A bill includes food, a drink and towels.',
       'Send towels to Housekeeping and separate the food and bar tickets',
       'Send all three lines to the kitchen',
@@ -214,8 +229,11 @@ function Training({ close }: { close: () => void }) {
     [method, pay] = useState('Cash'),
     [change, due] = useState(0);
   const [networkStep, progress] = useState(0);
-  const total = cart.reduce((n, q, i) => n + q * menu[i]![1], 0);
+  const [trays, setTrays] = useState(1);
+  const trainingCharge = sample === 'Rooms' && (cart[0] || cart[1]) ? trays * 50000 : 0;
+  const total = trainingCharge + cart.reduce((n, q, i) => n + q * menu[i]![1], 0);
   const reset = () => {
+    setTrays(1);
     progress(0);
     set(menu.map(() => 0));
     go(0);
@@ -304,6 +322,19 @@ function Training({ close }: { close: () => void }) {
               )}
             </View>
           ),
+      )}
+      {!!trainingCharge && (
+        <View style={s.card}>
+          <Text style={s.h}>
+            Trays · {trays} × {fmt(50000)} = {fmt(trainingCharge)}
+          </Text>
+          {step <= 1 && (
+            <View style={s.row}>
+              <Button small title="−" disabled={trays <= 1} onPress={() => setTrays(trays - 1)} />
+              <Button small title="+" disabled={trays >= 99} onPress={() => setTrays(trays + 1)} />
+            </View>
+          )}
+        </View>
       )}
       <Text style={[s.title, { color: green }]}>{fmt(total)}</Text>
       {step === 2 && (
