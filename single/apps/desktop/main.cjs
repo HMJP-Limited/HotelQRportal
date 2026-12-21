@@ -266,6 +266,7 @@ async function start() {
   );
   if (shared) store = require('./guard.cjs').guardedVault(store, folder);
   const ses = session.defaultSession;
+  const photo = require("./catalogue.cjs").cataloguePhotos(folder);
   if (practice)
     ses.webRequest.onBeforeRequest((details, done) => done({ cancel: /^wss?:/.test(details.url) }));
   // Always require fresh sign-in at launch. Preserve only the device cookie and UI preferences.
@@ -334,6 +335,7 @@ async function start() {
     if (url.origin !== origin && req.destination !== 'image')
       return new Response(null, { status: 403 });
     const send = () => ses.fetch(req, { bypassCustomProtocolHandlers: true });
+    if (url.origin === origin && req.method === 'GET' && url.pathname.startsWith('/api/v1/catalog/images/')) return photo(url.pathname, send);
     return url.origin === origin ? access.request(req, send) : send();
   });
   win = new BrowserWindow({

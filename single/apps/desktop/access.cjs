@@ -122,7 +122,7 @@ function terminalAccess(practice) {
         return store(op, key, value);
       }
       const match =
-        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
+        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|catalogue|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
           key,
         );
       if (!match || match[1] !== operator() || (op === 'keys' && !key.endsWith('.')))

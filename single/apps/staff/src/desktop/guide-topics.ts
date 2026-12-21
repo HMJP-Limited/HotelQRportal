@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  Coffee,
   Banknote,
   BellRing,
   BookOpen,
@@ -109,6 +110,37 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
     tip: 'Missing a workspace or outlet? Ask the owner to check Staff Management → Roles & scope in QR Admin. Sign in again after a change.',
   };
   topics.push(first);
+  if (
+    orders ||
+    cashier ||
+    pages.includes('/runner') ||
+    pages.includes('/kds') ||
+    pages.includes('/manager')
+  )
+    topics.push({
+      title: 'Breakfast register',
+      icon: Coffee,
+      keywords: 'morning guest room delivery complimentary supervisor',
+      steps: [
+        [
+          'Confirm occupancy',
+          'Open More → Breakfast register. Reception records initials or a booking reference for each occupied room and confirms vacant rooms. Unconfirmed rooms still need checking.',
+        ],
+        [
+          'Record each guest',
+          'One breakfast is included per occupied room each morning. Add another guest for supervisor approval with a reason. Record declines and no-shows separately.',
+        ],
+        [
+          'Serve or deliver',
+          'Enter the meal and choose restaurant or room delivery. Mark ready after preparation. Select everyone on the same trip before confirming delivery.',
+        ],
+        [
+          'Verify collection',
+          'Restaurant service is free. Each confirmed delivery creates one ₦1,000 unpaid bill. The Rooms cashier verifies the POS payment or bank transfer in Till.',
+        ],
+      ],
+      tip: 'Stay online. Check the date, room and latest status before trying again. Only supervisors can reopen unserved requests.',
+    });
   if (orders)
     topics.push(
       {
@@ -434,7 +466,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Check the connection',
-          'Look for Online in the top bar. Check the network and ask the shift lead for help if the connection stays down.',
+          'Open the connection indicator to sync menus and prices while online. Saved prices last up to 24 hours. Refresh after reconnecting. Breakfast, transfers and POS verification require a connection.',
         ],
         [
           'Protect unfinished work',

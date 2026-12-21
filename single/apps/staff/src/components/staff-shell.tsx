@@ -1,3 +1,4 @@
+import { SyncCentre } from '../desktop/sync-centre.js';
 import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
@@ -464,7 +465,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             {hasStaffRole(user, 'manager', 'property_admin') && (
               <ReportInbox request={api} hrefBase="/reports" />
             )}
-            {connection && !online ? (
+            {connection && items.some((item) => item.to === '/assisted-orders') ? (
+              <SyncCentre key={user.id} user={user} online={online} />
+            ) : connection && !online ? (
               <ConnectionAlert connection={connection} />
             ) : (
               <span

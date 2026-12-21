@@ -116,7 +116,9 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
                 <dd>{links.find((l) => l.to === config.start)?.title || 'Automatic by role'}</dd>
                 <dt>Cash orders during interruptions</dt>
                 <dd>
-                  {sessionStorage.getItem('pos.cash') === 'true' ? 'Queue locally' : 'Drafts only'}
+                  {sessionStorage.getItem('pos.cash') === 'true'
+                    ? 'Queue only if cash is enabled at checkout'
+                    : 'Drafts only'}
                 </dd>
                 <dt>Receipt printer</dt>
                 <dd>

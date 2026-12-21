@@ -49,10 +49,12 @@ test('operator records require authentication, terminal approval and matching ac
   await request(guard, terminal, policy);
   assert.equal(get(), true);
   assert.equal(get('hotelqr.delivery.clerk.outlet', 'write'), true);
+  assert.equal(get('hotelqr.catalogue.clerk.outlet', 'write'), true);
   assert.equal(guard.printer(), 'Windows');
   for (const k of [
     'hotelqr.held.',
     'hotelqr.held.clerk2.',
+    'hotelqr.catalogue.clerk2.outlet',
     'hotelqr.delivery.clerk2.outlet',
     'hotelqr.mobile.draft.other',
     'settings.name',

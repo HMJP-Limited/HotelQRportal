@@ -483,7 +483,10 @@ export function Desk(p: Props) {
             </div>
           ) : p.failed ? (
             <div className="pos-blank">
-              Could not load this menu.<button onClick={p.retry}>Retry</button>
+              {!p.connected
+                ? 'No current saved menu. Reconnect and sync to continue.'
+                : 'Could not load this menu.'}
+              <button onClick={p.retry}>Retry</button>
             </div>
           ) : !outlet ? (
             <div className="pos-choose">

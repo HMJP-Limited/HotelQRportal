@@ -74,6 +74,8 @@ let app, page;
     isAcceptingOrders: true,
   };
   const menu = {
+    pricingRevision: 7,
+    roomPricing: { vatRate: '0.075', serviceChargeRate: 0, fixedChargeMinor: 50000 },
     pricing: { vatRate: '0.075', serviceChargeRate: '0.10' },
     tables: [{ id: '4', label: '04' }],
     rooms: [{ id: '6', number: '06', roomChargeAvailable: true }],
@@ -120,11 +122,19 @@ let app, page;
     },
   ];
 
+  const photos = {};
+  for (const product of menu.items) {
+    const bytes = fs.readFileSync('../../config/hotel/product-images/' + product.sku + '.webp');
+    const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    const route = '/api/v1/catalog/images/' + outletId + '/' + hash + '.webp';
+    photos[route] = product.sku + '.webp';
+    product.imageUrl = 'https://order.ternopildew.com' + route;
+  }
   const ep = '/api/v1/staff/assisted-orders';
   let fail = true;
   await page.routeWebSocket('**/socket.io/**', (ws) => ws.close());
   await app.evaluate(
-    ({ session }, { menu, ep, user, outlet, outletId, images }) => {
+    ({ session }, { menu, ep, user, outlet, outletId, photos, images }) => {
       const ses = session.defaultSession;
       globalThis.orders = [];
       globalThis.frames = [];
@@ -167,12 +177,10 @@ let app, page;
           return new Response(globalThis.frames.shift() ?? '6');
         }
         const ok = (json) => Response.json(json);
-        if (
-          p.startsWith('/api/v1/catalog/images/') &&
-          /^TDH-(RED|BLUE)-\d+\.webp$/.test(p.split('/').pop())
-        )
+        if (photos[p] && globalThis.photosOffline) throw Error('Offline photo request');
+        if (photos[p])
           return new Response(
-            (process.getBuiltinModule?.('node:fs') ?? process.mainModule.require('fs')).readFileSync(images + '/' + p.split('/').pop()),
+            (process.getBuiltinModule?.('node:fs') ?? process.mainModule.require('fs')).readFileSync(images + '/' + photos[p]),
             { headers: { 'content-type': 'image/webp' } },
           );
         if (p === ep + '/stats/' + outlet.propertyId) {
@@ -281,7 +289,10 @@ let app, page;
         }
         if (p.endsWith('/appearance')) return ok({ theme: 'heritage_desk' });
         if (p.endsWith('/outlets')) return ok([outlet]);
-        if (p === ep + '/outlets/' + outletId) return ok(menu);
+        if (p === ep + '/outlets/' + outletId) {
+          if (globalThis.incomplete) return ok({...menu,pricing:undefined});
+          return ok(menu);
+        }
         if (p === ep + '/review')
           return ok({
             itemsSubtotal: '1700000',
@@ -378,7 +389,7 @@ let app, page;
         return ok([]);
       };
     },
-    { menu, ep, user, outlet, outletId, images: path.resolve('../../config/hotel/product-images') },
+    { menu, ep, user, outlet, outletId, photos, images: path.resolve('../../config/hotel/product-images') },
   );
   await page.waitForFunction(()=>localStorage.getItem('hotelqr.pos.public-brand.v1')?.includes('data:image/png;base64,'));
   await app.evaluate(()=>{globalThis.noLink=true;});
@@ -455,9 +466,26 @@ let app, page;
   };
   await verifyPhotos();
   await page.screenshot({ path: dir + '/till.png' });
+  const sync = page.getByRole('dialog',{name:'Synchronisation Centre'});
+  await page.getByRole('button',{name:'Synchronisation Centre'}).click();
+  await sync.getByText('Your menus and prices are up to date.').waitFor({timeout:18000});
+  assert.equal(await sync.locator('.sync-stats strong').nth(1).textContent(),Object.keys(photos).length+' / '+Object.keys(photos).length);
+  await sync.getByText('Sync menu & prices').click();
+  await sync.getByText('Your menus and prices are up to date.').waitFor({timeout:18000});
+  assert(await sync.evaluate(d=>d.scrollWidth<=d.clientWidth && d.getBoundingClientRect().bottom<=innerHeight));
+  await page.screenshot({path:dir+'/sync.png'});
+  await sync.getByText('Done').click();
+  await app.evaluate(()=>{globalThis.photosOffline=true;});
   const pendingOrder = await page.locator('.pos-ticket').innerText();
   await link(false);
   await page.locator('.pos-link-alert').waitFor();
+  await page.locator('.pos-link-alert').click();
+  await sync.getByText('Offline',{exact:true}).waitFor();
+  await page.screenshot({path:dir+'/sync-offline.png'});
+  await sync.getByText('Done').click();
+  await page.getByPlaceholder('Find an item').fill('Fried Rice');
+  await page.getByPlaceholder('Find an item').fill('');
+  await verifyPhotos();
   await page.screenshot({path:dir+'/till-offline.png'});
   const offlineTicket=await page.locator('.pos-ticket').innerText();
   assert(offlineTicket.includes('Offline · draft only'));

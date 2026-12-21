@@ -1,3 +1,4 @@
+import { blocked, fetchMenu, fresh, savedMenu, type PosContext } from '../../desktop/catalogue.js';
 import { BillPayment } from '../till/bill-payment.js';
 import { useCharge, menuLines } from './charge-control.js';
 import { destinationPricing } from './destination-pricing.js';
@@ -49,7 +50,7 @@ import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
 import { TableChecks } from '../till/checks.js';
 import { TillPanel } from '../till/panel.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssistedDraft, AssistedPlacement } from '@hotelqr/contracts';
 import { api, ApiError } from '../../lib/api.js';
@@ -309,7 +310,7 @@ export function AssistedOrders() {
     cashierRoles.some(
       (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outlet.id),
     );
-  const offlineCash = !!pos && sessionStorage.getItem('pos.cash') === 'true';
+  const permitsQueue = !!pos && sessionStorage.getItem('pos.cash') === 'true';
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
@@ -325,8 +326,8 @@ export function AssistedOrders() {
   const [cashTab, setCashTab] = useState('cash');
   const [network, setConnected] = useState(navigator.onLine);
   const connection = usePosConnection();
-  const connected = network && (!connection || connection.state === 'online');
-  const outbox = useOrderOutbox(user.id, connected);
+  const reachable = network && (!connection || connection.state === 'online');
+  const outbox = useOrderOutbox(user.id, reachable);
   const submitting = useRef(false);
   useEffect(() => {
     const sync = () => setConnected(navigator.onLine);
@@ -484,14 +485,23 @@ export function AssistedOrders() {
     });
   }
   const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
-  const context = useQuery({
+  const desktopOrder = !!pos && view === 'order';
+  const authorised = !!outlets.data?.some((o) => o.id === menuOutletId) && !blocked(outlets.error);
+  const context = useQuery<PosContext>({
     queryKey: ['assisted-menu', user.id, menuOutletId, view, Boolean(pos)],
-    enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
+    enabled:
+      Boolean(menuOutletId) &&
+      ['order', 'checks'].includes(view) &&
+      (!desktopOrder || (reachable && authorised)),
     refetchInterval: 30000,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
-    queryFn: () =>
-      api<Context>(endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : '')),
+    queryFn: ({ signal }) =>
+      desktopOrder
+        ? fetchMenu(user, menuOutletId!, signal)
+        : api<Context>(
+            endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : ''),
+          ),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
@@ -511,13 +521,41 @@ export function AssistedOrders() {
   }, [outlets.data, outletId, view]);
   const [section, pick] = useState<Section>();
   const [sent, notice] = useState('');
+  // Never load a previous operator's outlet directory or bypass a server denial.
+  const [minute, tick] = useState(0);
+  useEffect(() => {
+    if (!desktopOrder) return;
+    const id = setInterval(() => tick((m) => m + 1), 60000);
+    return () => clearInterval(id);
+  }, [desktopOrder]);
+  const denied = desktopOrder && (!authorised || blocked(context.error));
+  const live =
+    !desktopOrder ||
+    (!denied &&
+      reachable &&
+      context.isSuccess &&
+      outlets.isSuccess &&
+      !!context.data?.snapshot &&
+      fresh(context.data.snapshot.at));
+  const saved = useMemo(
+    () =>
+      desktopOrder && !denied && !live && menuOutletId ? savedMenu(user, menuOutletId) : undefined,
+    [desktopOrder, denied, live, menuOutletId, user.id, minute, context.dataUpdatedAt],
+  );
+  const source = live ? context.data : saved;
+  const connected = reachable && live;
+  const offlineCash =
+    permitsQueue &&
+    !!source?.checkoutMethods?.includes('cash_on_delivery') &&
+    !source.paused &&
+    !network;
   const menu: Context | undefined =
-    context.data && view === 'order' && context.data.posMenus?.order.includes('services')
+    source && view === 'order' && source.posMenus?.order.includes('services')
       ? {
-          ...context.data,
-          items: [...context.data.items, ...serviceShortcuts],
+          ...source,
+          items: [...source.items, ...serviceShortcuts],
         }
-      : context.data;
+      : source;
   const visible = menuView(menu, section);
   function switchMenu(next: Section) {
     pick(next);
@@ -583,11 +621,13 @@ export function AssistedOrders() {
   ];
   const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
   useEffect(() => {
-    if (menu?.checkoutMethods && quote && !busy && !methods.includes(method)) {
+    if (desktopOrder && quote && !busy && !connected && !offlineCash) {
+      setQuote(null);
+    } else if (menu?.checkoutMethods && quote && !busy && !methods.includes(method)) {
       setQuote(null);
       setError('Payment method disabled. Choose an available method and review the order again.');
     }
-  }, [menu, quote, busy, method, methods]);
+  }, [menu, quote, busy, method, methods, desktopOrder, connected, offlineCash]);
   const destinationValid =
     kind === 'pickup' ||
     (kind === 'room' && menu?.rooms.some((r) => r.id === locationId)) ||
@@ -741,6 +781,11 @@ export function AssistedOrders() {
     setError('');
     try {
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
+      if (desktopOrder && !connected && !(cash && offlineCash && !navigator.onLine)) {
+        setQuote(null);
+        setError('Reconnect and review this order before submitting.');
+        return;
+      }
       if (cash && (inApp() || offlineCash) && !navigator.onLine && menu) {
         enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
         setLines([]);
@@ -892,8 +937,13 @@ export function AssistedOrders() {
           destination={destination}
           label={destination ? location : (outlet?.name ?? 'Draft')}
           menu={menu}
-          loading={outlets.isLoading || context.isLoading}
-          failed={outlets.isError || context.isError}
+          loading={!menu && (outlets.isLoading || context.isLoading)}
+          failed={
+            !menu &&
+            (outlets.isError ||
+              context.isError ||
+              (desktopOrder && !!menuOutletId && (!reachable || denied)))
+          }
           retry={() => {
             void outlets.refetch();
             if (outletId) void context.refetch();

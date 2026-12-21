@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 target="${1:?target directory required}"
 mkdir -p "$target/renderer"
 cp updates/automatic.cjs updates/guard.cjs updates/repair.cjs "$target/"
-cp package.json main.cjs display.cjs preload.cjs vault.cjs access.cjs machine.cjs printer.cjs print.html print.mjs "$target/"
+cp package.json main.cjs display.cjs preload.cjs catalogue.cjs vault.cjs access.cjs machine.cjs printer.cjs print.html print.mjs "$target/"
 cp -r ../staff/dist/. "$target/renderer/"
 find "$target/renderer" -name '*.map' -delete
 if [[ "${HQR_LEGACY:-0}" == 1 ]]; then

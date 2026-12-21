@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
+import { Breakfast } from './breakfast.js';
 import { MyOrders } from './my-orders.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import {
   BookOpen,
+  Coffee,
   History,
   Grid2X2,
   ReceiptText,
@@ -56,6 +58,24 @@ export function TerminalDock({
   user: StaffIdentity;
   propertyId: string;
 }) {
+  const [breakfast, showBreakfast] = useState(false);
+  const canBreakfast =
+    !!propertyId &&
+    !pos?.practice &&
+    user.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        [
+          'manager',
+          'group_admin',
+          'property_admin',
+          'front_desk',
+          'waiter',
+          'cashier',
+          'kitchen',
+          'runner',
+        ].includes(r.role),
+    );
   const [history, showHistory] = useState(false);
   const allowed =
     !!propertyId &&
@@ -124,6 +144,8 @@ export function TerminalDock({
       ),
     },
   ] as const;
+  const matchesBreakfast =
+    canBreakfast && 'breakfast register room service morning'.includes(search.trim().toLowerCase());
   const matchesGuide = 'staff guide help instructions getting started'.includes(
     search.trim().toLowerCase(),
   );
@@ -174,6 +196,14 @@ export function TerminalDock({
       {history && allowed && (
         <MyOrders propertyId={propertyId} user={user} close={() => showHistory(false)} />
       )}
+      {breakfast && canBreakfast && (
+        <Breakfast
+          key={user.id + propertyId}
+          propertyId={propertyId}
+          user={user}
+          close={() => showBreakfast(false)}
+        />
+      )}
       <dialog
         ref={menu}
         className="pos-launcher"
@@ -198,6 +228,20 @@ export function TerminalDock({
           />
         </label>
         <div>
+          {matchesBreakfast && (
+            <button
+              className="pos-open-history"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                menu.current?.close();
+                showBreakfast(true);
+              }}
+            >
+              <Coffee />
+              Breakfast register
+            </button>
+          )}
           {matchesGuide && (
             <button
               className="pos-open-history"
@@ -254,6 +298,7 @@ export function TerminalDock({
               ))}
           {!visible.length &&
             !matchesGuide &&
+            !matchesBreakfast &&
             !matchesHistory &&
             !extra.some(
               (i) =>
