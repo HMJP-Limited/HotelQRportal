@@ -1,3 +1,4 @@
+import { approvalUrl } from './invitations.js';
 import {
   BadRequestException,
   ConflictException,
@@ -22,7 +23,7 @@ import {
 import { McpAccessService, digest, resource, type McpAccess } from './access.js';
 import { ServiceCallService } from '../service/service.service.js';
 import { OrderService } from '../order/order.service.js';
-import { ToolContext, toolsFor, invitationTool, McpAttachment } from './tools.js';
+import { requiresStepUp, ToolContext, toolsFor, invitationTool, McpAttachment } from './tools.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { currentCorrelationId } from '../telemetry/correlation.js';
@@ -46,10 +47,7 @@ function actionable(command: McpCommand) {
   const confirmationUrl = !pending
     ? undefined
     : command.tool === invitationTool
-      ? new URL(
-          '/access/staff-mcp?property=' + command.propertyId + '&invitation=' + command.id,
-          process.env.SUPERADMIN_PUBLIC_ORIGIN,
-        ).href
+      ? approvalUrl(command.propertyId, command.id)
       : new URL('/?mcp_action=' + command.id, process.env.STAFF_PUBLIC_ORIGIN).href;
   return {
     commandId: command.id,
@@ -197,9 +195,10 @@ export class McpRuntime {
     return { cmd, access, tool };
   }
   async review(actor: StaffUserData, id: string, invitationProperty?: string) {
-    const { cmd, access } = await this.inspect(actor, id, invitationProperty);
+    const { cmd, access, tool } = await this.inspect(actor, id, invitationProperty);
     return {
       ...actionable(cmd),
+      requiresStepUp: requiresStepUp(tool),
       client: access.client.name,
       tool: cmd.tool,
       input: cmd.input,
@@ -307,7 +306,7 @@ export class McpRuntime {
   }
   async rpc(a: McpAccess, headers: Headers, body: unknown) {
     const server = new Server(
-      { name: 'hotelqr-staff', version: '1.0.0' },
+      { name: 'hotelqr-staff', version: '1.1.0' },
       { capabilities: { tools: {}, resources: {}, prompts: {} } },
     );
     const allowed = toolsFor(a);

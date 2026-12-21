@@ -23,6 +23,7 @@ export class StaffInvitationMail {
     url: string,
     expiresAt: Date,
     event: 'staff.invitation' | 'staff.password_reset' = 'staff.invitation',
+    invitationId?: string,
   ): Promise<CredentialDelivery> {
     const reset = event === 'staff.password_reset';
     const kind = reset ? 'password reset' : 'invitation';
@@ -43,6 +44,7 @@ export class StaffInvitationMail {
         'email',
         channel?.provider ?? 'unconfigured',
         to,
+        invitationId,
       );
       deliveryId = row.id;
       if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision) {

@@ -34,7 +34,7 @@ import {
   origin,
   resource,
 } from './access.js';
-import { invitationTool } from './tools.js';
+import { invitationTool, requiresStepUp } from './tools.js';
 import { McpRuntime } from './runtime.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -198,17 +198,7 @@ export class McpStaffController {
   ) {
     if (b.approve) {
       const { tool } = await this.runtime.inspect(actor, id);
-      if (
-        [
-          'decide_manager_action',
-          'request_correction',
-          'apply_check_split',
-          'publish_outlet_prices',
-          'close_business_day',
-          'confirm_collection',
-        ].includes(tool.name) &&
-        !this.auth.verifyStepUp(step, actor.id)
-      )
+      if (requiresStepUp(tool) && !this.auth.verifyStepUp(step, actor.id))
         throw new ForbiddenException({
           error: {
             code: 'STEP_UP_REQUIRED',

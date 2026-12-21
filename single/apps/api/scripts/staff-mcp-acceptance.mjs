@@ -435,6 +435,7 @@ try {
         names.every((n) =>
           [
             'get_my_scope',
+            'explain_my_access',
             'get_hotel_information',
             'list_outlets',
             'get_command_status',
@@ -544,6 +545,97 @@ try {
   assert.ok(!ownerNames.includes('confirm_collection'));
   assert.ok(ownerTools.every((t) => t.inputSchema.type === 'object'));
   console.log('Property owner catalogue', JSON.stringify(ownerNames));
+  const missing = [
+    'get_bar_ticket',
+    'get_folio_pdf',
+    'get_hotel_information',
+    'get_kitchen_ticket',
+    'get_my_activity',
+    'get_my_daily_summary',
+    'get_order_document',
+    'get_outlet_daily_summary',
+    'list_incoming_orders',
+    'list_my_orders',
+    'mark_incoming_order_seen',
+  ];
+  const diagnostic = await tool(propertyOwner, 'explain_my_access', {
+    tool: 'confirm_collection',
+    visibleTools: ownerNames.filter((n) => !missing.includes(n)),
+  });
+  assert.equal(diagnostic.reason, 'cashier_required');
+  assert.deepEqual(diagnostic.missingInClient, missing);
+  for (const name of [
+    'list_fiscal_exceptions',
+    'get_integration_health',
+    'list_webhook_failures',
+    'get_device_fleet',
+    'list_pos_update_issues',
+    'get_property_settings_summary',
+    'get_loyalty_summary',
+    'list_mcp_access',
+    'get_mcp_activity_summary',
+    'get_data_governance_summary',
+    'list_report_schedules',
+    'list_notification_rules',
+    'get_guest_card_settings',
+  ]) {
+    const result = await tool(propertyOwner, name);
+    assert.ok(
+      !/secretEncrypted|accessHash|credentialsRef|providerRawResponse|tokenHash/.test(
+        JSON.stringify(result),
+      ),
+      name,
+    );
+    await denied(tokens.waiter, name, {});
+  }
+  const change = { kind: 'outlet', id: one.id, changes: { leadTimeMinutes: 22 } };
+  const preview = await tool(propertyOwner, 'preview_destination_changes', change);
+  assert.equal(preview.changes.leadTimeMinutes, 22);
+  await denied(propertyOwner, 'preview_destination_changes', { ...change, id: three.id });
+  const stock = await tool(propertyOwner, 'prepare_stock_movement', {
+    menuItemId: food.menuItemId,
+    movement: {
+      kind: 'receive',
+      source: 'shared',
+      quantity: 2,
+      unitsPerPack: 6,
+      reason: 'Fixture receipt',
+      revision: 0,
+      requestId: uuid(),
+    },
+    idempotencyKey: uuid(),
+  });
+  assert.equal(stock.preview.balances[0].after, 12);
+  assert.equal(await db.stockBalance.count({ where: { menuItemId: food.menuItemId } }), 0);
+  const promotion = await tool(propertyOwner, 'prepare_promotion', {
+    action: 'create',
+    outletMenuItemId: food.id,
+    data: { priceMinor: 8000, nameI18n: { en: 'Mock offer' } },
+    idempotencyKey: uuid(),
+  });
+  assert.equal(promotion.preview.item.priceMinor, 10000);
+  assert.equal(await db.promotion.count({ where: { outletMenuItemId: food.id } }), 0);
+  const pause = {
+    outletId: one.id,
+    paused: true,
+    reason: 'Scoped fixture test',
+    idempotencyKey: uuid(),
+  };
+  await denied(propertyOwner, 'prepare_outlet_pause', { ...pause, outletId: three.id });
+  await denied(tokens.group_admin, 'prepare_outlet_pause', pause);
+  const proposed = await tool(propertyOwner, 'prepare_outlet_pause', pause);
+  const actionPath = '/api/v1/staff/mcp/actions/' + proposed.commandId;
+  assert.equal(success(await call('GET', actionPath, admin.headers)).requiresStepUp, true);
+  assert.equal((await call('POST', actionPath, admin.headers, { approve: true })).statusCode, 403);
+  assert.equal(
+    success(await call('POST', actionPath, admin.headers, { approve: false })).status,
+    'declined',
+  );
+  assert.equal(
+    (await db.outlet.findUniqueOrThrow({ where: { id: one.id } })).isAcceptingOrders,
+    true,
+  );
+  console.log('PASS discovery comparison, restricted administrator reads and protected proposal.');
   const ownerGrant = (await connect(admin, 'identity staff_invitations', null)).access_token;
   const limitedOwner = (await connect(admin, 'identity', null)).access_token;
   for (const token of [...Object.values(tokens), limitedOwner]) {
@@ -553,6 +645,15 @@ try {
   }
   await denied(ownerGrant, prepareInvitation, { ...invitation, outletId: three.id });
   const prepared = await tool(ownerGrant, prepareInvitation, invitation);
+  const queue = await tool(ownerGrant, 'list_pending_invitation_approvals');
+  assert.equal(queue.items[0].confirmationUrl, prepared.confirmationUrl);
+  assert.equal(queue.total, 1);
+  assert.equal((await tool(propertyOwner, 'list_pending_invitation_approvals')).total, 0);
+  for (const token of [limitedOwner, tokens.group_admin, tokens.waiter]) {
+    await denied(token, 'list_pending_invitation_approvals', {});
+    await denied(token, 'list_staff_invitations', {});
+    assert.equal((await tool(token, 'get_my_scope')).invitations, undefined);
+  }
   const reviewPath = base + '/invitations/' + prepared.commandId;
   assert.equal(prepared.status, 'pending');
   assert.equal(
@@ -724,6 +825,49 @@ try {
     1,
   );
   assert.equal(sent, 1);
+  const pendingInvites = await tool(ownerGrant, 'list_staff_invitations', { search: email });
+  assert.equal(pendingInvites.items.length, 1);
+  const recipient = pendingInvites.items[0];
+  assert.equal(recipient.staffId, invited.id);
+  assert.equal(recipient.status, 'awaiting_activation');
+  assert.equal(recipient.assignments[0].role, 'manager');
+  assert.equal(recipient.emailDelivery.status, 'accepted');
+  assert.equal(recipient.emailDelivery.evidence, 'linked');
+  assert.ok(!JSON.stringify(pendingInvites).includes(email));
+  assert.ok(
+    !/activationUrl|hqs_invite_|tokenHash|providerMessageId/.test(JSON.stringify(pendingInvites)),
+  );
+  const scopeSummary = (await tool(ownerGrant, 'get_my_scope')).invitations;
+  assert.equal(scopeSummary.awaitingActivation.total, 1);
+  assert.equal(scopeSummary.awaitingActivation.items[0].emailDelivery.status, 'accepted');
+  assert.ok(!JSON.stringify(scopeSummary).includes(email));
+  const detail = () => tool(ownerGrant, 'get_staff_invitation', { staffId: invited.id });
+  await denied(limitedOwner, 'get_staff_invitation', { staffId: invited.id });
+  await db.notificationDelivery.updateMany({ where: deliveries, data: { status: 'delivered' } });
+  assert.equal((await detail()).emailDelivery.status, 'delivered');
+  const credential = await db.staffCredentialToken.findFirstOrThrow({
+    where: { userId: invited.id, purpose: 'invite' },
+  });
+  await db.staffCredentialToken.update({
+    where: { id: credential.id },
+    data: { expiresAt: new Date(0) },
+  });
+  assert.equal((await detail()).status, 'expired');
+  assert.equal((await tool(ownerGrant, 'list_staff_invitations')).items.length, 0);
+  const activatedAt = new Date();
+  await db.staffCredentialToken.update({
+    where: { id: credential.id },
+    data: { expiresAt: credential.expiresAt, consumedAt: activatedAt },
+  });
+  await db.user.update({ where: { id: invited.id }, data: { status: 'active', activatedAt } });
+  assert.equal((await detail()).status, 'activated');
+  assert.equal(
+    (await tool(ownerGrant, 'list_staff_invitations', { status: 'activated' })).items[0].staffId,
+    invited.id,
+  );
+  console.log(
+    'PASS invitation approvals, issued, accepted, delivered, expired and activated states.',
+  );
   const directEmail = uuid() + '@example.invalid';
   const directBody = {
     name: 'Direct Invite Fixture',

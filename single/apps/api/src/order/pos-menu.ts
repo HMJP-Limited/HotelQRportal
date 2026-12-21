@@ -183,3 +183,4 @@ export async function staffChannel(db: Prisma.TransactionClient, actor: StaffUse
     ? session.mobilePlatform
     : 'web';
 }
+export { writeSchema as posMenuSchema };

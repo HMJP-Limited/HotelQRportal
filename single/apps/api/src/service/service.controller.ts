@@ -365,3 +365,4 @@ export class DepartmentController {
     );
   }
 }
+export { assignment as serviceAssignmentSchema };
