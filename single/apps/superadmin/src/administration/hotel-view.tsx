@@ -43,11 +43,11 @@ export function HotelView({ propertyId }: { propertyId: string }) {
         <div>
           <h3>Hotel View for Android</h3>
           <p>
-            Version 1.3.0 · Android 11 or newer. Sign in with your owner account and authenticator,
+            Version 1.4.0 · Android 11 or newer. Sign in with your owner account and authenticator,
             then enable biometric sign-in in your profile.
           </p>
         </div>
-        <a className="sw-installer" href="/downloads/Hotel-View-1.3.0.apk" download>
+        <a className="sw-installer" href="/downloads/Hotel-View-1.4.0.apk" download>
           Download APK
         </a>
       </div>

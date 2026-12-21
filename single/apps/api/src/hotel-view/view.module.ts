@@ -1,3 +1,5 @@
+import { insights } from './insights.js';
+import { ReportCentre } from './centre.js';
 import {
   Module,
   Body,
@@ -140,6 +142,16 @@ class HotelView {
     last_alert=CASE WHEN push_property=${p} AND push_token=${token} THEN last_alert ELSE NULL END
     WHERE id=${user.device} AND family=${user.familyId}`;
     return { ok: true };
+  }
+  @Get(':p/insights/:kind')
+  @Header('Cache-Control', 'no-store')
+  inspect(
+    @CurrentUser() user: Viewer,
+    @Param('p') p: string,
+    @Param('kind') kind: string,
+    @Query() q: unknown,
+  ) {
+    return insights(this.db, this.managers, user, p, kind, q);
   }
   @Get(':p/summary')
   @Header('Cache-Control', 'no-store')
@@ -334,6 +346,7 @@ class HotelView {
     @Param('p') p: string,
     @Param('id') id: string,
     @Param('format') fmt: string,
+    @Query('dataset') dataset: string | undefined,
     @Res() reply: FastifyReply,
   ) {
     if (
@@ -341,7 +354,12 @@ class HotelView {
       !(await this.db.reportRun.findFirst({ where: { id, propertyId: p } }))
     )
       throw new NotFoundException();
-    const f = await this.reports.download(user, id, parse(ReportFormatSchema, fmt));
+    const f = await this.reports.download(
+      user,
+      id,
+      parse(ReportFormatSchema, fmt),
+      dataset ? parse(z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/), dataset) : undefined,
+    );
     return reply
       .type(f.mime)
       .header('Content-Disposition', 'attachment; filename="' + f.name + '"')
@@ -423,6 +441,6 @@ class HotelViewAdmin {
 @Module({
   imports: [AuthModule, FinanceModule, ManagerModule, ReportsModule],
   providers: [ViewGuard, OwnerAlerts],
-  controllers: [SignIn, HotelView, HotelViewAdmin],
+  controllers: [SignIn, HotelView, HotelViewAdmin, ReportCentre],
 })
 export class HotelViewModule {}

@@ -47,7 +47,7 @@ export function dateRange(zone: string, from?: string, to?: string, now = new Da
   return { ...w, today, priorStart, priorEnd };
 }
 // Mirror billNetDue for all eligible bills without loading an entire hotel's ledger on a phone.
-function balances(scope: Prisma.Sql) {
+export function balances(scope: Prisma.Sql) {
   return Prisma.sql`SELECT o.id, o.number,o."outletId",o."placedAt",o."serviceChargeMinor",
  greatest(0,o."totalMinor"-coalesce((SELECT sum(m."amountMinor") FROM manager_action_requests m WHERE m."orderId"=o.id AND m.status='completed'),0))
  -coalesce((SELECT sum(c."amountMinor") FROM cash_collections c WHERE c."orderId"=o.id),0)
@@ -162,7 +162,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         _sum: { totalMinor: true },
       });
       const charges =
-        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o."serviceChargeMinor")::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id LIMIT 1) x ON true WHERE ${completeSql} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true') GROUP BY 1,2`;
+        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o."serviceChargeMinor")::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${completeSql} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true') GROUP BY 1,2`;
       const products =
         await tx.$queryRaw`SELECT i."menuItemSnapshot"->>'name' AS name,sum(i.quantity)::float8 AS qty,sum(i."linePriceMinor")::float8 AS amount, sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END)::float8 AS cost, count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS missing FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${completeSql} AND i.status NOT IN ('voided','cancelled','rejected','unavailable') GROUP BY 1 ORDER BY 3 DESC`;
       const flags = await tx.order.count({
@@ -237,6 +237,28 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
       }
       if (opts.alertStock) add('stock', 'Low stock · property', stock[0].count, 'stock');
       if (opts.alertChanges) add('changes', 'Amendments and waivers · property', changes, 'audit');
+      if (opts.exports) {
+        const fresh = await tx.reportNotification.findMany({
+          where: {
+            propertyId: p,
+            userId: user.id,
+            readAt: null,
+            run: { status: 'ready', expiresAt: { gt: now } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 51,
+          select: { id: true },
+        });
+        if (fresh.length)
+          alerts.push({
+            title: 'Reports ready',
+            count: fresh.length,
+            target: 'inbox',
+            event: 'report/' + fresh[0].id,
+            critical: false,
+            read: false,
+          });
+      }
       add('printer', 'Failed prints', printFailures, 'printers');
       const reads = await tx.$queryRaw<
         { event: string }[]
@@ -268,6 +290,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         opts,
         previous,
         series,
+        outletNames: outlets.map(({ id, name }) => ({ id, name })),
         charges,
         products,
         alerts,

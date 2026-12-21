@@ -1,3 +1,4 @@
+import { costReview } from './insights.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
 import { owned, check, type Viewer } from './access.js';
@@ -49,5 +50,29 @@ describe('Hotel View', () => {
     expect(() => validateClient(input, 'other')).toThrow();
     expect(() => validateClient({ ...input, senderId: '112233' }, 'test')).toThrow();
     expect(() => validateClient({ ...input, private_key: 'invalid' }, 'test')).toThrow();
+  });
+});
+
+describe('Profitability coverage', () => {
+  it('separates collected amounts from costed revenue and expenses', () => {
+    expect(costReview(12500, 1000, 1200, 300, 1000, 6000, 4, 0)).toMatchObject({
+      netRevenueMinor: 10000,
+      grossProfitMinor: 4000,
+      operatingEstimateMinor: 3000,
+      marginRate: 0.3,
+      coverageRate: 1,
+    });
+  });
+  it('withholds estimates for missing costs and no sales', () => {
+    for (const [lines, missing] of [
+      [3, 1],
+      [0, 0],
+    ]) {
+      expect(costReview(12000, 0, 0, 0, 0, 4500, lines, missing)).toMatchObject({
+        grossProfitMinor: null,
+        operatingEstimateMinor: null,
+        marginRate: null,
+      });
+    }
   });
 });

@@ -41,7 +41,7 @@ final class Data {
     return id;
   }
 
-  private static synchronized SecretKey key() throws Exception {
+  static synchronized SecretKey key() throws Exception {
     KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
     ks.load(null);
     if (ks.containsAlias(KEY)) return (SecretKey) ks.getKey(KEY, null);
@@ -99,6 +99,15 @@ final class Data {
   }
 
   static byte[] get(String path, String token, JSONObject post, boolean active) throws Exception {
+    return transfer(path, token, post, active, null);
+  }
+
+  interface Sink {
+    void receive(InputStream input) throws Exception;
+  }
+
+  static byte[] transfer(String path, String token, JSONObject post, boolean active, Sink sink)
+      throws Exception {
     HttpURLConnection h = (HttpURLConnection) new URL(Endpoint.ROOT + path).openConnection();
     h.setInstanceFollowRedirects(false);
     h.setUseCaches(false);
@@ -122,6 +131,10 @@ final class Data {
       boolean success = status >= 200 && status < 300;
       try (InputStream in = success ? h.getInputStream() : h.getErrorStream();
           ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+        if (success && sink != null) {
+          sink.receive(in);
+          return null;
+        }
         byte[] chunk = new byte[8192];
         int n;
         while (in != null && (n = in.read(chunk)) > 0) {

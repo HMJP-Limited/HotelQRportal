@@ -15,6 +15,7 @@ if [ "${QA:-no}" = yes ];then
   url=http://127.0.0.1:56277
   QA_PACKAGE=:com.hotelqr.hotelview
   sed -i -e 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' -e 's/package="com.hotelqr.hotelview"/package="com.hotelqr.hotelview.qa"/' -e 's/android:name="\./android:name="com.hotelqr.hotelview./g' "$B/AndroidManifest.xml"
+  sed -i "s/com.hotelqr.hotelview.files/com.hotelqr.hotelview.qa.files/" "$B/AndroidManifest.xml"
 fi
 echo "package com.hotelqr.hotelview; final class Endpoint {static final String ROOT=\"$url/api/v1/hotel-view/\";}" > "$B/Endpoint.java"
 python3 libraries.py "$B" "$LIBS"
@@ -24,6 +25,6 @@ javac -encoding UTF-8 -source 11 -target 11 -cp "$ANDROID_JAR:$B/jars/*" $(find 
 jar cf "$B/code.jar" -C "$B/classes" .
 java -cp "$R8" com.android.tools.r8.D8 --min-api 30 --lib "$ANDROID_JAR" --output "$B" "$B/code.jar" "$B"/jars/*.jar
 (cd "$B"; python3 -c 'import zipfile;import glob; z=zipfile.ZipFile("app.apk","a",zipfile.ZIP_DEFLATED); [z.write(f) for f in glob.glob("classes*.dex")];z.close()'; zipalign -f 4 app.apk aligned.apk
-apksigner sign --ks "$HV_KEY" --ks-pass env:HV_PASSWORD --out Hotel-View-1.3.0.apk aligned.apk
-apksigner verify --verbose Hotel-View-1.3.0.apk
-sha256sum Hotel-View-1.3.0.apk > Hotel-View-1.3.0.apk.sha256)
+apksigner sign --ks "$HV_KEY" --ks-pass env:HV_PASSWORD --out Hotel-View-1.4.0.apk aligned.apk
+apksigner verify --verbose Hotel-View-1.4.0.apk
+sha256sum Hotel-View-1.4.0.apk > Hotel-View-1.4.0.apk.sha256)

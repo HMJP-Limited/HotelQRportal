@@ -1,4 +1,4 @@
-# Hotel View 1.3 for Android
+# Hotel View 1.4 for Android
 
 Hotel View is a standalone Java Android app with its own package, signing identity, installation registry, authentication token and encrypted storage. It shares HotelQR reporting data and owner identity. It does not require the staff app. Use Android 11 or newer.
 
@@ -7,8 +7,8 @@ Hotel View is a standalone Java Android app with its own package, signing identi
 1. In QR Admin open [Software & Devices → Hotel View](https://qr-admin.ternopildew.ltd.ng/software/hotel-view). Select your property, review exception thresholds, report access and executive actions. Download the APK.
 2. Install on a trusted device. Enter your owner email and password, tap **Continue**, then enter your authenticator or recovery code. An account with only an outlet assignment cannot sign in. The app follows the existing maximum and idle session limits. It locks when backgrounded and after about two minutes of inactivity.
 3. Tap the property name to change hotels, the calendar to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Tap the eye beside completed sales to conceal amounts on the dashboard.
-4. Under **Money → Pending decisions** review expenses and manager requests. Review outlet controls from an outlet and staff access from the team directory. Executive changes require an authenticator code and a reason. Only eligible records can be changed. QR Admin can turn off executive actions.
-5. Use **Reports** to create a report, set up daily, weekly or monthly in-app summaries, or save completed PDF, Excel and CSV files. The existing report worker processes jobs asynchronously. Queued and processing reports update automatically while the library is open. A file saved through the Android document picker is outside app control.
+4. Under **Finance → Pending decisions** review expenses and manager requests. Review outlet controls from an outlet and staff access from the team directory. Executive changes require an authenticator code and a reason. Only eligible records can be changed. QR Admin can turn off executive actions.
+5. Use **Reports** to create a report, search previous reports, schedule delivery, or export files. The existing report worker processes jobs asynchronously. Queued and processing reports update automatically while the library is open. A file saved through the Android document picker is outside app control.
 6. To revoke a device, open **My Hotel View installations** in QR Admin and block the installation. Reinstallation generates a different ID. Use account security to revoke user access if credentials may have been exposed.
 
 ## Biometric sign-in
@@ -27,9 +27,26 @@ A brief service interruption keeps available figures on screen with a read-only 
 
 When copying a verification code from another app, you have one minute to return before the password is cleared. The app masks the password in the background and clears any previous verification code.
 
+## What to explore in 1.4
+
+- **Insights → Profit & cash flow** shows the prior year and cost coverage. Missing cost records withhold profit estimates. **Dashboard preferences** lets you choose home sections and a property sales target. For periods of seven days or more the projection uses the selected daily average. It does not model seasonal effects.
+- **Financial statement** includes payment methods, budgets, daily figures, exceptions and cashier variances. **Property portfolio** combines enabled hotels you own. Set the statement currency before comparing properties. There is no conversion between currencies.
+- **Cash control**, **Settlement review**, **Spending**, **Refunds** and **VAT & service charges** separate collected payments, sales, outstanding balances and charges. A terminal that has not synced may still hold sales outside these totals.
+- **Category performance** leads to products, sales lines and individual bills. **Stock control** covers the whole property. Depletion estimates use gross stock issues, including adjustments. Also check room and table demand, guest experience, staff performance, shift reports and system health.
+- Add the Hotel View widget from Android's home screen for Briefing and Alerts shortcuts. It displays no sales figures. The optional morning reminder uses the hotel clock between 7 am and noon. It requires device notifications, an active session, background access and critical-only mode switched off.
+
+## Report centre
+
+1. Choose **Reports → Generate a report**. Select the pack, dates, outlets and required formats. An empty outlet selection covers the property. Access reports require property scope. With no recipients selected the owner receives the report.
+2. In **Report library**, search and filter reports, or save filters in one of five local slots. **All reports** removes the dashboard date filter. Check preliminary warnings, source definitions and earlier revisions. Search a table preview or download the complete artifact. Formats depend on the original request and include PDF, Excel, CSV, JSON and ZIP.
+3. Select **Download, print or share**. PDF offers the Android print service. Choose **Keep encrypted offline** for up to 12 files per hotel until expiry. Sharing gives the chosen app temporary access. A recipient can retain an external copy.
+4. **Schedules** supports daily, weekly, monthly, quarterly, semiannual and annual delivery. Choose the local clock time, fiscal calendar, retention and closing grace period. Review recipients and permissions before enabling email. Changes to schedules, grants and other executive controls require fresh authentication.
+5. **Delivery setup** checks the storage connection and email verification. Provider credentials and tracking are managed under QR Admin → Notification Settings → Email. Review failed or uncertain messages in **Delivery history** before retrying. A retry after an uncertain delivery may create a duplicate. **Report inbox** contains personal delivery preferences.
+6. Report access and executive controls are separate property settings. Keep executive controls off on read-only deployments. A downloaded file or printed copy should be handled as confidential.
+
 ## Reporting conventions
 
-Completed sales use delivery timestamps and the hotel time zone. A range ending today compares against the equivalent elapsed portion of the preceding period. Collected amounts use capture or cash collection dates. Refunds and payouts are displayed separately. Unpaid and live operations are current even when reviewing earlier dates. Figures use property base currency. Missing product costs prevent a reliable margin calculation. The executive briefing computes comparisons directly from the current dataset. No hotel data goes to an AI service.
+Completed sales use delivery timestamps and the hotel time zone. A range ending today compares against the equivalent elapsed portion of the preceding period. Collected amounts use capture or cash collection dates. Refunds and payouts are displayed separately. Unpaid and live operations are current even when reviewing earlier dates. Home uses property base currency. Financial statements and portfolio reports use UTC days and show one selected currency at a time. Missing product costs prevent a reliable margin calculation. The executive briefing computes comparisons directly from the current dataset. No hotel data goes to an AI service.
 
 ## Alerts and offline access
 
@@ -37,12 +54,12 @@ The API needs its existing Firebase service account and matching project ID. In 
 
 Firebase receives a generic wake-up event when the unread exception summary changes. Android checks the session and re-fetches data before notifying. Background checks do not extend the session. Android scheduling, quiet hours, connectivity and battery management can delay delivery. Counts describe alert groups. A replacement event with the same count in the same period can remain grouped with a previous alert.
 
-A secure screen lock enables saved sign-in, a 24-hour offline copy of the latest unfiltered overview and the last downloaded report up to 4 MB. Offline reads require local device authentication. Revocation takes effect on the next online request. Sign out to clear the local copy. Android device authentication may use a strong biometric or the device credential.
+A secure screen lock enables saved sign-in, a 24-hour offline copy of the latest unfiltered overview and encrypted report copies that you explicitly keep. Offline reads require local device authentication. Revocation takes effect on the next online request. Sign out to clear the local copy. Android device authentication may use a strong biometric or the device credential.
 
 ## Build and verification
 
 Use JDK 17, Gradle 8.11.1, Android command-line tools (aapt2, zipalign and apksigner), Python 3, and the Android 35 platform jar. Supply ANDROID_JAR, R8 (D8 jar), HV_KEY (dedicated keystore path) and HV_PASSWORD through the build environment. RES_JAR optionally points to a platform resource jar compatible with the installed aapt2. Run `./build.sh`. Publish the verified APK and SHA-256 file together in QR Admin's static downloads directory. Keep the same signing key for upgrades. The pilot key must be backed up privately. No credentials or Firebase project file belong in source control.
 
-For the isolated Android 15 test run `QA=yes OUT=build/qa ./build.sh`. The QA package uses loopback port 56277. Supply HV_QA_USER as a temporary JSON object containing the fixture email, password and current code. Run `./test.sh` against a disposable local hotel with one MFA owner, completed sales of 1,100,000 minor units and 100,000 minor units of service charge today. Tests cover sign-in controls, simulated biometric availability and fallback, totals, the briefing, five tabs, detail lists, dark mode, locking and sign-out. It refuses production URLs. Run API and QR Admin Vitest suites in their respective workspaces.
+For the isolated Android 15 test run `QA=yes OUT=build/qa ./build.sh`. The QA package uses loopback port 56277. Supply HV_QA_USER as a temporary JSON object containing the fixture email, password and current code. Run `./test.sh` against a disposable local hotel with one MFA owner, completed sales of 1,100,000 minor units and 100,000 minor units of service charge today. Tests cover sign-in controls, simulated biometric availability and fallback, totals, the briefing, five tabs, insights, library, report previews and downloads when a ready report exists, delivery controls, detail lists, dark mode, locking and sign-out. It refuses production URLs. Run API and QR Admin Vitest suites in their respective workspaces.
 
-For rollout, back up the database, apply both Hotel View migrations, publish the API and QR Admin together and verify the download hash. A rollback can restore the previous API and frontend images while retaining the additive tables. Check actual biometric unlock, offline recovery, notification delivery and exports on a managed Android phone before a wider release.
+For new installations apply the existing Hotel View migrations. An upgrade from 1.3 needs no new migration. For rollout, publish the API and QR Admin together and verify the download hash. A rollback can restore the previous API and frontend images while retaining the additive tables. Check actual biometric unlock, offline recovery, notification delivery and exports on a managed Android phone before a wider release.

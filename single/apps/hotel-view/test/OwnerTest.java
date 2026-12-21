@@ -126,7 +126,8 @@ public class OwnerTest {
     assertTrue(
         labels.stream().anyMatch(v -> v.getText().toString().contains("Average completed bill")));
     for (int tab = 0; tab < 5; tab++) {
-      control(new String[] {"Home", "Outlets", "Money", "Alerts", "Reports"}[tab]).performClick();
+      control(new String[] {"Home", "Outlets", "Finance", "Insights", "Reports"}[tab])
+          .performClick();
       assertEquals(tab, home.tab);
       waitForScreen();
       assertTrue(labels.size() > 6);
@@ -137,6 +138,86 @@ public class OwnerTest {
       waitForScreen();
       assertTrue(control("Back to dashboard").isClickable());
     }
+    home.open(3);
+    for (String[] page : Insights.pages) {
+      if (page[0].equals("shift") && home.outlet.isEmpty()) {
+        if (home.model.getJSONArray("outletNames").length() == 0) continue;
+        home.insights.load(
+            "shift",
+            "&outlet=" + home.model.getJSONArray("outletNames").getJSONObject(0).getString("id"),
+            1);
+      } else home.insights.show(page[0]);
+      waitForScreen();
+      assertNotNull(text(page[1]));
+    }
+    home.open(4);
+    home.centre.library("&all", "");
+    waitForScreen();
+    assertNotNull(text("Search & filters"));
+    JSONObject reports =
+        home.workers
+            .submit(
+                () ->
+                    Data.ask(
+                        home.hotel + "/centre/library?limit=15&status=ready",
+                        home.token,
+                        null,
+                        true))
+            .get();
+    if (reports.getJSONArray("items").length() > 0) {
+      String id = reports.getJSONArray("items").getJSONObject(0).getString("id");
+      home.centre.preview(id);
+      waitForScreen();
+      assertNotNull(text("Download, print or share"));
+      JSONObject run =
+          home.workers
+              .submit(
+                  () -> Data.ask(home.hotel + "/centre/preview?id=" + id, home.token, null, true))
+              .get();
+      for (int j = 0; j < run.getJSONArray("formats").length(); j++) {
+        String fmt = run.getJSONArray("formats").getString(j);
+        home.workers
+            .submit(
+                () -> {
+                  Data.transfer(
+                      home.hotel + "/files/" + id + "/" + fmt,
+                      home.token,
+                      null,
+                      true,
+                      in -> {
+                        byte[] buf = new byte[8192];
+                        int n, size = 0;
+                        while ((n = in.read(buf)) > 0) size += n;
+                        assertTrue(size > 0);
+                      });
+                  return true;
+                })
+            .get();
+      }
+      JSONObject table = run.getJSONObject("preview").getJSONArray("tables").getJSONObject(0);
+      home.centre.dataset(run, table);
+      waitForScreen();
+      assertNotNull(text("Search table"));
+    }
+    home.centre.schedules();
+    waitForScreen();
+    assertNotNull(text("Schedules"));
+    home.centre.channel();
+    waitForScreen();
+    assertNotNull(text("Check report storage"));
+    home.centre.recipients();
+    waitForScreen();
+    assertNotNull(text("Recipients"));
+    home.centre.editor(true, new JSONObject());
+    waitForScreen();
+    home.centre.deliveries("", "", "");
+    waitForScreen();
+    assertNotNull(text("Delivery history"));
+    home.centre.inbox();
+    waitForScreen();
+    assertNotNull(text("Report inbox"));
+    home.open(0);
+    waitForScreen();
     control("Profile and security").performClick();
     waitForScreen();
     assertEquals("profile", home.section);

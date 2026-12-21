@@ -9,7 +9,6 @@ import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.os.*;
-import android.util.Base64;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
@@ -22,6 +21,9 @@ import org.json.*;
 
 public final class Home extends Design {
   Data data;
+  final Insights insights = new Insights(this);
+  final Reports centre = new Reports(this);
+  final Documents files = new Documents(this);
   final QuickAccess access = new QuickAccess(this);
 
   final Handler timer = new Handler(Looper.getMainLooper());
@@ -61,6 +63,7 @@ public final class Home extends Design {
   long lastTouch;
   LinearLayout root, body;
   ScrollView scroll;
+  Documents.Document pendingFile;
   byte[] export;
   String exportName;
   final Runnable refresh =
@@ -99,15 +102,20 @@ public final class Home extends Design {
           return in;
         });
     setContentView(root);
-    if (getIntent().getBooleanExtra("alerts", false)) tab = 3;
+    briefingIntent = getIntent().getBooleanExtra("briefing", false);
+    notificationIntent = getIntent().getBooleanExtra("alerts", false);
     login();
   }
 
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
+    if (i.getBooleanExtra("briefing", false)) {
+      if (!locked && model != null) briefing();
+      else briefingIntent = true;
+    }
     if (i.getBooleanExtra("alerts", false)) {
-      tab = 3;
-      if (!locked && model != null) open(3);
+      if (!locked && model != null) alertCentre();
+      else notificationIntent = true;
     }
   }
 
@@ -190,6 +198,7 @@ public final class Home extends Design {
     Watch.schedule(this, false);
     getSystemService(NotificationManager.class).cancelAll();
     access.clear();
+    files.purge();
     data.clear();
     tab = 0;
     hotel = outlet = from = to = "";
@@ -641,6 +650,7 @@ public final class Home extends Design {
                       return;
                     }
                     if (code == 403) {
+                      files.purge();
                       offline = false;
                       model = null;
                       data.pref
@@ -847,7 +857,7 @@ public final class Home extends Design {
 
   LinearLayout toolbar, dock;
   int navigationState = -1;
-  final String[] tabs = {"Home", "Outlets", "Money", "Alerts", "Reports"};
+  final String[] tabs = {"Home", "Outlets", "Finance", "Insights", "Reports"};
 
   void switchTab(int n) {
     if (locked || model == null || n < 0 || n >= tabs.length) return;
@@ -908,6 +918,32 @@ public final class Home extends Design {
     }
     if (!detail)
       iconButton(toolbar, Symbol.CALENDAR, accent, "Choose reporting period", this::dates);
+    if (!detail) {
+      int unread = 0;
+      JSONArray alerts = model.optJSONArray("alerts");
+      for (int i = 0; i < alerts.length(); i++)
+        if (!alerts.optJSONObject(i).optBoolean("read")) unread++;
+      FrameLayout frame = new FrameLayout(this);
+      toolbar.addView(frame, dp(44), dp(48));
+      frame.addView(
+          new Artwork(this, Symbol.BELL, accent),
+          new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+      String description = "Alerts";
+      if (unread > 0) {
+        TextView badge = text(unread > 99 ? "99+" : String.valueOf(unread), 10, white, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setMinWidth(dp(16));
+        badge.setMinHeight(dp(16));
+        pad(badge, 3, 0);
+        round(badge, 0xffc63735, 11);
+        frame.addView(
+            badge,
+            new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END | Gravity.TOP));
+        description += ", " + unread + " unread";
+      }
+      frame.setContentDescription(description);
+      tap(frame, this::alertCentre);
+    }
     if (!section.equals("profile")) {
       LinearLayout person = box(true);
       person.setGravity(Gravity.CENTER);
@@ -1025,7 +1061,7 @@ public final class Home extends Design {
     round(dock, 0xff092f2a, 30);
     dock.setElevation(dp(5));
     pad(dock, 5, 7);
-    Symbol[] marks = {Symbol.TODAY, Symbol.STORE, Symbol.WALLET, Symbol.BELL, Symbol.REPORT};
+    Symbol[] marks = {Symbol.TODAY, Symbol.STORE, Symbol.WALLET, Symbol.BRIEF, Symbol.REPORT};
     for (int i = 0; i < tabs.length; i++) {
       int n = i;
       boolean selected = i == tab && !section.equals("profile");
@@ -1041,18 +1077,6 @@ public final class Home extends Design {
       Artwork mark = new Artwork(this, marks[i], color);
       frame.addView(mark, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
       String description = tabs[i];
-      if (i == 3 && unread > 0) {
-        TextView badge = text(unread > 99 ? "99+" : String.valueOf(unread), 10, white, true);
-        badge.setGravity(Gravity.CENTER);
-        badge.setMinWidth(dp(16));
-        badge.setMinHeight(dp(16));
-        pad(badge, 3, 0);
-        round(badge, 0xffc63735, 11);
-        frame.addView(
-            badge,
-            new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END | Gravity.TOP));
-        description += ", " + unread + " unread";
-      }
       TextView caption = label(item, tabs[i], 11, color, selected);
       caption.setGravity(Gravity.CENTER);
       caption.setSingleLine();
@@ -1152,11 +1176,23 @@ public final class Home extends Design {
     dialog.show();
   }
 
+  boolean notificationIntent, briefingIntent;
+
   void draw() {
     if (locked || model == null) return;
     epoch++;
     loading = false;
     shell();
+    if (briefingIntent) {
+      briefingIntent = false;
+      briefing();
+      return;
+    }
+    if (notificationIntent) {
+      notificationIntent = false;
+      alertCentre();
+      return;
+    }
     switch (tab) {
       case 0:
         overview();
@@ -1168,8 +1204,7 @@ public final class Home extends Design {
         finance();
         break;
       case 3:
-        heading(body, "Needs attention");
-        alerts(false);
+        insights.menu();
         break;
       case 4:
         reports();
@@ -1250,7 +1285,7 @@ public final class Home extends Design {
         gold,
         true);
     JSONArray a = model.optJSONArray("series");
-    if (!hide && a != null && a.length() > 0) {
+    if (insights.visible("trend") && !hide && a != null && a.length() > 0) {
       space(hero, 13);
       TextView hint = text("", 12, 0xffdaf3e7, false);
       hero.addView(new SalesChart(this, model, hint), MATCH_PARENT, dp(63));
@@ -1266,14 +1301,18 @@ public final class Home extends Design {
     tile(pair, "Collected", amount("collected"), "collections");
     space(pair, 12);
     tile(pair, "Unpaid now", amount("outstanding"), "outstanding");
-    space(body, 19);
-    LinearLayout shortcuts = line(body);
-    shortcut(shortcuts, "Briefing", Symbol.BRIEF, 0xff1d614b, 0xffc3efdc, this::briefing);
-    shortcut(shortcuts, "Orders", Symbol.BILL, 0xff2d507d, 0xffd3e7ff, () -> list("live"));
-    shortcut(shortcuts, "Requests", Symbol.TRAY, 0xff814513, 0xffffe3b6, () -> list("services"));
-    shortcut(shortcuts, "Team", Symbol.TEAM, 0xff644494, 0xffe6dbff, () -> list("staff"));
+    insights.target();
+    if (insights.visible("quick")) {
+      space(body, 19);
+      LinearLayout shortcuts = line(body);
+      shortcut(shortcuts, "Briefing", Symbol.BRIEF, 0xff1d614b, 0xffc3efdc, this::briefing);
+      shortcut(shortcuts, "Orders", Symbol.BILL, 0xff2d507d, 0xffd3e7ff, () -> list("live"));
+      shortcut(shortcuts, "Requests", Symbol.TRAY, 0xff814513, 0xffffe3b6, () -> list("services"));
+      shortcut(shortcuts, "Team", Symbol.TEAM, 0xff644494, 0xffe6dbff, () -> list("staff"));
+    }
     heading(body, "Needs attention");
     alerts(true);
+    if (!insights.visible("glance")) return;
 
     heading(body, "At a glance");
     row(
@@ -1295,6 +1334,12 @@ public final class Home extends Design {
     shell();
 
     heading(body, "Executive briefing");
+    row(
+        body,
+        "Compare periods",
+        "Profitability and prior year",
+        "",
+        () -> insights.show("performance"));
     label(body, "Calculated from the selected period and current balances.", 13, muted, false);
     long sales = model.optLong("sales"), previous = model.optLong("previous");
     row(
@@ -1361,6 +1406,13 @@ public final class Home extends Design {
     }
   }
 
+  void alertCentre() {
+    insights.begin("Notifications");
+    alerts(false);
+    if (!offline && model.optJSONObject("opts").optBoolean("exports"))
+      button(body, "Report inbox", false, centre::inbox);
+  }
+
   void alerts(boolean compact) {
     JSONArray a = model.optJSONArray("alerts");
     if (a.length() == 0)
@@ -1384,13 +1436,14 @@ public final class Home extends Design {
                     o.put("read", true);
                   } catch (Exception ignored) {
                   }
-                  list(o.optString("target"));
+                  if (o.optString("target").equals("inbox")) centre.inbox();
+                  else list(o.optString("target"));
                 },
                 null);
           });
     }
     if (compact && a.length() > 3)
-      button(body, "All alerts  (" + a.length() + ")", false, () -> open(3));
+      button(body, "All alerts  (" + a.length() + ")", false, this::alertCentre);
     if (!compact) {
       button(body, "Review pending decisions", true, () -> list("approvals"));
       button(body, "Notification preferences", false, this::profile);
@@ -1463,6 +1516,13 @@ public final class Home extends Design {
     heading(body, "Financial review");
     row(
         body,
+        "Profit & cash flow",
+        "Cost coverage and year comparison",
+        "",
+        () -> insights.show("performance"));
+    row(body, "Cash control", "Shifts and offline reconciliation", "", () -> insights.show("cash"));
+    row(
+        body,
         "Completed sales",
         completed(model.optInt("count")),
         amount("sales"),
@@ -1494,8 +1554,13 @@ public final class Home extends Design {
         "Refund balance",
         "On payments captured in this period",
         amount("refund"),
-        () -> list("payments"));
-    row(body, "Cash payouts", "Recorded in period", amount("paidOut"), null);
+        () -> insights.show("refunds"));
+    row(
+        body,
+        "Cash payouts",
+        "Recorded in period",
+        amount("paidOut"),
+        () -> insights.show("treasury"));
     row(
         body,
         "Outstanding now",
@@ -1510,6 +1575,7 @@ public final class Home extends Design {
         amount("cancelValue"),
         () -> list("cancelled"));
     heading(body, "Tax and service");
+    row(body, "Tax statement", "VAT rates and charges by bill", "", () -> insights.show("tax"));
     row(body, "VAT included", "Completed sales", amount("vat"), () -> list("sales"));
     row(body, "Service charges", "On completed orders", amount("service"), () -> list("charges"));
     JSONArray charges = model.optJSONArray("charges");
@@ -1523,7 +1589,7 @@ public final class Home extends Design {
               + " orders"
               + (c.optInt("units") > 0 ? " · " + c.optInt("units") + " units" : ""),
           money(c.optLong(waived ? "nominal" : "amount")),
-          () -> list(waived ? "audit" : "charges"));
+          () -> insights.load("tax", "&unit=" + enc(c.optString("kind")) + "&waived=" + waived, 1));
     }
     group("Reconciliation", "approvals", "payments", "budgets", "shifts");
     space(body, 14);
@@ -1577,6 +1643,14 @@ public final class Home extends Design {
   }
 
   void list(String key) {
+    if (key.equals("reports")) {
+      centre.library("", "");
+      return;
+    }
+    if (key.equals("schedules")) {
+      centre.schedules();
+      return;
+    }
     rememberPosition();
     page = 0;
     search = ref = "";
@@ -1807,26 +1881,7 @@ public final class Home extends Design {
   }
 
   void reports() {
-    heading(body, "Report centre");
-    if (!offline && model.optJSONObject("opts").optBoolean("exports")) {
-      action(body, "Generate a report", Symbol.PLUS, true, () -> pack(false));
-      if (allowed())
-        action(body, "Schedule an in-app summary", Symbol.CLOCK, false, () -> pack(true));
-    }
-    if (!offline) group("My reports", "reports", "schedules");
-    if (!data.read("reportName").isEmpty()
-        && hotel.equals(data.read("reportHotel"))
-        && model.optJSONObject("opts").optBoolean("exports")) {
-      button(
-          body,
-          "Save last offline report",
-          false,
-          () -> {
-            export = Base64.decode(data.read("report"), 2);
-            exportName = data.read("reportName");
-            saveFile();
-          });
-    }
+    centre.menu();
     heading(body, "Product performance");
     label(
         body,
@@ -1851,109 +1906,8 @@ public final class Home extends Design {
     if (items.length() == 0) label(body, "No completed products in this period.", 14, muted, false);
   }
 
-  void pack(boolean scheduled) {
-    String[] packs = {
-      "management", "operations", "finance", "payments", "products", "access", "reliability"
-    };
-    section = "report";
-    choose(
-        "Report group",
-        packs,
-        i -> {
-          if (i == 5 && !outlet.isEmpty()) {
-            message("Choose all outlets for access reports.");
-            return;
-          }
-          JSONObject body =
-              obj(
-                  "pack",
-                  packs[i],
-                  "from",
-                  model.optString("from"),
-                  "to",
-                  model.optString("to"),
-                  "key",
-                  UUID.randomUUID().toString(),
-                  "outlet",
-                  outlet.isEmpty() ? null : outlet);
-          if (!scheduled) {
-            sendReport(body, false);
-            return;
-          }
-          String[] periods = {"daily", "weekly", "monthly"};
-          choose(
-              "Delivery frequency",
-              periods,
-              j -> {
-                LinearLayout panel = box(false);
-                panel.setBackgroundColor(bg);
-                pad(panel, 20, 19);
-                EditText time =
-                    field(
-                        panel,
-                        "Hotel time (HH:mm)",
-                        TYPE_CLASS_DATETIME | TYPE_DATETIME_VARIATION_TIME);
-                time.setText("07:00");
-                EditText code =
-                    field(
-                        panel,
-                        "Authenticator code",
-                        TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
-                AlertDialog d =
-                    dialogBuilder()
-                        .setTitle("Schedule " + periods[j] + " report")
-                        .setView(panel)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton(
-                            "Schedule",
-                            (v, b) -> {
-                              if (locked) return;
-                              try {
-                                body.put("frequency", periods[j])
-                                    .put("time", time.getText().toString())
-                                    .put("code", code.getText().toString());
-                              } catch (Exception ignored) {
-                                return;
-                              }
-                              sendReport(body, true);
-                            })
-                        .create();
-                secureDialog(d);
-              });
-        });
-  }
-
-  void sendReport(JSONObject b, boolean scheduled) {
-    if (locked || offline) return;
-    String url = hotel + "/report", s = token;
-    run(
-        () -> ask(url, s, b, true),
-        ok -> {
-          message(
-              scheduled ? "Schedule created." : "Report queued. It will appear here when ready.");
-          list(scheduled ? "schedules" : "reports");
-        },
-        null);
-  }
-
   void download(String id, String format) {
-    String path = hotel + "/files/" + id + "/" + format, s = token;
-    run(
-        () -> obj("bytes", Base64.encodeToString(get(path, s, null, true), 2)),
-        r -> {
-          exportName = "Hotel-View-" + id + "." + format;
-          export = Base64.decode(r.optString("bytes"), 2);
-          try {
-            if (!data.read("session").isEmpty() && export.length <= 4000000) {
-              data.save("report", r.optString("bytes"));
-              data.save("reportHotel", hotel);
-              data.save("reportName", exportName);
-            }
-          } catch (Exception ignored) {
-          }
-          saveFile();
-        },
-        null);
+    centre.preview(id);
   }
 
   void saveFile() {
@@ -1977,15 +1931,25 @@ public final class Home extends Design {
 
   protected void onActivityResult(int req, int result, Intent intent) {
     super.onActivityResult(req, result, intent);
-    if (req == 91 && result == RESULT_OK && intent != null && export != null) {
-      try (OutputStream stream = getContentResolver().openOutputStream(intent.getData())) {
-        stream.write(export);
-        message("Report saved.");
-      } catch (Exception ex) {
-        message("Could not save the report.");
-      }
-    }
+    if (req != 91) return;
+    Documents.Document doc = pendingFile;
+    pendingFile = null;
+    byte[] bytes = export;
     export = null;
+    if (result != RESULT_OK
+        || intent == null
+        || intent.getData() == null
+        || doc == null && bytes == null) return;
+    workers.execute(
+        () -> {
+          try (OutputStream stream = getContentResolver().openOutputStream(intent.getData())) {
+            if (doc != null) doc.write(stream);
+            else stream.write(bytes);
+            runOnUiThread(() -> message("Report saved."));
+          } catch (Exception ex) {
+            runOnUiThread(() -> message("Could not save the report."));
+          }
+        });
   }
 
   void toggle(LinearLayout panel, String label, String key, boolean fallback) {
@@ -2052,6 +2016,7 @@ public final class Home extends Design {
     loading = false;
     section = "profile";
     shell();
+    button(body, "Dashboard preferences", false, insights::customise);
     space(body, 10);
     LinearLayout hero = card(body);
     LinearLayout who = line(hero);
@@ -2141,6 +2106,7 @@ public final class Home extends Design {
           13,
           accent,
           true);
+      toggle(prefs, "Morning reminder · from 7 am hotel time", "morning", false);
       toggle(prefs, "Only critical notifications", "critical", false);
       toggle(prefs, "Quiet hours · 10 pm to 7 am", "quiet", true);
     }
@@ -2160,7 +2126,7 @@ public final class Home extends Design {
                   .show();
         });
     space(body, 20);
-    label(body, "Hotel View  ·  1.3.0", 12, muted, false).setGravity(Gravity.CENTER);
+    label(body, "Hotel View  ·  1.4.0", 12, muted, false).setGravity(Gravity.CENTER);
   }
 
   public void onBackPressed() {
