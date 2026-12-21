@@ -48,7 +48,7 @@ test('operator records require authentication, terminal approval and matching ac
   assert.throws(() => get());
   await request(guard, terminal, policy);
   assert.equal(get(), true);
-  assert.equal(get('hotelqr.delivery.clerk.outlet','write'), true);
+  assert.equal(get('hotelqr.delivery.clerk.outlet', 'write'), true);
   assert.equal(guard.printer(), 'Windows');
   for (const k of [
     'hotelqr.held.',
@@ -91,4 +91,19 @@ test('kitchen and bar can only read and update their own approved offline queue'
   }
   guard.reset();
   assert.throws(read);
+});
+
+test('heartbeat expiry during checkout retains the draft through rotation, denial removes access', async () => {
+  const guard = terminalAccess(false);
+  await request(guard, 'auth/profiles/login', session);
+  await request(guard, terminal, policy);
+  const draft = () => guard.storage(() => 'draft', 'read', 'hotelqr.held.clerk.cart');
+  await request(guard, terminal, {}, 'first', 401);
+  assert.equal(draft(), 'draft');
+  await request(guard, 'auth/refresh', { accessToken: 'next' });
+  assert.equal((await request(guard, terminal, policy, 'first')).status, 401);
+  assert.equal((await request(guard, terminal, policy, 'next')).status, 200);
+  assert.equal(draft(), 'draft');
+  await request(guard, 'auth/refresh', {}, 'next', 401);
+  assert.throws(draft);
 });

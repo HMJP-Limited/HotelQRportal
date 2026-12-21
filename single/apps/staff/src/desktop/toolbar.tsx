@@ -1,3 +1,4 @@
+import { ProfileSettings } from './profiles.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { LockKeyhole, MonitorCog, Maximize2, Scan, Wrench } from 'lucide-react';
 
@@ -89,6 +90,7 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
         <form method="dialog">
           <h2>POS terminal</h2>
           <small>HotelQR POS {pos!.version} · Shared computer · Managed by QR Admin</small>
+          {!pos!.practice && <ProfileSettings name={user.name} />}
           {!pos!.practice && <DesktopUpdates />}
           <dl>
             <dt>Terminal</dt>

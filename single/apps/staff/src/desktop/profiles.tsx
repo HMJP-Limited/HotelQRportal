@@ -1,0 +1,252 @@
+import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { UserRound, KeyRound } from 'lucide-react';
+import { api } from '../lib/api.js';
+import './profiles.css';
+
+const endpoint = '/api/v1/auth/profiles';
+type Profile = { name: string; id: string };
+const digits = {
+  type: 'password',
+  inputMode: 'numeric',
+  autoComplete: 'off',
+  required: true,
+  maxLength: 6,
+  pattern: '[0-9]{6}',
+} as const;
+
+export function ProfilePicker({
+  disabled,
+  finish,
+}: {
+  disabled: boolean;
+  finish: (response: Response) => Promise<void>;
+}) {
+  const [list, setList] = useState<Profile[]>([]);
+  const [selected, select] = useState<Profile>();
+  const [error, tell] = useState('');
+  const [mfa, requireMfa] = useState(false);
+  const [pending, wait] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(endpoint, { cache: 'no-store', signal: controller.signal })
+      .then(async (r) => {
+        if (r.ok) {
+          const data = await r.json();
+          if (Array.isArray(data)) setList(data);
+        }
+      })
+      .catch(() => {
+        /* Password login remains available. */
+      });
+    return () => controller.abort();
+  }, []);
+  if (!list.length) return null;
+  return (
+    <section className="pos-profiles" aria-label="Saved profiles">
+      <strong>Sign in with your PIN</strong>
+      <div>
+        {list.map((p) => (
+          <button
+            type="button"
+            key={p.id}
+            disabled={disabled || pending}
+            onClick={() => {
+              tell('');
+              requireMfa(false);
+              select(p);
+              dialog.current?.showModal();
+            }}
+          >
+            <UserRound size={17} />
+            {p.name}
+          </button>
+        ))}
+      </div>
+      {createPortal(
+        <dialog
+          ref={dialog}
+          className="pos-pin"
+          aria-label="PIN sign-in"
+          onCancel={(e) => {
+            if (pending) e.preventDefault();
+          }}
+          onClose={() => select(undefined)}
+        >
+          {selected && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (pending) return;
+                wait(true);
+                tell('');
+                const form = e.currentTarget,
+                  fields = new FormData(form);
+                try {
+                  const response = await fetch(endpoint + '/login', {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({
+                      id: selected.id,
+                      pin: fields.get('pin'),
+                      mfaCode: fields.get('code') || undefined,
+                    }),
+                  });
+                  if (!response.ok) {
+                    const body = await response.json().catch(() => null);
+                    if (body?.error?.code === 'MFA_REQUIRED') {
+                      requireMfa(true);
+                      tell('Enter a valid authenticator or recovery code.');
+                    } else {
+                      form.reset();
+                      tell(
+                        response.status >= 500
+                          ? 'Cannot reach the server. Try again.'
+                          : 'Check your PIN or use full sign-in. Repeated failures temporarily lock PIN access.',
+                      );
+                    }
+                    return;
+                  }
+                  form.reset();
+                  await finish(response);
+                } catch (err) {
+                  tell(err instanceof Error ? err.message : 'Unable to sign in. Try again.');
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              <h2>{selected.name}</h2>
+              <label>
+                Six-digit PIN
+                <input autoFocus name="pin" {...digits} />
+              </label>
+              {mfa && (
+                <label>
+                  Authenticator or recovery code
+                  <input name="code" autoComplete="one-time-code" maxLength={64} required />
+                </label>
+              )}
+              {error && <small role="alert">{error}</small>}
+              <button disabled={pending} type="submit">
+                {pending ? 'Checking…' : 'Sign in with PIN'}
+              </button>
+              <button disabled={pending} type="button" onClick={() => dialog.current?.close()}>
+                Back to sign-in
+              </button>
+            </form>
+          )}
+        </dialog>,
+        document.body,
+      )}
+    </section>
+  );
+}
+
+export function ProfileSettings({ name }: { name: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [remove, forget] = useState(false);
+  const [message, tell] = useState('');
+  const [pending, wait] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          forget(false);
+          tell('');
+          dialog.current?.showModal();
+        }}
+      >
+        <KeyRound size={17} />
+        My PIN &amp; profile
+      </button>
+      {createPortal(
+        <dialog
+          ref={dialog}
+          className="pos-pin"
+          aria-label="My PIN and profile"
+          onClose={() => dialog.current?.querySelector('form')?.reset()}
+          onCancel={(e) => {
+            if (pending) e.preventDefault();
+          }}
+        >
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (pending) return;
+              const form = e.currentTarget,
+                fields = new FormData(form);
+              const pin = fields.get('pin');
+              if (!remove && pin !== fields.get('repeat')) {
+                tell('PINs must match.');
+                return;
+              }
+              wait(true);
+              try {
+                await api(endpoint, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    password: fields.get('password'),
+                    ...(remove ? { action: 'remove' } : { action: 'save', pin }),
+                  }),
+                });
+                form.reset();
+                tell(
+                  remove
+                    ? 'Profile removed from this POS.'
+                    : 'Profile saved. Select your name next time you sign in.',
+                );
+              } catch (error) {
+                tell(error instanceof Error ? error.message : 'Try again.');
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            <h2>{name}</h2>
+            <small>
+              Save your name on this computer for faster sign-in. A connection and any required
+              authenticator code are still needed. Lock the POS when stepping away.
+            </small>
+            <label>
+              Current password
+              <input type="password" name="password" required autoComplete="off" />
+            </label>
+            {!remove && (
+              <>
+                <label>
+                  New six-digit PIN
+                  <input name="pin" {...digits} />
+                </label>
+                <label>
+                  Repeat PIN
+                  <input name="repeat" {...digits} />
+                </label>
+              </>
+            )}
+            {message && <small role="status">{message}</small>}
+            <button type="submit" disabled={pending}>
+              {remove ? 'Confirm removal' : 'Save or replace PIN'}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                forget(!remove);
+                tell('');
+              }}
+            >
+              {remove ? 'Back to PIN setup' : 'Remove my profile from this POS'}
+            </button>
+            <button type="button" disabled={pending} onClick={() => dialog.current?.close()}>
+              Done
+            </button>
+          </form>
+        </dialog>,
+        document.body,
+      )}
+    </>
+  );
+}

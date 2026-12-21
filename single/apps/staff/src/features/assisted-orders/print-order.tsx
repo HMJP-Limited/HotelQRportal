@@ -1,3 +1,4 @@
+import { OrderNotes } from './order-notes.js';
 import { EditUnpaid } from './edit-unpaid.js';
 import { currentUser } from '../../lib/auth.js';
 import { pos, usesXp80 } from '../../desktop/bridge.js';
@@ -181,6 +182,7 @@ export function PrintLookup({ outletId }: { outletId: string }) {
           : 'Enter the order number to open its guest bill or payment receipt. Use the PDF viewer to print.'}
       </p>
       <div className="document-choice">
+        <OrderNotes outletId={outletId} reference={number.trim().toUpperCase()} />
         <EditUnpaid outletId={outletId} reference={number.trim().toUpperCase()} />
         <label>
           Order number

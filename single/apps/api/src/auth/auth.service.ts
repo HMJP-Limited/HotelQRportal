@@ -7,11 +7,12 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
-import { verifyPassword } from './password.js';
+import { verifyPassword, hashPassword } from './password.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { MfaService } from './mfa.service.js';
 import { authLookupDigest } from './auth-digest.js';
@@ -34,6 +35,135 @@ export class AuthService {
     private readonly jwtGuard: JwtAuthGuard,
     private readonly mfa: MfaService,
   ) {}
+
+  private async profileDevices(cookie: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(cookie)) return [];
+    return this.prisma.staffDevice.findMany({
+      where: { platform: 'windows', status: 'approved', digest: digest(cookie) },
+    });
+  }
+
+  async profiles(cookie: string) {
+    const profiles: { id: string; name: string }[] = [];
+    for (const device of await this.profileDevices(cookie)) {
+      const rows = await this.prisma.$queryRaw<{ id: string; name: string }[]>`
+        SELECT p.id,u.name FROM pos_profiles p JOIN users u ON u.id=p."userId"
+        WHERE p."deviceId"=${device.id} AND u."propertyId"=${device.propertyId}
+        AND u.status='active' AND u."authVersion"=p."authVersion" AND u."passwordHash" IS NOT NULL
+        ORDER BY u.name`;
+      profiles.push(...rows);
+    }
+    return profiles;
+  }
+
+  async saveProfile(
+    cookie: string,
+    actor: { id: string; familyId?: string; propertyId: string | null },
+    password: string,
+    pin?: string,
+  ) {
+    const device = (await this.profileDevices(cookie)).find(
+      (d) => d.propertyId === actor.propertyId,
+    );
+    if (
+      !device ||
+      !actor.familyId ||
+      !(await this.prisma.staffRefreshSession.findFirst({
+        where: { id: actor.familyId, userId: actor.id, mobileDeviceId: device.id, revokedAt: null },
+      }))
+    )
+      throw new ForbiddenException('Use your approved POS terminal.');
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: actor.id },
+      include: { roleAssignments: true },
+    });
+    checkTerminal(device, user.roleAssignments);
+    const key = 'password:' + user.email;
+    if (!user.passwordHash || (await this.isCredentialLocked(key)))
+      throw new ForbiddenException('Sign in with your password before setting a PIN.');
+    if (!(await verifyPassword(password, user.passwordHash))) {
+      await this.recordCredentialFailure(key);
+      throw new BadRequestException('Check your current password.');
+    }
+    if (
+      pin &&
+      (/^(\d)\1{5}$/.test(pin) ||
+        '01234567890123456789'.includes(pin) ||
+        '98765432109876543210'.includes(pin))
+    )
+      throw new BadRequestException('Choose a PIN without repeated or sequential digits.');
+    const hash = pin
+      ? await hashPassword(
+          authLookupDigest(
+            'pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin,
+          ),
+        )
+      : null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`DELETE FROM pos_profiles WHERE "userId"=${user.id} AND "deviceId"=${device.id}`;
+      if (hash)
+        await tx.$executeRaw`INSERT INTO pos_profiles (id,"deviceId","userId","pinHash","authVersion")
+        VALUES (${randomUUID()},${device.id},${user.id},${hash},${user.authVersion})`;
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          propertyId: device.propertyId,
+          actorType: 'staff',
+          action: hash ? 'pos.profile.saved' : 'pos.profile.removed',
+          targetType: 'staff_device',
+          targetId: device.id,
+        },
+      });
+    });
+    return { saved: !!hash };
+  }
+
+  async profileLogin(cookie: string, id: string, pin: string, mfaCode?: string) {
+    const devices = await this.profileDevices(cookie);
+    if (!devices.length) return this.invalidCredentials();
+    const [profile] = await this.prisma.$queryRaw<
+      { deviceId: string; userId: string; authVersion: number; pinHash: string }[]
+    >`
+      SELECT "deviceId","userId","authVersion","pinHash" FROM pos_profiles WHERE id=${id}`;
+    const device = devices.find((d) => d.id === profile?.deviceId);
+    if (!profile || !device) return this.invalidCredentials();
+    const user = await this.prisma.user.findUnique({
+      where: { id: profile.userId },
+      include: { roleAssignments: true },
+    });
+    const key = 'pos-pin:' + profile.userId;
+    if (
+      !user?.passwordHash ||
+      user.status !== 'active' ||
+      user.propertyId !== device.propertyId ||
+      user.authVersion !== profile.authVersion ||
+      !user.roleAssignments.some((r) => r.propertyId === device.propertyId) ||
+      (await this.isCredentialLocked(key))
+    )
+      return this.invalidCredentials();
+    checkTerminal(device, user.roleAssignments);
+    if (
+      !(await verifyPassword(
+        authLookupDigest('pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin),
+        profile.pinHash,
+      ))
+    ) {
+      await this.recordCredentialFailure(key);
+      return this.invalidCredentials();
+    }
+    if (user.mfaSecret || user.roleAssignments.some((r) => MFA_ROLES.has(r.role))) {
+      if (!user.mfaSecret)
+        throw new ForbiddenException('Use full sign-in to set up your authenticator.');
+      if (!mfaCode || !(await this.verifyMfaCode(user.id, user.mfaSecret, mfaCode))) {
+        if (mfaCode) await this.recordCredentialFailure(key);
+        throw new UnauthorizedException({
+          error: { code: 'MFA_REQUIRED', message: 'Enter a valid authenticator or recovery code.' },
+        });
+      }
+    }
+    await this.clearCredentialFailures(key);
+    return this.issueSession(user.id, user.mfaSecret ? Date.now() : undefined);
+  }
 
   /** Staff login — validates password and enforces TOTP where required. */
   async login(email: string, password: string, mfaCode?: string) {
@@ -444,8 +574,13 @@ export class AuthService {
       });
       if (!rotated) return this.invalidRefresh();
       return rotated;
-    } catch {
-      return this.invalidRefresh();
+    } catch (error) {
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException)
+        return this.invalidRefresh();
+      // A database timeout is not evidence of a revoked session. Refuse the
+      // request without instructing every active till to discard its session.
+      this.logger.warn('Staff session refresh temporarily unavailable');
+      throw new ServiceUnavailableException('Please retry session refresh.');
     }
   }
 

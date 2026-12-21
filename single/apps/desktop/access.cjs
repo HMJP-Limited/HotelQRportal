@@ -70,7 +70,7 @@ function terminalAccess(practice) {
     async request(req, send) {
       const path = new URL(req.url).pathname;
       const login =
-        /^\/api\/v1\/auth\/(login|mfa\/confirm|badge\/login|native\/exchange|passkeys\/authentication\/verify)$/.test(
+        /^\/api\/v1\/auth\/(login|profiles\/login|mfa\/confirm|badge\/login|native\/exchange|passkeys\/authentication\/verify)$/.test(
           path,
         );
       const terminal = path === '/api/v1/staff/mobile/terminal';
@@ -80,11 +80,13 @@ function terminalAccess(practice) {
       if (!login && !terminal && !refresh) return send();
       const current = epoch;
       if (terminal && (!account || digest(req.headers.get('authorization') || '') !== token))
-        return new Response(null, { status: 403 });
+        return new Response(null, { status: policy && account ? 401 : 403 });
       const result = await send();
       if (current !== epoch) return new Response(null, { status: 401 });
       if (!result.ok) {
-        if ((terminal || refresh) && [401, 403].includes(result.status)) reset();
+        // An expired access token on the heartbeat is retried after refresh.
+        // Keep the operator binding until the session or approval is actually denied.
+        if ((refresh && result.status === 401) || result.status === 403) reset();
         return result;
       }
       const body = await result.clone().json();
@@ -112,7 +114,10 @@ function terminalAccess(practice) {
       }
       // Kitchen and bar share one offline queue per signed-in operator.
       if (key.startsWith('hotelqr.kds.offline-actions.v1.')) {
-        if (key !== 'hotelqr.kds.offline-actions.v1.' + operator() || !['read', 'write'].includes(op))
+        if (
+          key !== 'hotelqr.kds.offline-actions.v1.' + operator() ||
+          !['read', 'write'].includes(op)
+        )
           throw Error('Operator mismatch');
         return store(op, key, value);
       }

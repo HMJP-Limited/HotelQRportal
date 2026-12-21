@@ -1,3 +1,4 @@
+import { orderNotes, notesSchema } from './order-links.js';
 import { revisions, revisionTicket } from './revision-log.js';
 import { jobCopies } from '../printer/job-copies.js';
 import { canWaive } from './service-count.js';
@@ -72,6 +73,16 @@ export class AssistedOrderController {
     private readonly pricing: PricingService,
     private readonly calls: ServiceCallService,
   ) {}
+  @Post('outlets/:id/notes')
+  @Header('Cache-Control', 'no-store')
+  notes(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(notesSchema)) input: z.infer<typeof notesSchema>,
+  ) {
+    return orderNotes(this.db, actor, id, input);
+  }
+
   @Get('outlets')
   async outlets(@CurrentUser() actor: StaffUserData) {
     const outlets = await this.db.outlet.findMany({

@@ -1,0 +1,98 @@
+import { ConfigService } from '@nestjs/config';
+import { Reflector } from '@nestjs/core';
+import { PrismaClient } from '@prisma/client';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { expect, it } from 'vitest';
+import { AuthService } from './auth.service.js';
+import { hashPassword } from './password.js';
+import { MfaService } from './mfa.service.js';
+import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
+import { digest } from './mobile-device.js';
+
+it('binds PINs to a single approved Windows device and enforces lockout, MFA, removal and revocation', async () => {
+  const db = new PrismaClient();
+  const cfg = new ConfigService({
+    nodeEnv: 'test',
+    jwt: { secret: randomBytes(32).toString('hex') },
+  });
+  const guard = new JwtAuthGuard(db, new Reflector(), cfg),
+    auth = new AuthService(db, guard, new MfaService(cfg));
+  const propertyId = randomUUID(),
+    id = randomUUID(),
+    cookie = randomBytes(32).toString('base64url'),
+    password = randomUUID(),
+    pin = '691482';
+  try {
+    await db.property.create({ data: { id: propertyId, name: 'POS profile test' } });
+    await db.user.create({
+      data: {
+        id,
+        propertyId,
+        passwordHash: await hashPassword(password),
+        email: id + '@example.invalid',
+        status: 'active',
+        name: 'Test cashier',
+        roleAssignments: { create: { role: 'cashier', propertyId } },
+      },
+    });
+    const device = await db.staffDevice.create({
+      data: {
+        digest: digest(cookie),
+        status: 'approved',
+        platform: 'windows',
+        propertyId,
+        lastUser: id,
+        terminal: { name: 'Test', outletId: '', printer: '', start: '', cash: true },
+      },
+    });
+    const session = await auth.issueSession(id);
+    const actor = { id, propertyId, familyId: guard.verifyJwt(session.accessToken).fid! };
+    await expect(auth.saveProfile(cookie, actor, password, pin)).rejects.toMatchObject({
+      status: 403,
+    });
+    await auth.bindMobileDevice(session.refreshToken, cookie, 'windows', '1.0.0-rc.38');
+    await expect(auth.saveProfile(cookie, actor, password, '123456')).rejects.toMatchObject({
+      status: 400,
+    });
+    await auth.saveProfile(cookie, actor, password, pin);
+    const [profile] = await auth.profiles(cookie);
+    expect(Object.keys(profile!).sort()).toEqual(['id', 'name']);
+    await expect(auth.profileLogin('x'.repeat(43), profile!.id, pin)).rejects.toMatchObject({
+      status: 401,
+    });
+    for (let i = 0; i < 5; i++)
+      await expect(auth.profileLogin(cookie, profile!.id, '384701')).rejects.toMatchObject({
+        status: 401,
+      });
+    await expect(auth.profileLogin(cookie, profile!.id, pin)).rejects.toMatchObject({
+      status: 401,
+    });
+    await auth.clearCredentialFailures('pos-pin:' + id);
+    expect((await auth.profileLogin(cookie, profile!.id, pin)).user.id).toBe(id);
+    const privileged = await db.roleAssignment.create({
+      data: { userId: id, propertyId, role: 'manager' },
+    });
+    await expect(auth.profileLogin(cookie, profile!.id, pin)).rejects.toMatchObject({
+      status: 403,
+    });
+    await db.roleAssignment.delete({ where: { id: privileged.id } });
+    await auth.saveProfile(cookie, actor, password);
+    expect(await auth.profiles(cookie)).toEqual([]);
+    await auth.saveProfile(cookie, actor, password, pin);
+    await expect(auth.profileLogin(cookie, profile!.id, pin)).rejects.toMatchObject({
+      status: 401,
+    });
+    const [active] = await auth.profiles(cookie);
+    await db.user.update({ where: { id }, data: { authVersion: { increment: 1 } } });
+    await expect(auth.profileLogin(cookie, active!.id, pin)).rejects.toMatchObject({ status: 401 });
+    await db.staffDevice.update({ where: { id: device.id }, data: { status: 'blocked' } });
+    expect(await auth.profiles(cookie)).toEqual([]);
+  } finally {
+    await db.staffRefreshSession.deleteMany({ where: { userId: id } });
+    await db.staffDevice.deleteMany({ where: { propertyId } });
+    await db.roleAssignment.deleteMany({ where: { propertyId } });
+    await db.user.deleteMany({ where: { id } });
+    await db.property.deleteMany({ where: { id: propertyId } });
+    await db.$disconnect();
+  }
+});

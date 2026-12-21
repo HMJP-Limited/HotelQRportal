@@ -1,5 +1,6 @@
 import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
 import type { SsoStatus } from '@hotelqr/contracts';
+import { ProfilePicker } from '../desktop/profiles.js';
 import { PosGuide } from '../desktop/guide.js';
 import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
@@ -442,6 +443,11 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       preview={Boolean(queryTheme)}
     >
       {window.hotelPOS && <PosGuide />}
+      {window.hotelPOS &&
+        !window.hotelPOS.practice &&
+        !verifying &&
+        !waitingForBrowser &&
+        !queryTheme && <ProfilePicker disabled={busy} finish={saveLoginResponse} />}
       {waitingForBrowser ? (
         <div role="status" className="staff-browser-login">
           <h2>Finish sign-in in your browser</h2>

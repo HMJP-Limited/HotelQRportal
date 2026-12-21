@@ -43,7 +43,11 @@ export async function editableOrder(
     include: {
       guestSession: { select: { deviceLanguage: true, dietaryPref: true } },
       items: {
-        include: { outletMenuItem: { select: { menuItem: { select: { categoryId: true } } } } },
+        include: {
+          outletMenuItem: {
+            select: { menuItemId: true, menuItem: { select: { categoryId: true } } },
+          },
+        },
       },
       outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       diningCheck: { select: { closedAt: true } },

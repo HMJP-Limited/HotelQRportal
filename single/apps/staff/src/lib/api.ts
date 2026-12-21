@@ -43,7 +43,25 @@ export function refreshStaffAccessToken(): Promise<string | null> {
 }
 
 async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
-  const initialToken = accessToken();
+  let initialToken = accessToken();
+  if (typeof window !== 'undefined' && window.hotelPOS && initialToken && hasSessionHint()) {
+    // Only a scheduling hint. Authentication and session expiry stay server-side.
+    let exp = 0;
+    try {
+      exp = JSON.parse(atob(initialToken.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))).exp;
+    } catch {
+      /* Unknown token format uses normal 401 handling. */
+    }
+    if (exp && exp * 1000 <= Date.now() + 45000) {
+      const next = await refreshStaffAccessToken();
+      if (!next) {
+        clearSession();
+        window.location.assign('/login');
+        throw new ApiError(401, 'Sign in again.');
+      }
+      initialToken = next;
+    }
+  }
   let response = await request(path, init, initialToken);
   if (response.status === 401 && hasSessionHint()) {
     const currentToken = accessToken();

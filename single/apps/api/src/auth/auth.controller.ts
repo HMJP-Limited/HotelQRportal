@@ -101,6 +101,70 @@ export class AuthController {
     });
   }
 
+  private posDevice(req: FastifyRequest) {
+    if (!/HotelQRDesktop\/\d+/.test(req.headers['user-agent'] ?? ''))
+      throw new ForbiddenException('Use the desktop POS.');
+    return req.cookies[deviceCookie] ?? '';
+  }
+
+  @Public()
+  @Get('profiles')
+  @Header('Cache-Control', 'no-store')
+  profiles(@Req() req: FastifyRequest) {
+    return this.authService.profiles(this.posDevice(req));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('profiles')
+  @Throttle({ default: { limit: 10, ttl: 60000, blockDuration: 60000 } })
+  saveProfile(
+    @Req() req: FastifyRequest,
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z.discriminatedUnion('action', [
+          z
+            .object({
+              action: z.literal('save'),
+              password: z.string().min(1).max(256),
+              pin: z.string().regex(/^\d{6}$/),
+            })
+            .strict(),
+          z.object({ action: z.literal('remove'), password: z.string().min(1).max(256) }).strict(),
+        ]),
+      ),
+    )
+    body: { password: string; pin?: string },
+  ) {
+    return this.authService.saveProfile(this.posDevice(req), actor, body.password, body.pin);
+  }
+
+  @Public()
+  @Post('profiles/login')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000, blockDuration: 60000 } })
+  async profileLogin(
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            id: z.string().uuid(),
+            pin: z.string().regex(/^\d{6}$/),
+            mfaCode: z.string().max(64).optional(),
+          })
+          .strict(),
+      ),
+    )
+    body: { id: string; pin: string; mfaCode?: string },
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.profileLogin(this.posDevice(req), body.id, body.pin, body.mfaCode),
+      reply,
+    );
+  }
+
   @Public()
   @Post('login')
   // Hotel staff commonly share one NAT address. Credential-level lockout in

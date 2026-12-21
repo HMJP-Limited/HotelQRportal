@@ -1,3 +1,4 @@
+import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
 import { SummaryButton } from './daily-summary.js';
 import { useNavigate } from '@tanstack/react-router';
@@ -151,7 +152,14 @@ export function MyOrders({
     );
   const specific = day !== 'all' && day !== 'today';
   return (
-    <dialog ref={dialog} className="pos-history" aria-labelledby="history-title" onClose={close}>
+    <dialog
+      ref={dialog}
+      className="pos-history"
+      aria-labelledby="history-title"
+      onClose={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
       <header>
         <History size={25} />
         <div>
@@ -361,6 +369,7 @@ export function MyOrders({
               )}
             </div>
             <footer>
+              <OrderNotes outletId={order.outletId} reference={order.id} />
               {order.totalMinor > 0 &&
                 order.dueMinor === order.totalMinor &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) && (
