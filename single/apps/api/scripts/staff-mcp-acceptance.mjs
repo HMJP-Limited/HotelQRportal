@@ -1,4 +1,8 @@
 // Run only after migrating a disposable loopback database and starting a disposable Valkey.
+import { Buffer } from 'node:buffer';
+import { URL, URLSearchParams } from 'node:url';
+import console from 'node:console';
+import process from 'node:process';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes, createHash, createHmac } from 'node:crypto';
 import cookie from '@fastify/cookie';
@@ -854,6 +858,23 @@ try {
   });
   assert.equal((await detail()).status, 'expired');
   assert.equal((await tool(ownerGrant, 'list_staff_invitations')).items.length, 0);
+  // Exercise records written before the mail ledger included a credential key or address hash.
+  await db.notificationDelivery.updateMany({
+    where: deliveries,
+    data: {
+      dedupKey: 'system:' + uuid(),
+      recipientAddressHash: null,
+      createdAt: new Date(credential.createdAt.getTime() + 10),
+    },
+  });
+  const older = await detail();
+  assert.equal(older.emailDelivery.evidence, 'legacy_masked_time_match');
+  assert.equal(older.emailDelivery.status, 'delivered');
+  await db.notificationDelivery.updateMany({
+    where: deliveries,
+    data: { createdAt: new Date(credential.createdAt.getTime() + 1000) },
+  });
+  assert.equal((await detail()).emailDelivery.status, 'unknown');
   const activatedAt = new Date();
   await db.staffCredentialToken.update({
     where: { id: credential.id },

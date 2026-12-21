@@ -75,7 +75,11 @@ const credential = {
 };
 const hash = (email: string) =>
   createHash('sha256').update(email.trim().toLowerCase()).digest('hex');
+// Early SMTP records stored only a masked label. Require a unique issue and a
+// unique attempt within a quarter second. This remains evidence, never proof.
+const maskedWindowMs = 250;
 type MailRow = {
+  recipientLabel: string;
   dedupKey: string;
   status: string;
   createdAt: Date;
@@ -87,15 +91,24 @@ export function mailEvidence(
   token: { id: string; createdAt: Date },
   email: string,
   previous?: Date,
+  nearbyIssues: Date[] = [],
 ) {
   const key = 'system:staff.invitation:' + token.id;
   const exact = rows.find((r) => r.dedupKey === key);
   // Before explicit correlation, accept only a unique matching attempt immediately after issue.
   const since = token.createdAt.getTime();
+  const addressHash = hash(email);
+  const label = maskNotificationRecipient(email);
   const legacy = rows.filter(
     (r) =>
       !r.dedupKey.startsWith('system:staff.invitation:') &&
-      r.recipientAddressHash === hash(email) &&
+      (r.recipientAddressHash === addressHash ||
+        (r.recipientAddressHash === null &&
+          r.recipientLabel === label &&
+          r.createdAt.getTime() < since + maskedWindowMs &&
+          nearbyIssues.filter(
+            (at) => at <= r.createdAt && r.createdAt.getTime() - at.getTime() < maskedWindowMs,
+          ).length === 1)) &&
       r.createdAt.getTime() >= since &&
       r.createdAt.getTime() < since + 120000,
   );
@@ -106,7 +119,13 @@ export function mailEvidence(
       : undefined);
   return {
     status: match?.status ?? 'unknown',
-    evidence: exact ? 'linked' : match ? 'legacy_time_match' : 'unavailable',
+    evidence: exact
+      ? 'linked'
+      : !match
+        ? 'unavailable'
+        : match.recipientAddressHash
+          ? 'legacy_time_match'
+          : 'legacy_masked_time_match',
     updatedAt: match?.updatedAt ?? null,
   };
 }
@@ -199,6 +218,11 @@ export async function invitations(
       ? [
           { dedupKey: 'system:staff.invitation:' + t.id },
           {
+            recipientAddressHash: null,
+            recipientLabel: maskNotificationRecipient(u.email),
+            createdAt: { gte: t.createdAt, lt: new Date(t.createdAt.getTime() + maskedWindowMs) },
+          },
+          {
             recipientAddressHash: hash(u.email),
             createdAt: { gte: t.createdAt, lt: new Date(t.createdAt.getTime() + 120000) },
           },
@@ -226,10 +250,26 @@ export async function invitations(
             createdAt: true,
             updatedAt: true,
             recipientAddressHash: true,
+            recipientLabel: true,
           },
         })
       : [],
   ]);
+  // Search beyond this page so that simultaneous invitations cannot share evidence.
+  const legacyAttempts = mail.filter((m) => !m.recipientAddressHash);
+  const nearbyIssues = legacyAttempts.length
+    ? await c.db.staffCredentialToken.findMany({
+        where: {
+          purpose: 'invite',
+          user: { propertyId: c.property },
+          OR: legacyAttempts.map((m) => ({
+            createdAt: { gt: new Date(m.createdAt.getTime() - maskedWindowMs), lte: m.createdAt },
+          })),
+        },
+        select: { createdAt: true },
+      })
+    : [];
+  const issueTimes = nearbyIssues.map((t) => t.createdAt);
   const items = rows.map((u) => {
     const [t, previous] = u.credentialTokens;
     return {
@@ -260,7 +300,7 @@ export async function invitations(
                   ? 'awaiting_activation'
                   : 'inactive',
       emailDelivery: t
-        ? mailEvidence(mail, t, u.email, previous?.createdAt)
+        ? mailEvidence(mail, t, u.email, previous?.createdAt, issueTimes)
         : { status: 'unknown', evidence: 'unavailable' },
     };
   });
@@ -278,7 +318,7 @@ export async function invitationSummary(c: ToolContext) {
   const [proposals, pending, history] = await Promise.all([
     approvals(c, { limit: 10 }),
     invitations(c, { limit: 25, status: 'pending' }),
-    invitations(c, { limit: 10, status: 'all' }),
+    invitations(c, { limit: 25, status: 'all' }),
   ]);
   const summary = (page: typeof pending) => ({
     total: page.total,
