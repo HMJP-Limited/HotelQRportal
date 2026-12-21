@@ -162,7 +162,7 @@ function terminalAccess(practice) {
       }
       if (
         offlineUntil &&
-        (!/^hotelqr\.(?:mobile\.draft|held|favourites|catalogue|outbox|assisted\.pending)\./.test(
+        (!/^hotelqr\.(?:mobile\.draft|held|favourites|catalogue|finance|outbox|assisted\.pending)\./.test(
           key,
         ) ||
           (op === 'write' && /^hotelqr\.(catalogue|assisted\.pending)\./.test(key)))
@@ -178,7 +178,7 @@ function terminalAccess(practice) {
         return store(op, key, value);
       }
       const match =
-        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|catalogue|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
+        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|catalogue|finance|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
           key,
         );
       if (!match || match[1] !== operator() || (op === 'keys' && !key.endsWith('.')))

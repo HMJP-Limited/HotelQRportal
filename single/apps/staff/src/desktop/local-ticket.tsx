@@ -5,7 +5,11 @@ import type { Entry } from '../lib/order-outbox.js';
 export function offlineNumber(entry: Pick<Entry, 'body'>) {
   return 'L-' + entry.body.requestId.slice(0, 8).toUpperCase();
 }
-export async function localTicket(row: Entry, kitchen: boolean) {
+export async function localTicket(
+  row: Entry,
+  kitchen: boolean,
+  record?: import('./offline-ledger.js').Evidence,
+) {
   if (!row.ticket) throw Error('Missing order details');
   const { lines, quote, operator, hotel, terminal } = row.ticket;
   const { PDFDocument, StandardFonts } = await import('pdf-lib');
@@ -40,7 +44,15 @@ export async function localTicket(row: Entry, kitchen: boolean) {
   }
   line(hotel, 10, true);
   line(kitchen ? 'KITCHEN TICKET' : 'GUEST CHECK', 11, true);
-  line('OFFLINE / UNPAID', 10, true);
+  line(
+    record
+      ? record.reference
+        ? 'OFFLINE / UNVERIFIED'
+        : 'OFFLINE / CASH RECEIVED'
+      : 'OFFLINE / UNPAID',
+    10,
+    true,
+  );
   line(offlineNumber(row) + ' · ' + terminal, 9, true);
   line(row.destination, 10, true);
   line(new Date(row.at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }), 8);
@@ -55,8 +67,19 @@ export async function localTicket(row: Entry, kitchen: boolean) {
     line('Subtotal ' + amount(quote.itemsSubtotal));
     if (Number(quote.serviceCharge)) line('Service ' + amount(quote.serviceCharge));
     if (Number(quote.ofWhichVat)) line('VAT incl. ' + amount(quote.ofWhichVat));
-    line('DUE ' + amount(quote.total), 10, true);
-    line('Provisional check. Verify the total after sync. No payment recorded.', 8);
+    line((record ? 'TOTAL ' : 'DUE ') + amount(quote.total), 10, true);
+    if (record) {
+      line(new Date(record.at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
+      if (record.tendered != null) {
+        line('Tendered ' + amount(record.tendered));
+        line('Change ' + amount(record.tendered - record.amount));
+      } else
+        line(
+          (record.method === 'manual_pos' ? 'POS' : 'Transfer') +
+            ' pending verification. Not proof of payment.',
+        );
+      line('Provisional record. Request your final receipt after sync.', 8);
+    } else line('Provisional check. Verify the total after sync. No payment recorded.', 8);
   } else line('Check this local number before preparing. Do not prepare twice.', 8, true);
   for (let start = 0; start < rows.length; start += 83) {
     const batch = rows.slice(start, start + 83);
@@ -84,7 +107,11 @@ export function LocalPrint({ row, user }: { row: Entry; user: string }) {
     wait(true);
     notify('Preparing ticket…');
     try {
-      const pdf = await localTicket(row, kitchen);
+      const { shifts } = await import('./offline-ledger.js');
+      const entry = shifts(user)
+        .flatMap((s) => s.entries)
+        .find((e) => e.request === row.body.requestId);
+      const pdf = await localTicket(row, kitchen, entry);
       const ref = 'LOCAL-' + row.body.requestId + (kitchen ? '-KOT' : '-CHECK') + '-58mm';
       notify(
         (await pos!.print(pdf, ref, row.body.outletId, user, undefined, 'Africa/Lagos')) ??

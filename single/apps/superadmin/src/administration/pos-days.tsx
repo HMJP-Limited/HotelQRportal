@@ -62,6 +62,7 @@ export function PosDays({
       </header>
       <div className="policy-settings studio-settings payment-settings">
         <PaymentLinks current="payments/business-days" navigate={navigate} />
+        {data && <OfflineReviews key={path} path={path + '/offline'} outlets={data.outlets} />}
         <PolicyCard
           title="Automatic opening"
           icon={Clock}
@@ -176,5 +177,134 @@ export function PosDays({
         </PolicyCard>
       </div>
     </div>
+  );
+}
+
+type OfflineReview = {
+  id: string;
+  outletId: string;
+  day: string;
+  cashier: string;
+  terminal: string | null;
+  expected: number;
+  counted: number;
+  status: string;
+  reason?: string;
+  rejected: number;
+  entries: { number: string; method: string; amount: number; suffix?: string }[];
+};
+const naira = (v: number) =>
+  '₦' + (v / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function OfflineReviews({ path, outlets }: { path: string; outlets: Row[] }) {
+  const query = useQuery({
+    queryKey: [path],
+    queryFn: () => ownerApi<OfflineReview[]>(path),
+    refetchInterval: 60000,
+  });
+  const [notice, setNotice] = useState('');
+  const review = useAccessMutation(
+    async (body: { batch: string; reason: string; reviewed: boolean }) =>
+      ownerApi(path, { method: 'PUT', body: JSON.stringify(body) }),
+    async () => {
+      setNotice('Review recorded. No payments or cash movements were posted.');
+      await query.refetch();
+    },
+  );
+  return (
+    <PolicyCard
+      title="Offline shift reconciliation"
+      icon={Clock}
+      description="Up to 100 uploaded shifts, pending first. Cashiers verify payments on the originating POS. Check all terminals before closing the day. Disconnected tills may still have unsent records."
+    >
+      <p role="status">{review.error?.message ?? notice}</p>
+      {query.isError ? (
+        <button onClick={() => void query.refetch()}>Retry offline shifts</button>
+      ) : !query.data ? (
+        <LoadingSkeleton label="Loading shifts" />
+      ) : !query.data.length ? (
+        <p>No shifts uploaded yet.</p>
+      ) : (
+        query.data.map((row) => (
+          <details
+            key={row.id + row.status}
+            style={{ padding: '14px 0', borderTop: '1px solid var(--staff-line)' }}
+          >
+            <summary style={{ cursor: 'pointer' }}>
+              <strong>{row.status}</strong> · {row.day} ·{' '}
+              {outlets.find((o) => o.outletId === row.outletId)?.name ?? 'Archived outlet'} ·{' '}
+              {row.terminal || 'POS'} · {row.cashier} · {row.entries.length} entries
+            </summary>
+            <p>
+              Expected cash {naira(row.expected)} · Counted {naira(row.counted)} · Variance{' '}
+              {naira(row.counted - row.expected)} · Rejected {row.rejected}
+            </p>
+            {row.reason && <p>{row.reason}</p>}
+            <table style={{ width: '100%', textAlign: 'left' }}>
+              <thead>
+                <tr>
+                  <th>Bill</th>
+                  <th>Method</th>
+                  <th>Reference</th>
+                  <th>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {row.entries.map((e, i) => (
+                  <tr key={i}>
+                    <td>{e.number}</td>
+                    <td>{e.method}</td>
+                    <td>{e.suffix ? '…' + e.suffix : '—'}</td>
+                    <td>{naira(e.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {row.status === 'Pending' && (
+              <details>
+                <summary style={{ cursor: 'pointer', marginTop: 12 }}>
+                  Resolve a duplicate or exception
+                </summary>
+                <form
+                  style={{ display: 'grid', gap: 12, padding: 12 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const reason = String(new FormData(e.currentTarget).get('reason')).trim();
+                    if (
+                      confirm(
+                        'Finish this shift without posting any payments? This cannot be undone.',
+                      )
+                    )
+                      void review.run({ batch: row.id, reviewed: true, reason });
+                  }}
+                >
+                  <p>
+                    Only use after Finance has accounted for every payment separately. This
+                    permanently prevents the entire batch from posting. It does not close a separate
+                    online till.
+                  </p>
+                  <label>
+                    Finance review notes
+                    <input
+                      required
+                      name="reason"
+                      minLength={10}
+                      maxLength={200}
+                      placeholder="How each payment was accounted for"
+                    />
+                  </label>
+                  <label>
+                    <input type="checkbox" required /> I checked all entries and the cash count with
+                    Finance.
+                  </label>
+                  <button className="policy-secondary" disabled={review.isPending}>
+                    Resolve without posting
+                  </button>
+                </form>
+              </details>
+            )}
+          </details>
+        ))
+      )}
+    </PolicyCard>
   );
 }

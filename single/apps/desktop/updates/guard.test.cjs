@@ -17,6 +17,14 @@ test('pending cash and order holds survive restart and clear only after all user
           ? data.delete(k)
           : data.set(k, v);
   const a = guardedVault(store, dir);
+  a('write', 'hotelqr.finance.a.offline', '{"entries":[]}');
+  assert.equal(marker(), true);
+  a('write', 'hotelqr.finance.a.offline', '{"submitted":true}');
+  assert.equal(marker(), true);
+  guardedVault(store, dir);
+  assert.equal(marker(), true);
+  a('write', 'hotelqr.finance.a.offline', '{"result":{"shiftId":"done"}}');
+  assert.equal(marker(), false);
   a('write', 'hotelqr.favourites.a', '[]');
   assert.equal(marker(), false);
   a('write', 'hotelqr.cash.pending.a', 'sensitive');

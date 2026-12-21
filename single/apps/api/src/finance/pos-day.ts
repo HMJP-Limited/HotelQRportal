@@ -158,6 +158,26 @@ export class DayScheduler {
     }
   }
 }
+const resolveOffline = z
+  .object({
+    batch: z.string().uuid(),
+    reason: z.string().trim().min(10).max(200),
+    reviewed: z.literal(true),
+  })
+  .strict();
+type ReviewBatch = {
+  opening: number;
+  baseline: number;
+  counted: number;
+  entries: {
+    id: string;
+    amount: number;
+    method: string;
+    request: string | null;
+    order: string | null;
+    reference: string | null;
+  }[];
+};
 @Controller('api/v1/admin/properties/:id/pos-days')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('group_admin')
@@ -169,6 +189,112 @@ export class DayRulesController {
   private owner(id: string, a: StaffUserData) {
     if (!a.roles.some((r) => r.propertyId === id && !r.outletId && r.role === 'group_admin'))
       throw new ForbiddenException();
+  }
+  @Get('offline')
+  async offline(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {
+    this.owner(id, actor);
+    const rows = await this.db.$queryRaw<
+      {
+        id: string;
+        outletId: string;
+        cashier: string;
+        terminal: string;
+        day: string;
+        payload: ReviewBatch;
+        result: null | {
+          resolved?: boolean;
+          reason: string;
+          variance: number;
+          rejected: unknown[];
+        };
+      }[]
+    >`
+     SELECT f.id,f."outletId",u.name AS cashier,d.terminal->>'name' AS terminal,f."businessDate"::text AS day,f.payload,f.result
+     FROM pos_offline_finance f JOIN users u ON u.id=f."cashierId" LEFT JOIN staff_devices d ON d.id=f."deviceId" AND d."propertyId"=f."propertyId"
+     WHERE f."propertyId"=${id} ORDER BY (f.result IS NULL) DESC,f."receivedAt" DESC LIMIT 100`;
+    const orders = await this.db.order.findMany({
+      where: {
+        propertyId: id,
+        id: {
+          in: rows.flatMap((r) => r.payload.entries.flatMap((e) => (e.order ? [e.order] : []))),
+        },
+      },
+      select: { id: true, number: true },
+    });
+    const numbers = new Map(orders.map((o) => [o.id, o.number]));
+    return rows.map(({ payload, result, ...row }) => {
+      const expected =
+        payload.baseline +
+        payload.entries.reduce((v, e) => v + (e.method === 'cash_on_delivery' ? e.amount : 0), 0);
+      return {
+        ...row,
+        status: !result ? 'Pending' : result.resolved ? 'Reviewed without posting' : 'Reconciled',
+        counted: payload.counted,
+        expected,
+        reason: result?.reason,
+        rejected: result?.rejected.length ?? 0,
+        entries: payload.entries.map((e) => ({
+          number: e.order ? numbers.get(e.order) : 'L-' + e.request?.slice(0, 8).toUpperCase(),
+          method:
+            e.method === 'manual_pos'
+              ? 'POS'
+              : e.method === 'manual_transfer'
+                ? 'Transfer'
+                : 'Cash',
+          amount: e.amount,
+          suffix: e.reference?.slice(-3),
+        })),
+      };
+    });
+  }
+  @Put('offline')
+  async resolve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Headers('x-step-up-token') token: string | undefined,
+    @Body(new ZodValidationPipe(resolveOffline)) input: z.infer<typeof resolveOffline>,
+  ) {
+    this.owner(id, actor);
+    if (!this.auth.verifyStepUp(token, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to resolve this offline shift',
+        },
+      });
+    return this.db.$transaction(async (tx) => {
+      const [record] = await tx.$queryRaw<
+        { payload: ReviewBatch }[]
+      >`SELECT payload FROM pos_offline_finance WHERE id=${input.batch} AND "propertyId"=${id} AND result IS NULL FOR UPDATE`;
+      if (!record) throw new ConflictException('Refresh this shift before continuing.');
+      const b = record.payload;
+      const expected =
+        b.baseline +
+        b.entries.reduce((v, e) => v + (e.method === 'cash_on_delivery' ? e.amount : 0), 0);
+      const result = {
+        resolved: true,
+        reason: input.reason,
+        expected,
+        counted: b.counted,
+        variance: b.counted - expected,
+        posted: [],
+        rejected: b.entries.map((e) => ({ id: e.id, reason: 'Owner review · no posting' })),
+      };
+      await tx.$executeRaw`UPDATE pos_offline_finance SET result=${JSON.stringify(result)}::jsonb,"finalizedAt"=now() WHERE id=${input.batch}`;
+      await tx.auditLog.create({
+        data: {
+          propertyId: id,
+          actorType: 'staff',
+          actorId: actor.id,
+          targetId: input.batch,
+          targetType: 'offline_shift',
+          action: 'offline.shift.resolved_without_posting',
+          reason: input.reason,
+          after: result,
+        },
+      });
+      return { resolved: true };
+    });
   }
   @Get()
   async read(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {

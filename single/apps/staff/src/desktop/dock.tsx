@@ -1,3 +1,4 @@
+import { OfflineTill } from './offline-till.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { useEffect, useRef, useState } from 'react';
@@ -221,6 +222,9 @@ export function TerminalDock({
           />
         </label>
         <div>
+          {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
+            <OfflineTill user={user} />
+          )}
           {matchesBreakfast && (
             <button
               className="pos-open-history"

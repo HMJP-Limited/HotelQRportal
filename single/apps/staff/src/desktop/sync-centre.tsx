@@ -1,3 +1,4 @@
+import { shiftSync, refreshFinance } from './offline-ledger.js';
 import { syncCash } from '../lib/order-outbox.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -74,13 +75,22 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
   useEffect(() => {
     if (!online || !list.isSuccess) return;
     const replay = () =>
-      void syncCash(user.id).catch(() => {
-        /* Saved orders retains any unacknowledged requests. */
-      });
+      void syncCash(user.id)
+        .then(() => shiftSync(user))
+        .catch(() => {
+          /* Saved orders retains any unacknowledged requests. */
+        });
     replay();
     const timer = setInterval(replay, 30000);
     return () => clearInterval(timer);
   }, [online, list.isSuccess, user.id]);
+  useEffect(() => {
+    if (!online || !list.isSuccess) return;
+    const refresh = () => void Promise.allSettled(outlets.map((o) => refreshFinance(user, o)));
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => clearInterval(timer);
+  }, [online, list.isSuccess, outlets, user.id]);
   const previous = useRef(online);
   useEffect(() => {
     if (online && !previous.current) {

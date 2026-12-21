@@ -7,6 +7,7 @@ import { api, ApiError } from './api.js';
 import { currentUser } from './auth.js';
 import { inApp } from './mobile.js';
 export type Entry = {
+  archived?: boolean;
   ticket?: {
     lines: Line[];
     quote: Quote;
@@ -26,7 +27,7 @@ export type Entry = {
 const prefix = (user: string) => 'hotelqr.outbox.' + user + '.';
 const key = (user: string, row: Entry) => prefix(user) + row.body.requestId;
 const update = 'hotelqr:outbox';
-function read(user: string): Entry[] {
+export function read(user: string): Entry[] {
   const rows: Entry[] = [];
   const keys = pos
     ? pos.keys(prefix(user))
@@ -122,7 +123,7 @@ export function useOrderOutbox(user: string, active: boolean) {
     if (!inApp() && !pos) return;
     function refresh() {
       try {
-        set(read(user));
+        set(read(user).filter((r) => !r.archived));
       } catch {
         warn('Order storage unavailable. Check this device before continuing.');
       }
@@ -158,6 +159,7 @@ export function useOrderOutbox(user: string, active: boolean) {
     send,
     dismiss: (r: Entry) => {
       if (pos && r.ticket && !r.number) return;
+      if (pos && r.ticket && r.number) return write(user, { ...r, archived: true });
       (pos ? vault : localStorage).removeItem(key(user, r));
       window.dispatchEvent(new Event(update));
     },
