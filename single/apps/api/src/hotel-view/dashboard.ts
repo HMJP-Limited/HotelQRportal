@@ -208,6 +208,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         title: string;
         count: number;
         target: string;
+        runId?: string;
         critical: boolean;
         read: boolean;
       }[];
@@ -247,13 +248,14 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
           },
           orderBy: { createdAt: 'desc' },
           take: 51,
-          select: { id: true },
+          select: { id: true, runId: true },
         });
         if (fresh.length)
           alerts.push({
             title: 'Reports ready',
             count: fresh.length,
             target: 'inbox',
+            runId: fresh[0].runId,
             event: 'report/' + fresh[0].id,
             critical: false,
             read: false,

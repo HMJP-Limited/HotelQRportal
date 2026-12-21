@@ -3,7 +3,7 @@ package com.hotelqr.hotelview;
 import android.app.*;
 import android.app.job.*;
 import android.content.*;
-import java.util.Calendar;
+import java.time.*;
 import org.json.*;
 
 public class Watch extends JobService {
@@ -29,11 +29,42 @@ public class Watch extends JobService {
               .build());
   }
 
+  static boolean silent(int hour, int start, int end) {
+    return start > end ? hour >= start || hour < end : hour >= start && hour < end;
+  }
+
+  static void remind(
+      Context c, NotificationManager m, Data d, String key, String date, int id, String message) {
+    if (!d.pref.getBoolean(key, false) || date.equals(d.pref.getString(key + "Sent", ""))) return;
+    m.createNotificationChannel(
+        new NotificationChannel(
+            "briefing", "Owner briefings", NotificationManager.IMPORTANCE_DEFAULT));
+    m.notify(
+        id,
+        new Notification.Builder(c, "briefing")
+            .setSmallIcon(R.drawable.mark)
+            .setContentTitle("Hotel View")
+            .setContentText(message)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    c,
+                    id,
+                    new Intent(c, Home.class).putExtra("briefing", true).putExtra("review", key),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true)
+            .build());
+    d.pref.edit().putString(key + "Sent", date).apply();
+  }
+
   static void show(Context c, Data d, JSONObject model) {
     if (!d.pref.getBoolean("notify", false)) return;
-    int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-    if (d.pref.getBoolean("quiet", true) && (h >= 22 || h < 7)) return;
+    ZonedDateTime local = ZonedDateTime.now(ZoneId.of(model.optString("zone", "UTC")));
+    int h = local.getHour();
+    if (d.pref.getBoolean("quiet", true)
+        && silent(h, d.pref.getInt("quietStart", 22), d.pref.getInt("quietEnd", 7))) return;
     JSONArray alerts = model.optJSONArray("alerts");
+    String report = null;
     boolean inbox = false;
     int n = 0;
     StringBuilder ids = new StringBuilder(model.optString("name"));
@@ -41,39 +72,28 @@ public class Watch extends JobService {
       JSONObject item = alerts.optJSONObject(i);
       if (item.optBoolean("read")
           || d.pref.getBoolean("critical", false) && !item.optBoolean("critical")) continue;
-      if ("inbox".equals(item.optString("target"))) inbox = true;
+      String target = item.optString("target");
+      if (!d.pref.getBoolean("alert." + target, true)
+          || item.optInt("count") < d.pref.getInt("threshold." + target, 1)) continue;
+      if ("inbox".equals(target)) {
+        inbox = true;
+        if (item.optInt("count") == 1) report = item.optString("runId");
+      }
       n++;
       ids.append(item.optString("event"));
     }
     NotificationManager m = c.getSystemService(NotificationManager.class);
     if (!m.areNotificationsEnabled()) return;
-    if (d.pref.getBoolean("morning", false) && !d.pref.getBoolean("critical", false)) {
-      java.time.ZonedDateTime local =
-          java.time.ZonedDateTime.now(java.time.ZoneId.of(model.optString("zone", "UTC")));
-      String date = local.toLocalDate().toString();
-      if (local.getHour() >= 7
-          && local.getHour() < 12
-          && !date.equals(d.pref.getString("morningSent", ""))) {
-        m.createNotificationChannel(
-            new NotificationChannel(
-                "briefing", "Daily briefing", NotificationManager.IMPORTANCE_DEFAULT));
-        m.notify(
-            44,
-            new Notification.Builder(c, "briefing")
-                .setSmallIcon(R.drawable.mark)
-                .setContentTitle("Hotel View")
-                .setContentText("Your morning briefing is ready.")
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setContentIntent(
-                    PendingIntent.getActivity(
-                        c,
-                        44,
-                        new Intent(c, Home.class).putExtra("briefing", true),
-                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
-                .setAutoCancel(true)
-                .build());
-        d.pref.edit().putString("morningSent", date).apply();
+    if (!d.pref.getBoolean("critical", false)) {
+      String day = local.toLocalDate().toString();
+      int morning = d.pref.getInt("morningTime", 7), evening = d.pref.getInt("eveningTime", 20);
+      if (h >= morning && h < morning + 4) {
+        remind(c, m, d, "morning", day, 44, "Your morning briefing is ready.");
+        if (local.getDayOfWeek() == DayOfWeek.MONDAY)
+          remind(c, m, d, "weekly", day, 46, "Review the previous week in Hotel View.");
       }
+      if (h >= evening)
+        remind(c, m, d, "evening", day, 45, "Review today’s trading and unresolved exceptions.");
     }
     if (n == 0) {
       m.cancel(42);
@@ -88,7 +108,7 @@ public class Watch extends JobService {
         PendingIntent.getActivity(
             c,
             42,
-            new Intent(c, Home.class).putExtra("alerts", true),
+            new Intent(c, Home.class).putExtra("alerts", true).putExtra("report", report),
             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     m.notify(
         42,

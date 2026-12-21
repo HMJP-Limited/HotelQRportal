@@ -1,3 +1,4 @@
+import { hotelTrading } from '../finance/trading.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { SystemFinanceQuery, SystemFinanceReport } from '@hotelqr/contracts';
@@ -6,6 +7,7 @@ type Property = {
   id: string;
   name: string;
   baseCurrency: string;
+  timeZone?: string;
   outlets: Array<{ id: string; nameI18n: Prisma.JsonValue }>;
 };
 export function minor(value: number | null): bigint {
@@ -26,7 +28,7 @@ export async function collectSystemFinance(
   ownedProperties: Property[],
   q: SystemFinanceQuery,
   now: Date,
-): Promise<SystemFinanceReport> {
+): Promise<SystemFinanceReport & { hotelDay?: Awaited<ReturnType<typeof hotelTrading>> }> {
   const properties = q.propertyId
     ? ownedProperties.filter((p) => p.id === q.propertyId)
     : ownedProperties;
@@ -229,6 +231,19 @@ export async function collectSystemFinance(
   );
   const cost = costs[0];
   return {
+    ...(properties.length === 1 && properties[0].timeZone
+      ? {
+          hotelDay: await hotelTrading(
+            db,
+            properties[0].id,
+            properties[0].timeZone,
+            currency,
+            q.from,
+            q.to,
+            q.outletId,
+          ),
+        }
+      : {}),
     generatedAt: now.toISOString(),
     from: q.from,
     to: q.to,

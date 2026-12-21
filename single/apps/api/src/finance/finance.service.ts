@@ -1,3 +1,4 @@
+import { hotelTrading } from './trading.js';
 import { seal } from './pos-summary.js';
 import {
   BadRequestException,
@@ -592,11 +593,14 @@ export class FinanceService {
       range.outletId,
     );
     const { start, end } = this.range(range.from, range.to);
-    const [property, expenses, orders, budgets] = await Promise.all([
-      this.prisma.property.findUniqueOrThrow({ where: { id: range.propertyId } }),
+    const property = await this.prisma.property.findUniqueOrThrow({
+      where: { id: range.propertyId },
+    });
+    const [expenses, budgets] = await Promise.all([
       this.prisma.expense.findMany({
         where: {
           propertyId: range.propertyId,
+          currency: property.baseCurrency,
           status: 'approved',
           incurredOn: { gte: start, lt: end },
           ...(range.outletId ? { outletId: range.outletId } : {}),
@@ -604,18 +608,10 @@ export class FinanceService {
         },
         include: { category: true, outlet: true },
       }),
-      this.prisma.order.findMany({
-        where: {
-          propertyId: range.propertyId,
-          status: { in: COMPLETED_ORDER_STATUSES },
-          placedAt: { gte: start, lt: end },
-          ...(range.outletId ? { outletId: range.outletId } : {}),
-        },
-        include: { items: true },
-      }),
       this.prisma.budget.findMany({
         where: {
           propertyId: range.propertyId,
+          currency: property.baseCurrency,
           periodStart: { lt: end },
           periodEnd: { gte: start },
           ...(range.outletId ? { OR: [{ outletId: range.outletId }, { outletId: null }] } : {}),
@@ -624,20 +620,19 @@ export class FinanceService {
       }),
     ]);
     const expenseTotalMinor = expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
-    const revenueMinor = orders.reduce((sum, order) => sum + order.totalMinor, 0);
-    let costOfGoodsMinor = 0;
-    let missingCostLines = 0;
-    for (const order of orders) {
-      for (const item of order.items) {
-        const snapshot = item.menuItemSnapshot as Record<string, unknown>;
-        const cost = snapshot.costPriceMinor;
-        if (typeof cost === 'number' && Number.isInteger(cost) && cost >= 0) {
-          costOfGoodsMinor += cost * item.quantity;
-        } else {
-          missingCostLines += 1;
-        }
-      }
-    }
+    const trading = await hotelTrading(
+      this.prisma,
+      range.propertyId,
+      property.timeZone,
+      property.baseCurrency,
+      range.from,
+      range.to,
+      range.outletId,
+      range.categoryId,
+    );
+    const revenueMinor = trading.netRevenueMinor,
+      costOfGoodsMinor = trading.verifiedCostMinor,
+      missingCostLines = trading.missing;
     const byCategory = new Map<
       string,
       { categoryId: string; name: string; amountMinor: number; count: number }
@@ -663,9 +658,10 @@ export class FinanceService {
       to: range.to,
       revenueMinor,
       costOfGoodsMinor,
-      grossProfitMinor: revenueMinor - costOfGoodsMinor,
+      trading,
+      grossProfitMinor: trading.grossProfitMinor,
       operatingExpenseMinor: expenseTotalMinor,
-      operatingContributionMinor: revenueMinor - costOfGoodsMinor - expenseTotalMinor,
+      operatingContributionMinor: trading.operatingEstimateMinor,
       missingCostLines,
       expenseCount: expenses.length,
       byCategory: [...byCategory.values()].sort((a, b) => b.amountMinor - a.amountMinor),

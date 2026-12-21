@@ -481,6 +481,10 @@ export function ManagerPage() {
           </button>
         </div>
       </header>
+      {outletId &&
+        roles.some(
+          (r) => ['manager', 'property_admin'].includes(r.role) && r.propertyId === propertyId,
+        ) && <OwnerFollowups key={outletId} outlet={outletId} />}
       <section className="manager-context" aria-label="Management scope">
         <label>
           Working outlet
@@ -1511,5 +1515,51 @@ export function ManagerPage() {
         </ManagerDialog>
       )}
     </main>
+  );
+}
+
+function OwnerFollowups({ outlet }: { outlet: string }) {
+  const path = `/api/v1/staff/outlets/${outlet}/owner-actions`;
+  const records = useQuery({
+    queryKey: ['owner-actions', outlet, currentUser()?.id],
+    queryFn: () => api<{ id: string; title: string; assigned: string }[]>(path),
+    refetchInterval: 30000,
+  });
+  const done = useMutation({
+    mutationFn: (data: { id: string; note: string }) =>
+      api(path, { method: 'POST', body: JSON.stringify(data) }),
+    onSuccess: () => records.refetch(),
+  });
+  if (records.isError) return <p role="alert">Owner follow-ups could not be loaded.</p>;
+  if (!records.data?.length) return null;
+  return (
+    <section className="manager-surface">
+      <h2>Owner follow-ups ({records.data.length})</h2>
+      {records.data.map((item) => (
+        <form
+          key={item.id}
+          onSubmit={(event) => {
+            event.preventDefault();
+            done.mutate({
+              id: item.id,
+              note: String(new FormData(event.currentTarget).get('note')),
+            });
+          }}
+        >
+          <p>
+            {item.title} · {new Date(item.assigned).toLocaleString()}
+          </p>
+          <label>
+            Resolution <input name="note" minLength={8} maxLength={300} required />
+          </label>{' '}
+          <button className="ops-button" disabled={done.isPending}>
+            Complete follow-up
+          </button>
+        </form>
+      ))}
+      {done.isError && (
+        <p role="alert">Could not save. Check the resolution and your connection.</p>
+      )}
+    </section>
   );
 }

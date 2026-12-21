@@ -108,9 +108,9 @@ export type Report = {
   currency: string;
   revenueMinor: number;
   costOfGoodsMinor: number;
-  grossProfitMinor: number;
+  grossProfitMinor: number | null;
   operatingExpenseMinor: number;
-  operatingContributionMinor: number;
+  operatingContributionMinor: number | null;
   missingCostLines: number;
   expenseCount: number;
   byCategory: Array<{ categoryId: string; name: string; amountMinor: number; count: number }>;

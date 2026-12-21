@@ -146,7 +146,17 @@ async function fetchReport(path: string, signal: AbortSignal) {
   else signal.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, 18000);
   try {
-    return await ownerApi<SystemFinanceReport>(path, { signal: controller.signal });
+    return await ownerApi<
+      SystemFinanceReport & {
+        hotelDay?: {
+          timeZone: string;
+          netRevenueMinor: number;
+          grossProfitMinor: number | null;
+          operatingEstimateMinor: number | null;
+          salesMinor: number;
+        };
+      }
+    >(path, { signal: controller.signal });
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', abort);
@@ -417,6 +427,40 @@ export function SystemFinancePage({
       {!data && !report.isError && <LoadingSkeleton label="Loading finance overview…" />}
       {data && (
         <>
+          {data.hotelDay && (
+            <>
+              <h2>Hotel day · {data.hotelDay.timeZone}</h2>
+              <section className="sys-kpis" aria-label="Hotel trading results">
+                <FinanceKpi
+                  label="Delivered sales"
+                  amount={String(data.hotelDay.salesMinor)}
+                  currency={currency}
+                  detail="Local delivery date"
+                />
+                <FinanceKpi
+                  label="Net revenue"
+                  amount={String(data.hotelDay.netRevenueMinor)}
+                  currency={currency}
+                  detail="Excludes VAT, service and tips"
+                />
+                <FinanceKpi
+                  label="Gross profit"
+                  amount={String(data.hotelDay.grossProfitMinor ?? 0)}
+                  unavailable={data.hotelDay.grossProfitMinor == null}
+                  currency={currency}
+                  detail="Requires verified item costs"
+                />
+                <FinanceKpi
+                  label="Operating contribution"
+                  amount={String(data.hotelDay.operatingEstimateMinor ?? 0)}
+                  unavailable={data.hotelDay.operatingEstimateMinor == null}
+                  currency={currency}
+                  detail="After approved expenses"
+                />
+              </section>
+              <h2>Financial statement · UTC</h2>
+            </>
+          )}
           <section className="sys-kpis" aria-label="System financial totals">
             <FinanceKpi
               label="Completed order value"

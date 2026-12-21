@@ -126,8 +126,7 @@ public class OwnerTest {
     assertTrue(
         labels.stream().anyMatch(v -> v.getText().toString().contains("Average completed bill")));
     for (int tab = 0; tab < 5; tab++) {
-      control(new String[] {"Home", "Outlets", "Finance", "Insights", "Reports"}[tab])
-          .performClick();
+      control(new String[] {"Home", "Sales", "Finance", "Insights", "Reports"}[tab]).performClick();
       assertEquals(tab, home.tab);
       waitForScreen();
       assertTrue(labels.size() > 6);
@@ -138,6 +137,27 @@ public class OwnerTest {
       waitForScreen();
       assertTrue(control("Back to dashboard").isClickable());
     }
+    home.executive.actions();
+    waitForScreen();
+    assertNotNull(text("Manager follow-ups"));
+    home.executive.batches();
+    waitForScreen();
+    assertNotNull(text("Offline settlements"));
+    home.executive.statement();
+    waitForScreen();
+    text("View statement").performClick();
+    waitForScreen();
+    assertNotNull(text("Executive statement"));
+    assertTrue(Watch.silent(23, 22, 7));
+    assertFalse(Watch.silent(7, 22, 7));
+    assertTrue(Watch.silent(10, 9, 12));
+    assertFalse(Watch.silent(10, 10, 10));
+    home.executive.rules();
+    waitForScreen();
+    assertNotNull(text("Save alert rules"));
+    home.insights.load("accountability", "&action=owner", 1);
+    waitForScreen();
+    assertNotNull(text("Find audit events"));
     home.open(3);
     for (String[] page : Insights.pages) {
       if (page[0].equals("shift") && home.outlet.isEmpty()) {
@@ -210,6 +230,11 @@ public class OwnerTest {
     assertNotNull(text("Recipients"));
     home.centre.editor(true, new JSONObject());
     waitForScreen();
+    text("Preview next three deliveries").performClick();
+    waitForScreen();
+    assertNotNull(home.current);
+    assertTrue(home.current.isShowing());
+    home.current.dismiss();
     home.centre.deliveries("", "", "");
     waitForScreen();
     assertNotNull(text("Delivery history"));

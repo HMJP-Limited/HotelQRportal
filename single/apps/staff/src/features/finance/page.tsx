@@ -494,18 +494,18 @@ export function FinancePage() {
               <Summary
                 items={[
                   {
-                    label: 'Revenue',
+                    label: 'Net revenue',
                     value:
                       validRange && report.data
                         ? money(report.data.revenueMinor, report.data.currency)
                         : '—',
-                    detail: 'Completed orders in selected period',
+                    detail: 'Delivered sales less VAT, service and tips',
                     icon: <CircleDollarSign />,
                   },
                   {
                     label: 'Gross profit',
                     value:
-                      validRange && report.data
+                      validRange && report.data?.grossProfitMinor != null
                         ? money(report.data.grossProfitMinor, report.data.currency)
                         : '—',
                     detail: 'Revenue less recorded cost of goods',
@@ -523,7 +523,7 @@ export function FinancePage() {
                   {
                     label: 'Operating contribution',
                     value:
-                      validRange && report.data
+                      validRange && report.data?.operatingContributionMinor != null
                         ? money(report.data.operatingContributionMinor, report.data.currency)
                         : '—',
                     detail: 'Gross profit less operating expenses',
@@ -552,9 +552,11 @@ export function FinancePage() {
                         <div>
                           <dt>Gross margin</dt>
                           <dd>
-                            {report.data.revenueMinor
-                              ? `${((report.data.grossProfitMinor / report.data.revenueMinor) * 100).toFixed(1)}%`
-                              : 'No revenue in period'}
+                            {report.data.grossProfitMinor == null
+                              ? 'Cost review required'
+                              : report.data.revenueMinor
+                                ? `${((report.data.grossProfitMinor / report.data.revenueMinor) * 100).toFixed(1)}%`
+                                : 'No revenue in period'}
                           </dd>
                         </div>
                         <div>
@@ -570,7 +572,7 @@ export function FinancePage() {
                       )}
                       {report.data.missingCostLines > 0 && (
                         <p className="ops-feedback is-warning">
-                          {report.data.missingCostLines} order lines have no recorded cost. Gross
+                          {report.data.missingCostLines} order lines need verified costs. Gross
                           profit and contribution are incomplete until those costs are available.
                         </p>
                       )}

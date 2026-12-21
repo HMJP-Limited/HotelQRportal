@@ -31,12 +31,19 @@ final class Insights extends Studio {
     {"guest", "Guest experience", "Conversion, ratings and demand"},
     {"shift", "Shift report", "Selected outlet · last day of period"},
     {"people", "Staff performance", "Assisted orders, exceptions and shifts"},
-    {"health", "System health", "POS, messaging, kitchen, PMS and invoicing"}
+    {"health", "System health", "POS, messaging, kitchen, PMS and invoicing"},
+    {"trends", "Trading patterns", "Comparison, demand by hour and outlook"},
+    {"exceptions", "Revenue exceptions", "Cancellations, waivers, edits and voids"},
+    {"variance", "Cashier variances", "Drawer differences and accountability"},
+    {"evidence", "Payment evidence", "Manual confirmations, unmatched transactions and postings"},
+    {"operations", "Service performance", "Staff, preparation and shift handover"},
+    {"accountability", "Audit explorer", "Staff, actions and change history"}
   };
 
   void menu() {
     String currency = h.model.optString("currency");
     String saved = h.data.pref.getString(pref("currency"), currency);
+    row("Manager follow-ups", "Assign and track outlet actions", "", h.executive::actions);
     head("Business insights");
     note(
         "Financial statements use "
@@ -47,6 +54,7 @@ final class Insights extends Studio {
     for (int i = 0; i < pages.length; i++) {
       if (i == 3) head("Cash & reconciliation");
       if (i == 8) head("Products & demand");
+      if (i == 16) head("Executive review");
       if (i == 12) head("People & operations");
       String[] option = pages[i];
       row(option[1], option[2], "", () -> show(option[0]));
@@ -63,7 +71,12 @@ final class Insights extends Studio {
         Arrays.stream(pages)
             .filter(o -> type.equals(o[0]))
             .findFirst()
-            .orElse(new String[] {type, "Product bills", "Completed orders"});
+            .orElse(
+                new String[] {
+                  type,
+                  type.equals("timeline") ? "Transaction timeline" : "Product bills",
+                  "Completed orders"
+                });
     boolean statement = type.equals("finance") || type.equals("portfolio");
     String currency = h.model.optString("currency"),
         from = h.model.optString("from"),
@@ -144,8 +157,8 @@ final class Insights extends Studio {
                     + " synced.");
           if (type.equals("inventory"))
             note(
-                "Current cost × on hand. Runway uses gross issues during the period, including"
-                    + " adjustments.");
+                "Current cost × on hand. Cover uses fulfilled sales only. Non-sale removals are"
+                    + " listed separately.");
           if (type.equals("people"))
             note(
                 "Orders are attributed to the staff member who entered them, by placement date."
@@ -162,29 +175,20 @@ final class Insights extends Studio {
             productList(o, code);
             return;
           }
+          if (type.equals("accountability")) button("Find audit events", h.executive::audit);
+          if (type.equals("trends")) h.executive.trends(o, code);
+          if (type.equals("tax")) h.executive.charges(o);
+          if (type.equals("inventory")) h.executive.stock(o);
+          if (type.equals("exceptions") && h.allowed())
+            button("Assign a follow-up", h.executive::actions);
           render(o, code, type);
-          int count = 0;
-          for (Iterator<String> it = o.keys(); it.hasNext(); )
-            count = Math.max(count, array(o, it.next()).length());
-          JSONObject budgets = o.optJSONObject("budgets");
           if (page > 1) button("Previous page", () -> load(type, extra, page - 1));
-          if ((statement
-              ? budgets != null && page < budgets.optInt("pageCount")
-              : count >= 100
-                  && Arrays.asList(
-                          "people",
-                          "tax",
-                          "cash",
-                          "treasury",
-                          "health",
-                          "inventory",
-                          "expenses",
-                          "lines",
-                          "destinations",
-                          "refunds")
-                      .contains(type))) button("Next page", () -> load(type, extra, page + 1));
-          if (h.model.optJSONObject("opts").optBoolean("exports") && !h.hide)
+          boolean next = more(type, o, page);
+          if (next) button("Next page", () -> load(type, extra, page + 1));
+          if (h.model.optJSONObject("opts").optBoolean("exports") && !h.hide) {
             button("Export this view as CSV", () -> h.files.csv(type, o));
+            if (page > 1 || next) button("Export all pages", () -> exportAll(type, path, page));
+          }
         });
   }
 
@@ -203,7 +207,14 @@ final class Insights extends Studio {
   void productList(JSONObject o, String code) {
     JSONArray a = array(o, "products");
     EditText search = edit("Product or SKU", "");
-    String[] sort = {"Highest sales", "Lowest units sold", "No sales", "Missing costs"};
+    String[] sort = {
+      "Highest sales", "Lowest units sold", "No sales", "Missing costs", "Highest contribution"
+    };
+    Set<String> groups = new LinkedHashSet<>();
+    groups.add("All menus");
+    for (int i = 0; i < a.length(); i++) groups.add(words(a.optJSONObject(i).optString("menu")));
+    String[] menu = {"All menus"};
+    JSONObject output = new JSONObject();
     LinearLayout result = h.stack(h.body);
     final int[] mode = {0};
     Runnable refresh =
@@ -212,6 +223,8 @@ final class Insights extends Studio {
           List<JSONObject> items = new ArrayList<>();
           for (int i = 0; i < a.length(); i++) {
             JSONObject r = a.optJSONObject(i);
+            if (!menu[0].equals("All menus") && !words(r.optString("menu")).equals(menu[0]))
+              continue;
             if (!(r.optString("product") + " " + r.optString("sku"))
                 .toLowerCase(Locale.ROOT)
                 .contains(val(search).toLowerCase(Locale.ROOT))) continue;
@@ -219,11 +232,30 @@ final class Insights extends Studio {
                 || mode[0] == 3 && r.optInt("missingCosts") == 0) continue;
             items.add(r);
           }
+          if (mode[0] == 4) {
+            items.removeIf(
+                r ->
+                    r.isNull("priceLessCostMinor")
+                        || r.optInt("missingCosts") > 0
+                        || r.optInt("sold") == 0);
+            items.sort(
+                Comparator.comparingLong((JSONObject r) -> r.optLong("priceLessCostMinor"))
+                    .reversed());
+          }
           if (mode[0] == 1) items.sort(Comparator.comparingInt(r -> r.optInt("sold")));
           h.label(result, items.size() + " products", 13, h.muted, true);
           JSONArray filtered = new JSONArray(items);
+          set(output, "products", filtered);
           rows(result, filtered, code, 0);
         };
+    choice(
+        "Menu",
+        groups.toArray(new String[0]),
+        menu[0],
+        v -> {
+          menu[0] = v;
+          refresh.run();
+        });
     choice(
         "Rank",
         sort,
@@ -234,7 +266,7 @@ final class Insights extends Studio {
         });
     button("Apply search", refresh);
     if (h.model.optJSONObject("opts").optBoolean("exports") && !h.hide)
-      button("Export catalogue performance", () -> h.files.csv("products", o));
+      button("Export catalogue performance", () -> h.files.csv("products", output));
     h.body.removeView(result);
     h.body.addView(result);
     refresh.run();
@@ -262,6 +294,7 @@ final class Insights extends Studio {
         note("No records for this selection.");
         continue;
       }
+      if (type.equals("trends") && k.equals("hourly")) continue;
       if (k.equals("daily")
           || k.equals("outlets")
           || k.equals("comparison")
@@ -331,7 +364,7 @@ final class Insights extends Studio {
 
   String name(JSONObject r) {
     for (String k :
-        "name staff cashier number day label itemName product category supplier destination period provider date method outlet register event channel title reference kind source hour platform"
+        "name number action staff cashier day label itemName product category supplier destination period provider date method outlet register event channel title reference kind source hour platform"
             .split(" "))
       if (!string(r, k).isEmpty() && !(r.opt(k) instanceof JSONObject))
         return k.equals("outlet") ? outletName(r.optString(k), "") : r.optString(k);
@@ -360,6 +393,21 @@ final class Insights extends Studio {
             r.optInt("sold")
                 + " sold · "
                 + (r.optInt("missingCosts") > 0 ? "Cost incomplete" : string(r, "sku"));
+      if (r.has("day") && r.has("paymentMethod"))
+        detail = string(r, "category") + " · " + string(r, "supplier");
+      if (r.has("salesMinor") && r.has("orders")) detail = r.optInt("orders") + " orders";
+      if (r.has("estimatedDaysLeft"))
+        detail =
+            r.isNull("estimatedDaysLeft")
+                ? "No recorded sales"
+                : r.optString("estimatedDaysLeft") + " days of cover";
+      if (r.has("samples"))
+        detail =
+            r.isNull("estimateMinor")
+                ? "Insufficient history"
+                : r.optString("samples") + " comparable days";
+      if (r.has("createdAt"))
+        detail = format("date", r.opt("createdAt"), currency) + " · " + string(r, "staff");
       if (r.has("match")) detail = r.optString("match");
       if (r.has("varianceMinor"))
         detail += " · Variance " + format("varianceMinor", r.opt("varianceMinor"), currency);
@@ -395,6 +443,29 @@ final class Insights extends Studio {
             words(k),
             k.equals("outlet") ? outletName(string(r, k), "") : format(k, v, code));
     }
+    if (r.has("spentMinor")
+        && r.has("propertyName")
+        && r.has("id")
+        && string(r, "propertyName").equals(string(h.model, "name"))) {
+      h.button(
+          layout,
+          "Approved expenses for this budget",
+          true,
+          () -> {
+            h.current.dismiss();
+            get(
+                "Budget ledger",
+                "insights/budget?from="
+                    + h.model.optString("from")
+                    + "&to="
+                    + h.model.optString("to")
+                    + "&budget="
+                    + string(r, "id")
+                    + "&currency="
+                    + code,
+                o -> budget(o, r, code, 1));
+          });
+    }
     if (r.has("amountMinor") && r.optLong("amountMinor") > 0 && r.has("spentMinor"))
       pair(
           layout,
@@ -413,6 +484,15 @@ final class Insights extends Studio {
             h.current.dismiss();
             bill(id);
           });
+    if (!id.isEmpty())
+      h.button(
+          layout,
+          "Transaction timeline",
+          false,
+          () -> {
+            h.current.dismiss();
+            load("timeline", "&bill=" + enc(id), 1);
+          });
     if (r.has("productId"))
       h.button(
           layout,
@@ -422,7 +502,7 @@ final class Insights extends Studio {
             h.current.dismiss();
             load("lines", "&product=" + r.optString("productId"), 1);
           });
-    else if (r.has("category"))
+    else if (r.has("category") && !r.has("spentMinor") && !r.has("paymentMethod"))
       h.button(
           layout,
           "View products",
@@ -444,7 +524,8 @@ final class Insights extends Studio {
 
   void customise() {
     begin("Dashboard preferences");
-    CheckBox quick = check("Quick actions", visible("quick")),
+    CheckBox health = check("Operational checks", visible("health")),
+        quick = check("Quick actions", visible("quick")),
         trend = check("Sales chart", visible("trend")),
         target = check("Sales target and outlook", visible("target")),
         glance = check("At a glance", visible("glance"));
@@ -468,6 +549,7 @@ final class Insights extends Studio {
           h.data
               .pref
               .edit()
+              .putBoolean(pref("health"), health.isChecked())
               .putBoolean(pref("quick"), quick.isChecked())
               .putBoolean(pref("trend"), trend.isChecked())
               .putBoolean(pref("target"), target.isChecked())
@@ -499,5 +581,120 @@ final class Insights extends Studio {
           "Estimate at selected daily average",
           h.money(Math.round(sales * 7.0 / days)),
           () -> show("performance"));
+  }
+
+  void budget(JSONObject data, JSONObject budget, String currency, int page) {
+    note(
+        string(budget, "propertyName")
+            + " · "
+            + (string(budget, "outletName").isEmpty()
+                ? "All outlets"
+                : string(budget, "outletName"))
+            + " · "
+            + currency
+            + " · Full budget dates");
+    render(data, currency, "budget");
+    String path =
+        "insights/budget?from="
+            + h.model.optString("from")
+            + "&to="
+            + h.model.optString("to")
+            + "&budget="
+            + string(budget, "id")
+            + "&currency="
+            + currency
+            + "&page=";
+    if (page > 1)
+      button(
+          "Previous page",
+          () ->
+              get("Budget ledger", path + (page - 1), o -> budget(o, budget, currency, page - 1)));
+    if (more("budget", data, page))
+      button(
+          "Next page",
+          () ->
+              get("Budget ledger", path + (page + 1), o -> budget(o, budget, currency, page + 1)));
+    if (h.executive.exports())
+      button("Export budget ledger", () -> exportAll("budget", path + page, page));
+  }
+
+  static String pagesFor(String type) {
+    switch (type) {
+      case "people":
+        return "shifts";
+      case "tax":
+        return "details";
+      case "cash":
+        return "businessDays offlineBatchesNGN";
+      case "treasury":
+        return "outstandingNow statement payouts";
+      case "health":
+        return "devices";
+      case "inventory":
+        return "movements nonSaleRemovals";
+      case "expenses":
+        return "recurring ledger";
+      case "budget":
+        return "ledger";
+      case "lines":
+        return "bills";
+      case "destinations":
+        return "sales";
+      case "refunds":
+        return "refunds";
+      case "exceptions":
+        return "changes cancelled";
+      case "evidence":
+        return "verification unmatched postings";
+      case "accountability":
+        return "events";
+      case "operations":
+        return "handover";
+      default:
+        return "";
+    }
+  }
+
+  static boolean more(String type, JSONObject result, int page) {
+    JSONObject budgets = result.optJSONObject("budgets");
+    if (budgets != null) return page < budgets.optInt("pageCount");
+    for (String key : pagesFor(type).split(" "))
+      if (array(result, key).length() >= 100) return true;
+    return false;
+  }
+
+  void exportAll(String type, String path, int page) {
+    if (h.loading) return;
+    String token = h.token, root = h.hotel + "/" + path;
+    h.run(
+        () -> {
+          JSONObject all = null;
+          int n = 0, length = 0;
+          while (true) {
+            if (++n > 100) throw new java.io.IOException("Choose a smaller date range for export.");
+            JSONObject part = ask(root.replace("&page=" + page, "&page=" + n), token, null, true);
+            length += part.toString().length();
+            if (length > 4000000)
+              throw new java.io.IOException("Choose a smaller date range for export.");
+            if (all == null) all = part;
+            else {
+              boolean budget = part.has("budgets");
+              JSONObject target = budget ? all.getJSONObject("budgets") : all,
+                  source = budget ? part.getJSONObject("budgets") : part;
+              String keys =
+                  budget ? "items" : pagesFor(type) + (type.equals("cash") ? " cashiers" : "");
+              for (String key : keys.split(" ")) {
+                JSONArray entries = source.getJSONArray(key), dest = target.getJSONArray(key);
+                for (int i = 0; i < entries.length(); i++) dest.put(entries.get(i));
+              }
+            }
+            if (!more(type, part, n)) return all;
+          }
+        },
+        result -> {
+          if (type.equals("inventory")) h.executive.stock(result);
+          h.files.csv(type, result);
+        },
+        null);
   }
 }

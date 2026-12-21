@@ -1,3 +1,4 @@
+import { DayRulesController } from '../finance/pos-day.js';
 import {
   Body,
   Controller,
@@ -47,6 +48,8 @@ const command = z
       'readAll',
       'suppress',
       'testStorage',
+      'resolveBatch',
+      'previewSchedule',
       'testEmail',
       'verifyChannel',
       'read',
@@ -85,6 +88,10 @@ export class ReportCentre {
     const opts = await this.access(user, p);
     if (['channel', 'deliveries', 'schedules'].includes(kind) && !opts.controls)
       throw new ForbiddenException();
+    if (kind === 'batches') {
+      if (!opts.controls) throw new ForbiddenException();
+      return { items: await new DayRulesController(this.db, this.auth).offline(p, user) };
+    }
     if (kind === 'channel') {
       const channel = await this.reports.emailChannel(user, p);
       return {
@@ -172,11 +179,21 @@ export class ReportCentre {
       if (!result.count) throw new NotFoundException();
       return { ok: true };
     }
+    if (action === 'previewSchedule') {
+      if (!opts.controls) throw new ForbiddenException();
+      return this.reports.previewSchedule(user, parse(ReportScheduleSchema, input));
+    }
     const gen = action === 'generate' ? parse(ReportGenerateSchema, input) : null;
     const elevated = !gen || gen.recipientIds.length > 0 || gen.channels.includes('email');
     if (elevated) {
       if (!opts.controls) throw new ForbiddenException('Executive controls disabled.');
-      await this.auth.stepUp(user.id, parse(z.string().min(6), code));
+      const proof = await this.auth.stepUp(user.id, parse(z.string().min(6), code));
+      if (action === 'resolveBatch')
+        return new DayRulesController(this.db, this.auth).resolve(p, user, proof.stepUpToken, {
+          batch: item(),
+          reviewed: parse(z.literal(true), enabled),
+          reason: parse(z.string().trim().min(10).max(200), reason),
+        });
     }
     const requestKey = () => parse(z.string().uuid(), key);
     if (gen) return this.reports.create(user, gen, requestKey());

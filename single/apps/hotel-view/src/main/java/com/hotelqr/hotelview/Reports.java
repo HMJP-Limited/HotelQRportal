@@ -88,22 +88,63 @@ final class Reports extends Studio {
         any("on_demand", "daily", "weekly", "monthly", "quarterly", "semiannual", "annual"),
         string(f, "frequency"),
         v -> set(f, "frequency", v));
-    CheckBox range = check("Use dashboard dates", f.has("from"));
-    CheckBox outlet = check("Include selected outlet and property-wide reports", f.has("outletId"));
-    String[] slots = {"View 1", "View 2", "View 3", "View 4", "View 5"};
+    CheckBox range = check("Limit by date", f.has("from"));
+    TextView start = date("From", f.optString("from", h.model.optString("from"))),
+        end = date("To", f.optString("to", h.model.optString("to")));
+    JSONArray outlets = array(h.model, "outletNames");
+    String[] names = new String[outlets.length() + 1];
+    names[0] = "All outlets";
+    String[] selectedOutlet = {string(f, "outletId")};
+    int initial = 0;
+    for (int i = 0; i < outlets.length(); i++) {
+      JSONObject o = outlets.optJSONObject(i);
+      names[i + 1] = o.optString("name");
+      if (selectedOutlet[0].equals(string(o, "id"))) initial = i + 1;
+    }
+    TextView choose = h.button(h.body, names[initial] + "  ▾", false, () -> {});
+    h.tap(
+        choose,
+        () ->
+            h.choose(
+                "Outlet including property-wide reports",
+                names,
+                i -> {
+                  selectedOutlet[0] = i == 0 ? "" : outlets.optJSONObject(i - 1).optString("id");
+                  choose.setText(names[i] + "  ▾");
+                }));
+    String[] slots = {
+      "View 1", "View 2", "View 3", "View 4", "View 5", "View 6", "View 7", "View 8", "View 9",
+      "View 10"
+    };
     JSONObject slot = obj("key", slots[0]);
-    choice("Saved filter", slots, slots[0], v -> set(slot, "key", v));
+    String[] titles = new String[slots.length];
+    for (int i = 0; i < slots.length; i++) {
+      String name = h.data.read(pref("title" + slots[i]));
+      titles[i] = slots[i] + (name.isEmpty() ? "" : " · " + name);
+    }
+    choice(
+        "Saved filter",
+        titles,
+        titles[0],
+        v -> set(slot, "key", slots[Arrays.asList(titles).indexOf(v)]));
+    EditText viewName = edit("Name for saved view", "");
     CheckBox save = check("Save applied filters in this slot", false);
     primary(
         "Apply filters",
         () -> {
           set(f, "search", val(term));
           set(f, "currency", val(currency).toUpperCase(Locale.ROOT));
-          set(f, "from", range.isChecked() ? h.model.optString("from") : null);
-          set(f, "to", range.isChecked() ? h.model.optString("to") : null);
-          set(f, "outletId", outlet.isChecked() ? h.outlet : null);
+          if (range.isChecked()
+              && start.getTag().toString().compareTo(end.getTag().toString()) > 0) {
+            h.message("Check the date range.");
+            return;
+          }
+          set(f, "from", range.isChecked() ? start.getTag() : null);
+          set(f, "to", range.isChecked() ? end.getTag() : null);
+          set(f, "outletId", selectedOutlet[0].isEmpty() ? null : selectedOutlet[0]);
           if (save.isChecked()) {
             try {
+              h.data.save(pref("title" + slot.optString("key")), val(viewName));
               h.data.save(pref("filter" + slot.optString("key")), f.toString());
             } catch (Exception e) {
               h.message("Secure storage unavailable");
@@ -118,10 +159,24 @@ final class Reports extends Studio {
           if (stored.isEmpty()) h.message("Nothing saved here yet.");
           else library(url(object(stored)), "");
         });
+    button(
+        "Delete saved view",
+        () -> {
+          String key = slot.optString("key");
+          h.data.pref.edit().remove(pref("filter" + key)).remove(pref("title" + key)).apply();
+          filters(f);
+        });
     button("Clear filters", () -> library("&all", ""));
   }
 
+  final Deque<String> older = new ArrayDeque<>(), priorDeliveries = new ArrayDeque<>();
+
   void library(String query, String cursor) {
+    library(query, cursor, 0);
+  }
+
+  void library(String query, String cursor, int yPosition) {
+    if (cursor.isEmpty()) older.clear();
     String path =
         query.isEmpty()
             ? "&from="
@@ -155,6 +210,22 @@ final class Reports extends Studio {
           button("All reports", () -> library("&all", ""));
           JSONArray rows = array(result, "items");
           if (rows.length() == 0) note("No reports match this view.");
+          else {
+            int ready = 0, running = 0;
+            for (int i = 0; i < rows.length(); i++) {
+              String status = rows.optJSONObject(i).optString("status");
+              if (status.equals("ready")) ready++;
+              if (status.equals("queued") || status.equals("processing")) running++;
+            }
+            note(
+                "This page · "
+                    + ready
+                    + " ready · "
+                    + running
+                    + " in progress · "
+                    + (rows.length() - ready - running)
+                    + " other");
+          }
           boolean pending = false;
           for (int i = 0; i < rows.length(); i++) {
             JSONObject r = rows.optJSONObject(i);
@@ -170,10 +241,24 @@ final class Reports extends Studio {
                     + " · v"
                     + r.optInt("revision"),
                 status.equals("ready") ? r.optString("quality") : status,
-                () -> preview(r.optString("id")));
+                () -> {
+                  int y = h.scroll.getScrollY();
+                  preview(r.optString("id"));
+                  h.returnToList =
+                      () -> {
+                        library(query, cursor, y);
+                      };
+                });
           }
           if (!string(result, "nextCursor").isEmpty())
-            button("Next page", () -> library(query, result.optString("nextCursor")));
+            button(
+                "Next page",
+                () -> {
+                  older.push(cursor);
+                  library(query, result.optString("nextCursor"));
+                });
+          if (!older.isEmpty()) button("Previous page", () -> library(query, older.pop()));
+          if (yPosition > 0) h.restorePosition(yPosition);
           if (!cursor.isEmpty()) button("First page", () -> library(query, ""));
           if (pending) poll(() -> library(query, cursor));
         });
@@ -379,15 +464,21 @@ final class Reports extends Studio {
     if (body.optBoolean("enabled") && action.equals("retryDelivery"))
       warn("Delivery is unconfirmed. Retrying can send a duplicate.");
     EditText reason =
-        action.equals("correct") || action.equals("hold") || action.equals("suppress")
-            ? edit("Reason · at least 8 characters", "")
-            : null;
+        action.equals("resolveBatch")
+            ? edit("Reason for closing without posting · 10–200 characters", "")
+            : action.equals("correct") || action.equals("hold") || action.equals("suppress")
+                ? edit("Reason · at least 8 characters", "")
+                : null;
     EditText code =
         edit("Authenticator code", "", TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
     primary(
         "Confirm",
         () -> {
-          if (val(code).length() != 6 || reason != null && val(reason).length() < 8) {
+          if (val(code).length() != 6
+              || reason != null
+                  && (action.equals("resolveBatch")
+                      ? (val(reason).length() < 10 || val(reason).length() > 200)
+                      : val(reason).length() < 8)) {
             h.message("Complete the confirmation fields.");
             return;
           }
@@ -515,11 +606,13 @@ final class Reports extends Studio {
                   "pack",
                   existing.optString("pack", "management"),
                   "timeZone",
-                  h.model.optString("zone"));
+                  existing.optString("timeZone", h.model.optString("zone")));
           EditText title = edit("Report title", existing.optString("title", "Hotel View"));
           choice("Report group", packs, form.optString("pack"), v -> set(form, "pack", v));
           List<Runnable> read = new ArrayList<>();
           if (scheduled) {
+            EditText zone = edit("Time zone", form.optString("timeZone"));
+            read.add(() -> set(form, "timeZone", val(zone)));
             set(form, "frequency", existing.optString("frequency", "daily"));
             choice("Frequency", freq, form.optString("frequency"), v -> set(form, "frequency", v));
             EditText time = edit("Local time · HH:mm", existing.optString("localTime", "07:00"));
@@ -598,9 +691,9 @@ final class Reports extends Studio {
                       array(existing, "recipientIds").toString().contains(id)));
             }
           }
-          primary(
-              scheduled ? "Save schedule" : "Generate report",
-              () -> {
+          java.util.function.Consumer<Boolean> submit =
+              preview -> {
+                if (h.loading) return;
                 try {
                   for (Runnable r : read) r.run();
                 } catch (NumberFormatException e) {
@@ -619,6 +712,35 @@ final class Reports extends Studio {
                   h.message("Check title, formats, delivery and outlet scope.");
                   return;
                 }
+                if (preview) {
+                  String path = h.hotel + "/centre", token = h.token;
+                  JSONObject payload =
+                      obj("action", "previewSchedule", "data", object(form.toString()));
+                  h.run(
+                      () -> ask(path, token, payload, true),
+                      r -> {
+                        StringBuilder description = new StringBuilder();
+                        JSONArray list = array(r, "occurrences");
+                        for (int i = 0; i < list.length(); i++) {
+                          JSONObject date = list.optJSONObject(i);
+                          description
+                              .append(string(date, "from"))
+                              .append(" – ")
+                              .append(string(date, "to"))
+                              .append("\n")
+                              .append(string(date, "runAt"))
+                              .append("\n\n");
+                        }
+                        h.current =
+                            h.dialogBuilder()
+                                .setTitle("Next three deliveries · UTC")
+                                .setMessage(description.toString())
+                                .setNegativeButton("Close", null)
+                                .show();
+                      },
+                      null);
+                  return;
+                }
                 JSONObject b = obj("action", scheduled ? "schedule" : "generate", "data", form);
                 if (editing) {
                   set(b, "id", existing.optString("id"));
@@ -630,7 +752,9 @@ final class Reports extends Studio {
                     || selected(channels).toString().contains("email"))
                   confirm("Confirm " + val(title), b, after);
                 else send(b, after);
-              });
+              };
+          if (scheduled) button("Preview next three deliveries", () -> submit.accept(true));
+          primary(scheduled ? "Save schedule" : "Generate report", () -> submit.accept(false));
         });
   }
 
@@ -834,6 +958,7 @@ final class Reports extends Studio {
   }
 
   void deliveries(String term, String status, String cursor) {
+    if (cursor.isEmpty()) priorDeliveries.clear();
     get(
         "Delivery history",
         "centre/deliveries?limit=20&search="
@@ -845,7 +970,16 @@ final class Reports extends Studio {
           EditText search = edit("Recipient name", term);
           choice(
               "Delivery",
-              any("pending", "sending", "sent", "delivered", "failed", "unknown", "cancelled"),
+              any(
+                  "pending",
+                  "sending",
+                  "accepted",
+                  "bounced",
+                  "complained",
+                  "delivered",
+                  "failed",
+                  "unknown",
+                  "cancelled"),
               status,
               v -> deliveries(val(search), v, ""));
           button("Search", () -> deliveries(val(search), status, ""));
@@ -861,6 +995,13 @@ final class Reports extends Studio {
                     + d.optString("channel"),
                 state,
                 parent -> {
+                  for (String key :
+                      new String[] {"provider", "messageId", "providerMessageId", "deliveredAt"})
+                    if (!d.isNull(key)) pair(parent, words(key), format(key, d.opt(key), ""));
+                  pair(
+                      parent,
+                      "Recipient",
+                      string(d.optJSONObject("recipient").optJSONObject("user"), "email"));
                   pair(
                       parent,
                       "Attempted",
@@ -889,7 +1030,14 @@ final class Reports extends Studio {
                 });
           }
           if (!string(r, "nextCursor").isEmpty())
-            button("Next page", () -> deliveries(term, status, r.optString("nextCursor")));
+            button(
+                "Next page",
+                () -> {
+                  priorDeliveries.push(cursor);
+                  deliveries(term, status, r.optString("nextCursor"));
+                });
+          if (!priorDeliveries.isEmpty())
+            button("Previous page", () -> deliveries(term, status, priorDeliveries.pop()));
         });
   }
 }

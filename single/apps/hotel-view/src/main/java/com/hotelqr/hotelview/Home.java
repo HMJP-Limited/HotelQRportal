@@ -21,6 +21,7 @@ import org.json.*;
 
 public final class Home extends Design {
   Data data;
+  final Executive executive = new Executive(this);
   final Insights insights = new Insights(this);
   final Reports centre = new Reports(this);
   final Documents files = new Documents(this);
@@ -102,7 +103,9 @@ public final class Home extends Design {
           return in;
         });
     setContentView(root);
+    review = getIntent().getStringExtra("review");
     briefingIntent = getIntent().getBooleanExtra("briefing", false);
+    reportIntent = getIntent().getStringExtra("report");
     notificationIntent = getIntent().getBooleanExtra("alerts", false);
     login();
   }
@@ -110,11 +113,13 @@ public final class Home extends Design {
   protected void onNewIntent(Intent i) {
     super.onNewIntent(i);
     if (i.getBooleanExtra("briefing", false)) {
-      if (!locked && model != null) briefing();
+      review = i.getStringExtra("review");
+      if (!locked && model != null) openReview();
       else briefingIntent = true;
     }
     if (i.getBooleanExtra("alerts", false)) {
-      if (!locked && model != null) alertCentre();
+      reportIntent = i.getStringExtra("report");
+      if (!locked && model != null) openAlert();
       else notificationIntent = true;
     }
   }
@@ -175,11 +180,13 @@ public final class Home extends Design {
     access.cancel();
     epoch++;
     locked = true;
+    export = null;
     if (current != null) current.dismiss();
     unlocked = false;
     offline = false;
     token = "";
     model = me = null;
+    returnToList = null;
     section = ref = search = "";
     loading = false;
     login();
@@ -830,6 +837,7 @@ public final class Home extends Design {
     rememberPosition();
     if (!offline) updates.clear();
     tab = n;
+    returnToList = null;
     section = ref = search = "";
     page = 0;
     draw();
@@ -857,7 +865,7 @@ public final class Home extends Design {
 
   LinearLayout toolbar, dock;
   int navigationState = -1;
-  final String[] tabs = {"Home", "Outlets", "Finance", "Insights", "Reports"};
+  final String[] tabs = {"Home", "Sales", "Finance", "Insights", "Reports"};
 
   void switchTab(int n) {
     if (locked || model == null || n < 0 || n >= tabs.length) return;
@@ -1176,6 +1184,29 @@ public final class Home extends Design {
     dialog.show();
   }
 
+  String review;
+
+  void openReview() {
+    String mode = review;
+    review = null;
+    if (mode != null && !offline) {
+      java.time.LocalDate today = java.time.LocalDate.parse(model.optString("today"));
+      if (mode.equals("weekly")) {
+        java.time.LocalDate end = today.with(java.time.DayOfWeek.MONDAY).minusDays(1);
+        from = end.minusDays(6).toString();
+        to = end.toString();
+        selectedPeriod = 3;
+      } else {
+        from = to = "";
+        selectedPeriod = 0;
+      }
+      section = outlet = "";
+      tab = 0;
+      briefingIntent = true;
+      summary(true);
+    } else briefing();
+  }
+
   boolean notificationIntent, briefingIntent;
 
   void draw() {
@@ -1185,12 +1216,12 @@ public final class Home extends Design {
     shell();
     if (briefingIntent) {
       briefingIntent = false;
-      briefing();
+      openReview();
       return;
     }
     if (notificationIntent) {
       notificationIntent = false;
-      alertCentre();
+      openAlert();
       return;
     }
     switch (tab) {
@@ -1302,6 +1333,7 @@ public final class Home extends Design {
     space(pair, 12);
     tile(pair, "Unpaid now", amount("outstanding"), "outstanding");
     insights.target();
+    executive.health();
     if (insights.visible("quick")) {
       space(body, 19);
       LinearLayout shortcuts = line(body);
@@ -1406,6 +1438,18 @@ public final class Home extends Design {
     }
   }
 
+  String reportIntent;
+
+  void openAlert() {
+    String id = reportIntent;
+    reportIntent = null;
+    if (!offline
+        && model.optJSONObject("opts").optBoolean("exports")
+        && id != null
+        && id.matches("[a-fA-F0-9-]{36}")) centre.preview(id);
+    else alertCentre();
+  }
+
   void alertCentre() {
     insights.begin("Notifications");
     alerts(false);
@@ -1455,6 +1499,20 @@ public final class Home extends Design {
   }
 
   void operations() {
+    heading(body, "Explore sales");
+    row(
+        body,
+        "Trading patterns",
+        "Day, week, month and demand by hour",
+        "",
+        () -> insights.show("trends"));
+    row(
+        body,
+        "Products & categories",
+        "Menu, volume, margin and bills",
+        "",
+        () -> insights.show("categories"));
+    row(body, "Room & table sales", "By destination", "", () -> insights.show("destinations"));
     heading(body, "Service right now");
     JSONArray outlets = model.optJSONArray("outlets");
     label(body, "Tap an outlet to filter sales and reports.", 13, muted, false);
@@ -1513,6 +1571,7 @@ public final class Home extends Design {
   }
 
   void finance() {
+    executive.cashTools();
     heading(body, "Financial review");
     row(
         body,
@@ -1705,6 +1764,14 @@ public final class Home extends Design {
           else body.removeAllViews();
           restorePosition(y);
           heading(body, title(k));
+          if (k.equals("bill")) {
+            String billId = ref;
+            button(
+                body,
+                "Transaction timeline",
+                false,
+                () -> insights.load("timeline", "&bill=" + enc(billId), 1));
+          }
           if (k.equals("rooms"))
             label(
                 body,
@@ -1881,6 +1948,7 @@ public final class Home extends Design {
   }
 
   void reports() {
+    if (!offline) button(body, "Build executive statement", false, executive::statement);
     centre.menu();
     heading(body, "Product performance");
     label(
@@ -1923,7 +1991,12 @@ public final class Home extends Design {
                 startActivityForResult(
                     new Intent(Intent.ACTION_CREATE_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType("application/octet-stream")
+                        .setType(
+                            exportName.endsWith(".pdf")
+                                ? "application/pdf"
+                                : exportName.endsWith(".csv")
+                                    ? "text/csv"
+                                    : "application/octet-stream")
                         .putExtra(Intent.EXTRA_TITLE, exportName),
                     91))
         .show();
@@ -2106,9 +2179,12 @@ public final class Home extends Design {
           13,
           accent,
           true);
-      toggle(prefs, "Morning reminder · from 7 am hotel time", "morning", false);
+      toggle(prefs, "Morning reminder", "morning", false);
+      toggle(prefs, "End-of-day review", "evening", false);
+      toggle(prefs, "Weekly review on Mondays", "weekly", false);
       toggle(prefs, "Only critical notifications", "critical", false);
-      toggle(prefs, "Quiet hours · 10 pm to 7 am", "quiet", true);
+      toggle(prefs, "Quiet hours", "quiet", true);
+      button(prefs, "Alert rules & hotel hours", false, executive::rules);
     }
     label(prefs, "Financial details stay off the lock screen.", 13, muted, false);
     space(body, 12);
@@ -2133,7 +2209,15 @@ public final class Home extends Design {
     back();
   }
 
+  Runnable returnToList;
+
   void back() {
+    if (!locked && model != null && section.equals("studio") && returnToList != null) {
+      Runnable task = returnToList;
+      returnToList = null;
+      task.run();
+      return;
+    }
     if (locked && backToCredentials != null) {
       if (!loading) backToCredentials.run();
       return;

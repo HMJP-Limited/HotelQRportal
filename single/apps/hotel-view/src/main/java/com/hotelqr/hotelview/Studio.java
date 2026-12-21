@@ -21,6 +21,7 @@ class Studio {
 
   void begin(String title) {
     if (h.section.isEmpty()) h.rememberPosition();
+    h.returnToList = null;
     h.epoch++;
     h.loading = false;
     h.updates.clear();

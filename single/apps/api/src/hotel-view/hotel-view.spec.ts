@@ -1,3 +1,4 @@
+import { project, series, safeChanges } from './executive.js';
 import { costReview } from './insights.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { PrismaClient } from '@prisma/client';
@@ -74,5 +75,29 @@ describe('Profitability coverage', () => {
         marginRate: null,
       });
     }
+  });
+});
+
+describe('executive reports', () => {
+  it('retains zero-sales dates and requires observed weekdays for projections', () => {
+    const row = { day: '2026-12-14', salesMinor: 600, orders: 1 };
+    expect(series('2026-12-13', '2026-12-15', [row]).map((d) => d.salesMinor)).toEqual([0, 600, 0]);
+    expect(project([row], '2026-12-20')[0]?.estimateMinor).toBeNull();
+    const week = project(
+      [row, { ...row, day: '2026-12-07' }, { ...row, day: '2026-11-30' }],
+      '2026-12-20',
+    );
+    expect(week).toHaveLength(7);
+    expect(week[0]).toEqual({ day: '2026-12-21', samples: 3, estimateMinor: 600 });
+  });
+  it('limits audit comparisons to approved scalar fields', () => {
+    const event = safeChanges({
+      action: 'order.edit',
+      createdAt: new Date(),
+      before: { status: 'new', token: 'private' },
+      after: { email: 'private', units: 2, role: { secret: true } },
+    });
+    expect(event.before).toEqual({ status: 'new' });
+    expect(event.after).toEqual({ units: 2 });
   });
 });
