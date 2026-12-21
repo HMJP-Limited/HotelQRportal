@@ -24,13 +24,18 @@ const assign = z
     outlet: z.string().uuid(),
     manager: z.string().uuid(),
     note: z.string().trim().min(8).max(300),
+    dueAt: z.iso.datetime().optional(),
+    priority: z.enum(['normal', 'urgent']).default('normal'),
     code: z.string().min(6).max(64),
   })
   .strict();
 const managerRoles = ['manager', 'property_admin'];
 // An assignment and its completion are immutable, property-scoped audit events.
 async function list(db: PrismaClient, p: string, manager?: string, outlet?: string) {
-  return db.$queryRaw<unknown[]>`SELECT a."targetId" AS id,a.reason AS title,o.name AS manager,
+  return db.$queryRaw<
+    unknown[]
+  >`SELECT a."targetId" AS id,a.reason AS title, coalesce(a.after->>'priority','normal') AS priority,a.after->>'dueAt' AS "dueAt",c.after->>'evidence' AS evidence,
+ (c.id IS NULL AND coalesce((a.after->>'dueAt')::timestamptz<now(),false)) AS overdue,o.name AS manager,
  a."createdAt" AS assigned,t."nameI18n"->>'en' AS outlet,c.reason AS resolution,c."createdAt" AS completed
 FROM audit_logs a JOIN users o ON o.id=a.after->>'manager'
  JOIN outlets t ON t.id=a.after->>'outlet' AND t."propertyId"=a."propertyId"
@@ -60,7 +65,7 @@ export class OwnerActions {
   }
   @Post() async create(@CurrentUser() u: Viewer, @Param('p') p: string, @Body() body: unknown) {
     if (!(await check(this.db, u, p)).controls) throw new ForbiddenException();
-    const { outlet, manager, note, code } = parse(assign, body);
+    const { outlet, manager, note, code, dueAt, priority } = parse(assign, body);
     await this.auth.stepUp(u.id, code);
     if (
       !(await this.db.outlet.count({ where: { id: outlet, propertyId: p } })) ||
@@ -84,7 +89,14 @@ export class OwnerActions {
         targetId: randomUUID(),
         action: 'owner.followup.assigned',
         reason: note,
-        after: { manager, outlet },
+        after: {
+          manager,
+          outlet,
+          priority,
+          dueAt:
+            dueAt ??
+            new Date(Date.now() + (priority === 'urgent' ? 4 : 24) * 3600000).toISOString(),
+        },
       },
     });
     return { ok: true };
@@ -122,8 +134,14 @@ export class ManagerActions {
     @Body() body: unknown,
   ) {
     const p = await this.scope(u, outlet);
-    const { id, note } = parse(
-      z.object({ id: z.string().uuid(), note: z.string().trim().min(8).max(300) }).strict(),
+    const { id, note, evidence } = parse(
+      z
+        .object({
+          id: z.string().uuid(),
+          evidence: z.string().trim().max(160).optional(),
+          note: z.string().trim().min(8).max(300),
+        })
+        .strict(),
       body,
     );
     return this.db.$transaction(async (tx) => {
@@ -146,6 +164,7 @@ export class ManagerActions {
           targetId: id,
           targetType: 'owner_followup',
           reason: note,
+          after: { evidence: evidence ?? '' },
         },
       });
       return { ok: true };

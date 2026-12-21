@@ -137,6 +137,22 @@ public class OwnerTest {
       waitForScreen();
       assertTrue(control("Back to dashboard").isClickable());
     }
+    home.reviewTools.board();
+    waitForScreen();
+    assertNotNull(text("Apply filters"));
+    text("Apply filters").performClick();
+    waitForScreen();
+    home.reviewTools.find();
+    waitForScreen();
+    assertNotNull(text("Search live orders"));
+    home.reviewTools.customise();
+    waitForScreen();
+    assertNotNull(text("Save arrangement"));
+    home.centre.editor(
+        true, Data.obj("fields", new org.json.JSONArray(Arrays.asList("salesMinor", "orders"))));
+    waitForScreen();
+    assertNotNull(text("Include private executive statement"));
+    assertNotNull(text("Save schedule"));
     home.executive.actions();
     waitForScreen();
     assertNotNull(text("Manager follow-ups"));
@@ -222,6 +238,7 @@ public class OwnerTest {
     home.centre.schedules();
     waitForScreen();
     assertNotNull(text("Schedules"));
+    assertNotNull(text("Filter schedules"));
     home.centre.channel();
     waitForScreen();
     assertNotNull(text("Check report storage"));

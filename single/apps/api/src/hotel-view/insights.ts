@@ -43,7 +43,7 @@ export async function insights(
   kind: string,
   raw: unknown,
 ) {
-  await check(db, u, p);
+  const opts = await check(db, u, p);
   const q = parse(filters, raw);
   const property = await db.property.findUniqueOrThrow({
     where: { id: p },
@@ -76,6 +76,42 @@ export async function insights(
   const limit = Prisma.sql`LIMIT 100 OFFSET ${pagination.skip}`;
   const label = (id: string | null) => (id ? outletNames.get(id) : 'Property');
   switch (kind) {
+    case 'largeBills': {
+      if (!opts.highBill) return { orders: [] };
+      return {
+        orders:
+          await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."placedAt",o.status,o."totalMinor",u.name AS staff FROM orders o LEFT JOIN users u ON u.id=o."createdByStaff" WHERE ${placed} AND o."totalMinor">=${opts.highBill * 100} ORDER BY o."totalMinor" DESC,o.id ${limit}`,
+      };
+    }
+    case 'hospitality': {
+      const services =
+        await db.$queryRaw`SELECT r.type,r."locationLabel" AS destination,t."nameI18n"->>'en' outlet,r.quantity,r.status,coalesce(r.routed,r."serviceTeam") team,u.name AS staff,r."createdAt",r."requestedFor",r."claimedAt",r."escalatedAt",r."completedAt",r."completionNote",i."linePriceMinor" AS "chargeMinor",o.number,o.id AS "orderId" FROM service_requests r JOIN outlets t ON t.id=r."outletId" LEFT JOIN users u ON u.id=r."assignedStaffId" LEFT JOIN order_items i ON i.id=r."paidItemId" LEFT JOIN orders o ON o.id=i."orderId" AND o."propertyId"=r."propertyId" WHERE r."propertyId"=${p} AND r."createdAt">=${w.start} AND r."createdAt"<${w.end} AND (i.id IS NULL OR (o.currency=${currency} AND NOT o."isSynthetic")) ${outletId ? Prisma.sql`AND r."outletId"=${outletId}` : Prisma.empty} ORDER BY r."createdAt" DESC,r.id ${limit}`;
+      const breakfast =
+        await db.$queryRaw`SELECT r.number AS room,b."serviceDate" AS day,e->>'status' AS status,e->>'mode' AS mode,e->>'pending' AS pending,o.id AS "orderId",o.number FROM breakfast_register b JOIN rooms r ON r.id=b."roomId" CROSS JOIN LATERAL jsonb_array_elements(b.entries) WITH ORDINALITY x(e,n) LEFT JOIN orders o ON o.id=e->>'orderId' AND o."propertyId"=b."propertyId" WHERE b."propertyId"=${p} AND b."serviceDate" BETWEEN ${dates.gte} AND ${dates.lte} AND (o.id IS NULL OR (NOT o."isSynthetic" AND o.currency=${currency})) ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty} ORDER BY 2 DESC,r.id,n ${limit}`;
+      return { services, breakfast };
+    }
+    case 'scores': {
+      const staff =
+        await db.$queryRaw`WITH activity AS (SELECT o."createdByStaff" uid, 'Order entry' task,o.* FROM orders o WHERE ${placed} UNION ALL SELECT o."claimedByStaff",'Delivery',o.* FROM orders o WHERE ${sql} AND o."claimedAt">=${w.start} AND o."claimedAt"<${w.end}) SELECT u.name staff,a.task,count(*)::int orders,count(a."deliveredAt")::int delivered,count(a."cancelledAt")::int cancelled,round(avg(extract(epoch from (a."deliveredAt"-case when task='Delivery' then a."claimedAt" else a."placedAt" end))/60),1)::float8 AS "averageMinutes",sum(a."totalMinor") filter(where a."deliveredAt" IS NOT NULL)::float8 AS "completedMinor" FROM activity a JOIN users u ON u.id=a.uid GROUP BY u.id,u.name,a.task ORDER BY 3 DESC,u.id,a.task ${limit}`;
+      const interventions =
+        await db.$queryRaw`SELECT u.name staff,a.action,count(*)::int events,count(distinct o.id)::int bills,sum(abs((a.after->>'totalMinor')::numeric-(a.before->>'totalMinor')::numeric))::float8 AS "absoluteChangeMinor" FROM audit_logs a JOIN orders o ON o.id=a."targetId" JOIN users u ON u.id=a."actorId" WHERE ${sql} AND a."propertyId"=${p} AND a.action IN ('order.unpaid_edited','order.service_charge_waived') AND a."createdAt">=${w.start} AND a."createdAt"<${w.end} GROUP BY u.id,u.name,a.action ORDER BY 3 DESC,u.id,a.action ${limit}`;
+      return { staff, interventions };
+    }
+    case 'supply': {
+      const suppliers =
+        await db.$queryRaw`SELECT coalesce(s.name,'No supplier') AS supplier,e.status,count(*)::int expenses,sum(e."amountMinor")::float8 AS "amountMinor" FROM expenses e LEFT JOIN suppliers s ON s.id=e."supplierId" WHERE e."propertyId"=${p} AND e.currency=${currency} AND e."incurredOn" BETWEEN ${dates.gte} AND ${dates.lte} ${outletId ? Prisma.sql`AND e."outletId"=${outletId}` : Prisma.empty} GROUP BY s.id,s.name,e.status ORDER BY 4 DESC,s.id,e.status ${limit}`;
+      // Reverse all movements after the period before reconstructing opening and closing units.
+      const balancesByLocation = await db.$queryRaw`WITH changes AS (
+      SELECT m."baseNameI18n"->>'en' AS product,coalesce(t."nameI18n"->>'en',b."locationKey") AS location,b.id,b."onHand",s."createdAt",s.quantity,s."reservedDelta",b."onHand"-b.reserved-coalesce(sum(s.quantity-s."reservedDelta") OVER(PARTITION BY b.id ORDER BY s."createdAt" DESC,s.id DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0) AS available
+      FROM stock_balances b JOIN menu_items m ON m.id=b."menuItemId" LEFT JOIN outlets t ON t.id=b."locationKey" LEFT JOIN stock_movements s ON s."balanceId"=b.id AND s."createdAt">=${w.start} WHERE b."propertyId"=${p} AND m."stockTracked" ${outletId ? Prisma.sql`AND b."locationKey"=${outletId}` : Prisma.empty})
+      SELECT product,location,("onHand"-coalesce(sum(quantity),0))::float8 AS opening,coalesce(sum(quantity) FILTER(WHERE "createdAt"<${w.end}),0)::float8 AS movement,("onHand"-coalesce(sum(quantity) FILTER(WHERE "createdAt">=${w.end}),0))::float8 AS closing,count(*) FILTER (WHERE "createdAt"<${w.end} AND available<=0 AND available-quantity+"reservedDelta">0)::int AS "stockOuts",max("createdAt") FILTER(WHERE "createdAt"<${w.end} AND available<=0 AND available-quantity+"reservedDelta">0) AS "lastStockOut" FROM changes GROUP BY id,product,location,"onHand" ORDER BY 6 DESC,product,id ${limit}`;
+      return { suppliers, balancesByLocation };
+    }
+    case 'prices': {
+      const changes =
+        await db.$queryRaw`SELECT m."baseNameI18n"->>'en' AS product,t."nameI18n"->>'en' outlet,u.name staff,a."createdAt",coalesce(b->>'priceOverrideMinor',b->>'priceMinor')::float8 AS "beforeMinor",coalesce(c->>'priceOverrideMinor',c->>'priceMinor')::float8 AS "afterMinor",c->>'isAvailable' AS available FROM audit_logs a JOIN menu_items m ON m.id=a."targetId" LEFT JOIN users u ON u.id=a."actorId" CROSS JOIN LATERAL jsonb_array_elements(coalesce(a.after->'outlets',jsonb_build_array(a.after))) c LEFT JOIN LATERAL jsonb_array_elements(coalesce(a.before->'outlets',jsonb_build_array(a.before))) b ON b->>'outletId'=c->>'outletId' JOIN outlets t ON t.id=c->>'outletId' WHERE a."propertyId"=${p} AND t."propertyId"=${p} AND a.action IN ('catalog.workspace.updated','catalog.outlet.override.updated') AND a."createdAt">=${w.start} AND a."createdAt"<${w.end} AND coalesce(c->>'currency',${property.baseCurrency})=${currency} AND (coalesce(b->>'priceOverrideMinor',b->>'priceMinor') IS DISTINCT FROM coalesce(c->>'priceOverrideMinor',c->>'priceMinor') OR b->>'isAvailable' IS DISTINCT FROM c->>'isAvailable') ${outletId ? Prisma.sql`AND t.id=${outletId}` : Prisma.empty} ORDER BY a."createdAt" DESC,a.id,t.id ${limit}`;
+      return { changes };
+    }
     case 'finance':
     case 'portfolio': {
       const list = [property];
@@ -164,6 +200,7 @@ export async function insights(
         await db.$queryRaw`SELECT f."businessDate" AS day,u.name AS cashier,d.terminal->>'name' AS terminal, f."receivedAt" AS received,CASE WHEN f.result IS NULL THEN 'Pending' WHEN f.result->>'resolved'='true' THEN 'Reviewed without posting' ELSE 'Reconciled' END AS status,(f.payload->>'baseline')::float8 AS "openingMinor",(f.payload->>'counted')::float8 AS "countedMinor",v.expected AS "expectedMinor",(f.payload->>'counted')::float8-v.expected AS "varianceMinor",jsonb_array_length(f.result->'rejected') AS rejected,f.result->>'reason' AS reason FROM pos_offline_finance f JOIN users u ON u.id=f."cashierId" LEFT JOIN staff_devices d ON d.id=f."deviceId" AND d."propertyId"=f."propertyId" CROSS JOIN LATERAL (SELECT (f.payload->>'baseline')::float8+coalesce(sum((entry->>'amount')::float8),0) AS expected FROM jsonb_array_elements(f.payload->'entries') entry WHERE entry->>'method'='cash_on_delivery') v WHERE f."propertyId"=${p} AND f."businessDate" BETWEEN ${dates.gte} AND ${dates.lte} ${outletId ? Prisma.sql`AND f."outletId"=${outletId}` : Prisma.empty} ORDER BY f."receivedAt" DESC,f.id ${limit}`;
       return {
         businessDays: days.map((d) => ({
+          businessDayId: d.id,
           outlet: label(d.outletId),
           day: d.businessDate.toISOString().slice(0, 10),
           status: d.status,
@@ -312,6 +349,10 @@ export async function insights(
             }
           : {}),
         details,
+        unpaidBills:
+          q.unit || q.waived
+            ? []
+            : await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."taxMinor",o."serviceChargeMinor",b.due::float8 AS "billBalanceMinor" FROM (${balances(done)}) b JOIN orders o ON o.id=b.id WHERE b.due>0 ORDER BY b.due DESC,o.id ${limit}`,
       };
     }
     case 'destinations':
@@ -473,6 +514,9 @@ export async function insights(
         received = cash._sum.amountMinor ?? 0,
         refunds = captures._sum.refundedAmountMinor ?? 0,
         out = payouts._sum.amountMinor ?? 0;
+      const [bank] = await db.$queryRaw<
+        { feesMinor: number; bankedMinor: number }[]
+      >`SELECT coalesce(sum((a.after->>'amountMinor')::numeric) FILTER(WHERE a.after->>'kind'='fee'),0)::float8 AS "feesMinor",coalesce(sum((a.after->>'amountMinor')::numeric) FILTER(WHERE a.after->>'kind'='deposit'),0)::float8 AS "bankedMinor" FROM audit_logs a JOIN business_days b ON b.id=a."targetId" WHERE a."propertyId"=${p} AND a.action='owner.bank.recorded' AND b.currency=${currency} AND b."businessDate" BETWEEN ${dates.gte} AND ${dates.lte} ${outletId ? Prisma.sql`AND b."outletId"=${outletId}` : Prisma.empty}`;
       return {
         profitability: review,
         comparison: [
@@ -481,6 +525,8 @@ export async function insights(
           { period: 'Previous year', orders: year._count, salesMinor: year._sum.totalMinor ?? 0 },
         ],
         reconciliation: {
+          ...bank,
+          retainedAfterFeesMinor: paid - refunds - (bank?.feesMinor ?? 0),
           completedMinor: review.salesMinor,
           cashMinor: received,
           capturesMinor: paid,

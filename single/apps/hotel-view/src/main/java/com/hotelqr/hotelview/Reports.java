@@ -32,6 +32,18 @@ final class Reports extends Studio {
       row("Report inbox", "New reports and delivery preferences", "", this::inbox);
       if (h.allowed()) {
         head("Distribution");
+        row(
+            "Schedule owner statement",
+            "Private management pack · choose key figures",
+            "",
+            () ->
+                editor(
+                    true,
+                    obj(
+                        "title",
+                        "Owner statement",
+                        "fields",
+                        new JSONArray(Arrays.asList(Arrays.copyOf(Executive.fields, 13))))));
         row("Schedules", "Daily through annual", "", this::schedules);
         row("Recipients", "Report groups and outlet access", "", this::recipients);
         row("Delivery setup", "Email verification and file storage", "", this::channel);
@@ -278,6 +290,69 @@ final class Reports extends Studio {
         12000);
   }
 
+  String comparisonId = "", comparisonHotel = "";
+
+  void compare(String id, JSONObject current) {
+    if (!comparisonHotel.equals(h.hotel) || comparisonId.isEmpty()) return;
+    get(
+        "Report comparison",
+        "centre/preview?id=" + enc(comparisonId),
+        prior -> {
+          if (!prior.optString("pack").equals(current.optString("pack"))
+              || prior.optJSONObject("preview") == null) {
+            warn("Choose a ready report from the same group.");
+            return;
+          }
+          for (JSONObject r : new JSONObject[] {prior, current})
+            note(
+                r.optString("title")
+                    + " · "
+                    + scope(r)
+                    + " · "
+                    + r.optString("localFrom")
+                    + " – "
+                    + r.optString("localTo")
+                    + " · "
+                    + r.optString("timeZone"));
+          note(
+              "First selection → second selection. Check outlets and dates before interpreting"
+                  + " changes.");
+          JSONArray one = array(prior.optJSONObject("preview"), "summary"),
+              two = array(current.optJSONObject("preview"), "summary");
+          int pairs = 0;
+          for (int i = 0; i < two.length(); i++) {
+            JSONObject b = two.optJSONObject(i);
+            String currency = string(b, "currency"), key = currency.isEmpty() ? "n" : "amountMinor";
+            for (int j = 0; j < one.length(); j++) {
+              JSONObject a = one.optJSONObject(j);
+              if (!string(a, "label").equals(string(b, "label"))
+                  || !currency.equals(string(a, "currency"))) continue;
+              String delta = "";
+              try {
+                delta =
+                    format(
+                        key,
+                        new java.math.BigDecimal(string(b, "value"))
+                            .subtract(new java.math.BigDecimal(string(a, "value"))),
+                        currency);
+              } catch (NumberFormatException ignored) {
+              }
+              row(
+                  string(b, "label"),
+                  format(key, a.opt("value"), currency)
+                      + " → "
+                      + format(key, b.opt("value"), currency),
+                  delta,
+                  null);
+              pairs++;
+              break;
+            }
+          }
+          if (pairs == 0) note("No matching summary metrics and currencies.");
+          button("Back to second report", () -> preview(id));
+        });
+  }
+
   void preview(String id) {
     get(
         "Report details",
@@ -322,6 +397,17 @@ final class Reports extends Studio {
                     names[i] = available.optString(i).toUpperCase(Locale.ROOT);
                   h.choose(
                       "Choose format", names, i -> h.files.fetch(r, available.optString(i), ""));
+                });
+            if (comparisonHotel.equals(h.hotel)
+                && !comparisonId.isEmpty()
+                && !comparisonId.equals(id))
+              button("Compare with saved selection", () -> compare(id, r));
+            button(
+                "Choose as first report",
+                () -> {
+                  comparisonId = id;
+                  comparisonHotel = h.hotel;
+                  library("&pack=" + enc(r.optString("pack")), "");
                 });
             JSONArray summary = array(v, "summary");
             for (int i = 0; i < summary.length(); i++) {
@@ -417,6 +503,14 @@ final class Reports extends Studio {
     if (array(r, "formats").toString().contains("\"csv\""))
       button("Export table CSV", () -> h.files.fetch(r, "csv", table.optString("id")));
     EditText term = edit("Search preview", "");
+    String[] labels = new String[cols.length() + 1];
+    labels[0] = "Original order";
+    for (int i = 0; i < cols.length(); i++)
+      labels[i + 1] = cols.optJSONObject(i).optString("label");
+    String[] sort = {labels[0]};
+    choice("Sort column", labels, labels[0], v -> sort[0] = v);
+    CheckBox desc = check("Descending", false);
+    Map<String, String> visible = new LinkedHashMap<>();
     LinearLayout list = h.stack(h.body);
     Runnable render =
         () -> {
@@ -425,12 +519,34 @@ final class Reports extends Studio {
           list.addView(pane, -1, -2);
           TableLayout grid = new TableLayout(h);
           pane.addView(grid);
-          for (int i = -1; i < rows.length(); i++) {
-            JSONObject item = i < 0 ? null : rows.optJSONObject(i);
+          visible.clear();
+          List<JSONObject> sorted = new ArrayList<>();
+          for (int i = 0; i < rows.length(); i++) sorted.add(rows.optJSONObject(i));
+          int index = Arrays.asList(labels).indexOf(sort[0]) - 1;
+          if (index >= 0) {
+            String field = cols.optJSONObject(index).optString("key");
+            boolean numeric = true;
+            for (JSONObject r0 : sorted)
+              try {
+                new java.math.BigDecimal(string(r0, field));
+              } catch (NumberFormatException e) {
+                numeric = false;
+                break;
+              }
+            Comparator<JSONObject> cmp =
+                numeric
+                    ? Comparator.comparing(a -> new java.math.BigDecimal(string(a, field)))
+                    : Comparator.comparing(a -> string(a, field), String.CASE_INSENSITIVE_ORDER);
+            sorted.sort(desc.isChecked() ? cmp.reversed() : cmp);
+          }
+          int shown = 0;
+          for (int i = -1; i < sorted.size(); i++) {
+            JSONObject item = i < 0 ? null : sorted.get(i);
             if (item != null
                 && !item.toString()
                     .toLowerCase(Locale.ROOT)
                     .contains(val(term).toLowerCase(Locale.ROOT))) continue;
+            if (item != null) shown++;
             TableRow tr = new TableRow(h);
             tr.setBackgroundColor(i < 0 ? h.green : i % 2 == 0 ? h.paper : h.soft);
             grid.addView(tr);
@@ -448,10 +564,16 @@ final class Reports extends Studio {
               cell.setMaxWidth(h.dp(240));
               h.pad(cell, 12, 13);
               tr.addView(cell);
+              if (i >= 0) visible.put(shown + " · " + (j + 1) + " " + labels[j + 1], value);
             }
           }
         };
     button("Search table", render);
+    if (h.executive.exports())
+      h.reviewTools.output(
+          table.optString("title"),
+          "Preview rows only · " + r.optString("localFrom") + " – " + r.optString("localTo"),
+          visible);
     h.body.removeView(list);
     h.body.addView(list);
     render.run();
@@ -516,15 +638,27 @@ final class Reports extends Studio {
   }
 
   void schedules() {
+    schedules("", "all");
+  }
+
+  void schedules(String term, String status) {
     get(
         "Schedules",
         "centre/schedules",
         o -> {
           primary("New schedule", () -> editor(true, obj()));
           JSONArray list = array(o, "items");
-          if (list.length() == 0) note("No schedules yet.");
+          EditText search = edit("Search schedules", term);
+          String[] state = {status};
+          choice("State", new String[] {"all", "active", "paused"}, status, v -> state[0] = v);
+          button("Filter schedules", () -> schedules(val(search), state[0]));
+          int matches = 0;
+          for (int i = 0; i < list.length(); i++)
+            if (matches(list.optJSONObject(i), term, status)) matches++;
+          note(matches + " of " + list.length() + " schedules");
           for (int i = 0; i < list.length(); i++) {
             JSONObject s = list.optJSONObject(i);
+            if (!matches(s, term, status)) continue;
             boolean active = s.optString("status").equals("active");
             String when =
                 s.optString("frequency") + " · " + s.optString("localTime") + " · " + scope(s);
@@ -595,6 +729,13 @@ final class Reports extends Studio {
     return map;
   }
 
+  static boolean matches(JSONObject s, String term, String state) {
+    return (state.equals("all") || state.equals(s.optString("status")))
+        && (string(s, "title") + " " + string(s, "pack") + " " + string(s, "frequency"))
+            .toLowerCase(Locale.ROOT)
+            .contains(term.toLowerCase(Locale.ROOT));
+  }
+
   void editor(boolean scheduled, JSONObject existing) {
     get(
         scheduled ? "Report schedule" : "Create report",
@@ -608,7 +749,45 @@ final class Reports extends Studio {
                   "timeZone",
                   existing.optString("timeZone", h.model.optString("zone")));
           EditText title = edit("Report title", existing.optString("title", "Hotel View"));
-          choice("Report group", packs, form.optString("pack"), v -> set(form, "pack", v));
+          Map<String, CheckBox> recipients = new LinkedHashMap<>();
+          Map<String, JSONObject> permissions = new LinkedHashMap<>();
+          Map<String, CheckBox> statement = new LinkedHashMap<>();
+          Runnable[] update = {() -> {}};
+          choice(
+              "Report group",
+              packs,
+              form.optString("pack"),
+              v -> {
+                set(form, "pack", v);
+                update[0].run();
+              });
+          if (scheduled) {
+            CheckBox attach =
+                check(
+                    "Include private executive statement", array(existing, "fields").length() > 0);
+            LinearLayout panel = h.stack(h.body);
+            h.label(
+                panel,
+                "Management only · leave recipients empty · choose one outlet or the entire hotel.",
+                13,
+                h.ink,
+                false);
+            for (String k : Arrays.copyOf(Executive.fields, 13)) {
+              CheckBox field =
+                  check(
+                      words(k),
+                      array(existing, "fields").length() == 0
+                          || array(existing, "fields").toString().contains(k));
+              field.setTag(k);
+              h.body.removeView(field);
+              panel.addView(field);
+              statement.put(k, field);
+            }
+            panel.setVisibility(attach.isChecked() ? View.VISIBLE : View.GONE);
+            attach.setOnCheckedChangeListener(
+                (v, on) -> panel.setVisibility(on ? View.VISIBLE : View.GONE));
+            statement.put("enabled", attach);
+          }
           List<Runnable> read = new ArrayList<>();
           if (scheduled) {
             EditText zone = edit("Time zone", form.optString("timeZone"));
@@ -673,7 +852,6 @@ final class Reports extends Studio {
                   editing
                       ? array(existing, "channels")
                       : new JSONArray(Collections.singletonList("in_app")));
-          Map<String, CheckBox> recipients = new LinkedHashMap<>();
           if (h.allowed()) {
             note(
                 "Email requires a configured QR Admin channel and verified recipients. Leave"
@@ -683,14 +861,47 @@ final class Reports extends Studio {
               JSONObject u = users.optJSONObject(n);
               if (!u.isNull("revokedAt")) continue;
               String id = u.optString("id");
+              permissions.put(id, u);
               recipients.put(
                   id,
                   check(
                       u.optJSONObject("user").optString("name")
                           + (u.isNull("emailVerifiedAt") ? "" : " · verified"),
-                      array(existing, "recipientIds").toString().contains(id)));
+                      array(existing, "fields").length() == 0
+                          && array(existing, "recipientIds").toString().contains(id)));
             }
           }
+          update[0] =
+              () -> {
+                JSONArray outlets = selected(scope);
+                for (Map.Entry<String, CheckBox> recipient : recipients.entrySet()) {
+                  JSONObject person = permissions.get(recipient.getKey());
+                  CheckBox box = recipient.getValue();
+                  boolean eligible =
+                      array(person, "packs")
+                          .toString()
+                          .contains("\"" + string(form, "pack") + "\"");
+                  JSONArray permitted = array(person, "outletIds");
+                  if (permitted.length() > 0) {
+                    eligible &= outlets.length() > 0;
+                    for (int j = 0; j < outlets.length(); j++)
+                      eligible &= permitted.toString().contains(outlets.optString(j));
+                  }
+                  if (channels.containsKey("email") && channels.get("email").isChecked())
+                    eligible &=
+                        person.optBoolean("emailEnabled") && !person.isNull("emailVerifiedAt");
+                  if (channels.get("in_app").isChecked())
+                    eligible &= person.optBoolean("inAppEnabled");
+                  box.setEnabled(eligible || box.isChecked());
+                  box.setAlpha(eligible ? 1f : .55f);
+                  box.setTag(eligible);
+                }
+              };
+          for (CheckBox box : scope.values())
+            box.setOnCheckedChangeListener((v, on) -> update[0].run());
+          for (CheckBox box : channels.values())
+            box.setOnCheckedChangeListener((v, on) -> update[0].run());
+          update[0].run();
           java.util.function.Consumer<Boolean> submit =
               preview -> {
                 if (h.loading) return;
@@ -699,6 +910,25 @@ final class Reports extends Studio {
                 } catch (NumberFormatException e) {
                   h.message("Check numeric fields.");
                   return;
+                }
+                for (CheckBox box : recipients.values())
+                  if (box.isChecked() && !Boolean.TRUE.equals(box.getTag())) {
+                    h.message("Remove ineligible recipients or adjust group, delivery or outlet.");
+                    return;
+                  }
+                JSONArray fields = new JSONArray();
+                if (scheduled && statement.get("enabled").isChecked()) {
+                  for (String k : statement.keySet())
+                    if (!k.equals("enabled") && statement.get(k).isChecked()) fields.put(k);
+                  if (fields.length() == 0
+                      || !string(form, "pack").equals("management")
+                      || selected(recipients).length() > 0
+                      || selected(scope).length() > 1) {
+                    h.message(
+                        "Choose management, at least one figure, self delivery and one outlet or"
+                            + " the whole hotel.");
+                    return;
+                  }
                 }
                 set(form, "title", val(title));
                 set(form, "formats", selected(types));
@@ -742,6 +972,7 @@ final class Reports extends Studio {
                   return;
                 }
                 JSONObject b = obj("action", scheduled ? "schedule" : "generate", "data", form);
+                if (scheduled) set(b, "fields", fields);
                 if (editing) {
                   set(b, "id", existing.optString("id"));
                   set(b, "revision", existing.optInt("revision"));

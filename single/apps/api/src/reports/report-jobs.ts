@@ -1,3 +1,4 @@
+import { addStatement } from '../hotel-view/statement.js';
 import { NotificationPolicyService } from '../notification/notification-policy.service.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import {
@@ -207,10 +208,14 @@ export class ReportJobs implements OnModuleInit {
       const snapshot = await runWithTenantScope([run.propertyId], () =>
         db.$transaction(
           async (tx) =>
-            withReportComparison(
+            addStatement(
               tx,
-              { ...run, pack },
-              await collectReportSnapshot(tx, { ...run, pack }, now),
+              run,
+              await withReportComparison(
+                tx,
+                { ...run, pack },
+                await collectReportSnapshot(tx, { ...run, pack }, now),
+              ),
             ),
           {
             isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,

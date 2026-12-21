@@ -221,9 +221,17 @@ final class Documents extends Studio {
   }
 
   void print(Document doc) {
+    printPdf(doc.filename, doc, null);
+  }
+
+  void printBytes(String name, byte[] data) {
+    printPdf(name, null, data);
+  }
+
+  private void printPdf(String filename, Document doc, byte[] bytes) {
     h.getSystemService(PrintManager.class)
         .print(
-            doc.filename,
+            filename,
             new PrintDocumentAdapter() {
               @Override
               public void onLayout(
@@ -235,7 +243,7 @@ final class Documents extends Studio {
                 if (cancel.isCanceled()) cb.onLayoutCancelled();
                 else
                   cb.onLayoutFinished(
-                      new PrintDocumentInfo.Builder(doc.filename)
+                      new PrintDocumentInfo.Builder(filename)
                           .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
                           .build(),
                       true);
@@ -251,7 +259,10 @@ final class Documents extends Studio {
                     () -> {
                       try (OutputStream out =
                           new ParcelFileDescriptor.AutoCloseOutputStream(dest)) {
-                        if (!cancel.isCanceled()) doc.write(out);
+                        if (!cancel.isCanceled()) {
+                          if (bytes != null) out.write(bytes);
+                          else doc.write(out);
+                        }
                       } catch (Exception e) {
                         cb.onWriteFailed("Could not print the PDF.");
                         return;

@@ -21,6 +21,7 @@ import org.json.*;
 
 public final class Home extends Design {
   Data data;
+  final Review reviewTools = new Review(this);
   final Executive executive = new Executive(this);
   final Insights insights = new Insights(this);
   final Reports centre = new Reports(this);
@@ -895,7 +896,8 @@ public final class Home extends Design {
     }
     observation = null;
     signal = null;
-    pad(body, getResources().getConfiguration().screenWidthDp >= 600 ? 32 : 16, 8);
+    int widthDp = getResources().getConfiguration().screenWidthDp;
+    pad(body, widthDp >= 600 ? Math.max(32, (widthDp - 1000) / 2) : 16, 8);
     root.setBackgroundColor(bg);
     toolbar.setBackgroundColor(bg);
     pad(toolbar, 16, 8);
@@ -912,7 +914,7 @@ public final class Home extends Design {
     identity.setMinimumHeight(dp(48));
     LinearLayout property = box(false);
     grow(identity, property);
-    String title = detail ? tabs[tab] : tab == 0 ? "Hotel View" : tabs[tab];
+    String title = !detail && tab == 0 ? "Hotel View" : Language.tab(this, tab, tabs[tab]);
     TextView heading = label(property, title, 19, ink, true);
     heading.setAccessibilityHeading(true);
     space(property, 2);
@@ -1084,8 +1086,8 @@ public final class Home extends Design {
       item.addView(frame, dp(55), dp(29));
       Artwork mark = new Artwork(this, marks[i], color);
       frame.addView(mark, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-      String description = tabs[i];
-      TextView caption = label(item, tabs[i], 11, color, selected);
+      String description = Language.tab(this, i, tabs[i]);
+      TextView caption = label(item, description, 11, color, selected);
       caption.setGravity(Gravity.CENTER);
       caption.setSingleLine();
       caption.setAutoSizeTextTypeUniformWithConfiguration(
@@ -1333,6 +1335,7 @@ public final class Home extends Design {
     space(pair, 12);
     tile(pair, "Unpaid now", amount("outstanding"), "outstanding");
     insights.target();
+    if (!offline) reviewTools.favourites();
     executive.health();
     if (insights.visible("quick")) {
       space(body, 19);
@@ -1366,6 +1369,30 @@ public final class Home extends Design {
     shell();
 
     heading(body, "Executive briefing");
+    if (!offline) {
+      JSONArray warnings = model.optJSONArray("alerts");
+      if (warnings != null && warnings.length() > 0) {
+        JSONObject first = warnings.optJSONObject(0);
+        for (int i = 0; i < warnings.length(); i++)
+          if (warnings.optJSONObject(i).optBoolean("critical")) {
+            first = warnings.optJSONObject(i);
+            break;
+          }
+        row(
+            body,
+            "Review first · " + first.optString("title"),
+            "Open notifications for the affected records",
+            first.optString("count"),
+            this::alertCentre);
+      }
+      if (model.optLong("refund") > 0)
+        row(
+            body,
+            "Refund exposure",
+            "Review captured payments and their refund balance",
+            amount("refund"),
+            () -> insights.show("refunds"));
+    }
     row(
         body,
         "Compare periods",
@@ -1481,6 +1508,8 @@ public final class Home extends Design {
                   } catch (Exception ignored) {
                   }
                   if (o.optString("target").equals("inbox")) centre.inbox();
+                  else if (o.optString("target").equals("followups")) executive.actions();
+                  else if (o.optString("target").equals("largeBills")) insights.show("largeBills");
                   else list(o.optString("target"));
                 },
                 null);
@@ -1500,6 +1529,8 @@ public final class Home extends Design {
 
   void operations() {
     heading(body, "Explore sales");
+    if (!offline)
+      row(body, "Live service board", "Kitchen, dispatch and delays", "", reviewTools::board);
     row(
         body,
         "Trading patterns",
@@ -2090,6 +2121,11 @@ public final class Home extends Design {
     section = "profile";
     shell();
     button(body, "Dashboard preferences", false, insights::customise);
+    button(
+        body,
+        "Navigation language · " + Language.names[Language.selection(this)],
+        false,
+        () -> Language.choose(this));
     space(body, 10);
     LinearLayout hero = card(body);
     LinearLayout who = line(hero);

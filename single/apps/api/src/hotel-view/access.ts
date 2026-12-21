@@ -23,6 +23,7 @@ export const rules = z
     delay: z.number().int().min(1).max(240).default(30),
     stock: z.number().int().min(0).max(99999).default(5),
     cancellation: z.number().int().min(0).max(100000000).default(50000),
+    highBill: z.number().int().min(0).max(10000000).default(0),
     shortage: z.number().int().min(0).max(100000000).default(1000),
     alertPayments: z.boolean().default(true),
     alertStock: z.boolean().default(true),

@@ -1,4 +1,4 @@
-# Hotel View 1.5 for Android
+# Hotel View 1.6 for Android
 
 Hotel View is a standalone Java Android app with its own package, signing identity, installation registry, authentication token and encrypted storage. It shares HotelQR reporting data and owner identity. It does not require the staff app. Use Android 11 or newer.
 
@@ -27,7 +27,28 @@ A brief service interruption keeps available figures on screen with a read-only 
 
 When copying a verification code from another app, you have one minute to return before the password is cleared. The app masks the password in the background and clears any previous verification code.
 
-## Executive reporting in 1.5
+## Owner guide for 1.6
+
+Install version 1.6.0 (build 7) over version 1.5.0. Both builds use the same signing certificate. This update uses the existing business days, stock, audit and reporting tables.
+
+| Area | Where to go | What to check |
+| --- | --- | --- |
+| Trading | Insights → Profit & cash flow | Compare completed sales, net trading revenue, retained captures after recorded provider fees and deposits. The staff manager report uses placement dates. Hotel View uses delivery dates for completed sales. Collections use the day money was received. A timing difference alone does not establish a loss. |
+| Cash | Insights → Cash control → choose a day → Open X / Z closeout | X shows a running day. Z shows the closed count and variance. Review shifts, orders and movements, then print or save a PDF. A deposit reduces unbanked cash. Provider fees reduce retained captures in reconciliation. These records have no effect on the original sale, counted cash or approved expenses. |
+| Service | Insights → Live service board | Filter by urgency, timing or stage, then search by order, table or room. Apply filters to load the latest snapshot. Select a row for details, bill and timeline. Requests & breakfast shows service assignments and charges. Select all outlets to include unlinked breakfast records. |
+| Exceptions | Insights → Revenue exceptions | Investigate staff activity, changes, payment evidence and variances. Set the high-value order threshold in QR Admin → Software & Devices → Hotel View. Zero disables this alert. |
+| Supply | Insights → Stock reconciliation and Price history | Opening and closing units are reconstructed from movements. Available stock includes reservations. Price changes require catalogue audit history. Supplier totals reflect expense records. |
+| Accountability | Insights → Staff scorecards and Manager follow-ups | Select a manager, priority and due time. Overdue assignments appear in owner alerts. Staff complete them in the Manager workspace with an outcome and optional evidence reference. |
+| Reporting | Reports → Schedule owner statement | Choose a management report for the entire property or one outlet. Leave recipients empty for self delivery. Choose the trading figures, frequency, time zone, delivery channels and formats. The executive table is added to the management pack. Preview the next three deliveries before saving. |
+| Personalisation | Insights → Arrange key figures | Tap a figure to add or promote it. Tap the first to remove it. Pin frequently used insights on their own pages. Profile → Navigation language changes tab and insight titles. Detailed copy remains in English. |
+
+Only record completed deposits or actual provider fees from a verified statement. Choose **Record deposit or fee** on a closed day, enter a unique reference and confirm with your authenticator. Entries are permanent and do not initiate a transfer. Deposit references are checked within the business day and total deposits cannot exceed the counted cash. Check for duplicate expenses during reconciliation.
+
+In **Report library**, open a ready report and choose it for comparison. Open a second report in the same group. Compare like dates, outlets, time zones and currencies. The comparison uses matching summary metrics. Sort and search a table, then apply **Search table** before printing its preview. Download the original file for all records.
+
+The custom scheduled statement includes up to 13 trading figures. It is private to the owner and requires Hotel View controls and exports to remain enabled. The ad hoc statement also includes additional exception, product and forecast fields. The outlook range shows the lowest and highest observed comparable weekdays. It is descriptive, without a statistical probability guarantee.
+
+## Executive reporting
 
 | Where to go | What to check |
 | --- | --- |
@@ -78,4 +99,4 @@ Use JDK 17, Gradle 8.11.1, Android command-line tools (aapt2, zipalign and apksi
 
 For the isolated Android 15 test run `QA=yes OUT=build/qa ./build.sh`. The QA package uses loopback port 56277. Supply HV_QA_USER as a temporary JSON object containing the fixture email, password and current code. Run `./test.sh` against a disposable local hotel with one MFA owner, completed sales of 1,100,000 minor units and 100,000 minor units of service charge today. Tests cover sign-in controls, simulated biometric availability and fallback, totals, the briefing, five tabs, insights, library, report previews and downloads when a ready report exists, delivery controls, detail lists, dark mode, locking and sign-out. It refuses production URLs. Run API and QR Admin Vitest suites in their respective workspaces.
 
-For new installations apply the existing Hotel View migrations. An upgrade from 1.4 needs no new migration. For rollout, publish the API, QR Admin and Staff together and verify the download hash. A rollback can restore the previous API and frontend images while retaining the additive tables. Check actual biometric unlock, offline recovery, notification delivery and exports on a managed Android phone before a wider release.
+For new installations apply the existing Hotel View migrations. An upgrade from 1.5 needs no new migration. For rollout, publish the API, QR Admin and Staff together and verify the download hash. A rollback can restore the previous API and frontend images while retaining the additive tables. Check actual biometric unlock, offline recovery, notification delivery and exports on a managed Android phone before a wider release.

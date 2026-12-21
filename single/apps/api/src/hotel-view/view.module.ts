@@ -1,3 +1,4 @@
+import { Reviews } from './review.js';
 import { OwnerActions, ManagerActions } from './followup.js';
 import { insights } from './insights.js';
 import { ReportCentre } from './centre.js';
@@ -442,6 +443,14 @@ class HotelViewAdmin {
 @Module({
   imports: [AuthModule, FinanceModule, ManagerModule, ReportsModule],
   providers: [ViewGuard, OwnerAlerts],
-  controllers: [OwnerActions, ManagerActions, SignIn, HotelView, HotelViewAdmin, ReportCentre],
+  controllers: [
+    Reviews,
+    OwnerActions,
+    ManagerActions,
+    SignIn,
+    HotelView,
+    HotelViewAdmin,
+    ReportCentre,
+  ],
 })
 export class HotelViewModule {}

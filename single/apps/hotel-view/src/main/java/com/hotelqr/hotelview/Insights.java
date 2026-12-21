@@ -37,12 +37,19 @@ final class Insights extends Studio {
     {"variance", "Cashier variances", "Drawer differences and accountability"},
     {"evidence", "Payment evidence", "Manual confirmations, unmatched transactions and postings"},
     {"operations", "Service performance", "Staff, preparation and shift handover"},
-    {"accountability", "Audit explorer", "Staff, actions and change history"}
+    {"accountability", "Audit explorer", "Staff, actions and change history"},
+    {"hospitality", "Requests & breakfast", "Service teams, charges, escalation and room register"},
+    {"scores", "Staff scorecards", "Order entry, handoff times and interventions"},
+    {"supply", "Stock reconciliation", "Opening and closing units, stockouts and supplier spend"},
+    {"prices", "Price history", "Outlet price and availability changes"},
+    {"largeBills", "High-value orders", "Orders meeting the hotel alert threshold"}
   };
 
   void menu() {
     String currency = h.model.optString("currency");
     String saved = h.data.pref.getString(pref("currency"), currency);
+    row("Find a report or order", "Search across the hotel workspace", "", h.reviewTools::find);
+    row("Live service board", "Search by stage, timing and outlet", "", h.reviewTools::board);
     row("Manager follow-ups", "Assign and track outlet actions", "", h.executive::actions);
     head("Business insights");
     note(
@@ -51,15 +58,29 @@ final class Insights extends Studio {
             + ". Other figures use "
             + currency
             + " and the hotel clock unless labelled otherwise.");
+    boolean wide = h.getResources().getConfiguration().screenWidthDp >= 680;
+    LinearLayout pair = null;
     for (int i = 0; i < pages.length; i++) {
       if (i == 3) head("Cash & reconciliation");
       if (i == 8) head("Products & demand");
+      if (i == 22) head("Investigation");
       if (i == 16) head("Executive review");
       if (i == 12) head("People & operations");
       String[] option = pages[i];
-      row(option[1], option[2], "", () -> show(option[0]));
+      String caption = Language.insight(h, option[0], option[1]);
+      if (!wide) row(caption, option[2], "", () -> show(option[0]));
+      else {
+        if (pair == null || i == 3 || i == 8 || i == 12 || i == 16 || i == 22)
+          pair = h.line(h.body);
+        else h.space(pair, 12);
+        LinearLayout card = h.box(false);
+        h.grow(pair, card);
+        h.row(card, caption, option[2], "", () -> show(option[0]));
+        if (pair.getChildCount() > 1) pair = null;
+      }
     }
     button("Dashboard preferences", this::customise);
+    button("Arrange key figures", h.reviewTools::customise);
   }
 
   void show(String type) {
@@ -106,7 +127,7 @@ final class Insights extends Studio {
             + (statement ? "&currency=" + code : "")
             + (!all && !h.outlet.isEmpty() ? "&outlet=" + h.outlet : "");
     get(
-        option[1],
+        Language.insight(h, option[0], option[1]),
         path,
         o -> {
           note(
@@ -121,6 +142,43 @@ final class Insights extends Studio {
                       : type.equals("inventory")
                           ? "Entire property"
                           : outletName(h.outlet, extra)));
+          if (extra.isEmpty()) {
+            String pin = pref("pin." + type);
+            CheckBox favourite = check("Pin to dashboard", h.data.pref.getBoolean(pin, false));
+            favourite.setOnCheckedChangeListener(
+                (v, enabled) -> h.data.pref.edit().putBoolean(pin, enabled).apply());
+          }
+          if (type.equals("performance"))
+            note(
+                "Finance uses delivered sales less VAT, service and tips. Manager sales use order"
+                    + " date less refunds. Bank fees follow the business date and are separate from"
+                    + " expenses.");
+          if (type.equals("cash"))
+            note("Choose a business day to open the interim X or final Z report.");
+          if (type.equals("hospitality"))
+            note("Select all outlets for breakfast entries without a linked order.");
+          if (type.equals("supply"))
+            note(
+                "Units reconstructed from stock movements. Stockouts count transitions from"
+                    + " available to zero or below, including reservations.");
+          if (type.equals("prices"))
+            note(
+                "Recorded catalogue changes only. A blank price can mean a return to the shared"
+                    + " price.");
+          if (type.equals("largeBills"))
+            note(
+                "Alert threshold · "
+                    + (h.model.optJSONObject("opts").optLong("highBill") == 0
+                        ? "Off"
+                        : h.money(h.model.optJSONObject("opts").optLong("highBill") * 100)));
+          if (type.equals("tax"))
+            note(
+                "Unpaid bills show the full tax and charge alongside the outstanding bill balance."
+                    + " Partial payments are not allocated to individual charges.");
+          if (type.equals("trends"))
+            note(
+                "Outlook shows the low and high observed on comparable weekdays. Limited history"
+                    + " means fewer than six samples.");
           if (statement) {
             JSONArray a = array(o, "availableCurrencies");
             if (a.length() > 0) {
@@ -179,8 +237,14 @@ final class Insights extends Studio {
           if (type.equals("trends")) h.executive.trends(o, code);
           if (type.equals("tax")) h.executive.charges(o);
           if (type.equals("inventory")) h.executive.stock(o);
+          if (type.equals("exceptions")) {
+            button("Investigate staff changes", h.executive::audit);
+            button("Payment evidence", () -> show("evidence"));
+            button("Cashier variances", () -> show("variance"));
+          }
           if (type.equals("exceptions") && h.allowed())
             button("Assign a follow-up", h.executive::actions);
+          if (type.equals("portfolio")) h.reviewTools.ranking(o, code);
           render(o, code, type);
           if (page > 1) button("Previous page", () -> load(type, extra, page - 1));
           boolean next = more(type, o, page);
@@ -364,7 +428,7 @@ final class Insights extends Studio {
 
   String name(JSONObject r) {
     for (String k :
-        "name number action staff cashier day label itemName product category supplier destination period provider date method outlet register event channel title reference kind source hour platform"
+        "name number action staff cashier day label itemName product category supplier destination period provider date method outlet register event channel title reference kind source hour platform room type task"
             .split(" "))
       if (!string(r, k).isEmpty() && !(r.opt(k) instanceof JSONObject))
         return k.equals("outlet") ? outletName(r.optString(k), "") : r.optString(k);
@@ -408,6 +472,11 @@ final class Insights extends Studio {
                 : r.optString("samples") + " comparable days";
       if (r.has("createdAt"))
         detail = format("date", r.opt("createdAt"), currency) + " · " + string(r, "staff");
+      if (r.has("task")) detail = string(r, "task") + " · " + r.optInt("orders") + " orders";
+      if (r.has("room")) detail = "Room " + string(r, "room") + " · " + detail;
+      if (r.has("businessDayId")) detail = string(r, "outlet") + " · " + detail;
+      if (r.has("stockOuts"))
+        detail = string(r, "location") + " · " + r.optInt("stockOuts") + " stockouts";
       if (r.has("match")) detail = r.optString("match");
       if (r.has("varianceMinor"))
         detail += " · Variance " + format("varianceMinor", r.opt("varianceMinor"), currency);
@@ -492,6 +561,15 @@ final class Insights extends Studio {
           () -> {
             h.current.dismiss();
             load("timeline", "&bill=" + enc(id), 1);
+          });
+    if (r.has("businessDayId"))
+      h.button(
+          layout,
+          "Open X / Z closeout",
+          true,
+          () -> {
+            h.current.dismiss();
+            h.reviewTools.close(string(r, "businessDayId"));
           });
     if (r.has("productId"))
       h.button(
@@ -622,8 +700,18 @@ final class Insights extends Studio {
     switch (type) {
       case "people":
         return "shifts";
+      case "scores":
+        return "staff interventions";
+      case "hospitality":
+        return "services breakfast";
+      case "largeBills":
+        return "orders";
+      case "prices":
+        return "changes";
+      case "supply":
+        return "suppliers balancesByLocation";
       case "tax":
-        return "details";
+        return "details unpaidBills";
       case "cash":
         return "businessDays offlineBatchesNGN";
       case "treasury":

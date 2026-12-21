@@ -1522,11 +1522,21 @@ function OwnerFollowups({ outlet }: { outlet: string }) {
   const path = `/api/v1/staff/outlets/${outlet}/owner-actions`;
   const records = useQuery({
     queryKey: ['owner-actions', outlet, currentUser()?.id],
-    queryFn: () => api<{ id: string; title: string; assigned: string }[]>(path),
+    queryFn: () =>
+      api<
+        {
+          id: string;
+          title: string;
+          assigned: string;
+          priority: string;
+          dueAt?: string;
+          overdue: boolean;
+        }[]
+      >(path),
     refetchInterval: 30000,
   });
   const done = useMutation({
-    mutationFn: (data: { id: string; note: string }) =>
+    mutationFn: (data: { id: string; note: string; evidence: string }) =>
       api(path, { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => records.refetch(),
   });
@@ -1542,15 +1552,25 @@ function OwnerFollowups({ outlet }: { outlet: string }) {
             event.preventDefault();
             done.mutate({
               id: item.id,
+              evidence: String(new FormData(event.currentTarget).get('evidence') ?? ''),
               note: String(new FormData(event.currentTarget).get('note')),
             });
           }}
         >
           <p>
-            {item.title} · {new Date(item.assigned).toLocaleString()}
+            <strong>
+              {item.overdue ? 'Overdue · ' : ''}
+              {item.priority}
+            </strong>{' '}
+            · {item.title} · {new Date(item.assigned).toLocaleString()}
+            {item.dueAt && <> · Due {new Date(item.dueAt).toLocaleString()}</>}
           </p>
           <label>
             Resolution <input name="note" minLength={8} maxLength={300} required />
+          </label>{' '}
+          <label>
+            Evidence reference{' '}
+            <input name="evidence" maxLength={160} placeholder="Bill or audit reference" />
           </label>{' '}
           <button className="ops-button" disabled={done.isPending}>
             Complete follow-up

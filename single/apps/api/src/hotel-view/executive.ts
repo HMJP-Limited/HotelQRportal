@@ -24,6 +24,9 @@ export function project(history: Day[], to: string) {
     return {
       day: day.toString(),
       samples: support,
+      observedLowMinor: support < 3 ? null : Math.min(...samples.map((s) => s.value)),
+      observedHighMinor: support < 3 ? null : Math.max(...samples.map((s) => s.value)),
+      historyCoverage: support < 3 ? 'Insufficient' : support < 6 ? 'Limited' : 'Established',
       estimateMinor:
         support < 3
           ? null

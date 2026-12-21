@@ -88,7 +88,14 @@ describe('executive reports', () => {
       '2026-12-20',
     );
     expect(week).toHaveLength(7);
-    expect(week[0]).toEqual({ day: '2026-12-21', samples: 3, estimateMinor: 600 });
+    expect(week[0]).toEqual({
+      day: '2026-12-21',
+      samples: 3,
+      estimateMinor: 600,
+      observedLowMinor: 600,
+      observedHighMinor: 600,
+      historyCoverage: 'Limited',
+    });
   });
   it('limits audit comparisons to approved scalar fields', () => {
     const event = safeChanges({

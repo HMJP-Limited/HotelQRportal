@@ -223,6 +223,20 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
             read: false,
           });
       };
+      const [late] = await tx.$queryRaw<
+        { n: number }[]
+      >`select count(*)::int n from audit_logs a where a."propertyId"=${p} and a.action='owner.followup.assigned' and (a.after->>'dueAt')::timestamptz<now() and (${q.outlet ?? ''}='' or a.after->>'outlet'=${q.outlet ?? ''}) and not exists(select 1 from audit_logs c where c."propertyId"=${p} and c.action='owner.followup.completed' and c."targetId"=a."targetId")`;
+      add('overdue', 'Overdue manager follow-ups', late?.n ?? 0, 'followups', true);
+      if (opts.highBill)
+        add(
+          'highBill',
+          'High-value orders',
+          await tx.order.count({
+            where: { ...order, placedAt: period, totalMinor: { gte: opts.highBill * 100 } },
+          }),
+          'largeBills',
+          true,
+        );
       add('variance', 'Cash shortages', variance, 'shifts', true);
       add('cancel', 'High-value cancellations', flags, 'cancelled', true);
       add('approval', 'Decisions pending', approvals, 'approvals');

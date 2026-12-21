@@ -1,3 +1,4 @@
+import { statementFields } from './statement.js';
 import { DayRulesController } from '../finance/pos-day.js';
 import {
   Body,
@@ -55,6 +56,7 @@ const command = z
       'read',
     ]),
     id: z.string().uuid().optional(),
+    fields: statementFields.optional(),
     key: z.string().uuid().optional(),
     revision: z.number().int().nonnegative().optional(),
     reason: z.string().trim().min(8).max(500).optional(),
@@ -117,7 +119,28 @@ export class ReportCentre {
         outlets,
       };
     }
-    if (kind === 'schedules') return { items: await this.reports.schedules(user, p) };
+    if (kind === 'schedules') {
+      const items = await this.reports.schedules(user, p);
+      const choices = await this.db.auditLog.findMany({
+        where: {
+          propertyId: p,
+          actorId: user.id,
+          action: 'owner.statement.fields',
+          targetId: { in: items.map((i) => i.id) },
+        },
+        distinct: ['targetId'],
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { after: true, targetId: true },
+      });
+      return {
+        items: items.map((i) => ({
+          ...i,
+          fields:
+            (choices.find((c) => c.targetId === i.id)?.after as { fields: string[] } | undefined)
+              ?.fields ?? [],
+        })),
+      };
+    }
     if (kind === 'inbox') {
       const inbox = await this.reports.inbox(user);
       return {
@@ -159,7 +182,7 @@ export class ReportCentre {
   }
   private async execute(user: Viewer, p: string, raw: unknown, verification: boolean) {
     const opts = await this.access(user, p);
-    const { action, id, key, revision, reason, enabled, code, data } = parse(command, raw);
+    const { fields, action, id, key, revision, reason, enabled, code, data } = parse(command, raw);
     if (verification !== ['verify', 'sendCode', 'testEmail', 'verifyChannel'].includes(action))
       throw new BadRequestException();
     if (action === 'readAll') {
@@ -216,12 +239,29 @@ export class ReportCentre {
       return { ok: true };
     }
     if (action === 'schedule') {
-      await this.reports.saveSchedule(
-        user,
-        parse(ReportScheduleSchema, input),
-        id,
-        id ? version() : undefined,
-      );
+      const schedule = parse(ReportScheduleSchema, input);
+      if (
+        fields?.length &&
+        (schedule.pack !== 'management' ||
+          schedule.outletIds.length > 1 ||
+          schedule.recipientIds.length)
+      )
+        throw new BadRequestException(
+          'Choose management, one outlet or the whole hotel, and self delivery.',
+        );
+      const saved = await this.reports.saveSchedule(user, schedule, id, id ? version() : undefined);
+      if (fields)
+        await this.db.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: user.id,
+            propertyId: p,
+            action: 'owner.statement.fields',
+            targetType: 'report_schedule',
+            targetId: saved.id,
+            after: { fields },
+          },
+        });
     } else if (action === 'recipient') {
       await this.reports.saveRecipient(user, p, parse(ReportRecipientSchema, data));
     } else {

@@ -182,15 +182,17 @@ class Studio {
       try {
         return (currency.equals("NGN") ? "₦" : currency + " ")
             + String.format(
-                Locale.US, "%,.2f", new java.math.BigDecimal(v.toString()).movePointLeft(2));
+                Locale.getDefault(),
+                "%,.2f",
+                new java.math.BigDecimal(v.toString()).movePointLeft(2));
       } catch (Exception ignored) {
         return "—";
       }
     }
     if (v instanceof Boolean) return (boolean) v ? "Yes" : "No";
     if (v instanceof Number && k.endsWith("Rate"))
-      return String.format(Locale.US, "%.1f%%", ((Number) v).doubleValue() * 100);
-    if (v instanceof Double) return String.format(Locale.US, "%,.2f", v);
+      return String.format(Locale.getDefault(), "%.1f%%", ((Number) v).doubleValue() * 100);
+    if (v instanceof Double) return String.format(Locale.getDefault(), "%,.2f", v);
     String text = v.toString();
     if (text.matches("[0-9]{4}-.*T.*Z"))
       try {

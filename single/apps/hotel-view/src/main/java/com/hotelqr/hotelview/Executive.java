@@ -45,6 +45,8 @@ final class Executive extends Studio {
     for (String[] pair :
         new String[][] {
           {"shifts", "Cash shortages"},
+          {"largeBills", "High-value orders"},
+          {"followups", "Overdue follow-ups"},
           {"cancelled", "Cancellations"},
           {"approvals", "Approvals"},
           {"delayed", "Delayed orders"},
@@ -222,6 +224,17 @@ final class Executive extends Studio {
                               i -> {
                                 begin("Assign follow-up");
                                 note(names[index] + " · " + people[i]);
+                                String[] priority = {"normal"}, hours = {"24"};
+                                choice(
+                                    "Priority",
+                                    new String[] {"normal", "urgent"},
+                                    priority[0],
+                                    v -> priority[0] = v);
+                                choice(
+                                    "Due in hours",
+                                    new String[] {"1", "4", "8", "12", "24", "48", "72", "168"},
+                                    hours[0],
+                                    v -> hours[0] = v);
                                 EditText task = edit("Action required · 8–300 characters", "");
                                 EditText code =
                                     edit(
@@ -242,6 +255,12 @@ final class Executive extends Studio {
                                           obj(
                                               "outlet",
                                               outlet,
+                                              "priority",
+                                              priority[0],
+                                              "dueAt",
+                                              java.time.Instant.now()
+                                                  .plusSeconds(3600L * Integer.parseInt(hours[0]))
+                                                  .toString(),
                                               "manager",
                                               new ArrayList<>(eligible.keySet()).get(i),
                                               "note",
@@ -264,12 +283,17 @@ final class Executive extends Studio {
             expand(
                 string(t, "title"),
                 string(t, "manager") + " · " + string(t, "outlet"),
-                t.isNull("completed") ? "Open" : "Done",
+                t.isNull("completed")
+                    ? t.optBoolean("overdue") ? "Overdue" : words(string(t, "priority"))
+                    : "Done",
                 p -> {
+                  if (!t.isNull("dueAt")) pair(p, "Due", format("date", t.opt("dueAt"), ""));
                   pair(p, "Assigned", format("date", t.opt("assigned"), ""));
                   if (!t.isNull("completed")) {
                     pair(p, "Completed", format("date", t.opt("completed"), ""));
                     pair(p, "Outcome", string(t, "resolution"));
+                    if (!string(t, "evidence").isEmpty())
+                      pair(p, "Evidence", string(t, "evidence"));
                   }
                 });
           }
@@ -477,7 +501,10 @@ final class Executive extends Studio {
     "unitsSold",
     "productsSold",
     "unsoldProducts",
-    "estimatedWeekMinor"
+    "estimatedWeekMinor",
+    "feesMinor",
+    "bankedMinor",
+    "retainedAfterFeesMinor"
   };
 
   void statement() {

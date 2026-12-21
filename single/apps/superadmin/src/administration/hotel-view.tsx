@@ -15,6 +15,7 @@ const fields = {
   delay: ['Order delay in minutes', 1, 240],
   stock: ['Low stock at or below', 0, 99999],
   cancellation: ['Cancellation value in whole currency units', 0, 100000000],
+  highBill: ['Order alert in whole currency units (0 disables)', 0, 10000000],
   shortage: ['Cash shortage in whole currency units', 0, 100000000],
 } as const;
 type Settings = Record<keyof typeof switches, boolean> & Record<keyof typeof fields, number>;
@@ -43,11 +44,11 @@ export function HotelView({ propertyId }: { propertyId: string }) {
         <div>
           <h3>Hotel View for Android</h3>
           <p>
-            Version 1.5.0 · Android 11 or newer. Sign in with your owner account and authenticator,
+            Version 1.6.0 · Android 11 or newer. Sign in with your owner account and authenticator,
             then enable biometric sign-in in your profile.
           </p>
         </div>
-        <a className="sw-installer" href="/downloads/Hotel-View-1.5.0.apk" download>
+        <a className="sw-installer" href="/downloads/Hotel-View-1.6.0.apk" download>
           Download APK
         </a>
       </div>
