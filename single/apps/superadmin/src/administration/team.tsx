@@ -62,6 +62,7 @@ interface StaffRecord {
   ssoIssuer: string | null;
   status: string;
   invitedAt: string | null;
+  revokedInvitationAt?: string | null;
   pendingInvitationExpiresAt?: string | null;
   activatedAt: string | null;
   suspendedAt: string | null;
@@ -72,6 +73,16 @@ interface StaffRecord {
   property: { id: string; name: string } | null;
   roleAssignments: RoleAssignment[];
   _count: { passkeys: number; badges: number };
+}
+
+function invitationAction(person: StaffRecord) {
+  if (!person.invitedAt || !person.propertyId || person.status !== 'invited' || person.activatedAt)
+    return null;
+  if (person.revokedInvitationAt) return 'reissue';
+  return person.pendingInvitationExpiresAt &&
+    Date.parse(person.pendingInvitationExpiresAt) > Date.now()
+    ? 'resend'
+    : null;
 }
 
 interface DirectoryResponse {
@@ -235,7 +246,8 @@ export function TeamPage({
   // Review links only open a dialog. Never send on navigation or follow a later invitation.
   useEffect(() => {
     const url = new URL(window.location.href);
-    const id = url.searchParams.get('resend');
+    const action = url.searchParams.has('reissue') ? 'reissue' : 'resend';
+    const id = url.searchParams.get(action);
     if (
       !id ||
       !canGrantGroup ||
@@ -250,20 +262,20 @@ export function TeamPage({
       return;
     }
     const issued = url.searchParams.get('issued');
-    url.searchParams.delete('resend');
+    url.searchParams.delete(action);
     url.searchParams.delete('issued');
     window.history.replaceState(window.history.state, '', url);
     if (
-      person?.status === 'invited' &&
-      person.invitedAt &&
+      person?.invitedAt &&
       String(Date.parse(person.invitedAt)) === issued &&
-      person.pendingInvitationExpiresAt &&
-      Date.parse(person.pendingInvitationExpiresAt) > Date.now()
+      invitationAction(person) === action
     ) {
       setSelectedId(person.id);
       setResend(person);
     } else {
-      setError('This invitation is no longer current. Check the staff record before resending.');
+      setError(
+        'This invitation is no longer current. Check the staff record before sending a new link.',
+      );
     }
   }, [canGrantGroup, propertyId, directory, directoryItems]);
   const selected = directoryItems.find((item) => item.id === selectedId) ?? null;
@@ -309,7 +321,10 @@ export function TeamPage({
 
   async function resendInvitation(person: StaffRecord) {
     const result = await api<{ delivery: string; expiresAt: string }>(
-      '/api/v1/admin/staff/' + person.id + '/invitations/resend',
+      '/api/v1/admin/staff/' +
+        person.id +
+        '/invitations/' +
+        (person.revokedInvitationAt ? 'reissue' : 'resend'),
       {
         method: 'POST',
         body: JSON.stringify({
@@ -845,31 +860,37 @@ export function TeamPage({
                   </span>
                 </div>
               </header>
-              {canGrantGroup &&
-                selected.status === 'invited' &&
-                selected.invitedAt &&
-                selected.propertyId &&
-                selected.pendingInvitationExpiresAt &&
-                Date.parse(selected.pendingInvitationExpiresAt) > Date.now() && (
-                  <div className="team-pending-invitation">
-                    <div>
-                      <strong>Awaiting activation</strong>
-                      <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
-                    </div>
-                    <button
-                      type="button"
-                      className="team-primary"
-                      disabled={mutation.isPending}
-                      onClick={() => {
-                        setError('');
-                        setNotice('');
-                        setResend(selected);
-                      }}
-                    >
-                      Resend invitation
-                    </button>
+              {canGrantGroup && invitationAction(selected) && (
+                <div className="team-pending-invitation">
+                  <div>
+                    {selected.revokedInvitationAt ? (
+                      <>
+                        <strong>Invitation revoked</strong>
+                        <div>Revoked {formatDate(selected.revokedInvitationAt)}</div>
+                      </>
+                    ) : (
+                      <>
+                        <strong>Awaiting activation</strong>
+                        {selected.pendingInvitationExpiresAt && (
+                          <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
+                        )}
+                      </>
+                    )}
                   </div>
-                )}
+                  <button
+                    type="button"
+                    className="team-primary"
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      setError('');
+                      setNotice('');
+                      setResend(selected);
+                    }}
+                  >
+                    {selected.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
+                  </button>
+                </div>
+              )}
               <div className="team-security-facts">
                 <span>
                   <strong>{selected._count.passkeys}</strong> passkeys
@@ -1449,7 +1470,7 @@ export function TeamPage({
       </div>
       {resend && (
         <AdminDialog
-          title="Resend invitation"
+          title={resend.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
           busy={mutation.isPending}
           close={() => setResend(null)}
         >
@@ -1459,8 +1480,10 @@ export function TeamPage({
               <strong style={{ overflowWrap: 'anywhere' }}>{resend.email}</strong>?
             </p>
             <p>
-              The previous link will stop working. The staff profile, roles and outlet access will
-              stay the same.
+              {resend.revokedInvitationAt
+                ? 'The revoked link stays invalid.'
+                : 'The previous link will stop working.'}{' '}
+              The staff profile, roles and outlet access will stay the same.
             </p>
             <AccessNotice error={error} />
             <div className="access-dialog-actions">

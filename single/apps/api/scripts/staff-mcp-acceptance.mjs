@@ -1065,6 +1065,101 @@ try {
   console.log(
     'PASS invitation resend, owner MFA, replay, pending-only, stale requests and unchanged access.',
   );
+  // Correcting a recipient revokes the previous link. Keep the same staff record and access.
+  const reissueTool = 'prepare_staff_invitation_reissue';
+  const reissueUrl = resendUrl.replace('/resend', '/reissue');
+  const revokeCurrent = async () => {
+    const revoked = await db.staffCredentialToken.updateMany({
+      where: { userId: prior.id, purpose: 'invite', revokedAt: null, consumedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    assert.equal(revoked.count, 1);
+  };
+  await denied(ownerGrant, reissueTool, { staffId: prior.id, idempotencyKey: uuid() });
+  const oldBody = { ...unassignedBody, invitedAt: unchanged.invitedAt.toISOString() };
+  assert.equal((await call('POST', reissueUrl, signedInOwner, oldBody)).statusCode, 409);
+  await revokeCurrent();
+  const correctedEmail = uuid() + '@example.invalid';
+  await db.user.update({ where: { id: prior.id }, data: { email: correctedEmail } });
+  ReportMail.prototype.send = async (_channel, to, subject, body) => {
+    assert.equal(to, correctedEmail);
+    assert.ok(body.includes('/activate#token='));
+    sent++;
+    return 'corrected-fixture';
+  };
+  const correctedStatus = () => tool(ownerGrant, 'get_staff_invitation', { staffId: prior.id });
+  const revokedInvite = await correctedStatus();
+  assert.equal(revokedInvite.status, 'revoked');
+  assert.equal(revokedInvite.emailDelivery.evidence, 'previous_address');
+  const reissueReviewLink = async () =>
+    (await tool(ownerGrant, 'get_my_scope')).invitations.sample.items.find(
+      (i) => i.staffId === prior.id,
+    ).reissueReviewUrl;
+  const url = new URL(await reissueReviewLink());
+  assert.equal(url.searchParams.get('reissue'), prior.id);
+  assert.equal(url.searchParams.get('issued'), String(unchanged.invitedAt.getTime()));
+  const correctedBody = { ...oldBody, email: correctedEmail };
+  const reissueInput = { email: correctedEmail, idempotencyKey: uuid() };
+  for (const token of [limitedOwner, tokens.waiter, tokens.group_admin])
+    await denied(token, reissueTool, reissueInput);
+  await denied(ownerGrant, resendTool, reissueInput);
+  await denied(ownerGrant, reissueTool, { email: directEmail, idempotencyKey: uuid() });
+  await denied(ownerGrant, reissueTool, { staffId: invited.id, idempotencyKey: uuid() });
+  await denied(ownerGrant, reissueTool, { ...reissueInput, role: 'cashier' });
+  assert.equal((await call('POST', resendUrl, signedInOwner, correctedBody)).statusCode, 409);
+  assert.equal((await call('POST', reissueUrl, signedInOwner, oldBody)).statusCode, 409);
+  assert.equal(
+    (await call('POST', reissueUrl, waiterSession.headers, correctedBody)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call('POST', reissueUrl, signedInOwner, { ...correctedBody, propertyId: foreign.id }))
+      .statusCode,
+    403,
+  );
+  const reissue = await tool(ownerGrant, reissueTool, reissueInput);
+  assert.equal(reissue.preview.operation, 'reissue');
+  assert.match(reissue.preview.outlet, /Unassigned/);
+  assert.match(reissue.preview.role, /intended/);
+  const reissueReview = base + '/invitations/' + reissue.commandId;
+  assert.equal(
+    (await call('POST', reissueReview, signedInOwner, { approve: true })).statusCode,
+    403,
+  );
+  assert.equal(sent, 5);
+  for (let i = 0; i < 2; i++) {
+    const receipt = success(await call('POST', reissueReview, ownerHeaders, { approve: true }));
+    assert.deepEqual(receipt.result, { emailDelivery: 'email_accepted' });
+    assert.ok(!/activationUrl|hqs_invite_|tokenHash/.test(JSON.stringify(receipt)));
+  }
+  assert.equal(sent, 6);
+  assert.equal((await correctedStatus()).emailDelivery.evidence, 'linked');
+  assert.equal((await correctedStatus()).status, 'awaiting_activation');
+  assert.deepEqual((await getDirect()).roleAssignments, []);
+  assert.equal((await call('POST', reissueUrl, signedInOwner, correctedBody)).statusCode, 409);
+  await revokeCurrent();
+  const nextBody = { ...correctedBody, invitedAt: (await getDirect()).invitedAt.toISOString() };
+  const concurrent = await Promise.all(
+    [1, 2].map(() => call('POST', reissueUrl, signedInOwner, nextBody)),
+  );
+  assert.deepEqual(concurrent.map((r) => r.statusCode).sort(), [201, 409]);
+  assert.equal(sent, 7);
+  const afterReissue = await getDirect();
+  assert.deepEqual(afterReissue.roleAssignments, []);
+  assert.equal(afterReissue.email, correctedEmail);
+  const credentials = await db.staffCredentialToken.findMany({
+    where: { userId: prior.id, purpose: 'invite' },
+    orderBy: { createdAt: 'desc' },
+  });
+  assert.equal(credentials[0].revokedAt, null);
+  assert.ok(credentials.slice(1).every((t) => t.revokedAt));
+  assert.equal(
+    await db.auditLog.count({ where: { action: 'staff.invitation.reissued', targetId: prior.id } }),
+    2,
+  );
+  console.log(
+    'PASS invitation reissue, corrected recipient, owner approval, concurrency and unchanged access.',
+  );
   ReportMail.prototype.send = originalMail;
   console.log(
     'Direct owner invitation accepted with sign-in MFA alone, with property and email verified.',

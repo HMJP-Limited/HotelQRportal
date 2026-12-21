@@ -108,6 +108,24 @@ Settings before retrying. Provider acceptance alone does not confirm inbox deliv
 The audit log records `staff.invitation.resent` and the notification ledger tracks the new email.
 No activation link is returned by resend or stored in an MCP receipt.
 
+### Reissue a revoked invitation
+
+For an invited staff member whose latest unused link was revoked, open **Staff Management**,
+select the person and choose **Reissue invitation**. Check the current email address and
+choose **Send new link**. The previous link stays revoked. The account, intended role and
+outlet assignments stay the same, including an unassigned outlet.
+
+Owners with property-wide access to the MCP staff invitations group can prepare the same
+action with `prepare_staff_invitation_reissue`. Supply either the current email or staff ID
+and a fresh idempotency key. Review the proposal in QR Admin and approve with MFA within
+five minutes. The `reissueReviewUrl` in the `get_my_scope` invitation sample also opens
+the direct owner dialog. Opening either link does not send mail.
+
+The server checks the recipient and invitation version before issuing a new link.
+An activated account or an outstanding invitation blocks reissue. Check the
+`staff.invitation.reissued` audit event and the new email delivery record. Delivery
+evidence marked `previous_address` applies only to the prior recipient.
+
 Set the exact public staff origin used in generated URLs:
 
 ```dotenv

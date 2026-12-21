@@ -167,6 +167,10 @@ export class StaffManagementService {
     );
     return {
       items: items.map(({ staffPhoneEnc, credentialTokens: [latest], ...record }) => ({
+        revokedInvitationAt:
+          record.status === 'invited' && !record.activatedAt && latest && !latest.consumedAt
+            ? latest.revokedAt
+            : null,
         pendingInvitationExpiresAt:
           record.status === 'invited' &&
           !record.activatedAt &&
@@ -326,13 +330,14 @@ export class StaffManagementService {
     };
   }
 
-  async resendInvitation(
+  async replaceInvitation(
+    operation: 'resend' | 'reissue',
     actor: StaffUserData,
     userId: string,
     expected: { propertyId: string; invitedAt: string; email: string },
   ) {
     if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId))
-      throw new ForbiddenException('Only a hotel owner can resend invitations.');
+      throw new ForbiddenException('Only a hotel owner can replace invitations.');
     const { propertyId } = expected;
     await this.assertPropertyScope(actor, propertyId);
     const target = await this.assertCanAdministerUser(actor, userId);
@@ -347,14 +352,14 @@ export class StaffManagementService {
       select: { enabled: true, testedAt: true, testedRevision: true, revision: true },
     });
     if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision)
-      throw new ConflictException('Verify the hotel email channel before resending.');
+      throw new ConflictException('Verify the hotel email channel before sending.');
     const { policy } = await readStaffTimeouts(this.prisma, propertyId);
     const credential = await this.prisma.$transaction(async (tx) => {
       // Claim exactly the version reviewed. Never rebuild the profile or access grants.
       const now = new Date();
       const stale = () =>
         new ConflictException(
-          'This invitation changed or is no longer pending. Refresh Staff Management.',
+          'This invitation changed or is no longer eligible. Refresh Staff Management.',
         );
       const claimed = await tx.user.updateMany({
         where: {
@@ -371,21 +376,32 @@ export class StaffManagementService {
       const current = await tx.staffCredentialToken.findFirst({
         where: { userId, purpose: 'invite' },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true },
+        select: { id: true, consumedAt: true, revokedAt: true },
       });
-      if (!current) throw stale();
-      const replaced = await tx.staffCredentialToken.updateMany({
-        where: { id: current.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
-        data: { revokedAt: now },
-      });
-      if (!replaced.count) throw stale();
+      if (!current || current.consumedAt) throw stale();
+      if (operation === 'reissue') {
+        // A revoked link stays revoked. Only the latest invitation can be replaced.
+        if (
+          !current.revokedAt ||
+          (await tx.staffCredentialToken.count({
+            where: { userId, purpose: 'invite', consumedAt: null, revokedAt: null },
+          }))
+        )
+          throw stale();
+      } else {
+        const replaced = await tx.staffCredentialToken.updateMany({
+          where: { id: current.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+          data: { revokedAt: now },
+        });
+        if (!replaced.count) throw stale();
+      }
       const link = await this.storeCredential(tx, userId, 'invite', policy.inviteHours, actor.id);
       await tx.auditLog.create({
         data: {
           actorId: actor.id,
           actorType: 'staff',
           propertyId,
-          action: 'staff.invitation.resent',
+          action: operation === 'reissue' ? 'staff.invitation.reissued' : 'staff.invitation.resent',
           targetType: 'user',
           targetId: userId,
           after: { expiresAt: link.expiresAt.toISOString() },

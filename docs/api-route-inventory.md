@@ -64,6 +64,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/admin/properties/:propertyId/staff-invitation-queue` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/invitations` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/:id/invitations/resend` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `POST` | `/api/v1/admin/staff/:id/invitations/reissue` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PATCH` | `/api/v1/admin/staff/:id/profile` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PATCH` | `/api/v1/admin/staff/:id/status` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/:id/password-reset` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |

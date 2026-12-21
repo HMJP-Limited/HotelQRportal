@@ -121,6 +121,13 @@ import { ModernAuthService } from '../auth/modern-auth.service.js';
 import { StaffManagementService } from '../auth/staff-management.service.js';
 import { AuthService } from '../auth/auth.service.js';
 
+const replaceInvitationSchema = z
+  .object({
+    propertyId: z.uuid(),
+    invitedAt: z.iso.datetime(),
+    email: z.email(),
+  })
+  .strict();
 const roleValues = AssignRoleSchema.pick({ role: true })
   .extend({ outletId: z.string().uuid().nullable() })
   .strict();
@@ -683,21 +690,24 @@ export class AdminController {
     @CurrentUser() user: StaffUserData,
     @Param('id', ParseUUIDPipe) id: string,
     @Headers('x-step-up-token') stepUpToken: string | undefined,
-    @Body(
-      new ZodValidationPipe(
-        z
-          .object({
-            propertyId: z.uuid(),
-            invitedAt: z.iso.datetime(),
-            email: z.email(),
-          })
-          .strict(),
-      ),
-    )
-    body: { propertyId: string; invitedAt: string; email: string },
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
   ) {
     if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
-    return this.staffManagement.resendInvitation(user, id, body);
+    return this.staffManagement.replaceInvitation('resend', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/reissue')
+  @Roles('group_admin')
+  reissueStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('reissue', user, id, body);
   }
 
   @Patch('staff/:id/profile')

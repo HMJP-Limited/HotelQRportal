@@ -17,7 +17,7 @@ A guest scans a room, table or outlet QR, browses a contextual menu, orders and 
 
 Customer ordering now has [ten configurable designs](docs/guest-ordering-designs.md), with item photos across the ordering flow and hotel/outlet settings in the admin portals.
 
-Hotel owners can [resend pending staff invitations](docs-single/17-staff-management.md#resend-a-pending-invitation) from QR Admin or prepare a resend through MCP without changing staff access.
+Hotel owners can [resend pending staff invitations](docs-single/17-staff-management.md#resend-a-pending-invitation) or [reissue revoked invitations](docs-single/17-staff-management.md#reissue-a-revoked-invitation) in QR Admin or through MCP without changing staff access.
 
 ## How it works
 

@@ -4,7 +4,7 @@ import { ownerApi } from '../api.js';
 import { AccessNotice, AccessState, useAccessMutation } from './access-ui.js';
 
 type Preview = {
-  operation?: 'resend';
+  operation?: 'resend' | 'reissue';
   name: string;
   email: string;
   role: string;
@@ -48,6 +48,7 @@ export function McpInvitations({ base }: { base: string }) {
     },
   );
   const review = detail.data;
+  const reissue = review?.preview.operation === 'reissue';
   const resend = review?.preview.operation === 'resend';
   return (
     <section className="staff-panel ops-plan" aria-labelledby="invitation-approval-title">
@@ -68,9 +69,16 @@ export function McpInvitations({ base }: { base: string }) {
             review && (
               <>
                 <h3>
-                  {resend ? 'Resend invitation to ' : 'Invite '}
+                  {reissue
+                    ? 'Reissue invitation to '
+                    : resend
+                      ? 'Resend invitation to '
+                      : 'Invite '}
                   {review.preview.name}
                 </h3>
+                {reissue && (
+                  <p>The revoked link stays invalid. Roles and outlet settings stay the same.</p>
+                )}
                 {resend && (
                   <p>
                     Resending replaces the previous link and keeps all roles and outlet settings
@@ -100,9 +108,11 @@ export function McpInvitations({ base }: { base: string }) {
                     </p>
                     <div className="access-actions">
                       <button disabled={decide.isPending} onClick={() => void decide.run(true)}>
-                        {resend
-                          ? 'Approve with MFA and resend invitation'
-                          : 'Approve with MFA and send invitation'}
+                        {reissue
+                          ? 'Approve with MFA and reissue invitation'
+                          : resend
+                            ? 'Approve with MFA and resend invitation'
+                            : 'Approve with MFA and send invitation'}
                       </button>
                       <button disabled={decide.isPending} onClick={() => void decide.run(false)}>
                         Decline invitation
@@ -112,7 +122,11 @@ export function McpInvitations({ base }: { base: string }) {
                 ) : (
                   <p role="status">
                     {review.status === 'completed'
-                      ? (resend ? 'Invitation link replaced. ' : 'Invitation created. ') +
+                      ? (reissue
+                          ? 'Invitation reissued. '
+                          : resend
+                            ? 'Invitation link replaced. '
+                            : 'Invitation created. ') +
                         (deliveryText[review.result?.emailDelivery ?? ''] ??
                           'Check delivery history in Notification Settings.')
                       : 'Request status · ' +
@@ -145,7 +159,11 @@ export function McpInvitations({ base }: { base: string }) {
         list.data.map((row) => (
           <div className="ops-plan__row" key={row.id}>
             <strong>
-              {row.preview.operation === 'resend' ? 'Resend · ' : ''}
+              {row.preview.operation === 'reissue'
+                ? 'Reissue · '
+                : row.preview.operation === 'resend'
+                  ? 'Resend · '
+                  : ''}
               {row.preview.name}
             </strong>
             <span>

@@ -5,7 +5,11 @@ import { z } from 'zod';
 import { maskNotificationRecipient } from '../notification/notification-ledger.service.js';
 import type { ToolContext } from './tools.js';
 
-export const invitationTools = ['prepare_staff_invitation', 'prepare_staff_invitation_resend'];
+export const invitationTools = [
+  'prepare_staff_invitation',
+  'prepare_staff_invitation_resend',
+  'prepare_staff_invitation_reissue',
+];
 export const approvalPage = z
   .object({
     after: z.uuid().optional(),
@@ -101,6 +105,9 @@ export function mailEvidence(
   const since = token.createdAt.getTime();
   const addressHash = hash(email);
   const label = maskNotificationRecipient(email);
+  // An email correction can leave a linked delivery for the old recipient.
+  if (exact?.recipientAddressHash && exact.recipientAddressHash !== addressHash)
+    return { status: 'unknown', evidence: 'previous_address', updatedAt: null };
   const legacy = rows.filter(
     (r) =>
       !r.dedupKey.startsWith('system:staff.invitation:') &&
@@ -292,10 +299,10 @@ export async function invitations(
         ? 'activated'
         : !t
           ? 'unknown'
-          : t.revokedAt
-            ? 'revoked'
-            : t.consumedAt
-              ? 'consumed'
+          : t.consumedAt
+            ? 'consumed'
+            : t.revokedAt
+              ? 'revoked'
               : t.expiresAt <= now
                 ? 'expired'
                 : u.status === 'invited'
@@ -325,13 +332,16 @@ export async function invitationSummary(c: ToolContext) {
   const summary = (page: typeof pending) => ({
     total: page.total,
     items: page.items.map(
-      ({ staffId, status, emailDelivery, expiresAt, activatedAt, invitedAt }) => ({
-        ...(status === 'awaiting_activation' && invitedAt && process.env.SUPERADMIN_PUBLIC_ORIGIN
+      ({ staffId, accountStatus, status, emailDelivery, expiresAt, activatedAt, invitedAt }) => ({
+        ...(accountStatus === 'invited' &&
+        (status === 'awaiting_activation' || status === 'revoked') &&
+        invitedAt &&
+        process.env.SUPERADMIN_PUBLIC_ORIGIN
           ? {
-              resendReviewUrl: new URL(
+              [status === 'revoked' ? 'reissueReviewUrl' : 'resendReviewUrl']: new URL(
                 '/access/staff?property=' +
                   c.property +
-                  '&resend=' +
+                  (status === 'revoked' ? '&reissue=' : '&resend=') +
                   staffId +
                   '&issued=' +
                   invitedAt.getTime(),

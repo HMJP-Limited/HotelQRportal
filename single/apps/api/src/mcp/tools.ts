@@ -378,81 +378,94 @@ write(
   },
   true,
 );
-write(
-  'prepare_staff_invitation_resend',
-  'staff_invitations',
-  ['group_admin'],
-  'Prepare a fresh link for a pending staff invitation by exact email or staff ID. QR Admin owner approval with MFA replaces the current link. All roles and outlet settings are preserved.',
-  z
-    .object({ staffId: id.optional(), email: z.email().toLowerCase().optional() })
-    .strict()
-    .refine(
-      (input) => Boolean(input.email) !== Boolean(input.staffId),
-      'Specify exactly one email or staff ID.',
-    ),
-  async (c, input) => {
-    const user = await c.db.user.findFirst({
-      where: {
-        propertyId: c.property,
-        id: input.staffId,
-        email: input.email,
-        status: 'invited',
-        activatedAt: null,
-      },
-      select: { id: true, email: true, property: { select: { name: true } } },
-    });
-    if (!user) throw new NotFoundException('No pending invitation for this property.');
-    const [invite] = (await invitations(c, { status: 'pending', limit: 1 }, user.id)).items;
-    if (invite?.status !== 'awaiting_activation' || !invite.invitedAt)
-      throw new BadRequestException('This invitation is no longer pending.');
-    const invitedAt = invite.invitedAt.toISOString();
-    const assignments = invite.assignments.map((a) => ({
-      role: STAFF_ACCESS_GROUPS.find((g) => g.role === a.role)?.name ?? a.role,
-      outlet:
-        typeof a.outlet === 'string'
-          ? a.outlet
-          : ((a.outlet as Record<string, string>).en ?? a.outletId),
-    }));
-    const intended = assignments.length
-      ? null
-      : await c.db.auditLog.findFirst({
-          where: {
-            propertyId: c.property,
-            action: 'staff.invitation.issued',
-            targetType: 'user',
-            targetId: user.id,
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          select: { after: true },
-        });
-    const proposal = z
-      .object({ role: z.string(), outletId: z.literal('unassigned') })
-      .safeParse(intended?.after);
-    const intendedRole = proposal.success
-      ? STAFF_ACCESS_GROUPS.find((g) => g.role === proposal.data.role)?.name
-      : null;
-    return {
-      method: 'POST',
-      path: 'admin/staff/' + user.id + '/invitations/resend',
-      body: { propertyId: c.property, invitedAt, email: user.email },
-      preview: {
-        operation: 'resend',
-        staffId: user.id,
-        invitedAt,
-        name: invite.name,
-        email: user.email,
-        property: user.property?.name,
-        role:
-          assignments.map((a) => a.role).join(', ') ||
-          (intendedRole ? intendedRole + ' (intended)' : 'Unassigned'),
+for (const operation of ['resend', 'reissue'] as const) {
+  const reissue = operation === 'reissue';
+  write(
+    'prepare_staff_invitation_' + operation,
+    'staff_invitations',
+    ['group_admin'],
+    reissue
+      ? 'Prepare a new invitation for an unactivated staff account whose last invitation was revoked. Specify its current email or staff ID. QR Admin owner approval with MFA sends to the current address without changing roles or outlets.'
+      : 'Prepare a fresh link for a pending staff invitation by exact email or staff ID. QR Admin owner approval with MFA replaces the current link. All roles and outlet settings are preserved.',
+    z
+      .object({ staffId: id.optional(), email: z.email().toLowerCase().optional() })
+      .strict()
+      .refine(
+        (input) => Boolean(input.email) !== Boolean(input.staffId),
+        'Specify exactly one email or staff ID.',
+      ),
+    async (c, input) => {
+      const unavailable = () =>
+        new BadRequestException(
+          reissue
+            ? 'No eligible revoked invitation for this property.'
+            : 'No pending invitation for this property.',
+        );
+      const user = await c.db.user.findFirst({
+        where: {
+          propertyId: c.property,
+          id: input.staffId,
+          email: input.email,
+          status: 'invited',
+          activatedAt: null,
+        },
+        select: { id: true, email: true, property: { select: { name: true } } },
+      });
+      if (!user) throw unavailable();
+      const [invite] = (
+        await invitations(c, { status: reissue ? 'revoked' : 'pending', limit: 1 }, user.id)
+      ).items;
+      if (invite?.status !== (reissue ? 'revoked' : 'awaiting_activation') || !invite.invitedAt)
+        throw unavailable();
+      const invitedAt = invite.invitedAt.toISOString();
+      const assignments = invite.assignments.map((a) => ({
+        role: STAFF_ACCESS_GROUPS.find((g) => g.role === a.role)?.name ?? a.role,
         outlet:
-          assignments.map((a) => a.outlet).join(', ') || 'Unassigned · no access until assigned',
-        assignments: invite.assignments,
-      },
-    };
-  },
-  true,
-);
+          typeof a.outlet === 'string'
+            ? a.outlet
+            : ((a.outlet as Record<string, string>).en ?? a.outletId),
+      }));
+      const intended = assignments.length
+        ? null
+        : await c.db.auditLog.findFirst({
+            where: {
+              propertyId: c.property,
+              action: 'staff.invitation.issued',
+              targetType: 'user',
+              targetId: user.id,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { after: true },
+          });
+      const proposal = z
+        .object({ role: z.string(), outletId: z.literal('unassigned') })
+        .safeParse(intended?.after);
+      const intendedRole = proposal.success
+        ? STAFF_ACCESS_GROUPS.find((g) => g.role === proposal.data.role)?.name
+        : null;
+      return {
+        method: 'POST',
+        path: 'admin/staff/' + user.id + '/invitations/' + operation,
+        body: { propertyId: c.property, invitedAt, email: user.email },
+        preview: {
+          operation,
+          staffId: user.id,
+          invitedAt,
+          name: invite.name,
+          email: user.email,
+          property: user.property?.name,
+          role:
+            assignments.map((a) => a.role).join(', ') ||
+            (intendedRole ? intendedRole + ' (intended)' : 'Unassigned'),
+          outlet:
+            assignments.map((a) => a.outlet).join(', ') || 'Unassigned · no access until assigned',
+          assignments: invite.assignments,
+        },
+      };
+    },
+    true,
+  );
+}
 read(
   'list_pending_invitation_approvals',
   'staff_invitations',
