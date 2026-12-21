@@ -23,7 +23,7 @@ internal sealed class Plan {
         return steps.ToArray();
     }
     public static bool CanInstallOver(string version) {
-        return version=="" || System.Text.RegularExpressions.Regex.IsMatch(version,@"\A1\.0\.0-rc\.(?:[1-9]|1\d|2[0-9]|30|31|32|33|34|35|36|37|38|39|40)(?:-legacy)?\z");
+        return version=="" || System.Text.RegularExpressions.Regex.IsMatch(version,@"\A1\.0\.0-rc\.(?:[1-9]|1\d|2[0-9]|30|31|32|33|34|35|36|37|38|39|40|41)(?:-legacy)?\z");
     }
     public static bool NeedsRestart(int code, bool ready, bool requireBoot) {
         if (code == 3010 || code == 0x00240005) return true;

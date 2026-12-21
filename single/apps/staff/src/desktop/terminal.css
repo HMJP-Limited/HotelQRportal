@@ -571,3 +571,46 @@ html[data-pos] .pos-check-panel .dining-check-print > div {
     flex: 1;
   }
 }
+
+/* Give payment rows priority when the Windows taskbar reduces usable height. */
+@media screen and (min-width: 840px) and (min-height: 610px) and (max-height: 780px) {
+  html[data-pos] .staff-shell--fixed .assisted-cashier-workspace .cashier-manual > header {
+    display: none;
+  }
+  html[data-pos] .staff-shell--fixed .assisted-cashier-workspace .cashier-manual {
+    padding: 8px;
+    gap: 6px;
+  }
+  html[data-pos] .staff-shell--fixed .cashier-manual .pos-payment-filter label {
+    font-size: 0;
+    gap: 0;
+  }
+  html[data-pos] .staff-shell--fixed .cashier-manual .pos-payment-filter input {
+    font-size: 14px;
+  }
+  html[data-pos] .staff-shell--fixed .assisted-cashier-workspace .cashier-reprint {
+    padding: 8px;
+  }
+  html[data-pos] .staff-shell--fixed .assisted-cashier-workspace .cashier-till > header {
+    min-height: 26px;
+    margin: 0;
+  }
+  html[data-pos]
+    .staff-shell--fixed
+    .assisted-cashier-workspace
+    .cashier-till
+    > header
+    .assisted-symbol {
+    display: none;
+  }
+  html[data-pos]
+    .staff-shell--fixed
+    .assisted-cashier-workspace
+    .cashier-till
+    .pos-cash-actions
+    button {
+    min-height: 36px;
+    padding: 4px 7px;
+    font-size: 12px;
+  }
+}
