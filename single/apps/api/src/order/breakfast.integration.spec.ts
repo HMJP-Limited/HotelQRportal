@@ -12,6 +12,13 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     roomId = randomUUID(),
     other = randomUUID(),
     outletId = randomUUID();
+  const helper = {
+    id: randomUUID(),
+    name: 'Breakfast assistant',
+    email: randomUUID() + '@example.invalid',
+    propertyId: p,
+    roles: [{ role: 'accountant', propertyId: p }],
+  };
   const actor = {
     id: randomUUID(),
     name: 'QA',
@@ -55,6 +62,8 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await act(action(2, 'request', { slots: [0, 1], mode: 'delivery', meal: 'Omelette' }));
     await act(action(3, 'ready', { slots: [0, 1] }));
     const serving = action(4, 'serve', { slots: [0, 1], method: 'manual_pos' });
+    await expect(act({ ...serving, quantity: 3 })).rejects.toThrow(/number of guests/);
+    expect(() => breakfastInput.parse({ ...serving, quantity: 0 })).toThrow();
     const responses = await Promise.all([act(serving), act(serving)]);
     expect(responses[0].orderId).toBeTruthy();
     expect(responses[0]).toEqual(responses[1]);
@@ -108,11 +117,55 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(later.bills.reduce((sum, b) => sum + b.total, 0)).toBe(200000);
     expect(later.bills.reduce((sum, b) => sum + b.due, 0)).toBe(100000);
     expect((await c.list(p, actor, '2000-01-01')).rooms.every((r) => r.people === null)).toBe(true);
+    await db.user.create({
+      data: {
+        id: helper.id,
+        email: helper.email,
+        name: helper.name,
+        propertyId: p,
+        passwordHash: 'disabled',
+        roleAssignments: { create: { propertyId: p, role: 'accountant', scope: 'hotel' } },
+      },
+    });
+    expect(await c.available(p, helper)).toEqual({ view: false });
+    await expect(c.list(p, helper)).rejects.toThrow(/access/);
+    await db.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${p},${helper.id},'{"prepare":true}',1,${actor.id})`;
+    const access = await c.list(p, helper);
+    expect(access.rights).toMatchObject({
+      view: true,
+      prepare: true,
+      approve: false,
+      payment: false,
+      occupancy: false,
+    });
+    expect(access.bills).toEqual([]);
+    await expect(c.list(p, helper, '2000-01-01')).rejects.toThrow(/reports/);
+    await expect(c.change(p, helper, action(9, 'vacant'))).rejects.toThrow(/Forbidden/);
+    const unpaid = later.bills.find((b) => b.due)!;
+    const payment = {
+      expectedMethod: 'manual_transfer' as const,
+      amountMinor: 100000,
+      reference: randomUUID(),
+    };
+    await expect(till.confirmBreakfast(outletId, unpaid.id, helper, payment)).rejects.toThrow(
+      /payment access/,
+    );
+    await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"payment":true}' WHERE "userId"=${helper.id}`;
+    await till.confirmBreakfast(outletId, unpaid.id, helper, payment);
+    expect((await board()).bills.every((b) => !b.due)).toBe(true);
+    await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"payment":true,"view":false}' WHERE "userId"=${helper.id}`;
+    await expect(c.list(p, helper)).rejects.toThrow(/access/);
+    await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
+    expect(
+      await db.$queryRaw`SELECT 1 FROM breakfast_permissions WHERE "userId"=${helper.id}`,
+    ).toEqual([]);
     await expect(act(action(9, 'vacant', { reason: 'Turnover' }))).rejects.toThrow(/existing/);
     await expect(act(action(9, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
       /served/,
     );
   } finally {
+    await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
+    await db.user.deleteMany({ where: { id: helper.id } });
     await db.$executeRaw`DELETE FROM breakfast_register WHERE "propertyId"=${p}`;
     const order = { order: { propertyId: p } };
     await db.payment.deleteMany({ where: order });

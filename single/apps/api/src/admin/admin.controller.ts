@@ -1,3 +1,4 @@
+import { permissionEdit } from '../order/breakfast-access.js';
 import {
   Body,
   Controller,
@@ -576,6 +577,28 @@ export class AdminController {
   ) {
     this.requireStepUp(stepUpToken, user.id);
     return this.userService.create(body, user);
+  }
+
+  @Get('users/:id/breakfast-permissions/:propertyId')
+  @Roles('group_admin')
+  breakfastAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    return this.userService.breakfastPermissions(id, propertyId, actor);
+  }
+  @Put('users/:id/breakfast-permissions/:propertyId')
+  @Roles('group_admin')
+  updateBreakfastAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(permissionEdit)) body: z.infer<typeof permissionEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.breakfastPermissions(id, propertyId, actor, body);
   }
 
   @Get('users/:id/roles')

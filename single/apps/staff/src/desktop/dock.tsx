@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../lib/api.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Breakfast } from './breakfast.js';
@@ -59,23 +61,14 @@ export function TerminalDock({
   propertyId: string;
 }) {
   const [breakfast, showBreakfast] = useState(false);
-  const canBreakfast =
-    !!propertyId &&
-    !pos?.practice &&
-    user.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        [
-          'manager',
-          'group_admin',
-          'property_admin',
-          'front_desk',
-          'waiter',
-          'cashier',
-          'kitchen',
-          'runner',
-        ].includes(r.role),
-    );
+  const availability = useQuery({
+    queryKey: ['breakfast-access', user.id, propertyId],
+    queryFn: () => api<{ view: boolean }>('/api/v1/staff/breakfast/' + propertyId + '/access'),
+    enabled: !!propertyId && !pos?.practice && user.roles.some((r) => r.propertyId === propertyId),
+    retry: false,
+    staleTime: 60000,
+  });
+  const canBreakfast = !!availability.data?.view && !availability.error;
   const [history, showHistory] = useState(false);
   const allowed =
     !!propertyId &&

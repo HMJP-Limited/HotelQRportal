@@ -1,3 +1,4 @@
+import { IndependentPOS, OfflineUnlock, type LocalShift } from '../desktop/independent.js';
 import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
 import type { SsoStatus } from '@hotelqr/contracts';
 import { ProfilePicker } from '../desktop/profiles.js';
@@ -46,7 +47,14 @@ function previewTheme(): AuthTheme | null {
 
 function LoginPage() {
   const connection = usePosConnection();
-  if (connection && !connection.settings) return <ConnectionNotice connection={connection} />;
+  const [local, begin] = useState<LocalShift>();
+  if (local) return <IndependentPOS session={local} />;
+  if (connection && !connection.settings)
+    return (
+      <ConnectionNotice connection={connection}>
+        <OfflineUnlock begin={begin} />
+      </ConnectionNotice>
+    );
   return <LoginForm settings={connection?.settings} />;
 }
 

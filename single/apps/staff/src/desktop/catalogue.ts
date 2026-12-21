@@ -78,7 +78,7 @@ export const catalogueSchema = z.object({
 });
 type Catalogue = z.infer<typeof catalogueSchema>;
 export type SavedMenu = { at: number; version: string; stored: boolean };
-export type PosContext = Context & { snapshot?: SavedMenu };
+export type PosContext = Context & { pricingRevision?: number; snapshot?: SavedMenu };
 const record = z.object({
   scope: id,
   at: z.int().positive(),

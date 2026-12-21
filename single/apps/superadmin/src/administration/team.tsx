@@ -1,3 +1,4 @@
+import { BreakfastPermissions } from './breakfast-permissions.js';
 import { InvitationQueue } from './invitation-queue.js';
 import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { StaffClassificationFields, useStaffDirectoryOptions } from './staff-directory-options.js';
@@ -949,6 +950,20 @@ export function TeamPage({
                 <button type="button" onClick={() => openRole(selected)}>
                   Assign role
                 </button>
+                {canGrantGroup &&
+                  detailTab === 'roles' &&
+                  selectedProperty &&
+                  (selected.roleAssignments.some((r) => r.propertyId === propertyId) ? (
+                    <BreakfastPermissions
+                      key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)}
+                      id={selected.id}
+                      name={selected.name}
+                      propertyId={propertyId}
+                      hotel={selectedProperty.name}
+                    />
+                  ) : (
+                    <p>Assign a staff role at this property to configure breakfast permissions.</p>
+                  ))}
               </section>
               <div hidden={detailTab !== 'security'} className="access-person-panel">
                 <section>

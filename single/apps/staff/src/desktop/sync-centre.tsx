@@ -1,3 +1,4 @@
+import { syncCash } from '../lib/order-outbox.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -70,6 +71,16 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
       retry: 1,
     })),
   });
+  useEffect(() => {
+    if (!online || !list.isSuccess) return;
+    const replay = () =>
+      void syncCash(user.id).catch(() => {
+        /* Saved orders retains any unacknowledged requests. */
+      });
+    replay();
+    const timer = setInterval(replay, 30000);
+    return () => clearInterval(timer);
+  }, [online, list.isSuccess, user.id]);
   const previous = useRef(online);
   useEffect(() => {
     if (online && !previous.current) {
@@ -82,6 +93,7 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
     if (list.isSuccess || blocked(list.error)) {
       try {
         restrictMenus(user, outlets);
+        vault.setItem('hotelqr.catalogue.' + user.id + '.directory', JSON.stringify(outlets));
       } catch {
         /* Sign-out can revoke storage mid-refresh. */
       }
@@ -276,7 +288,8 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
                 </p>
                 {!!(counts?.review || counts?.pending) && (
                   <p className="sync-note">
-                    Check Order → Saved for queued cash orders. Menu sync does not submit payments.
+                    Check Order → Saved for unpaid orders and local tickets. Menu sync does not
+                    submit payments.
                   </p>
                 )}
               </div>

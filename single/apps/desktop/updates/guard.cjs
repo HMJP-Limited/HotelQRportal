@@ -13,9 +13,20 @@ function guardedVault(store, profile) {
     );
     if (
       review ||
-      store('keys', 'hotelqr.').some(
-        (key) => pending.test(key) && ![null, '', 'null', '[]', '{}'].includes(store('read', key)),
-      )
+      store('keys', 'hotelqr.').some((key) => {
+        if (!pending.test(key)) return false;
+        const data = store('read', key);
+        if ([null, '', 'null', '[]', '{}'].includes(data)) return false;
+        if (key.startsWith('hotelqr.outbox.')) {
+          try {
+            const row = JSON.parse(data);
+            if (typeof row?.number === 'string' && row.number.trim() && !row.failure) return false;
+          } catch {
+            /* Keep the update hold for damaged records. */
+          }
+        }
+        return true;
+      })
     )
       mark();
     else fs.rmSync(marker, { force: true });

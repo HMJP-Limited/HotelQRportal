@@ -109,3 +109,45 @@ test('heartbeat expiry during checkout retains the draft through rotation, denia
   await request(guard, 'auth/refresh', {}, 'next', 401);
   assert.throws(draft);
 });
+test('offline PIN is per terminal, expires, locks after five misses, and requires order authority', () => {
+  const { independent } = require('./independent.cjs');
+  const data = new Map();
+  const store = (op, k, v) =>
+    op === 'keys'
+      ? [...data.keys()].filter((key) => key.startsWith(k))
+      : op === 'read'
+        ? data.get(k)
+        : v === null
+          ? data.delete(k)
+          : data.set(k, v);
+  let now = 1000;
+  const make = (device) => independent(store, device, () => now);
+  const device = make('terminal-a');
+  const profile = { id: 'test-profile', pin: '347829' };
+  const staff = {
+    id: 'clerk',
+    name: 'Test',
+    roles: [{ role: 'waiter', outletId: 'test' }],
+    accessToken: 'secret-value',
+  };
+  const till = { ...policy, station: 'all' };
+  for (const other of [
+    { ...till, station: 'kitchen' },
+    { ...till, outletId: 'other' },
+  ]) {
+    device.enroll(staff, other, profile);
+    assert.equal(device.profiles().length, 0);
+  }
+  device.enroll(staff, till, profile);
+  assert.doesNotMatch([...data.values()][0], /"pin"|secret-value/);
+  assert.equal(make('terminal-b').unlock('clerk', profile.pin), null);
+  assert.equal(make('terminal-a').unlock('clerk', profile.pin).user.id, 'clerk');
+  for (let i = 0; i < 5; i++) assert.equal(device.unlock('clerk', '123123'), null);
+  assert.equal(make('terminal-a').unlock('clerk', profile.pin), null);
+  device.enroll(staff, till, profile);
+  now += 12 * 3600000;
+  assert.equal(device.unlock('clerk', profile.pin), null);
+  device.enroll(staff, till, profile);
+  device.prune([]);
+  assert.equal(device.unlock('clerk', profile.pin), null);
+});

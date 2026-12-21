@@ -1,3 +1,4 @@
+import { breakfastAccess } from './breakfast-access.js';
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
@@ -16,7 +17,7 @@ import {
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
-import { Roles } from '../auth/roles.decorator.js';
+
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -39,35 +40,10 @@ type Row = {
   updatedAt: Date;
   updatedBy: string;
 };
-const roles = [
-  'front_desk',
-  'cashier',
-  'waiter',
-  'runner',
-  'kitchen',
-  'manager',
-  'property_admin',
-  'group_admin',
-];
 async function access(db: Tx, p: string, actor: StaffUserData) {
-  const grants = actor.roles.filter((r) => r.propertyId === p && roles.includes(r.role));
-  if (!grants.length || actor.lockedStation) throw new ForbiddenException();
-  const outlets = await db.outlet.findMany({
-    where: { propertyId: p, status: 'active', type: { in: ['restaurant', 'in_room_dining'] } },
-    select: { id: true, type: true, isAcceptingOrders: true },
-  });
-  const rooms = outlets.filter((o) => o.type === 'in_room_dining');
-  const has = (...names: string[]) =>
-    grants.some(
-      (r) => names.includes(r.role) && (!r.outletId || outlets.some((o) => o.id === r.outletId)),
-    );
-  const supervisor = grants.some(
-    (r) => !r.outletId && ['manager', 'property_admin', 'group_admin'].includes(r.role),
-  );
-  const reception = supervisor || has('front_desk');
-  const service = reception || has('waiter', 'runner', 'cashier', 'manager');
-  const kitchen = service || has('kitchen');
-  if (!kitchen) throw new ForbiddenException();
+  if (actor.lockedStation) throw new ForbiddenException();
+  const { rights, roomOutlet } = await breakfastAccess(db, p, actor.id, actor.roles);
+  if (!rights.view) throw new ForbiddenException('Breakfast access required.');
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
     select: {
@@ -81,11 +57,7 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
     },
   });
   const outlet =
-    rooms.length === 1 &&
-    rooms[0].isAcceptingOrders &&
-    grants.some((r) => r.role !== 'kitchen' && (!r.outletId || r.outletId === rooms[0].id))
-      ? rooms[0].id
-      : null;
+    roomOutlet?.isAcceptingOrders && (rights.delivery || rights.payment) ? roomOutlet.id : null;
   const methods =
     outlet && property.baseCurrency === 'NGN'
       ? property.checkoutMethods.filter((m) => m === 'manual_pos' || m === 'manual_transfer')
@@ -95,18 +67,33 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
     property,
     today: localToday(property.timeZone),
     methods,
-    rights: { supervisor, reception, service, kitchen },
+    rights: {
+      ...rights,
+      supervisor: rights.approve && rights.correct,
+      reception: rights.occupancy && rights.guests,
+      service: rights.requests,
+      kitchen: rights.prepare,
+    },
   };
 }
 
 @Controller('api/v1/staff/breakfast/:propertyId')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(...roles)
 export class BreakfastController {
   constructor(
     private db: PrismaClient,
     private pricing: PricingService,
   ) {}
+  @Get('access')
+  @Header('Cache-Control', 'no-store')
+  async available(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    if (actor.lockedStation || !actor.roles.some((r) => r.propertyId === p)) return { view: false };
+    const { rights } = await breakfastAccess(this.db, p, actor.id, actor.roles);
+    return { view: rights.view };
+  }
   @Get()
   @Header('Cache-Control', 'no-store')
   async list(
@@ -118,6 +105,8 @@ export class BreakfastController {
     const day = date || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today)
       throw new BadRequestException('Choose today or an earlier day.');
+    if (day !== today && !rights.reports)
+      throw new ForbiddenException('Breakfast reports access required.');
     dateWindow(day, day, property.timeZone);
     const rooms = await this.db.room.findMany({
       where: { propertyId: p },
@@ -156,10 +145,11 @@ export class BreakfastController {
       rights,
       outlet,
       deliveryMinor,
-      bills: bills.map((b) => ({
+      bills: (rights.reports || rights.payment || rights.delivery ? bills : []).map((b) => ({
         id: b.id,
         number: b.number,
         total: b.totalMinor,
+        quantity: b.totalMinor / deliveryMinor,
         due: dueOnBill(b),
         status: b.status,
         method: b.paymentMethod,
@@ -263,6 +253,14 @@ export class BreakfastController {
             day: today,
             revision,
             states: states(people),
+            ...(delivery
+              ? {
+                  quantity: body.quantity ?? 1,
+                  unitMinor: deliveryMinor,
+                  totalMinor: deliveryMinor * (body.quantity ?? 1),
+                  slots: body.slots,
+                }
+              : {}),
             orderId,
             requestId: body.requestId,
           },
@@ -303,7 +301,9 @@ export class BreakfastController {
       create: { outletId, menuItemId: product.id, priceMinor: deliveryMinor, isAvailable: false },
     });
     const vatRate = this.pricing.policyFrom(property, outletId).vatRate;
-    const tax = this.pricing.computeTotals([{ linePriceMinor: deliveryMinor }], {
+    const quantity = body.quantity ?? 1;
+    const total = deliveryMinor * quantity;
+    const tax = this.pricing.computeTotals([{ linePriceMinor: total }], {
       vatRate,
       serviceChargeRate: 0,
     });
@@ -328,20 +328,20 @@ export class BreakfastController {
           ? { transferAccount: property.transferAccount as Prisma.InputJsonValue }
           : {}),
         idempotencyKey: 'breakfast:' + p + ':' + body.requestId,
-        subtotalMinor: deliveryMinor,
+        subtotalMinor: total,
         appliedVatRate: String(vatRate),
         serviceChargeMinor: 0,
         serviceChargeIsFixed: true,
-        totalMinor: deliveryMinor,
+        totalMinor: total,
         taxMinor: Number(tax.ofWhichVat),
         currency: 'NGN',
         items: {
           create: {
             outletMenuItemId: line.id,
-            quantity: 1,
+            quantity,
             status: 'delivered',
             unitPriceMinor: deliveryMinor,
-            linePriceMinor: deliveryMinor,
+            linePriceMinor: total,
             menuItemSnapshot: {
               name,
               menuSection: 'services',

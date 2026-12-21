@@ -1,3 +1,4 @@
+import type { Rights } from './breakfast-access.js';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 
@@ -42,16 +43,11 @@ export const breakfastInput = z
     meal: z.string().trim().max(120).optional(),
     reason: z.string().trim().min(3).max(160).optional(),
     method: method.optional(),
+    quantity: z.int().min(1).max(12).optional(),
   })
   .strict();
 export type Change = z.infer<typeof breakfastInput>;
 export const deliveryMinor = 100000;
-export type Rights = {
-  supervisor: boolean;
-  reception: boolean;
-  service: boolean;
-  kitchen: boolean;
-};
 export function changeBreakfast(
   previous: Entry[] | undefined,
   input: Change,
@@ -61,6 +57,8 @@ export function changeBreakfast(
   now: Date,
 ): { people: Entry[]; delivery: boolean } {
   const { action, guests, slots, reason } = input;
+  if (input.quantity !== undefined && action !== 'serve')
+    throw new BadRequestException('Quantity applies only to delivery.');
   const audit = { by: actor, at: now.toISOString(), stay };
   const people = previous?.map((p) => ({ ...p })) ?? [];
   const conflict = (why: string): never => {
@@ -70,7 +68,7 @@ export function changeBreakfast(
     throw new BadRequestException(why);
   };
   if (action === 'register' || action === 'vacant') {
-    if (!rights.reception) throw new ForbiddenException();
+    if (!rights.occupancy) throw new ForbiddenException();
     if (people.some((p) => p.status !== 'waiting'))
       conflict('Resolve existing breakfast activity before changing occupants.');
     if (previous && !reason) invalid('Give a reason for changing the register.');
@@ -80,7 +78,7 @@ export function changeBreakfast(
     }
     if (!guests || new Set(guests.map((x) => x.toLowerCase())).size !== guests.length)
       throw new BadRequestException('Provide distinct guest references.');
-    if (guests.length > 1 && (!rights.supervisor || !reason))
+    if (guests.length > 1 && (!rights.approve || !reason))
       throw new ForbiddenException(
         'A supervisor must approve extra complimentary servings with a reason.',
       );
@@ -90,7 +88,7 @@ export function changeBreakfast(
     };
   }
   if (action === 'add') {
-    if (!rights.reception) throw new ForbiddenException();
+    if (!rights.guests) throw new ForbiddenException();
     if (!people.length || people.some((e) => e.stay !== stay))
       conflict('Check the occupied room before adding a guest.');
     if (
@@ -108,14 +106,22 @@ export function changeBreakfast(
   const selected = slots.map((i) => people[i]);
   if (selected.some((p) => p.stay !== stay))
     conflict('Occupancy changed. Ask reception to review this room.');
-  if (
+  const required =
     action === 'ready'
-      ? !rights.kitchen
-      : action === 'reset' || action === 'approve'
-        ? !rights.supervisor
-        : !rights.service
+      ? 'prepare'
+      : action === 'approve'
+        ? 'approve'
+        : action === 'reset'
+          ? 'correct'
+          : action === 'serve' && selected[0].mode === 'delivery'
+            ? 'delivery'
+            : 'requests';
+  if (!rights[required]) throw new ForbiddenException();
+  if (
+    input.quantity !== undefined &&
+    (selected[0].mode !== 'delivery' || input.quantity > selected.length)
   )
-    throw new ForbiddenException();
+    invalid('Choose one charge up to the number of guests on this delivery.');
   for (const person of selected) {
     if (person.status === 'served') conflict('Already served. Contact Finance for corrections.');
     if (action === 'approve') {

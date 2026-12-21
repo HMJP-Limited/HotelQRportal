@@ -1,3 +1,5 @@
+import type { LocalShift } from '../../desktop/independent.js';
+import { LocalPrint, offlineNumber } from '../../desktop/local-ticket.js';
 import { blocked, fetchMenu, fresh, savedMenu, type PosContext } from '../../desktop/catalogue.js';
 import { BillPayment } from '../till/bill-payment.js';
 import { useCharge, menuLines } from './charge-control.js';
@@ -9,7 +11,7 @@ import { CashTabs } from '../../desktop/cash.js';
 import { pos, vault, deskSetting } from '../../desktop/bridge.js';
 import { Desk } from '../../desktop/desk.js';
 import { orderTotals, type PricingPolicy } from '@hotelqr/contracts';
-import { enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
+import { enqueueLocal, enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
 import { inApp, native, draftKeyFor, draftChanged, draftLifetime } from '../../lib/mobile.js';
 import { MenuPhoto, MobileProduct, MobileFilters } from './mobile-menu.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -302,15 +304,31 @@ export function ItemEditor({
 }
 
 export function AssistedOrders() {
+  const search = useSearch({ from: '/assisted-orders' });
+  return <OrderWorkspace search={search} />;
+}
+export function OrderWorkspace({
+  local,
+  search: routeSearch,
+}: {
+  local?: LocalShift;
+  search: {
+    tool?: string;
+    outletId?: string;
+    bill?: string;
+    editMethod?: boolean;
+    collection?: 'manual' | 'cash';
+  };
+}) {
   const client = useQueryClient();
-  const user = currentUser()!;
+  const user = local?.user ?? currentUser()!;
   const cashierRoles = user.roles.filter((r) => r.role === 'cashier');
   const canSettle = (outlet?: Outlet) =>
     !!outlet &&
     cashierRoles.some(
       (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outlet.id),
     );
-  const permitsQueue = !!pos && sessionStorage.getItem('pos.cash') === 'true';
+  const permitsQueue = local ? local.cash : !!pos && sessionStorage.getItem('pos.cash') === 'true';
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
@@ -323,10 +341,11 @@ export function AssistedOrders() {
       return null;
     }
   });
+  const [localNumber, setLocalNumber] = useState('');
   const [cashTab, setCashTab] = useState('cash');
   const [network, setConnected] = useState(navigator.onLine);
   const connection = usePosConnection();
-  const reachable = network && (!connection || connection.state === 'online');
+  const reachable = !local && network && (!connection || connection.state === 'online');
   const outbox = useOrderOutbox(user.id, reachable);
   const submitting = useRef(false);
   useEffect(() => {
@@ -347,13 +366,7 @@ export function AssistedOrders() {
   const handoverAccess = user.roles.some((r) =>
     ['manager', 'property_admin', 'group_admin'].includes(r.role),
   );
-  const {
-    tool,
-    outletId: alertOutlet,
-    bill: targetBill,
-    editMethod,
-    collection,
-  } = useSearch({ from: '/assisted-orders' });
+  const { tool, outletId: alertOutlet, bill: targetBill, editMethod, collection } = routeSearch;
   const view = pathname.endsWith('/cashier')
     ? 'cash'
     : pathname.endsWith('/table-checks')
@@ -374,6 +387,12 @@ export function AssistedOrders() {
     if (pending) return null;
     try {
       const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
+      if (
+        pos &&
+        data?.committing &&
+        vault.getItem('hotelqr.outbox.' + user.id + '.' + data.committing)
+      )
+        return null;
       if (
         data &&
         typeof data.outletId === 'string' &&
@@ -440,8 +459,24 @@ export function AssistedOrders() {
     else if (quote) ticket.current?.scrollIntoView({ block: 'nearest' });
   }, [pending, receipt, quote, error]);
   const [placedAt, setPlacedAt] = useState('');
+  const localOutlets = useMemo(() => {
+    if (!local) return;
+    try {
+      const list = JSON.parse(
+        vault.getItem('hotelqr.catalogue.' + user.id + '.directory') ?? '[]',
+      ) as Outlet[];
+      return list.filter(
+        (o) =>
+          (!deskSetting('outlet') || o.id === deskSetting('outlet')) && !!savedMenu(user, o.id),
+      );
+    } catch {
+      return [];
+    }
+  }, [local, user.id]);
   const outlets = useQuery({
-    queryKey: ['assisted-outlets', user.id],
+    enabled: !local,
+    initialData: localOutlets,
+    queryKey: local ? ['independent-outlets', user.id] : ['assisted-outlets', user.id],
     queryFn: () => api<Outlet[]>(endpoint + '/outlets'),
   });
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
@@ -505,7 +540,7 @@ export function AssistedOrders() {
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
-    enabled: view === 'order',
+    enabled: !local && view === 'order',
     queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
   });
   useEffect(() => {
@@ -544,11 +579,16 @@ export function AssistedOrders() {
   );
   const source = live ? context.data : saved;
   const connected = reachable && live;
+  const independent =
+    !!pos &&
+    !pos.practice &&
+    desktopOrder &&
+    !reachable &&
+    !!saved?.snapshot?.stored &&
+    !saved.paused &&
+    (!local || Date.now() < local.until);
   const offlineCash =
-    permitsQueue &&
-    !!source?.checkoutMethods?.includes('cash_on_delivery') &&
-    !source.paused &&
-    !network;
+    independent && permitsQueue && !!saved?.checkoutMethods?.includes('cash_on_delivery');
   const menu: Context | undefined =
     source && view === 'order' && source.posMenus?.order.includes('services')
       ? {
@@ -614,20 +654,32 @@ export function AssistedOrders() {
     kind === 'room' && menu?.rooms.some((r) => r.id === locationId && r.roomChargeAvailable);
   const methods: Method[] = [
     ...(menu?.checkoutMethods ?? (['cash_on_delivery'] as Method[])).filter(
-      (m) => !['card', 'room_charge'].includes(m),
+      (m) =>
+        !['card', 'room_charge'].includes(m) &&
+        (!independent || m !== 'cash_on_delivery' || offlineCash),
     ),
     ...(menu?.cardAvailable ? ['card' as const] : []),
     ...(eligibleRoom ? ['room_charge' as const] : []),
   ];
   const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
+  const [localReview, reviewLocally] = useState(false);
+  const offlineOrder =
+    independent &&
+    methods.includes(selected) &&
+    ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(selected);
   useEffect(() => {
-    if (desktopOrder && quote && !busy && !connected && !offlineCash) {
+    if (
+      desktopOrder &&
+      quote &&
+      !busy &&
+      (localReview === connected || (!connected && !offlineOrder))
+    ) {
       setQuote(null);
     } else if (menu?.checkoutMethods && quote && !busy && !methods.includes(method)) {
       setQuote(null);
       setError('Payment method disabled. Choose an available method and review the order again.');
     }
-  }, [menu, quote, busy, method, methods, desktopOrder, connected, offlineCash]);
+  }, [menu, quote, busy, method, methods, desktopOrder, connected, offlineOrder, localReview]);
   const destinationValid =
     kind === 'pickup' ||
     (kind === 'room' && menu?.rooms.some((r) => r.id === locationId)) ||
@@ -739,13 +791,13 @@ export function AssistedOrders() {
     setBusy(true);
     setError('');
     try {
+      reviewLocally(!connected);
       const id = crypto.randomUUID();
       setCheckoutId(id);
       setMethod(selected);
       if (
         !connected &&
-        (inApp() || offlineCash) &&
-        selected === 'cash_on_delivery' &&
+        ((inApp() && selected === 'cash_on_delivery') || offlineOrder) &&
         menu &&
         pricing
       ) {
@@ -781,7 +833,66 @@ export function AssistedOrders() {
     setError('');
     try {
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
-      if (desktopOrder && !connected && !(cash && offlineCash && !navigator.onLine)) {
+      if (
+        desktopOrder &&
+        !connected &&
+        localReview &&
+        offlineOrder &&
+        quote &&
+        saved?.snapshot &&
+        outlet &&
+        fresh(saved.snapshot.at) &&
+        (!local || Date.now() < local.until)
+      ) {
+        const at = Date.now();
+        const reference = offlineNumber(attempt);
+        const items = attempt.body.items.map((item) => {
+          const notes = (
+            'Offline ' +
+            reference +
+            ' | Check paper ticket before preparing. ' +
+            (item.notes ?? '')
+          ).trim();
+          if (notes.length > 500)
+            throw Error('Shorten item notes to 440 characters for offline orders.');
+          return { ...item, notes };
+        });
+        const row = {
+          ...attempt,
+          at,
+          currency: saved.currency,
+          body: { ...attempt.body, items, pricingRevision: saved.pricingRevision },
+          ticket: {
+            quote,
+            operator: user.name,
+            terminal: deskSetting('name'),
+            hotel: outlet.property,
+            lines,
+            version: saved.snapshot.version,
+          },
+        };
+        vault.setItem(
+          draftKey,
+          JSON.stringify({
+            at,
+            outletId,
+            destination,
+            lines,
+            serviceUnits: savedUnits,
+            committing: attempt.body.requestId,
+          }),
+        );
+        enqueueLocal(user.id, row);
+        setLines([]);
+        setDestination('');
+        setQuote(null);
+        resetPayment();
+        setItem('');
+        setViewTicket(false);
+        setLocalNumber(offlineNumber(row));
+        return;
+      }
+      if (desktopOrder && (!connected || localReview)) {
         setQuote(null);
         setError('Reconnect and review this order before submitting.');
         return;
@@ -845,12 +956,13 @@ export function AssistedOrders() {
         <section className="assisted-panel" aria-label="Offline orders">
           <h2>Offline orders</h2>
           <p>
-            Only orders with a confirmation number have reached the kitchen. Keep this workspace
-            open when reconnecting.
+            Local orders are unpaid. Hand the printed ticket to the kitchen and check for duplicates
+            after sync. Sign in online as the original operator to sync.
           </p>
           {outbox.rows.map((row) => (
             <article key={row.body.requestId} className="mobile-outbox">
               <strong>
+                {row.ticket && offlineNumber(row) + ' · '}
                 {row.destination} · {money(row.body.expectedTotalMinor, row.currency)}
               </strong>
               <small>
@@ -861,35 +973,36 @@ export function AssistedOrders() {
                   ? 'Confirmed · ' + row.number
                   : (row.failure ?? (outbox.busy ? 'Sending…' : 'Queued for connection'))}
               </p>
+              {row.ticket && !row.number && <LocalPrint row={row} user={user.id} />}
               <div className="ops-actions">
-                {row.number ? (
-                  <PrintOrder outletId={row.body.outletId} reference={row.number} />
-                ) : (
-                  row.failure && (
-                    <button
-                      className="ops-button"
-                      disabled={!connected || outbox.busy}
-                      onClick={() => void outbox.send(row.body.requestId)}
-                    >
-                      Retry same order
-                    </button>
-                  )
-                )}
-                <button
-                  className="ops-button"
-                  disabled={outbox.busy}
-                  onClick={() => {
-                    if (
-                      row.number ||
-                      window.confirm(
-                        'Remove this local entry? Check existing orders first. This cannot cancel a submitted order.',
+                {row.number
+                  ? !local && <PrintOrder outletId={row.body.outletId} reference={row.number} />
+                  : row.failure && (
+                      <button
+                        className="ops-button"
+                        disabled={!connected || outbox.busy}
+                        onClick={() => void outbox.send(row.body.requestId)}
+                      >
+                        Retry same order
+                      </button>
+                    )}
+                {(!row.ticket || row.number) && (
+                  <button
+                    className="ops-button"
+                    disabled={outbox.busy}
+                    onClick={() => {
+                      if (
+                        row.number ||
+                        window.confirm(
+                          'Remove this local entry? Check existing orders first. This cannot cancel a submitted order.',
+                        )
                       )
-                    )
-                      outbox.dismiss(row);
-                  }}
-                >
-                  {row.number ? 'Done' : 'Remove local entry'}
-                </button>
+                        outbox.dismiss(row);
+                    }}
+                  >
+                    {row.number ? 'Done' : 'Remove local entry'}
+                  </button>
+                )}
               </div>
             </article>
           ))}
@@ -921,6 +1034,14 @@ export function AssistedOrders() {
       )}
     </>
   );
+  if (local && (pending || !localOutlets?.length))
+    return (
+      <p role="alert">
+        {pending
+          ? 'A previous checkout needs online verification. Sign in online before taking another order.'
+          : 'No current saved menu. Reconnect and sync prices for this profile.'}
+      </p>
+    );
   if ((pos || counter) && view === 'order' && !receipt && !pending)
     return (
       <>
@@ -968,7 +1089,7 @@ export function AssistedOrders() {
               !menu.paused &&
               methods.length &&
               (selected !== 'room_charge' || guestName.trim().length >= 2) &&
-              (connected || (offlineCash && pricing && selected === 'cash_on_delivery'))
+              (connected || (offlineOrder && pricing))
             )
           }
           busy={busy}
@@ -1010,7 +1131,8 @@ export function AssistedOrders() {
           extras={savedOrders}
           extraCount={(unfinished.data?.length ?? 0) + outbox.rows.length}
           connected={connected}
-          offlineCash={offlineCash}
+          offlineOrder={offlineOrder}
+          localNumber={localNumber}
         />
       </>
     );

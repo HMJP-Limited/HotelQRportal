@@ -25,6 +25,10 @@ test('pending cash and order holds survive restart and clear only after all user
   const b = guardedVault(store, dir);
   b('write', 'hotelqr.cash.pending.a', null);
   assert.equal(marker(), true);
+  b('write', 'hotelqr.outbox.b.tx', '{"number":"A-001","failure":"Review"}');
+  assert.equal(marker(), true);
+  b('write', 'hotelqr.outbox.b.tx', '{"number":"A-001"}');
+  assert.equal(marker(), false);
   b('write', 'hotelqr.outbox.b.tx', null);
   assert.equal(marker(), false);
 });

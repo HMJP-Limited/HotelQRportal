@@ -68,7 +68,8 @@ type Props = {
   extras: ReactNode;
   extraCount: number;
   connected: boolean;
-  offlineCash: boolean;
+  offlineOrder: boolean;
+  localNumber?: string;
 };
 export function Modal({
   title,
@@ -316,9 +317,12 @@ export function Desk(p: Props) {
           .filter((l) => l.quantity > 0),
       );
   }
+  useEffect(() => {
+    if (p.localNumber) show('saved');
+  }, [p.localNumber]);
   const status = !p.connected
-    ? p.offlineCash
-      ? 'Offline · cash orders queue locally'
+    ? p.offlineOrder
+      ? 'Offline · new orders stay unpaid'
       : 'Offline · draft only'
     : menu?.paused || (outlet && !outlet.open)
       ? 'Outlet paused'
@@ -861,18 +865,15 @@ export function Desk(p: Props) {
             </div>
             {!p.connected && (
               <p>
-                Offline estimate. The kitchen will receive this only after reconnection and
-                confirmation.
+                Offline · payment is not recorded. Print a guest check or kitchen ticket from Saved.
               </p>
             )}
             <button
               className="pos-action"
-              disabled={
-                busy || (!p.connected && (!p.offlineCash || p.method !== 'cash_on_delivery'))
-              }
+              disabled={busy || (!p.connected && !p.offlineOrder)}
               onClick={p.place}
             >
-              {p.connected ? 'Place order' : 'Queue cash order'}
+              {p.connected ? 'Place order' : 'Save unpaid order'}
               <ArrowRight size={18} />
             </button>
           </div>

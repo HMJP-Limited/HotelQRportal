@@ -272,6 +272,10 @@ async function start() {
   // Always require fresh sign-in at launch. Preserve only the device cookie and UI preferences.
   await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
   if (shared) await bindComputer(ses.cookies, origin);
+  if(!practice){
+    const [device]=await ses.cookies.get({url:origin,name:'__Host-hqr_staff_device'});
+    if(device?.value)access.bind(require('./independent.cjs').independent(store,createHash('sha256').update(device.value).digest('hex')));
+  }
   ses.setUserAgent(
     ses.getUserAgent() +
       ' HotelQRStaff/' +
@@ -456,6 +460,21 @@ async function start() {
     win.setKiosk(!win.isKiosk());
   });
   ipc('lock', lock);
+  const onLogin=()=>!practice&&!locking&&!closing&&new URL(wc.getURL()).pathname==='/login';
+  ipc('independentProfiles',()=>onLogin()?access.profiles():[]);
+  let unlocking=false;
+  ipc('independentUnlock',async(id,pin)=>{
+    if(!onLogin()||unlocking)return null;
+    unlocking=true;
+    try{
+      // A working server must always perform normal authentication.
+      try{
+        const check=await ses.fetch(origin+'/api/v1/auth/sso/status',{bypassCustomProtocolHandlers:true,credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(4500)});
+        if(check.ok||check.status<500)return null;
+      }catch{/* Only an unavailable service permits local operation. */}
+      return onLogin()?access.unlock(id,pin):null;
+    }finally{unlocking=false;}
+  });
   let preparing=false;
   let repairing = false;
   if (shared) {

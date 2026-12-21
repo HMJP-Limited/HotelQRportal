@@ -28,6 +28,8 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
     jobs: (operator) => ipcRenderer.invoke('pos:jobs', operator),
     repairUpdater: () => ipcRenderer.invoke('pos:repairUpdater'),
     update: (mode, version) => ipcRenderer.invoke('pos:update', mode, version),
+    independentProfiles:()=>ipcRenderer.invoke('pos:independentProfiles'),
+    independentUnlock:(id,pin)=>ipcRenderer.invoke('pos:independentUnlock',id,pin),
     lock: () => ipcRenderer.invoke('pos:lock'),
   });
 }

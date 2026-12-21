@@ -136,7 +136,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Verify collection',
-          'Restaurant service is free. Each confirmed delivery creates one ₦1,000 unpaid bill. The Rooms cashier verifies the POS payment or bank transfer in Till.',
+          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access.',
         ],
       ],
       tip: 'Stay online. Check the date, room and latest status before trying again. Only supervisors can reopen unserved requests.',
@@ -471,7 +471,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         [
           'Protect unfinished work',
           orders
-            ? 'Hold an unsent order if available. If you queued a cash order, check its status after reconnecting before placing another.'
+            ? 'Sign in with your PIN online and sync first. Offline PIN works for 12 hours on this till. Save unpaid orders, then open Saved to print guest checks or kitchen tickets. Sign in online as the original operator to sync. Check before preparing twice.'
             : 'Keep the order number and check the latest status once the connection returns.',
         ],
         [

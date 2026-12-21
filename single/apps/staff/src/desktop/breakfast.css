@@ -239,3 +239,21 @@ dialog.bf {
 .bf .bf-person small {
   margin-top: 3px;
 }
+.bf .bf-quantity {
+  padding: 5px 10px;
+  background: var(--staff-soft, #f2f5ee);
+  border-radius: 10px;
+}
+.bf .bf-quantity button {
+  flex: 0 0 44px;
+  font-size: 18px;
+}
+.bf-quantity output {
+  font-weight: 700;
+  min-width: 22px;
+  text-align: center;
+}
+.bf .bf-payment,
+.bf .bf-payment input {
+  width: 100%;
+}

@@ -1,3 +1,5 @@
+import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
+import type { z as BreakfastZod } from 'zod';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { gallery, galleryFields } from '../catalog/gallery.js';
 import {
@@ -1112,6 +1114,59 @@ export class AdminUserService {
       after: { email: created.email, name: created.name, status: created.status },
     });
     return created;
+  }
+
+  async breakfastPermissions(
+    userId: string,
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof permissionEdit>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+      throw new ForbiddenException();
+    await this.assertCanAdministerUser(actor, userId);
+    return this.prisma.$transaction(async (tx) => {
+      if (edit) await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      const roles = await tx.roleAssignment.findMany({ where: { userId, propertyId } });
+      const assignments = roles.map((r) => r.id).sort();
+      const read = async () => {
+        const { defaults, rights, overrides, revision } = await breakfastAccess(
+          tx,
+          propertyId,
+          userId,
+          roles,
+        );
+        return { defaults, rights, overrides, revision, assignments };
+      };
+      const before = await read();
+      if (!edit) return before;
+      if (
+        before.revision !== edit.revision ||
+        assignments.join(',') !== [...edit.assignments].sort().join(',')
+      )
+        throw new ConflictException('Access changed. Refresh the employee before editing.');
+      const changes = JSON.stringify(edit.overrides);
+      await tx.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${propertyId},${userId},${changes}::jsonb,1,${actor.id}) ON CONFLICT ("propertyId","userId") DO UPDATE SET overrides=EXCLUDED.overrides,revision=breakfast_permissions.revision+1,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
+      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
+      await tx.staffRefreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      const after = await read();
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId,
+          action: 'admin.breakfast.permissions',
+          targetType: 'user',
+          targetId: userId,
+          before,
+          after,
+        },
+      });
+      return after;
+    });
   }
 
   async assignRole(userId: string, data: AssignRole, actor: StaffUserData) {

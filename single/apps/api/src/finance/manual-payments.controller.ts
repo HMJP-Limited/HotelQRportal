@@ -1,8 +1,10 @@
+import { breakfastAccess } from '../order/breakfast-access.js';
 import { billLocation, billDestination } from './bill-balance.js';
 import { terminalBridge, terminalSettlement } from '../integrations/hotel-bridge.js';
 import { readRoutes } from '../printer/routes.js';
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   ConflictException,
   Controller,
@@ -504,12 +506,24 @@ export class ManualPaymentsController {
   ) {
     return this.record(outletId, id, actor, body);
   }
+  // Privilege to settle a breakfast delivery never confers access to the rest of the till.
+  @Post(':id/breakfast-confirm')
+  @Roles()
+  confirmBreakfast(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(confirmation.required())) body: z.infer<typeof confirmation>,
+  ) {
+    return this.record(outletId, id, actor, body, undefined, true);
+  }
   private record(
     outletId: string,
     id: string,
     actor: StaffUserData,
     body: z.infer<typeof confirmation>,
     terminal?: { revision: number; currency: string; target: string },
+    breakfastOnly = false,
   ) {
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
@@ -518,13 +532,30 @@ export class ManualPaymentsController {
         where: {
           id,
           outletId,
-          outlet: assistedOutletScope(actor, true),
+          outlet: breakfastOnly
+            ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
+            : assistedOutletScope(actor, true),
           isSynthetic: false,
           paymentMethod: { in: methods },
         },
         include: { ...billPayments, outlet: true },
       });
       if (!order) throw new NotFoundException('Manual payment order unavailable.');
+      if (breakfastOnly || order.idempotencyKey?.startsWith('breakfast:')) {
+        if (actor.lockedStation || !order.idempotencyKey?.startsWith('breakfast:'))
+          throw new ForbiddenException();
+        const linked = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT "orderId" as id FROM breakfast_actions WHERE "orderId"=${id} AND "propertyId"=${order.propertyId}`;
+        const { rights, roomOutlet } = await breakfastAccess(
+          tx,
+          order.propertyId,
+          actor.id,
+          actor.roles,
+        );
+        if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
+          throw new ForbiddenException('Breakfast payment access required.');
+      }
       if (
         terminal &&
         (order.financialRevision !== terminal.revision ||

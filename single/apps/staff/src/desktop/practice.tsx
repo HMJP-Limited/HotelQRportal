@@ -171,7 +171,7 @@ export function Practice() {
         extras={null}
         extraCount={0}
         connected
-        offlineCash={false}
+        offlineOrder={false}
       />
       {done && (
         <Modal title="Practice complete" close={() => finish(false)}>
