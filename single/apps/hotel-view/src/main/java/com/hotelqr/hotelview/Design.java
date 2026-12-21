@@ -11,12 +11,12 @@ import org.json.*;
 
 abstract class Design extends Activity {
   int ink, muted, bg, paper, line, accent, soft, warning;
-  final int green = 0xff105442, gold = 0xfff0d397, white = Color.WHITE;
+  final int green = 0xff0b493e, gold = 0xffffd790, white = Color.WHITE;
 
   void colors(boolean dark) {
     ink = dark ? 0xffeff9f2 : 0xff0b2c26;
     muted = dark ? 0xffb3c9c0 : 0xff536b63;
-    bg = dark ? 0xff0d211d : 0xfff4f7f5;
+    bg = dark ? 0xff0d211d : 0xfff3f5f2;
     paper = dark ? 0xff18332d : white;
     line = dark ? 0xff2b493f : 0xffdbe6e1;
     accent = dark ? 0xff92e2bc : 0xff16614b;
@@ -88,7 +88,7 @@ abstract class Design extends Activity {
     v.setText(value);
     v.setTextSize(size);
     v.setTextColor(color);
-    v.setTypeface(Typeface.create(Typeface.SANS_SERIF, bold ? 650 : 400, false));
+    v.setTypeface(Typeface.create(Typeface.SANS_SERIF, bold ? 670 : 400, false));
     v.setIncludeFontPadding(false);
     if (size >= 18) v.setLetterSpacing(-.025f);
     v.setLineSpacing(dp(2), 1);
@@ -123,7 +123,7 @@ abstract class Design extends Activity {
     v.setMinHeight(dp(48));
     pad(v, 10, 10);
     v.setGravity(Gravity.CENTER);
-    round(v, primary ? green : soft, 13);
+    round(v, primary ? green : soft, 26);
     space(p, 10);
     p.addView(v, MATCH_PARENT, WRAP_CONTENT);
     tap(v, f);
@@ -131,9 +131,23 @@ abstract class Design extends Activity {
   }
 
   void row(LinearLayout p, String title, String note, String value, Runnable action) {
-    space(p, 7);
-    LinearLayout b = line(p);
-    round(b, paper, 14);
+    View previous = p.getChildCount() == 0 ? null : p.getChildAt(p.getChildCount() - 1);
+    LinearLayout group;
+    if (previous instanceof LinearLayout && "grouped-rows".equals(previous.getTag())) {
+      group = (LinearLayout) previous;
+      View divider = new View(this);
+      divider.setBackgroundColor(line);
+      LinearLayout.LayoutParams rule = new LinearLayout.LayoutParams(MATCH_PARENT, 1);
+      rule.setMarginStart(dp(16));
+      group.addView(divider, rule);
+    } else {
+      space(p, 8);
+      group = stack(p);
+      group.setTag("grouped-rows");
+      round(group, paper, 19);
+      group.setClipToOutline(true);
+    }
+    LinearLayout b = line(group);
     pad(b, 13, 13);
     b.setMinimumHeight(dp(56));
     LinearLayout left = box(false);
@@ -293,49 +307,11 @@ abstract class Design extends Activity {
     label(brand, "OWNER ACCESS", 10, gold, true).setLetterSpacing(.16f);
   }
 
-  View plot(JSONArray values) {
-    View chart =
-        new View(this) {
-          protected void onDraw(Canvas c) {
-            float w = getWidth() - dp(8), h = getHeight() - dp(12), y = dp(6) + h;
-            Paint a = new Paint(1);
-            a.setStrokeWidth(dp(1));
-            a.setColor(0x33f3eacf);
-            for (int j = 0; j < 3; j++) c.drawLine(0, dp(6) + j * h / 2, w, dp(6) + j * h / 2, a);
-            double sum = 0;
-            for (int i = 0; i < values.length(); i++)
-              sum += values.optJSONObject(i).optDouble("amount", 0);
-            if (sum <= 0) return;
-            Path path = new Path();
-            path.moveTo(0, y);
-            double agg = 0;
-            for (int i = 0; i < values.length(); i++) {
-              agg += values.optJSONObject(i).optDouble("amount", 0);
-              path.lineTo(w * (i + 1) / values.length(), y - (float) (agg / sum * h));
-            }
-            a.setColor(gold);
-            a.setStyle(Paint.Style.STROKE);
-            a.setStrokeWidth(dp(2));
-            a.setStrokeJoin(Paint.Join.ROUND);
-            c.drawPath(path, a);
-            a.setStyle(Paint.Style.FILL);
-            c.drawCircle(w, dp(6), dp(4), a);
-            path.lineTo(w, y);
-            path.close();
-            a.setShader(
-                new LinearGradient(0, 0, 0, h, 0x57ebcb89, 0x00ebcb89, Shader.TileMode.CLAMP));
-            c.drawPath(path, a);
-          }
-        };
-    chart.setContentDescription("Cumulative completed sales by trading period");
-    return chart;
-  }
-
   void message(String s) {
     Toast.makeText(this, s, Toast.LENGTH_LONG).show();
   }
 
-  AlertDialog current;
+  Dialog current;
 
   AlertDialog.Builder dialogBuilder() {
     return new AlertDialog.Builder(
@@ -346,13 +322,6 @@ abstract class Design extends Activity {
   }
 
   void choose(String title, String[] options, java.util.function.IntConsumer f) {
-    current =
-        dialogBuilder()
-            .setTitle(title)
-            .setItems(options, (d, i) -> f.accept(i))
-            .setNegativeButton("Close", null)
-            .create();
-    current.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    current.show();
+    current = Touch.sheet(this, title, options, f);
   }
 }

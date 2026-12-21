@@ -1,12 +1,12 @@
-# Hotel View 1.2 for Android
+# Hotel View 1.3 for Android
 
 Hotel View is a standalone Java Android app with its own package, signing identity, installation registry, authentication token and encrypted storage. It shares HotelQR reporting data and owner identity. It does not require the staff app. Use Android 11 or newer.
 
 ## Owner setup
 
 1. In QR Admin open [Software & Devices → Hotel View](https://qr-admin.ternopildew.ltd.ng/software/hotel-view). Select your property, review exception thresholds, report access and executive actions. Download the APK.
-2. Install on a trusted device. Use your hotel owner email, password and authenticator. An account with only an outlet assignment cannot sign in. The app follows the existing maximum and idle session limits. It locks when backgrounded and after about two minutes of inactivity.
-3. Tap the property name to change hotels, the date to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Tap the eye beside completed sales to conceal amounts on the dashboard.
+2. Install on a trusted device. Enter your owner email and password, tap **Continue**, then enter your authenticator or recovery code. An account with only an outlet assignment cannot sign in. The app follows the existing maximum and idle session limits. It locks when backgrounded and after about two minutes of inactivity.
+3. Tap the property name to change hotels, the calendar to compare periods, an outlet to filter trading results, or the initials to manage appearance and alerts. Select **Show all outlets** to clear the outlet filter. Tap the eye beside completed sales to conceal amounts on the dashboard.
 4. Under **Money → Pending decisions** review expenses and manager requests. Review outlet controls from an outlet and staff access from the team directory. Executive changes require an authenticator code and a reason. Only eligible records can be changed. QR Admin can turn off executive actions.
 5. Use **Reports** to create a report, set up daily, weekly or monthly in-app summaries, or save completed PDF, Excel and CSV files. The existing report worker processes jobs asynchronously. Queued and processing reports update automatically while the library is open. A file saved through the Android document picker is outside app control.
 6. To revoke a device, open **My Hotel View installations** in QR Admin and block the installation. Reinstallation generates a different ID. Use account security to revoke user access if credentials may have been exposed.
@@ -19,7 +19,9 @@ Tap **Lock now**, then **Sign in with biometrics** to test. **Use device lock** 
 
 ## Keeping your place
 
-Switch tabs to return to your previous scroll position. Tap the selected tab to go to the top. The time beside the date picker reflects the latest dashboard check in the hotel time zone. Hotel View checks for changes while the dashboard is open. An unchanged check leaves the page in place.
+Swipe left or right on a main screen or tap the bottom bar to switch tabs. Each tab remembers your scroll position. Use **Today**, **Week** or **Month** for the current period through today. **More** opens the other date ranges. Tap a sales bar for its time interval and amount, then tap again to clear the selection. The four shortcuts open your briefing, active orders, service requests and team activity.
+
+Tap the selected tab to go to the top. The time beside the date picker reflects the latest dashboard check in the hotel time zone. Hotel View checks for changes while the dashboard is open. An unchanged check leaves the page in place.
 
 A brief service interruption keeps available figures on screen with a read-only indicator. Hotel View checks again automatically, with longer intervals during extended outages. Waiting detail screens reopen when their data is available. Signing out or locking cancels pending checks. Decisions and report submissions are never automatically resubmitted. If a submission could not be confirmed, check its status before submitting again.
 

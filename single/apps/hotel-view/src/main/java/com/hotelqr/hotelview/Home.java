@@ -29,12 +29,14 @@ public final class Home extends Design {
   final int[] positions = new int[5];
   TextView observation;
   EditText signInPassword, verification;
+  Runnable backToCredentials;
   long clearAt;
   final Runnable clearForm =
       () -> {
         if (this.locked && signInPassword != null) {
           signInPassword.setText("");
           verification.setText("");
+          if (backToCredentials != null) backToCredentials.run();
         }
       };
   View signal;
@@ -196,11 +198,14 @@ public final class Home extends Design {
 
   void pageStart() {
     timer.removeCallbacks(clearForm);
+    backToCredentials = null;
     signInPassword = verification = null;
     signal = observation = null;
+    dock = toolbar = null;
+    navigationState = -1;
     root.removeAllViews();
     root.setBackgroundColor(bg);
-    scroll = new ScrollView(this);
+    scroll = new Touch.Pages(this);
     scroll.setFillViewport(true);
     root.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
     body = box(false);
@@ -231,7 +236,7 @@ public final class Home extends Design {
     surface.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
     sheet.setBackground(surface);
     pad(sheet, 23, 22);
-    TextView title = label(sheet, returning ? "Welcome back" : "Owner sign-in", 27, ink, true);
+    TextView title = label(sheet, returning ? "Welcome back" : "Welcome", 29, ink, true);
     title.setAccessibilityHeading(true);
     space(sheet, 7);
     if (returning) {
@@ -243,6 +248,8 @@ public final class Home extends Design {
       pad(glyph, 19, 19);
       ((LinearLayout.LayoutParams) glyph.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
       space(sheet, 14);
+      glyph.setContentDescription(bio ? "Unlock with biometrics" : "Unlock with device lock");
+      tap(glyph, () -> unlock(bio));
       if (bio) action(sheet, "Sign in with biometrics", Symbol.FINGER, true, () -> unlock(true));
       action(sheet, "Use device lock", Symbol.LOCK, !bio, () -> unlock(false));
       if (!bio) {
@@ -273,10 +280,13 @@ public final class Home extends Design {
           });
       return;
     }
-    label(sheet, "Continue with your account.", 14, muted, false);
+    TextView subtitle = label(sheet, "Continue with your account.", 15, muted, false);
+    LinearLayout credentials = stack(sheet);
+    LinearLayout challenge = stack(sheet);
+    challenge.setVisibility(View.GONE);
     EditText email =
         entry(
-            sheet,
+            credentials,
             "Email address",
             "name@hotel.com",
             Symbol.EMAIL,
@@ -284,7 +294,7 @@ public final class Home extends Design {
             false);
     EditText password =
         entry(
-            sheet,
+            credentials,
             "Password",
             "Your password",
             Symbol.LOCK,
@@ -292,7 +302,7 @@ public final class Home extends Design {
             true);
     EditText code =
         entry(
-            sheet,
+            challenge,
             "Verification code",
             "6-digit code",
             Symbol.SHIELD,
@@ -303,9 +313,13 @@ public final class Home extends Design {
     email.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
     email.setNextFocusForwardId(password.getId());
     password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
-    password.setNextFocusForwardId(code.getId());
+    code.setGravity(Gravity.CENTER);
+    code.setTextDirection(View.TEXT_DIRECTION_LTR);
+    code.setLetterSpacing(.15f);
+    code.setTextSize(18);
+    code.setHint("6 digits");
     code.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-    TextView recovery = label(sheet, "Use a recovery code", 13, accent, true);
+    TextView recovery = label(challenge, "Use a recovery code", 13, accent, true);
     recovery.setGravity(Gravity.CENTER_VERTICAL);
     recovery.setMinHeight(dp(44));
     tap(
@@ -317,8 +331,13 @@ public final class Home extends Design {
               useText
                   ? TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD
                   : TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD);
-          code.setHint(useText ? "Recovery code" : "6-digit code");
+          code.setHint(useText ? "Recovery code" : "6 digits");
+          code.setLetterSpacing(useText ? 0 : .15f);
           code.setTypeface(Typeface.DEFAULT);
+          subtitle.setText(
+              useText
+                  ? "Enter one of your unused recovery codes."
+                  : "Enter the code from your authenticator app.");
           recovery.setText(useText ? "Use authenticator code" : "Use a recovery code");
           code.requestFocus();
         });
@@ -329,7 +348,7 @@ public final class Home extends Design {
       biometric.setTextSize(14);
       biometric.setMinHeight(dp(46));
       biometric.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));
-      sheet.addView(biometric, MATCH_PARENT, WRAP_CONTENT);
+      challenge.addView(biometric, MATCH_PARENT, WRAP_CONTENT);
     }
     TextView status = label(sheet, "", 13, warning, true);
     status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -341,7 +360,7 @@ public final class Home extends Design {
           if (password.length() == 0
               || email.getText().toString().trim().isEmpty()
               || code.length() < 6) {
-            status.setText("Enter your email, password and verification code.");
+            status.setText("Enter your verification code.");
             return;
           }
           JSONObject payload =
@@ -377,15 +396,72 @@ public final class Home extends Design {
               },
               status);
         };
-    button(sheet, "Sign in securely", true, submit);
+    Runnable first =
+        () -> {
+          backToCredentials = null;
+          status.setVisibility(View.GONE);
+          if ((code.getInputType() & TYPE_MASK_CLASS) != TYPE_CLASS_NUMBER) recovery.performClick();
+          code.setText("");
+          challenge.setVisibility(View.GONE);
+          credentials.setVisibility(View.VISIBLE);
+          title.setText("Welcome");
+          subtitle.setText("Continue with your account.");
+          Touch.enter(credentials, -dp(32));
+          password.requestFocus();
+        };
+    Runnable next =
+        () -> {
+          if (loading || !locked || backToCredentials != null) return;
+          if (!android.util.Patterns.EMAIL_ADDRESS
+                  .matcher(email.getText().toString().trim())
+                  .matches()
+              || password.length() == 0) {
+            status.setVisibility(View.VISIBLE);
+            status.setText("Enter a valid email address and password.");
+            return;
+          }
+          status.setVisibility(View.GONE);
+          if (password.getTransformationMethod() == null)
+            togglePassword((LinearLayout) password.getParent(), password);
+          credentials.setVisibility(View.GONE);
+          challenge.setVisibility(View.VISIBLE);
+          title.setText("Verify your identity");
+          subtitle.setText("Enter the code from your authenticator app.");
+          backToCredentials = first;
+          Touch.enter(challenge, dp(32));
+          code.requestFocus();
+          code.post(
+              () -> {
+                if (code.isShown())
+                  getSystemService(android.view.inputmethod.InputMethodManager.class)
+                      .showSoftInput(code, 0);
+              });
+        };
+    space(credentials, 12);
+    button(credentials, "Continue", true, next);
+    password.setOnEditorActionListener(
+        (v, id, e) -> {
+          if (id != android.view.inputmethod.EditorInfo.IME_ACTION_NEXT) return false;
+          next.run();
+          return true;
+        });
+    button(challenge, "Sign in securely", true, submit);
+    TextView change = label(challenge, "Back to sign-in", 14, accent, true);
+    change.setGravity(Gravity.CENTER);
+    change.setMinHeight(dp(48));
+    tap(
+        change,
+        () -> {
+          if (!loading) first.run();
+        });
     code.setOnEditorActionListener(
         (v, id, event) -> {
           if (id != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
           submit.run();
           return true;
         });
-    space(sheet, 18);
-    LinearLayout hint = line(sheet);
+    space(credentials, 18);
+    LinearLayout hint = line(credentials);
     hint.setGravity(Gravity.CENTER);
     icon(hint, Symbol.SHIELD, accent, 17);
     space(hint, 6);
@@ -769,150 +845,221 @@ public final class Home extends Design {
     choose("Select hotel", names, this::selectHotel);
   }
 
+  LinearLayout toolbar, dock;
+  int navigationState = -1;
+  final String[] tabs = {"Home", "Outlets", "Money", "Alerts", "Reports"};
+
+  void switchTab(int n) {
+    if (locked || model == null || n < 0 || n >= tabs.length) return;
+    if (tab == n && section.isEmpty()) {
+      scroll.smoothScrollTo(0, 0);
+      return;
+    }
+    int direction = n > tab ? 1 : -1;
+    dock.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+    open(n);
+    Touch.enter(body, dp(42) * direction);
+  }
+
   void shell() {
-    pageStart();
     boolean detail = !section.isEmpty();
-    LinearLayout bar = box(true);
-    bar.setBackgroundColor(paper);
-    bar.setElevation(dp(2));
-    root.addView(bar, 0, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-    pad(bar, 12, 9);
-    if (detail) {
-      iconButton(bar, Symbol.BACK, accent, "Back to dashboard", () -> open(tab));
+    if (dock == null) {
+      pageStart();
+      toolbar = box(true);
+      root.addView(toolbar, 0, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+      dock = line(root);
     } else {
-      Artwork logo = icon(bar, Symbol.LOGO, gold, 42);
-      round(logo, green, 14);
-      pad(logo, 6, 6);
-      space(bar, 10);
+      toolbar.removeAllViews();
+      scroll.removeAllViews();
+      body = box(false);
+      scroll.addView(body, MATCH_PARENT, WRAP_CONTENT);
+      scroll.scrollTo(0, 0);
     }
-    LinearLayout property = box(true);
-    grow(bar, property);
-    property.setMinimumHeight(dp(48));
-    LinearLayout name = box(false);
-    grow(property, name);
-    label(name, "Hotel View", 17, ink, true);
-    space(name, 2);
-    TextView selected = label(name, model.optString("name"), 12, muted, false);
-    selected.setSingleLine(true);
-    selected.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    observation = null;
+    signal = null;
+    pad(body, getResources().getConfiguration().screenWidthDp >= 600 ? 32 : 16, 8);
+    root.setBackgroundColor(bg);
+    toolbar.setBackgroundColor(bg);
+    pad(toolbar, 16, 8);
+    if (detail) {
+      iconButton(toolbar, Symbol.BACK, accent, "Back to dashboard", this::back);
+    } else {
+      Artwork mark = icon(toolbar, Symbol.LOGO, gold, 42);
+      round(mark, green, 15);
+      pad(mark, 6, 6);
+      space(toolbar, 11);
+    }
+    LinearLayout identity = box(true);
+    grow(toolbar, identity);
+    identity.setMinimumHeight(dp(48));
+    LinearLayout property = box(false);
+    grow(identity, property);
+    String title = detail ? tabs[tab] : tab == 0 ? "Hotel View" : tabs[tab];
+    TextView heading = label(property, title, 19, ink, true);
+    heading.setAccessibilityHeading(true);
+    space(property, 2);
+    TextView name = label(property, model.optString("name"), 12, muted, false);
+    name.setSingleLine();
+    name.setEllipsize(android.text.TextUtils.TruncateAt.END);
     if (me.optJSONArray("properties").length() > 1) {
-      icon(property, Symbol.DOWN, accent, 17);
-      property.setContentDescription("Select hotel, " + model.optString("name"));
-      tap(property, this::properties);
+      icon(identity, Symbol.DOWN, accent, 18);
+      identity.setContentDescription("Select hotel, " + model.optString("name"));
+      tap(identity, this::properties);
     }
-    LinearLayout person = box(true);
-    person.setGravity(Gravity.CENTER);
-    bar.addView(person, dp(48), dp(48));
-    TextView avatar = label(person, initials(), 14, accent, true);
-    avatar.setGravity(Gravity.CENTER);
-    avatar.setMinWidth(dp(40));
-    avatar.setMinHeight(dp(40));
-    round(avatar, soft, 22);
-    person.setContentDescription("Profile and security");
-    tap(person, this::profile);
+    if (!detail)
+      iconButton(toolbar, Symbol.CALENDAR, accent, "Choose reporting period", this::dates);
+    if (!section.equals("profile")) {
+      LinearLayout person = box(true);
+      person.setGravity(Gravity.CENTER);
+      toolbar.addView(person, dp(48), dp(48));
+      TextView avatar = label(person, initials(), 14, dark ? gold : 0xff633d13, true);
+      avatar.setGravity(Gravity.CENTER);
+      person.removeView(avatar);
+      person.addView(avatar, dp(40), dp(40));
+      round(avatar, dark ? 0xff473823 : 0xfff8dfb1, 24);
+      person.setContentDescription("Profile and security");
+      tap(person, this::profile);
+    }
     if (!detail) {
-      LinearLayout meta = line(body);
-      LinearLayout picker = box(true);
-      pad(picker, 12, 0);
-      round(picker, soft, 16);
-      grow(meta, picker);
-      picker.setMinimumHeight(dp(44));
-      icon(picker, Symbol.CALENDAR, accent, 18);
-      space(picker, 7);
-      DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMM yyyy");
-      String range =
-          from.isEmpty()
-              ? "Today"
-              : LocalDate.parse(from).format(fmt)
-                  + (to.equals(from) ? "" : " – " + LocalDate.parse(to).format(fmt));
-      TextView time = text(range, 13, accent, true);
-      grow(picker, time);
-      icon(picker, Symbol.DOWN, accent, 15);
-      picker.setContentDescription("Reporting period, " + range);
-      tap(picker, this::dates);
-      space(meta, 14);
-      signal = new View(this);
-      meta.addView(signal, dp(7), dp(7));
-      space(meta, 6);
-      observation = label(meta, "", 12, muted, false);
-      showTime();
+      periods();
+      if (!outlet.isEmpty()) {
+        JSONArray places = model.optJSONArray("outlets");
+        String place =
+            places.length() == 0 ? "Filtered" : places.optJSONObject(0).optString("name");
+        button(
+            body,
+            place + "   ×   Show all outlets",
+            false,
+            () -> {
+              outlet = section = "";
+              summary(true);
+            });
+      }
     }
     if (offline)
       label(body, "Offline · " + model.optString("to") + " · Read only", 13, warning, true);
-    if (!outlet.isEmpty() && !detail) {
-      String place = model.optJSONArray("outlets").optJSONObject(0).optString("name");
-      button(
-          body,
-          place + "   ×   Show all outlets",
-          false,
-          () -> {
-            outlet = section = "";
-            summary(true);
-          });
-    }
     nav();
   }
 
+  void periods() {
+    LinearLayout strip = line(body);
+    round(strip, dark ? 0xff19372f : 0xffe4eae5, 17);
+    pad(strip, 4, 4);
+    LocalDate now = LocalDate.parse(model.optString("today"));
+    String[] labels = {"Today", "Week", "Month", "More"};
+    int[] indices = {0, 2, 4, 8};
+    int selected = periodIndex();
+    for (int i = 0; i < labels.length; i++) {
+      int value = indices[i];
+      boolean on = selected == value;
+      TextView segment =
+          text(labels[i] + (i == 3 ? "  ▾" : ""), 13, on ? (dark ? ink : green) : muted, on);
+      segment.setGravity(Gravity.CENTER);
+      segment.setMinHeight(dp(40));
+      segment.setSelected(on);
+      if (on) {
+        round(segment, dark ? green : paper, 14);
+        segment.setElevation(dp(1));
+      }
+      grow(strip, segment);
+      segment.setContentDescription("Reporting period, " + labels[i]);
+      tap(
+          segment,
+          () -> {
+            if (offline) return;
+            if (value == 8) dates();
+            else if (!on) {
+              segment.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+              chooseDate(value, now);
+            }
+          });
+    }
+    space(body, 9);
+    LinearLayout info = line(body);
+    pad(info, 3, 0);
+    DateTimeFormatter fmt = DateTimeFormatter.ofPattern("d MMM");
+    LocalDate start = from.isEmpty() ? now : LocalDate.parse(from);
+    LocalDate end = to.isEmpty() ? now : LocalDate.parse(to);
+    String range =
+        start.equals(end)
+            ? start.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy"))
+            : start.format(
+                    start.getYear() == end.getYear()
+                        ? fmt
+                        : DateTimeFormatter.ofPattern("d MMM yyyy"))
+                + " – "
+                + end.format(DateTimeFormatter.ofPattern("d MMM yyyy"));
+    grow(info, text(range, 12, muted, true));
+    signal = new View(this);
+    info.addView(signal, dp(6), dp(6));
+    space(info, 5);
+    observation = label(info, "", 11, muted, false);
+    showTime();
+    space(body, 5);
+  }
+
+  int periodIndex() {
+    if (from.isEmpty()) return 0;
+    LocalDate end = LocalDate.parse(model.optString("today"));
+    if (!end.toString().equals(to)) return 8;
+    if (selectedPeriod == 4 && from.equals(end.withDayOfMonth(1).toString())) return 4;
+    if (from.equals(end.minusDays(end.getDayOfWeek().getValue() - 1).toString())) return 2;
+    if (from.equals(end.withDayOfMonth(1).toString())) return 4;
+    return 8;
+  }
+
+  int selectedPeriod;
+
   void nav() {
-    LinearLayout bottom = line(root);
-    bottom.setBackgroundColor(paper);
-    bottom.setElevation(dp(9));
-    pad(bottom, 4, 8);
     int unread = 0;
     JSONArray alerts = model.optJSONArray("alerts");
     for (int i = 0; i < alerts.length(); i++)
       if (!alerts.optJSONObject(i).optBoolean("read")) unread++;
-    String[] names = {"Today", "Outlets", "Money", "Alerts", "Reports"};
+    int state = unread * 20 + (dark ? 10 : 0) + (section.equals("profile") ? 5 : tab);
+    if (state == navigationState) return;
+    navigationState = state;
+    dock.removeAllViews();
+    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dock.getLayoutParams();
+    lp.setMargins(dp(12), dp(6), dp(12), dp(9));
+    dock.setLayoutParams(lp);
+    round(dock, 0xff092f2a, 30);
+    dock.setElevation(dp(5));
+    pad(dock, 5, 7);
     Symbol[] marks = {Symbol.TODAY, Symbol.STORE, Symbol.WALLET, Symbol.BELL, Symbol.REPORT};
-    for (int i = 0; i < names.length; i++) {
+    for (int i = 0; i < tabs.length; i++) {
       int n = i;
       boolean selected = i == tab && !section.equals("profile");
       LinearLayout item = box(false);
-      grow(bottom, item);
-      item.setMinimumHeight(dp(56));
+      grow(dock, item);
+      item.setMinimumHeight(dp(54));
       item.setGravity(Gravity.CENTER);
       item.setSelected(selected);
+      int color = selected ? 0xff082f25 : 0xffc0d7cf;
+      if (selected) round(item, 0xffb9f1ce, 24);
       FrameLayout frame = new FrameLayout(this);
-      item.addView(frame, dp(56), dp(34));
-      Artwork mark = new Artwork(this, marks[i], selected ? gold : muted);
-      frame.addView(mark, new FrameLayout.LayoutParams(dp(52), dp(34), Gravity.CENTER));
-      pad(mark, 0, 6);
-      if (selected) round(mark, green, 20);
-      String description = names[i];
+      item.addView(frame, dp(55), dp(29));
+      Artwork mark = new Artwork(this, marks[i], color);
+      frame.addView(mark, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+      String description = tabs[i];
       if (i == 3 && unread > 0) {
         TextView badge = text(unread > 99 ? "99+" : String.valueOf(unread), 10, white, true);
         badge.setGravity(Gravity.CENTER);
-        badge.setMinWidth(dp(17));
-        badge.setMinHeight(dp(17));
+        badge.setMinWidth(dp(16));
+        badge.setMinHeight(dp(16));
         pad(badge, 3, 0);
-        round(badge, 0xffbf4238, 11);
+        round(badge, 0xffc63735, 11);
         frame.addView(
             badge,
             new FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.END | Gravity.TOP));
         description += ", " + unread + " unread";
       }
-      space(item, 4);
-      TextView caption = label(item, names[i], 11, selected ? accent : muted, selected);
+      TextView caption = label(item, tabs[i], 11, color, selected);
       caption.setGravity(Gravity.CENTER);
       caption.setSingleLine();
       caption.setAutoSizeTextTypeUniformWithConfiguration(
           9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
       item.setContentDescription(description);
-      tap(
-          item,
-          () -> {
-            if (tab == n && section.isEmpty()) {
-              scroll.smoothScrollTo(0, 0);
-              return;
-            }
-            item.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-            open(n);
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-              body.setAlpha(.65f);
-              body.setTranslationY(dp(6));
-              body.animate().translationY(0).alpha(1f).setDuration(155).start();
-            }
-          });
+      tap(item, () -> switchTab(n));
     }
   }
 
@@ -935,57 +1082,60 @@ public final class Home extends Design {
           "This year",
           "Custom dates"
         },
-        n -> {
-          LocalDate e = today, start = today;
-          switch (n) {
-            case 1:
-              e = start = today.minusDays(1);
-              break;
-            case 2:
-              start = today.minusDays(today.getDayOfWeek().getValue() - 1);
-              break;
-            case 3:
-              e = today.minusDays(today.getDayOfWeek().getValue());
-              start = e.minusDays(6);
-              break;
-            case 4:
-              start = today.withDayOfMonth(1);
-              break;
-            case 5:
-              start = today.minusMonths(1).withDayOfMonth(1);
-              e = today.withDayOfMonth(1).minusDays(1);
-              break;
-            case 6:
-              start = today.withDayOfMonth(1).minusMonths((today.getMonthValue() - 1) % 3);
-              break;
-            case 7:
-              start = today.withDayOfYear(1);
-              break;
-            case 8:
-              pick(
-                  "From",
-                  today,
-                  s ->
-                      pick(
-                          "Through",
-                          today,
-                          d -> {
-                            if (d.isBefore(s) || d.isAfter(today) || s.plusDays(369).isBefore(d)) {
-                              message("Choose up to 370 days through today.");
-                              return;
-                            }
-                            from = s.toString();
-                            to = d.toString();
-                            section = "";
-                            summary(true);
-                          }));
-              return;
-          }
-          from = n == 0 ? "" : start.toString();
-          to = n == 0 ? "" : e.toString();
-          section = "";
-          summary(true);
-        });
+        n -> chooseDate(n, today));
+  }
+
+  void chooseDate(int n, LocalDate today) {
+    selectedPeriod = n;
+    LocalDate e = today, start = today;
+    switch (n) {
+      case 1:
+        e = start = today.minusDays(1);
+        break;
+      case 2:
+        start = today.minusDays(today.getDayOfWeek().getValue() - 1);
+        break;
+      case 3:
+        e = today.minusDays(today.getDayOfWeek().getValue());
+        start = e.minusDays(6);
+        break;
+      case 4:
+        start = today.withDayOfMonth(1);
+        break;
+      case 5:
+        start = today.minusMonths(1).withDayOfMonth(1);
+        e = today.withDayOfMonth(1).minusDays(1);
+        break;
+      case 6:
+        start = today.withDayOfMonth(1).minusMonths((today.getMonthValue() - 1) % 3);
+        break;
+      case 7:
+        start = today.withDayOfYear(1);
+        break;
+      case 8:
+        pick(
+            "From",
+            today,
+            s ->
+                pick(
+                    "Through",
+                    today,
+                    d -> {
+                      if (d.isBefore(s) || d.isAfter(today) || s.plusDays(369).isBefore(d)) {
+                        message("Choose up to 370 days through today.");
+                        return;
+                      }
+                      from = s.toString();
+                      to = d.toString();
+                      section = "";
+                      summary(true);
+                    }));
+        return;
+    }
+    from = n == 0 ? "" : start.toString();
+    to = n == 0 ? "" : e.toString();
+    section = "";
+    summary(true);
   }
 
   void pick(String title, LocalDate now, Consumer<LocalDate> callback) {
@@ -1031,17 +1181,9 @@ public final class Home extends Design {
   void tile(LinearLayout p, String title, String value, String key) {
     LinearLayout v = box(false);
     grow(p, v);
-    round(v, paper, 15);
-    pad(v, 12, 14);
-    LinearLayout head = line(v);
-    boolean paid = key.equals("collections");
-    Artwork mark = icon(head, paid ? Symbol.IN : Symbol.OUT, paid ? accent : warning, 25);
-    pad(mark, 4, 4);
-    round(mark, paid ? soft : dark ? 0xff493021 : 0xffffecdc, 9);
-    space(head, 6);
-    grow(head, text(title, 12, muted, true));
-    space(v, 6);
-    TextView figure = label(v, value, 19, ink, true);
+    TextView head = label(v, title + "  ›", 13, 0xffc0e6d8, true);
+    head.setGravity(Gravity.CENTER_VERTICAL);
+    TextView figure = label(v, value, 19, white, true);
     figure.setSingleLine();
     figure.setAutoSizeTextTypeUniformWithConfiguration(11, 19, 1, 2);
     figure.setLayoutParams(new LinearLayout.LayoutParams(MATCH_PARENT, dp(29)));
@@ -1052,12 +1194,27 @@ public final class Home extends Design {
     return count + (count == 1 ? " completed order" : " completed orders");
   }
 
+  void shortcut(
+      LinearLayout parent, String name, Symbol symbol, int color, int background, Runnable action) {
+    LinearLayout item = box(false);
+    grow(parent, item);
+    item.setGravity(Gravity.CENTER_HORIZONTAL);
+    Artwork mark = icon(item, symbol, color, 50);
+    round(mark, background, 25);
+    pad(mark, 13, 13);
+    space(item, 7);
+    TextView caption = label(item, name, 12, ink, true);
+    caption.setGravity(Gravity.CENTER);
+    item.setContentDescription(name);
+    tap(item, action);
+  }
+
   void overview() {
     space(body, 8);
     LinearLayout hero = stack(body);
     GradientDrawable g =
         new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR, new int[] {0xff195849, 0xff0d342b});
+            GradientDrawable.Orientation.TL_BR, new int[] {0xff156550, 0xff092f2a, 0xff0c413a});
     g.setCornerRadius(dp(21));
     hero.setBackground(g);
     pad(hero, 18, 15);
@@ -1093,30 +1250,31 @@ public final class Home extends Design {
         gold,
         true);
     JSONArray a = model.optJSONArray("series");
-    if (!hide && a.length() > 0) {
-      space(hero, 12);
-      hero.addView(plot(a), MATCH_PARENT, dp(65));
-      space(hero, 4);
-      label(
-          hero,
-          "Cumulative sales   ·   "
-              + a.optJSONObject(0).optString("bucket")
-              + (a.length() == 1
-                  ? ""
-                  : "  –  " + a.optJSONObject(a.length() - 1).optString("bucket"))
-              + (model.optString("from").equals(model.optString("to")) ? " h" : ""),
-          11,
-          white,
-          false);
+    if (!hide && a != null && a.length() > 0) {
+      space(hero, 13);
+      TextView hint = text("", 12, 0xffdaf3e7, false);
+      hero.addView(new SalesChart(this, model, hint), MATCH_PARENT, dp(63));
+      space(hero, 7);
+      hero.addView(hint, MATCH_PARENT, WRAP_CONTENT);
     }
-    space(body, 12);
-    LinearLayout pair = line(body);
+    space(hero, 15);
+    View divider = new View(this);
+    divider.setBackgroundColor(0x3affffff);
+    hero.addView(divider, MATCH_PARENT, 1);
+    space(hero, 12);
+    LinearLayout pair = line(hero);
     tile(pair, "Collected", amount("collected"), "collections");
-    space(pair, 9);
+    space(pair, 12);
     tile(pair, "Unpaid now", amount("outstanding"), "outstanding");
+    space(body, 19);
+    LinearLayout shortcuts = line(body);
+    shortcut(shortcuts, "Briefing", Symbol.BRIEF, 0xff1d614b, 0xffc3efdc, this::briefing);
+    shortcut(shortcuts, "Orders", Symbol.BILL, 0xff2d507d, 0xffd3e7ff, () -> list("live"));
+    shortcut(shortcuts, "Requests", Symbol.TRAY, 0xff814513, 0xffffe3b6, () -> list("services"));
+    shortcut(shortcuts, "Team", Symbol.TEAM, 0xff644494, 0xffe6dbff, () -> list("staff"));
     heading(body, "Needs attention");
     alerts(true);
-    action(body, "Executive briefing", Symbol.REPORT, false, this::briefing);
+
     heading(body, "At a glance");
     row(
         body,
@@ -1651,8 +1809,9 @@ public final class Home extends Design {
   void reports() {
     heading(body, "Report centre");
     if (!offline && model.optJSONObject("opts").optBoolean("exports")) {
-      button(body, "Generate a report", true, () -> pack(false));
-      if (allowed()) button(body, "Schedule an in-app summary", false, () -> pack(true));
+      action(body, "Generate a report", Symbol.PLUS, true, () -> pack(false));
+      if (allowed())
+        action(body, "Schedule an in-app summary", Symbol.CLOCK, false, () -> pack(true));
     }
     if (!offline) group("My reports", "reports", "schedules");
     if (!data.read("reportName").isEmpty()
@@ -2001,10 +2160,18 @@ public final class Home extends Design {
                   .show();
         });
     space(body, 20);
-    label(body, "Hotel View  ·  1.2.0", 12, muted, false).setGravity(Gravity.CENTER);
+    label(body, "Hotel View  ·  1.3.0", 12, muted, false).setGravity(Gravity.CENTER);
   }
 
   public void onBackPressed() {
+    back();
+  }
+
+  void back() {
+    if (locked && backToCredentials != null) {
+      if (!loading) backToCredentials.run();
+      return;
+    }
     if (!locked && model != null && !section.isEmpty()) open(tab);
     else if (!locked && model != null && tab != 0) open(0);
     else super.onBackPressed();

@@ -65,9 +65,12 @@ public class OwnerTest {
     waitForScreen();
     int i = 0;
     for (TextView label : labels)
-      if (label instanceof EditText)
-        label.setText(u.getString(new String[] {"email", "password", "code"}[i++]));
-    assertEquals(3, i);
+      if (label instanceof EditText && label != home.verification)
+        label.setText(u.getString(new String[] {"email", "password"}[i++]));
+    assertEquals(2, i);
+    text("Continue").performClick();
+    assertNotNull(home.backToCredentials);
+    home.verification.setText(u.getString("code"));
     labels.stream()
         .filter(v -> v.getText().toString().startsWith("Sign in securely"))
         .findFirst()
@@ -84,12 +87,46 @@ public class OwnerTest {
     assertFalse(
         views.stream().anyMatch(v -> "Refresh dashboard".equals(v.getContentDescription())));
     assertFalse(LiveUpdates.sameDashboard(home.model, new JSONObject().put("sales", 0)));
+    View dock = home.dock;
+    SalesChart chart =
+        (SalesChart) views.stream().filter(v -> v instanceof SalesChart).findFirst().get();
+    assertEquals(1100000, Arrays.stream(chart.totals).sum());
+    assertEquals(12, chart.totals.length);
+    chart.performClick();
+    assertTrue(chart.caption.getText().toString().contains("00:00"));
+    for (int n = 0; n < 12; n++) chart.performClick();
+    assertEquals(-1, chart.selected);
+    swipe(-136, 6);
+    assertEquals(1, home.tab);
+    assertSame(dock, home.dock);
+    swipe(44, 110);
+    assertEquals(1, home.tab);
+    swipe(136, 6);
+    assertEquals(0, home.tab);
+    waitForScreen();
+    control("Choose reporting period").performClick();
+    assertTrue(home.current.isShowing());
+    assertTrue(
+        (home.current.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
+            != 0);
+    labels.clear();
+    scan(home.current.getWindow().getDecorView());
+    ((View) text("Yesterday").getParent()).performClick();
+    assertFalse(home.current.isShowing());
+    waitForScreen();
+    assertEquals(
+        java.time.LocalDate.parse(home.model.getString("today")).minusDays(1).toString(),
+        home.from);
+    control("Reporting period, Today").performClick();
+    waitForScreen();
+    assertEquals("", home.from);
+    assertSame(dock, home.dock);
     home.briefing();
     waitForScreen();
     assertTrue(
         labels.stream().anyMatch(v -> v.getText().toString().contains("Average completed bill")));
     for (int tab = 0; tab < 5; tab++) {
-      control(new String[] {"Today", "Outlets", "Money", "Alerts", "Reports"}[tab]).performClick();
+      control(new String[] {"Home", "Outlets", "Money", "Alerts", "Reports"}[tab]).performClick();
       assertEquals(tab, home.tab);
       waitForScreen();
       assertTrue(labels.size() > 6);
@@ -114,18 +151,45 @@ public class OwnerTest {
     assertNull(home.model);
   }
 
+  private void swipe(int dx, int dy) {
+    int w = home.dp(320), h = home.dp(568);
+    home.scroll.measure(
+        View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+    home.scroll.layout(0, 0, w, h);
+    long time = android.os.SystemClock.uptimeMillis();
+    for (int action :
+        new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+      MotionEvent event =
+          MotionEvent.obtain(
+              time,
+              time + (action == 0 ? 0 : action == 2 ? 100 : 180),
+              action,
+              w / 2 + (action == 0 ? 0 : home.dp(dx)),
+              h / 2 + (action == 0 ? 0 : home.dp(dy)),
+              0);
+      home.scroll.dispatchTouchEvent(event);
+      event.recycle();
+    }
+  }
+
   @Test
   public void formControls() throws Exception {
     home = Robolectric.buildActivity(Home.class).setup().get();
     waitForScreen();
-    text("Sign in securely").performClick();
-    assertEquals(
-        View.VISIBLE, text("Enter your email, password and verification code.").getVisibility());
+    text("Continue").performClick();
+    assertEquals(View.VISIBLE, text("Enter a valid email address and password.").getVisibility());
     control("Show password").performClick();
     waitForScreen();
     control("Hide password").performClick();
+    for (TextView label : labels) if (label instanceof EditText) label.setText("test@example.com");
+    text("Continue").performClick();
+    assertNotNull(home.backToCredentials);
     text("Use a recovery code").performClick();
     text("Use authenticator code").performClick();
+    home.back();
+    assertNull(home.backToCredentials);
+    assertEquals(0, home.verification.length());
     assertTrue(home.locked);
     assertFalse(home.loading);
   }

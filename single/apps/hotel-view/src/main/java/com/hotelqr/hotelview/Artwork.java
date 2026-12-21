@@ -7,6 +7,15 @@ import androidx.core.graphics.PathParser;
 
 /** Single-stroke icons on a shared 24-unit grid. */
 enum Symbol {
+  CLOSE("M5 5L19 19M5 19L19 5"),
+  BILL("M5 3H19V21L15.5 19L12 21L8.5 19L5 21ZM9 8H15M9 12H13"),
+  TEAM(
+      "M3 20V18Q3 14 9 14Q15 14 15 18V20M5.5 7A3.5 3.5 0 1 1 12.5 7A3.5 3.5 0 1 1 5.5 7M16 4Q22 7"
+          + " 16 10M18 14Q22 15 21 20"),
+  BRIEF("M12 2Q13 10 22 12Q13 13 12 22Q11 13 2 12Q11 10 12 2ZM4 2V6M2 4H6"),
+  TRAY("M4 16Q4 7 12 7Q20 7 20 16ZM2 19H22M12 4V7M10 4H14"),
+  PLUS("M12 4V20M4 12H20"),
+  CLOCK("M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L15 14"),
   TODAY("M3 4Q3 3 4 3H9V12H3ZM15 3H21V8H15ZM3 16H9V21H3ZM15 12H21V21H15Z"),
   STORE("M4 11V21H20V11M3 8L5 3H19L21 8V9Q19 14 15 10Q12 14 9 10Q5 14 3 9ZM9 21V16H15V21"),
   WALLET(
@@ -29,9 +38,10 @@ enum Symbol {
   IN("M5 5L19 19M8 19H19V8"),
   OUT("M5 19L19 5M8 5H19V16"),
   LOGO(
-      "M12 0L12.8 2.1L15 3L12.8 3.9L12 6L11.2 3.9L9 3L11.2 2.1ZM1 15.5V11.2L5.9 8.5V11.5L3.6"
-          + " 12.8V14.2L5.9 15.6V18.4ZM23 15.5V11.2L18.1 8.5V11.5L20.4 12.8V14.2L18.1"
-          + " 15.6V18.4ZM0.7 17.2L12 21.9L23.3 17.2L12 24Z");
+      "M1.5 1.5H10.5V2.65C8.55 2.8 8 3.15 8 5V10.9H16V5C16 3.15 15.45 2.8 13.5"
+          + " 2.65V1.5H22.5V2.65C20.55 2.8 20 3.15 20 5V19C20 20.85 20.55 21.2 22.5"
+          + " 21.35V22.5H13.5V21.35C15.45 21.2 16 20.85 16 19V12.8H8V19C8 20.85 8.55 21.2 10.5"
+          + " 21.35V22.5H1.5V21.35C3.45 21.2 4 20.85 4 19V5C4 3.15 3.45 2.8 1.5 2.65Z");
   final Path path;
 
   Symbol(String commands) {
@@ -40,9 +50,6 @@ enum Symbol {
 }
 
 final class Artwork extends View {
-  private static final Path TOWER =
-      PathParser.createPathFromPathData(
-          "M7.5 17.3V7.3L10.7 5.6V16L12 17L13.3 16V5.6L16.5 7.3V17.3L12 20Z");
   private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Symbol symbol;
 
@@ -66,12 +73,6 @@ final class Artwork extends View {
     c.translate((getWidth() - size) / 2, (getHeight() - size) / 2);
     c.scale(size / 24, size / 24);
     c.drawPath(symbol.path, pen);
-    if (symbol == Symbol.LOGO) {
-      int color = pen.getColor();
-      pen.setColor(0xfffffaea);
-      c.drawPath(TOWER, pen);
-      pen.setColor(color);
-    }
   }
 
   // An architectural elevation anchored to the right edge of the login banner.
