@@ -665,8 +665,7 @@ export class UpdateClient {
         !diagnostic &&
         config.enabled &&
         config.rapid !== false &&
-        !d.paused &&
-        !cancelled
+        !d.paused
       ) {
         // Register under the device lock, before assignment can commit.
         listener = listen(id);

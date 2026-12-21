@@ -137,7 +137,7 @@ it.runIf(process.env.POS_FIXTURE)(
       await action({ action: 'policy', policy: { ...defaults, enabled: false } });
       await expect(action(rapid)).rejects.toThrow();
       await action({ action: 'policy', policy: defaults });
-      await db.$executeRaw`UPDATE pos_updates SET job=NULL,target=NULL,status='idle' WHERE "deviceId"=${id}`;
+      await db.$executeRaw`DELETE FROM pos_updates WHERE "deviceId"=${id}`;
       const waiting = client.check(
         'Device ' + token,
         { version: a, status: 'check', job: '' },
