@@ -180,3 +180,4 @@ export async function applyMovement(
   });
   return row;
 }
+export { operation as stockOperationSchema };

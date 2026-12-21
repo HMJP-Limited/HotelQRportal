@@ -1,3 +1,14 @@
+import { registerConfiguration } from './admin-configuration.js';
+import { registerOperations } from './admin-operations.js';
+import { registerInsights } from './admin-insights.js';
+import { createHash } from 'node:crypto';
+import {
+  approvalPage,
+  approvals,
+  invitationPage,
+  invitations,
+  invitationSummary,
+} from './invitations.js';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -369,19 +380,87 @@ write(
   true,
 );
 read(
+  'list_pending_invitation_approvals',
+  'staff_invitations',
+  ['group_admin'],
+  'List my unexpired staff proposals on this connection with QR Admin approval links. These have not been issued.',
+  approvalPage,
+  approvals,
+  true,
+);
+read(
+  'list_staff_invitations',
+  'staff_invitations',
+  ['group_admin'],
+  'List staff awaiting activation by default. Filter issued invitations by status, date, name, role or email. Accepted email does not prove delivery. Legacy time matches are estimates.',
+  invitationPage,
+  invitations,
+  true,
+);
+read(
+  'get_staff_invitation',
+  'staff_invitations',
+  ['group_admin'],
+  'Check the latest issued invitation, delivery evidence and staff activation for a staff ID.',
+  z.object({ staffId: id }).strict(),
+  async (c, i) => (await invitations(c, { limit: 1, status: 'all' }, i.staffId)).items[0],
+  true,
+);
+read(
+  'explain_my_access',
+  'identity',
+  [...all, 'accountant'],
+  'Explain tool access and compare names visible in your client with this connection’s tools/list.',
+  z
+    .object({
+      tool: z.string().max(80).optional(),
+      visibleTools: z.array(z.string().max(80)).max(250).optional(),
+    })
+    .strict(),
+  async (c, i) => {
+    const names = grantedNames(c.access);
+    const t = registry.find((t) => t.name === i.tool);
+    return {
+      available: names.length,
+      tool: i.tool,
+      reason: !i.tool
+        ? undefined
+        : i.tool === 'get_command_status'
+          ? 'allowed'
+          : t
+            ? accessReason(c.access, t)
+            : 'unknown_tool',
+      missingInClient: i.visibleTools
+        ? names.filter((n) => !i.visibleTools!.includes(n))
+        : undefined,
+      outsideScope: i.visibleTools?.filter((n) => !names.includes(n)),
+    };
+  },
+);
+read(
   'get_my_scope',
   'identity',
   [...all, 'accountant'],
-  'Show the current staff identity, property, outlet and granted groups.',
+  'Show the current staff scope and discovery revision. Authorised owners also see a limited invitation status summary.',
   empty,
-  async (c) => ({
-    staff: c.actor.name,
-    roles: c.actor.roles,
-    propertyId: c.property,
-    outletId: c.access.grant.outletId,
-    groups: c.access.groups,
-    tools: [...toolsFor(c.access).map((t) => t.name), 'get_command_status'].sort(),
-  }),
+  async (c) => {
+    const names = grantedNames(c.access);
+    return {
+      staff: c.actor.name,
+      roles: c.actor.roles,
+      propertyId: c.property,
+      outletId: c.access.grant.outletId,
+      groups: c.access.groups,
+      tools: names,
+      discovery: {
+        count: names.length,
+        revision: createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 16),
+      },
+      ...(names.includes('list_staff_invitations')
+        ? { invitations: await invitationSummary(c) }
+        : {}),
+    };
+  },
 );
 read(
   'list_outlets',
@@ -1549,13 +1628,38 @@ for (const mode of ['mine', 'outlet'] as const) {
   );
 }
 
-export const toolsFor = (access: McpAccess) =>
-  registry.filter(
-    (t) =>
-      (!['list_my_reports', 'get_report_download'].includes(t.name) || access.reportsAllowed) &&
-      access.groups.includes(t.group) &&
-      (!t.whole || !access.grant.outletId) &&
-      access.actor.roles.some(
-        (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
-      ),
+function accessReason(a: McpAccess, t: Tool) {
+  if (!a.groups.includes(t.group)) return 'group_not_granted';
+  if (t.whole && a.grant.outletId) return 'property_grant_required';
+  if (
+    !a.actor.roles.some(
+      (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
+    )
+  )
+    return requiresCashier(t.roles) ? 'cashier_required' : 'role_required';
+  if (['list_my_reports', 'get_report_download'].includes(t.name) && !a.reportsAllowed)
+    return 'report_recipient_required';
+  return 'allowed';
+}
+export const toolsFor = (a: McpAccess) => registry.filter((t) => accessReason(a, t) === 'allowed');
+const grantedNames = (a: McpAccess) =>
+  [...toolsFor(a).map((t) => t.name), 'get_command_status'].sort();
+export type RegisterRead = typeof read;
+export type RegisterWrite = typeof write;
+registerInsights(read);
+registerOperations(write);
+registerConfiguration(read, write);
+
+export function requiresStepUp(tool: Tool) {
+  return (
+    (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
+    [
+      'decide_manager_action',
+      'request_correction',
+      'apply_check_split',
+      'publish_outlet_prices',
+      'close_business_day',
+      'confirm_collection',
+    ].includes(tool.name)
   );
+}

@@ -43,6 +43,7 @@ type Action = {
   status: string;
   expiresAt: string;
   input: unknown;
+  requiresStepUp?: boolean;
   preview: unknown;
 };
 export function McpDialog() {
@@ -87,14 +88,15 @@ export function McpDialog() {
   if (!pending) return null;
   const verify =
     action &&
-    [
-      'decide_manager_action',
-      'request_correction',
-      'apply_check_split',
-      'publish_outlet_prices',
-      'close_business_day',
-      'confirm_collection',
-    ].includes(action.tool);
+    (action.requiresStepUp ??
+      [
+        'decide_manager_action',
+        'request_correction',
+        'apply_check_split',
+        'publish_outlet_prices',
+        'close_business_day',
+        'confirm_collection',
+      ].includes(action.tool));
   const send = async (allow: boolean) => {
     if (busy) return;
     setBusy(true);

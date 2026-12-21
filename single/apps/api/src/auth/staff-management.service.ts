@@ -300,6 +300,8 @@ export class StaffManagementService {
       user.name,
       credential.url,
       credential.expiresAt,
+      'staff.invitation',
+      credential.id,
     );
     return {
       user: { id: user.id, email: user.email, name: user.name, status: user.status },
@@ -808,12 +810,12 @@ export class StaffManagementService {
       where: { userId, purpose, consumedAt: null, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-    await tx.staffCredentialToken.create({
+    const { id } = await tx.staffCredentialToken.create({
       data: { userId, purpose, tokenHash: digest(token), expiresAt, createdBy: actorId },
     });
     // Keep bearer material in the URL fragment. Browsers do not send fragments to Cloudflare,
     // reverse proxies, origin access logs, or Referer headers.
-    return { token, expiresAt, url: `${this.staffOrigin()}/activate#token=${token}` };
+    return { id, token, expiresAt, url: `${this.staffOrigin()}/activate#token=${token}` };
   }
 
   private async validCredential(token: string) {

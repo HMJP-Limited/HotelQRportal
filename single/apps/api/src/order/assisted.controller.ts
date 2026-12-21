@@ -629,3 +629,4 @@ export class AssistedOrderController {
     return this.orders.assistedOrder(actor, body);
   }
 }
+export { requestSchema as assistedServiceSchema };
