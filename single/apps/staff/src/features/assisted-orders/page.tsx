@@ -37,7 +37,13 @@ import { PrintOrder, PrintLookup } from './print-order.js';
 import { Folios } from '../till/folios.js';
 import { Handoff } from '../../desktop/handoff.js';
 import { ServiceForm } from '../../desktop/service-form.js';
-import { menuLabels, menuView, sectionOf, type Section } from '../../desktop/menus.js';
+import {
+  menuLabels,
+  menuView,
+  sectionOf,
+  serviceShortcuts,
+  type Section,
+} from '../../desktop/menus.js';
 import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
 import { TableChecks } from '../till/checks.js';
@@ -500,25 +506,7 @@ export function AssistedOrders() {
     context.data && view === 'order' && context.data.posMenus?.order.includes('services')
       ? {
           ...context.data,
-          items: [
-            ...context.data.items,
-            ...(
-              [
-                ['housekeeping', 'Housekeeping'],
-                ['waiter', 'Call staff'],
-                ['bill', 'Request bill'],
-                ['housekeeping', 'Maintenance'],
-                ['housekeeping', 'Laundry inquiry'],
-              ] as const
-            ).map(([serviceType, name]) => ({
-              id: 'shortcut-' + name,
-              name,
-              serviceType,
-              priceMinor: '0',
-              modifierGroups: [],
-              allergenTags: [],
-            })),
-          ],
+          items: [...context.data.items, ...serviceShortcuts],
         }
       : context.data;
   const visible = menuView(menu, section);

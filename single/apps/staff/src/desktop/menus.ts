@@ -24,3 +24,28 @@ export function menuView(menu: Context | undefined, selected?: Section) {
         : (tabs.find((t) => available.has(t)) ?? tabs[0]);
   return { tabs, active, items: all.filter((i) => sectionOf(i) === active) };
 }
+
+// These requests have no catalogue product. Ship their photos with the till.
+// Maintenance and laundry still route via housekeeping, with distinct names.
+export const serviceShortcuts: Item[] = (
+  [
+    [
+      'housekeeping',
+      'Housekeeping',
+      new URL('./service-images/housekeeping.webp', import.meta.url),
+    ],
+    ['waiter', 'Call staff', new URL('./service-images/waiter.webp', import.meta.url)],
+    ['bill', 'Request bill', new URL('./service-images/bill.webp', import.meta.url)],
+    ['housekeeping', 'Maintenance', new URL('./service-images/maintenance.webp', import.meta.url)],
+    ['housekeeping', 'Laundry inquiry', new URL('./service-images/laundry.webp', import.meta.url)],
+  ] as const
+).map(([serviceType, name, image]) => ({
+  id: 'shortcut-' + name,
+  name,
+  serviceType,
+  imageUrl: image.href,
+  photoFit: 'contain',
+  priceMinor: '0',
+  modifierGroups: [],
+  allergenTags: [],
+}));

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { menuView, sectionOf } from './menus.js';
+import { menuView, sectionOf, serviceShortcuts } from './menus.js';
 import type { Context, Item } from '../features/assisted-orders/page.js';
 
 const food = { id: 'rice', menuSection: 'food' } as Item;
@@ -33,4 +33,22 @@ it('falls back when a section is empty and respects disabled sections', () => {
 it('uses explicit classification before the legacy SKU fallback', () => {
   expect(sectionOf({ ...food, sku: 'TDH-RED-001' })).toBe('food');
   expect(sectionOf({ sku: 'TDH-RED-001' } as Item)).toBe('drinks');
+});
+
+it('keeps the five complimentary requests distinct, with an uncropped photo for each', () => {
+  expect(serviceShortcuts.map((i) => [i.name, i.serviceType])).toEqual([
+    ['Housekeeping', 'housekeeping'],
+    ['Call staff', 'waiter'],
+    ['Request bill', 'bill'],
+    ['Maintenance', 'housekeeping'],
+    ['Laundry inquiry', 'housekeeping'],
+  ]);
+  expect(new Set(serviceShortcuts.map((i) => i.imageUrl)).size).toBe(5);
+  for (const item of serviceShortcuts) {
+    expect(item.imageUrl).toMatch(/\.webp$/);
+    expect(item.photoFit).toBe('contain');
+    expect(item.id).toBe('shortcut-' + item.name);
+    expect(item.priceMinor).toBe('0');
+    expect(sectionOf(item)).toBe('services');
+  }
 });
