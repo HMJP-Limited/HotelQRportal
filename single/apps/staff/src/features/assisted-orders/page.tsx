@@ -1,3 +1,4 @@
+import { BillPayment } from '../till/bill-payment.js';
 import { useCharge, menuLines } from './charge-control.js';
 import { destinationPricing } from './destination-pricing.js';
 import { OrderServices } from '../runner/service-console.js';
@@ -349,6 +350,7 @@ export function AssistedOrders() {
     tool,
     outletId: alertOutlet,
     bill: targetBill,
+    editMethod,
     collection,
   } = useSearch({ from: '/assisted-orders' });
   const view = pathname.endsWith('/cashier')
@@ -448,10 +450,15 @@ export function AssistedOrders() {
     if (alertOutlet && view === 'cash') setToolOutlets((prev) => ({ ...prev, cash: alertOutlet }));
     if (view === 'cash' && targetBill && collection) setCashTab(collection);
   }, [alertOutlet, view, targetBill, collection]);
-  const toolChoice = toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId;
+  const toolChoice =
+    view === 'cash' && targetBill
+      ? alertOutlet
+      : (toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId);
   const toolOutlet =
     allowedOutlets.find((o) => o.id === toolChoice) ??
-    (allowedOutlets.length === 1 ? allowedOutlets[0] : undefined);
+    (allowedOutlets.length === 1 && !(view === 'cash' && targetBill)
+      ? allowedOutlets[0]
+      : undefined);
   const billNumber = alertOutlet === toolOutlet?.id ? targetBill : undefined;
   function setView(next: string) {
     if (next === 'cash')
@@ -481,6 +488,8 @@ export function AssistedOrders() {
     queryKey: ['assisted-menu', user.id, menuOutletId, view, Boolean(pos)],
     enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
     refetchInterval: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
     queryFn: () =>
       api<Context>(endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : '')),
   });
@@ -573,6 +582,12 @@ export function AssistedOrders() {
     ...(eligibleRoom ? ['room_charge' as const] : []),
   ];
   const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
+  useEffect(() => {
+    if (menu?.checkoutMethods && quote && !busy && !methods.includes(method)) {
+      setQuote(null);
+      setError('Payment method disabled. Choose an available method and review the order again.');
+    }
+  }, [menu, quote, busy, method, methods]);
   const destinationValid =
     kind === 'pickup' ||
     (kind === 'room' && menu?.rooms.some((r) => r.id === locationId)) ||
@@ -1058,7 +1073,14 @@ export function AssistedOrders() {
           Service outlet
           <select
             value={toolOutlet?.id ?? ''}
-            onChange={(e) => setToolOutlets({ ...toolOutlets, [view]: e.target.value })}
+            onChange={(e) => {
+              setToolOutlets({ ...toolOutlets, [view]: e.target.value });
+              if (view === 'cash' && targetBill)
+                void navigate({
+                  to: '/assisted-orders/cashier',
+                  search: { outletId: e.target.value },
+                });
+            }}
           >
             <option value="">Select outlet</option>
             {allowedOutlets.map((o) => (
@@ -1702,7 +1724,11 @@ export function AssistedOrders() {
                       </button>
                       <button
                         className="ops-button is-primary"
-                        disabled={busy || (!connected && method !== 'cash_on_delivery')}
+                        disabled={
+                          busy ||
+                          !methods.includes(method) ||
+                          (!connected && method !== 'cash_on_delivery')
+                        }
                         onClick={() =>
                           void submit({
                             destination: location,
@@ -1758,22 +1784,30 @@ export function AssistedOrders() {
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {view === 'cash' && canSettle(toolOutlet) && toolOutlet && (
-        <div className="assisted-cashier-workspace" data-task={cashTab}>
-          {pos && <CashTabs tab={cashTab} select={setCashTab} />}
-          <ManualPayments
-            key={'manual' + toolOutlet.id + (billNumber ?? '')}
-            outletId={toolOutlet.id}
-            initialNumber={collection === 'manual' ? billNumber : undefined}
-          />
-          <TillPanel
-            key={toolOutlet.id + (billNumber ?? '')}
-            outletId={toolOutlet.id}
-            initialNumber={collection === 'cash' ? billNumber : undefined}
-          />
-          <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
-        </div>
+      {view === 'cash' && targetBill && !toolOutlet && !outlets.isLoading && (
+        <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>
       )}
+      {view === 'cash' &&
+        canSettle(toolOutlet) &&
+        toolOutlet &&
+        (billNumber ? (
+          <BillPayment
+            key={toolOutlet.id + billNumber + String(editMethod)}
+            outletId={toolOutlet.id}
+            number={billNumber}
+            edit={editMethod}
+          />
+        ) : (
+          <div className="assisted-cashier-workspace" data-task={cashTab}>
+            {pos && <CashTabs tab={cashTab} select={setCashTab} />}
+            <ManualPayments
+              key={'manual' + toolOutlet.id + (billNumber ?? '')}
+              outletId={toolOutlet.id}
+            />
+            <TillPanel key={toolOutlet.id + (billNumber ?? '')} outletId={toolOutlet.id} />
+            <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
+          </div>
+        ))}
     </main>
   );
 }

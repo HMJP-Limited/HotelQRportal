@@ -295,34 +295,39 @@ export class EquipmentController {
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(payment)) body: z.infer<typeof payment>,
   ) {
-    const o = await this.db.order.findFirst({
-      where: {
-        id: orderId,
-        outletId,
-        outlet: assistedOutletScope(actor, true),
-        isSynthetic: false,
-        paymentMethod: 'manual_pos',
-      },
-      include: { ...billPayments, outlet: true },
-    });
-    if (!o) throw new NotFoundException();
-    const target = readRoutes(o.outlet.printRoutes).terminal;
-    if (!target) throw new ConflictException('No POS terminal is assigned to this outlet.');
-    await assertNoPendingCorrection(this.db, o.id);
-    const amountMinor = dueOnBill(o);
-    if (!amountMinor || amountMinor !== body.amountMinor || o.currency !== body.currency)
-      throw new ConflictException('Refresh the outstanding balance.');
-    const key = ['terminal', o.id, o.financialRevision, amountMinor].join(':');
-    await this.db.auditLog.create({
-      data: {
-        actorType: 'staff',
-        actorId: actor.id,
-        propertyId: o.propertyId,
-        targetType: 'order',
-        targetId: o.id,
-        action: 'pos.amount.requested',
-        after: { amountMinor, target, key },
-      },
+    // Serialize dispatch intent with bill corrections. Send only after the intent commits.
+    const { o, target, key, amountMinor } = await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
+      const o = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          outletId,
+          outlet: assistedOutletScope(actor, true),
+          isSynthetic: false,
+          paymentMethod: 'manual_pos',
+        },
+        include: { ...billPayments, outlet: true },
+      });
+      if (!o) throw new NotFoundException();
+      const target = readRoutes(o.outlet.printRoutes).terminal;
+      if (!target) throw new ConflictException('No POS terminal is assigned to this outlet.');
+      await assertNoPendingCorrection(tx, o.id);
+      const amountMinor = dueOnBill(o);
+      if (!amountMinor || amountMinor !== body.amountMinor || o.currency !== body.currency)
+        throw new ConflictException('Refresh the outstanding balance.');
+      const key = ['terminal', o.id, o.financialRevision, amountMinor].join(':');
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId: o.propertyId,
+          targetType: 'order',
+          targetId: o.id,
+          action: 'pos.amount.requested',
+          after: { amountMinor, target, key },
+        },
+      });
+      return { o, target, key, amountMinor };
     });
     return sendEquipment(
       this.config,

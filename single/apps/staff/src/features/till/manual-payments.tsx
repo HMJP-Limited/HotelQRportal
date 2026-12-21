@@ -1,3 +1,5 @@
+import { currentUser } from '../../lib/auth.js';
+import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { pos } from '../../desktop/bridge.js';
 import { Landmark } from 'lucide-react';
@@ -10,6 +12,8 @@ import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 type Bill = {
   id: string;
   number: string;
+  destination?: string;
+  alternatives?: string[];
   currency: string;
   method: PaymentMethod;
   dueMinor: number;
@@ -18,10 +22,15 @@ type Bill = {
 export function ManualPayments({
   outletId,
   initialNumber = '',
+  expectedMethod,
+  onConfirmed,
 }: {
   outletId: string;
   initialNumber?: string;
+  expectedMethod?: PaymentMethod;
+  onConfirmed?: () => void;
 }) {
+  const navigate = useNavigate();
   const devices = useEquipment(outletId);
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
   const [number, search] = useState(initialNumber),
@@ -33,9 +42,9 @@ export function ManualPayments({
   const [confirmed, setConfirmed] = useState<Bill | null>(null);
   const [method, choose] = useState('');
   const bills = useQuery({
-    queryKey: ['manual-bills', outletId, number],
+    queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id],
     queryFn: async ({ signal }) => {
-      const url = path + '?number=' + encodeURIComponent(number);
+      const url = path + '?settlement=enabled&number=' + encodeURIComponent(number);
       if (!pos) return api<Bill[]>(url);
       const all = new Map<string, Bill>();
       const seen = new Set<string>();
@@ -53,8 +62,34 @@ export function ManualPayments({
       } while (cursor);
       return [...all.values()];
     },
+    refetchOnMount: 'always',
     refetchInterval: 30000,
   });
+  const opened = useRef(false);
+  useEffect(() => {
+    if (
+      !initialNumber ||
+      opened.current ||
+      bills.isFetching ||
+      bills.isError ||
+      !bills.isFetchedAfterMount
+    )
+      return;
+    const exact = bills.data?.find(
+      (row) => row.number === initialNumber && row.method === expectedMethod,
+    );
+    if (exact) {
+      opened.current = true;
+      select(exact);
+    }
+  }, [
+    bills.data,
+    bills.isFetching,
+    bills.isError,
+    bills.isFetchedAfterMount,
+    initialNumber,
+    expectedMethod,
+  ]);
   const [page, setPage] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const [pageSize, setSize] = useState(3);
@@ -113,8 +148,13 @@ export function ManualPayments({
             try {
               await api(path + '/' + bill.id + '/confirm', {
                 method: 'POST',
-                body: JSON.stringify({ reference, amountMinor: bill.dueMinor }),
+                body: JSON.stringify({
+                  reference,
+                  amountMinor: bill.dueMinor,
+                  expectedMethod: bill.method,
+                }),
               });
+              onConfirmed?.();
               notify('Payment confirmed.');
               const printed = await automaticReceipt(outletId, bill.id, 'manual:' + bill.id);
               setConfirmed(bill);
@@ -129,7 +169,7 @@ export function ManualPayments({
           }}
         >
           <h3>
-            {bill.number} · {checkoutLabels[bill.method]}
+            {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}
           </h3>
           <p>Outstanding {money(bill)}</p>
           <EditUnpaid
@@ -137,6 +177,9 @@ export function ManualPayments({
             reference={bill.id}
             disabled={busy}
             onSaved={() => {
+              setAmount('');
+              setReference('');
+              opened.current = false;
               select(null);
               notify('Order updated. Review the new balance before collecting payment.');
               void bills.refetch();
@@ -196,18 +239,27 @@ export function ManualPayments({
           <button className="ops-button is-primary" disabled={busy}>
             Confirm verified payment
           </button>
-          <button
-            type="button"
-            className="ops-button"
-            disabled={busy}
-            onClick={() => {
-              select(null);
-              notify('');
-            }}
-          >
-            Back to orders
-          </button>
+          {!initialNumber && (
+            <button
+              type="button"
+              className="ops-button"
+              disabled={busy}
+              onClick={() => {
+                select(null);
+                notify('');
+              }}
+            >
+              Back to orders
+            </button>
+          )}
         </form>
+      ) : initialNumber ? (
+        !confirmed &&
+        (bills.isFetching ? (
+          <p>Checking balance…</p>
+        ) : (
+          <p role="alert">This order is unavailable or has changed. Reopen it from My orders.</p>
+        ))
       ) : (
         <>
           <div className="pos-payment-filter">
@@ -252,21 +304,27 @@ export function ManualPayments({
                   <li key={b.id}>
                     <div className="cashier-order-identity">
                       <strong>{b.number}</strong>
-                      <small>{checkoutLabels[b.method]}</small>
+                      <small>
+                        <b>{b.destination}</b> ·{' '}
+                        {b.alternatives?.length
+                          ? 'Cash disabled'
+                          : b.method === 'manual_pos'
+                            ? 'POS'
+                            : 'Transfer'}
+                      </small>
                     </div>
                     <strong className="cashier-balance">{money(b)}</strong>
                     <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
                     <button
                       className="ops-button"
                       onClick={() => {
-                        setConfirmed(null);
-                        select(b);
-                        setAmount('');
-                        setReference('');
-                        notify('');
+                        void navigate({
+                          to: '/assisted-orders/cashier',
+                          search: { outletId, bill: b.number, collection: 'manual' },
+                        });
                       }}
                     >
-                      Review payment
+                      {b.alternatives?.length ? 'Change method' : 'Review payment'}
                     </button>
                   </li>
                 ))}

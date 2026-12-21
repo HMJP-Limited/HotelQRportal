@@ -338,6 +338,10 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
             'Look up the order',
             'In Till (F6), open POS & transfer if shown. Search by order number and choose Review payment.',
           ],
+          [
+            'Correct an unpaid bill',
+            'Check the room or table and order number. Choose Change payment method, select an enabled option and enter a reason. Saving leaves the full balance due. Contact Finance for settled or disputed bills.',
+          ],
           transfer
             ? [
                 'Verify the bank credit',

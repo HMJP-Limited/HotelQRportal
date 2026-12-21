@@ -1,3 +1,4 @@
+import { billLocation, billDestination } from './bill-balance.js';
 import { terminalBridge, terminalSettlement } from '../integrations/hotel-bridge.js';
 import { readRoutes } from '../printer/routes.js';
 import {
@@ -13,7 +14,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { PrismaClient, type Prisma } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import { CASHIER_ROLES } from '@hotelqr/contracts';
 import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -25,8 +26,30 @@ import { assistedOutletScope } from '../order/assisted-scope.js';
 import { assertNoPendingCorrection, billPayments, dueOnBill } from './bill-balance.js';
 
 const methods = ['manual_transfer', 'manual_pos'];
+// Only untouched, explicitly tracked bills can be settled this way. Shared
+// dining checks and earlier collections have separate reconciliation flows.
+const unpaidCash = {
+  paymentMethod: 'cash_on_delivery',
+  trackCashCollection: true,
+  diningCheckId: null,
+  cashCollections: { none: {} },
+  cashPayouts: { none: {} },
+  payments: { none: {} },
+  pmsPostings: { none: {} },
+} satisfies Prisma.OrderWhereInput;
+const counterMethod = z.enum(['manual_pos', 'manual_transfer', 'cash_on_delivery']);
+const correction = z
+  .object({
+    from: counterMethod,
+    to: counterMethod,
+    revision: z.number().int().positive(),
+    reason: z.string().trim().min(3).max(200),
+  })
+  .strict();
+
 const confirmation = z
   .object({
+    expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
     reference: z
       .string()
@@ -49,16 +72,28 @@ export class ManualPaymentsController {
     @Query('number') number?: string,
     @Query('view') view?: string,
     @Query('after') after?: string,
+    @Query('settlement') settlement?: string,
   ) {
     const mobile = view === 'mobile';
     const limit = mobile ? 100 : 50;
     const cursor = mobile && after ? z.string().uuid().safeParse(after) : undefined;
     if (cursor && !cursor.success) throw new BadRequestException('Invalid payment cursor');
+    const settings =
+      settlement === 'enabled'
+        ? await this.db.outlet.findFirst({
+            where: { ...assistedOutletScope(actor, true), id: outletId },
+            select: { property: { select: { checkoutMethods: true } } },
+          })
+        : null;
+    const enabled = settings?.property.checkoutMethods ?? [];
+    const alternatives = enabled.includes('cash_on_delivery')
+      ? []
+      : methods.filter((m) => enabled.includes(m));
     const where: Prisma.OrderWhereInput = {
       outletId,
       outlet: assistedOutletScope(actor, true),
       isSynthetic: false,
-      paymentMethod: { in: methods },
+      OR: [{ paymentMethod: { in: methods } }, ...(alternatives.length ? [unpaidCash] : [])],
       status: { notIn: ['cancelled', 'voided', 'expired'] },
       payments: { none: { provider: 'hotel_manual', status: 'captured' } },
       ...(number ? { number: { contains: number.trim().slice(0, 80), mode: 'insensitive' } } : {}),
@@ -68,14 +103,16 @@ export class ManualPaymentsController {
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
-      include: billPayments,
+      include: { ...billPayments, ...billLocation },
     });
     const orders = rows
       .slice(0, limit)
       .map((order) => ({
         id: order.id,
         number: order.number,
+        destination: billDestination(order),
         method: order.paymentMethod,
+        ...(order.paymentMethod === 'cash_on_delivery' ? { alternatives } : {}),
         ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
         dueMinor: dueOnBill(order),
@@ -110,18 +147,218 @@ export class ManualPaymentsController {
     );
     return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
+  @Get('method')
+  async paymentMethod(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('number') number: string,
+  ) {
+    if (typeof number !== 'string' || !number || number.length > 80)
+      throw new BadRequestException('Order number required.');
+    const order = await this.db.order.findFirst({
+      where: {
+        number,
+        outletId,
+        outlet: assistedOutletScope(actor, true),
+        isSynthetic: false,
+        paymentMethod: { in: counterMethod.options },
+      },
+      include: {
+        ...billPayments,
+        ...billLocation,
+        property: { select: { checkoutMethods: true } },
+      },
+    });
+    if (!order) throw new NotFoundException('Order unavailable in this outlet.');
+    return {
+      id: order.id,
+      number,
+      destination: billDestination(order),
+      dueMinor: dueOnBill(order),
+      currency: order.currency,
+      method: order.paymentMethod,
+      revision: order.financialRevision,
+      enabled: order.property.checkoutMethods.filter((m) => counterMethod.safeParse(m).success),
+    };
+  }
+
+  @Post(':id/method')
+  async correctMethod(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(correction)) body: z.infer<typeof correction>,
+  ) {
+    if (body.from === body.to || actor.lockedStation)
+      throw new BadRequestException('Choose a different payment method at a cashier station.');
+    return this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
+      const order = await tx.order.findFirst({
+        where: {
+          id,
+          outletId,
+          isSynthetic: false,
+          outlet: { ...assistedOutletScope(actor, true), status: 'active' },
+        },
+        include: {
+          property: {
+            select: { checkoutMethods: true, posCollection: true, transferAccount: true },
+          },
+          _count: {
+            select: {
+              payments: true,
+              cashCollections: true,
+              cashMovements: true,
+              cashPayouts: true,
+              managerActions: true,
+              pmsPostings: true,
+              firsRecords: true,
+              deliveryExceptions: true,
+              loyaltyEntries: true,
+            },
+          },
+        },
+      });
+      if (!order) throw new NotFoundException('Order unavailable in this outlet.');
+      if (order.paymentMethod !== body.from || order.financialRevision !== body.revision)
+        throw new ConflictException('This order changed. Refresh and check the method again.');
+      if (!order.property.checkoutMethods.includes(body.to))
+        throw new ConflictException('This method is disabled in payment settings.');
+      if (
+        !order.trackCashCollection ||
+        order.diningCheckId ||
+        !order.totalMinor ||
+        ![
+          'placed',
+          'accepted',
+          'preparing',
+          'ready',
+          'out_for_delivery',
+          'delivered',
+          'completed',
+        ].includes(order.status) ||
+        Object.values(order._count).some(Boolean)
+      )
+        throw new ConflictException(
+          'Only fully unpaid individual orders without payment activity or adjustments can change method.',
+        );
+      if (
+        await tx.businessDay.findFirst({
+          where: {
+            outletId,
+            status: { not: 'open' },
+            openedAt: { lte: order.placedAt },
+            closedAt: { gte: order.placedAt },
+          },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException('This business day is closed. Contact Finance.');
+      const request = await tx.auditLog.findFirst({
+        where: {
+          propertyId: order.propertyId,
+          targetType: 'order',
+          targetId: id,
+          action: 'pos.amount.requested',
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { after: true },
+      });
+      if (request) {
+        const key = (request.after as { key?: string } | null)?.key;
+        if (
+          !key ||
+          !(await tx.auditLog.findFirst({
+            where: {
+              propertyId: order.propertyId,
+              targetType: 'order',
+              targetId: id,
+              action: 'pos.terminal.final',
+              after: { path: ['key'], equals: key },
+            },
+          }))
+        )
+          throw new ConflictException(
+            'Reconcile the outstanding terminal request before changing method.',
+          );
+      }
+      await tx.order.update({
+        where: { id },
+        data: {
+          paymentMethod: body.to,
+          financialRevision: { increment: 1 },
+          posCollection: body.to === 'manual_pos' ? order.property.posCollection : null,
+          transferAccount:
+            body.to === 'manual_transfer' && order.property.transferAccount
+              ? (order.property.transferAccount as Prisma.InputJsonValue)
+              : Prisma.DbNull,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          propertyId: order.propertyId,
+          actorId: actor.id,
+          actorType: 'staff',
+          action: 'order.payment_method.corrected',
+          reason: body.reason,
+          targetType: 'order',
+          targetId: id,
+          before: { method: body.from, revision: body.revision },
+          after: { outletId, method: body.to, revision: body.revision + 1, reason: body.reason },
+        },
+      });
+      return { id, method: body.to };
+    });
+  }
+
   // A review closes only the cashier's local reminder. Never change the ledger or request a new debit.
   @Post('review-closed')
-  @Roles('manager','property_admin','group_admin')
+  @Roles('manager', 'property_admin', 'group_admin')
   async reviewClosed(
-    @Param('outletId', ParseUUIDPipe) outletId:string,
-    @CurrentUser() actor:StaffUserData,
-    @Body(new ZodValidationPipe(z.object({number:z.string().trim().min(1).max(100),evidence:z.string().trim().min(6).max(160)}).strict())) body:{number:string;evidence:string},
-  ){
-    const order=await this.db.order.findFirst({where:{outletId,number:body.number,isSynthetic:false,paymentMethod:'manual_pos',status:{in:['expired','cancelled','voided']},outlet:{OR:actor.roles.filter(r=>['manager','property_admin','group_admin'].includes(r.role)).map(r=>({propertyId:r.propertyId,...(r.outletId?{id:r.outletId}:{})}))},payments:{none:{status:'captured'}}},select:{id:true,propertyId:true}});
-    if(!order)throw new NotFoundException('No eligible closed POS order in this outlet.');
-    await this.db.auditLog.create({data:{propertyId:order.propertyId,actorId:actor.id,actorType:'staff',action:'pos.closed.reviewed',targetType:'order',targetId:order.id,after:{outletId,evidence:body.evidence}}});
-    return {reviewed:true};
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            number: z.string().trim().min(1).max(100),
+            evidence: z.string().trim().min(6).max(160),
+          })
+          .strict(),
+      ),
+    )
+    body: { number: string; evidence: string },
+  ) {
+    const order = await this.db.order.findFirst({
+      where: {
+        outletId,
+        number: body.number,
+        isSynthetic: false,
+        paymentMethod: 'manual_pos',
+        status: { in: ['expired', 'cancelled', 'voided'] },
+        outlet: {
+          OR: actor.roles
+            .filter((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
+            .map((r) => ({ propertyId: r.propertyId, ...(r.outletId ? { id: r.outletId } : {}) })),
+        },
+        payments: { none: { status: 'captured' } },
+      },
+      select: { id: true, propertyId: true },
+    });
+    if (!order) throw new NotFoundException('No eligible closed POS order in this outlet.');
+    await this.db.auditLog.create({
+      data: {
+        propertyId: order.propertyId,
+        actorId: actor.id,
+        actorType: 'staff',
+        action: 'pos.closed.reviewed',
+        targetType: 'order',
+        targetId: order.id,
+        after: { outletId, evidence: body.evidence },
+      },
+    });
+    return { reviewed: true };
   }
   @Get(':id/recovery')
   async recover(
@@ -156,7 +393,17 @@ export class ManualPaymentsController {
       currency: bill.currency,
       settled,
       closed,
-      reviewed: closed && !!(await this.db.auditLog.findFirst({where:{propertyId:bill.propertyId,targetId:id,action:'pos.closed.reviewed',after:{path:['outletId'],equals:outletId}},select:{id:true}})),
+      reviewed:
+        closed &&
+        !!(await this.db.auditLog.findFirst({
+          where: {
+            propertyId: bill.propertyId,
+            targetId: id,
+            action: 'pos.closed.reviewed',
+            after: { path: ['outletId'], equals: outletId },
+          },
+          select: { id: true },
+        })),
       canVerify: !!(
         !closed &&
         dueMinor &&
@@ -287,7 +534,10 @@ export class ManualPaymentsController {
       )
         throw new ConflictException('Reconcile this payment against the updated bill.');
       const reference = body.reference.toUpperCase();
-      const key = ['manual', order.propertyId, order.paymentMethod, reference].join(':');
+      if (body.expectedMethod && body.expectedMethod !== order.paymentMethod)
+        throw new ConflictException('Payment method changed. Refresh the order before collecting.');
+      const method = order.paymentMethod;
+      const key = ['manual', order.propertyId, method, reference].join(':');
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
       const prior = await tx.payment.findUnique({ where: { providerRef: key } });
       if (prior) {
@@ -308,7 +558,7 @@ export class ManualPaymentsController {
         data: {
           orderId: id,
           provider: 'hotel_manual',
-          method: order.paymentMethod,
+          method,
           providerRef: key,
           providerTransactionId: reference,
           idempotencyKey: key,
@@ -331,7 +581,7 @@ export class ManualPaymentsController {
             ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
             paymentId: paid.id,
             outletId,
-            method: order.paymentMethod,
+            method,
             amountMinor: body.amountMinor,
             currency: order.currency,
             reference,

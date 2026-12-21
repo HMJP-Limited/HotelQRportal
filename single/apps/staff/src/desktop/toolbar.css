@@ -19,7 +19,7 @@
   background: var(--staff-subtle);
 }
 .pos-shortcuts a[data-status='active'],
-.terminal-settings button:last-child {
+.terminal-settings form > button:last-child {
   background: var(--staff-brand);
   color: var(--staff-on-brand);
 }
@@ -30,7 +30,7 @@
   border-radius: 16px;
   background: var(--staff-paper);
   color: var(--staff-ink);
-  width: min(420px, 90vw);
+  width: min(820px, 94vw);
   max-height: 90vh;
 }
 .terminal-settings::backdrop {
@@ -119,4 +119,50 @@ html[data-pos] .staff-topbar__actions {
   background: var(--staff-surface, white);
   color: var(--staff-brand);
   border: 1px solid currentColor;
+}
+
+.terminal-settings form {
+  max-height: calc(90vh - 48px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.terminal-settings h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.terminal-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
+  gap: 14px;
+  overflow: auto;
+}
+.terminal-columns section {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  font-size: 14px;
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.terminal-columns h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--staff-brand);
+}
+.terminal-columns h3:not(:first-child) {
+  border-top: 1px solid var(--staff-line);
+  padding-top: 12px;
+}
+.terminal-columns summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.terminal-columns small {
+  font-size: 12px;
+  line-height: 1.4;
+}
+.terminal-settings form > button:last-child {
+  justify-self: end;
+  min-width: 140px;
 }

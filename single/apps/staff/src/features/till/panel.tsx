@@ -1,3 +1,4 @@
+import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { SummaryDialog } from '../../desktop/daily-summary.js';
 import { CashKeys } from '../../desktop/cash.js';
@@ -5,7 +6,7 @@ import { pos, vault } from '../../desktop/bridge.js';
 import { Wallet } from 'lucide-react';
 import { PrintOrder, automaticReceipt } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
@@ -13,6 +14,7 @@ import { currentUser } from '../../lib/auth.js';
 type Bill = {
   id: string;
   number: string;
+  destination?: string;
   status: string;
   totalMinor: number;
   refundMinor: number;
@@ -47,6 +49,7 @@ export function TillPanel({
   outletId: string;
   initialNumber?: string;
 }) {
+  const navigate = useNavigate();
   const [closed, finish] = useState('');
   const actor = currentUser()!;
   const client = useQueryClient();
@@ -80,7 +83,16 @@ export function TillPanel({
   const currency = data?.currency ?? 'NGN';
   const money = (n: number) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n / 100);
-  const bill = data?.orders.find((row) => row.id === id);
+  const bill = data?.orders.find((row) =>
+    initialNumber ? row.number === initialNumber : row.id === id,
+  );
+  const focusDue = initialNumber ? bill?.dueMinor : undefined;
+  useEffect(() => {
+    if (focusDue !== undefined) {
+      apply((focusDue / 100).toFixed(2));
+      tender('');
+    }
+  }, [focusDue, data?.shift?.id]);
   const change = parseMoney(received) - parseMoney(amount);
   async function submit(action: () => Promise<string>) {
     working(true);
@@ -143,6 +155,17 @@ export function TillPanel({
         </span>
         <h2>Cashier till</h2>
       </header>
+      {initialNumber &&
+        data &&
+        !lastCollection &&
+        (bill ? (
+          <p>
+            {bill.destination} · {bill.number} · {money(bill.dueMinor)} due
+            {!data.shift ? ' · Open your till to collect cash.' : ''}
+          </p>
+        ) : (
+          <p role="alert">Cash bill unavailable. Check the payment method and order status.</p>
+        ))}
       {closed && pos && (
         <SummaryDialog site={outletId} final={closed} close={() => void pos?.lock()} />
       )}
@@ -278,77 +301,81 @@ export function TillPanel({
         ) : (
           <>
             <strong>{data.shift.registerName}</strong>
-            <div className="cashier-find">
-              <label>
-                Find a cash bill
-                <input
-                  type="search"
-                  disabled={busy}
-                  value={number}
-                  placeholder="Order number"
-                  onChange={(e) => {
-                    search(e.target.value);
-                    page('');
-                    pick('');
-                  }}
-                />
-              </label>
-              <label>
-                Bill
-                <select
-                  disabled={busy || query.isFetching || query.isError}
-                  value={id}
-                  onChange={(e) => {
-                    announce('');
-                    setLastCollection('');
-                    pick(e.target.value);
-                    const row = data.orders.find((x) => x.id === e.target.value);
-                    apply(row ? (row.dueMinor / 100).toFixed(2) : '');
-                    tender('');
-                  }}
-                >
-                  <option value="">Select a bill</option>
-                  {data.orders.map((row) => (
-                    <option
-                      disabled={!row.dueMinor && !row.refundMinor}
-                      key={row.id}
-                      value={row.id}
+            {!initialNumber && (
+              <>
+                <div className="cashier-find">
+                  <label>
+                    Find a cash bill
+                    <input
+                      type="search"
+                      disabled={busy}
+                      value={number}
+                      placeholder="Order number"
+                      onChange={(e) => {
+                        search(e.target.value);
+                        page('');
+                        pick('');
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Bill
+                    <select
+                      disabled={busy || query.isFetching || query.isError}
+                      value={id}
+                      onChange={(e) => {
+                        announce('');
+                        setLastCollection('');
+                        pick(e.target.value);
+                        const row = data.orders.find((x) => x.id === e.target.value);
+                        apply(row ? (row.dueMinor / 100).toFixed(2) : '');
+                        tender('');
+                      }}
                     >
-                      {row.number} · {row.status} ·{' '}
-                      {row.refundMinor
-                        ? money(row.refundMinor) + ' refund due'
-                        : money(row.dueMinor) + ' due'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div>
-              {cursor && (
-                <button
-                  disabled={busy}
-                  className="ops-button"
-                  onClick={() => {
-                    page('');
-                    pick('');
-                  }}
-                >
-                  Newest bills
-                </button>
-              )}{' '}
-              {data.nextCursor && (
-                <button
-                  disabled={busy}
-                  className="ops-button"
-                  onClick={() => {
-                    page(data.nextCursor!);
-                    pick('');
-                  }}
-                >
-                  Older bills
-                </button>
-              )}
-            </div>
+                      <option value="">Select a bill</option>
+                      {data.orders.map((row) => (
+                        <option
+                          disabled={!row.dueMinor && !row.refundMinor}
+                          key={row.id}
+                          value={row.id}
+                        >
+                          {row.destination} · {row.number} · {row.status} ·{' '}
+                          {row.refundMinor
+                            ? money(row.refundMinor) + ' refund due'
+                            : money(row.dueMinor) + ' due'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div>
+                  {cursor && (
+                    <button
+                      disabled={busy}
+                      className="ops-button"
+                      onClick={() => {
+                        page('');
+                        pick('');
+                      }}
+                    >
+                      Newest bills
+                    </button>
+                  )}{' '}
+                  {data.nextCursor && (
+                    <button
+                      disabled={busy}
+                      className="ops-button"
+                      onClick={() => {
+                        page(data.nextCursor!);
+                        pick('');
+                      }}
+                    >
+                      Older bills
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
             {bill && bill.refundMinor > 0 && (
               <button
                 className="ops-button"
@@ -372,6 +399,26 @@ export function TillPanel({
             {bill && (
               <div className={pos ? 'pos-cash-actions' : undefined}>
                 <PrintOrder outletId={outletId} reference={bill.id} />
+                {!initialNumber && bill.dueMinor > 0 && (
+                  <button
+                    type="button"
+                    className="ops-button"
+                    disabled={busy}
+                    onClick={() =>
+                      void navigate({
+                        to: '/assisted-orders/cashier',
+                        search: {
+                          outletId,
+                          bill: bill.number,
+                          collection: 'cash',
+                          editMethod: true,
+                        },
+                      })
+                    }
+                  >
+                    Change payment method
+                  </button>
+                )}
                 {bill.dueMinor > 0 && (
                   <EditUnpaid
                     outletId={outletId}

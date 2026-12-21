@@ -360,6 +360,27 @@ export function MyOrders({
                 Payment method ·{' '}
                 {methodNames[order.paymentMethod as Method] ?? label(order.paymentMethod)}
               </small>
+              {collect && cashier && order.dueMinor === order.totalMinor && (
+                <button
+                  type="button"
+                  className="ops-button"
+                  disabled={print.isPending || search.trim() !== query}
+                  onClick={() => {
+                    void navigate({
+                      to: '/assisted-orders/cashier',
+                      search: {
+                        outletId: order.outletId,
+                        bill: order.number,
+                        collection: order.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
+                        editMethod: true,
+                      },
+                    });
+                    dialog.current?.close();
+                  }}
+                >
+                  Change payment method
+                </button>
+              )}
               <div className="history-due">
                 <span>Balance due</span>
                 <strong>{price(order, order.dueMinor)}</strong>

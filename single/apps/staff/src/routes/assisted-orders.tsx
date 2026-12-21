@@ -9,13 +9,18 @@ export const Route = createFileRoute('/assisted-orders')({
     tool?: 'handover' | 'folios';
     outletId?: string;
     bill?: string;
+    editMethod?: boolean;
     collection?: 'manual' | 'cash';
   } => ({
     ...(input.tool === 'handover' || input.tool === 'folios' ? { tool: input.tool } : {}),
     ...(typeof input.bill === 'string' &&
     input.bill.length <= 80 &&
     (input.collection === 'cash' || input.collection === 'manual')
-      ? { bill: input.bill, collection: input.collection }
+      ? {
+          bill: input.bill,
+          collection: input.collection,
+          ...(input.editMethod === true ? { editMethod: true } : {}),
+        }
       : {}),
     ...(typeof input.outletId === 'string' ? { outletId: input.outletId } : {}),
   }),

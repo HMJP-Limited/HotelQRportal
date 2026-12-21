@@ -49,3 +49,16 @@ export async function assertNoPendingCorrection(tx: Prisma.TransactionClient, or
   if (count)
     throw new ConflictException('Resolve the receipt correction before accepting another payment.');
 }
+
+export const billLocation = {
+  room: { select: { number: true } },
+  table: { select: { label: true } },
+} satisfies Prisma.OrderInclude;
+
+export function billDestination(order: Prisma.OrderGetPayload<{ select: typeof billLocation }>) {
+  return order.room
+    ? 'Room ' + order.room.number
+    : order.table
+      ? 'Table ' + order.table.label
+      : 'Pickup';
+}

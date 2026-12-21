@@ -153,14 +153,16 @@ export function ProfileSettings({ name }: { name: string }) {
     <>
       <button
         type="button"
+        title="My PIN & profile"
+        aria-label="My PIN & profile"
+        className="staff-shell-icon"
         onClick={() => {
           forget(false);
           tell('');
           dialog.current?.showModal();
         }}
       >
-        <KeyRound size={17} />
-        My PIN &amp; profile
+        <KeyRound aria-hidden />
       </button>
       {createPortal(
         <dialog

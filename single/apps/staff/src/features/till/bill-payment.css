@@ -1,0 +1,70 @@
+.focused-payment {
+  width: min(100%, 850px);
+  margin-inline: auto;
+  min-height: 0;
+  overflow: auto;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 5px;
+}
+.bill-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.bill-toolbar strong {
+  flex: 1;
+  min-width: 200px;
+}
+.focused-payment .assisted-panel {
+  padding: 16px;
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  flex: none;
+  overflow: visible;
+}
+.focused-payment .bill-correction {
+  max-width: 600px;
+  width: 100%;
+  margin: 0 auto;
+  background: var(--staff-paper);
+}
+.bill-correction h2 {
+  font-weight: 700;
+  font-size: 18px;
+}
+.bill-correction :is(select, input) {
+  width: 100%;
+  padding: 9px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-paper);
+  color: inherit;
+}
+.bill-correction label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.focused-payment [role='status'] {
+  font-weight: 600;
+  padding: 8px;
+  background: var(--staff-subtle);
+  border-radius: 8px;
+}
+.focused-payment .cashier-manual form {
+  display: grid;
+  gap: 10px;
+}
+.focused-payment .cashier-manual form label {
+  display: grid;
+  gap: 4px;
+}

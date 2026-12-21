@@ -92,7 +92,7 @@ export class AssistedOrderController {
         nameI18n: true,
         isAcceptingOrders: true,
         propertyId: true,
-        property: { select: { name: true } },
+        property: { select: { name: true, checkoutMethods: true } },
       },
       orderBy: { id: 'asc' },
     });
@@ -101,6 +101,7 @@ export class AssistedOrderController {
         id: outlet.id,
         name: String((outlet.nameI18n as Record<string, string>)?.en || 'Outlet'),
         property: outlet.property.name,
+        checkoutMethods: outlet.property.checkoutMethods,
         propertyId: outlet.propertyId,
         open: outlet.isAcceptingOrders,
       }))

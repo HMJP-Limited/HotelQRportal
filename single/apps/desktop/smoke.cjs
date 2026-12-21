@@ -334,12 +334,20 @@ let app, page;
               ],
             },
           ]);
+        const number = new URL(req.url).searchParams.get('number');
+        const selected = globalThis.myOrders?.find((o) => o.number === number);
+        const bill = selected ? { ...selected, method: selected.paymentMethod,
+          destination: selected.room ? 'Room ' + selected.room : 'Table ' + selected.table }
+          : { id: 'demo', number, method: 'manual_pos', dueMinor: 150000, currency: 'NGN', destination: 'Table 04' };
+        if (p.endsWith('/manual-payments/method'))
+          return ok({ ...bill, revision: 1, enabled: ['manual_pos', 'manual_transfer', 'cash_on_delivery'] });
+        if (p.endsWith('/manual-payments') && number) return ok([bill]);
         if (p.endsWith('/till'))
           return ok({
             currency: 'NGN',
             day: { id: 'day', collectionMode: 'till' },
             shift: { id: 'shift', registerName: 'Main register' },
-            orders: [
+            orders: selected ? [bill] : [
               { id: 'one', number: 'TEST-101', status: 'placed', dueMinor: 250000, refundMinor: 0 },
             ],
             nextCursor: null,
@@ -348,15 +356,6 @@ let app, page;
           const body = await req.json();
           globalThis.ack = body;
           return ok({ read: body.read });
-        }
-        if (
-          p.endsWith('/manual-payments') &&
-          new URL(req.url).searchParams.get('number')?.startsWith('RST-')
-        ) {
-          const order = globalThis.myOrders.find(
-            (o) => o.number === new URL(req.url).searchParams.get('number'),
-          );
-          return ok([{ ...order, method: order.paymentMethod }]);
         }
         if (p.endsWith('/manual-payments'))
           return ok(
@@ -565,7 +564,7 @@ let app, page;
       globalThis.printJobs = [];
       globalThis.reprints = 0;
       globalThis.printerAvailable = false;
-      BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () =>
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.getPrintersAsync = async () =>
         globalThis.printerAvailable ? [{ name: 'Xprinter XP-80' }] : [];
       const mockPrinter = (_, win) => {
         win.webContents.print = (opts, cb) => {
@@ -573,6 +572,7 @@ let app, page;
           cb(true);
         };
       };
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isVisible()) mockPrinter(null, win);
       app.on('browser-window-created', mockPrinter);
       const original = dialog.showMessageBox;
       dialog.showMessageBox = async () => {
@@ -867,22 +867,22 @@ let app, page;
   console.log('PASS automatic update dialog refresh during repeated parent renders');
 
   await button('Toggle kiosk mode').click();
-  assert(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()));
+  assert(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.isVisible()).isKiosk()));
   await button('Toggle full screen · F11').click();
   assert.equal(
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()),
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.isVisible()).isKiosk()),
     false,
   );
   await button('Toggle kiosk mode').click();
   await app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = BrowserWindow.getAllWindows().find((win) => win.isVisible());
     win.focus();
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11' });
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F11' });
   });
   await page.waitForTimeout(150);
   assert.equal(
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()),
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((win) => win.isVisible()).isKiosk()),
     false,
     'F11 exits kiosk',
   );
@@ -949,8 +949,8 @@ let app, page;
   assert.equal(orders[1].payment.method, 'manual_pos');
   console.log('PASS order recovery');
   await button('Record POS payment').click();
-  await page.locator('.assisted-cashier-workspace[data-task="manual"]').waitFor();
-  assert.equal(await page.locator('.cashier-manual input[type=search]').inputValue(), 'DEMO-1');
+  await page.locator('.focused-payment .cashier-manual form').waitFor();
+  assert.match(await page.locator('.bill-toolbar').innerText(), /DEMO-1/);
   for (const [location, n, mode] of [
     ['Table 04', 18, 'manual'],
     ['Room 06', 16, 'manual'],
@@ -964,24 +964,11 @@ let app, page;
         u.searchParams.get('bill') === 'RST-20261216-00' + n &&
         u.searchParams.get('outletId') === outletId,
     );
-    await page.locator('.assisted-cashier-workspace[data-task="' + mode + '"]').waitFor();
-    const search = page.locator(
-      mode === 'cash' ? '.cashier-till input[type=search]' : '.cashier-manual input[type=search]',
-    );
-    await page.waitForFunction(
-      ([selector, no]) => document.querySelector(selector)?.value === 'RST-20261216-00' + no,
-      [
-        mode === 'cash' ? '.cashier-till input[type=search]' : '.cashier-manual input[type=search]',
-        n,
-      ],
-    );
+    await page.locator('.focused-payment ' + (mode === 'cash' ? '.cashier-till' : '.cashier-manual form')).waitFor();
+    const title = await page.locator('.bill-toolbar').innerText();
+    assert(title.includes(location) && title.includes('RST-20261216-00' + n));
+    assert.equal(await page.locator('.cashier-manual li').count(), 0);
     if (mode === 'manual') {
-      await page
-        .locator('.cashier-manual li')
-        .filter({ hasText: await search.inputValue() })
-        .getByText('Review payment')
-        .click();
-      await page.locator('.cashier-manual form').waitFor();
       await page.screenshot({ path: dir + '/payment-' + n + '.png' });
     }
   }
@@ -1121,6 +1108,7 @@ let app, page;
   }
   await page.getByText('Review payment', { exact: true }).first().click();
   await page.getByText('Confirm verified payment').waitFor();
+  await button('All payments').click();
   await page.locator('.cashier-till summary').click();
   assert(
     await page.evaluate(() =>

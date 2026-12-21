@@ -1,4 +1,4 @@
-# RC38 Legacy prerequisite bootstrap
+# RC40 Legacy prerequisite bootstrap
 
 Internal Windows 7 SP1 x64 pilot. See [the installation checklist](Install.txt).
 Distribute the single signed setup EXE separately from the service's much
@@ -15,7 +15,7 @@ The bootstrap targets CLR 2 and has no prior PowerShell or .NET 4 dependency.
 Verify source signatures and hashes independently before changing payload.sha256.
 The SHA-256 list pins the inputs. Use only public DER certificates from the
 approved hotel release and named Microsoft, ISRG and USERTrust roots. Legacy.exe
-is the signed RC38 Legacy all-users NSIS installer. Setup.cs additionally pins
+is the signed RC40 Legacy all-users NSIS installer. Setup.cs additionally pins
 the installed application and updater. Update all version and hash checks and
 the resume path together for a new release. Preserve the existing release.
 Use 7-Zip (or set SEVEN_ZIP to its executable) to check all four installed

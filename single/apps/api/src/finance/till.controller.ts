@@ -1,3 +1,4 @@
+import { billLocation, billDestination } from './bill-balance.js';
 import { ensureDay, clock } from './pos-day.js';
 import { seal } from './pos-summary.js';
 import { sendEquipment } from '../printer/equipment.js';
@@ -219,7 +220,7 @@ export class TillController {
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: 41,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      include: billPayments,
+      include: { ...billPayments, ...billLocation },
     });
     return {
       day,
@@ -231,6 +232,7 @@ export class TillController {
       orders: orders.slice(0, 40).map((order) => ({
         id: order.id,
         number: order.number,
+        destination: billDestination(order),
         status: order.status,
         totalMinor: order.totalMinor,
         dueMinor: dueOnBill(order),
