@@ -1,3 +1,4 @@
+import { HotelViewModule } from './hotel-view/view.module.js';
 import { StaffMcpModule } from './mcp/mcp.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -83,6 +84,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     IntegrationConfigModule,
     PrinterModule,
     SuperAdminModule,
+    HotelViewModule,
     RestaurantModule,
     FinanceModule,
     PrismaModule,

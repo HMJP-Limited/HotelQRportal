@@ -1,0 +1,46 @@
+.hv-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 20px;
+}
+.hv-settings > div,
+.hv-device {
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 16px;
+  padding: clamp(14px, 2vw, 24px);
+  min-width: 0;
+}
+.hv-device {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.hv-device a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+.hv-settings label {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0;
+}
+.hv-settings label.hv-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.hv-settings label.hv-switch input {
+  flex: 0 0 19px;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+}
+.hv-settings input[type='number'] {
+  width: 100%;
+  min-height: 44px;
+}

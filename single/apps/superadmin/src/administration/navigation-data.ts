@@ -90,6 +90,7 @@ export const adminPages = {
   'payments/room-charges': 'Room Charges & PMS',
   'access/timeouts': 'Session & Link Timeouts',
   'access/mobile': 'Staff Mobile',
+  'access/hotel-view': 'Hotel View',
   'access/terminals': 'POS Terminals',
   'access/staff-mcp': 'Staff Operations MCP',
   'access/groups': 'Staff Access Groups',
@@ -209,6 +210,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'payments/room-charges': MapPin,
   'access/timeouts': Clock3,
   'access/mobile': Smartphone,
+  'access/hotel-view': Smartphone,
   'software/updates': Download,
   'software/mobile': Smartphone,
   'software/releases': PackageCheck,
@@ -248,6 +250,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'payments/firs': 'tax invoices e-invoicing',
   'payments/room-charges': 'reservation opera pms',
   'access/mobile': 'devices phones tablets android ios sessions revoke push mobile',
+  'access/hotel-view': 'owner executive reporting android download devices alert rules approvals',
   'access/timeouts':
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':
@@ -255,7 +258,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'access/departments': 'staff department directory profile invitation',
   'access/job-titles': 'staff employment job title position profile invitation',
   'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
-  'software/backups': 'storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
+  'software/backups':
+    'storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
   'access/groups': 'roles permissions access groups matrix comparison responsibilities',
   'access/cards': 'badge PIN staff employee ID card issuance',
   'access/sso': 'Microsoft Entra Google Workspace Okta sign in',

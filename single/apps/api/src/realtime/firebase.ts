@@ -64,6 +64,7 @@ export class FirebaseSender {
     target: string,
     data: { event: string; outletId: string; requestId?: string; department?: string },
     validateOnly = false,
+    androidPackage: 'com.hotelqr.staffnative' | 'com.hotelqr.hotelview' = 'com.hotelqr.staffnative',
   ): Promise<'accepted' | 'invalid'> {
     for (let attempt = 0; attempt < 3; attempt++) {
       const auth = await this.access();
@@ -80,7 +81,7 @@ export class FirebaseSender {
               android: {
                 priority: 'high',
                 ttl: '120s',
-                restricted_package_name: 'com.hotelqr.staffnative',
+                restricted_package_name: androidPackage,
               },
             },
           }),

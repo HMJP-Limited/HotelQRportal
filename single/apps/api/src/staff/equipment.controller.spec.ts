@@ -30,6 +30,8 @@ function fixture() {
     outlet: { printRoutes: { ...defaults, terminal: 'pos-a' } },
   };
   const db = {
+    $transaction: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => run(db),
+    $executeRaw: vi.fn(),
     order: { findFirst: vi.fn().mockResolvedValue(order) },
     auditLog: { create: vi.fn() },
     managerActionRequest: { count: async () => 0 },

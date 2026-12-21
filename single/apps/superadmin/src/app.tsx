@@ -1,3 +1,4 @@
+import { HotelView } from './administration/hotel-view.js';
 import { ResourceAlert } from './administration/resources.js';
 import { Software } from './administration/software.js';
 import { PosDays } from './administration/pos-days.js';
@@ -827,7 +828,11 @@ function HotelCommandCenter({
           }}
         />
         {overview.data && propertyId && section !== 'software/resources' && (
-          <ResourceAlert key={propertyId} propertyId={propertyId} open={() => navigate('software/resources')} />
+          <ResourceAlert
+            key={propertyId}
+            propertyId={propertyId}
+            open={() => navigate('software/resources')}
+          />
         )}
         {overview.isLoading ? <LoadingSkeleton label="Loading the hotel command view…" /> : null}
         {overview.isError ? (
@@ -944,6 +949,9 @@ function HotelCommandCenter({
                 propertyId={propertyId}
                 navigate={navigate}
               />
+            )}
+            {section === 'access/hotel-view' && propertyId && (
+              <HotelView key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}
             {section === 'access/mobile' && (
               <MobileSessions key={propertyId} propertyId={propertyId} navigate={navigate} />

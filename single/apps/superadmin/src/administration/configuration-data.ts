@@ -235,6 +235,10 @@ export const configurationGroups = [
       setting('access/timeouts', 'Review staff sign-in, session and invitation durations.'),
       setting('access/mobile', 'Review active mobile sessions and sign out lost devices.'),
       setting(
+        'access/hotel-view',
+        'Manage executive access, devices and financial alert thresholds.',
+      ),
+      setting(
         'access/terminals',
         'Approve desktop tills, configure outlets and printers, and end sessions.',
       ),
