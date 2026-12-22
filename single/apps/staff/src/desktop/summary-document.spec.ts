@@ -168,3 +168,26 @@ it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
     }
   },
 );
+
+it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
+  'prints the overnight shift cutoff exactly on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const timed = {
+        ...report,
+        timed: true,
+        title: 'Shift summary',
+        from: '2025-12-31T21:00:00Z',
+        to: '2026-01-01T05:00:00Z',
+      };
+      await documentPdf(timed, 'payments', paper);
+      const text = draw.mock.calls.map(([value]) => value).join(' ');
+      expect(text).toContain('22:00');
+      expect(text).toContain('06:00');
+      expect(text).toContain('End time excluded');
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);

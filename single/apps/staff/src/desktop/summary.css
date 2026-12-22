@@ -259,3 +259,34 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   font-size: 13px;
   margin: 8px 0;
 }
+
+.daily-summary .shift-period {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.daily-summary .shift-period input {
+  box-sizing: border-box;
+  min-height: 38px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  padding: 5px;
+  background: var(--staff-paper);
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+}
+.daily-summary .shift-period small {
+  max-width: 200px;
+  font-size: 12px;
+}
+.daily-summary fieldset {
+  max-height: 38vh;
+  overflow: auto;
+}
+.daily-summary .daily-scroll td .ops-button {
+  margin-left: 5px;
+  min-height: 36px;
+}

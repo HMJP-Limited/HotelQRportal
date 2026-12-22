@@ -1,3 +1,4 @@
+import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
 import { createPortal } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
@@ -68,6 +69,9 @@ export function SummaryDialog({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [timed, enableTimes] = useState(false),
+    [from, setFrom] = useState(''),
+    [until, setUntil] = useState('');
   const [selected, choose] = useState(site ?? ''),
     [mode, scope] = useState(final ? 'archive' : 'mine'),
     [selection, selectPeriod] = useState<Selection>({ kind: 'day' }),
@@ -86,15 +90,20 @@ export function SummaryDialog({
   const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
   const dates = !['shift', 'archive'].includes(mode);
   const { start, end, error } = bounds(selection, o?.today ?? '', 31);
-  const invalid = dates && !!o && !!error;
-  const title = dates
-    ? (selection.kind === 'range' ? 'Date range' : titles[selection.kind]) + ' summary'
-    : 'Daily summary';
+  const shift = dates && selection.kind === 'day' && timed;
+  const timeError = shift && (!from || !until || from === until);
+  const invalid = (dates && !!o && !!error) || timeError;
+  const title = shift
+    ? 'Shift summary'
+    : dates
+      ? (selection.kind === 'range' ? 'Date range' : titles[selection.kind]) + ' summary'
+      : 'Daily summary';
   const params = new URLSearchParams({
     site: o?.id ?? '',
     print: '1',
     mode,
     ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
+    ...(shift ? { startTime: from, endTime: until } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
   });
   const q = useQuery({
@@ -114,14 +123,29 @@ export function SummaryDialog({
     note('');
     try {
       const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
+      if (shift && !r.timed) throw new Error('Shift reporting requires the updated server.');
       if (dates) r.title = title;
       const bytes =
         format === 'xlsx'
           ? await sheet(r)
           : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper);
-      const filename = dates ? title.replaceAll(' ', '-') + '-' + start + '-' + end : undefined;
+      const filename = dates
+        ? title.replaceAll(' ', '-') +
+          '-' +
+          start +
+          '-' +
+          (shift ? from.replace(':', '') + '-' + until.replace(':', '') : end)
+        : undefined;
       const ref =
-        r.id ?? ['Summary', r.scope, r.from.slice(0, 10), r.to.slice(0, 10), operator].join('-');
+        r.id ??
+        [
+          'Summary',
+          r.scope,
+          r.from.slice(0, 10),
+          r.to.slice(0, 10),
+          ...(shift ? [from.replace(':', ''), until.replace(':', '')] : []),
+          operator,
+        ].join('-');
       if (!pos) {
         const excel = format === 'xlsx';
         note(
@@ -195,6 +219,7 @@ export function SummaryDialog({
                 )
                   scope('mine');
                 pick('');
+                enableTimes(false);
                 selectPeriod({ kind: 'day' });
               }}
             >
@@ -234,6 +259,38 @@ export function SummaryDialog({
               change={selectPeriod}
             />
           )}
+          {dates && selection.kind === 'day' && (
+            <div className="shift-period">
+              <label>
+                Shift period
+                <select
+                  value={timed ? 'times' : 'day'}
+                  onChange={(e) => enableTimes(e.target.value === 'times')}
+                >
+                  <option value="day">Full day</option>
+                  <option value="times">Choose shift times</option>
+                </select>
+              </label>
+              {shift && (
+                <>
+                  <label>
+                    Start time
+                    <input type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
+                  </label>
+                  <label>
+                    End time
+                    <input type="time" value={until} onChange={(e) => setUntil(e.target.value)} />
+                  </label>
+                  <small>
+                    {timeError
+                      ? 'Choose two different times.'
+                      : (until < from ? 'Ends the next day. ' : '') +
+                        'The end time belongs to the next shift.'}
+                  </small>
+                </>
+              )}
+            </div>
+          )}
           {mode === 'archive' && (
             <label>
               Closeout
@@ -249,7 +306,9 @@ export function SummaryDialog({
         </fieldset>
       )}
       <div className="daily-scroll">
-        {invalid ? null : q.isError || opts.isError ? (
+        {timeError ? (
+          <p role="status">Enter the shift start and end in hotel time.</p>
+        ) : invalid ? null : q.isError || opts.isError ? (
           <p role="alert">
             {q.error?.message ?? 'Summary unavailable.'}{' '}
             <button type="button" onClick={() => void (o ? q.refetch() : opts.refetch())}>
@@ -281,6 +340,9 @@ export function SummaryDialog({
             <p>
               {r.operator
                 ? 'Your orders and the payments you recorded are counted separately. '
+                : ''}
+              {r.timed && new Date(r.to) > new Date(r.issued)
+                ? 'Shift in progress. Figures are current as of issue time. '
                 : ''}
               Room postings are separate from receipts. Refunds follow the original capture. Item
               values and taxes are before bill credits.
@@ -323,7 +385,23 @@ export function SummaryDialog({
                     <tr key={i}>
                       <td>{c.number}</td>
                       <td>{stamp(c.at, r.zone)}</td>
-                      <td>{'status' in c ? c.status : c.method}</td>
+                      <td>
+                        {'status' in c ? (
+                          c.status
+                        ) : (
+                          <>
+                            {c.method}{' '}
+                            {c.correctionOutlet && o && mode !== 'archive' && (
+                              <CorrectRecordedPayment
+                                key={c.correctionOutlet + c.number}
+                                propertyId={o.propertyId}
+                                outletId={c.correctionOutlet}
+                                number={c.number}
+                              />
+                            )}
+                          </>
+                        )}
+                      </td>
                       <td>{money(c.amount)}</td>
                     </tr>
                   ))}

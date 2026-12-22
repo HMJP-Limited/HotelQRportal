@@ -1,5 +1,6 @@
+import { Temporal } from '@js-temporal/polyfill';
 import { registerSnapshot } from '../printer/register.js';
-import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { profiles, profile, recordDocument } from '../printer/profiles.js';
 import {
   BadRequestException,
   Controller,
@@ -62,7 +63,31 @@ export function localMidnight(day: string, zone: string) {
   }
   return new Date(right);
 }
+const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+// Resolve a hotel wall time independently of the till and server time zones.
+// A gap or repeated hour must not silently drop or duplicate receipts.
+function instant(day: string, time: string, zone: string) {
+  try {
+    const instant = Temporal.PlainDateTime.from(day + 'T' + time).toZonedDateTime(zone, {
+      disambiguation: 'reject',
+    });
+    return new Date(instant.epochMilliseconds);
+  } catch {
+    throw new BadRequestException(
+      'The selected time is missing or repeated in hotel time. Choose another boundary.',
+    );
+  }
+}
+
+export function shiftPeriod(day: string, from: string, to: string, zone: string) {
+  if (!localTime.safeParse(from).success || !localTime.safeParse(to).success || from === to)
+    throw new BadRequestException('Choose different shift times or select Full day.');
+  const endDay = to < from ? new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10) : day;
+  return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
+}
 type Window = {
+  timed?: boolean;
   start: Date;
   end: Date;
   operator?: string;
@@ -209,8 +234,14 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     : w.day
       ? { shift: { businessDayId: w.day.id } }
       : null;
-  const order = { select: { number: true } };
-  const receipts: { number: string; at: Date; method: string; amount: number }[] = [];
+  const order = { select: { number: true, outletId: true, id: true } };
+  const receipts: {
+    correctionOutlet?: string;
+    number: string;
+    at: Date;
+    method: string;
+    amount: number;
+  }[] = [];
   for (const c of await tx.cashCollection.findMany({
     where: {
       order: base,
@@ -239,40 +270,60 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       amount: -c.amountMinor,
     });
   }
-  // Manual payment IDs are recorded atomically with the confirming cashier.
-  const verified = who
-    ? new Set(
-        (
-          await tx.auditLog.findMany({
-            where: {
-              propertyId,
-              action: 'manual.payment.confirmed',
-              actorId: who,
-              createdAt: { gte: new Date(+w.start - 60000), lt: new Date(+w.end + 60000) },
-            },
-            select: { after: true },
-          })
-        ).map((a) => (a.after as { paymentId?: string })?.paymentId),
-      )
-    : null;
-  for (const c of await tx.payment.findMany({
+  // Offline receipts can sync much later. Select by payment time and obtain
+  // the original cashier from the confirmation, independent of later edits.
+  const payments = await tx.payment.findMany({
     where: {
       order: base,
       currency,
-      capturedAt: span,
       status: billPayments.payments.where.status,
       ...(who ? { provider: 'hotel_manual' } : {}),
+      OR: [
+        { provider: 'hotel_manual', paidAt: span },
+        { provider: 'hotel_manual', paidAt: null, capturedAt: span },
+        { provider: { not: 'hotel_manual' }, capturedAt: span },
+      ],
     },
     select: {
       id: true,
+      provider: true,
       method: true,
       order,
+      paidAt: true,
       capturedAt: true,
       amountMinor: true,
       refundedAmountMinor: true,
+      status: true,
     },
-  })) {
-    if (verified && !verified.has(c.id)) continue;
+  });
+  const confirmed = payments.length
+    ? await tx.auditLog.findMany({
+        where: {
+          propertyId,
+          action: 'manual.payment.confirmed',
+          targetType: 'order',
+          targetId: {
+            in: payments.filter((c) => c.provider === 'hotel_manual').map((c) => c.order.id),
+          },
+          ...(who ? { actorId: who } : {}),
+        },
+        select: { after: true },
+      })
+    : [];
+  const confirmations = new Map(
+    confirmed.map((row) => {
+      const a = row.after as {
+        paymentId?: string;
+        verifiedBy?: string;
+        offlineShift?: string;
+      } | null;
+      return [a?.paymentId, a] as const;
+    }),
+  );
+
+  for (const c of payments) {
+    const at = (c.provider === 'hotel_manual' ? c.paidAt : null) ?? c.capturedAt!;
+    if (who && !confirmations.has(c.id)) continue;
     const method =
       c.method === 'manual_transfer'
         ? 'transfer'
@@ -281,11 +332,27 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
           : 'online';
     totals[method] += c.amountMinor;
     totals.refunded += c.refundedAmountMinor ?? 0;
-    receipts.push({ number: c.order.number, at: c.capturedAt!, method, amount: c.amountMinor });
+    const proof = confirmations.get(c.id);
+    receipts.push({
+      number: c.order.number,
+      at,
+      method,
+      amount: c.amountMinor,
+      ...(!w.final &&
+      proof &&
+      !proof.offlineShift &&
+      proof.verifiedBy !== 'terminal' &&
+      c.provider === 'hotel_manual' &&
+      c.status === 'captured' &&
+      !c.refundedAmountMinor &&
+      method !== 'online'
+        ? { correctionOutlet: c.order.outletId }
+        : {}),
+    });
     if (c.refundedAmountMinor)
       receipts.push({
         number: c.order.number,
-        at: c.capturedAt!,
+        at,
         method: 'Refund on capture',
         amount: -c.refundedAmountMinor,
       });
@@ -330,6 +397,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
   return {
     kind: w.final ? 'Z' : 'X',
     scope: w.scope,
+    ...(w.timed ? { timed: true } : {}),
     property: p.name,
     outlet:
       w.scope === 'mine_all' ? 'All my outlets' : w.scope === 'hotel' ? 'All outlets' : label(site),
@@ -375,6 +443,8 @@ const params = z
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
     variant: z.enum(['full', 'main', 'orders', 'payments']).optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    startTime: localTime.optional(),
+    endTime: localTime.optional(),
     start: z.string().date().optional(),
     end: z.string().date().optional(),
     id: z.string().max(64).optional(),
@@ -430,6 +500,17 @@ export class SummaryController {
     const all = await this.sites(a),
       o = all.find((s) => s.id === q.site);
     if (!o) throw new ForbiddenException();
+    if (
+      (q.startTime || q.endTime) &&
+      (!q.startTime ||
+        !q.endTime ||
+        !q.start ||
+        q.start !== (q.end ?? q.start) ||
+        ['shift', 'archive'].includes(q.mode))
+    )
+      throw new BadRequestException('Select one date and both shift times.');
+    if (q.id && q.mode !== 'archive')
+      throw new BadRequestException('Choose Final reports for a closeout.');
     const report = await this.authorizedReport(a, q, all, o);
     if (!q.print) return report;
     // Keep artwork out of immutable accounting snapshots and MCP totals.
@@ -466,6 +547,7 @@ export class SummaryController {
                 q.mode,
                 q.start,
                 q.end,
+                ...(q.startTime ? [q.startTime, q.endTime] : []),
                 ['mine', 'mine_all', 'shift'].includes(q.mode) ? a.id : '',
               ].join('-'),
             {
@@ -522,14 +604,19 @@ export class SummaryController {
         if (start > end || end > today || Date.parse(end) - Date.parse(start) > 30 * 86400000)
           throw new BadRequestException('Choose up to 31 calendar days ending today or earlier.');
         const tomorrow = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
+        const span =
+          q.startTime && q.endTime
+            ? shiftPeriod(start, q.startTime, q.endTime, zone)
+            : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
+        if (q.startTime && +span.start > Date.now())
+          throw new BadRequestException('This shift has not started yet.');
         return summary(
           tx,
           scope === 'hotel' || scope === 'mine_all'
             ? [o, ...all.filter((s) => s.propertyId === o.propertyId && s.id !== o.id)]
             : [o],
           {
-            start: localMidnight(start, zone),
-            end: localMidnight(tomorrow, zone),
+            ...span,
             operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,
             scope,
           },

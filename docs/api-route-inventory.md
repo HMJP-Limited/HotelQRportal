@@ -203,6 +203,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/admin/finance/business-days/:id/close-preview` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |
 | `POST` | `/api/v1/admin/finance/business-days/:id/close` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |
 | `GET` | `/api/v1/staff/outlets/:outletId/manual-payments` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
+| `GET` | `/api/v1/staff/outlets/:outletId/manual-payments/recorded-method` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
+| `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/recorded-method` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `GET` | `/api/v1/staff/outlets/:outletId/manual-payments/method` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/:id/method` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/review-closed` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |

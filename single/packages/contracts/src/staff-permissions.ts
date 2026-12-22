@@ -287,11 +287,32 @@ export const STAFF_ACTION_ACCESS = [
     note: 'Requires a cashier assignment for the outlet receiving the payment.',
   },
   {
+    id: 'correctMethod',
+    controller: 'manualPayments',
+    label: 'Change an unpaid order’s payment method',
+    roles: CASHIER_ROLES,
+    note: 'Only untouched individual bills can switch to an enabled checkout method.',
+  },
+  {
+    id: 'changeRecorded',
+    controller: 'manualPayments',
+    label: 'Correct a recorded POS or bank transfer payment',
+    roles: ['cashier', 'manager', 'property_admin', 'group_admin'],
+    note: 'The recording cashier or a manager or administrator in scope must verify the reference and give a reason. Closed shifts and business days are protected.',
+  },
+  {
     id: 'acceptOrder',
     controller: 'staff',
-    label: 'Accept / reject whole orders',
+    label: 'Accept whole orders',
     roles: ['kitchen', 'manager'],
     note: 'Bar and property administrator roles alone cannot accept or reject whole orders.',
+  },
+  {
+    id: 'rejectOrder',
+    controller: 'staff',
+    label: 'Reject newly placed kitchen orders',
+    roles: ['kitchen', 'manager'],
+    note: 'Requires a reason and access to the whole ticket. A confirmed manual payment needs Finance review.',
   },
   {
     id: 'advanceStatus',
@@ -343,6 +364,13 @@ export const STAFF_ACTION_ACCESS = [
     note: 'Exception type, claim ownership and approval rules still apply.',
   },
   {
+    id: 'partialVoid',
+    controller: 'staff',
+    label: 'Void missing delivery items',
+    roles: ['runner', 'manager', 'property_admin', 'group_admin'],
+    note: 'Runners can only resolve items on their own claimed, active deliveries.',
+  },
+  {
     id: 'requestAction',
     controller: 'manager',
     label: 'Request refund / void / comp',
@@ -355,6 +383,13 @@ export const STAFF_ACTION_ACCESS = [
     label: 'Approve manager actions',
     roles: ['property_admin', 'group_admin'],
     note: 'Step-up authentication, approval thresholds and separation-of-duty rules still apply.',
+  },
+  {
+    id: 'reject',
+    controller: 'manager',
+    label: 'Reject a pending adjustment',
+    roles: ['property_admin', 'group_admin'],
+    note: 'Requires a reason. The request and original order remain on record.',
   },
   {
     id: 'createExpense',

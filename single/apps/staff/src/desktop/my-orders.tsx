@@ -1,3 +1,4 @@
+import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PeriodPicker, bounds, type Selection } from './report-period.js';
 import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
@@ -376,6 +377,16 @@ export function MyOrders({
                   Change payment method
                 </button>
               )}
+              {order.dueMinor === 0 &&
+                ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
+                !['cancelled', 'voided', 'expired'].includes(order.status) && (
+                  <CorrectRecordedPayment
+                    key={order.id}
+                    outletId={order.outletId}
+                    propertyId={propertyId}
+                    number={order.number}
+                  />
+                )}
               <div className="history-due">
                 <span>Balance due</span>
                 <strong>{price(order, order.dueMinor)}</strong>

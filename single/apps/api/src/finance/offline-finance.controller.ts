@@ -1,3 +1,4 @@
+import { retiredReference } from './recorded-method.js';
 import {
   BadRequestException,
   Body,
@@ -447,7 +448,10 @@ export class OfflineFinanceController {
           } else {
             const key = ['manual', propertyId, e.method, e.reference].join(':');
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
-            if (await tx.payment.findUnique({ where: { providerRef: key } }))
+            if (
+              (await tx.payment.findUnique({ where: { providerRef: key } })) ||
+              (await retiredReference(tx, propertyId, key))
+            )
               fail('Reference already recorded. Check the original receipt.');
             const payment = await tx.payment.create({
               data: {

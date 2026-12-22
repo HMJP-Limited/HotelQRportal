@@ -1,3 +1,10 @@
+import {
+  correctionRoles,
+  recordedChange,
+  recordedMethod,
+  manualReference,
+  retiredReference,
+} from './recorded-method.js';
 import { breakfastAccess } from '../order/breakfast-access.js';
 import { billLocation, billDestination } from './bill-balance.js';
 import { terminalBridge, terminalSettlement } from '../integrations/hotel-bridge.js';
@@ -53,12 +60,7 @@ const confirmation = z
   .object({
     expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
-    reference: z
-      .string()
-      .trim()
-      .min(4)
-      .max(80)
-      .regex(/^[A-Za-z0-9][A-Za-z0-9./_-]+$/),
+    reference: manualReference,
   })
   .strict();
 
@@ -149,6 +151,27 @@ export class ManualPaymentsController {
     );
     return plain + changed.filter((order) => dueOnBill(order) > 0).length;
   }
+  @Get('recorded-method')
+  @Roles(...correctionRoles)
+  recorded(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('number') number: string,
+  ) {
+    return recordedMethod(this.db, outletId, actor, number);
+  }
+
+  @Post('recorded-method')
+  @Roles(...correctionRoles)
+  changeRecorded(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('number') number: string,
+    @Body(new ZodValidationPipe(recordedChange)) body: z.infer<typeof recordedChange>,
+  ) {
+    return recordedMethod(this.db, outletId, actor, number, body);
+  }
+
   @Get('method')
   async paymentMethod(
     @Param('outletId', ParseUUIDPipe) outletId: string,
@@ -584,6 +607,8 @@ export class ManualPaymentsController {
           'This payment reference was already recorded. Check the original receipt.',
         );
       }
+      if (await retiredReference(tx, order.propertyId, key))
+        throw new ConflictException('Reference already used on a corrected payment.');
       await assertNoPendingCorrection(tx, id);
       if (dueOnBill(order) !== body.amountMinor)
         throw new ConflictException('The balance has changed. Check the receipt and amount again.');

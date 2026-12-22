@@ -370,7 +370,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Check a shift',
-          'My current shift shows your drawer total. An interim X report leaves the till open.',
+          'Under Daily, choose Shift period and enter the start and end in hotel time. Select the date the shift began. An earlier end rolls into tomorrow. The next shift includes transactions at the end time. My current shift shows your drawer total. An interim X report leaves the till open.',
         ],
         [
           'Print or save',
@@ -397,7 +397,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           ],
           [
             'Correct an unpaid bill',
-            'Check the room or table and order number. Choose Change payment method, select an enabled option and enter a reason. Saving leaves the full balance due. Contact Finance for settled or disputed bills.',
+            'Check the room or table and order number. Choose Change payment method, select an enabled option and enter a reason. Saving leaves the full balance due. For a recorded manual POS or transfer payment, open Daily summary, show transactions and choose Correct method. Check the actual receipt, enter the verified reference and give a reason. Cashiers can correct their own payments. Managers and administrators can correct payments within scope. Send disputed or closed bills to Finance.',
           ],
           transfer
             ? [

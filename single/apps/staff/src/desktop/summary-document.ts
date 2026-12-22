@@ -2,6 +2,7 @@ import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelq
 
 export type Report = {
   title?: string;
+  timed?: boolean;
   offline?: { pending: number; rejected: number };
   logo?: string;
   style?: import('@hotelqr/contracts').PrintStyle;
@@ -45,7 +46,13 @@ export type Report = {
   items: { name: string; qty: number; amount: number }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: { outlet?: string; number: string; at: string; amount: number; status: string }[];
-  receipts: { number: string; at: string; method: string; amount: number }[];
+  receipts: {
+    correctionOutlet?: string;
+    number: string;
+    at: string;
+    method: string;
+    amount: number;
+  }[];
 };
 export function stamp(s: string, zone: string) {
   return new Date(s).toLocaleString('en-GB', {
@@ -98,6 +105,7 @@ export function fields(r: Report): [string, number][] {
   ];
 }
 export function period(r: Report) {
+  if (r.timed) return stamp(r.from, r.zone) + ' – ' + stamp(r.to, r.zone) + ' (end excluded)';
   return stamp(r.from, r.zone) + ' – ' + stamp(new Date(+new Date(r.to) - 1).toISOString(), r.zone);
 }
 export function heading(r: Report) {
@@ -393,14 +401,15 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   pair('Outlet', r.outlet);
   if (r.till) pair('Till', r.till.name);
   const first = stamp(r.from, r.zone),
-    last = stamp(new Date(Date.parse(r.to) - 1).toISOString(), r.zone);
+    last = stamp(r.timed ? r.to : new Date(Date.parse(r.to) - 1).toISOString(), r.zone);
   if (first.split(',')[0] === last.split(',')[0]) {
     pair('Date', first.split(',')[0]!);
     pair('Time', first.slice(-5) + ' – ' + last.slice(-5));
   } else {
     pair('From', first);
-    pair('Through', last);
+    pair(r.timed ? 'Until' : 'Through', last);
   }
+  if (r.timed) center('End time excluded', small);
   pair('Issued', stamp(r.issued, r.zone), false, small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
