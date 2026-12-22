@@ -1,7 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${ANDROID_JAR:?}" "${R8:?}" "${SKU_KEY:?}" "${SKU_PASS_FILE:?}"
+: "${ANDROID_JAR:?}" "${R8:?}"
+secrets="${HOTEL_SECRETS_DIR:-/root/hotel-secrets}"
+SKU_KEY="${SKU_KEY:-$secrets/android-pilot/pilot.p12}"
+SKU_PASS_FILE="${SKU_PASS_FILE:-$secrets/android-pilot/.storepass}"
+SKU_FIREBASE="${SKU_FIREBASE:-$secrets/hotel-sku/google-services.json}"
+if [[ ! -s "$SKU_KEY" || ! -s "$SKU_PASS_FILE" ]]; then
+  echo "Missing Hotel SKU signing files. Check HOTEL_SECRETS_DIR or SKU_KEY and SKU_PASS_FILE." >&2
+  exit 1
+fi
 mkdir -p build
 cd build
 test -s zxing.jar || curl -fsSL https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o zxing.jar
@@ -31,7 +39,7 @@ if [ -z "${SKU_LIBS:-}" ]; then
   SKU_LIBS=../../hotel-view/build/libs
 fi
 python3 ../../hotel-view/libraries.py . "$SKU_LIBS"
-python3 - "${SKU_FIREBASE:-/root/hotel-secrets/hotel-sku/google-services.json}" <<'PYCONFIG'
+python3 - "$SKU_FIREBASE" <<'PYCONFIG'
 import json,sys,pathlib
 path=pathlib.Path(sys.argv[1])
 app=key=project=sender=''
