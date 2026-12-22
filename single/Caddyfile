@@ -12,6 +12,8 @@
 			# and all other CRS checks enabled; extend only this resource's methods.
 			SecRule REQUEST_URI "@streq /api/v1/staff/appearance" "id:100010,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			SecRule REQUEST_URI "@streq /api/v1/staff/auth-appearance" "id:100013,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
+			# Hotel SKU saves products and prices only on the property resource.
+			SecRule REQUEST_URI "@rx ^/api/v1/staff/sku/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$" "id:100019,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			# Authenticated administration uses REST update and revocation methods.
 			# Authorization and all request-body CRS checks remain enforced.
 			SecRule REQUEST_URI "@rx ^/api/v1/(?:admin|superadmin|reports)/" "id:100014,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
