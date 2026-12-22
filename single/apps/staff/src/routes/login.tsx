@@ -278,13 +278,15 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     }
   };
 
-  const signInWithPasskey = async () => {
+  const [priorKey, showPrior] = useState(false);
+  const signInWithPasskey = async (legacy = false) => {
+    const portal = legacy ? '' : '?portal=staff';
     if (window.hotelPOS) return browserLogin();
     setBusy(true);
     setError('');
     try {
       if (!browserSupportsWebAuthn()) throw new Error('This browser does not support passkeys.');
-      const optionsResponse = await fetch('/api/v1/auth/passkeys/authentication/options', {
+      const optionsResponse = await fetch('/api/v1/auth/passkeys/authentication/options' + portal, {
         method: 'POST',
       });
       const ceremony = (await optionsResponse.json()) as {
@@ -296,13 +298,14 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         throw new Error(ceremony.message ?? 'Passkey sign-in is unavailable.');
       }
       const response = await startAuthentication({ optionsJSON: ceremony.options });
-      const verification = await fetch('/api/v1/auth/passkeys/authentication/verify', {
+      const verification = await fetch('/api/v1/auth/passkeys/authentication/verify' + portal, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ challengeId: ceremony.challengeId, response }),
       });
       await saveLoginResponse(verification);
     } catch (reason) {
+      showPrior(true);
       setError(reason instanceof Error ? reason.message : 'Passkey sign-in failed.');
     } finally {
       setBusy(false);
@@ -366,7 +369,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       account={credentials?.email ?? ''}
       onBack={restartSignIn}
       onSubmit={signIn}
-      onPasskey={signInWithPasskey}
+      onPasskey={() => signInWithPasskey()}
       onBadge={signInWithBadge}
       method={method}
       onMethod={setMethod}
@@ -450,6 +453,15 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       busy={busy}
       preview={Boolean(queryTheme)}
     >
+      {priorKey && !busy && (
+        <button
+          type="button"
+          className="staff-auth-passkey"
+          onClick={() => void signInWithPasskey(true)}
+        >
+          Use an older Staff-only passkey
+        </button>
+      )}
       {window.hotelPOS && <PosGuide />}
       {window.hotelPOS &&
         !window.hotelPOS.practice &&

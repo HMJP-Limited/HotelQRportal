@@ -177,7 +177,7 @@ export function AccountSecurityPage() {
       const ceremony = await api<{
         challengeId: string;
         options: Parameters<typeof startRegistration>[0]['optionsJSON'];
-      }>('/api/v1/auth/passkeys/registration/options', { method: 'POST', body: '{}' });
+      }>('/api/v1/auth/passkeys/registration/options?portal=staff', { method: 'POST', body: '{}' });
       if (typeof ceremony.challengeId !== 'string' || !ceremony.options?.challenge)
         throw new Error('Passkey setup could not be started. Retry the setup.');
       let response: Awaited<ReturnType<typeof startRegistration>>;
@@ -196,7 +196,7 @@ export function AccountSecurityPage() {
         }
         throw reason;
       }
-      return api('/api/v1/auth/passkeys/registration/verify', {
+      return api('/api/v1/auth/passkeys/registration/verify?portal=staff', {
         method: 'POST',
         body: JSON.stringify({ challengeId: ceremony.challengeId, response, name: input.name }),
       });
@@ -211,7 +211,7 @@ export function AccountSecurityPage() {
       setEditor(null);
       setNotice(
         input.kind === 'add-passkey'
-          ? 'Passkey registered. You can use it from staff sign-in.'
+          ? 'Passkey registered for Staff and, if authorized, QR Admin.'
           : 'Passkey removed.',
       );
     },

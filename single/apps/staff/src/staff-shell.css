@@ -1206,3 +1206,11 @@
   max-height: 30vh;
   overflow: auto;
 }
+
+.assist-banner + #root .staff-shell--fixed .staff-topbar {
+  top: var(--assist-height);
+}
+.assist-banner + #root .staff-shell--fixed .staff-sidebar {
+  inset-block-start: var(--assist-height);
+  height: calc(100dvh - var(--assist-height));
+}

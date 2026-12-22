@@ -1,3 +1,4 @@
+import { assistance } from '../lib/assistance.js';
 import { Preparation } from '../features/preparation.js';
 import { useSkuProperties } from '../lib/sku-properties.js';
 import { hotelSkuRelease } from '@hotelqr/auth-ui/sku-release';
@@ -371,7 +372,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
       data-sidebar-collapsed={sidebarCollapsed}
     >
       <McpDialog />
-      <SessionClock request={api} token={accessToken} clear={clearSession} />
+      {!assistance && <SessionClock request={api} token={accessToken} clear={clearSession} />}
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>

@@ -80,6 +80,61 @@ export class AuthController {
     private readonly authBranding: AuthBrandingService,
   ) {}
 
+  @UseGuards(JwtAuthGuard)
+  @Post('assistance/start')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async startAssistance(
+    @Req() req: FastifyRequest,
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            propertyId: z.string().uuid(),
+            staffId: z.string().uuid(),
+            reason: z.string().trim().min(8).max(300),
+          })
+          .strict(),
+      ),
+    )
+    body: { propertyId: string; staffId: string; reason: string },
+  ) {
+    const origin = this.config.get<string>('superAdmin.publicOrigin'),
+      staff = this.config.get<string>('staff.publicOrigin');
+    if (!origin || req.headers.origin !== origin || !staff?.startsWith('https://'))
+      throw new ForbiddenException();
+    const proof = req.headers['x-step-up-token'];
+    return {
+      ...(await this.authService.assist(
+        actor,
+        body,
+        typeof proof === 'string' ? proof : undefined,
+      )),
+      staff,
+    };
+  }
+  @Public()
+  @Post('assistance/claim')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  claimAssistance(
+    @Req() req: FastifyRequest,
+    @Body(new ZodValidationPipe(z.object({ code: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) })))
+    body: { code: string },
+  ) {
+    if (!req.headers.origin || req.headers.origin !== this.config.get<string>('staff.publicOrigin'))
+      throw new ForbiddenException();
+    return this.authService.claim(body.code);
+  }
+  @Public()
+  @Post('assistance/end')
+  @HttpCode(200)
+  endAssistance(@Req() req: FastifyRequest) {
+    const auth = req.headers.authorization;
+    if (!auth?.startsWith('Bearer assist_')) throw new ForbiddenException();
+    return this.authService.endAssistance(auth.slice(7));
+  }
   @Public()
   @Get('setup/status')
   @Throttle({ default: { limit: 30, ttl: 60_000, blockDuration: 60_000 } })
@@ -326,8 +381,8 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('passkeys/registration/options')
   @HttpCode(200)
-  passkeyRegistrationOptions(@CurrentUser() user: StaffUserData) {
-    return this.modernAuth.registrationOptions(user.id);
+  passkeyRegistrationOptions(@CurrentUser() user: StaffUserData, @Query('portal') portal?: string) {
+    return this.modernAuth.registrationOptions(user.id, portal);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -336,12 +391,14 @@ export class AuthController {
   verifyPasskeyRegistration(
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(PasskeyRegistrationSchema)) body: PasskeyRegistration,
+    @Query('portal') portal?: string,
   ) {
     return this.modernAuth.verifyRegistration(
       user.id,
       body.challengeId,
       body.response as unknown as RegistrationResponseJSON,
       body.name,
+      portal,
     );
   }
 
@@ -361,8 +418,8 @@ export class AuthController {
   @Post('passkeys/authentication/options')
   @Throttle({ default: { limit: 20, ttl: 60_000, blockDuration: 60_000 } })
   @HttpCode(200)
-  passkeyAuthenticationOptions() {
-    return this.modernAuth.authenticationOptions();
+  passkeyAuthenticationOptions(@Query('portal') portal?: string) {
+    return this.modernAuth.authenticationOptions(portal);
   }
 
   @Public()
@@ -371,12 +428,14 @@ export class AuthController {
   @HttpCode(200)
   verifyPasskeyAuthentication(
     @Body(new ZodValidationPipe(PasskeyCeremonySchema)) body: PasskeyCeremony,
+    @Query('portal') portal: string | undefined,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     return this.modernAuth
       .verifyAuthentication(
         body.challengeId,
         body.response as unknown as AuthenticationResponseJSON,
+        portal,
       )
       .then((session) => this.attachRefreshCookie(session, reply));
   }

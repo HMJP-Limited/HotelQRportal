@@ -1,3 +1,4 @@
+import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
 import { nativeActor } from '../../mcp/native-context.js';
 import { sessionDeadline } from '../staff-timeouts.js';
@@ -67,6 +68,17 @@ export class JwtAuthGuard implements CanActivate {
 
     const token = authHeader.slice(7);
 
+    if (token.startsWith('assist_')) {
+      const subject = await assistanceActor(
+        this.prisma,
+        token,
+        request.method,
+        request.routeOptions?.url,
+      );
+      activateTenantScope([subject.propertyId]);
+      request.user = subject;
+      return true;
+    }
     try {
       const payload = this.verifyJwt(token);
 

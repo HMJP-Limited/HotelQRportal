@@ -1,3 +1,4 @@
+import { openAssistance } from './lib/assistance.js';
 import { TerminalConnection } from './desktop/connection.js';
 import { captureNativeRequest } from './lib/native-transfer.js';
 import { captureMcpIntent } from './components/mcp-dialog.js';
@@ -63,44 +64,53 @@ if (inApp()) {
     history.replaceState(null, '', mobileStart(currentUser()));
   }
 }
-captureNativeRequest();
-captureMcpIntent();
-initializeStaffAppearance();
+if (!window.hotelPOS && location.hash.startsWith('#assist='))
+  void openAssistance().then((ok) => {
+    if (ok) mount();
+  });
+else mount();
 
-const router = createRouter({
-  routeTree,
-  defaultPreload: 'intent',
-  context: { queryClient },
-});
+function mount() {
+  captureNativeRequest();
+  captureMcpIntent();
+  initializeStaffAppearance();
 
+  const router = appRouter();
+  const root = ReactDOM.createRoot(document.getElementById('root')!);
+  if (
+    window.hotelPOS?.practice ||
+    (!window.hotelPOS && location.pathname === '/' && location.search === '?practice=1')
+  ) {
+    document.documentElement.dataset.pos = 'true';
+    void import('./desktop/practice.js').then(({ Practice }) => root.render(<Practice />));
+  } else
+    root.render(
+      <React.StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <HotelBrandProvider portal="Staff">
+            <StaffI18nProvider>
+              {window.hotelPOS ? (
+                <TerminalConnection>
+                  <RouterProvider router={router} />
+                </TerminalConnection>
+              ) : (
+                <RouterProvider router={router} />
+              )}
+            </StaffI18nProvider>
+          </HotelBrandProvider>
+        </QueryClientProvider>
+      </React.StrictMode>,
+    );
+}
+function appRouter() {
+  return createRouter({
+    routeTree,
+    defaultPreload: 'intent',
+    context: { queryClient },
+  });
+}
 declare module '@tanstack/react-router' {
   interface Register {
-    router: typeof router;
+    router: ReturnType<typeof appRouter>;
   }
 }
-
-const root = ReactDOM.createRoot(document.getElementById('root')!);
-if (
-  window.hotelPOS?.practice ||
-  (!window.hotelPOS && location.pathname === '/' && location.search === '?practice=1')
-) {
-  document.documentElement.dataset.pos = 'true';
-  void import('./desktop/practice.js').then(({ Practice }) => root.render(<Practice />));
-} else
-  root.render(
-    <React.StrictMode>
-      <QueryClientProvider client={queryClient}>
-        <HotelBrandProvider portal="Staff">
-          <StaffI18nProvider>
-            {window.hotelPOS ? (
-              <TerminalConnection>
-                <RouterProvider router={router} />
-              </TerminalConnection>
-            ) : (
-              <RouterProvider router={router} />
-            )}
-          </StaffI18nProvider>
-        </HotelBrandProvider>
-      </QueryClientProvider>
-    </React.StrictMode>,
-  );
