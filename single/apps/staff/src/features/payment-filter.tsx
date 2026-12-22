@@ -13,16 +13,18 @@ export function PaymentFilter({
   value,
   change,
   label = 'Filter by payment method',
+  emptyLabel = 'All payment methods',
   outstanding = false,
 }: {
   value: string;
   change: (method: string) => void;
   label?: string;
+  emptyLabel?: string;
   outstanding?: boolean;
 }) {
   return (
     <select aria-label={label} value={value} onChange={(e) => change(e.target.value)}>
-      <option value="">All payment methods</option>
+      <option value="">{emptyLabel}</option>
       {Object.entries(paymentLabels).map(
         ([id, name]) =>
           (!outstanding || ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(id)) && (

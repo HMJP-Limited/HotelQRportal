@@ -1,3 +1,4 @@
+import { ReceiptText, RefreshCw, Trash2, X } from 'lucide-react';
 import { paymentLabels } from './payment-filter.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -64,6 +65,7 @@ export function TransactionPanel({
   const [site, select] = useState(sites[0]!.id),
     [number, lookup] = useState(initialNumber),
     [outcome, show] = useState(''),
+    [error, fail] = useState(''),
     [busy, lock] = useState(false);
   const [action, choose] = useState<Action>();
   const query = useQuery({
@@ -79,6 +81,7 @@ export function TransactionPanel({
     if (busy) return;
     lock(true);
     show('');
+    fail('');
     try {
       const result = await api<{ pending?: boolean; status?: string }>(base + path, {
         method: 'POST',
@@ -92,12 +95,12 @@ export function TransactionPanel({
             ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
             : 'Transaction status · ' + result.status,
       );
-      lookup('');
+      lookup(initialNumber && result.status !== 'deleted' ? initialNumber : '');
       choose(undefined);
       await cache.invalidateQueries();
     } catch (e) {
       dialog.current?.scrollTo({ top: 0 });
-      show(e instanceof Error ? e.message : 'Check the order before retrying.');
+      fail(e instanceof Error ? e.message : 'Check the order before retrying.');
     } finally {
       lock(false);
     }
@@ -110,14 +113,33 @@ export function TransactionPanel({
       onCancel={(e) => {
         if (busy) e.preventDefault();
       }}
-      onClose={close}
+      onClose={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
     >
-      <h2>{initialNumber ? 'Manage order' : 'Transactions'}</h2>
-      <p>
-        {initialNumber ? sites[0]?.name : 'Use the outlet and full order number.'} All changes
-        require a reason and are recorded.
-      </p>
-      <fieldset disabled={busy}>
+      <header className="transactions-header">
+        <span className="transactions-mark">
+          <ReceiptText size={22} aria-hidden />
+        </span>
+        <div>
+          <h2>{initialNumber ? 'Manage order' : 'Transactions'}</h2>
+          <p>
+            {initialNumber
+              ? `#${initialNumber} · ${sites[0]?.name}`
+              : 'Find a bill by outlet and order number.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="ops-button transactions-close"
+          aria-label="Close"
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
+          <X size={17} aria-hidden />
+        </button>
+      </header>
+      <fieldset className="transactions-content" disabled={busy}>
         {!initialNumber && (
           <>
             <label>
@@ -128,6 +150,7 @@ export function TransactionPanel({
                   select(e.target.value);
                   lookup('');
                   show('');
+                  fail('');
                   choose(undefined);
                 }}
               >
@@ -144,6 +167,7 @@ export function TransactionPanel({
                 e.preventDefault();
                 lookup(String(new FormData(e.currentTarget).get('number')).trim());
                 show('');
+                fail('');
                 choose(undefined);
               }}
             >
@@ -156,6 +180,7 @@ export function TransactionPanel({
                   onChange={() => {
                     lookup('');
                     show('');
+                    fail('');
                     choose(undefined);
                   }}
                 />
@@ -165,6 +190,7 @@ export function TransactionPanel({
           </>
         )}
         {query.isError && <p role="alert">{query.error.message}</p>}
+        {error && <p role="alert">{error}</p>}
         {outcome && <p role="status">{outcome}</p>}
         {query.isFetching && <p>Checking permissions…</p>}
         {query.data && !options.length && !query.data.options.length && !query.data.deletion && (
@@ -173,38 +199,46 @@ export function TransactionPanel({
             My orders or the summary.
           </p>
         )}
-        {o && !options.length && (
-          <section>
-            <strong>
-              {o.number} · {money(o.totalMinor, o.currency)}
-            </strong>
-            {query.data?.options.some((a) => a.action === 'correction') && (
-              <CorrectRecordedPayment propertyId={property} outletId={site} number={o.number} />
+        {o && (
+          <section className="transactions-order" aria-label="Order summary">
+            <div className="transactions-order-summary">
+              <div>
+                <span>Order status</span>
+                <strong>{o.status.replaceAll('_', ' ')}</strong>
+              </div>
+              <div>
+                <span>Order total</span>
+                <strong>{money(o.totalMinor, o.currency)}</strong>
+              </div>
+            </div>
+            {!initialNumber && <strong>#{o.number}</strong>}
+            {query.data?.options.some((item) => item.action === 'correction') && (
+              <CorrectRecordedPayment
+                propertyId={property}
+                outletId={site}
+                number={o.number}
+                buttonLabel="Correct payment method"
+              />
             )}
           </section>
         )}
         {o && !!options.length && (
-          <section>
-            <strong>
-              {o.number} · {o.status} · {money(o.totalMinor, o.currency)}
-            </strong>
-            {query.data?.options.some((a) => a.action === 'correction') && (
-              <CorrectRecordedPayment propertyId={property} outletId={site} number={o.number} />
-            )}
+          <section className="transactions-adjustment">
+            <h3>Adjust order</h3>
             <label>
               Adjustment
               <select value={action ?? ''} onChange={(e) => choose(e.target.value as Action)}>
                 <option value="">Choose an action</option>
-                {options.map((a) => (
-                  <option key={a.action} value={a.action}>
-                    {labels[a.action]}
+                {options.map((item) => (
+                  <option key={item.action} value={item.action}>
+                    {labels[item.action]}
                   </option>
                 ))}
               </select>
             </label>
             {option && (
               <form
-                key={o.id + action}
+                key={o.id + action + o.financialRevision}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
@@ -238,10 +272,10 @@ export function TransactionPanel({
                   Reason
                   <input name="reason" required minLength={5} maxLength={200} />
                 </label>
-                <label>
+                <label className="verify">
                   <input type="checkbox" required /> I checked the order and amount
                 </label>
-                <button className="ops-button">
+                <button className="ops-button is-primary">
                   {option.review ? 'Request approval' : labels[option.action]}
                 </button>
               </form>
@@ -297,11 +331,16 @@ export function TransactionPanel({
             </form>
           ))}
         <footer>
-          <button className="ops-button" onClick={() => void query.refetch()}>
-            Refresh
-          </button>{' '}
-          <button className="ops-button" onClick={close}>
-            Close
+          <button
+            type="button"
+            className="ops-button"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            <RefreshCw size={15} aria-hidden /> Refresh
+          </button>
+          <button type="button" className="ops-button" onClick={() => dialog.current?.close()}>
+            Done
           </button>
         </footer>
       </fieldset>
@@ -326,7 +365,7 @@ function DeleteOrder({
   if (!open)
     return (
       <button type="button" className="delete-order-start" onClick={() => setOpen(true)}>
-        Delete order…
+        <Trash2 size={16} aria-hidden /> Delete order…
       </button>
     );
   return (

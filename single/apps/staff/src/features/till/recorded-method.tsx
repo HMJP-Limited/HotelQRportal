@@ -20,7 +20,7 @@ type Payment = {
   review: boolean;
   paidAt: string;
 };
-export function CorrectRecordedPayment(props: Selection) {
+export function CorrectRecordedPayment(props: Selection & { buttonLabel?: string }) {
   const [open, setOpen] = useState(false);
   const actor = currentUser();
   if (
@@ -40,7 +40,7 @@ export function CorrectRecordedPayment(props: Selection) {
         title={'Correct payment method for ' + props.number}
         onClick={() => setOpen(true)}
       >
-        Correct method
+        {props.buttonLabel ?? 'Correct method'}
       </button>
       {open && (
         <Editor

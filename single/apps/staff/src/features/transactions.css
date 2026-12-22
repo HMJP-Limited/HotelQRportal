@@ -1,52 +1,184 @@
 dialog.transactions-panel {
-  width: min(94vw, 620px);
+  width: min(calc(100vw - 1rem), 565px);
+  max-height: min(92dvh, 880px);
+  padding: 0;
+  border-radius: 14px;
+  box-shadow: 0 24px 72px var(--staff-shadow);
 }
-.transactions-panel fieldset,
+
+.transactions-panel::backdrop {
+  background: var(--staff-backdrop);
+}
+
+.transactions-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.72rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--staff-line);
+  background: var(--staff-paper);
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+}
+
+.transactions-header p {
+  margin: 0.2rem 0 0;
+  color: var(--staff-muted);
+  font-size: 0.8rem;
+}
+
+.transactions-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: var(--staff-soft);
+  color: var(--staff-brand);
+}
+
+.transactions-panel button.transactions-close {
+  width: 44px;
+  margin: 0;
+}
+
+.transactions-panel .transactions-content,
 .transactions-panel form,
 .transactions-panel section {
   display: grid;
-  gap: 12px;
+  gap: 0.75rem;
   min-width: 0;
-  border: 0;
-  padding: 0;
   margin: 0;
+  padding: 0.9rem;
 }
+
+.transactions-panel .transactions-content {
+  border: 0;
+  padding: 1rem;
+}
+
 .transactions-panel form,
 .transactions-panel section {
-  padding: 12px;
   border: 1px solid var(--staff-line);
   border-radius: 10px;
 }
+
+.transactions-panel .transactions-order {
+  background: var(--staff-subtle);
+}
+
+.transactions-order-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.transactions-order-summary span {
+  display: block;
+  margin-bottom: 0.18rem;
+  color: var(--staff-muted);
+  font-size: 0.78rem;
+}
+
+.transactions-order-summary > div:first-child strong {
+  text-transform: capitalize;
+}
+
+.transactions-panel .transactions-adjustment form {
+  border: 0;
+  border-top: 1px solid var(--staff-line);
+  border-radius: 0;
+  padding: 0.75rem 0 0;
+}
+
+.transactions-panel h3,
+.transactions-content p {
+  margin: 0;
+}
+
 .transactions-panel input:not([type='checkbox']),
 .transactions-panel select {
   display: block;
   width: 100%;
-  min-height: 42px;
-  margin-top: 4px;
-  padding: 7px;
+  min-height: 44px;
+  padding: 0.5rem;
   border: 1px solid var(--staff-line);
   background: var(--staff-paper);
   color: inherit;
   border-radius: 8px;
 }
+
 .transactions-panel input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  vertical-align: middle;
+  margin: 0;
 }
+
+.transactions-panel :is(button, select, input):focus-visible {
+  outline: 2px solid var(--staff-focus, var(--staff-brand));
+  outline-offset: 2px;
+}
+
 .transactions-panel footer {
   display: flex;
   justify-content: space-between;
+  gap: 0.55rem;
+  border-top: 1px solid var(--staff-line);
+  margin-top: 0.2rem;
+  padding-top: 0.75rem;
 }
+
+.transactions-panel .ops-button {
+  margin: 0;
+}
+
+.transactions-panel button:disabled {
+  opacity: 0.55;
+}
+
+.transactions-panel [role='alert'],
+.transactions-panel [role='status'] {
+  border-radius: 8px;
+  padding: 0.75rem;
+  background: var(--staff-danger-bg);
+  color: var(--staff-danger);
+}
+
+.transactions-panel [role='status'] {
+  color: var(--staff-good);
+  background: var(--staff-good-bg);
+}
+
 .transactions-panel button.delete-order-start,
 .transactions-panel form.delete-order-confirm {
-  border: 1px solid #bb4141;
-  background: color-mix(in srgb, #bb4141 6%, var(--staff-paper));
+  border: 1px solid var(--staff-danger-line);
+  color: var(--staff-danger);
+  background: var(--staff-danger-bg);
 }
+
+.transactions-panel button.delete-order-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.transactions-panel form.delete-order-confirm {
+  color: var(--staff-ink);
+}
+
 .transactions-panel button.delete-order-final {
-  background: #a12323;
-  color: white;
+  background: var(--staff-danger-solid, #a12323);
+  color: #fff;
 }
-.transactions-panel button.delete-order-final:disabled {
-  opacity: 0.55;
+
+@media (max-width: 520px) {
+  .transactions-header,
+  .transactions-panel .transactions-content {
+    padding: 0.75rem;
+  }
+
+  .transactions-panel input:not([type='checkbox']),
+  .transactions-panel select {
+    font-size: 1rem;
+  }
 }
