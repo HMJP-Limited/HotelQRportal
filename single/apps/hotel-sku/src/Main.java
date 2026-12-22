@@ -625,9 +625,10 @@ public final class Main extends Activity {
               || user == null
               || model == null
               || !settings.optBoolean("offline")
-              || !access.optBoolean("register")
               || !hasWindowFocus()) return;
           if (sheet != null && sheet.isShowing() || tab != Tab.HOME && tab != Tab.QUEUE) return;
+          if (!scope.isEmpty() && new Stores(Main.this).syncOne()) return;
+          if (!access.optBoolean("register")) return;
           JSONArray a = pending();
           for (int i = 0; i < a.length(); i++) {
             JSONObject entry = a.optJSONObject(i);

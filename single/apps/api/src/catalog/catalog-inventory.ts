@@ -187,7 +187,7 @@ async function hold(
   const [expired] = balance
     ? await tx.$queryRaw<
         { units: number }[]
-      >`select coalesce(sum(l.remaining),0)::int units from sku_lots l join properties p on p.id=l.property_id where balance_id=${balance.id} and remaining>0 and expires<(now() at time zone p."timeZone")::date`
+      >`select coalesce(sum(l.remaining),0)::int units from sku_lots l join properties p on p.id=l.property_id where balance_id=${balance.id} and remaining>0 and (expires<(now() at time zone p."timeZone")::date or exists(select from store_isolated h where h.batch=l.id))`
     : [];
   if (!balance || balance.onHand - balance.reserved - (expired?.units ?? 0) < quantity)
     throw new ConflictException({

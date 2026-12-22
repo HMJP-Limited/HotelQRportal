@@ -41,6 +41,234 @@ final class Stores {
     a.tile(a.body, "stock", name, hint, INK, MINT, run);
   }
 
+  void setup(int index) {
+    List<JSONObject> forms = new ArrayList<>();
+    List<String> instructions = new ArrayList<>();
+    for (String[] step :
+        new String[][] {
+          {
+            "Location",
+            "Define locations",
+            "Outlets are already listed. Add separate stores only where stock changes custody."
+          },
+          {
+            "Zone",
+            "Supply",
+            "Cycle",
+            "Controls",
+            "Delegate",
+            "Assign responsibility",
+            "Choose a custodian, counter and independent reviewer for each location."
+          },
+          {
+            "CostSheet",
+            "Check unit costs",
+            "Use verified costs per base unit. The price charged to guests stays unchanged."
+          },
+          {
+            "Intake",
+            "Count opening stock",
+            "Start with shared stock for untracked items. Approval enables stock deductions. Count"
+                + " each unit only once."
+          },
+          {
+            "RouteStock",
+            "Connect sales",
+            "Use only for outlets with a local opening balance. Skip this step if stock is shared."
+          },
+          {
+            "Rule",
+            "Set reorder levels",
+            "Choose the pack size, minimum, target and preferred supplier."
+          },
+          {
+            "Controls",
+            "Set review limits",
+            "Agree invoice tolerance, recount value and lead time with Finance."
+          },
+          {
+            "Recipe",
+            "Verify consumption",
+            "Choose estimate mode first. Test ingredients and serving sizes before enabling"
+                + " deductions."
+          },
+          {
+            "Stocktake",
+            "Reconcile a shift",
+            "Submit a blind count and review discrepancies before expanding to another outlet."
+          }
+        }) {
+      for (JSONObject f : rows(data, "forms"))
+        if (step[0].equals(val(f, "action"))) {
+          forms.add(f);
+          instructions.add(step[2]);
+        }
+    }
+    if (forms.isEmpty()) {
+      list("Setup", "", 0);
+      return;
+    }
+    a.page("Guided activation", this::home);
+    a.section("Step " + (index + 1) + " of " + forms.size());
+    JSONObject f = forms.get(index);
+    a.note(instructions.get(index));
+    a.primary(val(f, "label"), () -> edit(f, null, new JSONObject(), () -> setup(index)));
+    a.note("Check approvals before proceeding. Moving between steps does not change stock.");
+    a.secondary("Review setup gaps", () -> list("Setup", "", 0));
+    a.secondary("Check pending requests", () -> list("Pending", "", 0));
+    if (index > 0) a.secondary("Previous step", () -> setup(index - 1));
+    if (index < forms.size() - 1) a.secondary("Next step", () -> setup(index + 1));
+    else a.secondary("Review daily close", () -> list("Daily close", "", 0));
+  }
+
+  static android.graphics.Bitmap ticket(String text, int width) {
+    if (width != 384 && width != 576 || text.length() > 9000)
+      throw new IllegalArgumentException("Use PDF for long documents");
+    android.text.TextPaint paint =
+        new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    paint.setColor(android.graphics.Color.BLACK);
+    paint.setTextSize(21);
+    android.text.StaticLayout layout =
+        android.text.StaticLayout.Builder.obtain(text, 0, text.length(), paint, width - 24)
+            .setIncludePad(true)
+            .build();
+    int height = layout.getHeight() + 48;
+    if (height > 4096) throw new IllegalArgumentException("Use PDF for long documents");
+    android.graphics.Bitmap bitmap =
+        android.graphics.Bitmap.createBitmap(
+            width, height, android.graphics.Bitmap.Config.ARGB_8888);
+    android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+    canvas.drawColor(android.graphics.Color.WHITE);
+    canvas.translate(12, 12);
+    layout.draw(canvas);
+    return bitmap;
+  }
+
+  void thermal(JSONObject doc, Runnable backToDocument) {
+    a.page("Thermal document", backToDocument);
+    String key = "stock-printer." + a.scope;
+    Spinner transport =
+        a.drop("Printer", Arrays.asList("Network · port 9100", "Paired Bluetooth", "USB"));
+    transport.setSelection(a.prefs.getInt(key + "type", 0));
+    EditText address = a.input("Local IP or paired device", a.prefs.getString(key, ""), 1);
+    a.secondary("Find paired & USB printers", () -> DirectPrint.discover(a, transport, address));
+    Spinner width = a.drop("Paper width", Arrays.asList("58 mm · 384 dots", "80 mm · 576 dots"));
+    width.setSelection(a.prefs.getInt(key + "width", 0));
+    String text = summary(doc);
+    a.note("ESC/POS · 203 dpi. Use PDF for longer documents. Check the printer before retrying.");
+    a.secondary(
+        "Preview",
+        () -> {
+          try {
+            ImageView preview = new ImageView(a);
+            preview.setAdjustViewBounds(true);
+            preview.setImageBitmap(ticket(text, width.getSelectedItemPosition() == 0 ? 384 : 576));
+            ScrollView scroll = new ScrollView(a);
+            scroll.addView(preview);
+            new android.app.AlertDialog.Builder(a)
+                .setView(scroll)
+                .setPositiveButton("Close", null)
+                .show();
+          } catch (IllegalArgumentException ex) {
+            a.toast(ex.getMessage());
+          }
+        });
+    a.primary(
+        "Print one copy",
+        () -> {
+          String target = value(address);
+          int type = transport.getSelectedItemPosition(), paper = width.getSelectedItemPosition();
+          if (target.isEmpty()) {
+            a.toast("Select a printer");
+            return;
+          }
+          a.decision(
+              "Send " + val(doc, "ref") + "?",
+              target + " · " + width.getSelectedItem(),
+              "Print",
+              true,
+              () ->
+                  a.job(
+                      () -> {
+                        new Labels(new Documents(a, Collections.emptyList(), ""))
+                            .send(type, 0, target, ticket(text, paper == 0 ? 384 : 576), 1);
+                        return new JSONObject();
+                      },
+                      r -> {
+                        a.prefs
+                            .edit()
+                            .putInt(key + "type", type)
+                            .putInt(key + "width", paper)
+                            .putString(key, target)
+                            .apply();
+                        a.toast("Sent to printer");
+                      },
+                      () -> a.toast("Check printer and connection before retrying.")));
+        });
+  }
+
+  static boolean eligible(JSONObject draft) {
+    JSONObject body = draft.optJSONObject("body");
+    return draft.optBoolean("approvedForSync")
+        && body != null
+        && !body.has("id")
+        && !body.optBoolean("preview")
+        && Arrays.asList(
+                "Count",
+                "Transfer",
+                "Shipment",
+                "Loss",
+                "Incident",
+                "Handover",
+                "Linen",
+                "RoomTask",
+                "Issue",
+                "Order")
+            .contains(val(body, "action"));
+  }
+
+  boolean syncOne() {
+    JSONObject q = drafts();
+    for (Iterator<String> it = q.keys(); it.hasNext(); ) {
+      String key = it.next();
+      JSONObject draft = q.optJSONObject(key);
+      if (draft == null || !eligible(draft)) continue;
+      JSONObject cmd = draft.optJSONObject("body");
+      String session = a.scope;
+      Api api = a.api;
+      a.job(
+          () -> {
+            if (!session.equals(a.scope) || a.api != api) throw new java.io.IOException();
+            try {
+              return api.call(path, cmd);
+            } catch (java.io.IOException | Api.Denied ex) {
+              throw ex;
+            } catch (Exception e) {
+              return obj("needsReview", true);
+            }
+          },
+          result -> {
+            if (!session.equals(a.scope)) return;
+            if (result.optBoolean("needsReview")) {
+              JSONObject current = drafts();
+              if (current.has(key)) {
+                put(draft, "approvedForSync", false);
+                put(draft, "conflict", true);
+                put(current, key, draft);
+                Vault.write(a, draftKey, current.toString());
+              }
+              a.toast("Stock request needs review. Open inventory drafts.");
+            } else {
+              remove(key);
+              a.toast("Inventory request synchronized");
+            }
+          },
+          () -> {});
+      return true;
+    }
+    return false;
+  }
+
   void home() {
     a.storeScan = null;
     a.page("Store & Inventory", back, Main.Tab.QUEUE);
@@ -56,6 +284,13 @@ final class Stores {
       a.note("Moving-average stock value · " + data.optInt("missing") + " missing costs");
     }
     a.primary("New document", this::actions);
+    for (JSONObject form : rows(data, "forms"))
+      if (val(form, "action").equals("Intake")) {
+        a.secondary("Guided activation", () -> setup(0));
+        break;
+      }
+    a.secondary("Picking list", () -> list("Picking list", "", 0));
+    a.secondary("Review exceptions", () -> list("Exceptions", "", 0));
     tile(
         "Catalogue coverage · " + data.optInt("readiness") + "%",
         "Review tracking, opening quantities and product data",
@@ -104,6 +339,11 @@ final class Stores {
               "Digest"));
     sections.addAll(
         Arrays.asList(
+            "Picking list",
+            "Routes",
+            "Suggestions",
+            "Work orders",
+            "Exceptions",
             "Forecast",
             "Loss analysis",
             "Bar checks",
@@ -118,7 +358,17 @@ final class Stores {
     if (!data.isNull("valuation"))
       sections.addAll(
           Arrays.asList(
-              "Supplier statements", "Supplier performance", "Menu analysis", "Petty cash"));
+              "At risk",
+              "Schedules",
+              "Purchase prices",
+              "Scenarios",
+              "Asset values",
+              "Accounting entries",
+              "Trial balance",
+              "Supplier statements",
+              "Supplier performance",
+              "Menu analysis",
+              "Petty cash"));
     Spinner reports = a.drop("Choose report", sections);
     a.primary("Open report", () -> list(sections.get(reports.getSelectedItemPosition()), "", 0));
     InventoryAlerts.controls(a, path);
@@ -149,6 +399,9 @@ final class Stores {
               "Subscribe")
           .contains(key)) group = "Setup & controls";
       else if (Arrays.asList(
+              "Simulation",
+              "BuyPlan",
+              "CashCount",
               "Order",
               "Purchase",
               "Supplier",
@@ -158,9 +411,19 @@ final class Stores {
               "Petty",
               "Deposit")
           .contains(key)) group = "Purchasing & finance";
-      else if (Arrays.asList("Handover", "Count", "Stocktake", "Seal", "Incident", "Recall", "Loss")
+      else if (Arrays.asList(
+              "Handover", "Count", "Stocktake", "Seal", "Incident", "Isolate", "Recall", "Loss")
           .contains(key)) group = "Stock checks & handover";
-      else if (Arrays.asList("Issue", "Asset", "ServiceAsset", "Minibar", "Linen", "Par")
+      else if (Arrays.asList(
+              "Issue",
+              "Asset",
+              "ServiceAsset",
+              "Minibar",
+              "GuestCharge",
+              "RoomTask",
+              "Depreciate",
+              "Linen",
+              "Par")
           .contains(key)) group = "Departments & rooms";
       else if (Arrays.asList("Recipe", "Production", "Pour").contains(key)) group = "Kitchen & bar";
       groups.computeIfAbsent(group, x -> new ArrayList<>()).add(form);
@@ -269,6 +532,7 @@ final class Stores {
     for (JSONObject form : rows(d, "actions"))
       a.primary(
           val(form, "label"), () -> edit(form, d, new JSONObject(), () -> detail(d, previous)));
+    a.secondary("Thermal printer", () -> thermal(d, () -> detail(d, previous)));
     a.secondary(
         "Print or save PDF",
         () -> {
@@ -356,6 +620,51 @@ final class Stores {
         String value = val(doc.optJSONObject("details"), key);
         if (!value.isEmpty()) a.note(value);
       }
+    if (action.equals("Controls"))
+      a.note(
+          "Invoice tolerance applies to the total only. Quantities must match goods received. Zero"
+              + " keeps exact matching. Set a recount value in whole currency units.");
+    if (action.equals("Simulation"))
+      a.note(
+          "Enter the cost and selling price per unit and the number of units. This model never"
+              + " changes live prices.");
+    if (action.equals("GuestCharge"))
+      a.note(
+          "Only for a local guest folio. Enter the approved final amount and a unique receipt"
+              + " reference. Approval deducts stock and adds the amount to the room bill once. Do"
+              + " not also enter a POS sale.");
+    if (action.equals("CashCount"))
+      a.note(
+          "Enter cash counted in minor units. For NGN, enter 100000 for ₦1,000. Differences are"
+              + " recorded for review.");
+    if (action.equals("Isolate"))
+      a.note(
+          "Isolate one unique lot at this location. Other lots remain available. An independent"
+              + " administrator can release or write off the isolated units.");
+    if (action.equals("Supply"))
+      a.note(
+          "Generate transfer requests from source to destination using destination reorder levels."
+              + " Requests require approval. Choose Off to stop.");
+    if (action.equals("BuyPlan"))
+      a.note(
+          "Generate purchase requests from supplier rules using current unit costs. Requires a"
+              + " current budget. A new approved plan replaces the location’s previous one.");
+    if (action.equals("Cycle"))
+      a.note(
+          "Schedule a blind location count without pausing sales. A separate reviewer must approve"
+              + " the count. Choose Off to cancel future runs.");
+    if (action.equals("Depreciate"))
+      a.note(
+          "Straight-line estimate from approval date with zero residual value. Enter the"
+              + " acquisition cost and useful life in months. No automatic financial posting.");
+    if (action.equals("Zone"))
+      a.note(
+          "Enter the aisle, bin label and numerical picking order. Approved shipments appear in"
+              + " Picking list.");
+    if (action.equals("Dispose"))
+      a.note(
+          "Permanently write off this isolated quantity. Check the physical batch and enter the"
+              + " reason.");
     if (action.equals("Recipe"))
       a.note("Use SKU=quantity for base ingredients or @SKU=2 for two batches of a saved recipe.");
     if (action.equals("Seal"))
@@ -666,6 +975,13 @@ final class Stores {
             save(draft);
             return;
           }
+          put(draft, "approvedForSync", true);
+          if (eligible(draft) && a.settings.optBoolean("offline"))
+            text +=
+                "\n"
+                    + "If disconnected, this confirmed request will retry when Hotel SKU is open"
+                    + " and signed in.";
+          put(draft, "approvedForSync", false);
           a.decision(title, text, "Confirm", true, () -> send(draft, doc == null));
         };
     a.primary("Review " + title.toLowerCase(Locale.ROOT), () -> submit.accept(false));
@@ -727,8 +1043,10 @@ final class Stores {
           load(back);
         },
         () -> {
-          if (allowDraft && a.settings.optBoolean("offline")) save(draft);
-          else a.toast("Check the register before retrying. Approval requires a connection.");
+          if (allowDraft && a.settings.optBoolean("offline")) {
+            put(draft, "approvedForSync", true);
+            save(draft);
+          } else a.toast("Check the register before retrying. Approval requires a connection.");
         });
   }
 
@@ -748,6 +1066,9 @@ final class Stores {
       String key = it.next();
       JSONObject draft = list.optJSONObject(key);
       a.note(val(draft, "text"));
+      if (eligible(draft)) a.note("Queued for automatic retry while signed in");
+      if (draft.optBoolean("conflict"))
+        a.note("Server declined this request. Review before retrying.");
       JSONObject cmd = draft.optJSONObject("body");
       if (data != null && cmd != null && cmd.has("action")) {
         JSONObject target = null;

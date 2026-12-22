@@ -1019,6 +1019,63 @@ write(
   true,
 );
 read(
+  'inventory_review_queue',
+  'catalogue',
+  purchaseRoles,
+  'List stock transfer requests, losses and replenishment shipments needing independent approval.',
+  empty,
+  async (c) => {
+    return c.db
+      .$queryRaw`select id,number::text as reference,revision,kind,source,destination,item,data->>'qty' as units,data->>'lines' as lines,data->>'note' as note from store_documents where property_id=${c.property} and state='Requested' and kind in ('Transfer','Loss','Shipment') and author<>${c.actor.id} order by created limit 50`;
+  },
+  true,
+);
+write(
+  'review_inventory_request',
+  'catalogue',
+  purchaseRoles,
+  'Prepare an independent approval or rejection. Review the stock, location and quantity before staff confirmation.',
+  z
+    .object({
+      document: id,
+      revision: z.number().int().positive(),
+      requestId: id,
+      decision: z.enum(['Approve', 'Reject']),
+      reason,
+    })
+    .strict(),
+  async (c, i) => {
+    const [order] = await c.db.$queryRaw<
+      {
+        kind: string;
+        lines: string | null;
+        reference: string;
+        source: string;
+        destination: string | null;
+        units: string | null;
+        sku: string | null;
+      }[]
+    >`select d.kind,d.source,d.destination,i.sku,d.data->>'qty' units,d.data->>'note' note,d.data->>'lines' as lines,d.number::text as reference from store_documents d left join menu_items i on i.id=d.item and i."propertyId"=d.property_id where d.property_id=${c.property} and d.id=${i.document} and d.revision=${i.revision} and d.kind in ('Transfer','Loss','Shipment') and d.state='Requested' and d.author<>${c.actor.id}`;
+    if (!order)
+      throw new NotFoundException(
+        'Inventory request is no longer available for independent review',
+      );
+    return {
+      path: 'staff/sku/' + c.property + '/stores',
+      method: 'POST',
+      body: {
+        request: i.requestId,
+        id: i.document,
+        revision: i.revision,
+        action: i.decision,
+        values: i.decision === 'Reject' ? { reason: i.reason } : {},
+      },
+      preview: { ...order, decision: i.decision, reason: i.reason },
+    };
+  },
+  true,
+);
+read(
   'list_stock',
   'catalogue',
   operators,
@@ -1821,6 +1878,7 @@ export function requiresStepUp(tool: Tool) {
     (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
     [
       'review_purchase_order',
+      'review_inventory_request',
       'decide_manager_action',
       'request_correction',
       'apply_check_split',

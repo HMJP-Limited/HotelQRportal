@@ -63,7 +63,73 @@ type Data = {
   policy: Values;
   rules: { item: string; source: string; pack: number }[];
 };
+const rollout = [
+  [
+    'Location',
+    'Define locations',
+    'Outlets are already listed. Add separate stores only where stock changes custody.',
+  ],
+  [
+    'Delegate',
+    'Assign responsibility',
+    'Choose a custodian, counter and independent reviewer for each location.',
+  ],
+  [
+    'CostSheet',
+    'Check unit costs',
+    'Use verified costs per base unit. The price charged to guests stays unchanged.',
+  ],
+  [
+    'Intake',
+    'Count opening stock',
+    'Start with shared stock for untracked items. Approval enables stock deductions. Count each unit only once.',
+  ],
+  [
+    'RouteStock',
+    'Connect sales',
+    'Use only for outlets with a local opening balance. Skip this step if stock is shared.',
+  ],
+  ['Rule', 'Set reorder levels', 'Choose the pack size, minimum, target and preferred supplier.'],
+  [
+    'Controls',
+    'Set review limits',
+    'Agree invoice tolerance, recount value and lead time with Finance.',
+  ],
+  [
+    'Recipe',
+    'Verify consumption',
+    'Choose estimate mode first. Test ingredients and serving sizes before enabling deductions.',
+  ],
+  [
+    'Stocktake',
+    'Reconcile a shift',
+    'Submit a blind count and review discrepancies before expanding to another outlet.',
+  ],
+] as const;
 const guidance: Values = {
+  ...{
+    Controls:
+      'Invoice tolerance applies to the total only. Quantities must match goods received. Zero keeps exact matching. Set a recount value in whole currency units.',
+    Simulation:
+      'Enter the cost and selling price per unit and the number of units. This model never changes live prices.',
+    GuestCharge:
+      'Only for a local guest folio. Enter the approved final amount and a unique receipt reference. Approval deducts stock and adds the amount to the room bill once. Do not also enter a POS sale.',
+    CashCount:
+      'Enter cash counted in minor units. For NGN, enter 100000 for ₦1,000. Differences are recorded for review.',
+    Isolate:
+      'Isolate one unique lot at this location. Other lots remain available. An independent administrator can release or write off the isolated units.',
+    Supply:
+      'Generate transfer requests from source to destination using destination reorder levels. Requests require approval. Choose Off to stop.',
+    BuyPlan:
+      'Generate purchase requests from supplier rules using current unit costs. Requires a current budget. A new approved plan replaces the location’s previous one.',
+    Cycle:
+      'Schedule a blind location count without pausing sales. A separate reviewer must approve the count. Choose Off to cancel future runs.',
+    Depreciate:
+      'Straight-line estimate from approval date with zero residual value. Enter the acquisition cost and useful life in months. No automatic financial posting.',
+    Zone: 'Enter the aisle, bin label and numerical picking order. Approved shipments appear in Picking list.',
+    Dispose:
+      'Permanently write off this isolated quantity. Check the physical batch and enter the reason.',
+  },
   CostSheet:
     'Enter SKU,1,unit cost. Approval replaces catalogue costs only. Selling prices and existing stock values stay unchanged.',
   RouteStock:
@@ -460,6 +526,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     refetchInterval: modal ? false : 60000,
     retry: false,
   });
+  const [step, go] = useState(0);
   const [section, set] = useState('Stock'),
     [search, find] = useState(''),
     [location, select] = useState(''),
@@ -468,6 +535,9 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
   const d = query.data;
   if (!d || query.isError) return <QueryNotice query={query} label="Store & Inventory" />;
   const form = d.forms.find((o) => o.action === action);
+  const stages = rollout.filter(([key]) => d.forms.some((f) => f.action === key));
+  const stage = stages[Math.min(step, stages.length - 1)];
+  const currentForm = d.forms.find((f) => f.action === stage?.[0]);
   const pending = d.records.filter((o) => o.open);
   const alerts = d.rows.filter((r) => r.alert);
   const actions = pending.filter((o) => o.actions.length);
@@ -480,6 +550,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     'Movements',
     'Reorder',
     'Batches',
+    ...['Picking list', 'Routes', 'Suggestions', 'Work orders', 'Exceptions'],
     'Consumption',
     'Daily close',
     'Bins',
@@ -500,6 +571,15 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     ...(d.valuation
       ? [
           'Supplier costs',
+          ...[
+            'At risk',
+            'Schedules',
+            'Purchase prices',
+            'Scenarios',
+            'Asset values',
+            'Accounting entries',
+            'Trial balance',
+          ],
           'Recipes',
           'Margins',
           'Journal',
@@ -627,9 +707,102 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         ))}
       </div>
+      <div className="stock-tools">
+        {[
+          'Exceptions',
+          'Picking list',
+          'Work orders',
+          'Suggestions',
+          ...(d.valuation ? ['At risk', 'Schedules', 'Trial balance'] : []),
+        ].map((name) => (
+          <button key={name} aria-pressed={section === name} onClick={() => tab(name)}>
+            {name} · {d.rows.filter((r) => r.section === name).length}
+          </button>
+        ))}
+        {d.valuation && (
+          <button
+            onClick={() =>
+              download(
+                [
+                  [
+                    'Report',
+                    'Reference or product',
+                    'Location',
+                    'Details',
+                    'Status',
+                    'Date',
+                    'History',
+                  ],
+                  ...d.records.map((r) => [
+                    'Document',
+                    r.ref,
+                    r.location,
+                    JSON.stringify(r.details),
+                    r.state,
+                    r.date,
+                    r.audit.join(' / '),
+                  ]),
+                  ...d.rows.map((r) => [
+                    r.section,
+                    r.product,
+                    r.location,
+                    r.detail,
+                    r.alert,
+                    r.date,
+                    '',
+                  ]),
+                ],
+                'inventory-review-' + d.today,
+              )
+            }
+          >
+            Export register and reports
+          </button>
+        )}
+      </div>
+      {stage && currentForm && d.forms.some((f) => f.action === 'Intake') && (
+        <details className="stock-panel stock-rollout">
+          <summary>Guided activation · {stage[1]}</summary>
+          <div>
+            <nav aria-label="Activation steps">
+              {stages.map(([key, title], i) => (
+                <button
+                  key={key}
+                  aria-current={key === stage[0] ? 'step' : undefined}
+                  onClick={() => go(i)}
+                >
+                  {i + 1}. {title}
+                </button>
+              ))}
+            </nav>
+            <section>
+              <small>
+                Step {step + 1} of {stages.length}
+              </small>
+              <h2>{stage[1]}</h2>
+              <p>{stage[2]}</p>
+              <p>Navigation does not submit changes. Check pending approvals before proceeding.</p>
+              <div className="stock-tools">
+                <button className="stock-primary" onClick={() => open({ form: currentForm })}>
+                  Open step
+                </button>
+                <button onClick={() => tab('Pending')}>View pending</button>
+                <button disabled={step === 0} onClick={() => go(step - 1)}>
+                  Back
+                </button>
+                {step < stages.length - 1 ? (
+                  <button onClick={() => go(step + 1)}>Next step</button>
+                ) : (
+                  <button onClick={() => tab('Daily close')}>Review close</button>
+                )}
+              </div>
+            </section>
+          </div>
+        </details>
+      )}
       <div className="stock-start">
         <div>
-          <small>Store &amp; Inventory 2.0</small>
+          <small>Store &amp; Inventory 2.1</small>
           <strong>Catalogue coverage · {d.readiness}%</strong>
           <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
         </div>

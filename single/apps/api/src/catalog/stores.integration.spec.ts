@@ -4,7 +4,7 @@ import * as messaging from '../realtime/firebase.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { storeRead, storeWrite, runDigests } from './stores.js';
+import { storeRead, storeWrite, runStorePlans, runDigests } from './stores.js';
 
 const db = new PrismaClient();
 afterAll(() => db.$disconnect());
@@ -336,6 +336,127 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
       (r) => r.section === 'Recipes' && r.detail.includes('B2 × 4'),
     ),
   ).toBe(true);
+  await submit(lead, 'Recipe', { item, recipe: 'B2=3', yield: '1', mode: 'Estimate only', note });
+  expect(
+    (await storeRead(db, p, lead, true)).rows.some(
+      (r) => r.section === 'Recipes' && r.detail.includes('B2 × 6'),
+    ),
+  ).toBe(true);
+  await expect(
+    submit(lead, 'Recipe', { item, recipe: '@Mix=1', yield: '1', mode: 'Estimate only', note }),
+  ).rejects.toThrow('Circular');
+  await approve('Controls', {
+    source,
+    lead: '2',
+    buffer: '1',
+    tolerance: '100',
+    valueLimit: '25',
+    pourLimit: '5',
+    note,
+  });
+  await submit(lead, 'Simulation', { source, item, cost: '10', total: '15', qty: '3', note });
+  const isolated = await submit(lead, 'Isolate', { source, item, lot: 'LOT2', note });
+  await expect(submit(lead, 'Dispose', { reason: note }, isolated.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  await submit(other, 'Dispose', { reason: note }, isolated.id);
+  const [isolatedLot] = await db.$queryRaw<
+    { remaining: number }[]
+  >`select remaining from sku_lots where property_id=${p} and lot='LOT2'`;
+  expect(isolatedLot.remaining).toBe(0);
+  await approve('Zone', { source, item, zone: 'West', bin: 'A', sequence: '1', note });
+  await approve('CashCount', { source, actual: '100', note });
+  const room = await db.room.create({ data: { propertyId: p, number: '104' } });
+  const stay = (
+    await db.roomStay.create({
+      data: { roomId: room.id, guestNameDigest: 'synthetic', folioRef: 'TEST-104' },
+    })
+  ).id;
+  const service = { source, stay, lines: 'A1,1', total: '10.00', credit: 'mini-1', note };
+  await approve('GuestCharge', service);
+  await expect(approve('GuestCharge', service)).rejects.toThrow('Already charged');
+  expect((await db.roomStay.findUniqueOrThrow({ where: { id: stay } })).stayCharges).toMatchObject({
+    other: 1000,
+    revision: 1,
+  });
+  const task = await submit(lead, 'RoomTask', {
+    source,
+    task: 'Repair',
+    room: '104',
+    due: today,
+    note,
+  });
+  await submit(other, 'ResolveTask', { note }, task.id);
+  await db.roleAssignment.create({
+    data: { userId: lead.id, propertyId: p, role: 'property_admin' },
+  });
+  await approve('Cycle', { source, cadence: 'Weekly', note });
+  await runStorePlans(db);
+  await runStorePlans(db);
+  const activeCounts = (await storeRead(db, p, lead, true)).records.filter(
+    (x) => x.kind === 'Stocktake' && x.open,
+  );
+  expect(activeCounts).toHaveLength(1);
+  await submit(lead, 'Cancel', { reason: note }, activeCounts[0].id);
+  await approve('Cycle', { source, cadence: 'Off', note });
+  const match = { ...bill, lines: 'A1,1', invoice: 'INV3', total: '2.02' };
+  await expect(submit(lead, 'Bill', { ...match, total: '2.03' }, amended.id)).rejects.toThrow(
+    'tolerance',
+  );
+  await submit(lead, 'Bill', match, amended.id);
+  await submit(other, 'Post', { note }, amended.id);
+  const variance = await db.$queryRaw<
+    { amount: number }[]
+  >`select amount from store_postings where property_id=${p} and debit='Purchase variance'`;
+  expect(variance.map((x) => Number(x.amount))).toEqual([2]);
+  const { id: vendor } = await db.supplier.create({
+    data: { propertyId: p, name: 'Scheduled supply' },
+  });
+  await submit(lead, 'Rule', {
+    source,
+    item,
+    category: 'Retail',
+    pack: '2',
+    minimum: '30',
+    target: '32',
+    days: '7',
+    vendor,
+  });
+  await approve('Supply', { source, destination, cadence: 'Weekly', note });
+  await approve('BuyPlan', { source, supplier: vendor, budget, cadence: 'Daily', note });
+  await runStorePlans(db);
+  const stopped = await db.$queryRaw<
+    { result: string }[]
+  >`select result from store_settings21 where property_id=${p} and kind in ('Supply','BuyPlan')`;
+  expect(stopped.map((row) => row.result).sort()).toEqual([
+    'Purchase would exceed remaining budget.',
+    'Resolve existing requisitions first',
+  ]);
+  await submit(lead, 'Pick', { note, signature: lead.name, lines: 'A1,1' }, linen.id);
+  await submit(other, 'CheckIn', { note, signature: other.name, lines: 'A1,1' }, linen.id);
+  await db.budget.update({ where: { id: budget }, data: { amountMinor: 200000 } });
+  await approve('Supply', { source, destination, cadence: 'Weekly', note });
+  await approve('BuyPlan', { source, supplier: vendor, budget, cadence: 'Daily', note });
+  await runStorePlans(db);
+  await runStorePlans(db);
+  const planned = (await storeRead(db, p, lead, true)).records.filter(
+    (r) => r.open && ['Order', 'Shipment'].includes(r.kind),
+  );
+  expect(planned.map((r) => r.kind).sort()).toEqual(['Order', 'Shipment']);
+  for (const record of planned) await submit(lead, 'Cancel', { reason: note }, record.id);
+  await approve('Supply', { source, destination, cadence: 'Off', note });
+  await approve('BuyPlan', { source, supplier: vendor, budget, cadence: 'Off', note });
+  const extraReport = await storeRead(db, p, other, true);
+  for (const section of [
+    'Accounting entries',
+    'Trial balance',
+    'Work orders',
+    'Scenarios',
+    'Routes',
+    'Petty cash',
+  ])
+    expect(extraReport.rows.some((r) => r.section === section)).toBe(true);
+
   await approve('Seal', { source, note });
   await expect(submit(other, 'Approve', {}, loss.id)).rejects.toThrow();
   const final = await storeRead(db, p, lead, true);
@@ -345,7 +466,7 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     ),
   ).toBe(true);
   expect(final.rows.some((r) => r.section === 'Journal')).toBe(true);
-}, 30000);
+}, 60000);
 it('only wakes a subscribed staff session with current permissions and never sends document data', async () => {
   const send = vi.fn().mockResolvedValue('accepted');
   vi.spyOn(messaging, 'firebase').mockReturnValue({ send } as unknown as messaging.FirebaseSender);

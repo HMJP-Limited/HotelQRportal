@@ -1176,4 +1176,22 @@ public class SkuTest {
     org.junit.Assert.assertEquals("ABC,1,20", StockFile.parse("SKU,qty,cost\nABC,1,20".getBytes()));
     org.junit.Assert.assertThrows(Exception.class, () -> StockFile.parse("=1+1,4".getBytes()));
   }
+
+  @Test
+  public void thermalPaperAndRetryConsent() throws Exception {
+    for (int w : new int[] {384, 576}) {
+      android.graphics.Bitmap bitmap = Stores.ticket("ST-1 · Inventory issue\nCafé · 2 bottles", w);
+      assertEquals(w, bitmap.getWidth());
+      assertEquals(29, Labels.raster(bitmap)[0]);
+      bitmap.recycle();
+    }
+    JSONObject draft = Main.obj("body", Main.obj("action", "Shipment"));
+    assertFalse(Stores.eligible(draft));
+    draft.put("approvedForSync", true);
+    assertTrue(Stores.eligible(draft));
+    draft.put("body", Main.obj("action", "GuestCharge"));
+    assertFalse(Stores.eligible(draft));
+    draft.put("body", Main.obj("action", "Approve"));
+    assertFalse(Stores.eligible(draft));
+  }
 }

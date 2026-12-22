@@ -1,3 +1,4 @@
+import { stayStatement } from '../pms/folio-pdf.js';
 import { guardLocation } from './catalog-inventory.js';
 import { firebase } from '../realtime/firebase.js';
 import {
@@ -338,6 +339,16 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   const [policy] = await tx.$queryRaw<
     { data: Values }[]
   >`select data from store_documents where property_id=${p} and kind='Policy' order by created desc limit 1`;
+  const settings = await tx.$queryRaw<
+    {
+      location: string;
+      kind: string;
+      data: Values;
+      document: string;
+      next: string | null;
+      result: string | null;
+    }[]
+  >`select location,kind,data,document,next_run::text as next,result from store_settings21 where property_id=${p}`;
   const list = await docs(tx, p);
   const visible = locations.filter((l) => !scope || scope.has(l.id));
   const options: Record<string, Choice[]> = {
@@ -387,6 +398,19 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   const procurement = manager || duties.some((d) => d.duty === 'Procurement');
   options.lock = choices('Keep trading', 'Pause 30 minutes');
   if (admin) {
+    const stays = await tx.roomStay.findMany({
+      where: {
+        source: 'local_ledger',
+        checkedOutAt: null,
+        canCharge: true,
+        room: { propertyId: p },
+      },
+      select: { id: true, room: { select: { number: true } }, folioRef: true },
+    });
+    options.stay = stays.map((s) => ({
+      id: s.id,
+      name: 'Room ' + s.room.number + ' · ' + s.folioRef,
+    }));
     options.member = await tx.user.findMany({
       where: { status: 'active', roleAssignments: { some: { propertyId: p } } },
       select: { id: true, name: true },
@@ -428,6 +452,17 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
     options.fromStore = locations.filter(
       (l) => l.id === 'shared' || l.name.endsWith(' · Central store'),
     );
+  options.cadence = choices('Daily', 'Weekly', 'Monthly', 'Off');
+
+  options.task = choices(
+    'Cleaning',
+    'Laundry',
+    'Missing linen',
+    'Repair',
+    'Lost and found',
+    'Room restock',
+    'Inspection',
+  );
   options.flow = choices('Fund', 'Disburse');
   options.stage = choices(
     'Clean to issued',
@@ -457,6 +492,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
     rules,
     list,
     locations,
+    settings,
     policy: policy?.data,
     forms,
   };
@@ -482,6 +518,16 @@ type Line = {
   unit?: string;
 };
 const controls: Record<string, string[]> = {
+  Controls: ['source', 'tolerance', 'valueLimit', 'pourLimit', 'lead', 'buffer', 'note'],
+  Cycle: ['source', 'cadence', 'note'],
+  Supply: ['source', 'destination', 'cadence', 'note'],
+  BuyPlan: ['source', 'supplier', 'budget', 'cadence', 'note'],
+  Isolate: ['source', 'item', 'lot', 'note'],
+  RoomTask: ['source', 'task', 'room', 'due', 'note'],
+  Zone: ['source', 'item', 'zone', 'bin', 'sequence', 'note'],
+  Simulation: ['source', 'item', 'cost', 'total', 'qty', 'note'],
+  Depreciate: ['source', 'asset', 'cost', 'months', 'note'],
+  CashCount: ['source', 'actual', 'note'],
   CostSheet: ['lines', 'note'],
   RouteStock: ['source', 'lines', 'note'],
   Recall: ['item', 'lot', 'note'],
@@ -494,11 +540,23 @@ const controls: Record<string, string[]> = {
   Asset: ['source', 'name', 'tag', 'room', 'due', 'note'],
   ServiceAsset: ['source', 'asset', 'room', 'due', 'note'],
   Par: ['item', 'source', 'room', 'target', 'note'],
+  GuestCharge: ['source', 'stay', 'lines', 'total', 'credit', 'note'],
   Minibar: ['source', 'room', 'lines', 'note'],
   Limit: ['source', 'limit', 'note'],
   Target: ['item', 'goal', 'note'],
 };
 Object.assign(fields, {
+  zone: 'Zone or aisle',
+  sequence: 'Pick order',
+  cadence: 'Repeat',
+  task: 'Work type',
+  lead: 'Supplier lead time in days',
+  buffer: 'Safety stock in days',
+  valueLimit: 'Recount above this value in whole currency units (0 disables)',
+  pourLimit: 'Loose volume tolerance in base units (0 uses count policy)',
+  months: 'Useful life in months',
+  tolerance: 'Allowed invoice difference in basis points (100 = 1%, maximum 500)',
+  stay: 'Active local room folio',
   goal: 'Target gross margin (%)',
   stage: 'Laundry stage',
   tag: 'Unique asset tag',
@@ -506,7 +564,21 @@ Object.assign(fields, {
   flow: 'Cash movement',
 });
 numeric.add('goal');
+for (const k of ['lead', 'buffer', 'valueLimit', 'pourLimit', 'months', 'tolerance', 'sequence'])
+  numeric.add(k);
 Object.assign(commandNames, {
+  Controls: 'Set receiving and variance limits',
+  Cycle: 'Schedule cycle counts',
+  Supply: 'Schedule replenishment requests',
+  BuyPlan: 'Schedule supplier purchase requests',
+  RoomTask: 'Create a room work order',
+  Isolate: 'Isolate one lot',
+  Dispose: 'Dispose of isolated units',
+  ResolveTask: 'Complete work order',
+  CashCount: 'Reconcile petty cash (minor units)',
+  Depreciate: 'Register depreciation schedule',
+  Zone: 'Set warehouse picking sequence',
+  Simulation: 'Model unit cost, selling price and volume',
   CostSheet: 'Update cost prices in bulk',
   RouteStock: 'Assign outlet stock source',
   Recall: 'Quarantine a batch across locations',
@@ -519,6 +591,7 @@ Object.assign(commandNames, {
   Asset: 'Register equipment',
   ServiceAsset: 'Record service and custody',
   Par: 'Set room amenity standard',
+  GuestCharge: 'Post minibar stock and charge room',
   Minibar: 'Record minibar consumption',
   Limit: 'Set location PO limit',
   Target: 'Set product margin target',
@@ -529,6 +602,8 @@ Object.assign(commandNames, {
   SignOff: 'Accept handover',
 });
 Object.assign(actions, {
+  Dispose: ['reason'],
+  ResolveTask: ['note'],
   Lift: ['reason'],
   ConfirmUse: ['credit', 'note'],
   Amend: ['lines', 'note'],
@@ -537,10 +612,14 @@ Object.assign(actions, {
 });
 function controlAccess(c: Context, d: Doc, who: string): string[] | undefined {
   const owner = who === d.author;
+
   if (d.kind === 'Order' && d.state === 'Requested' && owner) return ['Amend', 'Cancel'];
   if (d.kind === 'Order' && d.state === 'Part received' && c.admin && !owner)
     return [...(permissions(c, d, who) || []), 'ShortClose'];
   if (!Object.hasOwn(controls, d.kind)) return;
+  if (d.state === 'Isolated') return c.admin && !owner ? ['Lift', 'Dispose'] : [];
+  if (d.kind === 'RoomTask' && d.state === 'Open')
+    return c.admin && !owner ? ['ResolveTask'] : owner ? ['Cancel'] : [];
   if (d.state === 'Quarantined') return c.admin && !owner ? ['Lift'] : [];
   if (d.state === 'Awaiting bill') return (c.admin || c.accounts) && !owner ? ['ConfirmUse'] : [];
   if (d.state !== 'Requested') return [];
@@ -569,6 +648,45 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     loc = d.source!,
     k = d.kind;
   d.state = 'Requested';
+  if (k === 'Controls')
+    check(
+      +v.lead <= 365 && +v.buffer <= 365 && +v.tolerance <= 500,
+      'Use at most 365 days and 500 basis points',
+    );
+  if (k === 'Supply') check(loc !== d.destination, 'Choose another destination');
+  if (k === 'Depreciate') check(+v.months <= 600, 'Choose up to 600 months');
+  if (k === 'RoomTask') d.state = 'Open';
+  if (k === 'Simulation') {
+    d.state = 'Closed';
+    const price = money(v.total),
+      cost = money(v.cost);
+    check(Number.isSafeInteger((price - cost) * +v.qty), 'Reduce the volume');
+    v.result =
+      'Gross margin ' +
+      ((100 * (price - cost)) / price).toFixed(2) +
+      '% · Gross profit ' +
+      c.property.baseCurrency +
+      ' ' +
+      (((price - cost) * +v.qty) / 100).toFixed(2);
+  }
+  if (k === 'Isolate') {
+    const found = await tx.$queryRaw<
+      { id: string; balance: string; remaining: number; reserved: number }[]
+    >`select l.id,b.id as balance,l.remaining,b.reserved from sku_lots l join stock_balances b on b.id=l.balance_id where l.property_id=${p} and b."locationKey"=${loc} and b."menuItemId"=${d.item} and l.lot=${v.lot} and l.remaining>0 for update of b,l`;
+    check(
+      found.length === 1 && !found[0].reserved,
+      'Choose one unambiguous lot with no open reservations',
+    );
+    const lot = found[0];
+    v.batch = lot.id;
+    v.balance = lot.balance;
+    v.units = String(lot.remaining);
+    d.state = 'Isolated';
+    await tx.stockBalance.update({
+      where: { id: lot.balance },
+      data: { revision: { increment: 1 } },
+    });
+  }
   if (k === 'Target') check(+v.goal < 100, 'Choose a margin from 1 to 99 percent');
   if (k === 'Seal' || k === 'Handover') {
     const balances = await stockSnapshot(tx, p, loc);
@@ -633,7 +751,27 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     v.lineItems = JSON.stringify(lines);
     v.lines = readable(lines, c);
   }
-  if (['CostSheet', 'RouteStock', 'Minibar'].includes(k)) {
+  if (k === 'GuestCharge') {
+    const stay = await tx.roomStay.findFirstOrThrow({
+      where: {
+        id: v.stay,
+        room: { propertyId: p },
+        canCharge: true,
+        source: 'local_ledger',
+        checkedOutAt: null,
+      },
+      include: { room: true },
+    });
+    v.room = stay.room.number;
+    v.folio = stay.folioGroupId || stay.id;
+    const first = await tx.roomStay.findFirstOrThrow({
+      where: { id: v.folio, room: { propertyId: p } },
+    });
+    v.statementRevision = String(
+      first.stayCharges ? stayStatement.parse(first.stayCharges).revision : 0,
+    );
+  }
+  if (['CostSheet', 'RouteStock', 'Minibar', 'GuestCharge'].includes(k)) {
     const lines = parseLines(c, v.lines, k === 'CostSheet' ? 'Offer' : k);
     for (const l of lines) {
       const product = c.products.find((o) => o.id === l.item)!;
@@ -659,6 +797,101 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   }
   d.state = 'Closed';
   v.approver = user;
+  if (k === 'GuestCharge') {
+    await tx.$queryRaw`select id from room_stays where id in (${v.stay},${v.folio}) order by id for update`;
+    const stay = await tx.roomStay.findFirst({
+      where: {
+        id: v.stay,
+        checkedOutAt: null,
+        canCharge: true,
+        source: 'local_ledger',
+        room: { propertyId: p, number: v.room },
+      },
+    });
+    check(
+      stay && (stay.folioGroupId || stay.id) === v.folio,
+      'The guest stay changed or room charges are disabled',
+    );
+    const first = await tx.roomStay.findFirstOrThrow({
+      where: { id: v.folio, room: { propertyId: p } },
+    });
+    const old = first.stayCharges
+      ? stayStatement.parse(first.stayCharges)
+      : { revision: 0, other: 0, accommodation: 0, paid: 0, currency: c.property.baseCurrency };
+    check(
+      old.revision === +v.statementRevision && old.currency === c.property.baseCurrency,
+      'Room bill changed. Reject and review again',
+    );
+    check(
+      !(
+        await tx.$queryRaw<
+          unknown[]
+        >`select id from store_documents where property_id=${p} and kind='GuestCharge' and state='Closed' and lower(data->>'credit')=lower(${v.credit})`
+      ).length,
+      'Already charged this reference',
+    );
+    check(old.other + money(v.total) <= 2147483647, 'Charge exceeds limit');
+    const after = stayStatement.parse({
+      ...old,
+      other: old.other + money(v.total),
+      revision: old.revision + 1,
+    });
+    await tx.roomStay.update({ where: { id: first.id }, data: { stayCharges: after } });
+    await tx.auditLog.create({
+      data: {
+        propertyId: p,
+        actorId: user,
+        actorType: 'staff',
+        targetType: 'room_stay',
+        targetId: first.id,
+        action: 'store.minibar.charge',
+        after: { document: d.id, amount: money(v.total), revision: after.revision },
+      },
+    });
+    v.receipt = v.credit + ' · ' + stay.folioRef;
+  }
+  if (k === 'Isolate') {
+    check(
+      await tx.$executeRaw`delete from store_isolated where document=${d.id} and property_id=${p}`,
+      'Hold no longer active',
+    );
+    if (a === 'Dispose') {
+      await tx.$queryRaw`select set_config('hotelqr.dispose_lot',${v.batch},true)`;
+      await movement(
+        tx,
+        p,
+        user,
+        d.item!,
+        loc,
+        -units(v.units),
+        'waste',
+        'isolate:' + d.id,
+        d.ref + ' · ' + x.reason,
+      );
+      await tx.$queryRaw`select set_config('hotelqr.dispose_lot','',true)`;
+    }
+    v.resolution = a + ' · ' + x.reason;
+    return;
+  }
+  if (k === 'RoomTask') v.resolution = x.note;
+  if (['Controls', 'Supply', 'Cycle', 'BuyPlan', 'Zone', 'Depreciate'].includes(k)) {
+    const kind = k === 'Zone' ? k + ':' + d.item : k === 'Depreciate' ? k + ':' + v.asset : k;
+    const date = v.cadence && v.cadence !== 'Off' ? c.today : null;
+    if (k === 'Depreciate') {
+      const [asset] = await tx.$queryRaw<
+        { id: string }[]
+      >`select id from store_documents where property_id=${p} and source=${loc} and kind='Asset' and id=${v.asset} and state='Closed'`;
+      check(asset, 'Use the location where the equipment is registered');
+      v.start = c.today;
+    }
+    await tx.$executeRaw`insert into store_settings21(property_id,location,kind,data,document,next_run) values(${p},${loc},${kind},${JSON.stringify(v)}::jsonb,${d.id},${date}::date) on conflict(property_id,location,kind) do update set data=excluded.data,document=excluded.document,next_run=excluded.next_run,result=null`;
+  }
+  if (k === 'CashCount') {
+    const [sum] = await tx.$queryRaw<
+      { amount: string }[]
+    >`select coalesce(sum((data->>'total')::numeric*100*case when data->>'flow'='Fund' then 1 else -1 end),0)::text amount from store_documents where property_id=${p} and source=${loc} and kind='Petty' and state='Closed'`;
+    v.variance = String(+v.actual - Number(sum.amount));
+  }
   if (a === 'Lift') {
     await tx.$executeRaw`delete from store_holds where property_id=${p} and document=${d.id}`;
     v.resolution = x.reason;
@@ -768,7 +1001,7 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
         data: { stockMode: 'outlet', revision: { increment: 1 } },
       });
       check(updated.count === 1, 'Select an assigned outlet using shared stock');
-    } else if (k === 'VendorReturn' || k === 'Minibar') {
+    } else if (k === 'VendorReturn' || k === 'Minibar' || k === 'GuestCharge') {
       check(
         c.products.some((i) => i.id === l.item && i.stockTracked && i.stockUnit === l.unit),
         'Check item and stock unit',
@@ -1112,7 +1345,12 @@ async function register(tx: Tx, p: string, c: Context, d: Doc) {
     v.counter = author;
     v.startRevision = String(bal.revision);
     d.kind = 'Count';
-    d.state = Math.abs(+v.variance) > Number(c.policy?.threshold || 0) ? 'Recount' : 'Review';
+    const policy = locationControls(c, loc!);
+    d.state =
+      Math.abs(+v.variance) > (+policy.pourLimit || Number(c.policy?.threshold || 0)) ||
+      highValue(c, loc!, d.item!, +v.variance)
+        ? 'Recount'
+        : 'Review';
   } else {
     const lines = parseLines(c, v.lines, kind);
     if (kind === 'Order' || kind === 'Offer') {
@@ -1241,10 +1479,11 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
       ]);
       v.countedBy = x.signature;
       v.investigation = x.note;
-      if (base.some((l) => Math.abs(counts[l.item].n - l.qty) > +(c.policy?.threshold || 0))) {
-        const review = base.filter(
-          (l) => Math.abs(counts[l.item].n - l.qty) > +(c.policy?.threshold || 0),
-        );
+      const outside = (l: Line) =>
+        Math.abs(counts[l.item].n - l.qty) > +(c.policy?.threshold || 0) ||
+        highValue(c, loc, l.item, counts[l.item].n - l.qty);
+      if (base.some(outside)) {
+        const review = base.filter(outside);
         v.recheck = JSON.stringify(review.map((l) => l.item));
         v.recountItems = review.map((l) => l.sku).join(', ');
         d.state = 'Recount';
@@ -1441,7 +1680,14 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
         check(line.billed <= (line.received || 0), 'Cannot invoice unreceived units');
         total += l.qty * line.cost!;
       }
-      check(total === money(x.total), 'Invoice total must match the received lines');
+      const diff = money(x.total) - total;
+      const tolerance = Number(locationControls(c, loc).tolerance || 0);
+      check(
+        Math.abs(diff) * 10000 <= tolerance * total,
+        'Invoice total must match the received lines within approved tolerance',
+      );
+      v.invoiceVariance = String(diff);
+      total = money(x.total);
       const [duplicate] = await tx.$queryRaw<
         { id: string }[]
       >`select id from store_documents where property_id=${p} and kind='Purchase' and data->>'supplier'=${v.supplier} and upper(data->>'invoice')=upper(${x.invoice})`;
@@ -1472,7 +1718,11 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
         tx,
         p,
         c,
-        { ...v, cost: ((+v.amount - +(v.posted || 0)) / 100).toFixed(2), qty: '1' },
+        {
+          ...v,
+          cost: ((+v.amount - +(v.posted || 0) + Number(v.invoiceVariance || 0)) / 100).toFixed(2),
+          qty: '1',
+        },
         loc,
         d.id,
       );
@@ -1489,6 +1739,12 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
         'Check category, budget and duplicate invoice',
       );
       const amountMinor = money(v.invoiceTotal);
+      check(
+        Math.abs(+v.invoiceVariance || 0) * 10000 <=
+          Number(locationControls(c, loc).tolerance || 0) *
+            (amountMinor - Number(v.invoiceVariance || 0)),
+        'Review invoice tolerance before posting',
+      );
       const expense = await tx.expense.create({
         data: {
           propertyId: p,
@@ -1506,7 +1762,7 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
         },
       });
       await tx.$executeRaw`update store_finance set expense=${expense.id} where document=${d.id} and invoice=${v.invoice}`;
-      v.posted = String(+(v.posted || 0) + amountMinor);
+      v.posted = String(+(v.posted || 0) + amountMinor - Number(v.invoiceVariance || 0));
       v.invoices =
         (v.invoices || '') + '\n' + v.invoice + ' · ' + v.invoiceTotal + ' · Due ' + v.due;
     }
@@ -1521,6 +1777,14 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   v.lines = readable(lines, c);
 }
 
+function locationControls(c: Context, loc: string): Values {
+  return c.settings.find((s) => s.location === loc && s.kind === 'Controls')?.data ?? {};
+}
+function highValue(c: Context, loc: string, item: string, delta: number) {
+  const limit = Number(locationControls(c, loc).valueLimit || 0);
+  const cost = c.products.find((i) => i.id === item)?.costPriceMinor;
+  return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
+}
 function allowed(c: Context, d: Doc, who: string) {
   return (
     controlAccess(c, d, who) ??
@@ -1571,9 +1835,21 @@ function validateFields(keys: string[], v: Values, c: Context) {
     if (numeric.has(key))
       units(
         value,
-        ['bottles', 'limit', 'count', 'actual', 'minimum', 'threshold', 'loose', 'packs'].includes(
-          key,
-        ),
+        [
+          'valueLimit',
+          'pourLimit',
+          'buffer',
+          'lead',
+          'tolerance',
+          'bottles',
+          'limit',
+          'count',
+          'actual',
+          'minimum',
+          'threshold',
+          'loose',
+          'packs',
+        ].includes(key),
       );
     if (key === 'cost' || key === 'total') money(value);
     if (key === 'due' || key === 'expires')
@@ -2008,7 +2284,8 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
     } else v.recounter = user;
     v.count = x.count;
     d.state =
-      b.action === 'Counted' && Math.abs(variance) > Number(c.policy?.threshold ?? 0)
+      b.action === 'Counted' &&
+      (Math.abs(variance) > Number(c.policy?.threshold ?? 0) || highValue(c, loc, item, variance))
         ? 'Recount'
         : 'Review';
   } else if (b.action === 'Deliver') {
@@ -2190,6 +2467,13 @@ export async function storeWrite(
             updated: new Date(),
           };
           await openDoc(tx, p, c, d);
+          if (d.kind === 'Recipe') await refreshDependents(tx, p, c, d);
+          if (d.kind === 'Isolate') {
+            check(
+              await tx.$executeRaw`insert into store_isolated values(${d.id},${p},${d.data.batch},${d.data.balance}) on conflict do nothing`,
+              'Lot already isolated',
+            );
+          }
           if (d.kind === 'Recall') {
             await tx.$executeRaw`insert into store_holds select ${p},b.id,l.id,${d.id} from sku_lots l join stock_balances b on l.balance_id=b.id where l.property_id=${p} and b."menuItemId"=${d.item} and l.lot=${d.data.lot} and l.remaining>0 on conflict do nothing`.then(
               (n) => check(n > 0, 'Batch already on hold'),
@@ -2237,6 +2521,65 @@ export async function requireDirectAllowed(tx: Tx, p: string) {
   >`select data->>'review' review from store_documents where property_id=${p} and kind='Policy' order by created desc limit 1`;
   if (r?.review === 'Require reviewed documents')
     throw new ConflictException('Use Store & Inventory to submit this change for approval.');
+}
+// Rebuild future recipe versions in dependency order. Do not overwrite a newer Studio profile.
+async function refreshDependents(tx: Tx, p: string, c: Context, root: Doc) {
+  const versions = await tx.$queryRaw<
+    { id: string; item: string; data: Values; current: boolean }[]
+  >`select distinct on(d.item) d.id,d.item,d.data, d.id=(select o.id from sku_operations o where o.property_id=d.property_id and o.kind='profile' and o.payload->>'item'=d.item order by created desc limit 1) as current from store_documents d where property_id=${p} and kind='Recipe' order by item,created desc,number desc`;
+  const bySku = new Map(c.products.map((i) => [i.sku, i.id]));
+  const deps = new Map(
+    versions.map((v) => [
+      v.item,
+      v.data.recipe
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => s.startsWith('@'))
+        .map((s) => bySku.get(s.slice(1).split('=')[0].trim())),
+    ]),
+  );
+  const changed = new Set([root.item!]);
+  for (let n = 0; n <= versions.length; n++) {
+    let added = false;
+    for (const v of versions)
+      if (v.current && !changed.has(v.item) && deps.get(v.item)?.some((k) => k && changed.has(k))) {
+        changed.add(v.item);
+        added = true;
+      }
+    if (!added) break;
+  }
+  const pending = versions.filter((v) => changed.has(v.item));
+  while (pending.length) {
+    const index = pending.findIndex(
+      (v) => !pending.some((x) => deps.get(v.item)?.includes(x.item)),
+    );
+    check(index >= 0, 'Circular subrecipe. Remove the dependency and save again.');
+    const [v] = pending.splice(index, 1);
+    if (v.item === root.item) continue;
+    const id = randomUUID();
+    await openDoc(tx, p, c, {
+      ...root,
+      id,
+      item: v.item,
+      data: {
+        recipe: v.data.recipe,
+        mode: v.data.mode,
+        yield: v.data.yield,
+        note: 'Recalculated after recipe ' + root.id,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        propertyId: p,
+        actorId: root.author,
+        actorType: 'staff',
+        action: 'store.recipe.refresh',
+        targetType: 'store_document',
+        targetId: id,
+        after: { source: root.id, item: v.item },
+      },
+    });
+  }
 }
 async function expandedRecipe(tx: Tx, p: string, c: Context, recipe: string, parent: string) {
   // A subrecipe is a frozen list of base ingredients. Referencing it as @SKU=2 uses two yields.
@@ -2298,6 +2641,10 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
         .filter(
           ([k]) =>
             ![
+              'batch',
+              'balance',
+              'statementRevision',
+              'folio',
               'parts',
               'components',
               'snapshot',
@@ -2383,6 +2730,7 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
   });
   const lots = await db.$queryRaw<
     {
+      id: string;
       balance_id: string;
       lot: string;
       remaining: number;
@@ -2390,7 +2738,7 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
       unit_cost: number;
       age: number;
     }[]
-  >`select balance_id,lot,remaining,expires::text,unit_cost,(${c.today}::date-created::date)::int age from sku_lots where property_id=${p} and remaining>0 order by expires nulls last`;
+  >`select id,balance_id,lot,remaining,expires::text,unit_cost,(${c.today}::date-created::date)::int age from sku_lots where property_id=${p} and remaining>0 order by expires nulls last`;
   const moves = await db.$queryRaw<
     {
       balance: string;
@@ -2445,11 +2793,15 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
   for (const i of live) {
     const todo = [
       ...(!i.stockTracked ? ['Tracking off'] : []),
+      ...(!balances.some((b) => b.menuItemId === i.id) ? ['No opening balance'] : []),
       ...(!coded.has(i.id) ? ['No barcode'] : []),
       ...(costing && i.costPriceMinor == null ? ['Add cost'] : []),
     ];
     if (todo.length) row('Setup', i.id, '', todo.join(' · '));
   }
+  const isolated = await db.$queryRaw<
+    { batch: string; balance: string; lot: string; qty: number; valid: boolean }[]
+  >`select i.batch,i.balance,l.lot,l.remaining qty,(l.expires is null or l.expires>=${c.today}::date) valid from store_isolated i join sku_lots l on l.id=i.batch where i.property_id=${p}`;
   const holds = await db.$queryRaw<
     { balance: string; lot: string }[]
   >`select h.balance,l.lot from store_holds h join sku_lots l on l.id=h.batch where h.property_id=${p}`;
@@ -2516,7 +2868,7 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
         delta < 0 ? 'Investigate short pour balance' : '',
       );
     }
-    if (d.kind === 'Minibar')
+    if (['Minibar', 'GuestCharge'].includes(d.kind))
       row(
         'Minibar',
         '',
@@ -2577,6 +2929,209 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
       );
     }
 
+  const zones = c.settings.filter((s) => s.kind.startsWith('Zone:'));
+  for (const plan of c.settings) {
+    if (c.scope && !c.scope.has(plan.location)) continue;
+    const v = plan.data;
+    if (plan.kind.startsWith('Zone:'))
+      row('Routes', v.item, plan.location, v.zone + ' · ' + v.bin + ' · stop ' + v.sequence);
+    if (!costing) continue;
+    if (plan.kind.startsWith('Depreciate:')) {
+      const start = new Date(v.start),
+        now = new Date(c.today);
+      const months = Math.min(
+        +v.months,
+        Math.max(
+          0,
+          (now.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+            now.getUTCMonth() -
+            start.getUTCMonth() -
+            (now.getUTCDate() < start.getUTCDate() ? 1 : 0),
+        ),
+      );
+      const accumulated = Math.round((money(v.cost) * months) / +v.months);
+      row(
+        'Asset values',
+        '',
+        plan.location,
+        (c.options.asset?.find((a) => a.id === v.asset)?.name || v.asset) +
+          ' · ' +
+          months +
+          ' of ' +
+          v.months +
+          ' months · Depreciation ' +
+          cash(accumulated) +
+          ' · Book value ' +
+          cash(money(v.cost) - accumulated),
+        '',
+        v.start,
+      );
+    }
+    if (v.cadence)
+      row(
+        'Schedules',
+        '',
+        plan.location,
+        commandNames[plan.kind] + ' · ' + v.cadence + ' · ' + (plan.result || 'No runs yet'),
+        plan.result && !plan.result.includes(' created on ') && !plan.result.startsWith('No items')
+          ? 'Check schedule'
+          : '',
+        plan.next || '',
+      );
+    if (plan.kind === 'Controls')
+      row(
+        'Schedules',
+        '',
+        plan.location,
+        'Invoice tolerance ' +
+          +v.tolerance / 100 +
+          '% · Recount at ' +
+          (+v.valueLimit ? cash(+v.valueLimit * 100) : 'quantity threshold') +
+          ' · Pour tolerance ' +
+          v.pourLimit +
+          ' · Lead time ' +
+          v.lead +
+          ' days · Buffer ' +
+          v.buffer +
+          ' days',
+      );
+  }
+  const picks: { sequence: number; item: string; loc: string; label: string }[] = [];
+  for (const d of documents) {
+    const v = d.data;
+    if (d.kind === 'Shipment' && d.state === 'Approved' && (!c.scope || c.scope.has(d.source!))) {
+      for (const line of lineList(d)) {
+        const zone = zones.find((z) => z.location === d.source && z.data.item === line.item)?.data;
+        picks.push({
+          sequence: zone ? +zone.sequence : Number.MAX_SAFE_INTEGER,
+          item: line.item,
+          loc: d.source!,
+          label:
+            d.ref +
+            ' · ' +
+            (zone ? zone.zone + ' / ' + zone.bin : 'Unassigned bin') +
+            ' · ' +
+            line.qty +
+            ' ' +
+            line.unit,
+        });
+      }
+    }
+    if (d.kind === 'RoomTask')
+      row(
+        'Work orders',
+        '',
+        d.source!,
+        d.ref +
+          ' · ' +
+          v.task +
+          ' · ' +
+          v.room +
+          ' · ' +
+          (v.resolution || v.note) +
+          ' · ' +
+          d.state,
+        d.state === 'Open' && v.due <= c.today ? 'Due' : '',
+        v.due,
+      );
+    if (d.kind === 'Simulation')
+      row(
+        'Scenarios',
+        d.item!,
+        d.source!,
+        v.qty + ' units · Cost ' + v.cost + ' · Sell ' + v.total + ' · ' + v.result,
+        '',
+        d.created.toISOString(),
+      );
+    if (d.kind === 'CashCount' && d.state === 'Closed')
+      row(
+        'Petty cash',
+        '',
+        d.source!,
+        d.ref + ' · Counted ' + cash(+v.actual) + ' · Variance ' + cash(+v.variance),
+        +v.variance ? 'Investigate' : '',
+      );
+    if (
+      d.kind === 'Order' &&
+      costing &&
+      !['Requested', 'Cancelled', 'Rejected'].includes(d.state)
+    ) {
+      const supplier = c.options.supplier?.find((a) => a.id === v.supplier)?.name || 'Supplier';
+      for (const l of lineList(d)) {
+        const cost = itemMap.get(l.item)?.costPriceMinor;
+        row(
+          'Purchase prices',
+          l.item,
+          d.source!,
+          d.ref +
+            ' · ' +
+            supplier +
+            ' · ' +
+            cash(l.cost!) +
+            ' × ' +
+            l.qty +
+            (cost ? ' · ' + ((l.cost! / cost - 1) * 100).toFixed(1) + '% vs catalogue' : ''),
+          cost && l.cost! > cost * 1.1 ? 'Above catalogue by over 10%' : '',
+          d.created.toISOString(),
+        );
+      }
+    }
+  }
+  for (const pick of picks.sort((a, b) => a.sequence - b.sequence))
+    row('Picking list', pick.item, pick.loc, pick.label);
+  if (costing) {
+    const ledger = await db.$queryRaw<
+      {
+        debit: string;
+        credit: string;
+        location: string;
+        amount: string | null;
+        reference: string;
+        created: Date;
+      }[]
+    >`select debit,credit,location,amount::text,reference,created from store_postings where property_id=${p} order by seq desc limit 1000`;
+    for (const e of ledger)
+      row(
+        'Accounting entries',
+        '',
+        e.location,
+        e.reference +
+          ' · Dr ' +
+          e.debit +
+          ' / Cr ' +
+          e.credit +
+          ' · ' +
+          (e.amount === null ? 'Cost missing' : cash(+e.amount)),
+        e.amount === null ? 'Missing cost' : '',
+        e.created.toISOString(),
+      );
+    const accounts = await db.$queryRaw<
+      { account: string; dr: string; cr: string; missing: number }[]
+    >`select a.account,sum(coalesce(a.dr,0))::text dr,sum(coalesce(a.cr,0))::text cr,count(*) filter(where amount is null)::int missing from store_postings s cross join lateral (values (s.debit,s.amount,0),(s.credit,0,s.amount)) as a(account,dr,cr) where s.property_id=${p} group by a.account order by a.account`;
+    for (const a of accounts)
+      row(
+        'Trial balance',
+        '',
+        '',
+        a.account +
+          ' · Dr ' +
+          cash(+a.dr) +
+          ' · Cr ' +
+          cash(+a.cr) +
+          ' · Net ' +
+          cash(+a.dr - +a.cr),
+        a.missing ? a.missing + ' uncosted entries' : '',
+      );
+    const total = accounts.reduce((n, a) => n + Number(a.dr), 0);
+    row(
+      'Trial balance',
+      '',
+      '',
+      'Inventory accounts since activation · Total debits and credits ' + cash(total),
+    );
+  }
+
+  let riskValue = 0;
   let valuation = 0,
     missing = 0;
   for (const b of balances) {
@@ -2589,7 +3144,15 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
       0,
     );
     const held = holds.filter((l) => l.balance === b.id);
-    const left = held.length ? 0 : b.onHand - b.reserved - expired;
+    const frozen = isolated.filter((x) => x.balance === b.id);
+    for (const x of frozen)
+      row('Quarantine', i.id, b.locationKey, x.lot + ' · ' + x.qty + ' isolated', 'Review lot');
+    const left = held.length
+      ? 0
+      : Math.max(
+          0,
+          b.onHand - b.reserved - expired - frozen.reduce((n, x) => n + (x.valid ? x.qty : 0), 0),
+        );
     if (held.length)
       row(
         'Quarantine',
@@ -2601,6 +3164,62 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
     const low = !b.locationKey.startsWith('transit:') && left <= (rule?.minimum ?? 0);
     const rate = demand.find((r) => r.id === b.id);
     const average = unitPrice(i.id, b.locationKey);
+    if (rule) {
+      const config = locationControls(c, b.locationKey),
+        lead = Number(config.lead || 0) + Number(config.buffer || 0);
+      const point = Math.max(rule.minimum, Math.ceil(((rate?.units || 0) * lead) / 30));
+      if (left <= point) {
+        const qty =
+          Math.ceil((Math.max(rule.target, point + rule.pack) - left) / rule.pack) * rule.pack;
+        row(
+          'Suggestions',
+          i.id,
+          b.locationKey,
+          qty +
+            ' units · ' +
+            qty / rule.pack +
+            ' packs · Minimum with lead time ' +
+            point +
+            (average == null ? '' : ' · Estimated spend ' + cash(average * qty)),
+          'Check supply',
+        );
+      }
+    }
+    if (costing) {
+      const danger = held.length
+        ? b.onHand
+        : Math.min(
+            b.onHand,
+            here
+              .filter(
+                (l) =>
+                  (l.expires &&
+                    Date.parse(l.expires) - Date.parse(c.today) <= (rule?.days ?? 30) * 86400000) ||
+                  frozen.some((x) => l.id === x.batch),
+              )
+              .reduce((n, l) => n + l.remaining, 0),
+          );
+      if (danger) {
+        riskValue += danger * (average ?? 0);
+        row(
+          'At risk',
+          i.id,
+          b.locationKey,
+          danger +
+            ' units near expiry or on hold · ' +
+            (average == null ? 'Unknown cost' : cash(average * danger)),
+          'Review stock',
+        );
+      }
+      if (!rate?.units && b.onHand > 0)
+        row(
+          'At risk',
+          i.id,
+          b.locationKey,
+          'No recorded usage in 30 days · ' +
+            (average == null ? 'Unknown cost' : cash(average * b.onHand)),
+        );
+    }
     const value = average == null ? null : average * b.onHand;
     if (value == null && b.onHand) missing++;
     else valuation += value || 0;
@@ -3028,6 +3647,29 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
         digest.last_report.time,
       );
   }
+  if (costing)
+    row('Briefing', '', '', 'Near expiry or on hold · Known stock value ' + cash(riskValue));
+  brief('Low stock lines', rows.filter((r) => r.section === 'Stock' && r.alert).length);
+  brief(
+    'Discrepancies needing review',
+    rows.filter((r) => r.section === 'Loss analysis' && r.alert).length,
+  );
+  for (const b of balances) {
+    const shortages = moves.filter(
+      (m) => m.balance === b.id && m.qty < 0 && ['adjustment', 'count', 'waste'].includes(m.kind),
+    );
+    if (shortages.length >= 2)
+      row(
+        'Exceptions',
+        b.menuItemId,
+        b.locationKey,
+        shortages.length +
+          ' downward counts, losses or adjustments within movement history · ' +
+          shortages.reduce((n, m) => n - m.qty, 0) +
+          ' units',
+        'Review evidence',
+      );
+  }
   return {
     readiness,
     property: c.property.name,
@@ -3060,6 +3702,7 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
 export async function runDigests(db: PrismaClient) {
   await db.$executeRaw`update store_subscriptions s set next_run=now()+case when frequency='Weekly' then interval '7 days' else interval '1 day' end,last_report=(select jsonb_build_object('time',now(),'pending',count(*),'overdue',count(*) filter(where data->>'due'<current_date::text)) from store_documents where property_id=s.property_id and state not in ('Closed','Cancelled','Rejected')) where frequency in ('Daily','Weekly') and next_run<=now()`;
   await alertDevices(db);
+  await runStorePlans(db);
 }
 export async function evidencePhoto(
   db: PrismaClient,
@@ -3155,4 +3798,121 @@ function ageing(due: string, today: string, outstanding: number) {
           : days <= 90
             ? '61–90 days'
             : '90+ days';
+}
+
+// Generate requests under the original planner's current authority. Never post a movement
+// or approve a purchase in the scheduler.
+export async function runStorePlans(db: PrismaClient) {
+  const due = await db.$queryRaw<
+    { document: string; property_id: string }[]
+  >`select s.document,s.property_id from store_settings21 s join properties p on p.id=s.property_id where s.next_run<=(now() at time zone p."timeZone")::date order by next_run limit 20`;
+  for (const { document, property_id: p } of due) {
+    try {
+      await db.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${p},371))`;
+          const [plan] = await tx.$queryRaw<
+            { data: Values; author: string; kind: string; source: string; destination: string }[]
+          >`select d.data,d.author,d.kind,d.source,d.destination from store_settings21 s join store_documents d on d.id=s.document join properties p on p.id=s.property_id where s.document=${document} and s.property_id=${p} and s.next_run<=(now() at time zone p."timeZone")::date and d.state='Closed' for update of s`;
+          if (!plan) return;
+          const { author, source, destination, kind, data: v } = plan;
+          const user = await tx.user.findFirst({
+            where: { id: author, status: 'active' },
+            include: {
+              roleAssignments: {
+                where: {
+                  propertyId: p,
+                  outletId: null,
+                  role: { in: ['property_admin', 'group_admin'] },
+                },
+              },
+            },
+          });
+          check(user?.roleAssignments.length, 'Planner is no longer a property administrator');
+          const c = await context(
+            tx,
+            p,
+            {
+              id: author,
+              name: user.name,
+              email: user.email,
+              propertyId: p,
+              roles: user.roleAssignments.map((r) => ({ role: r.role, propertyId: p })),
+            },
+            false,
+          );
+          const note = 'Scheduled by ' + document;
+          let action = 'Stocktake',
+            values: Values = { source, lock: 'Keep trading', due: c.today, note };
+          if (kind === 'Supply') {
+            action = 'Restock';
+            values = { source, destination, note };
+          }
+          if (kind === 'BuyPlan') {
+            check(
+              !c.list.some(
+                (d) =>
+                  d.kind === 'Order' &&
+                  d.source === source &&
+                  d.data.supplier === v.supplier &&
+                  !terminal.includes(d.state),
+              ),
+              'Review pending orders for this supplier',
+            );
+            const lines = await tx.$queryRaw<
+              { sku: string; qty: number; cost: string | null }[]
+            >`select i.sku,(ceil((r.target-coalesce(b."onHand"-b.reserved,0))::numeric/r.pack)*r.pack)::int qty,(i."costPriceMinor"::numeric/100)::numeric(15,2)::text cost from store_rules r join menu_items i on i.id=r.item left join stock_balances b on b."menuItemId"=r.item and b."locationKey"=r.location where r.property_id=${p} and i."stockTracked" and r.location=${source} and r.supplier=${v.supplier} and coalesce(b."onHand"-b.reserved,0)<=r.minimum and r.target>coalesce(b."onHand"-b.reserved,0) order by i.sku`;
+            check(lines.length, 'No items below the reorder point');
+            check(
+              lines.every((l) => Number(l.cost) > 0),
+              'Enter supplier item costs before ordering',
+            );
+            action = 'Order';
+            values = {
+              source,
+              note,
+              budget: v.budget,
+              supplier: v.supplier,
+              lines: lines.map((l) => [l.sku, l.qty, l.cost].join(',')).join('\n'),
+            };
+          }
+          validateFields(formKeys(c, action), values, c);
+          const d: Doc = {
+            id: randomUUID(),
+            kind: action,
+            author,
+            source,
+            destination: values.destination || null,
+            item: null,
+            revision: 1,
+            data: values,
+            ref: '',
+            created: new Date(),
+            updated: new Date(),
+            state: 'Closed',
+          };
+          await openDoc(tx, p, c, d);
+          await tx.auditLog.create({
+            data: {
+              propertyId: p,
+              actorId: author,
+              actorType: 'staff',
+              action: 'store.schedule',
+              targetType: 'store_document',
+              targetId: d.id,
+              after: { schedule: document, kind: d.kind },
+            },
+          });
+          const period =
+            v.cadence === 'Daily' ? '1 day' : v.cadence === 'Weekly' ? '7 days' : '1 month';
+          await tx.$executeRaw`update store_settings21 set next_run=(${c.today}::date+${period}::interval)::date,result=${d.kind + ' created on ' + c.today} where document=${document}`;
+        },
+        { timeout: 30000 },
+      );
+    } catch (e) {
+      const message =
+        e instanceof BadRequestException ? e.message : 'Check planned request and permissions';
+      await db.$executeRaw`update store_settings21 s set next_run=(now() at time zone p."timeZone")::date+1,result=${message} from properties p where s.property_id=p.id and s.document=${document} and s.next_run<=(now() at time zone p."timeZone")::date`;
+    }
+  }
 }
