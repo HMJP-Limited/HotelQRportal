@@ -42,7 +42,13 @@ final class Photos {
     String src = val(p, "image");
     if (src.startsWith("/")) src = "https://staff.ternopildew.ltd.ng" + src;
     if (!src.startsWith("https://staff.ternopildew.ltd.ng/")
-        && !src.startsWith("https://order.ternopildew.com/")) return;
+        && !src.startsWith("https://order.ternopildew.com/")) {
+      // A private guest origin may also publish the same immutable image via the staff API.
+      String path = android.net.Uri.parse(src).getPath();
+      if (path == null
+          || !path.matches("/api/v1/catalog/images/[0-9a-fA-F-]{36}/[a-f0-9]{64}[.]webp")) return;
+      src = app.api.root + path.substring("/api/v1/".length());
+    }
     String address = src;
     ImageView view = new ImageView(app);
     view.setScaleType(ImageView.ScaleType.FIT_CENTER);

@@ -44,7 +44,7 @@ final class Api {
     HttpURLConnection con = (HttpURLConnection) new URL(root + path).openConnection();
     try {
       con.setConnectTimeout(10000);
-      con.setReadTimeout(18000);
+      con.setReadTimeout(body != null && "photo".equals(body.optString("action")) ? 60000 : 18000);
       con.setInstanceFollowRedirects(false);
       con.setRequestProperty(
           "User-Agent", "HotelSKU/" + BuildInfo.VERSION + " Android " + android.os.Build.MODEL);

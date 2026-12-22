@@ -191,7 +191,7 @@ final class Pricing {
     for (JSONObject o : outlets) scope.add(name(o));
     Spinner target = app.drop("Available to", scope);
     CheckBox publish = check("Publish for sale now", false);
-    app.note("Leave unchecked to save a hidden product for review in Product Studio.");
+    app.note("Leave unchecked to save a hidden product. Add photos and publish from its details.");
     reviewButton(
         "Review product",
         () -> {

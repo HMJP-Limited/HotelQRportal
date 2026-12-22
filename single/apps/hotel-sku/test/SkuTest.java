@@ -512,4 +512,184 @@ public class SkuTest {
       }
     }
   }
+
+  private void tapTile(String label) throws Exception {
+    View v = text(label);
+    while (!v.isClickable()) v = (View) v.getParent();
+    v.performClick();
+    waitForScreen();
+  }
+
+  private byte[] photo(int color) throws Exception {
+    android.graphics.Bitmap image =
+        android.graphics.Bitmap.createBitmap(1800, 1000, android.graphics.Bitmap.Config.ARGB_8888);
+    image.eraseColor(color);
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out));
+    image.recycle();
+    return out.toByteArray();
+  }
+
+  @Test
+  public void editPhotographPublish() throws Exception {
+    JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
+    home = Robolectric.buildActivity(Main.class).setup().get();
+    home.api.root = "http://127.0.0.1:56279/api/v1/";
+    home.signedIn(
+        home.api.call(
+            "auth/login",
+            Main.obj(
+                "email",
+                u.getString("email"),
+                "password",
+                u.getString("password"),
+                "mfaCode",
+                u.getString("code"))),
+        false);
+    waitForScreen();
+    String sku = "MEDIA-" + UUID.randomUUID();
+    String key =
+        home.api
+            .save(
+                home.path(),
+                Main.obj(
+                    "action",
+                    "create",
+                    "product",
+                    Main.obj(
+                        "sku",
+                        sku,
+                        "catalogueGroup",
+                        "other",
+                        "baseNameI18n",
+                        Main.obj("en", "Travel soap"),
+                        "isActive",
+                        false,
+                        "basePriceMinor",
+                        45000)))
+            .getString("id");
+    new Pricing(home).reload(() -> home.directory(false));
+    waitForScreen();
+    text("Hidden").performClick();
+    waitForScreen();
+    assertNotNull(text("Travel soap"));
+    home.details(home.product(key));
+    waitForScreen();
+    shot("hidden");
+    tapTile("Edit product");
+    ((EditText) control("Product name")).setText("Travel hand soap");
+    ((EditText) control("Product description")).setText("For travel");
+    ((EditText) control("Pack size")).setText("40 g");
+    shot("edit");
+    text("Review changes").performClick();
+    confirmSheet("Save changes");
+    assertEquals("Travel hand soap", Main.name(home.product(key)));
+    assertEquals("For travel", home.product(key).getString("description"));
+    tapTile("Product photos");
+    text("Choose from gallery").performClick();
+    assertEquals(
+        android.provider.MediaStore.ACTION_PICK_IMAGES,
+        Shadows.shadowOf(home).getNextStartedActivityForResult().intent.getAction());
+    home.onActivityResult(PhotoCapture.GALLERY, 0, null);
+    waitForScreen();
+    assertTrue(Main.rows(home.product(key), "photos").isEmpty());
+    text("Choose from gallery").performClick();
+    android.net.Uri chosen = android.net.Uri.parse("content://test.gallery/123");
+    Shadows.shadowOf(home.getContentResolver())
+        .registerInputStream(chosen, new java.io.ByteArrayInputStream(photo(0xffabc955)));
+    home.onActivityResult(PhotoCapture.GALLERY, -1, new android.content.Intent().setData(chosen));
+    waitForScreen();
+    assertEquals("Review photo", home.heading);
+    text("Save photo").performClick();
+    waitForScreen();
+    String cover = home.product(key).getString("image");
+    assertTrue(cover.endsWith(".webp"));
+    tapTile("Product photos");
+    for (int n = 0;
+        n < 100
+            && views.stream()
+                .noneMatch(v -> v instanceof ImageView && ((ImageView) v).getDrawable() != null);
+        n++) {
+      Thread.sleep(50);
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+    assertTrue(
+        views.stream()
+            .anyMatch(v -> v instanceof ImageView && ((ImageView) v).getDrawable() != null));
+    shot("photos");
+    Shadows.shadowOf(home.getApplication()).grantPermissions(android.Manifest.permission.CAMERA);
+    text("Take photo").performClick();
+    android.content.Intent camera = Shadows.shadowOf(home).getNextStartedActivityForResult().intent;
+    assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, camera.getAction());
+    android.net.Uri output = camera.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT);
+    assertEquals(CaptureProvider.AUTHORITY, output.getAuthority());
+    java.io.File temp = new java.io.File(home.getCacheDir(), output.getLastPathSegment());
+    java.nio.file.Files.write(temp.toPath(), photo(0xff4b7aff));
+    home.onActivityResult(PhotoCapture.CAMERA, -1, null);
+    waitForScreen();
+    assertFalse(temp.exists());
+    text("Save photo").performClick();
+    waitForScreen();
+    assertEquals(2, Main.rows(home.product(key), "photos").size());
+    tapTile("Product photos");
+    text("Make cover").performClick();
+    confirmSheet("Set cover");
+    assertNotEquals(cover, home.product(key).getString("image"));
+    tapTile("Product photos");
+    text("Remove").performClick();
+    confirmSheet("Remove photo");
+    assertEquals(cover, home.product(key).getString("image"));
+    tapTile("Product photos");
+    text("Replace").performClick();
+    scan(home.sheet.getWindow().getDecorView());
+    labels.stream()
+        .filter(v -> v.getText().toString().equals("Choose from gallery"))
+        .reduce((one, two) -> two)
+        .orElseThrow()
+        .performClick();
+    Shadows.shadowOf(home.getContentResolver())
+        .registerInputStream(chosen, new java.io.ByteArrayInputStream(photo(0xfff57e33)));
+    home.onActivityResult(PhotoCapture.GALLERY, -1, new android.content.Intent().setData(chosen));
+    waitForScreen();
+    text("Save photo").performClick();
+    waitForScreen();
+    assertEquals(1, Main.rows(home.product(key), "photos").size());
+    assertNotEquals(cover, home.product(key).getString("image"));
+    tapTile("Publish product");
+    shot("publish");
+    text("Review publication").performClick();
+    confirmSheet("Confirm publication");
+    assertTrue(home.product(key).getBoolean("active"));
+    tapTile("Hide product");
+    confirmSheet("Confirm hide");
+    assertFalse(home.product(key).getBoolean("active"));
+    assertEquals(45000, home.product(key).getInt("basePriceMinor"));
+    assertEquals(sku, home.product(key).getString("sku"));
+  }
+
+  @Test
+  public void resizeAndValidatePhoto() throws Exception {
+    assertThrows(
+        java.io.IOException.class,
+        () -> PhotoCapture.encode(new java.io.ByteArrayInputStream(new byte[] {0, 1, 2})));
+    int[] pixels = new int[1400 * 1400];
+    Random random = new Random(7);
+    for (int i = 0; i < pixels.length; i++) pixels[i] = random.nextInt() | 0xff000000;
+    android.graphics.Bitmap original =
+        android.graphics.Bitmap.createBitmap(
+            pixels, 1400, 1400, android.graphics.Bitmap.Config.ARGB_8888);
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    original.compress(android.graphics.Bitmap.CompressFormat.JPEG, 96, out);
+    original.recycle();
+    byte[] resized =
+        android.util.Base64.decode(
+            PhotoCapture.encode(new java.io.ByteArrayInputStream(out.toByteArray())),
+            android.util.Base64.NO_WRAP);
+    assertTrue(resized.length <= 400000);
+    android.graphics.Bitmap result =
+        android.graphics.BitmapFactory.decodeByteArray(resized, 0, resized.length);
+    assertTrue(result.getWidth() < 1200);
+    assertEquals(result.getWidth(), result.getHeight());
+    result.recycle();
+  }
 }

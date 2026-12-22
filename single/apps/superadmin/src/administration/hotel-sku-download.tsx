@@ -27,9 +27,9 @@ export function HotelSkuDownload({ propertyId }: { propertyId: string }) {
           <h2>Hotel SKU for Android</h2>
           <strong>Version {app.version} · Android 11 or newer</strong>
           <p>
-            Browse menus in grid or list view and scan barcodes. Administrators can also add
-            products and update prices. Sync queued scans before installing over your current
-            version.
+            Browse menus in grid or list view and scan barcodes. Administrators can also add and
+            edit products, manage photos and prices, and publish hidden products. Sync queued scans
+            before installing over your current version.
           </p>
           <div className="sw-sku-actions">
             <a

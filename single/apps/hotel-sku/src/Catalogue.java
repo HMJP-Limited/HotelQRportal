@@ -18,14 +18,14 @@ final class Catalogue {
     "Ungrouped"
   };
   final Main app;
-  private boolean missing, grid;
+  private boolean missing, grid, hidden;
   private String query = "";
   int group, page;
   final List<JSONObject> matches = new ArrayList<>();
   final Map<String, String> barcodes = new HashMap<>();
   LinearLayout list, gridButton, listButton;
   TextView count;
-  Button filter;
+  Button filter, hiddenFilter;
 
   Catalogue(Main app, boolean missing) {
     this.app = app;
@@ -73,7 +73,19 @@ final class Catalogue {
             "Without codes",
             MINT,
             () -> {
+              hidden = false;
               missing = !missing;
+              page = 0;
+              draw();
+            });
+    hiddenFilter =
+        app.button(
+            controls,
+            "Hidden",
+            MINT,
+            () -> {
+              missing = false;
+              hidden = !hidden;
               page = 0;
               draw();
             });
@@ -108,6 +120,9 @@ final class Catalogue {
     listButton.setSelected(!grid);
     gridButton.setBackground(app.box(grid ? MINT : 0, 12));
     listButton.setBackground(app.box(!grid ? MINT : 0, 12));
+    hiddenFilter.setSelected(hidden);
+    hiddenFilter.setText(hidden ? "✓ Hidden" : "Hidden");
+    hiddenFilter.setBackground(app.box(hidden ? GOLD : app.WHITE, 12));
     filter.setSelected(missing);
     filter.setText(missing ? "✓  Without codes" : "Without codes");
     filter.setBackground(app.box(missing ? GOLD : app.WHITE, 12));
@@ -116,6 +131,7 @@ final class Catalogue {
     String q = query.trim().toLowerCase(Locale.ROOT);
     for (JSONObject p : app.products()) {
       if (group != 0 && !groups[group].equals(val(p, "group"))) continue;
+      if (hidden && p.optBoolean("active")) continue;
       if (missing && (barcodes.containsKey(id(p)) || !p.optBoolean("active"))) continue;
       if ((name(p)
               + " "

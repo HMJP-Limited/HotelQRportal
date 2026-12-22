@@ -1,6 +1,6 @@
-# Hotel SKU 1.2.0
+# Hotel SKU 1.3.0
 
-Hotel SKU is a native Android 11+ companion for finding products, linking barcodes and managing catalogue prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
+Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
 ## Manage installations in QR Admin
 
@@ -34,7 +34,10 @@ Open **Products** and choose a **Group / menu**. Search by name, SKU, size or li
 
 A property-wide hotel owner or property administrator can make the following changes while online. Barcode registration and inventory grants alone do not permit these changes.
 
-- **New product** creates a catalogue record. Choose the group, category, preparation station, internal SKU, name, optional brand and size, pricing and either one active outlet or all active outlets. Leave **Publish for sale now** off to save the item hidden. Review the details and confirm, then link its barcode. Use Staff Portal → Product Studio for photos, additional assignments and publishing hidden drafts.
+- **New product** creates a catalogue record. Choose the group, category, preparation station, internal SKU, name, optional brand and size, pricing and either one active outlet or all active outlets. Leave **Publish for sale now** off to save the item hidden. Review the details and confirm, then link its barcode. You can finish a draft from its product details on this phone.
+- **Edit product** updates the English name and description, category, brand, pack size, alcohol flag and default preparation station. Other languages, the menu group, internal SKU, barcodes, existing outlet settings and stock are preserved.
+- **Product photos** accepts a new camera photo or a single image from the system picker. Review and save each photo. The app rotates and resizes still images locally and re-encodes them without EXIF data. The first image is the cover. Choose **Make cover**, **Replace** or **Remove** to manage up to five images. Camera permission is separate from gallery selection. A biometric lock can require verification on return.
+- **Products → Hidden → select a product → Publish product** shows existing listings or asks for a price and outlets for a managed draft without listings. Confirm to make it active. Paused outlets, schedules and stock limits still apply. **Hide product** takes the product off sale everywhere and retains its settings. For products flagged for review or changes to existing assignments, use Staff Portal → Product Studio.
 - **Products → product → Manage prices** edits cost, default selling price and custom outlet prices together. Uncheck **Custom price** to restore inheritance at an outlet. Prices use the displayed currency and up to two decimal places. Pausing an outlet, changing its stock mode and assigning products are separate operations.
 - **Bulk pricing** starts with the current search and menu filters. Choose the hotel default or one outlet, select the products, and review the old and new amounts before saving. An outlet can take a new fixed amount or return to each product’s default. Only assigned outlets in the hotel currency are eligible for bulk outlet edits. Work in batches of up to 100 products and 1,000 outlet entries.
 - A stale price or outlet revision rejects the entire batch. Reload the catalogue, check the latest amounts and make a fresh selection. After a network interruption, reload before retrying. The offline capture queue only stores barcode links.

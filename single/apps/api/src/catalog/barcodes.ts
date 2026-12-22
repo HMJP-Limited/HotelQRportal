@@ -16,10 +16,18 @@ import {
 import { PrismaClient, type Prisma } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 import { AdminMenuItemService } from '../admin/admin.services.js';
+import { CatalogService } from './catalog.service.js';
+import { gallery } from './gallery.js';
 import { ProductWorkspaceService } from './product-workspace.service.js';
-import { productAssignedToOutlet, productPriceMode } from './catalog-inventory.js';
+import {
+  productAssignedToOutlet,
+  productPriceMode,
+  syncProductOutlets,
+} from './catalog-inventory.js';
 import {
   CreateMenuItemSchema,
+  ProductImageUploadSchema,
+  UpdateMenuItemSchema,
   ProductWorkspaceUpdateSchema,
   productCatalogueGroup,
   retailCode,
@@ -132,7 +140,55 @@ function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>
 // availability or outlet assignment changes in a pricing request.
 const amount = z.number().int().min(0).max(2147483647);
 const revision = z.number().int().nonnegative();
+const target = { menuItemId: uuid, expectedRevision: revision };
 const write = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('photo'),
+      ...target,
+      data: ProductImageUploadSchema.shape.data,
+      replaceUrl: z.string().min(1).max(4096).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('gallery'),
+      ...target,
+      url: z.string().min(1).max(4096),
+      operation: z.enum(['cover', 'remove']),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('edit'),
+      ...target,
+      changes: UpdateMenuItemSchema.pick({
+        categoryId: true,
+        brand: true,
+        packageSize: true,
+        alcoholic: true,
+        kitchenStation: true,
+      })
+        .extend({
+          name: z.string().trim().min(1).max(200).optional(),
+          description: z.string().trim().max(2000).optional(),
+        })
+        .strict()
+        .refine((c) => Object.keys(c).length > 0),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('visibility'),
+      ...target,
+      active: z.boolean(),
+      initial: z
+        .object({ priceMinor: amount, outletIds: z.array(uuid).min(1).max(250) })
+        .strict()
+        .optional(),
+      outlets: z.array(z.object({ outletId: uuid, expectedRevision: revision }).strict()).max(250),
+    })
+    .strict(),
   z
     .object({
       action: z.literal('create'),
@@ -200,6 +256,7 @@ export class BarcodeController {
     private auth: AuthService,
     private items: AdminMenuItemService,
     private workspace: ProductWorkspaceService,
+    private catalog: CatalogService,
   ) {}
   // Navigation must reflect delegated grants without loading a product catalogue
   // or granting access to the general management workspace.
@@ -247,6 +304,14 @@ export class BarcodeController {
           sourceData: true,
           packageSize: true,
           imageUrl: true,
+          imageAlt: true,
+          galleryPhotos: true,
+          brand: true,
+          alcoholic: true,
+          kitchenStation: true,
+          baseDescI18n: true,
+          reviewRequired: true,
+          reviewNote: true,
           isActive: true,
           stockUnit: true,
           stockTracked: true,
@@ -314,6 +379,13 @@ export class BarcodeController {
         ...(access.admin
           ? {
               revision: i.revision,
+              description: (i.baseDescI18n as { en?: string } | null)?.en ?? '',
+              brand: i.brand,
+              alcoholic: i.alcoholic,
+              kitchenStation: i.kitchenStation,
+              reviewRequired: i.reviewRequired,
+              reviewNote: i.reviewNote,
+              photos: gallery(i).map(({ url, alt }) => ({ url, alt })),
               basePriceMinor: i.basePriceMinor,
               costPriceMinor: i.costPriceMinor,
             }
@@ -384,6 +456,135 @@ export class BarcodeController {
           throw new ConflictException('SKU already exists.');
         throw e;
       }
+    }
+    if (input.action !== 'prices') {
+      const { menuItemId: id, expectedRevision } = input;
+      const item = await this.db.menuItem.findFirst({ where: { id, propertyId: p } });
+      if (!item || !skuProduct(item)) throw new ForbiddenException('Product unavailable.');
+      if (item.revision !== expectedRevision)
+        throw new ConflictException('Product changed. Reload the catalogue.');
+      if (input.action === 'photo') {
+        const { data, replaceUrl } = input;
+        return this.catalog.uploadImage(
+          id,
+          { expectedRevision, data, replaceUrl, append: !replaceUrl },
+          actor.id,
+        );
+      }
+      if (input.action === 'gallery') {
+        const current = gallery(item);
+        const selected = current.find((photo) => photo.url === input.url);
+        if (!selected) throw new ConflictException('Photo changed. Reload the catalogue.');
+        const photos = current.filter((photo) => photo !== selected);
+        if (input.operation === 'cover') photos.unshift(selected);
+        return this.catalog.updateGallery(
+          id,
+          {
+            expectedRevision,
+            imageFit:
+              item.imageFit === 'contain' || item.imageFit === 'cover' ? item.imageFit : null,
+            photos,
+          },
+          actor.id,
+        );
+      }
+      // Drafts can lack a price. Metadata edits must never run a price or assignment sync.
+      return this.db.$transaction(
+        async (tx) => {
+          const data: Prisma.MenuItemUncheckedUpdateManyInput = { revision: { increment: 1 } };
+          if (input.action === 'edit') {
+            const { name, description, ...fields } = input.changes;
+            if (
+              fields.categoryId &&
+              !(await tx.menuCategory.findFirst({
+                where: { id: fields.categoryId, propertyId: p, isActive: true },
+              }))
+            )
+              throw new BadRequestException('Select an active category at this hotel.');
+            Object.assign(data, fields);
+            if (name !== undefined)
+              data.baseNameI18n = { ...(item.baseNameI18n as Prisma.JsonObject), en: name };
+            if (description !== undefined)
+              data.baseDescI18n = { ...(item.baseDescI18n as Prisma.JsonObject), en: description };
+          } else {
+            if (input.active === item.isActive)
+              throw new ConflictException(
+                'Product visibility already changed. Reload the catalogue.',
+              );
+            if (input.active && item.reviewRequired)
+              throw new BadRequestException(
+                'Complete the product review in Product Studio before publishing.',
+              );
+            const bindings = await tx.outletMenuItem.findMany({
+              where: { menuItemId: id },
+              include: { outlet: { select: { status: true } } },
+            });
+            const revisions = new Map(input.outlets.map((o) => [o.outletId, o.expectedRevision]));
+            if (
+              bindings.length !== revisions.size ||
+              bindings.some((o) => revisions.get(o.outletId) !== o.revision)
+            )
+              throw new ConflictException('Outlet prices changed. Reload the catalogue.');
+            if (input.initial) {
+              if (!input.active || bindings.length || !item.catalogManaged)
+                throw new BadRequestException(
+                  'Initial pricing requires a draft without outlet listings.',
+                );
+              const { outletIds, priceMinor } = input.initial;
+              if (
+                (await tx.outlet.count({
+                  where: { id: { in: outletIds }, propertyId: p, status: 'active' },
+                })) !== outletIds.length
+              )
+                throw new BadRequestException('Select active outlets at this hotel.');
+              data.catalogAssignmentMode = 'selected';
+              data.catalogOutletIds = outletIds;
+              data.basePriceMinor = priceMinor;
+            } else if (
+              input.active &&
+              !bindings.some(
+                (o) => o.outlet.status === 'active' && productAssignedToOutlet(item, o.outletId),
+              )
+            )
+              throw new BadRequestException('Assign an active outlet in Product Studio first.');
+            data.isActive = input.active;
+          }
+          const changed = await tx.menuItem.updateMany({
+            where: { id, propertyId: p, revision: expectedRevision },
+            data,
+          });
+          if (!changed.count) throw new ConflictException('Product changed. Reload the catalogue.');
+          if (input.action === 'visibility' && input.initial)
+            await syncProductOutlets(tx, await tx.menuItem.findUniqueOrThrow({ where: { id } }), {
+              createMissing: true,
+            });
+          await tx.auditLog.create({
+            data: {
+              propertyId: p,
+              actorId: actor.id,
+              actorType: 'staff',
+              targetType: 'menu_item',
+              targetId: id,
+              action:
+                input.action === 'edit'
+                  ? 'catalog.product.updated'
+                  : input.active
+                    ? 'catalog.product.published'
+                    : 'catalog.product.hidden',
+              before: { revision: expectedRevision, isActive: item.isActive },
+              after: {
+                revision: expectedRevision + 1,
+                changedFields: Object.keys(data),
+                ...(input.action === 'visibility'
+                  ? { isActive: input.active, initial: input.initial ?? null }
+                  : {}),
+              },
+            },
+          });
+          return { id, revision: expectedRevision + 1 };
+        },
+        { isolationLevel: 'Serializable' },
+      );
     }
     const costs = new Map<string, number | null>();
     const parsed = ProductWorkspaceUpdateSchema.safeParse({

@@ -521,6 +521,7 @@ public final class Main extends Activity {
     super.onCreate(saved);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     prefs = getSharedPreferences("hotel-sku", 0);
+    capture.cleanOld();
     api = new Api(prefs);
     login();
   }
@@ -561,6 +562,7 @@ public final class Main extends Activity {
   protected void onResume() {
     super.onResume();
     stopped = false;
+    capture.resume();
     if (afterSettings != null) {
       Runnable resume = afterSettings;
       afterSettings = null;
@@ -581,7 +583,7 @@ public final class Main extends Activity {
   protected void onStop() {
     stopped = true;
     api.biometrics.cancel();
-    if (user != null && api.biometrics.enabled()) lock();
+    if (user != null && api.biometrics.enabled() && !capture.protect()) lock();
     super.onStop();
   }
 
@@ -595,6 +597,7 @@ public final class Main extends Activity {
   }
 
   protected void onDestroy() {
+    capture.clear();
     api.biometrics.cancel();
     generation++;
     closeSheet();
@@ -618,6 +621,7 @@ public final class Main extends Activity {
   }
 
   void resetSession() {
+    capture.clear();
     generation++;
     photos.clear();
     ui.removeCallbacks(timeout);
@@ -1174,6 +1178,15 @@ public final class Main extends Activity {
     primary("Test scan", () -> scanMode("test"));
   }
 
+  final PhotoCapture capture = new PhotoCapture(this);
+
+  @Override
+  protected void onActivityResult(int code, int status, Intent data) {
+    super.onActivityResult(code, status, data);
+    if (code == PhotoCapture.CAMERA || code == PhotoCapture.GALLERY)
+      capture.result(code, status, data);
+  }
+
   final Photos photos = new Photos(this);
 
   void directory(boolean missing) {
@@ -1203,6 +1216,8 @@ public final class Main extends Activity {
     page("Product details", previous);
     productCard(p);
     if (access.optBoolean("register")) primary("Scan to link a barcode", () -> scan(p));
+    if (access.optBoolean("admin") && p.has("photos"))
+      new ProductEditor(this, p, previous).actions();
     section("Barcodes");
     LinearLayout links = card(WHITE);
     for (JSONObject l : rows(model, "links")) {
@@ -1260,6 +1275,7 @@ public final class Main extends Activity {
 
   public void onRequestPermissionsResult(int code, String[] perm, int[] result) {
     super.onRequestPermissionsResult(code, perm, result);
+    if (code == PhotoCapture.PERMISSION) capture.permission(result.length > 0 && result[0] == 0);
     if (code == 48 && cameraPermission != null) {
       Runnable done = cameraPermission;
       cameraPermission = null;

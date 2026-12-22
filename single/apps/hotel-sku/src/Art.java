@@ -158,6 +158,18 @@ final class Art extends View {
         line(c, 11, 5, 4, 12, 11, 19);
         line(c, 4, 12, 20, 12);
         break;
+      case "camera":
+        line(c, 2, 7, 7, 7, 9, 4, 15, 4, 17, 7, 22, 7, 22, 20, 2, 20, 2, 7);
+        c.drawCircle(12, 13, 4, p);
+        break;
+      case "edit":
+        line(c, 3, 21, 4, 16, 17, 3, 21, 7, 8, 20, 3, 21);
+        line(c, 14, 6, 18, 10);
+        break;
+      case "hide":
+        line(c, 2, 12, 6, 7, 12, 5, 18, 7, 22, 12, 18, 17, 12, 19, 6, 17, 2, 12);
+        line(c, 3, 3, 21, 21);
+        break;
       case "plus":
         line(c, 12, 4, 12, 20);
         line(c, 4, 12, 20, 12);

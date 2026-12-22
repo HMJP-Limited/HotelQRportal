@@ -65,6 +65,7 @@ it('lists only properties with a matching barcode role or grant and excludes loc
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   expect(await controller.properties({ ...actor, lockedStation: 'bar' })).toEqual([]);
   expect(await controller.properties({ ...actor, roles: [] })).toEqual([]);
@@ -81,7 +82,13 @@ it('lists only properties with a matching barcode role or grant and excludes loc
 
 it('rejects price changes without property-wide product administration', async () => {
   const { BarcodeController } = await import('./barcodes.js');
-  const controller = new BarcodeController({} as never, {} as never, {} as never, {} as never);
+  const controller = new BarcodeController(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
   for (const role of [
     'manager',
     'accountant',
@@ -103,4 +110,24 @@ it('rejects price changes without property-wide product administration', async (
       controller.saveCatalogue(actor, 'hotel', { action: 'prices', products: [] }),
     ).rejects.toMatchObject({ status: 403 });
   }
+});
+
+it('rejects gallery, metadata and visibility writes outside the signed-in hotel', async () => {
+  const { BarcodeController } = await import('./barcodes.js');
+  const findFirst = vi.fn().mockResolvedValue(null);
+  const c = new BarcodeController(
+    { menuItem: { findFirst } } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
+  const actor = { id: 'user', roles: [{ role: 'property_admin', propertyId: 'own' }] } as never;
+  for (const action of ['photo', 'gallery', 'edit', 'visibility']) {
+    const input = { action, menuItemId: 'foreign', expectedRevision: 0 } as never;
+    await expect(c.saveCatalogue(actor, 'other', input)).rejects.toMatchObject({ status: 403 });
+    await expect(c.saveCatalogue(actor, 'own', input)).rejects.toMatchObject({ status: 403 });
+  }
+  expect(findFirst).toHaveBeenCalledTimes(4);
+  expect(findFirst).toHaveBeenCalledWith({ where: { id: 'foreign', propertyId: 'own' } });
 });
