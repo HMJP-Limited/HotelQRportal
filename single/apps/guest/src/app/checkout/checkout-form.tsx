@@ -59,7 +59,9 @@ export function CheckoutForm({
   const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
     (m) => m !== 'room_charge' || context.location?.type === 'room',
   );
-  const [method, setMethod] = useState<PaymentMethod>(methods[0] ?? 'card');
+  const [method, setMethod] = useState<PaymentMethod>(
+    methods.includes('manual_pos') ? 'manual_pos' : (methods[0] ?? 'card'),
+  );
   const [roomNumber, setRoomNumber] = useState('');
   const [guestName, setGuestName] = useState('');
   const [business, setBusiness] = useState(false);

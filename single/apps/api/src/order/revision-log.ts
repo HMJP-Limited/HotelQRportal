@@ -148,7 +148,7 @@ export async function revisionTicket(
     ['CHANGE ONLY · R' + entry.revision, entry.status, 'heading'],
     ['Check the current ticket before preparing', undefined, 'note'],
   ];
-  if (entry.dailyNumber) lines.unshift(['Daily no. ' + entry.dailyNumber, undefined, 'heading']);
+  if (entry.dailyNumber) lines.unshift(['Record ID: ' + entry.dailyNumber, undefined, 'heading']);
   for (const row of entry.delta)
     lines.push([
       row.station + ' · ' + row.item,

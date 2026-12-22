@@ -23,7 +23,7 @@ describe('FR-KT-008 ESC/POS ticket rendering', () => {
     expect([...payload.subarray(0, 2)]).toEqual([0x1b, 0x40]);
     expect([...payload.subarray(-4)]).toEqual([0x1d, 0x56, 0x41, 0x03]);
     const text = payload.toString('utf8');
-    expect(text).toContain('ORDER #K-104\nDaily no. 0104');
+    expect(text).toContain('ORDER #K-104\nRecord ID: 0104');
     expect(text).toContain('2 x Jollof rice');
     expect(text).toContain('+ Extra chicken');
     expect(text).toContain('ALLERGENS: PEANUTS, MILK');

@@ -472,7 +472,7 @@ export async function renderRecord(
     if (!o) throw new NotFoundException();
     site = o.outletId;
     title = o.number;
-    if (o.dailyNumber) rows.push(['Daily no. ' + o.dailyNumber, undefined, 'heading']);
+    if (o.dailyNumber) rows.push(['Record ID: ' + o.dailyNumber, undefined, 'heading']);
     rows.push(
       ['Outlet', label(o.outlet.nameI18n)],
       [

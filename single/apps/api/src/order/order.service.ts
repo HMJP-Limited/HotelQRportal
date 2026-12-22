@@ -1385,7 +1385,8 @@ export class OrderService {
               guestSession: order.guestSession ?? { deviceLanguage: 'en', dietaryPref: null },
               items: input.additions.map((i) => ({
                 ...i,
-                id: i.outletMenuItemId,
+                // Each addition is a new order line, even for repeat servings of one product.
+                id: randomUUID(),
                 allergenAcknowledgements: [],
                 linePriceMinor: i.unitPriceMinor * i.quantity,
               })),

@@ -106,7 +106,7 @@ describe('Document types', () => {
         const bytes = await buildReceiptPdf(data, hotel, context);
         const full = draw.mock.calls.map(([text]) => text).join(' ');
         expect(full).toContain(documentNames[kind].toUpperCase());
-        expect(full).toContain('Daily no. 00042');
+        expect(full).toContain('Record ID: 00042');
         expect(full).toContain('SAMPLE-0042');
         if (kind !== 'reconciliation') {
           expect(full).not.toMatch(

@@ -228,7 +228,7 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
                           {b.dailyNumber && (
                             <>
                               <br />
-                              Daily no. {b.dailyNumber}
+                              Record ID: {b.dailyNumber}
                             </>
                           )}
                         </strong>

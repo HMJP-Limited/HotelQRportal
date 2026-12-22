@@ -337,7 +337,7 @@ function ConversionLookup({ p, done }: { p: Props; done: () => void }) {
             required
             maxLength={80}
             value={number}
-            placeholder="Enter the full ID printed above the daily number"
+            placeholder="Enter the full ID printed above the Record ID"
             onChange={(e) => {
               setNumber(e.target.value);
               setQuery('');
@@ -356,7 +356,7 @@ function ConversionLookup({ p, done }: { p: Props; done: () => void }) {
             <strong>
               {order.number} · {order.location} · {order.outlet} · {money(order.totalMinor)}
             </strong>
-            {order.dailyNumber && <div>Daily no. {order.dailyNumber}</div>}
+            {order.dailyNumber && <div>Record ID: {order.dailyNumber}</div>}
             <p>{order.items.join(' · ')}</p>
             <OwnerRequest
               {...p}
@@ -607,7 +607,7 @@ export function OwnerOrders(p: Props) {
         r.state +
         ' · ' +
         money(r.amount),
-      ...(r.dailyNumber ? ['Daily no. ' + r.dailyNumber] : []),
+      ...(r.dailyNumber ? ['Record ID: ' + r.dailyNumber] : []),
       (r.closing ? 'Open · ' + age(r) + ' · ' : '') +
         r.destination +
         ' · ' +

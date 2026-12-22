@@ -393,7 +393,7 @@ export function renderEscPosTicket(ticket: TicketInput) {
         : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
-    ...(ticket.dailyNumber ? [`Daily no. ${ticket.dailyNumber}`] : []),
+    ...(ticket.dailyNumber ? [`Record ID: ${ticket.dailyNumber}`] : []),
     ticket.destination,
     ticket.zone
       ? new Intl.DateTimeFormat('en-GB', {

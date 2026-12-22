@@ -72,13 +72,13 @@ export function BillPayment({
           All payments
         </button>
         <strong>
-          {bill?.destination} · {number} <SplitLabel bill={bill} />
-          {bill?.dailyNumber && (
-            <>
-              <br />
-              Daily no. {bill.dailyNumber}
-            </>
-          )}
+          {bill?.destination && <span>{bill.destination} · </span>}
+          <span className="bill-identifiers">
+            {number} <SplitLabel bill={bill} />
+            {bill?.dailyNumber && (
+              <span className="bill-record-id">Record ID: {bill.dailyNumber}</span>
+            )}
+          </span>
         </strong>
         {bill && <span>{methodNames[bill.method]}</span>}
         {bill && !paid && !change && bill.dueMinor > 0 && alternatives.length > 0 && (

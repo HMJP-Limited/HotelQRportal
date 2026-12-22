@@ -54,7 +54,7 @@ export async function localTicket(
     true,
   );
   line(offlineNumber(row) + ' · ' + terminal, 9, true);
-  line('Daily no. pending sync', 8, true);
+  line('Record ID: pending sync', 8, true);
   line(row.destination, 10, true);
   line(new Date(row.at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }), 8);
   line(operator.toUpperCase(), 8);

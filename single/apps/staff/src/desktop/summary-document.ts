@@ -524,7 +524,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     }
     for (const e of entries) {
       const parts = wrap(e.label, titleWidth, font, true);
-      if (e.dailyNumber) parts.push(...wrap('Daily no. ' + e.dailyNumber, titleWidth, font, true));
+      if (e.dailyNumber) parts.push(...wrap('Record ID: ' + e.dailyNumber, titleWidth, font, true));
       const notes = e.extra ? wrap(e.extra, width, small) : [];
       const h = (parts.length + Number(wide) + notes.length) * row + 7;
       if (ensure(Math.min(h, bottom - pad - row - 10))) header();

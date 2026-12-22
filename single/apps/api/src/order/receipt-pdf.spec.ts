@@ -363,12 +363,15 @@ describe('receipt printing', () => {
         for (const paper of Object.keys(RECEIPT_PAPERS) as ReceiptPaper[]) {
           const calls: string[] = [];
           const coordinates: string[] = [];
+          const ids: { x: number; y: number }[] = [];
           const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (
             value,
             options = {},
           ) {
             calls.push(value);
             const x = options.x ?? 0;
+            if (value === sample.order.number || value === 'Record ID: 000009')
+              ids.push({ x, y: options.y ?? 0 });
             const w = options.font?.widthOfTextAtSize(value, options.size ?? 12) ?? 0;
             expect(x).toBeGreaterThanOrEqual(0);
             const limit =
@@ -391,10 +394,10 @@ describe('receipt printing', () => {
             spy.mockRestore();
           }
           const pdf = await PDFDocument.load(bytes!);
-          expect(calls).toContain('Daily no. 000009');
-          expect(calls.indexOf('Daily no. 000009')).toBeGreaterThan(
-            calls.indexOf(sample.order.number),
-          );
+          expect(calls).toContain('Record ID: 000009');
+          expect(ids).toHaveLength(2);
+          expect(ids[1]!.x).toBeCloseTo(ids[0]!.x, 3);
+          expect(ids[1]!.y).toBeLessThan(ids[0]!.y);
           const spec = RECEIPT_PAPERS[paper];
           for (const page of pdf.getPages()) {
             expect(page.getWidth()).toBeCloseTo((spec.widthMm * 72) / 25.4, 2);

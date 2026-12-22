@@ -361,7 +361,7 @@ export function MyOrders({
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
               <strong>#{order.number}</strong>
-              {order.dailyNumber && <div>Daily no. {order.dailyNumber}</div>}
+              {order.dailyNumber && <div>Record ID: {order.dailyNumber}</div>}
               <ul>
                 {order.items.map((item, i) => (
                   <li key={i}>

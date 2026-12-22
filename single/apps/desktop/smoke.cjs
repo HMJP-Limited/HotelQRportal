@@ -83,7 +83,7 @@ let app, page;
     pricing: { vatRate: '0.075', serviceChargeRate: '0.10' },
     tables: [{ id: '4', label: '04' }],
     rooms: [{ id: '6', number: '06', roomChargeAvailable: true }],
-    checkoutMethods: ['manual_pos', 'cash_on_delivery', 'manual_transfer'],
+    checkoutMethods: ['cash_on_delivery', 'manual_transfer', 'manual_pos'],
     currency: 'NGN',
     paused: false,
     items: [],
@@ -527,7 +527,12 @@ let app, page;
   await button('Add Chicken in Sauce').click();
   await button('Increase Jollof Rice').click();
   await button('Favourite Fried Rice').click();
-  await page.getByLabel('Payment method').selectOption('manual_pos');
+  const paymentChoice = page.getByLabel('Payment method');
+  assert.equal(await paymentChoice.inputValue(), 'manual_pos');
+  await paymentChoice.selectOption('manual_transfer');
+  assert.equal(await paymentChoice.inputValue(), 'manual_transfer');
+  await paymentChoice.selectOption('manual_pos');
+  console.log('PASS POS default with other methods first and manual override');
   await page.waitForTimeout(500);
   const verifyPhotos = async () => {
     await page.waitForFunction(() => {

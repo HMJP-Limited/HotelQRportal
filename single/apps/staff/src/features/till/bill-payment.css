@@ -20,6 +20,14 @@
   flex: 1;
   min-width: 200px;
 }
+.bill-identifiers {
+  display: inline-block;
+  vertical-align: top;
+  text-align: left;
+}
+.bill-record-id {
+  display: block;
+}
 .focused-payment .assisted-panel {
   padding: 16px;
   border: 1px solid var(--staff-line);

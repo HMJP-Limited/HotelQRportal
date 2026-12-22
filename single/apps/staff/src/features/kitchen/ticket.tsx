@@ -440,7 +440,7 @@ export function KitchenPrintSheet({ ticket, outlet }: { ticket: Ticket; outlet: 
   return (
     <section className="kitchen-print-sheet">
       <h1>Kitchen ticket #{ticket.number}</h1>
-      {ticket.dailyNumber && <strong>Daily no. {ticket.dailyNumber}</strong>}
+      {ticket.dailyNumber && <strong>Record ID: {ticket.dailyNumber}</strong>}
       <p>
         {outlet} · {ticket.status} · Placed {new Date(ticket.placedAt).toLocaleString()}
       </p>

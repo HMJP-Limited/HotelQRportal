@@ -53,9 +53,9 @@ export async function buildFolioPdf(
   for (const c of data.charges) {
     if (c.currency !== amounts.currency) throw Error('Folio currency mismatch');
     rows.push(
-      [c.outlet + ' · ' + c.order, money(c.amount)],
+      [c.order + ' · ' + c.outlet, money(c.amount)],
       [
-        (c.dailyNumber ? 'Daily no. ' + c.dailyNumber + ' · ' : '') + (stamp(c.date, zone) ?? ''),
+        (c.dailyNumber ? 'Record ID: ' + c.dailyNumber + ' · ' : '') + (stamp(c.date, zone) ?? ''),
         undefined,
         'note',
       ],

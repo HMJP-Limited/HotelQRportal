@@ -325,7 +325,7 @@ export async function collectReportSnapshot(
       title: 'Payment records',
       columns: [
         text('order', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('outlet', 'Outlet'),
         text('method', 'Method'),
         text('provider', 'Provider'),
@@ -451,7 +451,7 @@ export async function collectReportSnapshot(
         text('outlet', 'Outlet'),
         text('register', 'Till'),
         text('order', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('collector', 'Collector ID'),
         text('currency', 'Currency'),
         cash('applied', 'Applied'),
@@ -485,7 +485,7 @@ export async function collectReportSnapshot(
         title: 'Unresolved bills from the business date at report generation',
         columns: [
           text('number', 'Order'),
-          text('dailyNumber', 'Daily no.'),
+          text('dailyNumber', 'Record ID:'),
           text('outlet', 'Outlet'),
           text('service', 'Service status'),
           text('method', 'Original payment method'),
@@ -591,7 +591,7 @@ export async function collectReportSnapshot(
       title: 'Orders placed or completed in the period',
       columns: [
         text('number', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         text('placedAt', 'Placed at'),
@@ -840,7 +840,7 @@ export async function collectReportSnapshot(
       columns: [
         text('invoice', 'Invoice'),
         text('order', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         num('attempts', 'Attempts'),
@@ -861,7 +861,7 @@ export async function collectReportSnapshot(
       title: 'Room-charge postings',
       columns: [
         text('order', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('outlet', 'Outlet'),
         text('provider', 'PMS'),
         text('status', 'Current status'),
@@ -885,7 +885,7 @@ export async function collectReportSnapshot(
       title: 'Kitchen print processing',
       columns: [
         text('order', 'Order'),
-        text('dailyNumber', 'Daily no.'),
+        text('dailyNumber', 'Record ID:'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         num('attempts', 'Attempts'),

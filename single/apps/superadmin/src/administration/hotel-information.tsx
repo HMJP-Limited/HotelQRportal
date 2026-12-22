@@ -255,7 +255,7 @@ function InformationEditor({
               {field('websiteUrl', 'https://www.example.com', true)}
             </div>
             <fieldset className="hi-contacts" disabled={busy}>
-              <legend>Daily order number</legend>
+              <legend>Record ID</legend>
               <p>
                 All outlets share one sequence. It starts at 1 at local midnight. Changing the
                 length affects new orders only. Numbers expand if needed to avoid duplicates.
@@ -341,9 +341,13 @@ function InformationEditor({
               {values.receiptWebsite && values.websiteUrl && <div>{values.websiteUrl}</div>}
               <b>SALES RECEIPT</b>
               <div className="hi-reference">
-                SAMPLE-001 <span>Paid</span>
+                <div>
+                  SAMPLE-001
+                  <br />
+                  Record ID: {'1'.padStart(values.dailyNumberDigits ?? 4, '0')}
+                </div>
+                <span>Paid</span>
               </div>
-              <div>Daily no. {'1'.padStart(values.dailyNumberDigits ?? 4, '0')}</div>
             </div>
             <p>{dirty ? 'Preview of unsaved details' : 'Saved contact details'}</p>
           </section>

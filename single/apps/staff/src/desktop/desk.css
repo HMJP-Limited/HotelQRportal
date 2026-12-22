@@ -547,6 +547,10 @@ html[data-pos] .assisted-page .pos-success {
   gap: 14px;
   border-top: 4px solid var(--staff-brand);
 }
+html[data-pos] .pos-success .placed-order-ids {
+  justify-self: center;
+  text-align: left;
+}
 html[data-pos] .pos-success h2 {
   color: var(--staff-brand);
   font-size: 23px;

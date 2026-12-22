@@ -163,6 +163,7 @@
   height: 1px;
 }
 .hi-slip .hi-reference {
+  text-align: left;
   display: flex;
   justify-content: space-between;
   align-items: center;

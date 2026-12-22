@@ -118,3 +118,17 @@ it('keeps RC35 Legacy Auto Setup separate from unattended updates', () => {
   expect(installerName(setup!)).toContain('RC35-Legacy-AutoSetup');
   expect(installerName(release)).toContain('RC35-Legacy-Update');
 });
+
+it('offers both RC48.5 downloads and retains the separate unattended package', () => {
+  const update = {
+    ...legacy,
+    version: '1.0.0-rc.48.5-legacy',
+    sha256: '82326692ee0115e8c27fc7c3433eeab548f6dc872b6fe59ba507d494fe0ba171',
+  };
+  const cards = windowsInstallers([{ ...standard, version: '1.0.0-rc.48.5' }, update]);
+  expect(cards.map(installerName)).toEqual([
+    'HotelQR-POS-RC48.5-Standard-Windows10-11-x64.exe',
+    'HotelQR-POS-RC48.5-Legacy-AutoSetup-Windows7-SP1-x64.exe',
+  ]);
+  expect(installerName(update)).toContain('RC48.5-Legacy-Update');
+});

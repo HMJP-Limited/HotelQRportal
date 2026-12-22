@@ -110,7 +110,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
               {result.order.dailyNumber && (
                 <>
                   <br />
-                  Daily no. {result.order.dailyNumber}
+                  Record ID: {result.order.dailyNumber}
                 </>
               )}
             </strong>

@@ -290,7 +290,7 @@ export async function breakfastPdf(
               ? b.quantity + ' units · ' + money(b.total) + ' · due ' + money(b.due)
               : b.status),
         );
-        if (b.dailyNumber) line('Daily no. ' + b.dailyNumber, true);
+        if (b.dailyNumber) line('Record ID: ' + b.dailyNumber, true);
       }
   }
   const pending = data.rooms.filter((r) => !r.people).map((r) => r.number);

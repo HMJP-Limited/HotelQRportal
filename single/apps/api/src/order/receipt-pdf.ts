@@ -404,7 +404,7 @@ async function renderReceipt(
     fontSize = size,
     color = ink,
   ) => page.drawText(clean(text), { x, y: baseline, size: fontSize, font, color });
-  const daily = receipt.order.dailyNumber ? 'Daily no. ' + receipt.order.dailyNumber : '';
+  const daily = receipt.order.dailyNumber ? 'Record ID: ' + receipt.order.dailyNumber : '';
   const newPage = () => {
     if (page) ends.push(y);
     page = document.addPage([pageWidth, height]);
@@ -591,13 +591,16 @@ async function renderReceipt(
     const refSize = thermal ? (narrow ? 7.5 : 8) : smallSheet ? 9 : 11;
     const badgeSize = thermal ? 7.5 : smallSheet ? 8 : 10;
     const badgeWidth = measured(settlement.status, bold, badgeSize) + (thermal ? 12 : 18);
-    const refWidth = measured(clean(ref), bold, refSize);
+    // Measure one column so the order and Record ID share a left edge even on narrow rolls.
+    const references = [ref];
+    if (daily && ref !== receipt.order.number) references.push(receipt.order.number);
+    if (daily) references.push(daily);
+    const refLines = references.flatMap((value) => wrap(value, content, bold, refSize));
+    const refWidth = Math.max(0, ...refLines.map((line) => measured(line, bold, refSize)));
+    const refSpacing = Math.max(lineHeight, refSize * 1.3);
     const gap = thermal ? 9 : 14;
     const stacked = refWidth + badgeWidth + gap > content;
-    ensure(
-      ((stacked ? 5 : 4) + (daily ? 1 : 0) + Number(ref !== receipt.order.number)) * lineHeight +
-        20,
-    );
+    ensure((stacked ? 4 : 3) * lineHeight + refLines.length * refSpacing + 20);
     const side = (content - measured(title, bold, titleSize)) / 2 - 7;
     if (side > 8 && design !== 'minimal' && !compact) {
       const length = design === 'classic' ? Math.min(side, 24) : side;
@@ -620,19 +623,19 @@ async function renderReceipt(
     }
     aligned(title, 'center', true, titleSize);
     y -= thermal ? (compact ? 3 : 6) : 10;
-    if (stacked) {
-      aligned(ref, 'center', true, refSize);
-      y -= 5;
-    }
     const grouped = design !== 'ledger' && design !== 'signature';
-    const left = grouped ? margin + (content - refWidth - gap - badgeWidth) / 2 : margin;
+    const blockWidth = stacked ? refWidth : refWidth + gap + badgeWidth;
+    const left = grouped || stacked ? margin + (content - blockWidth) / 2 : margin;
+    for (const [i, line] of refLines.entries()) {
+      draw(line, left, y - i * refSpacing, bold, refSize);
+    }
+    if (stacked) y -= refLines.length * refSpacing + 5;
     const badgeX = stacked
       ? margin + (content - badgeWidth) / 2
       : grouped
         ? left + refWidth + gap
         : width - margin - badgeWidth;
     ensure(badgeSize + 12);
-    if (!stacked) draw(ref, left, y, bold, refSize);
     const solid = settlement.status === 'Paid' && design !== 'minimal';
     page!.drawRectangle({
       x: badgeX + 0.4,
@@ -652,11 +655,7 @@ async function renderReceipt(
       solid ? rgb(1, 1, 1) : ink,
     );
     y -= thermal ? (compact ? 16 : 20) : 25;
-    if (daily) {
-      if (ref !== receipt.order.number) aligned(receipt.order.number, 'center', true, refSize);
-      aligned(daily, 'center', true, refSize + 1);
-      y -= thermal ? 3 : 5;
-    }
+    if (!stacked) y -= (refLines.length - 1) * refSpacing;
     if (!grouped) {
       y += 6;
       line(design === 'ledger' ? 0.55 : 1, ink);

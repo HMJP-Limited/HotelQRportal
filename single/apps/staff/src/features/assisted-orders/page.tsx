@@ -421,7 +421,7 @@ export function OrderWorkspace({
   const [destination, setDestination] = useState(restored?.destination ?? '');
   const [editingService, setEditingService] = useState(false);
   const [checkoutId, setCheckoutId] = useState('');
-  const [method, setMethod] = useState<Method>('cash_on_delivery');
+  const [method, setMethod] = useState<Method>('manual_pos');
   const [guestName, setGuestName] = useState('');
   const [category, setCategory] = useState('');
   const perPage = inApp() ? 12 : 6;
@@ -808,7 +808,7 @@ export function OrderWorkspace({
     </>
   );
   const resetPayment = () => {
-    setMethod('cash_on_delivery');
+    setMethod('manual_pos');
     setGuestName('');
   };
   function chooseOutlet(id: string) {
@@ -1431,11 +1431,13 @@ export function OrderWorkspace({
           )}
           {receipt ? (
             <section className="assisted-panel pos-success" role="status">
-              <h2>
-                Order {receipt.number}
-                {receipt.paymentMethod === 'card' ? '' : ' placed'}
-              </h2>
-              {receipt.dailyNumber && <strong>Daily no. {receipt.dailyNumber}</strong>}
+              <div className="placed-order-ids">
+                <h2>
+                  Order {receipt.number}
+                  {receipt.paymentMethod === 'card' ? '' : ' placed'}
+                </h2>
+                {receipt.dailyNumber && <strong>Record ID: {receipt.dailyNumber}</strong>}
+              </div>
               <p>{placedAt}</p>
               <p>
                 {money(receipt.totalMinor, receipt.currency)}

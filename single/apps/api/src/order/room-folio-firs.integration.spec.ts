@@ -242,6 +242,51 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ]);
   });
 
+  it('adds the same product repeatedly on one unpaid order and on another order', async () => {
+    const item = {
+      outletMenuItemId,
+      quantity: 1,
+      selectedModifiers: [],
+      notes: null,
+      unitPriceMinor: 1_075_000,
+    };
+    const lineIds = new Set<string>();
+    for (const count of [2, 1]) {
+      const placed = await orders.assistedOrder(staff(), {
+        outletId,
+        destination: { kind: 'pickup' },
+        items: [item],
+        payment: { method: 'cash_on_delivery' },
+        requestId: randomUUID(),
+        expectedTotalMinor: item.unitPriceMinor,
+      });
+      const original = await prisma.order.findUniqueOrThrow({ where: { id: placed.id } });
+      const edit = {
+        revision: original.revision,
+        reason: 'Guest requested another serving',
+        additions: Array.from({ length: count }, () => ({ ...item })),
+        reductions: [],
+      };
+      const preview = await orders.changeUnpaid(staff(), outletId, original.id, edit);
+      expect(preview.totalMinor).toBe((count + 1) * item.unitPriceMinor);
+      const confirm = { ...edit, expectedTotalMinor: preview.totalMinor };
+      await orders.changeUnpaid(staff(), outletId, original.id, confirm);
+      await expect(orders.changeUnpaid(staff(), outletId, original.id, confirm)).rejects.toThrow();
+      const saved = await prisma.order.findUniqueOrThrow({
+        where: { id: original.id },
+        include: { items: true },
+      });
+      expect(saved.dailyNumber).toBe(original.dailyNumber);
+      expect(saved.items).toHaveLength(count + 1);
+      for (const line of saved.items) {
+        expect(line.outletMenuItemId).toBe(outletMenuItemId);
+        expect(line.id).not.toBe(outletMenuItemId);
+        lineIds.add(line.id);
+      }
+    }
+    expect(lineIds.size).toBe(5);
+  });
+
   it('binds SKU and barcode sales to separate lines and rejects stale assignments', async () => {
     const link = randomUUID(),
       sku = 'FOLIO-DINNER-' + marker;

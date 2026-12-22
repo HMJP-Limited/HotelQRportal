@@ -59,7 +59,7 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean) {
   add('From ' + t.origin);
   add(t.location);
   add(t.number);
-  if (t.dailyNumber) add('Daily no. ' + t.dailyNumber);
+  if (t.dailyNumber) add('Record ID: ' + t.dailyNumber);
   add(new Date(t.placedAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
   if (t.delta?.length) {
     add('CHANGES');
