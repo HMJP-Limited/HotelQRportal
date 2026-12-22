@@ -329,6 +329,8 @@ let app, page;
             badgeEnabled: true,
           });
         }
+        if (p.endsWith('/my-shifts'))
+          return ok({ today: '2026-12-21', zone: 'Africa/Lagos', outlets: [] });
         if (p.endsWith('/appearance')) return ok({ theme: 'heritage_desk' });
         if (p.endsWith('/outlets')) return ok([outlet]);
         if (p === ep + '/outlets/' + outletId) {

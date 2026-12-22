@@ -28,6 +28,7 @@ export const accessPages = [
   ['access/staff-mcp', 'Staff Operations MCP', Workflow],
   ['access/security', 'Account Security', ShieldCheck],
   ['access/staff', 'Staff Management', Users],
+  ['access/shifts', 'Shift Management', Clock3],
   ['access/departments', 'Departments', Building2],
   ['access/job-titles', 'Job Titles', BriefcaseBusiness],
   ['access/cards', 'Badge & PIN · ID Cards', BadgeCheck],

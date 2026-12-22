@@ -1,3 +1,4 @@
+import { useMyShifts, periodLabel } from './my-shifts.js';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
 import { createPortal } from 'react-dom';
@@ -99,9 +100,9 @@ export function SummaryReport({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [timed, enableTimes] = useState(false),
-    [from, setFrom] = useState(''),
-    [until, setUntil] = useState('');
+  const [choice, setChoice] = useState('auto'),
+    [customFrom, setFrom] = useState(''),
+    [customUntil, setUntil] = useState('');
   const [selected, choose] = useState(site ?? ''),
     [mode, scope] = useState(final ? 'archive' : 'mine'),
     [selection, selectPeriod] = useState<Selection>({ kind: 'day' }),
@@ -119,10 +120,32 @@ export function SummaryReport({
   });
   const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
   const dates = !['shift', 'archive'].includes(mode);
-  const { start, end, error } = bounds(selection, o?.today ?? '', 31);
+  const personal = mode === 'mine' || mode === 'mine_all';
+  const roster = useMyShifts(personal ? o?.propertyId : undefined, operator);
+  const siteSchedule = roster.data?.outlets.find((x) => x.id === o?.id);
+  const current = siteSchedule?.current;
+  const previous = siteSchedule?.previous;
+  const options = personal && selection.kind === 'day';
+  const selectedShift =
+    options && !roster.isError
+      ? choice === 'auto'
+        ? current
+        : choice === 'previous'
+          ? previous
+          : null
+      : null;
+  const from = selectedShift?.from ?? customFrom,
+    until = selectedShift?.to ?? customUntil;
+  const timed = !!selectedShift || choice === 'times';
+  const shown = selectedShift ? { kind: 'day' as const, anchor: selectedShift.day } : selection;
+  const { start, end, error } = bounds(shown, roster.data?.today ?? o?.today ?? '', 31);
   const shift = dates && selection.kind === 'day' && timed;
   const timeError = shift && (!from || !until || from === until);
-  const invalid = (dates && !!o && !!error) || timeError;
+  const invalid =
+    (options && choice === 'auto' && roster.isLoading) ||
+    (options && choice === 'previous' && !selectedShift) ||
+    (dates && !!o && !!error) ||
+    timeError;
   const title = shift
     ? 'Shift summary'
     : dates
@@ -251,7 +274,7 @@ export function SummaryReport({
                 )
                   scope('mine');
                 pick('');
-                enableTimes(false);
+                setChoice('auto');
                 selectPeriod({ kind: 'day' });
               }}
             >
@@ -268,6 +291,7 @@ export function SummaryReport({
               value={mode}
               onChange={(e) => {
                 scope(e.target.value);
+                setChoice('auto');
                 pick('');
               }}
             >
@@ -275,7 +299,7 @@ export function SummaryReport({
               {(opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1 && (
                 <option value="mine_all">All my outlets</option>
               )}
-              {o.shift && <option value="shift">My current shift</option>}
+              {o.shift && <option value="shift">My open till</option>}
               {o.finance && <option value="outlet">Whole outlet</option>}
               {o.hotel && <option value="hotel">Whole hotel</option>}
               {!!o.archive.length && <option value="archive">Final reports</option>}
@@ -284,11 +308,14 @@ export function SummaryReport({
           {dates && (
             <PeriodPicker
               label="Summary"
-              value={selection}
-              today={o.today}
+              value={shown}
+              today={roster.data?.today ?? o.today}
               limit={31}
               options={['day', 'week', 'month', 'range']}
-              change={selectPeriod}
+              change={(s) => {
+                selectPeriod(s);
+                setChoice('day');
+              }}
             />
           )}
           {dates && selection.kind === 'day' && (
@@ -296,14 +323,42 @@ export function SummaryReport({
               <label>
                 Shift period
                 <select
-                  value={timed ? 'times' : 'day'}
-                  onChange={(e) => enableTimes(e.target.value === 'times')}
+                  value={selectedShift ? choice : choice === 'times' ? 'times' : 'day'}
+                  onChange={(e) => {
+                    if (selectedShift) {
+                      selectPeriod(shown);
+                      setFrom(from);
+                      setUntil(until);
+                    }
+                    setChoice(e.target.value);
+                  }}
                 >
+                  {options && current && !roster.isError && (
+                    <option value="auto">My current shift</option>
+                  )}
+                  {options && previous && !roster.isError && (
+                    <option value="previous">Previous shift</option>
+                  )}
                   <option value="day">Full day</option>
                   <option value="times">Choose shift times</option>
                 </select>
               </label>
-              {shift && (
+              {selectedShift && (
+                <small>
+                  {periodLabel(selectedShift)} · {selectedShift.source}
+                  {mode === 'mine_all' ? ' · Same period across all my outlets' : ''}
+                </small>
+              )}
+              {options && roster.isError && (
+                <small>Schedule unavailable. Check the period before printing.</small>
+              )}
+              {options && !!siteSchedule?.ambiguous.length && (
+                <small>Review schedule dates in My shifts.</small>
+              )}
+              {options && !selectedShift && siteSchedule?.off.includes(start) && (
+                <small>Scheduled day off</small>
+              )}
+              {shift && !selectedShift && (
                 <>
                   <label>
                     Start time

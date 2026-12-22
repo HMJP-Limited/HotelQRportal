@@ -102,6 +102,7 @@ export const adminPages = {
   'access/groups': 'Staff Access Groups',
   'access/security': 'Account Security',
   'access/staff': 'Staff Management',
+  'access/shifts': 'Shift Management',
   'access/departments': 'Departments',
   'access/job-titles': 'Job Titles',
   'access/cards': 'Badge & PIN · ID Cards',
@@ -236,6 +237,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'access/groups': Users,
   'access/security': ShieldCheck,
   'access/staff': Users,
+  'access/shifts': CalendarClock,
   'access/departments': Building2,
   'access/job-titles': BriefcaseBusiness,
   'access/cards': BadgeCheck,
@@ -274,6 +276,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':
     'model context protocol integration tools specification roadmap operations approval',
+  'access/shifts':
+    'shift management rota staff roster times schedule templates outlets individual overrides',
   'access/departments': 'staff department directory profile invitation',
   'access/job-titles': 'staff employment job title position profile invitation',
   'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',

@@ -1,3 +1,4 @@
+import { ShiftPlanController } from './shift-plan.controller.js';
 import { PosOperationsController } from './pos-operations.controller.js';
 import { TransactionsController } from './transactions.controller.js';
 import { Module } from '@nestjs/common';
@@ -12,7 +13,12 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 @Module({
   imports: [PrismaModule, AuditModule, AuthModule, PaymentModule, PmsModule, LoyaltyModule],
-  controllers: [PosOperationsController, ManagerController, TransactionsController],
+  controllers: [
+    ShiftPlanController,
+    PosOperationsController,
+    ManagerController,
+    TransactionsController,
+  ],
   providers: [ManagerService],
   exports: [ManagerService],
 })

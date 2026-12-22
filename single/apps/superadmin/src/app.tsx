@@ -1,3 +1,4 @@
+import { ShiftManagement } from './administration/shift-management.js';
 import { passkeyLogin } from './administration/passkeys.js';
 import { PosOperations, StaffSignin } from './administration/pos-operations.js';
 import { TransactionSettings } from './administration/transaction-settings.js';
@@ -1032,6 +1033,9 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/shifts' && (
+              <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />
+            )}
             {section === 'access/staff' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}

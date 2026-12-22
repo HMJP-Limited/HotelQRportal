@@ -1,3 +1,4 @@
+import { MyShifts } from '../desktop/my-shifts.js';
 import { assistance } from '../lib/assistance.js';
 import { Preparation } from '../features/preparation.js';
 import { useSkuProperties } from '../lib/sku-properties.js';
@@ -656,6 +657,9 @@ function StaffWorkspace({
                       <small>{role}</small>
                     </div>
                   </div>
+                  {propertyId && !pos?.practice && (
+                    <MyShifts property={propertyId} user={user.id} />
+                  )}
                   {hotel && (
                     <details style={{ padding: '12px 18px', overflowWrap: 'anywhere' }}>
                       <summary style={{ cursor: 'pointer', fontWeight: 600 }}>

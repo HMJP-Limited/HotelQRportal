@@ -1,0 +1,186 @@
+.hq-roster {
+  width: 100%;
+  color: #183b32;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.hq-roster fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.hq-roster section,
+.hq-roster-status {
+  padding: clamp(14px, 2vw, 24px);
+  border: 1px solid #d6e3dc;
+  border-radius: 14px;
+  background: white;
+  margin: 14px 0;
+}
+.hq-roster-status,
+.hq-roster-line,
+.hq-roster nav,
+.hq-roster-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hq-roster-status {
+  background: #edf5ef;
+  gap: 15px;
+}
+.hq-roster-status b {
+  margin-left: auto;
+  background: #fff;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 12px;
+}
+.hq-roster small {
+  display: block;
+  font-size: 12px;
+  color: #496359;
+  overflow-wrap: anywhere;
+}
+.hq-roster-grid,
+.hq-roster-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 15px;
+  align-items: center;
+  margin: 10px 0 16px;
+}
+.hq-roster-people {
+  max-height: 186px;
+  overflow: auto;
+  padding: 10px;
+  gap: 5px;
+}
+.hq-roster label:not(.hq-roster-check) {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 225px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.hq-roster :is(input:not([type='checkbox']), select, button) {
+  box-sizing: border-box;
+  min-height: 42px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #c5d7cd;
+  color: inherit;
+  font: inherit;
+}
+.hq-roster input:not([type='checkbox']),
+.hq-roster select {
+  width: 100%;
+}
+.hq-roster input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #146144;
+}
+.hq-roster button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.hq-roster button:hover:not(:disabled) {
+  border-color: #196343;
+  box-shadow: 0 2px 5px #132b2114;
+}
+.hq-roster button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.hq-roster button:is([aria-pressed='true'], .strong) {
+  background: #155d45;
+  color: #fff;
+  border-color: #155d45;
+}
+.hq-roster h2 {
+  font-size: 18px;
+  margin: 0 auto 0 0;
+}
+.hq-roster h3 {
+  font-size: 14px;
+  margin: 14px 0 8px;
+}
+.hq-roster-template,
+.hq-roster-item {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) minmax(115px, 1fr) minmax(115px, 1fr) 140px auto;
+  align-items: end;
+  border-top: 1px solid #e3ede7;
+  padding: 14px 0;
+  gap: 12px;
+}
+.hq-roster-template small {
+  padding-bottom: 10px;
+}
+.hq-roster-item {
+  grid-template-columns: minmax(120px, 2fr) 1fr auto auto;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.hq-roster-line {
+  margin-bottom: 12px;
+  align-items: end;
+}
+.hq-roster-editor {
+  border-radius: 12px;
+  padding: 16px;
+  background: #f2f7f4;
+}
+.hq-roster-editor > small {
+  margin-block: 12px;
+}
+.hq-roster [role='alert'] {
+  color: #9e2d1a;
+  background: #fff3ef;
+  border-radius: 8px;
+  padding: 12px;
+}
+@media (max-width: 1080px) {
+  .hq-roster-template,
+  .hq-roster-item {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .hq-roster-template > :first-child,
+  .hq-roster-item > div {
+    grid-column: 1/-1;
+  }
+  .hq-roster-template button {
+    justify-self: end;
+  }
+}
+.hq-roster-preview {
+  display: grid;
+  grid-template-columns: minmax(95px, 24%) 1fr;
+  gap: 8px;
+  border-top: 1px solid #dae7de;
+  padding: 12px 0;
+}
+.hq-roster label.hq-roster-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-direction: row;
+  justify-content: start;
+}
+.hq-roster label.hq-roster-check input[type='checkbox'] {
+  margin: 0;
+  flex-shrink: 0;
+}
