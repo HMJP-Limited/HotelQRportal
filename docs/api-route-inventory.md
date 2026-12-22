@@ -415,6 +415,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/mobile/inbox/supervisor/:outletId` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/inbox/supervisor/:outletId` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
 | `GET` | `/api/v1/staff/mobile/inbox/incoming/:propertyId` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
+| `GET` | `/api/v1/staff/mobile/inbox/incoming/:propertyId/:orderId` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/inbox/incoming/:propertyId/:orderId/seen` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/inbox/:outletId` | [`single/apps/api/src/staff/mobile-inbox.controller.ts`](../single/apps/api/src/staff/mobile-inbox.controller.ts) |
 | `POST` | `/api/v1/staff/mobile/session` | [`single/apps/api/src/staff/mobile.controller.ts`](../single/apps/api/src/staff/mobile.controller.ts) |
