@@ -80,7 +80,7 @@ it('lists only properties with a matching barcode role or grant and excludes loc
   );
 });
 
-it('rejects price changes without property-wide product administration', async () => {
+it('rejects price and studio changes without property-wide product administration', async () => {
   const { BarcodeController } = await import('./barcodes.js');
   const controller = new BarcodeController(
     {} as never,
@@ -106,9 +106,20 @@ it('rejects price changes without property-wide product administration', async (
         { role, propertyId: 'hotel', outletId: role.endsWith('admin') ? 'outlet' : undefined },
       ],
     };
-    await expect(
-      controller.saveCatalogue(actor, 'hotel', { action: 'prices', products: [] }),
-    ).rejects.toMatchObject({ status: 403 });
+    for (const action of [
+      'prices',
+      'workspace',
+      'translation',
+      'history',
+      'modifier',
+      'balance',
+      'arrange',
+      'edit',
+    ]) {
+      await expect(
+        controller.saveCatalogue(actor, 'hotel', { action } as never),
+      ).rejects.toMatchObject({ status: 403 });
+    }
   }
 });
 
@@ -123,11 +134,21 @@ it('rejects gallery, metadata and visibility writes outside the signed-in hotel'
     {} as never,
   );
   const actor = { id: 'user', roles: [{ role: 'property_admin', propertyId: 'own' }] } as never;
-  for (const action of ['photo', 'gallery', 'edit', 'visibility']) {
+  for (const action of [
+    'photo',
+    'gallery',
+    'edit',
+    'visibility',
+    'arrange',
+    'history',
+    'modifier',
+    'translation',
+    'balance',
+  ]) {
     const input = { action, menuItemId: 'foreign', expectedRevision: 0 } as never;
     await expect(c.saveCatalogue(actor, 'other', input)).rejects.toMatchObject({ status: 403 });
     await expect(c.saveCatalogue(actor, 'own', input)).rejects.toMatchObject({ status: 403 });
   }
-  expect(findFirst).toHaveBeenCalledTimes(4);
+  expect(findFirst).toHaveBeenCalledTimes(9);
   expect(findFirst).toHaveBeenCalledWith({ where: { id: 'foreign', propertyId: 'own' } });
 });

@@ -632,6 +632,15 @@ public class SkuTest {
     waitForScreen();
     assertEquals(2, Main.rows(home.product(key), "photos").size());
     tapTile("Product photos");
+    text("Order, image fit & alt text").performClick();
+    waitForScreen();
+    ((Spinner) control("Image fit")).setSelection(1);
+    ((EditText) control("Alternative text")).setText("Soap cover");
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertEquals("contain", home.product(key).getString("imageFit"));
+    assertEquals("Soap cover", Main.rows(home.product(key), "photos").get(0).getString("alt"));
+    tapTile("Product photos");
     text("Make cover").performClick();
     confirmSheet("Set cover");
     assertNotEquals(cover, home.product(key).getString("image"));
@@ -751,7 +760,8 @@ public class SkuTest {
     assertSame(catalogue, home.visibleCatalogue);
     assertEquals(1, catalogue.group);
     assertTrue(control("List view").isSelected());
-    assertEquals(Main.val(drink, "sku"), ((EditText) control("Search by name")).getText().toString());
+    assertEquals(
+        Main.val(drink, "sku"), ((EditText) control("Search by name")).getText().toString());
     tapTile(name);
     text("Scan to link a barcode").performClick();
     waitForScreen();
@@ -803,5 +813,186 @@ public class SkuTest {
     shot("home-overview");
     home.scroll.scrollTo(0, home.scroll.getChildAt(0).getHeight());
     shot("recent");
+  }
+
+  @Test
+  public void studioRoundTrip() throws Exception {
+    JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
+    home = Robolectric.buildActivity(Main.class).setup().get();
+    home.api.root = "http://127.0.0.1:56279/api/v1/";
+    home.signedIn(
+        home.api.call(
+            "auth/login",
+            Main.obj(
+                "email",
+                u.getString("email"),
+                "password",
+                u.getString("password"),
+                "mfaCode",
+                u.getString("code"))),
+        false);
+    waitForScreen();
+    assertNotNull(home.model.optJSONObject("studio"));
+    String sku = "STUDIO-" + UUID.randomUUID().toString().substring(0, 10);
+    String key =
+        home.api
+            .save(
+                home.path(),
+                Main.obj(
+                    "action",
+                    "create",
+                    "product",
+                    Main.obj(
+                        "sku",
+                        sku,
+                        "baseNameI18n",
+                        Main.obj("en", "Sample soap"),
+                        "catalogueGroup",
+                        "other",
+                        "basePriceMinor",
+                        70000,
+                        "isActive",
+                        false)))
+            .getString("id");
+    Pricing form = new Pricing(home);
+    form.reload(() -> form.open(key, home::home));
+    waitForScreen();
+    tapTile("Product Studio");
+    shot("studio");
+    tapTile("SKU & review");
+    ((EditText) control("Internal SKU")).setText(sku + "-B");
+    text("Requires review").performClick();
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertTrue(home.product(key).optBoolean("reviewRequired"));
+    tapTile("Product Studio");
+    tapTile("Outlets & service");
+    JSONObject outlet = Main.rows(home.model, "outlets").get(0);
+    tapTile(Main.name(outlet));
+    if (!((CheckBox) text("Assigned to this outlet")).isChecked())
+      text("Assigned to this outlet").performClick();
+    text("Use separate outlet stock").performClick();
+    text("Featured product").performClick();
+    text("All day").performClick();
+    text("lunch").performClick();
+    shot("outlet");
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    JSONObject listing = Pricing.binding(home.product(key), Main.id(outlet));
+    assertEquals("outlet", listing.getString("stockMode"));
+    assertEquals("lunch", listing.getJSONArray("availabilityWindows").getString(0));
+    assertTrue(listing.getBoolean("featured"));
+    tapTile("Product Studio");
+    tapTile("Inventory");
+    ((EditText) control("Reason for movement")).setText("Opening balance");
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertTrue(home.product(key).getBoolean("tracked"));
+    tapTile("Product Studio");
+    tapTile("Dietary & allergens");
+    text("vegan").performClick();
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertEquals("vegan", home.product(key).getJSONArray("dietaryTags").getString(0));
+    tapTile("Product Studio");
+    tapTile("Modifiers");
+    text("Add modifier group").performClick();
+    waitForScreen();
+    ((EditText) control("Group name")).setText("Wrap");
+    ((EditText) control("Option name")).setText("Gift box");
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertEquals(1, Main.rows(home.product(key), "modifierGroups").size());
+    tapTile("Product Studio");
+    tapTile("Translations");
+    tapTile("French · fr");
+    ((EditText) control("Translated name")).setText("Savon");
+    text("Approve this version").performClick();
+    text("Review changes").performClick();
+    confirmSheet("Confirm changes");
+    assertEquals("Savon", Main.name(Main.rows(home.product(key), "translations").get(0)));
+    tapTile("Product Studio");
+    tapTile("Change history");
+    assertNotNull(text("Before & after"));
+    shot("history");
+    JSONObject payload =
+        Main.obj(
+            "action",
+            "edit",
+            "menuItemId",
+            key,
+            "expectedRevision",
+            home.product(key).getInt("revision"),
+            "changes",
+            Main.obj("reviewRequired", false));
+    Drafts drafts = new Drafts(home);
+    drafts.offer(payload);
+    confirmSheet("Keep draft");
+    assertEquals(1, drafts.all().length());
+    tapTile("edit · Sample soap");
+    text("Check server version").performClick();
+    waitForScreen();
+    text("Submit reviewed draft").performClick();
+    confirmSheet("Submit");
+    assertEquals(0, drafts.all().length());
+    assertFalse(home.product(key).getBoolean("reviewRequired"));
+    home.directory(false);
+    waitForScreen();
+    text("Filter & sort").performClick();
+    waitForScreen();
+    text("Apply filters").performClick();
+    waitForScreen();
+    text("More actions").performClick();
+    waitForScreen();
+    assertNotNull(text("Print or save PDF"));
+    text("Sample soap · " + sku + "-B").performClick();
+    text("Review bulk changes").performClick();
+    confirmSheet("Apply changes");
+    assertFalse(Pricing.binding(home.product(key), Main.id(outlet)).getBoolean("isAvailable"));
+    new Drafts(home).offer(payload);
+    confirmSheet("Keep draft");
+    tapTile("edit · Sample soap");
+    text("Check server version").performClick();
+    waitForScreen();
+    assertTrue(
+        labels.stream()
+            .anyMatch(t -> t.getText().toString().startsWith("The server version changed")));
+    text("Discard draft").performClick();
+    confirmSheet("Discard");
+    assertEquals(0, drafts.all().length());
+  }
+
+  @Test
+  public void photoCutoutAndDocuments() throws Exception {
+    home = Robolectric.buildActivity(Main.class).setup().get();
+    JSONObject item = Main.obj("id", "1", "name", "Sample drink", "sku", "BOTTLE");
+    home.settings = Main.obj("labels", true);
+    home.model = Main.obj("property", "Sample hotel");
+    Documents doc = new Documents(home, item);
+    for (String file : Arrays.asList("label", "details")) {
+      try (java.io.OutputStream out = new java.io.FileOutputStream("sku-" + file + ".pdf")) {
+        doc.render(
+            out,
+            file.equals("label") ? Main.obj("code", "1234567890128", "item_id", "1") : null,
+            true,
+            1,
+            new android.os.CancellationSignal(),
+            new android.print.PageRange[] {android.print.PageRange.ALL_PAGES});
+      }
+    }
+    try (java.io.InputStream model = new java.io.FileInputStream(System.getenv("SKU_MODEL"));
+        java.io.InputStream in = new java.io.FileInputStream(System.getenv("SKU_TEST_PHOTO"))) {
+      android.graphics.Bitmap source = android.graphics.BitmapFactory.decodeStream(in);
+      float[] alpha = PhotoStudio.predict(source, model);
+      android.graphics.Bitmap result =
+          PhotoStudio.compose(source, alpha, 8, 8, 10, 10, "transparent", false);
+      assertEquals(1200, result.getWidth());
+      assertEquals(0, result.getPixel(0, 0) >>> 24);
+      assertTrue((result.getPixel(600, 600) >>> 24) > 150);
+      try (java.io.OutputStream out = new java.io.FileOutputStream("cutout.png")) {
+        result.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+      }
+      assertTrue(PhotoCapture.compress(result).length() < 950000);
+    }
   }
 }

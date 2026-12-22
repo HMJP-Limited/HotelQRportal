@@ -28,8 +28,9 @@ export function HotelSkuDownload({ propertyId }: { propertyId: string }) {
           <strong>Version {app.version} · Android 11 or newer</strong>
           <p>
             Browse menus in grid or list view and scan barcodes. Administrators can also add and
-            edit products, manage photos and prices, and publish hidden products. Sync queued scans
-            before installing over your current version.
+            manage outlet listings, inventory, translations and modifiers in Product Studio. Preview
+            automatic photo cutouts on the phone before uploading. Sync queued scans before
+            installing over your current version.
           </p>
           <div className="sw-sku-actions">
             <a

@@ -1603,6 +1603,12 @@ public final class Main extends Activity {
 
   void queue() {
     page("Offline queue", this::home, Tab.QUEUE);
+    Drafts drafts = new Drafts(this);
+    drafts.list();
+    if (drafts.allowed() && drafts.all().length() > 0 && pending().length() == 0) {
+      note("No barcode scans pending.");
+      return;
+    }
     JSONArray a = pending();
     if (a.length() == 0) {
       LinearLayout empty = card(MINT);

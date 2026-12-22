@@ -18,6 +18,7 @@ final class Catalogue {
     "Ungrouped"
   };
   final Main app;
+  final CatalogueTools tools;
 
   private enum Filter {
     ALL,
@@ -38,6 +39,7 @@ final class Catalogue {
 
   Catalogue(Main app, boolean missing) {
     this.app = app;
+    tools = new CatalogueTools(this);
     filter = missing ? Filter.WITHOUT : Filter.ALL;
     grid = app.prefs.getBoolean("grid." + app.scope, true);
   }
@@ -93,6 +95,14 @@ final class Catalogue {
     hiddenFilter = app.button(controls, "Hidden", MINT, () -> toggle(Filter.HIDDEN));
     gridButton = app.actionIcon(controls, "grid", "Grid view", () -> layout(true));
     listButton = app.actionIcon(controls, "list", "List view", () -> layout(false));
+    LinearLayout toolsBar = app.row(app.body);
+    app.button(
+        toolsBar,
+        tools.active() ? "Filters applied" : "Filter & sort",
+        tools.active() ? INK : MINT,
+        tools::show);
+    if (app.access.optBoolean("admin") && app.model.has("studio"))
+      app.button(toolsBar, "More actions", MINT, tools::operations);
     count = app.note("");
     list = app.place(app.body, app.layout(1, 0), -2);
     search.addTextChangedListener(
@@ -154,6 +164,7 @@ final class Catalogue {
     list.removeAllViews();
     String q = query.trim().toLowerCase(Locale.ROOT);
     for (JSONObject p : app.products()) {
+      if (!tools.include(p)) continue;
       if (group != 0 && !groups[group].equals(val(p, "group"))) continue;
       if (filter == Filter.WITH && !barcodes.containsKey(id(p))) continue;
       if (filter == Filter.HIDDEN && p.optBoolean("active")) continue;
@@ -163,15 +174,20 @@ final class Catalogue {
               + " "
               + val(p, "sku")
               + " "
+              + val(p, "brand")
+              + " "
+              + val(p, "description")
+              + " "
               + val(p, "size")
               + " "
               + barcodes.getOrDefault(id(p), ""))
           .toLowerCase(Locale.ROOT)
           .contains(q)) matches.add(p);
     }
-    int total = matches.size();
-    page = Math.min(page, Math.max(0, (total - 1) / 24));
-    int start = page * 24, end = Math.min(total, start + 24);
+    tools.sort();
+    int total = matches.size(), limit = tools.limit();
+    page = Math.min(page, Math.max(0, (total - 1) / limit));
+    int start = page * limit, end = Math.min(total, start + limit);
     count.setText(
         total == 0
             ? "No matching products"
@@ -183,7 +199,8 @@ final class Catalogue {
       String state =
           !p.optBoolean("active") ? "Hidden" : barcodes.containsKey(id(p)) ? "Linked" : "Unlinked";
       Runnable open = () -> app.details(p, returnHere());
-      String price = Pricing.summary(p);
+      JSONObject selected = Pricing.binding(p, tools.outlet);
+      String price = selected == null ? Pricing.summary(p) : Pricing.display(selected);
       if (!grid) {
         app.itemTile(list, p, val(p, "sku") + "  ·  " + state + "\n" + price, open);
         continue;
@@ -208,7 +225,7 @@ final class Catalogue {
       app.click(card, open);
     }
     if (grid && line != null) while (line.getChildCount() < cols) app.place(line, new View(app), 1);
-    if (total > 24) {
+    if (total > limit) {
       LinearLayout nav = app.row(list);
       if (page > 0) app.button(nav, "Previous", MINT, () -> move(-1));
       if (end < total) app.button(nav, "Next", INK, () -> move(1));

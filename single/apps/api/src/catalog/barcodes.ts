@@ -1,3 +1,4 @@
+import { readPresets } from './sku-presets.js';
 import {
   BadRequestException,
   Body,
@@ -26,6 +27,13 @@ import {
 } from './catalog-inventory.js';
 import {
   CreateMenuItemSchema,
+  CreateModifierGroupSchema,
+  CreateMenuItemTranslationSchema,
+  ProductWorkspaceProductSchema,
+  ProductGalleryUpdateSchema,
+  StockAdjustmentSchema,
+  LanguageTagSchema,
+  DietaryTagSchema,
   ProductImageUploadSchema,
   UpdateMenuItemSchema,
   ProductWorkspaceUpdateSchema,
@@ -95,7 +103,7 @@ type Link = {
 async function policy(tx: Tx, p: string) {
   const [row] = await tx.$queryRaw<
     { settings: unknown; revision: number }[]
-  >`select settings - 'appAccess' as settings,revision from sku_options where property_id=${p}`;
+  >`select settings - 'appAccess' - 'photoPresets' - 'photoVersion' as settings,revision from sku_options where property_id=${p}`;
   return { settings: options.parse(row?.settings ?? {}), revision: row?.revision ?? 0 };
 }
 async function links(tx: Tx, p: string) {
@@ -144,9 +152,36 @@ const target = { menuItemId: uuid, expectedRevision: revision };
 const write = z.discriminatedUnion('action', [
   z
     .object({
+      action: z.literal('workspace'),
+      products: z.array(ProductWorkspaceProductSchema).min(1).max(100),
+    })
+    .strict(),
+  z.object({ action: z.literal('history'), ...target }).strict(),
+  z.object({ action: z.literal('balance'), ...target, entry: StockAdjustmentSchema }).strict(),
+  z
+    .object({
+      action: z.literal('arrange'),
+      ...target,
+      imageFit: ProductGalleryUpdateSchema.shape.imageFit,
+      photos: ProductGalleryUpdateSchema.shape.photos,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('translation'),
+      ...target,
+      entry: CreateMenuItemTranslationSchema,
+      version: revision,
+    })
+    .strict(),
+  z.object({ action: z.literal('modifier'), ...target, group: CreateModifierGroupSchema }).strict(),
+
+  z
+    .object({
       action: z.literal('photo'),
       ...target,
       data: ProductImageUploadSchema.shape.data,
+      sourceUrl: ProductImageUploadSchema.shape.sourceUrl,
       replaceUrl: z.string().min(1).max(4096).optional(),
     })
     .strict(),
@@ -163,6 +198,14 @@ const write = z.discriminatedUnion('action', [
       action: z.literal('edit'),
       ...target,
       changes: UpdateMenuItemSchema.pick({
+        sku: true,
+        reviewRequired: true,
+        reviewNote: true,
+        allergenTags: true,
+        dietaryTags: true,
+        stockTracked: true,
+        stockUnit: true,
+        imageSourceUrl: true,
         categoryId: true,
         brand: true,
         packageSize: true,
@@ -292,6 +335,7 @@ export class BarcodeController {
         select: {
           id: true,
           sku: true,
+          createdAt: true,
           categoryId: true,
           revision: true,
           basePriceMinor: true,
@@ -305,6 +349,24 @@ export class BarcodeController {
           packageSize: true,
           imageUrl: true,
           imageAlt: true,
+          imageSourceUrl: true,
+          imageFit: true,
+          allergenTags: true,
+          dietaryTags: true,
+          translations: access.admin
+            ? {
+                orderBy: { version: 'desc' },
+                select: {
+                  language: true,
+                  name: true,
+                  description: true,
+                  version: true,
+                  status: true,
+                  allergenDisclosure: true,
+                },
+              }
+            : false,
+          modifierGroups: access.admin ? { include: { options: true } } : false,
           galleryPhotos: true,
           brand: true,
           alcoholic: true,
@@ -328,6 +390,10 @@ export class BarcodeController {
               currency: true,
               isAvailable: true,
               stockMode: true,
+              kitchenStation: true,
+              availabilityWindows: true,
+              featured: true,
+              sortOrder: true,
             },
           },
         },
@@ -351,7 +417,7 @@ export class BarcodeController {
       }),
       this.db.property.findUniqueOrThrow({
         where: { id: p },
-        select: { name: true, baseCurrency: true },
+        select: { name: true, baseCurrency: true, allergensEnabled: true, allergenTags: true },
       }),
       this.db.menuCategory.findMany({
         where: { propertyId: p, isActive: true },
@@ -361,6 +427,16 @@ export class BarcodeController {
     ]);
     return {
       property: property.name,
+      ...(access.admin
+        ? {
+            studio: {
+              languages: LanguageTagSchema.options,
+              dietary: DietaryTagSchema.options,
+              allergens: property.allergensEnabled ? property.allergenTags : [],
+              photography: await readPresets(this.db, p),
+            },
+          }
+        : {}),
       currency: property.baseCurrency,
       categories: categories.map((c) => ({ id: c.id, name: (c.nameI18n as { en: string }).en })),
       access,
@@ -379,13 +455,19 @@ export class BarcodeController {
         ...(access.admin
           ? {
               revision: i.revision,
+              createdAt: i.createdAt,
               description: (i.baseDescI18n as { en?: string } | null)?.en ?? '',
               brand: i.brand,
               alcoholic: i.alcoholic,
               kitchenStation: i.kitchenStation,
               reviewRequired: i.reviewRequired,
               reviewNote: i.reviewNote,
-              photos: gallery(i).map(({ url, alt }) => ({ url, alt })),
+              photos: gallery(i),
+              imageFit: i.imageFit,
+              allergenTags: i.allergenTags,
+              dietaryTags: i.dietaryTags,
+              translations: i.translations,
+              modifierGroups: i.modifierGroups,
               basePriceMinor: i.basePriceMinor,
               costPriceMinor: i.costPriceMinor,
             }
@@ -406,6 +488,10 @@ export class BarcodeController {
           ...(access.admin
             ? {
                 revision: o.revision,
+                kitchenStation: o.kitchenStation,
+                availabilityWindows: o.availabilityWindows,
+                featured: o.featured,
+                sortOrder: o.sortOrder,
                 priceMode: o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
               }
             : {}),
@@ -457,17 +543,123 @@ export class BarcodeController {
         throw e;
       }
     }
+    if (input.action === 'workspace') {
+      const result = ProductWorkspaceUpdateSchema.safeParse({
+        propertyId: p,
+        products: input.products,
+      });
+      if (!result.success) throw new BadRequestException('Check duplicate entries and batch size.');
+      const products = await this.db.menuItem.findMany({
+        where: { propertyId: p, id: { in: input.products.map((o) => o.menuItemId) } },
+        select: { sku: true, sourceData: true },
+      });
+      if (products.length !== input.products.length || !products.every(skuProduct))
+        throw new ForbiddenException('Product unavailable.');
+      const { updatedProducts } = await this.workspace.update(result.data, actor);
+      return { updatedProducts };
+    }
     if (input.action !== 'prices') {
       const { menuItemId: id, expectedRevision } = input;
       const item = await this.db.menuItem.findFirst({ where: { id, propertyId: p } });
       if (!item || !skuProduct(item)) throw new ForbiddenException('Product unavailable.');
       if (item.revision !== expectedRevision)
         throw new ConflictException('Product changed. Reload the catalogue.');
+      if (input.action === 'history')
+        return {
+          events: await this.workspace.history(id, actor),
+          balances: await this.catalog.stock(id),
+        };
+      if (input.action === 'balance') return this.catalog.adjust(id, input.entry, actor.id);
+      if (input.action === 'arrange')
+        return this.catalog.updateGallery(
+          id,
+          { expectedRevision, photos: input.photos, imageFit: input.imageFit },
+          actor.id,
+        );
+      if (input.action === 'modifier' || input.action === 'translation') {
+        return this.db.$transaction(
+          async (tx) => {
+            const hotel = await tx.property.findUniqueOrThrow({
+              where: { id: p },
+              select: { allergenTags: true, allergensEnabled: true },
+            });
+            const updated = await tx.menuItem.updateMany({
+              where: { id, propertyId: p, revision: expectedRevision },
+              data: { revision: { increment: 1 } },
+            });
+            if (!updated.count)
+              throw new ConflictException('Product changed. Reload the catalogue.');
+            let summary;
+            if (input.action === 'modifier') {
+              const { options: choices, ...group } = input.group;
+              if (
+                choices.length > 100 ||
+                group.min > choices.length ||
+                (group.max ?? 0) > choices.length ||
+                (group.type === 'single' && (group.min > 1 || (group.max ?? 1) !== 1)) ||
+                choices.some(
+                  (v) =>
+                    Math.abs(v.priceDeltaMinor) > 2147483647 ||
+                    v.allergenTags.some(
+                      (t) => !hotel.allergensEnabled || !hotel.allergenTags.includes(t),
+                    ),
+                )
+              )
+                throw new BadRequestException(
+                  'Check the number of choices, prices and permitted allergens.',
+                );
+              const saved = await tx.modifierGroup.create({
+                data: { ...group, menuItemId: id, options: { create: choices } },
+              });
+              summary = { groupId: saved.id, choices: choices.length };
+            } else {
+              const entry = input.entry;
+              const latest = await tx.menuItemTranslation.findFirst({
+                where: { menuItemId: id, language: entry.language },
+                orderBy: { version: 'desc' },
+              });
+              if ((latest?.version ?? 0) !== input.version)
+                throw new ConflictException('A newer translation exists. Reload the catalogue.');
+              if (!hotel.allergensEnabled && entry.allergenDisclosure)
+                throw new BadRequestException('Allergens are disabled.');
+              const approved = entry.status === 'approved';
+              await tx.menuItemTranslation.create({
+                data: {
+                  ...entry,
+                  menuItemId: id,
+                  version: input.version + 1,
+                  reviewedBy: approved ? actor.id : undefined,
+                  reviewedAt: approved ? new Date() : undefined,
+                },
+              });
+              summary = {
+                version: input.version + 1,
+                language: entry.language,
+                status: entry.status,
+              };
+            }
+            await tx.auditLog.create({
+              data: {
+                propertyId: p,
+                actorId: actor.id,
+                actorType: 'staff',
+                targetType: 'menu_item',
+                targetId: id,
+                action: 'catalog.' + input.action + '.created',
+                before: { revision: expectedRevision },
+                after: { ...summary, revision: expectedRevision + 1 },
+              },
+            });
+            return { id };
+          },
+          { isolationLevel: 'Serializable' },
+        );
+      }
       if (input.action === 'photo') {
         const { data, replaceUrl } = input;
         return this.catalog.uploadImage(
           id,
-          { expectedRevision, data, replaceUrl, append: !replaceUrl },
+          { expectedRevision, data, replaceUrl, append: !replaceUrl, sourceUrl: input.sourceUrl },
           actor.id,
         );
       }
@@ -501,6 +693,54 @@ export class BarcodeController {
               }))
             )
               throw new BadRequestException('Select an active category at this hotel.');
+            if (fields.sku && fields.sku !== item.sku) {
+              const sku = fields.sku.toUpperCase(),
+                key = retailCode(sku);
+              if (
+                sku.startsWith('PERF-') ||
+                productCatalogueGroup({ ...item, sku: fields.sku }) !== productCatalogueGroup(item)
+              )
+                throw new BadRequestException('Choose a SKU that preserves menu membership.');
+              const products = await tx.menuItem.findMany({
+                where: { propertyId: p, id: { not: id } },
+                select: { sku: true },
+              });
+              if (
+                products.some(
+                  (o) => o.sku.toUpperCase() === sku || (key && retailCode(o.sku) === key),
+                ) ||
+                (await links(tx, p)).some(
+                  (o) => o.code.toUpperCase() === sku || (key && o.normalized === key),
+                )
+              )
+                throw new ConflictException('This SKU or barcode is in use.');
+            }
+            if (fields.reviewRequired && item.isActive)
+              throw new BadRequestException('Hide the product before flagging it for review.');
+            if (fields.allergenTags) {
+              const h = await tx.property.findUniqueOrThrow({
+                where: { id: p },
+                select: { allergensEnabled: true, allergenTags: true },
+              });
+              if (
+                !h.allergensEnabled ||
+                fields.allergenTags.some((t) => !h.allergenTags.includes(t))
+              )
+                throw new BadRequestException('Check permitted allergens.');
+            }
+            if (
+              fields.stockTracked === false &&
+              (await tx.stockReservation.count({
+                where: { propertyId: p, status: 'reserved', balance: { menuItemId: id } },
+              }))
+            )
+              throw new ConflictException('Resolve open reservations before disabling tracking.');
+            if (fields.stockTracked === true)
+              await tx.stockBalance.upsert({
+                where: { menuItemId_locationKey: { menuItemId: id, locationKey: 'shared' } },
+                create: { propertyId: p, menuItemId: id },
+                update: {},
+              });
             Object.assign(data, fields);
             if (name !== undefined)
               data.baseNameI18n = { ...(item.baseNameI18n as Prisma.JsonObject), en: name };

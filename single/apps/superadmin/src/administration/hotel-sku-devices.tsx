@@ -10,11 +10,23 @@ const policies = {
 };
 type Mode = keyof typeof policies;
 type Status = 'pending' | 'approved' | 'blocked';
+const groups = { red: 'Drinks & Wine', blue: 'Food & Meals', other: 'Personal Care' };
+type Preset = {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  background: string;
+  shadow: boolean;
+};
+type Photography = { version: number; values: Record<keyof typeof groups, Preset> };
 type Change =
+  | ({ action: 'photography' } & Photography)
   | { action: 'access'; previous: Mode; mode: Mode }
   | { action: 'approve' | 'block'; previous: Status; device: string }
   | { action: 'signout'; device: string; session: string };
 interface Management {
+  photography?: Photography;
   mode: Mode;
   property: { name: string; approvedMobileOnly: boolean };
   devices: {
@@ -29,11 +41,17 @@ interface Management {
     id: string;
     createdAt: string;
     targetId: string;
-    action: 'hotel_sku.approve' | 'hotel_sku.block' | 'hotel_sku.signout' | 'hotel_sku.access';
+    action:
+      | 'hotel_sku.approve'
+      | 'hotel_sku.block'
+      | 'hotel_sku.signout'
+      | 'hotel_sku.access'
+      | 'hotel_sku.photography';
     after: { operator: string; mode: Mode | null };
   }[];
 }
 const events = {
+  'hotel_sku.photography': 'Updated camera presets for',
   'hotel_sku.approve': 'Approved device',
   'hotel_sku.block': 'Blocked device',
   'hotel_sku.signout': 'Ended session on',
@@ -60,6 +78,91 @@ export function HotelSkuDevices({ propertyId }: { propertyId: string }) {
   const locked = change.isPending || query.isError;
   return (
     <>
+      {data?.photography && (
+        <details className="sw-box sw-sku-setup">
+          <summary>Camera presets · Hotel SKU 1.4+</summary>
+          <p>
+            Set minimum margins as percentages of the square photo. The app keeps the original
+            proportions. Changes apply after the phone refreshes its catalogue.
+          </p>
+          <form
+            key={propertyId + ':' + data.photography.version}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!data.photography) return;
+              const fields = new FormData(event.currentTarget);
+              const values = { ...data.photography.values };
+              for (const key of Object.keys(groups) as (keyof typeof groups)[]) {
+                const read = (name: string) => String(fields.get(key + '-' + name));
+                values[key] = {
+                  top: Number(read('top')),
+                  bottom: Number(read('bottom')),
+                  left: Number(read('left')),
+                  right: Number(read('right')),
+                  background: read('background'),
+                  shadow: read('shadow') === 'on',
+                };
+              }
+              confirmChange(
+                { action: 'photography', version: data.photography.version, values },
+                'Update camera presets for ' + data.property.name + '?',
+              );
+            }}
+          >
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,245px),1fr))',
+                gap: 16,
+              }}
+            >
+              {(Object.keys(groups) as (keyof typeof groups)[]).map((key) => {
+                const preset = data.photography!.values[key];
+                return (
+                  <fieldset key={key} style={{ minWidth: 0, padding: 16, borderRadius: 12 }}>
+                    <legend>{groups[key]}</legend>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      {(['top', 'bottom', 'left', 'right'] as const).map((side) => (
+                        <label key={side} style={{ textTransform: 'capitalize' }}>
+                          {side} %
+                          <input
+                            style={{ width: '100%' }}
+                            type="number"
+                            name={key + '-' + side}
+                            required
+                            min={0}
+                            max={35}
+                            defaultValue={preset[side]}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <label>
+                      Background
+                      <select name={key + '-background'} defaultValue={preset.background}>
+                        <option value="transparent">Transparent</option>
+                        <option value="white">White</option>
+                        <option value="warm">Warm neutral</option>
+                      </select>
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name={key + '-shadow'}
+                        defaultChecked={preset.shadow}
+                      />{' '}
+                      Soft shadow
+                    </label>
+                  </fieldset>
+                );
+              })}
+            </div>
+            <button type="submit" disabled={locked}>
+              Save camera presets
+            </button>
+          </form>
+        </details>
+      )}
       <div className="sw-box sw-sku-access">
         <div className="sw-line">
           <h2>App access{data && ' · ' + data.property.name}</h2>

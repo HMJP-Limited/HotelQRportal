@@ -150,9 +150,7 @@ final class Pricing {
           app.primary("Refresh catalogue", refresh);
           refresh.run();
         },
-        () ->
-            app.toast(
-                "Connection lost. Reload the catalogue to check whether the changes were saved."));
+        () -> new Drafts(app).offer(payload));
   }
 
   void open(String id, Runnable previous) {

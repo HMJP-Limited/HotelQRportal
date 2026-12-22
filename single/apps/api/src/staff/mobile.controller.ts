@@ -1,3 +1,4 @@
+import { presets, readPresets } from '../catalog/sku-presets.js';
 import { readSkuAccess, skuPlatform, skuAccess } from '../auth/hotel-sku-access.js';
 import { board, change, changeStation } from './station.js';
 import { dateWindow, localToday } from '../reports/report-calendar.js';
@@ -444,6 +445,13 @@ export class MobileController {
 }
 
 const skuChange = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('photography'),
+      version: z.number().int().nonnegative(),
+      values: presets,
+    })
+    .strict(),
   z.object({ action: z.literal('access'), mode: skuAccess, previous: skuAccess }).strict(),
   z
     .object({
@@ -513,6 +521,7 @@ export class MobileAdminController {
       versions.map((v) => [v.mobileDeviceId, v.mobileVersion?.replace(/^sku-/, '')]),
     );
     return {
+      photography: await readPresets(this.db, propertyId),
       mode,
       property,
       history,
@@ -540,7 +549,12 @@ export class MobileAdminController {
       const deviceScope = { propertyId, platform: skuPlatform };
       let target = propertyId;
       let affected: string[] = [];
-      if (change.action === 'access') {
+      if (change.action === 'photography') {
+        await tx.$executeRaw`INSERT INTO sku_options(property_id) VALUES (${propertyId}) ON CONFLICT DO NOTHING`;
+        const result =
+          await tx.$executeRaw`UPDATE sku_options SET settings=settings || ${JSON.stringify({ photoPresets: change.values, photoVersion: change.version + 1 })}::jsonb WHERE property_id=${propertyId} AND coalesce((settings->>'photoVersion')::int,0)=${change.version}`;
+        if (!result) throw new ConflictException('Photo settings changed. Refresh before saving.');
+      } else if (change.action === 'access') {
         await tx.$executeRaw`INSERT INTO sku_options(property_id) VALUES (${propertyId}) ON CONFLICT DO NOTHING`;
         const changed =
           await tx.$executeRaw`UPDATE sku_options SET settings=jsonb_set(settings,'{appAccess}',to_jsonb(${change.mode}::text))
@@ -597,10 +611,17 @@ export class MobileAdminController {
           actorId: actor.id,
           actorType: 'staff',
           propertyId,
-          targetType: change.action === 'access' ? 'property' : 'mobile_device',
+          targetType:
+            change.action === 'access' || change.action === 'photography'
+              ? 'property'
+              : 'mobile_device',
           targetId: target,
           action: 'hotel_sku.' + change.action,
-          after: { operator: actor.name, mode: change.action === 'access' ? change.mode : null },
+          after: {
+            operator: actor.name,
+            ...(change.action === 'photography' ? { values: change.values } : {}),
+            mode: change.action === 'access' ? change.mode : null,
+          },
         },
       });
       return ids;

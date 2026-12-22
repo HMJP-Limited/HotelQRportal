@@ -33,6 +33,15 @@ final class ProductEditor {
 
   void actions() {
     app.section("Product management");
+    if (app.model.has("studio"))
+      app.tile(
+          app.body,
+          "box",
+          "Product Studio",
+          "Outlets, inventory, extras, languages, history and printing",
+          INK,
+          MINT,
+          new Studio(this)::show);
     app.tile(
         app.body,
         "edit",
@@ -248,6 +257,8 @@ final class ProductEditor {
       app.primary("Take photo", () -> app.capture.choose(this, null, true));
       app.secondary("Choose from gallery", () -> app.capture.choose(this, null, false));
     } else app.note("Replace or remove a photo to add another.");
+    if (app.model.has("studio") && !photos.isEmpty())
+      app.secondary("Order, image fit & alt text", new Studio(this)::gallery);
     for (int i = 0; i < photos.size(); i++) {
       JSONObject photo = photos.get(i);
       String url = val(photo, "url");

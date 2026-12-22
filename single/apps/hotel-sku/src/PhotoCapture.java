@@ -209,6 +209,10 @@ final class PhotoCapture {
                   Math.max(1, (int) Math.round(w * scale)),
                   Math.max(1, (int) Math.round(h * scale)));
             });
+    return compress(bitmap);
+  }
+
+  static String compress(Bitmap bitmap) throws IOException {
     try {
       // Leave room for the server's independent quality-88 encode and slow mobile links.
       for (int longest : new int[] {1200, 960, 768, 600}) {
@@ -249,11 +253,16 @@ final class PhotoCapture {
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setContentDescription("Selected product photo");
     image.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
+    if (app.model.has("studio"))
+      app.secondary("Remove background & frame", () -> PhotoStudio.setup(target, url, data));
+    EditText credit = target.form.field("Source URL · optional", "https://", "", 1, 2000);
     app.primary(
         "Save photo",
         () -> {
           JSONObject payload = target.request("photo");
           Pricing.put(payload, "data", data);
+          if (!Pricing.value(credit).isEmpty())
+            Pricing.put(payload, "sourceUrl", Pricing.value(credit));
           if (url != null) Pricing.put(payload, "replaceUrl", url);
           target.save(payload, "Photo saved");
         });
