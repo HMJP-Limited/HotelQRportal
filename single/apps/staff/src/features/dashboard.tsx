@@ -1,3 +1,4 @@
+import { PaymentFilter } from './payment-filter.js';
 import { PrintCentre } from './assisted-orders/print-centre.js';
 import { MyOrders } from '../desktop/my-orders.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
@@ -50,6 +51,7 @@ interface LiveOrder {
   number: string;
   outletId: string;
   status: string;
+  paymentMethod: string;
   ageSeconds: number;
   placedAt?: string;
   placementNote?: string | null;
@@ -137,6 +139,7 @@ export function DashboardPage() {
     queryFn: () => api<Property[]>('/api/v1/admin/properties'),
   });
   const [selection, setSelection] = useState('');
+  const [method, setMethod] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
   const [search, setSearch] = useState('');
   const [outletFilter, setOutletFilter] = useState('all');
@@ -188,6 +191,7 @@ export function DashboardPage() {
   const query = search.trim().toLocaleLowerCase();
   const matching = scopedOrders.filter(
     (o) =>
+      (!method || o.paymentMethod === method) &&
       (filter === 'All' ||
         (filter === 'Ready'
           ? o.status === 'ready'
@@ -389,6 +393,7 @@ export function DashboardPage() {
                   setSelection(event.target.value);
                   changeFilter('All');
                   setSearch('');
+                  setMethod('');
                   setOutletFilter('all');
                   setSelectedOrder(null);
                 }}
@@ -601,6 +606,13 @@ export function DashboardPage() {
                     }}
                   />
                 </label>
+                <PaymentFilter
+                  value={method}
+                  change={(value) => {
+                    setMethod(value);
+                    setLimit(12);
+                  }}
+                />
                 <select
                   aria-label="Filter by outlet"
                   value={scopedOutlet}
@@ -642,13 +654,14 @@ export function DashboardPage() {
                     <option value="newest">Newest first</option>
                   </select>
                 </label>
-                {(filter !== 'All' || search || scopedOutlet !== 'all') && (
+                {(filter !== 'All' || method || search || scopedOutlet !== 'all') && (
                   <button
                     className="staff-secondary"
                     type="button"
                     onClick={() => {
                       changeFilter('All');
                       setSearch('');
+                      setMethod('');
                       setOutletFilter('all');
                     }}
                   >

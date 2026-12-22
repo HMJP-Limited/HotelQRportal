@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
 import { ForbiddenException } from '@nestjs/common';
 import type { PrismaClient, Prisma } from '@prisma/client';
-import { OrderStatusSchema } from '@hotelqr/contracts';
+import { OrderStatusSchema, PaymentMethodSchema } from '@hotelqr/contracts';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
@@ -18,6 +18,7 @@ export const historyQuery = z
     q: z.string().trim().max(80).optional(),
     outletId: z.string().uuid().optional(),
     status: OrderStatusSchema.optional(),
+    paymentMethod: PaymentMethodSchema.or(z.literal('owner_internal')).optional(),
     page: z.coerce.number().int().min(1).max(10000000).default(1),
   })
   .strict();
@@ -67,6 +68,7 @@ export async function personalOrders(
     ...myOrdersWhere(actor, propertyId, scope),
     outletId: query.outletId,
     status: query.status,
+    paymentMethod: query.paymentMethod,
     ...(period && { placedAt: { gte: period.start, lt: period.end } }),
     ...(q && {
       OR: [

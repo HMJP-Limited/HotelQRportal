@@ -299,3 +299,9 @@ html[data-pos] .pos-history header input[type='date'] {
     font-size: 11px;
   }
 }
+.pos-history .history-filters {
+  flex-wrap: wrap;
+}
+.pos-history .history-filters :is(input, select) {
+  min-width: min(100%, 142px);
+}

@@ -1,3 +1,4 @@
+import { PaymentFilter } from '../payment-filter.js';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -34,6 +35,7 @@ async function cashBalances(base: string, signal: AbortSignal) {
 }
 
 export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: string }) {
+  const [method, setMethod] = useState('');
   const [term, setTerm] = useState('');
   const navigate = useNavigate();
   const path = (o: Site) => '/api/v1/staff/outlets/' + o.id;
@@ -62,6 +64,7 @@ export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: str
       const cashOnly = c.isError ? [] : (c.data?.rows ?? []).filter((row) => !listed.has(row.id));
       return [...manualRows, ...cashOnly].map((o) => ({ ...o, site }));
     })
+    .filter((o) => !method || o.method === method)
     .filter((o) =>
       [o.site.name, o.number, o.destination, checkoutLabels[o.method]]
         .join(' ')
@@ -74,6 +77,12 @@ export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: str
     <div className="outlet-balances">
       <section className="assisted-panel">
         <h2>Outstanding payments · {rows.length}</h2>
+        <PaymentFilter
+          outstanding
+          label="Outstanding payment method"
+          value={method}
+          change={setMethod}
+        />
         <input
           type="search"
           aria-label="Search all outlets"

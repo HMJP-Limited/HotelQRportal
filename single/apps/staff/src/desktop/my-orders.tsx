@@ -1,4 +1,5 @@
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
+import { PaymentFilter, paymentLabels } from '../features/payment-filter.js';
 import { PeriodPicker, bounds, type Selection } from './report-period.js';
 import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
@@ -84,6 +85,7 @@ export function MyOrders({
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [outlet, setOutlet] = useState('');
+  const [method, setMethod] = useState('');
   const [status, setStatus] = useState('');
   const [catalog, setCatalog] = useState<Results['outlets']>([]);
   useEffect(() => {
@@ -106,6 +108,7 @@ export function MyOrders({
   if (['week', 'month', 'range'].includes(dates.kind)) params.set('through', range.end);
   if (query) params.set('q', query);
   if (outlet) params.set('outletId', outlet);
+  if (method) params.set('paymentMethod', method);
   if (status) params.set('status', status);
   const key = params.toString();
   const result = useQuery({
@@ -236,6 +239,13 @@ export function MyOrders({
             </option>
           ))}
         </select>
+        <PaymentFilter
+          value={method}
+          change={(value) => {
+            setMethod(value);
+            reset();
+          }}
+        />
       </div>
       {invalid ? null : result.isError ? (
         <div className="history-empty" role="alert">
@@ -252,7 +262,7 @@ export function MyOrders({
         <div className="history-empty" role="status">
           <ReceiptText size={38} />
           <b>
-            {day === 'today' && !query && !status && !outlet
+            {day === 'today' && !query && !status && !method && !outlet
               ? 'You have not placed any orders today.'
               : 'No matching orders'}
           </b>
@@ -263,6 +273,7 @@ export function MyOrders({
               setQuery('');
               setOutlet('');
               setStatus('');
+              setMethod('');
               reset();
             }}
           >
@@ -279,7 +290,10 @@ export function MyOrders({
                     <b>
                       {place(o)} · {outletName(o)}
                     </b>
-                    <small>#{o.number}</small>
+                    <small>
+                      #{o.number} ·{' '}
+                      {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
+                    </small>
                     <small>{format.format(new Date(o.placedAt))}</small>
                   </span>
                   <span>

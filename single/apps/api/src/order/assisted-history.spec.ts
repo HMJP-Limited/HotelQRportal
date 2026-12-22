@@ -28,6 +28,7 @@ describe('Personal order statistics', () => {
     ).toThrow();
     expect(() => historyQuery.parse({ actorId: 'someone-else' })).toThrow();
     expect(() => statsQuery.parse({ userId: 'someone-else' })).toThrow();
+    expect(() => historyQuery.parse({ paymentMethod: 'arbitrary' })).toThrow();
     expect(historyQuery.parse({})).toEqual({ day: 'today', page: 1 });
   });
 });
@@ -55,12 +56,13 @@ it('keeps order history within the chosen hotel dates and operator scope', async
       db,
       user,
       'p',
-      historyQuery.parse({ day, through }),
+      historyQuery.parse({ day, through, paymentMethod: 'manual_transfer' }),
       new Date('2026-01-01T23:30:00Z'),
     );
   await run('2025-12-28', '2026-01-02');
   expect(filter).toMatchObject({
     propertyId: 'p',
+    paymentMethod: 'manual_transfer',
     events: { some: { actorId: 'operator', revision: 1 } },
     placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') },
   });

@@ -1,3 +1,4 @@
+import { PaymentFilter } from '../payment-filter.js';
 import { currentUser } from '../../lib/auth.js';
 import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
@@ -100,7 +101,7 @@ export function ManualPayments({
   }, [count, bill, message, confirmed]);
   const current = Math.min(page, Math.max(0, Math.ceil(count / pageSize) - 1));
   const first = current * pageSize;
-  const visible = pos ? filtered?.slice(first, first + pageSize) : bills.data;
+  const visible = pos ? filtered?.slice(first, first + pageSize) : filtered;
   const money = (b: Bill) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency: b.currency }).format(
       b.dueMinor / 100,
@@ -258,20 +259,15 @@ export function ManualPayments({
                 }}
               />
             </label>
-            {pos && (
-              <select
-                aria-label="Payment type"
-                value={method}
-                onChange={(e) => {
-                  choose(e.target.value);
-                  setPage(0);
-                }}
-              >
-                <option value="">All methods</option>
-                <option value="manual_pos">Terminal</option>
-                <option value="manual_transfer">Transfer</option>
-              </select>
-            )}
+            <PaymentFilter
+              outstanding
+              label="Payment type"
+              value={method}
+              change={(value) => {
+                choose(value);
+                setPage(0);
+              }}
+            />
           </div>
           {bills.isError ? (
             <p role="alert">
