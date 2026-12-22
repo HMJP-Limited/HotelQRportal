@@ -1020,13 +1020,15 @@ function BadgeLoginForm({
         stream = media;
         video.srcObject = media;
         await video.play();
-        const detector = new Detector({ formats: ['qr_code'] });
+        const detector = new Detector({ formats: ['qr_code', 'code_128'] });
         timer = window.setInterval(() => {
           void detector
             .detect(video)
             .then((codes) => {
-              const value = codes.find((code) =>
-                code.rawValue?.startsWith('hqr_badge_v1_'),
+              const value = codes.find(
+                (code) =>
+                  code.rawValue?.startsWith('hqr_badge_v1_') ||
+                  /^[0-9]{24}$/.test(code.rawValue ?? ''),
               )?.rawValue;
               if (!value) return;
               setCredential(value);
@@ -1105,12 +1107,18 @@ function BadgeLoginForm({
           onChange={(event) => setCredential(event.currentTarget.value.trim())}
           type="password"
           disabled={busy}
-          autoFocus={deskMode || hubMode}
+          autoFocus
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && credential) {
+              event.preventDefault();
+              event.currentTarget.form?.querySelector<HTMLInputElement>('input[name=pin]')?.focus();
+            }
+          }}
           aria-describedby={
             deskMode ? 'shift-badge-help' : terminalMode ? 'scan-badge-help' : undefined
           }
           autoComplete="off"
-          placeholder="Scan or enter badge code"
+          placeholder="Scan badge QR or barcode"
           required
         />
       </label>

@@ -110,7 +110,7 @@ export const BadgeLoginSchema = z.object({
   credential: z
     .string()
     .regex(
-      /^hqr_badge_v1_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/i,
+      /^(?:[0-9]{24}|hqr_badge_v1_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[A-Za-z0-9_-]{43})$/i,
     ),
   pin: z.string().regex(/^\d{6}$/),
   mfaCode: MfaVerificationCodeSchema.optional(),

@@ -22,11 +22,12 @@ export class StaffInvitationMail {
     name: string,
     url: string,
     expiresAt: Date,
-    event: 'staff.invitation' | 'staff.password_reset' = 'staff.invitation',
+    event: 'staff.invitation' | 'staff.password_reset' | 'staff.badge_pin' = 'staff.invitation',
     invitationId?: string,
   ): Promise<CredentialDelivery> {
     const reset = event === 'staff.password_reset';
-    const kind = reset ? 'password reset' : 'invitation';
+    const pin = event === 'staff.badge_pin';
+    const kind = pin ? 'badge PIN setup' : reset ? 'password reset' : 'invitation';
     let deliveryId: string | undefined;
     let providerId: string | undefined;
     let attempted = false;
@@ -53,31 +54,48 @@ export class StaffInvitationMail {
         reason = 'Enable and verify the property email channel before sending staff emails.';
       } else {
         const hotel = channel.property.name.replace(/[\r\n]+/g, ' ');
-        const text = reset
+        const text = pin
           ? [
               'Hello ' + name + ',',
-              'A password reset was requested for your staff account at ' + hotel + '.',
-              'Use this one-time link to choose a new password.',
-              url,
-              'The link expires on ' +
-                expiresAt.toUTCString() +
-                '. Earlier reset links no longer work.',
-              'Do not forward this link. If you did not expect this reset, contact your hotel administrator.',
-            ].join('\n\n')
-          : [
-              'Hello ' + name + ',',
-              'You have been invited to join the staff portal for ' +
+              'Your administrator at ' +
                 hotel +
-                '. Use this one-time link to set your password:',
+                ' has requested a new six-digit PIN for your staff ID. Badge sign-in is paused until you set it.',
+              'Choose your PIN using this one-time link. Only your latest link works.',
               url,
-              'This invitation expires on ' + expiresAt.toUTCString() + '.',
-              'If you were not expecting this invitation, contact the hotel directly.',
-            ].join('\n\n');
+              'This link expires on ' +
+                expiresAt.toUTCString() +
+                '. Your password and POS profile PIN stay the same.',
+              'Never share your PIN or this email. If you did not expect this request, contact your hotel administrator.',
+            ].join('\n\n')
+          : reset
+            ? [
+                'Hello ' + name + ',',
+                'A password reset was requested for your staff account at ' + hotel + '.',
+                'Use this one-time link to choose a new password.',
+                url,
+                'The link expires on ' +
+                  expiresAt.toUTCString() +
+                  '. Earlier reset links no longer work.',
+                'Do not forward this link. If you did not expect this reset, contact your hotel administrator.',
+              ].join('\n\n')
+            : [
+                'Hello ' + name + ',',
+                'You have been invited to join the staff portal for ' +
+                  hotel +
+                  '. Use this one-time link to finish setting up your staff account:',
+                url,
+                'This invitation expires on ' + expiresAt.toUTCString() + '.',
+                'If you were not expecting this invitation, contact the hotel directly.',
+              ].join('\n\n');
         attempted = true;
         providerId = await this.mail.send(
           channel,
           to,
-          reset ? 'Reset your staff password for ' + hotel : 'Your staff invitation to ' + hotel,
+          pin
+            ? 'Set your staff badge PIN for ' + hotel
+            : reset
+              ? 'Reset your staff password for ' + hotel
+              : 'Your staff invitation to ' + hotel,
           text,
           '<hotelqr-notification-' + row.id + '@' + channel.fromEmail.split('@')[1] + '>',
         );

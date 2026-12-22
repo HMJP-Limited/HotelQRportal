@@ -1,3 +1,12 @@
+import { MfaService } from './mfa.service.js';
+import {
+  barcodeDigest,
+  barcodeFor,
+  badgePinState,
+  saveBadgePin,
+  lockBadgeOwner,
+  validateBadgePin,
+} from './badge-credentials.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -40,6 +49,7 @@ export class ModernAuthService {
     private readonly auth: AuthService,
     private readonly audit: AuditService,
     @Optional() private readonly accessSettings?: StaffAccessConfigService,
+    private readonly mfa: MfaService = new MfaService(config),
   ) {}
 
   capabilities() {
@@ -262,9 +272,16 @@ export class ModernAuthService {
       if (badge) await this.auth.recordCredentialFailure(key);
       throw new BadRequestException('The card or current PIN could not be verified');
     }
+    validateBadgePin(newPin);
     const pinHash = await hashPassword(newPin);
     await this.prisma.$transaction(async (tx) => {
-      await tx.staffBadge.update({ where: { id }, data: { pinHash, pinChangedAt: new Date() } });
+      await lockBadgeOwner(tx, userId);
+      const changed = await tx.staffBadge.updateMany({
+        where: { id, userId, revokedAt: null, pinHash: badge.pinHash },
+        data: { pinHash, pinChangedAt: new Date() },
+      });
+      if (!changed.count) throw new BadRequestException('Check the card and try again.');
+      if (await badgePinState(tx, userId)) await saveBadgePin(tx, userId, pinHash);
       await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
       await tx.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },
@@ -328,16 +345,24 @@ export class ModernAuthService {
     const expiry = expiresAt ? new Date(expiresAt) : null;
     if (expiry && expiry <= new Date())
       throw new BadRequestException('Badge expiry must be in the future');
-    await this.prisma.staffBadge.create({
-      data: {
-        id,
-        userId,
-        label,
-        tokenHash: digest(secret),
-        pinHash: await hashPassword(pin),
-        expiresAt: expiry,
-        createdBy: actor.id,
-      },
+    const credential = `${BADGE_PREFIX}_${id}_${secret}`;
+    await this.prisma.$transaction(async (tx) => {
+      await lockBadgeOwner(tx, userId);
+      const state = await badgePinState(tx, userId);
+      if (state && !state.pinHash) throw new BadRequestException('Complete badge PIN setup first.');
+      await tx.staffBadge.create({
+        data: {
+          id,
+          userId,
+          label,
+          tokenHash: digest(secret),
+          pinHash: state?.pinHash ?? (await hashPassword(pin)),
+          credentialEncrypted: this.mfa.encrypt(credential),
+          expiresAt: expiry,
+          createdBy: actor.id,
+        },
+      });
+      await tx.$executeRaw`INSERT INTO staff_badge_barcodes ("badgeId",digest) VALUES (${id},${barcodeDigest(barcodeFor(credential))})`;
     });
     await this.audit.log({
       actorId: actor.id,
@@ -348,8 +373,8 @@ export class ModernAuthService {
       targetId: id,
       after: { userId, label, expiresAt: expiry?.toISOString() ?? null },
     });
-    const credential = `${BADGE_PREFIX}_${id}_${secret}`;
     return {
+      barcode: barcodeFor(credential),
       id,
       userId,
       label,
@@ -412,9 +437,16 @@ export class ModernAuthService {
   async loginWithBadge(credential: string, pin: string, mfaCode?: string) {
     await this.requireBadges();
     const match = credential.match(/^hqr_badge_v1_([0-9a-f-]{36})_([A-Za-z0-9_-]{43})$/i);
-    if (!match) return this.invalidBadge();
+    let id = match?.[1];
+    if (!match && /^[0-9]{24}$/.test(credential)) {
+      const [row] = await this.prisma.$queryRaw<
+        { badgeId: string }[]
+      >`SELECT "badgeId" FROM staff_badge_barcodes WHERE digest=${barcodeDigest(credential)}`;
+      id = row?.badgeId;
+    }
+    if (!id) return this.invalidBadge();
     const badge = await this.prisma.staffBadge.findUnique({
-      where: { id: match[1] },
+      where: { id },
       include: { user: { include: { roleAssignments: true } } },
     });
     const throttleKey = badge ? `badge:${badge.id}` : null;
@@ -425,7 +457,7 @@ export class ModernAuthService {
       (badge.expiresAt && badge.expiresAt <= new Date()) ||
       badge.user.status !== 'active' ||
       (this.accessSettings && !(await this.accessSettings.badgeEnabled(badge.user.propertyId))) ||
-      !safeDigestEqual(badge.tokenHash, digest(match[2])) ||
+      (match && !safeDigestEqual(badge.tokenHash, digest(match[2]))) ||
       !(await verifyPassword(pin, badge.pinHash))
     ) {
       if (throttleKey) await this.auth.recordCredentialFailure(throttleKey);

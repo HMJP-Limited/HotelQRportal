@@ -28,21 +28,62 @@ export function ProfilePicker({
   const [mfa, requireMfa] = useState(false);
   const [pending, wait] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const [attempt, refresh] = useState(0);
+  const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading');
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(endpoint, { cache: 'no-store', signal: controller.signal })
-      .then(async (r) => {
-        if (r.ok) {
-          const data = await r.json();
-          if (Array.isArray(data)) setList(data);
+    const retry = () => refresh((n) => n + 1);
+    let timer = window.setTimeout(() => controller.abort(), 8000);
+    let active = true;
+    setStatus('loading');
+    void (async () => {
+      let delay = 5000;
+      try {
+        const response = await fetch(endpoint, { cache: 'no-store', signal: controller.signal });
+        if (response.status === 429)
+          delay = Math.max(delay, (Number(response.headers.get('Retry-After')) || 60) * 1000);
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data)) throw new Error();
+        if (active) {
+          window.clearTimeout(timer);
+          setList(data);
+          setStatus('ready');
         }
-      })
-      .catch(() => {
-        /* Password login remains available. */
-      });
-    return () => controller.abort();
-  }, []);
-  if (!list.length) return null;
+      } catch {
+        if (!active) return;
+        window.clearTimeout(timer);
+        setStatus('failed');
+        timer = window.setTimeout(retry, delay);
+        window.addEventListener('online', retry);
+      }
+    })();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      controller.abort();
+    };
+  }, [attempt]);
+  if (!list.length)
+    return (
+      <section className="pos-profiles" aria-label="Saved profiles">
+        <div>
+          <span role="status">
+            {status === 'loading'
+              ? 'Loading saved profiles…'
+              : status === 'failed'
+                ? 'Could not load profiles. Retrying automatically…'
+                : 'No saved profiles available on this PC.'}
+          </span>
+          {status !== 'loading' && (
+            <button type="button" disabled={disabled} onClick={() => refresh((n) => n + 1)}>
+              Refresh profiles
+            </button>
+          )}
+        </div>
+      </section>
+    );
   return (
     <section className="pos-profiles" aria-label="Saved profiles">
       <strong>Sign in with your PIN</strong>

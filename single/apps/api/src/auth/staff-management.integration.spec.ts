@@ -183,6 +183,24 @@ describe('production staff lifecycle', () => {
       expect(accepted.status).toBe('accepted');
       expect(messageId).toContain(accepted.id);
       expect(JSON.stringify(accepted)).not.toContain('hqs_invite_');
+      const sampleLink = 'https://staff.example.invalid/activate#token=hqs_pin_' + 'a'.repeat(43);
+      const sentPin = await new StaffInvitationMail(prisma, mail, ledger).send(
+        propertyId,
+        email,
+        input.name,
+        sampleLink,
+        sent.expiresAt,
+        'staff.badge_pin',
+      );
+      expect(sentPin).toBe('email_accepted');
+      const [, destination, subjectPin, bodyPin] = transport.mock.calls.at(-1)!;
+      expect(destination).toBe(email);
+      expect(subjectPin).toContain('staff badge PIN');
+      expect(bodyPin).toContain(sampleLink);
+      const pinDelivery = await prisma.notificationDelivery.findFirstOrThrow({
+        where: { propertyId, event: 'staff.badge_pin', status: 'accepted' },
+      });
+      expect(JSON.stringify(pinDelivery)).not.toContain('hqs_pin_');
       transport
         .mockRejectedValueOnce(new ReportEmailError('failed'))
         .mockRejectedValueOnce(new ReportEmailError('unknown'));

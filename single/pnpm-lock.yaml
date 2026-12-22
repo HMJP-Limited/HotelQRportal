@@ -223,6 +223,9 @@ importers:
       prisma:
         specifier: ^5.20.0
         version: 5.22.0
+      jsbarcode:
+        specifier: 3.12.1
+        version: 3.12.1
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4

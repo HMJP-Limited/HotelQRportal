@@ -14,7 +14,8 @@ import { DesktopBar } from '../desktop/toolbar.js';
 import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
 import { inApp } from '../lib/mobile.js';
-import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
+import { flushSync } from 'react-dom';
+import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
@@ -59,7 +60,38 @@ import type { WorkspaceScope } from '../lib/workspace-scope.js';
 import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 
 type Panel = 'profile' | 'notifications';
-export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
+type ShellProps = { children: ReactNode; user: StaffIdentity };
+export function StaffShell(props: ShellProps) {
+  const [signingOut, setSigningOut] = useState(false);
+  const client = useQueryClient();
+  async function signOut() {
+    // Unmount the protected route, its dialogs and subscribers before invalidating
+    // their identity. A slow logout must never render an anonymous workspace.
+    flushSync(() => setSigningOut(true));
+    client.clear();
+    if (pos) {
+      clearSession();
+      try {
+        // The native lock revokes the captured refresh cookie, closes secondary
+        // windows and resets navigation history even if the server is offline.
+        await pos.lock();
+        return;
+      } catch {
+        // If the bridge is unavailable, still complete sign-out via the portal.
+      }
+    }
+    await revokeSession();
+    if (!assistance) window.location.replace('/login');
+  }
+  if (signingOut) return <SignInSkeleton label="Signing out…" />;
+  return <StaffWorkspace {...props} onSignOut={signOut} />;
+}
+
+function StaffWorkspace({
+  children,
+  user,
+  onSignOut,
+}: ShellProps & { onSignOut: () => Promise<void> }) {
   const { t } = useStaffI18n();
   const { layout, chooseLayout, compact: compactLayout } = useWorkspaceLayout();
   const guideButton = useRef<HTMLButtonElement>(null);
@@ -111,7 +143,6 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     [searchOpen, setSearchOpen] = useState(false),
     [panel, setPanel] = useState<Panel | null>(null);
   const [refreshing, setRefreshing] = useState(false),
-    [signingOut, setSigningOut] = useState(false),
     [network, setOnline] = useState(navigator.onLine);
   const connection = usePosConnection();
   const online = network && (!connection || connection.state === 'online');
@@ -706,17 +737,12 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                     </button>
                   )}
                   <button
+                    type="button"
                     className="staff-profile-signout"
-                    disabled={signingOut}
-                    onClick={async () => {
-                      setSigningOut(true);
-                      await revokeSession();
-                      client.clear();
-                      window.location.assign('/login');
-                    }}
+                    onClick={() => void onSignOut()}
                   >
                     <LogOut aria-hidden="true" />
-                    {signingOut ? 'Signing out…' : t('account.signOut')}
+                    {t('account.signOut')}
                   </button>
                 </>
               ) : (

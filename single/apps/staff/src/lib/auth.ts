@@ -93,6 +93,7 @@ export async function revokeSession() {
     headers: { 'content-type': 'application/json' },
     body: '{}',
     keepalive: true,
+    signal: AbortSignal.timeout(6000),
     credentials: 'same-origin',
   }).catch(() => undefined);
 }

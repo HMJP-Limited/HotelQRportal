@@ -1,3 +1,4 @@
+import { barcodeFor } from './badge-credentials.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
@@ -237,6 +238,78 @@ describe('production staff ID card lifecycle', () => {
     expect(
       await prisma.staffRefreshSession.count({ where: { userId: staffId, revokedAt: null } }),
     ).toBe(0);
+  });
+  it('binds both printed codes to a private staff PIN and requires fresh one-use links', async () => {
+    const config = new ConfigService({
+      staff: { publicOrigin: 'https://staff.example.com', badgeAuthEnabled: true },
+    });
+    let token = '',
+      fail = false;
+    const staff = new StaffManagementService(
+      prisma,
+      config,
+      new AuditService(prisma),
+      {
+        async send(_property, _to, _name, url) {
+          token = new URLSearchParams(new URL(url).hash.slice(1)).get('token')!;
+          return fail ? 'email_failed' : 'email_accepted';
+        },
+      },
+      new PhoneEncryptionService(config),
+    );
+    const manager = new StaffCardsService(prisma, staff, policy, encryption);
+    const invite = await staff.invite(actor, {
+      propertyId,
+      name: 'Badge Test',
+      email: `invite-${marker}@example.invalid`,
+      role: 'waiter',
+      employmentType: 'employee',
+    });
+    const id = invite.user.id,
+      password = 'Private badge test example!';
+    await expect(staff.inspectCredential(token)).resolves.toMatchObject({ badgePinRequired: true });
+    await expect(staff.acceptCredential(token, password)).rejects.toThrow();
+    await expect(staff.acceptCredential(token, password, undefined, '123456')).rejects.toThrow();
+    await expect(staff.completeBadgeSetup(token, '485732')).rejects.toThrow();
+    await staff.acceptCredential(token, password, undefined, '485732');
+    const card = await manager.issue(actor, id, {
+      label: 'Test badge',
+      expiresAt: expiry,
+      design: 'signature_evergreen',
+      orientation: 'landscape',
+    });
+    const badge = await prisma.staffBadge.findUniqueOrThrow({ where: { id: card.id } });
+    const qr = encryption.decrypt(badge.credentialEncrypted!),
+      barcode = barcodeFor(qr);
+    for (const credential of [qr, barcode])
+      await expect(modern.loginWithBadge(credential, '485732')).resolves.toHaveProperty(
+        'accessToken',
+      );
+    await expect(
+      manager.emailPin({ ...actor, roles: [{ role: 'property_admin', propertyId }] }, id),
+    ).rejects.toThrow();
+    fail = true;
+    await expect(manager.emailPin(actor, id)).resolves.toMatchObject({ delivery: 'email_failed' });
+    await expect(staff.completeBadgeSetup(token, '681439')).rejects.toThrow();
+    await expect(modern.loginWithBadge(barcode, '485732')).resolves.toHaveProperty('accessToken');
+    fail = false;
+    await manager.emailPin(actor, id);
+    const first = token;
+    await expect(manager.pinStatus(actor, id)).resolves.toEqual({ status: 'pending' });
+    await expect(modern.loginWithBadge(barcode, '485732')).rejects.toThrow();
+    await manager.emailPin(actor, id);
+    await expect(staff.completeBadgeSetup(first, '681439')).rejects.toThrow();
+    await expect(staff.acceptCredential(token, password)).rejects.toThrow();
+    const results = await Promise.allSettled([
+      staff.completeBadgeSetup(token, '681439'),
+      staff.completeBadgeSetup(token, '681439'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    await expect(modern.loginWithBadge(qr, '485732')).rejects.toThrow();
+    await expect(modern.loginWithBadge(barcode, '681439')).resolves.toHaveProperty('accessToken');
+    await manager.revoke(actor, card.id, 'Card lost during test');
+    for (const credential of [barcode, qr])
+      await expect(modern.loginWithBadge(credential, '681439')).rejects.toThrow();
   });
   it('stores SSO secrets encrypted, supports all three provider configurations and returns no secret', async () => {
     for (const provider of ['entra', 'google', 'okta'] as const) {

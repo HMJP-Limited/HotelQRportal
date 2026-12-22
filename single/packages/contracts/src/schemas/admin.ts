@@ -645,11 +645,12 @@ export const StaffDirectoryQuerySchema = z.object({
 export type StaffDirectoryQuery = z.infer<typeof StaffDirectoryQuerySchema>;
 
 export const StaffCredentialTokenSchema = z.object({
-  token: z.string().regex(/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/),
+  token: z.string().regex(/^hqs_(invite|reset|pin)_[A-Za-z0-9_-]{43}$/),
 });
 export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
 
 export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
+  badgePin: z.string().regex(/^\d{6}$/).optional(),
   password: z.string().min(12).max(256),
   profile: z
     .object({

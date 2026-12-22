@@ -47,6 +47,9 @@ describe('modern staff authentication', () => {
       roleAssignments: [{ propertyId, role: 'runner' }],
     };
     const prisma = {
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+      $queryRaw: vi.fn().mockResolvedValueOnce([target]).mockResolvedValue([]),
+      $executeRaw: vi.fn(),
       user: { findUnique: vi.fn(async () => target) },
       property: { findMany: vi.fn(async () => []) },
       staffBadge: {

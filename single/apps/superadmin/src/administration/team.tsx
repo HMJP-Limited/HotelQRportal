@@ -1040,6 +1040,7 @@ export function TeamPage({
               <div hidden={detailTab !== 'cards'}>
                 {' '}
                 <StaffCardManager
+                  email={selected.email}
                   userId={selected.id}
                   propertyId={selected.propertyId ?? propertyId}
                   name={selected.name}

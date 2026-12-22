@@ -1,3 +1,4 @@
+import { lockBadgeOwner, saveBadgePin, validateBadgePin } from './badge-credentials.js';
 import { Redis } from 'ioredis';
 import { CreateStaffInvitationSchema, StaffRoleSchema } from '@hotelqr/contracts';
 import { z } from 'zod';
@@ -31,7 +32,7 @@ import { hashPassword, verifyPassword } from './password.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { StaffInvitationMail } from './staff-invitation-mail.js';
 
-type CredentialPurpose = 'invite' | 'reset';
+type CredentialPurpose = 'invite' | 'reset' | 'pin';
 
 @Injectable()
 export class StaffManagementService {
@@ -677,6 +678,132 @@ export class StaffManagementService {
     return { delivery, expiresAt: credential.expiresAt };
   }
 
+  private async badgeEnabled(propertyId: string | null) {
+    const policy =
+      propertyId &&
+      (await this.prisma.staffAccessConfig.findUnique({
+        where: { propertyId },
+        select: { badgeEnabled: true },
+      }));
+    return (
+      !!propertyId &&
+      ((policy && policy.badgeEnabled) ??
+        this.config.get<boolean>('staff.badgeAuthEnabled') ??
+        false)
+    );
+  }
+
+  async sendBadgeSetup(actor: StaffUserData, userId: string, propertyId: string) {
+    const user = await this.assertCanAdministerUser(actor, userId);
+    if (
+      !actor.roles.some((r) => r.role === 'group_admin' && !r.outletId) ||
+      user.propertyId !== propertyId ||
+      user.status !== 'active' ||
+      !(await this.badgeEnabled(propertyId))
+    )
+      throw new ForbiddenException('Select an active staff member with badge access.');
+    const link = await this.prisma.$transaction(async (tx) => {
+      const current = await lockBadgeOwner(tx, userId);
+      if (current.email !== user.email || current.propertyId !== propertyId)
+        throw new ConflictException('Staff details changed. Refresh and try again.');
+      const credential = await this.storeCredential(tx, userId, 'pin', 1, actor.id);
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'staff.badge_pin.requested',
+          targetType: 'user',
+          targetId: userId,
+        },
+      });
+      return credential;
+    });
+    const delivery = await this.credentialMail.send(
+      propertyId,
+      user.email,
+      user.name,
+      link.url,
+      link.expiresAt,
+      'staff.badge_pin',
+    );
+    // Do not lock a working card on a delivery error. Only the latest, still
+    // unclaimed link may suspend sign-in, even if mail callbacks arrive out of order.
+    await this.prisma.$transaction(async (tx) => {
+      const current = await lockBadgeOwner(tx, userId);
+      const where = { id: link.id, userId, consumedAt: null, revokedAt: null };
+      if (
+        delivery !== 'email_accepted' ||
+        current.propertyId !== propertyId ||
+        current.email !== user.email
+      ) {
+        await tx.staffCredentialToken.updateMany({ where, data: { revokedAt: new Date() } });
+      } else if (
+        await tx.staffCredentialToken.findFirst({
+          where: { ...where, expiresAt: { gt: new Date() } },
+        })
+      ) {
+        await saveBadgePin(tx, userId, null);
+      }
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'staff.badge_pin.delivery',
+          targetType: 'user',
+          targetId: userId,
+          after: { delivery },
+        },
+      });
+    });
+    return { delivery, expiresAt: link.expiresAt };
+  }
+
+  async completeBadgeSetup(token: string, pin: string) {
+    const credential = await this.validCredential(token);
+    const { userId, user } = credential;
+    if (
+      credential.purpose !== 'pin' ||
+      user.status !== 'active' ||
+      !(await this.badgeEnabled(user.propertyId))
+    )
+      throw new UnauthorizedException('Badge setup link is invalid or expired.');
+    validateBadgePin(pin);
+    const hash = await hashPassword(pin);
+    await this.prisma.$transaction(async (tx) => {
+      const current = await lockBadgeOwner(tx, userId);
+      if (current.email !== user.email || current.propertyId !== user.propertyId)
+        throw new UnauthorizedException('Request a new badge setup link.');
+      const now = new Date();
+      const claimed = await tx.staffCredentialToken.updateMany({
+        where: {
+          id: credential.id,
+          userId,
+          purpose: 'pin',
+          revokedAt: null,
+          consumedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { consumedAt: now },
+      });
+      if (claimed.count !== 1)
+        throw new UnauthorizedException('Badge setup link is invalid or expired.');
+      await saveBadgePin(tx, userId, hash);
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          actorType: 'staff',
+          propertyId: user.propertyId,
+          action: 'staff.badge_pin.completed',
+          targetType: 'user',
+          targetId: userId,
+        },
+      });
+    });
+    return { completed: true };
+  }
+
   async inspectCredential(token: string) {
     const credential = await this.validCredential(token);
     const user = credential.user;
@@ -706,7 +833,7 @@ export class StaffManagementService {
       };
     }
     return {
-      ...(profile ? { profile } : {}),
+      ...(profile ? { profile, badgePinRequired: await this.badgeEnabled(user.propertyId) } : {}),
       purpose: credential.purpose,
       email: credential.user.email,
       name: credential.user.name,
@@ -719,9 +846,18 @@ export class StaffManagementService {
     token: string,
     password: string,
     profile?: AcceptStaffCredential['profile'],
+    badgePin?: string,
   ) {
     this.assertPassword(password);
     const credential = await this.validCredential(token);
+    if (credential.purpose === 'pin')
+      throw new UnauthorizedException('Use this link for badge PIN setup only.');
+    const requirePin =
+      credential.purpose === 'invite' && (await this.badgeEnabled(credential.user.propertyId));
+    if (requirePin) validateBadgePin(badgePin ?? '');
+    if (!requirePin && badgePin !== undefined)
+      throw new BadRequestException('Reopen the link to check your sign-in options.');
+    const badgeHash = requirePin ? await hashPassword(badgePin!) : null;
     if (profile && credential.purpose !== 'invite')
       throw new BadRequestException('Profile details are only accepted on invitations.');
     if (password.toLowerCase().includes(credential.user.email.split('@')[0]!.toLowerCase())) {
@@ -779,6 +915,7 @@ export class StaffManagementService {
               : {}),
           },
         });
+        if (badgeHash) await saveBadgePin(tx, credential.userId, badgeHash);
         if (profile) {
           const missing: Pick<
             Prisma.UserUncheckedUpdateInput,
@@ -1185,7 +1322,7 @@ export class StaffManagementService {
   }
 
   private async validCredential(token: string) {
-    if (!/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/.test(token)) {
+    if (!/^hqs_(invite|reset|pin)_[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new UnauthorizedException('Credential link is invalid or expired');
     }
     const credential = await this.prisma.staffCredentialToken.findUnique({
@@ -1197,7 +1334,8 @@ export class StaffManagementService {
       credential.consumedAt ||
       credential.revokedAt ||
       credential.expiresAt <= new Date() ||
-      !['invite', 'reset'].includes(credential.purpose)
+      !['invite', 'reset', 'pin'].includes(credential.purpose) ||
+      !token.startsWith('hqs_' + credential.purpose + '_')
     ) {
       throw new UnauthorizedException('Credential link is invalid or expired');
     }

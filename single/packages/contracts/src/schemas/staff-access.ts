@@ -114,7 +114,7 @@ export const StaffIdOrientationSchema = z.enum(['portrait', 'landscape']);
 export const StaffIdFormatSchema = z.enum(['pdf', 'a4', 'png', 'jpeg', 'svg', 'zip']);
 export const StaffIdIssueSchema = z.object({
   label: z.string().trim().min(1).max(80),
-  pin: z.string().regex(/^\d{6}$/),
+  pin: z.string().regex(/^\d{6}$/).optional(),
   expiresAt: z.string().datetime(),
   design: StaffIdDesignSchema.default('signature_evergreen'),
   orientation: StaffIdOrientationSchema.default('portrait'),

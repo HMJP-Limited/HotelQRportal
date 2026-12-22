@@ -9,7 +9,8 @@ import { AuthDesignFrame } from '../components/auth-design-frame.js';
 export const Route = createFileRoute('/activate')({ component: ActivatePage });
 
 interface CredentialContext {
-  purpose: 'invite' | 'reset';
+  purpose: 'invite' | 'reset' | 'pin';
+  badgePinRequired?: boolean;
   email: string;
   name: string;
   expiresAt: string;
@@ -25,7 +26,7 @@ interface CredentialContext {
 
 const inspectionFailure = 'We couldn’t check this link. Please reopen it and try again.';
 const completionFailure =
-  'We couldn’t confirm your password was saved. Check your connection and try again.';
+  'We couldn’t confirm your changes were saved. Check your connection and try again.';
 
 async function credentialResponse<T>(response: Response, fallback: string): Promise<T> {
   const body = await response.json().catch(() => null);
@@ -113,7 +114,7 @@ function ActivatePage() {
       .then(async (response) => {
         if (!controller.signal.aborted) setInvalidLink([400, 401, 410].includes(response.status));
         const body = await credentialResponse<CredentialContext>(response, inspectionFailure);
-        if (body.purpose !== 'invite' && body.purpose !== 'reset')
+        if (body.purpose !== 'invite' && body.purpose !== 'reset' && body.purpose !== 'pin')
           throw new Error(inspectionFailure);
         if (!controller.signal.aborted) setContext(body);
       })
@@ -131,6 +132,8 @@ function ActivatePage() {
     return () => controller.abort();
   }, [token]);
 
+  const pinOnly = context?.purpose === 'pin';
+  const needsPin = pinOnly || context?.badgePinRequired;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
@@ -144,28 +147,35 @@ function ActivatePage() {
       return;
     }
     try {
+      const badgePin = String(form.get('badgePin') ?? '');
+      if (needsPin && badgePin !== form.get('confirmPin'))
+        throw new Error('Badge PINs do not match.');
       const phone = String(form.get('phoneNumber') ?? '').trim();
       const parsed = phone ? StaffPhoneNumberSchema.safeParse(phone) : undefined;
       if (parsed && !parsed.success) throw new Error(parsed.error.issues[0]?.message);
-      const response = await fetch('/api/v1/auth/credentials/complete', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          password,
-          ...(context?.purpose === 'invite' && context.profile
-            ? {
-                profile: {
-                  name: String(form.get('name') ?? '').trim(),
-                  phoneNumber: parsed?.data,
-                  employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
-                  department: String(form.get('department') ?? '') || undefined,
-                  jobTitle: String(form.get('jobTitle') ?? '') || undefined,
-                },
-              }
-            : {}),
-        }),
-      });
+      const response = await fetch(
+        pinOnly ? '/api/v1/auth/credentials/badge-pin' : '/api/v1/auth/credentials/complete',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            ...(!pinOnly ? { password } : {}),
+            ...(needsPin ? { badgePin } : {}),
+            ...(context?.purpose === 'invite' && context.profile
+              ? {
+                  profile: {
+                    name: String(form.get('name') ?? '').trim(),
+                    phoneNumber: parsed?.data,
+                    employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
+                    department: String(form.get('department') ?? '') || undefined,
+                    jobTitle: String(form.get('jobTitle') ?? '') || undefined,
+                  },
+                }
+              : {}),
+          }),
+        },
+      );
       const body = await credentialResponse<{
         completed: boolean;
         awaitingAssignment?: boolean;
@@ -194,13 +204,21 @@ function ActivatePage() {
         <div className="staff-activation__complete">
           <span aria-hidden="true">✓</span>
           <p className="staff-eyebrow">{waiting ? 'Account ready' : 'Access ready'}</p>
-          <h1>{context?.purpose === 'invite' ? 'Welcome to the team.' : 'Password updated.'}</h1>
+          <h1>
+            {pinOnly
+              ? 'Badge PIN saved.'
+              : context?.purpose === 'invite'
+                ? 'Welcome to the team.'
+                : 'Password updated.'}
+          </h1>
           <p>
-            {waiting
-              ? 'Your password is set. Your hotel administrator needs to assign your outlet and role before you can sign in.'
-              : mfaRequired
-                ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
-                : 'Sign in with your email address and new password.'}
+            {pinOnly
+              ? 'Use your issued staff ID and new PIN to sign in. If you need a card, contact your administrator.'
+              : waiting
+                ? 'Your password is set. Your hotel administrator needs to assign your outlet and role before you can sign in.'
+                : mfaRequired
+                  ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
+                  : 'Sign in with your email address and new password.'}
           </p>
           {!waiting && (
             <Link to="/login" className="staff-activation__primary">
@@ -211,15 +229,25 @@ function ActivatePage() {
       ) : context ? (
         <>
           <p className="staff-eyebrow">
-            {context.purpose === 'invite' ? 'Staff invitation' : 'Secure password recovery'}
+            {pinOnly
+              ? 'Staff badge'
+              : context.purpose === 'invite'
+                ? 'Staff invitation'
+                : 'Secure password recovery'}
           </p>
           <h1>
-            {context.purpose === 'invite' ? `Hello, ${context.name}.` : 'Choose a new password.'}
+            {pinOnly
+              ? 'Choose your badge PIN'
+              : context.purpose === 'invite'
+                ? `Hello, ${context.name}.`
+                : 'Choose a new password.'}
           </h1>
           <p>
-            {context.purpose === 'invite'
-              ? `Create the password for ${context.email}. This link works once.`
-              : `Resetting ${context.email} will keep all previous sessions signed out.`}
+            {pinOnly
+              ? 'This sets the PIN for your staff cards. Your password and saved POS profiles stay the same.'
+              : context.purpose === 'invite'
+                ? `Create the password for ${context.email}. This link works once.`
+                : `Resetting ${context.email} will keep all previous sessions signed out.`}
           </p>
           <form onSubmit={submit} key={token}>
             {context.purpose === 'invite' && context.profile ? (
@@ -276,18 +304,61 @@ function ActivatePage() {
               </>
             ) : null}
 
-            <ActivationPassword name="password" label="New password" />
-            <ActivationPassword name="confirmation" label="Confirm password" />
-            <p className="staff-activation__guidance">
-              Use at least 12 characters. A memorable multi-word passphrase works well.
-            </p>
+            {!pinOnly && (
+              <>
+                {' '}
+                <ActivationPassword name="password" label="New password" />
+                <ActivationPassword name="confirmation" label="Confirm password" />
+                <p className="staff-activation__guidance">
+                  Use at least 12 characters. A memorable multi-word passphrase works well.
+                </p>
+              </>
+            )}
+            {needsPin && (
+              <>
+                <label>
+                  Six-digit badge PIN
+                  <input
+                    name="badgePin"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="new-password"
+                    required
+                  />
+                </label>
+                <label>
+                  Confirm badge PIN
+                  <input
+                    name="confirmPin"
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    maxLength={6}
+                    autoComplete="new-password"
+                    required
+                  />
+                </label>
+                <p className="staff-activation__guidance">
+                  Choose six private digits. Avoid repeated or sequential numbers. Never write your
+                  PIN on your ID.
+                </p>
+              </>
+            )}
             {error ? (
               <p className="form-error" role="alert">
                 {error}
               </p>
             ) : null}
             <button className="staff-activation__primary" disabled={submitting}>
-              {submitting ? 'Securing account…' : 'Set password'}
+              {submitting
+                ? 'Securing account…'
+                : pinOnly
+                  ? 'Set badge PIN'
+                  : needsPin
+                    ? 'Set password and badge PIN'
+                    : 'Set password'}
               <span aria-hidden="true">→</span>
             </button>
           </form>

@@ -166,11 +166,14 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
       return { tableMerge: outlet };
     case 'RoomStay':
       return { room: property };
+    case 'StaffBadgeBarcode':
+      return { badge: user };
     case 'MfaEnrollment':
     case 'StaffRefreshSession':
     case 'SsoLoginAttempt':
     case 'StaffPasskey':
     case 'StaffAuthChallenge':
+    case 'StaffBadgePin':
     case 'StaffBadge':
     case 'StaffCredentialToken':
     case 'StaffMfaRecoveryCode':

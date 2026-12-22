@@ -158,7 +158,17 @@ let app, page;
       ];
       let fail = true;
       ses.fetch = async (req) => {
-        const p = new URL(req.url).pathname;
+        const p = new URL(req.url ?? req).pathname;
+        if (p === '/api/v1/auth/profiles') {
+          if (!globalThis.retryProfile) return Response.json([]);
+          if (globalThis.retryProfile++ === 1) return new Response(null, { status: 503 });
+          return Response.json([{ id: 'test-profile', name: 'Test operator' }]);
+        }
+        if (p === '/api/v1/auth/logout') {
+          globalThis.logoutRequests = (globalThis.logoutRequests ?? 0) + 1;
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          return Response.json({ revoked: true });
+        }
         if (p === '/socket.io/') {
           if (req.method === 'POST') {
             if ((await req.text()).startsWith('40/realtime,')) {
@@ -213,7 +223,14 @@ let app, page;
             noCharge: 0,
             fulfilled: previous ? 9 : 14,
             cancelled: 1,
-            values: [{ currency: 'NGN', minor: previous ? 11150000 : 18150000, sales: previous ? 11150000 : 20250000, outstanding: previous ? 0 : 1800000 }],
+            values: [
+              {
+                currency: 'NGN',
+                minor: previous ? 11150000 : 18150000,
+                sales: previous ? 11150000 : 20250000,
+                outstanding: previous ? 0 : 1800000,
+              },
+            ],
           });
         }
         if (p === ep + '/history/' + outlet.propertyId) {
@@ -523,7 +540,7 @@ let app, page;
     await destination.selectOption('room/6');
     assert.equal(await destination.inputValue(), 'room/6');
     await destination.selectOption('pickup');
-    await page.screenshot({path:dir+'/pickup-'+testOutlet+'.png'});
+    await page.screenshot({ path: dir + '/pickup-' + testOutlet + '.png' });
     console.log('PASS pickup, hold, table resume and room selection', testOutlet);
     return;
   }
@@ -879,8 +896,20 @@ let app, page;
   await page.locator('.pos-shortcuts a[href="/"]').click();
   await button('Weekly').click();
   await page.getByText(/13 Dec 2026.*19 Dec 2026/).waitFor();
-  for (const [title,expected] of [['Paid orders','14'],['Pending payment','2'],['Total orders','17'],['Balance due','₦18,000.00']]) {
-    assert.equal(await page.locator('.pos-stat-cards article').filter({hasText:title}).locator('strong').textContent(),expected);
+  for (const [title, expected] of [
+    ['Paid orders', '14'],
+    ['Pending payment', '2'],
+    ['Total orders', '17'],
+    ['Balance due', '₦18,000.00'],
+  ]) {
+    assert.equal(
+      await page
+        .locator('.pos-stat-cards article')
+        .filter({ hasText: title })
+        .locator('strong')
+        .textContent(),
+      expected,
+    );
   }
   await page.screenshot({ path: dir + '/overview.png' });
   await button('Previous period').click();
@@ -1347,6 +1376,51 @@ let app, page;
   await page.locator('input[name=email]').first().waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.access')), null);
   console.log('PASS operator isolation and suspend lock');
+
+  // The previous renderer crashed while its sign-out request was still pending.
+  await page.locator('input[name=email]').first().fill(user.email);
+  await page.locator('input[name=password]').first().fill('dummy-value');
+  await page.locator('form button[type=submit]').first().click();
+  await page.locator('.pos-ticket').waitFor();
+  const signOutErrors = [];
+  page.on('pageerror', (e) => signOutErrors.push(e.message));
+  page.on('console', (msg) => {
+    if (/Minified React error|Cannot read properties of null/.test(msg.text()))
+      signOutErrors.push(msg.text());
+  });
+  await app.evaluate(async ({ session }) => {
+    globalThis.logoutRequests = 0;
+    globalThis.retryProfile = 1;
+    await session.defaultSession.cookies.set({
+      url: 'https://staff.ternopildew.ltd.ng/api/v1/auth',
+      path: '/api/v1/auth',
+      secure: true,
+      httpOnly: true,
+      name: 'hqr_staff_refresh',
+      value: 'test-refresh-cookie',
+    });
+  });
+  await page.locator('.staff-profile-trigger').click();
+  await button('Sign out').click();
+  await page.waitForURL('**/login');
+  await page.locator('input[name=email]').first().waitFor();
+  await page.getByText('Could not load profiles.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Test operator', exact: true }).waitFor({ timeout: 8500 });
+  console.log('PASS automatic profile recovery');
+  assert.deepEqual(signOutErrors, []);
+  assert.equal(await app.evaluate(() => globalThis.logoutRequests), 1);
+  assert.equal(
+    await app.evaluate(
+      async ({ session }) =>
+        (await session.defaultSession.cookies.get({ name: 'hqr_staff_refresh' })).length,
+    ),
+    0,
+  );
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.access')), null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.user')), null);
+  console.log(
+    'PASS delayed sign-out clears the operator and returns to login without a render error',
+  );
   console.log(
     'PASS exact shortcuts and windowed cashier for ' +
       StaffPortalThemeSchema.options.length +

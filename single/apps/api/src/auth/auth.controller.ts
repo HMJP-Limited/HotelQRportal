@@ -470,7 +470,30 @@ export class AuthController {
   completeStaffCredential(
     @Body(new ZodValidationPipe(AcceptStaffCredentialSchema)) body: AcceptStaffCredential,
   ) {
-    return this.staffManagement.acceptCredential(body.token, body.password, body.profile);
+    return this.staffManagement.acceptCredential(
+      body.token,
+      body.password,
+      body.profile,
+      body.badgePin,
+    );
+  }
+
+  @Public()
+  @Post('credentials/badge-pin')
+  @Throttle({ default: { limit: 10, ttl: 60000, blockDuration: 300000 } })
+  @HttpCode(200)
+  completeBadgePin(
+    @Body(
+      new ZodValidationPipe(
+        StaffCredentialTokenSchema.extend({ badgePin: z.string().regex(/^\d{6}$/) }).strict(),
+      ),
+    )
+    body: {
+      token: string;
+      badgePin: string;
+    },
+  ) {
+    return this.staffManagement.completeBadgeSetup(body.token, body.badgePin);
   }
 
   @UseGuards(JwtAuthGuard)
